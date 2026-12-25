@@ -136,7 +136,7 @@ async fn the_fifth_pin_of_a_day_rolls_route_v10_back_and_the_third_does_not() {
         (s.rung, s.rule.as_deref()),
         (Rung::RolledBack, Some("pins_per_day"))
     );
-    assert_eq!(j.mode_for(V10, "ses_a").mode, PackMode::Shadow);
+    assert_eq!(j.mode_for(V10, "ses_a").mode, PackMode::Off);
 }
 
 /// Three `wrong model` labels in a day roll it back; two do not.

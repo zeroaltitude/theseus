@@ -319,8 +319,8 @@ pub enum Body {
     /// a recipe (promoted after repeated success). Its origin is `agent`; it
     /// lives in the memory's harness session (`consolidate::session`), which
     /// is never compiled, with a `derived_from` edge to each source (`via =
-    /// "synthesis"`). Never shown in shadow: only the `+synthesis` arm puts
-    /// a checked one before a model.
+    /// "synthesis"`). Only the `+synthesis` arm puts a checked
+    /// one before a model.
     Synthesis {
         /// The entry, each sentence ending with its citations, `[1]`,
         /// numbered as `sources`.

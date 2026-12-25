@@ -1,0 +1,660 @@
+//! What he mentions becomes a task (issue 167), on a whole daemon with a scripted model and a scripted judge: what is written
+//! down, what is not, that he is asked once and where, and what an answer does. The rule for one act is
+//! `project/tests_acts.rs`'s, a look's run `project/look.rs`'s.
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+use theseus_judge::fake::{FakeJev, Scripted as Jev};
+use theseus_protocol::help::{HelpBy, HelpHow, PlanAsk};
+use theseus_protocol::method;
+use theseus_protocol::plan::PlanChange;
+use theseus_protocol::stage::Stage;
+use theseus_protocol::tasks::{TaskRecord, TaskState};
+
+use crate::approval::Surface;
+use crate::project::{habits, heard, look, more};
+use crate::provider::{ProviderRequest, Scripted};
+use crate::task_graph as graph;
+use crate::tests_drive::{act, he_says, his, stands, until};
+use crate::tests_tasks::{answers_a_call, first_user, parent_session, rig_judged, Rig};
+
+/// One thing of the call's form: the piece it is in, its title, the kind.
+fn thing(piece: &str, title: &str, kind: &str) -> Value {
+    json!({"piece": piece, "title": title, "when": "", "remind": "", "there": "", "kind": kind})
+}
+
+type Form = Arc<Mutex<Vec<Value>>>;
+
+fn form(things: &[Value]) -> Form {
+    Arc::new(Mutex::new(things.to_vec()))
+}
+
+fn asks_for_the_form(req: &ProviderRequest) -> bool {
+    req.tools.iter().any(|t| t["name"] == heard::words::TOOL)
+}
+
+/// A judge that hears a thing of his in every message, and finds each his own with nothing said of help: a reminder fits.
+fn jev() -> FakeJev {
+    let j = FakeJev::start().unwrap();
+    j.script("todo", Jev::Noul(0.97));
+    j.script("his", Jev::Noul(0.95));
+    j.script("dated", Jev::Noul(0.95));
+    j.script("same", Jev::Noul(0.05));
+    let choice = |option: &str, confidence| Jev::Choice {
+        option: option.into(),
+        confidence,
+    };
+    j.script("said", choice("nothing", 0.95));
+    j.script("fits", choice("remind", 0.9));
+    j.script("when", choice("tomorrow", 0.9));
+    j.script("kind", choice("none", 0.9));
+    j
+}
+
+/// A daemon whose conversation answers with a line, whose calls for the form get `form`, and whose looks find something.
+fn mentions(j: &FakeJev, form: Form, auto: bool) -> Rig {
+    rig_judged(
+        j,
+        move |req| {
+            if asks_for_the_form(req) {
+                let things = json!({"things": *form.lock().unwrap()});
+                return Scripted::tools("", &[("t_form", heard::words::TOOL, things)]);
+            }
+            if first_user(req).contains("Look into this task") {
+                return Scripted::text(
+                    "The boatyard gives a course in May: https://boats.example/may",
+                );
+            }
+            Scripted::text("Fine.")
+        },
+        move |c| {
+            if auto {
+                c.tasks.start = crate::config::Start::Auto;
+            }
+        },
+    )
+}
+
+fn planned(r: &Rig) -> Vec<TaskRecord> {
+    let mut all = graph::all(&r.core.store).unwrap();
+    all.retain(|t| t.session.is_none());
+    all
+}
+
+fn told(r: &Rig) -> Vec<PlanChange> {
+    let all = theseus_protocol::plan::ChangesParams {
+        all: true,
+        session: None,
+    };
+    r.core.project_changes(&all).unwrap().changes
+}
+
+fn worked_through(r: &Rig) -> bool {
+    heard::waiting(&r.core.store).unwrap().is_empty() && !noted(r).is_empty()
+}
+
+/// The rows of what was worked through.
+fn noted(r: &Rig) -> Vec<Value> {
+    let kind = theseus_protocol::LedgerKind::TodoNoted;
+    let rows = r.core.synthesis_rows(kind, None).unwrap();
+    rows.into_iter().map(|r| r.data).collect()
+}
+
+/// The one question, and what asked it.
+fn asked(r: &Rig) -> (PlanChange, PlanAsk) {
+    let c = told(r).into_iter().find(|c| !c.asks.is_empty());
+    let c = c.expect("he is asked");
+    let a = c.asks[0].clone();
+    (c, a)
+}
+
+fn choice_of(a: &PlanAsk, how: HelpHow) -> usize {
+    let at = a.choices.iter().position(|c| c.how == how);
+    at.unwrap_or_else(|| panic!("no {how:?} in {:?}", a.choices))
+}
+
+fn answer(c: &PlanChange, a: &PlanAsk, how: HelpHow) -> Value {
+    json!({"do": "answer", "id": c.id, "task": a.task, "choice": choice_of(a, how)})
+}
+
+fn reminders(r: &Rig) -> Vec<String> {
+    let all = r.core.kernel.pending_wakes().unwrap();
+    all.into_iter().map(|(_, w)| w.note).collect()
+}
+
+/// How many judgments of a pack are on record.
+fn judged(r: &Rig, scope: &str) -> usize {
+    r.core.store.scope_after(scope, 0).unwrap().len()
+}
+
+fn milk() -> Form {
+    form(&[thing("I need to buy milk", "buy milk", "things to buy")])
+}
+
+/// KEY: in passing, in his own words: one task, his, told in one line with the one question under it, in his direct messages;
+/// no reminder until he says so; one answer, once; and the Undo there takes all of it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_he_mentions_is_written_down_and_asked_about_once() {
+    let j = jev();
+    let r = mentions(&j, milk(), false);
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "ok thanks. I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let all = planned(&r);
+    let [t] = &all[..] else {
+        panic!("one task: {all:#?}")
+    };
+    assert_eq!((t.title.as_str(), t.owner.as_str()), ("Buy milk", "owner"));
+    let (c, a) = asked(&r);
+    assert_eq!(
+        c.said(),
+        "“Buy milk” is added to the Inbox, and yours to do."
+    );
+    assert_eq!(a.question(), "Shall I remind you?");
+    assert_eq!(a.choices.last().unwrap().how, HelpHow::Keep);
+    let post = c.post.as_deref().expect("where he speaks");
+    let post = r.core.kernel.outbox_action(post).unwrap().unwrap();
+    let body = crate::outbox::body_of(&post);
+    assert!(
+        body["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Shall I remind you?"),
+        "{body}"
+    );
+    assert_eq!(body["asks"][0]["task"], t.id);
+    // Unanswered it is kept: his to do, and silent.
+    assert!(reminders(&r).is_empty());
+    let help = more::get(&r.core.store, &t.id).unwrap().help.unwrap();
+    assert_eq!((help.keeps(), help.by), (true, HelpBy::Nobody));
+    assert_eq!(stands(&r, &t.id).stage, Stage::WithYou);
+
+    let done = his(&r, answer(&c, &a, HelpHow::Remind)).await;
+    let now = done.told.expect("what asked, as it stands now");
+    assert!(!now.asks[0].open(), "{now:?}");
+    assert!(now.said().contains("with a reminder on"), "{}", now.said());
+    assert_eq!(reminders(&r), ["⚑ Buy milk"]);
+    let line = stands(&r, &t.id).helps.expect("a line for it");
+    assert!(line.starts_with("Theseus reminds you "), "{line}");
+    let twice = act(&r, answer(&c, &a, HelpHow::Keep)).await;
+    assert!(twice.unwrap_err().contains("answered that already"));
+    let c = told(&r).into_iter().find(|x| x.id == c.id).unwrap();
+    his(&r, json!({"do": "undo", "id": c.undo()})).await;
+    let gone = graph::get(&r.core.store, &t.id).unwrap().unwrap();
+    assert_eq!(gone.state, TaskState::Abandoned);
+    assert!(reminders(&r).is_empty(), "{:?}", reminders(&r));
+}
+
+/// KEY: what he did not mean stands nowhere: the second look says no, the message does not say it, or nobody judged.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_he_did_not_mean_is_not_written_down() {
+    let quoted = "My colleague wrote: I need to buy milk";
+    for (his, things) in [
+        (0.4, milk()),
+        (
+            0.95,
+            form(&[thing("call the vet", "call the vet", "calls")]),
+        ),
+        (0.95, form(&[])),
+    ] {
+        let j = jev();
+        j.script("his", Jev::Noul(his));
+        let r = mentions(&j, things, true);
+        let s = parent_session(&r.core);
+        he_says(&r, &s, quoted).await;
+        until(&r, "it was looked at", || worked_through(&r)).await;
+        assert!(planned(&r).is_empty() && told(&r).is_empty());
+        assert_eq!(noted(&r)[0]["written"], 0);
+    }
+    // The first question says no: nothing is kept of the message, and no model reads it.
+    let j = jev();
+    j.script("todo", Jev::Noul(0.2));
+    let r = mentions(&j, milk(), true);
+    let s = parent_session(&r.core);
+    he_says(&r, &s, quoted).await;
+    until(&r, "it was judged", || judged(&r, "judge:todo") == 1).await;
+    assert!(heard::waiting(&r.core.store).unwrap().is_empty() && planned(&r).is_empty());
+    let read = r.model.requests.lock().unwrap();
+    assert!(!read.iter().any(asks_for_the_form));
+}
+
+/// KEY: only his own typed words. Another program's, a task's and a wake's turn are not asked about at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_elses_words_are_listened_to() {
+    let j = jev();
+    let r = mentions(&j, milk(), true);
+    let s = parent_session(&r.core);
+    let from = |client| {
+        let p = json!({"session_id": s, "input": "I need to buy milk"});
+        crate::tests_m3::rpc_as(&r.core, client, method::TURN_SUBMIT, p)
+    };
+    let surface = crate::tests_m3::surface;
+    let agent = crate::peer_proc::Behind::Agent("another".into());
+    from(surface("sock#2", Surface::Cli).behind(agent))
+        .await
+        .unwrap();
+    // A program that names no surface of his.
+    from(surface("sock#3", Surface::Unnamed)).await.unwrap();
+    until(&r, "both are judged", || judged(&r, "judge:classify") == 2).await;
+    assert_eq!(judged(&r, "judge:todo"), 0);
+    assert!(heard::waiting(&r.core.store).unwrap().is_empty());
+    assert!(planned(&r).is_empty() && noted(&r).is_empty());
+}
+
+/// He says `text` in a channel that others read; its conversation.
+async fn says_in_a_channel(r: &Rig, text: &str) -> String {
+    let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
+    let talk = rec.session_id.clone();
+    r.core.store.put_session(&talk, &rec).unwrap();
+    r.core.outbox.bind_place("channel:77", &talk).unwrap();
+    r.core
+        .runner
+        .place_rule
+        .bind_one(crate::places::BoundPlace {
+            target: "discord:channel:77".into(),
+            name: "harbour".into(),
+            private: false,
+            ..Default::default()
+        });
+    let origin = json!({"user_id": "42", "channel_id": "77", "guild_id": "7"});
+    let p = json!({"session_id": talk, "input": text, "author": "owner",
+                   "speaking": {"discord": origin}});
+    let discord = crate::tests_m3::surface("discord#1", Surface::Discord);
+    let sent = crate::tests_m3::rpc_as(&r.core, discord, method::TURN_SUBMIT, p);
+    sent.await.unwrap();
+    talk
+}
+
+/// KEY: where others read: it becomes his task, told and asked in his direct messages, and nothing is said of it there.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_he_says_in_a_channel_is_told_to_him_alone() {
+    let j = jev();
+    let r = mentions(&j, milk(), true);
+    let dm = parent_session(&r.core);
+    let talk = says_in_a_channel(&r, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let t = planned(&r).remove(0);
+    assert_eq!(
+        t.origin.session, talk,
+        "a run of it takes that conversation's marks"
+    );
+    let there = r.core.outbox.open_for("discord:channel:77");
+    let said: Vec<String> = there
+        .iter()
+        .map(|a| crate::outbox::body_of(a).to_string())
+        .collect();
+    assert!(!said.iter().any(|b| b.contains("Buy milk")), "{said:?}");
+    let (c, _) = asked(&r);
+    let post = r
+        .core
+        .kernel
+        .outbox_action(c.post.as_deref().unwrap())
+        .unwrap()
+        .unwrap();
+    assert!(!format!("{post:?}").contains("channel:77"), "{post:?}");
+    // Nor in a row or an event of that conversation: the frame is Home's.
+    let rows = r.core.store.scope_after(&talk, 0).unwrap();
+    let named = rows
+        .iter()
+        .filter(|x| String::from_utf8_lossy(&x.payload).contains("Buy milk"));
+    assert_eq!(named.count(), 0);
+    assert_ne!(talk, dm);
+}
+
+/// KEY (review 1): his answer to what he said where others read goes into no record of that conversation either.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_about_a_channels_words_stays_out_of_the_channel() {
+    let j = jev();
+    let r = mentions(&j, milk(), true);
+    let _dm = parent_session(&r.core);
+    let talk = says_in_a_channel(&r, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (c, a) = asked(&r);
+    let post = c.post.clone();
+    his(&r, answer(&c, &a, HelpHow::Remind)).await;
+    let (c, a) = asked(&r);
+    assert!(!a.open() && c.post != post, "the message is written over");
+    his(&r, json!({"do": "undo", "id": c.undo()})).await;
+    let rows = r.core.store.scope_after(&talk, 0).unwrap();
+    let named = (rows.iter())
+        .filter(|x| String::from_utf8_lossy(&x.payload).contains("Buy milk"))
+        .count();
+    assert_eq!(named, 0);
+}
+
+/// KEY (review 1): the call names nothing, and the judge finds it on his list all the same: it is not made twice, nor again
+/// after he took it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_on_his_list_is_not_made_twice() {
+    let j = jev();
+    let r = mentions(&j, milk(), false);
+    let s = parent_session(&r.core);
+    let add = json!({"do": "add", "to": "inbox", "title": "Milk for the week"});
+    his(&r, add).await;
+    j.script("same", Jev::Noul(0.95));
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it was looked at", || worked_through(&r)).await;
+    assert_eq!(planned(&r).len(), 1);
+    assert!(told(&r).iter().all(|c| c.asks.is_empty()));
+}
+
+/// KEY (review 1): a kind that the judge says this is none of assumes nothing, whatever the call named it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_alone_assumes_nothing() {
+    let j = jev();
+    let r = mentions(&j, milk(), true);
+    let look = theseus_protocol::help::HabitAnswer {
+        how: HelpHow::Look,
+        slot: None,
+    };
+    let mut all = vec![];
+    for t in ["a", "b", "c"] {
+        habits::answered(&mut all, "things to buy", t, look, 1);
+    }
+    (r.core.store.append(&[habits::record(&all).unwrap()])).unwrap();
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (_, a) = asked(&r);
+    assert!(a.open());
+    assert!(look::all(&r.core.store).unwrap().is_empty());
+}
+
+/// KEY (review 1): a call that was paid for counts in the day's limit, whatever came of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paid_call_counts_though_nothing_came_of_it() {
+    let j = jev();
+    let down = j.clone();
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if !asks_for_the_form(req) {
+                return Scripted::text("Fine.");
+            }
+            // The judge is gone by the time the words are there.
+            down.set_mode(theseus_judge::fake::FakeMode::Status(500));
+            let things = json!({"things": *milk().lock().unwrap()});
+            Scripted::tools("", &[("t_form", heard::words::TOOL, things)])
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it was tried", || !noted(&r).is_empty()).await;
+    assert_eq!(noted(&r)[0]["failed"], "no_judgment");
+    assert!(planned(&r).is_empty());
+    let h = heard::waiting(&r.core.store).unwrap().remove(0);
+    assert_eq!(h.tries, 1, "it is tried again later");
+}
+
+/// KEY: the turn wrote it down itself: one task, one message, and the one question is about that.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_turn_wrote_down_is_not_made_twice() {
+    let j = jev();
+    let one = json!({"piece": "I need to buy milk", "title": "buy milk", "when": "", "remind": "",
+                     "there": "D1", "kind": "things to buy"});
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if asks_for_the_form(req) {
+                let things = json!({"things": [one]});
+                return Scripted::tools("", &[("t_form", heard::words::TOOL, things)]);
+            }
+            if answers_a_call(req) {
+                return Scripted::text("It is on your list.");
+            }
+            let ask = json!({"title": "Milk", "owner": "owner"});
+            Scripted::tools("", &[("t_ask", "task_create", ask)])
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "he is asked", || {
+        worked_through(&r) && told(&r).iter().any(|c| !c.asks.is_empty())
+    })
+    .await;
+    let all = planned(&r);
+    assert_eq!(all.len(), 1, "{all:#?}");
+    let c = told(&r);
+    assert_eq!((c.len(), c[0].asks.len()), (1, 1), "{c:#?}");
+    assert_eq!(c[0].asks[0].title, "Milk");
+}
+
+/// KEY: his answer in words counts like a press, also as a quick reply, and is taken by the question that was open.
+#[tokio::test(flavor = "multi_thread")]
+async fn his_answer_in_words_counts_like_a_press() {
+    let j = jev();
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if asks_for_the_form(req) {
+                let things =
+                    json!({"things": [thing("I need to buy milk", "buy milk", "things to buy")]});
+                return Scripted::tools("", &[("t_form", heard::words::TOOL, things)]);
+            }
+            let tool = req.tools.iter().find(|t| t["name"] == "chat_task_help");
+            match tool {
+                Some(t) if !answers_a_call(req) => {
+                    let list = t["description"].as_str().unwrap();
+                    let id = list
+                        .rsplit("\n- `")
+                        .next()
+                        .unwrap()
+                        .split('`')
+                        .next()
+                        .unwrap();
+                    let input =
+                        json!({"answers": [{"task": id, "how": "remind", "when": "in 3d"}]});
+                    Scripted::tools("", &[("t_help", "chat_task_help", input)])
+                }
+                _ => Scripted::text("Fine."),
+            }
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "he is asked", || worked_through(&r)).await;
+    j.script("todo", Jev::Noul(0.02));
+    he_says(&r, &s, "remind me on sunday").await;
+    let (c, a) = asked(&r);
+    assert!(!a.open(), "{a:?}");
+    assert_eq!(told(&r).len(), 1, "no second message for the answer");
+    assert!(c.said().contains("with a reminder on"), "{}", c.said());
+    assert_eq!(reminders(&r), ["⚑ Buy milk"]);
+    // Answered, the tool is gone from his next turn.
+    he_says(&r, &s, "thanks").await;
+    let last = r.model.requests.lock().unwrap().last().unwrap().clone();
+    assert!(!last.tools.iter().any(|t| t["name"] == "chat_task_help"));
+}
+
+/// KEY: looking into it is a run that is offered what reads and nothing else, with its own small budget; the task stays his,
+/// and what it found is on it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_reads_and_puts_what_it_found_on_the_task() {
+    let j = jev();
+    let r = mentions(
+        &j,
+        form(&[thing(
+            "I want to learn to sail",
+            "learn to sail",
+            "things to learn",
+        )]),
+        false,
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I want to learn to sail").await;
+    until(&r, "he is asked", || worked_through(&r)).await;
+    let (c, a) = asked(&r);
+    his(&r, answer(&c, &a, HelpHow::Look)).await;
+    let found = || more::get(&r.core.store, &a.task).unwrap().found;
+    until(&r, "it is looked into", || found().is_some()).await;
+    let f = found().unwrap();
+    assert!(
+        !f.failed && f.text.contains("https://boats.example/may"),
+        "{f:?}"
+    );
+    let t = graph::get(&r.core.store, &a.task).unwrap().unwrap();
+    assert_eq!((t.owner.as_str(), t.state), ("owner", TaskState::Accepted));
+    let v = stands(&r, &a.task);
+    assert_eq!(
+        (v.stage, v.helps.as_deref()),
+        (Stage::WithYou, Some("Theseus looked into it"))
+    );
+    assert!(look::all(&r.core.store).unwrap().is_empty());
+    let sent = r.model.requests.lock().unwrap();
+    let run = sent
+        .iter()
+        .find(|q| first_user(q).contains("Look into this task"))
+        .unwrap();
+    for t in &run.tools {
+        let name = t["name"].as_str().unwrap().replacen('_', ".", 1);
+        assert!(
+            look::TOOLS.contains(&name.as_str()),
+            "{name} is offered to a look"
+        );
+    }
+    let e = r
+        .core
+        .kernel
+        .execution(
+            &graph::execution_of(
+                &graph::get(&r.core.store, &graph::of_session(&f.run))
+                    .unwrap()
+                    .unwrap(),
+            )
+            .unwrap(),
+        )
+        .unwrap()
+        .unwrap();
+    assert!(e.budget.limit_micros <= look::BUDGET, "{:?}", e.budget);
+}
+
+/// KEY: his words alone begin no run where he is asked before every start: it is what is offered first. With "auto" they do.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_out_of_his_words_begins_by_itself_only_with_auto() {
+    for auto in [false, true] {
+        let j = jev();
+        let choice = |o: &str| Jev::Choice {
+            option: o.into(),
+            confidence: 0.95,
+        };
+        j.script("said", choice("look"));
+        j.script("fits", choice("look"));
+        let r = mentions(
+            &j,
+            form(&[thing(
+                "a course in sailing",
+                "a course in sailing",
+                "courses",
+            )]),
+            auto,
+        );
+        let s = parent_session(&r.core);
+        he_says(
+            &r,
+            &s,
+            "see what there is: a course in sailing, I'll pick one",
+        )
+        .await;
+        until(&r, "it was looked at", || worked_through(&r)).await;
+        let c = told(&r).remove(0);
+        match auto {
+            false => {
+                assert_eq!(c.asks[0].question(), "Shall I look into it?");
+                assert!(look::all(&r.core.store).unwrap().is_empty());
+            }
+            true => {
+                assert!(c.asks.is_empty(), "{c:?}");
+                let id = c.lines[0].ids[0].clone();
+                let found = || more::get(&r.core.store, &id).unwrap().found.is_some();
+                until(&r, "it is looked into", found).await;
+            }
+        }
+    }
+}
+
+/// KEY: the same answer three times for the same kind of thing, and the next is done and told, not asked; an Undo takes the
+/// assumption off, also where the task has to stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_learns_what_he_always_answers() {
+    let j = jev();
+    let things = form(&[]);
+    let r = mentions(&j, things.clone(), false);
+    let s = parent_session(&r.core);
+    for (n, what) in ["milk", "eggs", "rope", "nails"].into_iter().enumerate() {
+        *things.lock().unwrap() = vec![thing(what, what, "things to buy")];
+        if n > 0 {
+            // The judge finds the kind he was asked about before.
+            let same = Jev::Choice {
+                option: "k0".into(),
+                confidence: 0.95,
+            };
+            j.script("kind", same);
+        }
+        he_says(&r, &s, &format!("still have to get {what}")).await;
+        until(&r, "it is worked through", || {
+            worked_through(&r) && noted(&r).len() == n + 1
+        })
+        .await;
+        let c = told(&r).remove(0);
+        if n < 3 {
+            his(&r, answer(&c, &c.asks[0], HelpHow::Keep)).await;
+            continue;
+        }
+        assert!(c.asks.is_empty(), "he is not asked the fourth time: {c:?}");
+        assert!(
+            c.said()
+                .ends_with(", as you always answered for things to buy."),
+            "{}",
+            c.said()
+        );
+        let list = r.core.project_habits().unwrap().habits;
+        assert_eq!(
+            list[0].line(),
+            "things to buy: kept, and nothing said, as you always answered"
+        );
+        his(&r, json!({"do": "undo", "id": c.undo()})).await;
+        let all = habits::all(&r.core.store).unwrap();
+        assert_eq!(habits::assumed(&all, "things to buy"), None);
+    }
+}
+
+/// A message is worked through once, however often it is heard; and one whose turn was lost waits for no end that never comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_worked_through_once() {
+    let j = jev();
+    let r = mentions(&j, milk(), false);
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (c, _) = asked(&r);
+    let nodes = r.core.store.session_nodes(&s).unwrap();
+    let said = nodes
+        .iter()
+        .find(|(_, n)| n.origin == crate::node::Origin::Operator)
+        .unwrap();
+    let again = heard::Heard {
+        session: s.clone(),
+        turn: said.1.turn_id.clone().unwrap(),
+        node: said.1.id.clone(),
+        at_ms: r.core.kernel.now_ms(),
+        judgment: "jdg_again".into(),
+        ..Default::default()
+    };
+    // The call finds it there, whatever it calls it.
+    j.script("same", Jev::Noul(0.95));
+    heard::hear(&r.core.store, again.clone()).unwrap();
+    heard::hear(&r.core.store, again).unwrap();
+    assert_eq!(heard::waiting(&r.core.store).unwrap().len(), 1);
+    r.core.tools.heard.poke();
+    until(&r, "it was looked at again", || {
+        heard::waiting(&r.core.store).unwrap().is_empty() && noted(&r).len() == 2
+    })
+    .await;
+    assert_eq!(planned(&r).len(), 1);
+    assert_eq!(told(&r).len(), 1);
+    assert_eq!(told(&r)[0].id, c.id);
+}

@@ -220,6 +220,7 @@ fn kinds_of(kind: &str) -> Result<Vec<String>, String> {
         let found: Vec<String> = LedgerKind::ALL
             .iter()
             .map(|n| n.as_str())
+            .chain(LedgerKind::GONE.iter().copied())
             .filter(|n| n.starts_with(k))
             .map(String::from)
             .collect();
@@ -230,6 +231,7 @@ fn kinds_of(kind: &str) -> Result<Vec<String>, String> {
     } else {
         match LedgerKind::parse(k) {
             Some(kind) => vec![kind.as_str().to_string()],
+            None if LedgerKind::GONE.contains(&k) => vec![k.to_string()],
             None => return Err(format!("no kind is named `{k}`: {}", families())),
         }
     };

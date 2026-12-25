@@ -123,6 +123,7 @@ pub mod term;
 pub mod thread;
 pub mod thread_route;
 pub mod thread_seal;
+pub mod todo;
 pub mod tool;
 pub mod tools_defer;
 pub mod turn;
@@ -297,7 +298,6 @@ macro_rules! facts {
 
 facts![
     own_bench::TurnReplayed<'static>,
-    own_bench::RouteReplayJudged<'static>,
     turn::TurnStarted<'static>,
     turn::ExecutionOpened<'static>,
     turn::BudgetQuestionSuperseded<'static>,
@@ -319,7 +319,6 @@ facts![
     turn::ContextCompiled<'static>,
     context::Overage<'static>,
     context::Cleared<'static>,
-    recall::RecallShadow<'static>,
     recall::RecallRan<'static>,
     resident::PeakNamed<'static>,
     recall::ArmAssigned<'static>,
@@ -528,7 +527,6 @@ facts![
     judge_runs::JudgeBackfilled<'static>,
     synthesis::SynthesisProposed<'static>,
     synthesis::SynthesisChecked<'static>,
-    synthesis::SynthesisScored<'static>,
     import::ImportBatch<'static>,
     import::ImportErased<'static>,
     import::ImportErasing<'static>,
@@ -653,6 +651,7 @@ facts![
     card::CardProposed<'static>,
     card::CardAnswered<'static>,
     card::CardObserved<'static>,
+    todo::TodoNoted<'static>,
     persona_import::PersonaImported<'static>,
     persona_import::StandingProposalAnswered<'static>,
     standing::StandingAdded<'static>,

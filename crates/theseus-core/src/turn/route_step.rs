@@ -7,8 +7,9 @@
 //!   started at `inbound`, so the turn compiles on the session's profile,
 //!   then waits at most `[routing] max_wait_ms` more. A verdict later than
 //!   that applies to the next message alone (theseus-6n5j), and this turn says `late`. The
-//!   judge off, Jev's breaker open, a slash command, a continuation, a pinned
-//!   turn, or `route.v1` in shadow: no wait. Two continuations are asked, and
+//!   judge off, Jev's breaker open, a slash command or a continuation: no wait. A
+//!   turn whose model a person chose waits so for the split alone, which is asked
+//!   there without the route (issue 176). Two continuations are asked, and
 //!   wait as a message does: a task's first turn about its brief (`brief_step`)
 //!   and a conversation's wake turn about the wake's line (`wake_step`, issue 79).
 //! - **A switch** rebuilds the spec and compiles again on the routed profile;
@@ -34,11 +35,8 @@
 //!   profile, its `routed` cleared, once it does not, or once the owner
 //!   switches the live profile ([`TurnRunner::route_base`]).
 //! - **The owner's correction first** (theseus-q31l, [`correct`]): a turn
-//!   the owner's correction or the live layer steers runs there ahead of the
-//!   verdict, and does not wait for it — **in a place only the owner reads**.
-//!   In a shared place it waits (theseus-3i6d1): the same verdict carries the
-//!   privacy answer, and a steer over the route is not consent to answer a
-//!   guest without it.
+//!   the owner's correction or the live layer steers runs there. The route is
+//!   not asked, as for a pin (issue 176); the split alone is, and waited for.
 
 mod correct;
 mod fan_out_cue;
@@ -60,24 +58,25 @@ use super::*;
 use crate::config::PackMode;
 use crate::correction::{RoutedTurn, Steer, Steering};
 use crate::judge::inbound::{Answered, RouteWait, ROUTE_PACK};
-use crate::places::PlaceClass;
 use crate::routing::effort::{self, EffortDecision};
 use crate::routing::{self, Decision, HoldNext, Reason, Verdict};
 
 /// What a turn holds of routing, from its inbound point to its end.
 #[derive(Default)]
 pub(super) struct RouteState {
-    /// The verdict's channel, until the first compile takes it.
+    /// The route lane's channel, until the first compile takes it.
     pub(super) wait: Option<RouteWait>,
-    /// `route.v1`'s mode for the turn (live, or shadow for a pin).
+    /// The turn's inbound point was reached with the judge on: its first compile decides the route, waits
+    /// for what the lane was asked, and says where the turn ran.
+    pub(super) asked: bool,
+    /// Whether the route was asked for the turn: off for a pin.
     pub(super) mode: Option<PackMode>,
     /// Jev's breaker was open as the turn's asks were begun, read before any of
     /// them went out (`Early::breaker_open`). A message makes five calls to Jev
     /// or more (route, effort, work, split, the batch), and five transient
     /// failures in a row open the breaker, so a turn's own failures can open it
     /// within a millisecond or two of its first compile: read there, the same
-    /// turn was `no_verdict` or `shadow` by which side of the fifth failure the
-    /// read fell on. A turn that asked live is live to its end ([`Self::live`]).
+    /// turn acted or did not by which side of the fifth failure the read fell on. A turn that asked live is live to its end ([`Self::live`]).
     pub(super) breaker_open: bool,
     /// The mode `route_base` read at the turn's start, which the inbound
     /// point takes rather than reading it again.
@@ -304,11 +303,10 @@ fn span(ms: u64) -> String {
 }
 
 impl RouteState {
-    /// `route.v1` acts live for the turn: its pack is canary or live, and Jev's
-    /// breaker was closed when the turn asked. The turn's own failed calls do
-    /// not change it; a turn that began with the breaker open is `shadow`.
+    /// `route.v1` acts for the turn: its pack is on, and Jev's breaker was
+    /// closed when the turn asked. The turn's own failed calls do not change it.
     pub(super) fn live(&self) -> bool {
-        self.mode.unwrap_or(PackMode::Shadow) >= PackMode::Canary && !self.breaker_open
+        self.mode == Some(PackMode::Live) && !self.breaker_open
     }
 }
 
@@ -339,10 +337,9 @@ impl EffortAt {
 }
 
 impl RouteState {
-    /// Routing has the turn's route to decide: the inbound point asked
-    /// `route.v1`, and the first compile has not read its verdict yet.
+    /// The first compile has still to decide where the turn runs, and may be made again.
     pub(super) fn deciding(&self) -> bool {
-        self.wait.is_some() || self.defer_persist
+        self.asked || self.defer_persist
     }
 }
 
@@ -363,6 +360,8 @@ pub struct Waited {
     pub answered: Option<tokio::time::Instant>,
     /// The reply's shape the verdict's judgment answered (issue 131).
     pub shape: Option<crate::judge::quick::Shape>,
+    /// What the split was answered.
+    pub split: Option<crate::routing::Pick>,
 }
 
 /// The row's times (theseus-ddbi), and the compile's estimate it was made at.
@@ -430,29 +429,30 @@ fn before_first_compile(session_id: &str) {
 /// started before the compile, so its time runs beside it.
 pub async fn beside<F: Future>(
     compile: F,
-    rx: &mut RouteWait,
+    rx: &mut Option<RouteWait>,
     max_wait: Duration,
     wait: bool,
 ) -> (F::Output, Waited) {
     let out = compile.await;
     let t0 = tokio::time::Instant::now();
-    let came = match wait {
-        true => match tokio::time::timeout(max_wait, &mut *rx).await {
+    let came = match (rx.as_mut(), wait) {
+        (None, _) => Some(None),
+        (Some(rx), true) => match tokio::time::timeout(max_wait, rx).await {
             Ok(Ok(a)) => Some(Some(a)),
             Ok(Err(_)) => Some(None),
             Err(_) => None,
         },
-        false => match rx.try_recv() {
+        (Some(rx), false) => match rx.try_recv() {
             Ok(a) => Some(Some(a)),
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => Some(None),
             Err(tokio::sync::oneshot::error::TryRecvError::Empty) => None,
         },
     };
     let waited = t0.elapsed();
-    let (got, answered, shape) = match came {
-        Some(Some(a)) => (Got::Verdict(a.verdict), Some(a.at), a.shape),
-        Some(None) => (Got::Verdict(None), None, None),
-        None => (Got::Late, None, None),
+    let (got, answered, shape, split) = match came {
+        Some(Some(a)) => (Got::Verdict(a.verdict), Some(a.at), a.shape, a.split),
+        Some(None) => (Got::Verdict(None), None, None, None),
+        None => (Got::Late, None, None, None),
     };
     (
         out,
@@ -461,21 +461,22 @@ pub async fn beside<F: Future>(
             waited,
             answered,
             shape,
+            split,
         },
     )
 }
 
 impl TurnRunner {
-    /// `route.v1`'s mode for a turn: `[routing]` over the judge's ladder, and
-    /// shadow for a turn whose profile the owner chose.
+    /// Whether `route.v1` is asked for a turn: `[routing]` over the judge's ladder, and
+    /// never for a turn whose profile the owner chose, whose choice stands (issue 176).
     pub(super) fn route_mode(&self, target: &Target, session: &str) -> PackMode {
         let m = self.cfg.routing.pack_mode(
             self.judge
-                .mode_for(&self.judge.placed_draft(ROUTE_PACK, session), session)
+                .mode_for(&self.judge.placed(ROUTE_PACK, session), session)
                 .mode,
         );
         match target.chosen {
-            Some(_) => m.min(PackMode::Shadow),
+            Some(_) => PackMode::Off,
             None => m,
         }
     }
@@ -530,8 +531,8 @@ impl TurnRunner {
             return (target, None);
         }
         let mode = self.route_mode(&target, &session.session_id);
-        if mode < PackMode::Canary || !self.judge.reachable() {
-            // Before the ladder's warm read route.v1 judges in shadow
+        if mode == PackMode::Off || !self.judge.reachable() {
+            // Before the ladder's warm read route.v1 is not asked
             // (theseus-289c): this turn runs at its base, and the move is
             // kept for the read ladder to answer.
             if self.judge.ladder().is_loaded() || !self.judge.config().enabled {
@@ -543,7 +544,7 @@ impl TurnRunner {
         let target = match routed {
             Some(p) if p != target.profile => self
                 .resolve_target(&target.profile, Some(p), None, None)
-                .map(|moved| moved.speaking_as(&target))
+                .map(|moved| self.look_target(&session.session_id, moved.speaking_as(&target)))
                 .unwrap_or(target),
             _ => target,
         };
@@ -586,6 +587,7 @@ impl TurnRunner {
         images: bool,
         breaker_open: bool,
     ) {
+        t.route.asked = wait.is_some() || t.target.chosen.is_some() || t.route.steer.is_some();
         t.route.wait = wait;
         t.route.mode = Some(mode);
         t.route.images = images;
@@ -693,9 +695,10 @@ impl TurnRunner {
     ) -> Result<Result<Compiled, Failure>> {
         // The compile step's future is boxed (situations' join fix, 35a):
         // inline, the turn's future overflowed a 2 MiB stack in debug builds.
-        let Some(rx) = t.route.wait.take().filter(|_| i == 0) else {
+        let (asked, rx) = (std::mem::take(&mut t.route.asked), t.route.wait.take());
+        if !asked || i != 0 {
             return Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i)).await;
-        };
+        }
         #[cfg(test)]
         before_first_compile(t.tc.session_id);
         let mut compiled = self
@@ -790,39 +793,37 @@ impl TurnRunner {
         strip: Option<&'static str>,
         overflow: Option<&Overflowed>,
         i: u32,
-        mut rx: RouteWait,
+        mut rx: Option<RouteWait>,
     ) -> Result<Result<Compiled, Failure>> {
         let live = t.route.live();
         // Jev known unreachable (its last try failed to connect, and nothing
         // has answered since): no verdict will come in time, so the turn
         // does not wait for one (theseus-otny).
-        let unreachable = live && self.judge.jev_unreachable();
-        // A steered turn runs where the owner said: it waits for no verdict.
-        let steering = t.route.steer.take().filter(|_| live);
-        // Except where a guest can read the answer. The one verdict carries
-        // the privacy answer beside the route, and that one is not the
-        // owner's steer to override: in a shared place a steered turn waits
-        // for it as any other turn does, and only in a place the owner alone
-        // reads (the DM, the CLI, the web UI) does the steer keep its
-        // no-wait (theseus-3i6d1).
-        let waits = steering.is_none() || t.tc.class == PlaceClass::Shared;
-        t.route.defer_persist = live;
+        let unreachable = self.judge.jev_unreachable();
+        // A steered turn runs where the owner said: its wait, if any, is for the split alone.
+        let steering = t.route.steer.take();
+        let routes = live && steering.is_none();
+        t.route.defer_persist = true;
         let max_wait = Duration::from_millis(self.cfg.routing.max_wait_ms);
+        let wait = rx.is_some() && !unreachable && !t.route.breaker_open;
         let compile = Box::pin(self.compile_step(t, session, spec, force, strip, overflow, i));
-        let wait = (live && !unreachable && waits) || self.judge.pins_wait();
         let (compiled, w) = beside(compile, &mut rx, max_wait, wait).await;
         // Missed: the turn decides without its own verdict (theseus-ddbi).
-        let late = live && waits && w.got == Got::Late;
-        if live && waits {
+        let late = routes && w.got == Got::Late;
+        if routes {
             self.judge.record_route_wait(w.waited, late);
         }
-        let timed = Timed::of(&w, late, t.started);
-        let (got, shape) = (w.got, w.shape);
+        // The row's times are the route's own; a turn that asked no route waited, if at all, for the split.
+        let timed = match routes {
+            true => Timed::of(&w, late, t.started),
+            false => Timed::default(),
+        };
+        let (got, shape, split) = (w.got, w.shape, w.split);
         t.route.defer_persist = false;
         let compiled = match compiled? {
             Ok(c) => c,
             Err(f) => {
-                let seen = (got, live, unreachable);
+                let seen = (got, live, live && unreachable);
                 let held = self.held(t, f, seen, rx, session, (timed, steering.as_ref()));
                 return Ok(Err(held));
             }
@@ -834,7 +835,7 @@ impl TurnRunner {
             live,
             rx,
             session.last_turn_id.as_deref(),
-            unreachable,
+            live && unreachable,
         );
         let ask = (&steering, &verdict, reason);
         let at = EffortAt::inbound(reason.is_none());
@@ -855,7 +856,8 @@ impl TurnRunner {
         // The fit weighs a pick by the request as it would be compiled for it (issue 131, `quick`).
         self.shaped(t, shape, (&steering, verdict.as_ref(), reason), &compiled);
         // Jev's tool picks (issue 137), where the route's wait ends (`picks_after_route`).
-        self.picks_after_route(t, wait).await;
+        // A turn that asked no route waits for them itself.
+        self.picks_after_route(t, wait && routes).await;
         let (decision, cold, detour) = self.decide(t, session, ask, &compiled, warm.as_deref());
         t.route.cold = cold;
         t.route.detour = detour;
@@ -876,30 +878,27 @@ impl TurnRunner {
         self.injection_read(t, verdict.as_ref(), reason);
         self.raise_tools(t, verdict.as_ref().filter(|_| reason.is_none()));
         self.engage_verdict(t, verdict.as_ref());
-        self.record_route(
-            t,
-            verdict.as_ref(),
-            decision.as_ref(),
-            reason,
-            Timed {
-                est_tokens: compiled.est_tokens,
-                ..timed
-            },
-            steering.as_ref(),
-        );
-        self.note_routed(t, verdict.as_ref(), decision.as_ref());
-        let class = verdict.as_ref().filter(|_| reason.is_none());
-        self.fan_out_cue(t, spec, class);
+        let est_tokens = compiled.est_tokens;
+        let timed = Timed {
+            est_tokens,
+            ..timed
+        };
+        let read = (verdict.as_ref(), decision.as_ref(), reason);
+        self.routed(t, read, timed, steering.as_ref());
+        self.fan_out_cue(t, spec, split.as_ref());
         // Who answers, the coding hint and the fan-out cue, now decided, in the harness's block beside the
         // message: a block that changed is laid again, and the first compile is not the call's.
         let relaid = self.now_relaid(t, spec)?;
-        if live {
+        if routes {
             // A routed turn: the owner's pin of another profile within 10
             // minutes after it counts on route.v1's ladder (26a).
             let ran = decision
                 .as_ref()
                 .map_or(base.as_str(), |d| d.profile.as_str());
             self.judge.set_routed(t.tc.session_id, ran);
+        } else if live {
+            // His correction answered the routed turn before it.
+            self.judge.held(t.tc.session_id);
         }
         let again = (force, strip, overflow);
         let Some(d) = decision else {
@@ -936,7 +935,7 @@ impl TurnRunner {
             return None;
         }
         let target = match self.resolve_target(base, Some(&d.profile), None, None) {
-            Ok(tg) => tg.speaking_as(t.target),
+            Ok(tg) => self.look_target(t.tc.session_id, tg.speaking_as(t.target)),
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), profile = %d.profile, "routing: the profile did not resolve; the session's own runs");
                 return None;
@@ -973,20 +972,35 @@ impl TurnRunner {
         t: &mut Turn<'_>,
         f: Failure,
         (got, live, unreachable): (Got, bool, bool),
-        rx: RouteWait,
+        rx: Option<RouteWait>,
         session: &SessionRecord,
         (timed, steering): (Timed, Option<&Steering>),
     ) -> Failure {
         let last = session.last_turn_id.as_deref();
         let (verdict, reason) = self.read_verdict(t, got, live, rx, last, unreachable);
-        self.record_route(t, verdict.as_ref(), None, reason, timed, steering);
-        self.note_routed(t, verdict.as_ref(), None);
+        self.routed(t, (verdict.as_ref(), None, reason), timed, steering);
         f
     }
 
+    /// The turn in the route's books: its `route.decided` row, and the correction memory's note. None for a turn
+    /// that had no route to decide: routing off, and nobody chose its model.
+    fn routed(
+        &self,
+        t: &mut Turn<'_>,
+        (verdict, decision, reason): (Option<&Verdict>, Option<&Decision>, Option<Reason>),
+        timed: Timed,
+        steering: Option<&Steering>,
+    ) {
+        let on = self.cfg.routing.pack_mode(PackMode::Live) == PackMode::Live;
+        if t.route.mode != Some(PackMode::Live) && !(on && t.target.chosen.is_some()) {
+            return;
+        }
+        self.record_route(t, verdict, decision, reason, timed, steering);
+        self.note_routed(t, verdict, decision);
+    }
+
     /// The verdict the turn reads, or why it has none: its own, else a late
-    /// one of the session's last message; a pin's or shadow's is recorded
-    /// only. A wait that ended first leaves the verdict to the next message.
+    /// one of the session's last message. A wait that ended first leaves the verdict to the next message.
     /// Every message takes the session's late verdict, and keeps it only when
     /// it was asked for `last_turn`, the session's turn just before this one:
     /// a late verdict applies to the next message alone, never to a later one
@@ -996,21 +1010,20 @@ impl TurnRunner {
         t: &Turn<'_>,
         got: Got,
         live: bool,
-        rx: RouteWait,
+        rx: Option<RouteWait>,
         last_turn: Option<&str>,
         unreachable: bool,
     ) -> (Option<Verdict>, Option<Reason>) {
         let sid = t.tc.session_id;
         let stale = self.judge.take_late(sid);
         let late = || stale.filter(|v| Some(v.turn.as_str()) == last_turn);
-        let recorded = match t.target.chosen {
+        let unasked = match t.target.chosen {
             Some(_) => Reason::Pinned,
-            None => Reason::Shadow,
+            None => Reason::NoVerdict,
         };
         match (got, live) {
+            (_, false) => (None, Some(unasked)),
             (Got::Verdict(Some(v)), true) => (Some(v), None),
-            (Got::Verdict(v), false) => (v, Some(recorded)),
-            (Got::Late, false) => (None, Some(recorded)),
             (Got::Verdict(None), true) => match late() {
                 Some(v) => (Some(v), None),
                 None => (None, Some(Reason::NoVerdict)),
@@ -1021,6 +1034,7 @@ impl TurnRunner {
                 // A brief's late verdict picks nothing, now or for a later message.
                 let keep = !t.route.brief;
                 tokio::spawn(async move {
+                    let Some(rx) = rx else { return };
                     if let Ok(Answered {
                         verdict: Some(v), ..
                     }) = rx.await
@@ -1329,7 +1343,7 @@ impl TurnRunner {
         let applied = e
             .filter(EffortDecision::applied)
             .and_then(|e| e.sent.or(e.ran));
-        // A pinned turn is asked no effort (`unasked_when_pinned`), so it holds no decision: the row
+        // A pinned turn is asked no effort, so it holds no decision: the row
         // says the profile's own that its request carries, as a recorded-only decision would.
         let row_effort = e.or_else(|| (reason == Reason::Pinned).then(|| self.own_effort(t)));
         let ran = self.ran_of(&profile);
@@ -1757,7 +1771,6 @@ mod tests {
             persona: None,
             model: None,
             work: None,
-            split: None,
         }
     }
 
@@ -1765,7 +1778,8 @@ mod tests {
     /// turn's start, or never. Returns when the call is released, in ms.
     async fn release(at: Option<u64>) -> (u64, Got) {
         let t0 = tokio::time::Instant::now();
-        let (tx, mut rx) = tokio::sync::oneshot::channel();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let mut rx = Some(rx);
         tokio::spawn(async move {
             match at {
                 Some(ms) => {
@@ -1773,6 +1787,7 @@ mod tests {
                     let _ = tx.send(Answered {
                         verdict: Some(v("chat")),
                         shape: None,
+                        split: None,
                         at: tokio::time::Instant::now(),
                         cost_micros: 0,
                     });
@@ -1815,12 +1830,14 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn nothing_sent_waits_for_nothing() {
         let t0 = tokio::time::Instant::now();
-        let (tx, mut rx) = tokio::sync::oneshot::channel::<Answered>();
+        let (tx, rx) = tokio::sync::oneshot::channel::<Answered>();
+        let mut rx = Some(rx);
         drop(tx);
         let (_, w) = beside(async {}, &mut rx, Duration::from_millis(200), true).await;
         assert_eq!((t0.elapsed().as_millis(), w.got), (0, Got::Verdict(None)));
         assert!(w.answered.is_none());
-        let (_tx, mut rx) = tokio::sync::oneshot::channel::<Answered>();
+        let (_tx, rx) = tokio::sync::oneshot::channel::<Answered>();
+        let mut rx = Some(rx);
         let (_, w) = beside(async {}, &mut rx, Duration::from_millis(200), false).await;
         assert_eq!((t0.elapsed().as_millis(), w.got), (0, Got::Late));
     }

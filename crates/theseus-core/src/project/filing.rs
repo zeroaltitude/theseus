@@ -51,6 +51,16 @@ impl Ended {
         }
     }
 
+    /// These were written into the Inbox after a turn of `session` (`heard.rs`).
+    pub fn left<'t>(&self, session: &str, tasks: impl Iterator<Item = &'t TaskRecord>) {
+        let its: Vec<(String, u64)> = (tasks.filter(|t| in_the_inbox(t)))
+            .map(|t| (t.id.clone(), t.version))
+            .collect();
+        if !its.is_empty() {
+            self.all().ended.push((session.into(), its));
+        }
+    }
+
     /// The turn in `session` has ended.
     pub fn push(&self, session: &str) {
         let mut all = self.all();

@@ -230,6 +230,34 @@ pub enum PlanAct {
     Seen {
         changes: std::collections::BTreeMap<String, u32>,
     },
+    /// His answer to the question about a new task (`PlanChange::asks`): once, and only while the task stands as it stood when
+    /// he was asked.
+    Answer {
+        /// The change that asked, `und_…`.
+        id: String,
+        task: String,
+        /// Which of its choices, from 0; none where he says it in his own words, with `how` and `when`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        choice: Option<u32>,
+        /// `keep`, `remind`, `look` or `do`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        how: Option<String>,
+        /// When he is to be reminded, in `wake.at`'s words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        when: Option<String>,
+    },
+    /// What is assumed for a kind of thing (`help::Habit`): `keep`, `remind`, `look`, or `ask`, to be asked again.
+    Habit {
+        kind: String,
+        how: String,
+        /// For a reminder: the kind of time (`this_evening`, `weekend`, `hour_before`…).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        slot: Option<String>,
+    },
     /// Give back what `id` changed: one act of his, or all that one turn of Theseus's did. A task that was changed again
     /// since stays as it is, and is named.
     Undo {
@@ -295,6 +323,10 @@ pub struct PlanActResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub ends: Option<PlanEnds>,
+    /// For an answer: the change that asked, as it stands now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub told: Option<PlanChange>,
     /// For a start that is only looked at (`look`): what the run will be told, whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -356,6 +388,9 @@ pub struct PlanChange {
     pub seen: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub undone: bool,
+    /// What he is asked about the new ones of it, once; the last of it stays when it is answered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asks: Vec<crate::help::PlanAsk>,
     /// Where its tasks are now, each place once: read with the list, and not kept.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<PlanPlace>,

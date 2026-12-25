@@ -77,7 +77,7 @@ mod told;
 pub(crate) use capture_card::{buttons as capture_buttons, card_of as capture_card};
 pub(crate) use horizon::{answers_of as horizon_answers, buttons as horizon_buttons};
 pub(crate) use onto_card::{buttons as onto_buttons, write_of as onto_write};
-pub(crate) use plans::{told as plan_told, undo_button as plan_buttons};
+pub(crate) use plans::{told as plan_told, told_buttons as plan_buttons};
 pub(crate) use remind::{buttons as remind_buttons, text as remind_text};
 pub(crate) use source::source_buttons;
 pub(crate) use told::buttons as told_buttons;

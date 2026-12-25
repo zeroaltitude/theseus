@@ -660,14 +660,14 @@ pub fn prepared(pack: &Pack, case: &Case) -> Prepared {
         .expect("a route family pack's builder reads the inbound input")
 }
 
-/// A case's ask: the pack's questions over its state, in shadow, with
+/// A case's ask: the pack's questions over its state, measured, with
 /// `context`'s fields beside the case's id (the judgment's own context).
 pub fn ask(pack: &Arc<Pack>, case: &Case, context: &Value) -> Ask {
     let mut ctx = json!({"case": case.id});
     if let (Some(m), Some(c)) = (ctx.as_object_mut(), context.as_object()) {
         m.extend(c.iter().map(|(k, v)| (k.clone(), v.clone())));
     }
-    Ask::new(pack.clone(), &prepared(pack, case), Mode::Shadow, ctx)
+    Ask::new(pack.clone(), &prepared(pack, case), Mode::Measured, ctx)
 }
 
 /// One question of one case, graded.

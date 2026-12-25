@@ -7,7 +7,7 @@ use theseus_protocol::{
     OntologyPersonNotSameListParams, OntologyPersonNotSameParams,
 };
 
-use crate::tests_categorize::{rig, Rig};
+use crate::tests_exchange_end::{rig, Rig};
 
 fn add(r: &Rig, name: &str) -> String {
     let p = OntologyCategoryAddParams {

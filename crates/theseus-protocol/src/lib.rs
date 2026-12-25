@@ -63,6 +63,7 @@ pub mod plain;
 pub use plain::PlainWords;
 pub mod config_history;
 pub mod config_whole;
+pub mod help;
 pub mod inspect;
 pub mod job_follow;
 pub mod jsonrpc;
@@ -994,7 +995,7 @@ pub struct TurnSubmitResult {
     /// The turn ran without new input (a continuation: late results, a confirm answer, a restart).
     #[serde(default)]
     pub continuation: bool,
-    /// The notes recall put in front of the model this turn (M6 30b: canary and live; never shadow).
+    /// The notes recall put in front of the model this turn (M6 30b).
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub recalled: u32,
     /// How routing placed the turn (M5 25e); absent when it was not asked.

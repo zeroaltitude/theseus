@@ -5,15 +5,14 @@
  */
 export type OntologyNever = { 
 /**
- * What `ontology.never.undo` names (`topic:<name>`, `person:<name>`,
- * `session:<id>`, the name folded).
+ * What `ontology.never.undo` names (`person:<name>`, the name folded).
  */
 key: string, 
 /**
- * `topic`, `person` or `session`.
+ * `person`, or `pair` for two people who are not one.
  */
 kind: string, 
 /**
- * The name as the owner saw it (a session's: its id).
+ * The name as the owner saw it.
  */
 name: string, who: string, at_ms: number, note?: string, };

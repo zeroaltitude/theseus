@@ -185,6 +185,57 @@ it back. It is no yes of his. A project that is closed lets go of the conversati
 next. `project.week` answers with it, and a project's weekly review is that text, posted by its routine. No model is asked,
 so a review costs nothing and has no budget.
 
+## What he mentions becomes a task (issue 167)
+
+"I need to buy milk", in passing, is enough. Four steps, each in one place.
+
+- **Heard.** `todo.v1` rides the request that his message already gets (`judge/inbound.rs`): does it name something he means
+  to do, or has scheduled? It is asked only of what the owner typed himself, wherever it is he (`Expected::note_his`, noted by
+  the same check a press there passes): never of a task's turn, a wake's, or another program's. A yes is one entry of META
+  `todo.heard` and nothing else.
+- **Written down, once the turn has ended** (`project/heard.rs`), since the turn itself may have written it down, set the
+  reminder, or done it. A small model puts the message into its things (`heard/words.rs`; `[tasks] notes_usd_per_day`), and
+  code holds it to his words: the piece must be in the message, each word of the title in that piece, the date must read. Then
+  the judge looks at each thing again (`help.v1`): is it his, is it still ahead, is that its date, is it there already? One
+  frame, under the `plan` lock, writes the tasks, what he is told and asked, and takes the entry away, so a message is worked
+  through once whatever stops in between. What he took back is there too, and is not made again. **With no judge, no model or
+  no money nothing is made**; it is tried three times, and the row `todo.noted` says so.
+- **Told and asked once**, in the turn's one message with its one Undo (`PlanChange::asks`): "“Buy milk” is added to the
+  Inbox, and yours to do. Shall I remind you?" with a few answers, what fits best first. Several new things are one message with
+  a menu each. **No answer is "just keep it"**: nothing waits, nothing is asked again, and nothing is said of it at its date.
+  Where his own words say what he wants done, he is not asked.
+- **An answer** (`PlanAct::Answer`) is one act, whether he presses it or says it (`chat.task_help`, a tool that is there only
+  while such a question of the last day is open). It is taken once, and only while the task reads as it did when he was asked.
+
+Where others read, nothing is said of it: the frame, its rows and its events are Home's, and he is told in his direct
+messages. The task's origin is that conversation, so a run under it takes its labels.
+
+**What Theseus does about a task** is `PlanMore::help` (`theseus_protocol::help`): *keep*, *remind*, *look*; the last two may
+hold together, and *do* is the task being Theseus's. It is his to say, by his hand or in his own words in a turn he began that
+read nothing of others. `help::reminds_at` is the one rule for when a task reminds him: setting, moving, delivering and
+promising a reminder all ask it. A project may have a help that what he puts into it starts with.
+
+**Look into it** (`project/look.rs`) is a run under the task that only reads (`look::TOOLS`: files, the web, what was said
+before, his calendar), for $0.50 at most; a call that could pass that is not made. The task stays his, and what the run found
+is on it, a few lines with their links. Without a press it begins only where `[tasks] start = "auto"` and the word is his.
+
+**It learns** (`project/habits.rs`, META `plan.habits`): the judge says which kind of thing it is, of those he was asked about
+before, and three equal answers in a row for a kind are taken for the next one too. He is told what was assumed; an Undo of it
+takes the assumption off, also where the task has to stay. "Do it" is never assumed. The whole list is his to read and change:
+*What Theseus assumes* on Work, `theseus project assumes`, `/project assumes`.
+
+### How well it hears
+
+Measured on 2026-12-24 with invented messages (`fixtures/eval/{todo,help}.v1.json`), one half looked at while the questions
+were worded and the other asked once at the end. Of 30 held-out messages with something of his, 28 were heard; of 30 without,
+26 were left alone. The four were a reminder he asked for, a "suppose I needed to be in Rome", a mail to be drafted that says
+he will come, and a task inside a game. The second look is there for these: of 10 held-out things that were not his it let one
+through (a sentence he only wanted translated), and of 13 that were his it kept 12. Its first held-out half had gone worse for
+what was his (9 of 14), its words were changed for that, and the numbers here are from a second set, written after. Dates are
+the weak side: of 7 that were right it was sure of 4, and a task goes without its date where it is not sure. A time that he
+asks to be reminded at was told from every other date in all six held-out messages about that.
+
 ## Not here
 
-"Look into it" as an answer of its own, learning whose a kind of task is, dragging.
+A reminder at an occasion that is no time ("when the parcel is here"), what Theseus does about a milestone, and learning from
+the tasks made before this.

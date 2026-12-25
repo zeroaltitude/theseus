@@ -206,10 +206,9 @@ pub struct OntologyMembershipResult {
     pub changed: Vec<String>,
 }
 
-/// `ontology.proposals` (M5 28b): what `categorize.v1`, in shadow, proposed
-/// and the operator has not answered: each answered judgment whose `topic`
-/// names a topic its session is not in, or `new_topic`, newest first. Jev
-/// writes no membership; the operator accepts or rejects each.
+/// `ontology.proposals`: the people Jev proposed for a session that the
+/// operator has not answered, newest first. Jev writes no such membership;
+/// the operator accepts or rejects each.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OntologyProposalsParams {
@@ -217,13 +216,12 @@ pub struct OntologyProposalsParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub session_id: Option<String>,
-    /// At most this many (default 50); with `by_person`, this many topics'
-    /// proposals and this many people.
+    /// At most this many (default 50); with `by_person`, this many people.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub limit: Option<u32>,
-    /// People's proposals one row per proposed person (theseus-fvyx), in
-    /// `people`; `proposals` then holds the topics' alone.
+    /// One row per proposed person (theseus-fvyx), in `people`; `proposals`
+    /// is then empty.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub by_person: bool,
@@ -328,7 +326,8 @@ pub fn person_kind() -> String {
     "person".into()
 }
 
-/// One proposal: a `categorize.v1` judgment's `topic` answer.
+/// One proposal: a person `people.v1` or `people_seen.v1` found in a session
+/// (theseus-wy7y).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OntologyProposal {
@@ -339,28 +338,22 @@ pub struct OntologyProposal {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub session_title: Option<String>,
-    /// The topic it proposes (`topic:harbor`); absent for `new_topic`.
+    /// The held person it proposes (`person:<id>`); absent for a new one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub topic: Option<String>,
-    /// The topic's name, as the ontology holds it now.
+    /// The held person's name, as the ontology holds it now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub topic_name: Option<String>,
-    /// Jev's answer was `new_topic`: the messages share a subject no topic
-    /// covers, and the operator names it at accept.
-    pub new_topic: bool,
     /// The top choice's probability.
     pub confidence: f64,
     /// `act`, `confirm`, or `escalate`, by the pack's thresholds.
     pub band: String,
     /// When it was judged.
     pub at_ms: u64,
-    /// A person `people.v1` proposes (theseus-wy7y): absent for a topic's
-    /// proposal. For a held person, `topic` names it (`person:<id>`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub person: Option<ProposedPerson>,
+    /// The person as the judgment read them.
+    pub person: ProposedPerson,
 }
 
 /// A person a proposal names (theseus-wy7y): what the extractor read and Jev
@@ -387,20 +380,13 @@ pub struct ProposedPerson {
 }
 
 /// `ontology.proposal.accept`: the operator's yes to a proposal. The
-/// session joins the topic (an `operator`-origin membership, through the
-/// ontology's write path) and the judgment gets its `judge.label` row, in
-/// one frame. For `new_topic`, `topic` names the topic: an existing one, or
-/// a new one made in the same frame, with `description`.
+/// session joins the person (an `operator`-origin membership, through the
+/// ontology's write path; a new person is declared in the same frame) and the
+/// judgment gets its `judge.label` row, in one frame.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OntologyProposalAcceptParams {
     pub judgment: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub topic: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub description: Option<String>,
     /// A new person's proposal accepted as this person (theseus-fvyx): a
     /// held person by id or name, or else the name of the person the accept
     /// declares; a bare first name beside its full name.
@@ -445,7 +431,7 @@ pub struct OntologyProposalAnswered {
     pub label_id: String,
     /// `accepted` or `rejected`.
     pub label: String,
-    /// The topic the session joined (accept).
+    /// The person the session joined (accept), `person:<id>`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub topic: Option<String>,
@@ -492,9 +478,8 @@ pub struct OntologyPersonMerged {
 }
 
 /// `ontology.proposal.accept_all` (theseus-wy7y): the operator's yes to every
-/// unanswered proposal of a kind at or above a confidence, each as
-/// `ontology.proposal.accept` would take it (a proposal naming a new topic
-/// or person with no name is left for one at a time). People are taken a
+/// unanswered proposal at or above a confidence, each as
+/// `ontology.proposal.accept` would take it. They are taken a
 /// person at a time (theseus-fvyx): each proposed person whose best
 /// proposal reaches the confidence, all its proposals, a bare first name
 /// beside its full name as that person; a first name two people's names
@@ -502,10 +487,6 @@ pub struct OntologyPersonMerged {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OntologyProposalAcceptAllParams {
-    /// `topic` or `person`; absent: both.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub kind: Option<String>,
     /// At least this top-choice probability (default 0); a person's best.
     #[serde(default)]
     pub min_confidence: f64,
@@ -657,9 +638,7 @@ pub struct OntologyKindResult {
 
 /// `ontology.proposal.never` (theseus-648f8): the owner's "never propose
 /// this". Each named proposal is rejected (as `ontology.proposal.reject_all`
-/// takes it) and what it proposes is kept as a never: a topic's name, a
-/// person's name, or, for a new topic that has no name yet, its session
-/// (never propose a new topic for it). The record is the store's, not the
+/// takes it) and the person's name is kept as a never. The record is the store's, not the
 /// config's; `ontology.never.undo` takes one back.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -680,12 +659,11 @@ pub struct OntologyProposalNeverParams {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OntologyNever {
-    /// What `ontology.never.undo` names (`topic:<name>`, `person:<name>`,
-    /// `session:<id>`, the name folded).
+    /// What `ontology.never.undo` names (`person:<name>`, the name folded).
     pub key: String,
-    /// `topic`, `person` or `session`.
+    /// `person`, or `pair` for two people who are not one.
     pub kind: String,
-    /// The name as the owner saw it (a session's: its id).
+    /// The name as the owner saw it.
     pub name: String,
     pub who: String,
     pub at_ms: u64,
@@ -706,7 +684,7 @@ pub struct OntologyProposalNeverResult {
 }
 
 /// `ontology.never.list`: the nevers in force, newest first (the config's
-/// `not_topics` and `not_people` are listed in `config`, not undoable here).
+/// `not_people` is listed in `config_people`, not undoable here).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OntologyNeverListParams {}
@@ -715,8 +693,6 @@ pub struct OntologyNeverListParams {}
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OntologyNeverListResult {
     pub nevers: Vec<OntologyNever>,
-    /// The config's `[ontology] not_topics`, as written.
-    pub config_topics: Vec<String>,
     /// The config's `[people] not_people`, as written.
     pub config_people: Vec<String>,
 }

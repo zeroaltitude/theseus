@@ -86,16 +86,16 @@ fn unset_fields_are_not_written_back() {
     assert_eq!(shown.keys().collect::<Vec<_>>(), ["files", "initiative"]);
 }
 
-/// Persona engagement (theseus-c1uz): `[threads] persona_engage` is `shadow`
-/// and `seal_recommend` off by default, both named in the template, a note
+/// Persona engagement (theseus-c1uz): `[threads] persona_engage` and
+/// `seal_recommend` are off by default, both named in the template, a note
 /// may change them and an unknown word is refused; a persona is not
 /// `shareable` unless it says so.
 #[test]
-fn engagement_is_shadow_and_off_until_the_owner_says_otherwise() {
+fn engagement_is_off_until_the_owner_says_otherwise() {
     use super::{Config, PersonaEngage};
     let cfg = Config::from_toml(Config::EXAMPLE_TOML).unwrap();
-    assert_eq!(cfg.threads.persona_engage, PersonaEngage::Shadow);
-    for line in ["# persona_engage = \"shadow\"", "# shareable = false"] {
+    assert_eq!(cfg.threads.persona_engage, PersonaEngage::Off);
+    for line in ["# persona_engage = \"off\"", "# shareable = false"] {
         assert!(Config::EXAMPLE_TOML.contains(line), "{line}");
     }
     let on = Config::parse(&doc("[threads]\npersona_engage = \"act\"\n\n\

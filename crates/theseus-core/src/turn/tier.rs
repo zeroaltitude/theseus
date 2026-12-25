@@ -66,7 +66,7 @@ pub enum Seen<'v> {
     Late,
     /// Jev gave none, or could not be reached.
     Missing,
-    /// Routing decides nothing for the turn: off, pinned, shadow, a steer.
+    /// Routing decides nothing for the turn: off, pinned, a steer.
     Off,
 }
 
@@ -320,7 +320,6 @@ mod tests {
             persona: None,
             model: None,
             work: None,
-            split: None,
         }
     }
 
@@ -415,6 +414,7 @@ mod tests {
         tx.send(crate::judge::inbound::Answered {
             verdict: Some(v("review", 0.9)),
             shape: None,
+            split: None,
             at,
             cost_micros: 7,
         })

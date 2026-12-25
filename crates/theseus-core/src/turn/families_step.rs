@@ -59,7 +59,10 @@ impl TurnRunner {
         if !cfg.enabled || !cfg.judge_families || t.route.ask.trim().is_empty() {
             return;
         }
-        if self.tool_search(&t.target.model) && route < PackMode::Canary {
+        if self.tool_search(&t.target.model) && route == PackMode::Off {
+            return;
+        }
+        if self.keeps_its_set(t, route) {
             return;
         }
         let sid = t.tc.session_id;

@@ -3,7 +3,7 @@
 //! the call. No answer is "none": the task stays in the Inbox.
 
 use theseus_judge::builders::{FilingInput, Input};
-use theseus_judge::{Answer, Ask, DecisionPoint, Judge, Mode, Outcome, Urgency};
+use theseus_judge::{Answer, Ask, DecisionPoint, Judge, Outcome, Urgency};
 
 use super::{spend, JudgeService, ScrubWith};
 use crate::config::PackMode;
@@ -22,7 +22,7 @@ impl JudgeService {
         input: FilingInput,
     ) -> Option<String> {
         // The version standing in filing.v1's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
@@ -32,22 +32,21 @@ impl JudgeService {
         let input = Input::Filing(input);
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(
                 |e| tracing::warn!(error = %e, "judge: the filing's state blob was not written"),
             )
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "task": task, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack.clone(), &state, mode, context);
         ask.id = Some(theseus_judge::judge::new_id());
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built
@@ -68,7 +67,7 @@ impl JudgeService {
         };
         let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
         self.budget.settle(&today, need, spent, called, failed);
-        let sure = j.actionable() && j.mode != Mode::Shadow;
+        let sure = j.actionable();
         match &j.answer(PROJECT)?.answer {
             Answer::Choice { .. } if sure => {
                 let key = j.answer(PROJECT)?.ran()?.to_string();

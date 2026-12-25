@@ -76,7 +76,6 @@ impl Core {
                 calendars,
                 hm: &hm,
                 day: &day,
-                does: &|_, _| None,
                 mask: &mask,
                 midnight: &midnight,
             },

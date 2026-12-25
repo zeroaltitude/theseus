@@ -5,6 +5,7 @@
 use anyhow::Result;
 use clap::Subcommand;
 use theseus_client::Conn;
+use theseus_protocol::help::{HabitsResult, HelpHow};
 use theseus_protocol::next::{NextAsk, NextParams, NextResult, WeekParams, WeekResult};
 use theseus_protocol::plan::{
     ends_lines, ChangesParams, ChangesResult, MorePatch, OpenGoes, PlanAct, PlanActParams,
@@ -61,6 +62,19 @@ pub enum TaskCmd {
         #[arg(required = true)]
         ids: Vec<String>,
     },
+    /// Just keep a task: it is on your list, and nothing is said of it.
+    Keep { id: String },
+    /// Be reminded of a task: at its own date, or `--at` a time.
+    Remind {
+        id: String,
+        /// When: `sat 9:00`, `tomorrow 18:00`, `in 3h`.
+        #[arg(long)]
+        at: Option<String>,
+    },
+    /// Answer what you were asked about a task you mentioned, by the number of the answer as `project changed` lists it.
+    Answer { id: String, choice: u32 },
+    /// Have Theseus look into a task: it only reads, for $0.50 at most, and writes down on it what it found.
+    Look { id: String },
     /// Hold tasks, with whatever works on them, until you resume them.
     Pause {
         #[arg(required = true)]
@@ -185,6 +199,8 @@ impl More {
             start: self.start,
             notes: self.notes,
             links: (!self.link.is_empty()).then(|| links.collect()),
+            help: None,
+            remind: None,
         }
     }
 }
@@ -250,7 +266,7 @@ impl TaskCmd {
                 patch: words.patch(title, more),
             },
             TaskCmd::Order { id, before, after } => PlanAct::Order { id, before, after },
-            TaskCmd::Links { .. } => unreachable!("a read, and no act"),
+            TaskCmd::Links { .. } | TaskCmd::Answer { .. } => unreachable!("it reads first"),
             TaskCmd::Move { ids, to } => PlanAct::Move { ids, to },
             TaskCmd::Do {
                 ids, budget, say, ..
@@ -261,10 +277,53 @@ impl TaskCmd {
                 without: None,
             },
             TaskCmd::Mine { ids } => PlanAct::Mine { ids },
+            TaskCmd::Keep { id } => help(id, HelpHow::Keep, None),
+            TaskCmd::Remind { id, at } => help(id, HelpHow::Remind, at),
+            TaskCmd::Look { id } => help(id, HelpHow::Look, None),
             TaskCmd::Pause { ids } => PlanAct::Pause { ids },
             TaskCmd::Resume { ids } => PlanAct::Resume { ids },
         }
     }
+}
+
+/// What Theseus does about the task `id`.
+fn help(id: String, how: HelpHow, remind: Option<String>) -> PlanAct {
+    PlanAct::Edit {
+        id,
+        patch: PlanPatch {
+            more: MorePatch {
+                help: Some(how.word().into()),
+                remind,
+                ..MorePatch::default()
+            },
+            ..PlanPatch::default()
+        },
+    }
+}
+
+/// `theseus project assumes`: what is done without asking for each kind of thing you mention; with a kind, changed.
+pub async fn assumes(
+    conn: &mut Conn,
+    json: bool,
+    (kind, how, time): (Option<String>, Option<String>, Option<String>),
+) -> Result<()> {
+    if let Some(kind) = kind {
+        let how = how.unwrap_or_else(|| "ask".into());
+        let slot = time;
+        return act(conn, json, PlanAct::Habit { kind, how, slot }).await;
+    }
+    let v = conn
+        .request(method::PROJECT_HABITS, ChangesParams::default())
+        .await?;
+    output(json, v, |r: HabitsResult| {
+        if r.habits.is_empty() {
+            println!("nothing is assumed yet: after the same answer three times for a kind of thing, it is done without asking");
+        }
+        for h in &r.habits {
+            println!("{}", h.line());
+        }
+        Ok(())
+    })
 }
 
 pub async fn task(conn: &mut Conn, json: bool, cmd: TaskCmd) -> Result<()> {
@@ -274,7 +333,36 @@ pub async fn task(conn: &mut Conn, json: bool, cmd: TaskCmd) -> Result<()> {
     if let TaskCmd::Links { id } = cmd {
         return links(conn, json, id).await;
     }
+    if let TaskCmd::Answer { id, choice } = cmd {
+        return answer(conn, json, (&id, choice)).await;
+    }
     act(conn, json, cmd.act()).await
+}
+
+/// `theseus project task answer ID N`: the open question about that task, answered as its button would.
+async fn answer(conn: &mut Conn, json: bool, (name, choice): (&str, u32)) -> Result<()> {
+    let all = ChangesParams {
+        all: true,
+        session: None,
+    };
+    let v = conn.request(method::PROJECT_CHANGES, all).await?;
+    let r: ChangesResult = serde_json::from_value(v)?;
+    let want = name.trim().trim_start_matches('\u{2026}');
+    let asked = (r.changes.iter().filter(|c| !c.undone)).find_map(|c| {
+        let a = c.asks.iter().find(|a| a.open() && a.task.ends_with(want))?;
+        Some((c.id.clone(), a.task.clone()))
+    });
+    let Some((id, task)) = asked else {
+        anyhow::bail!("you are asked nothing about `{name}` now: `theseus project changed --all` lists what you were asked");
+    };
+    let answer = PlanAct::Answer {
+        id,
+        task,
+        choice: Some(choice.saturating_sub(1)),
+        how: None,
+        when: None,
+    };
+    act(conn, json, answer).await
 }
 
 /// `theseus project next|open|late`: the daemon's own answer, with each task's id before its line.
@@ -523,7 +611,7 @@ fn inbox_lines(plans: &Plans, now_ms: u64) -> Vec<String> {
         let stands = plans
             .stages
             .get(&t.id)
-            .map_or(String::new(), |s| format!(" · {}", s.line));
+            .map_or(String::new(), |s| format!(" · {}", s.said()));
         let due = (t.due_at_ms.filter(|_| stands.is_empty()))
             .map_or(String::new(), |d| format!(" · due {}", fmt_date(d)));
         let days = now_ms.saturating_sub(t.created_at_ms) / 86_400_000;
@@ -610,6 +698,18 @@ fn change_lines(changes: &[PlanChange]) -> Vec<String> {
             true => "  undone".to_string(),
             false => format!("  undo: theseus project undo {}", c.undo()),
         });
+        // The one question about each new task, with the commands that answer it.
+        for a in c.asks.iter().filter(|a| a.open() && !c.undone) {
+            let id = crate::project::short(&a.task);
+            out.push(format!("  \u{201c}{}\u{201d}: {}", a.title, a.question()));
+            for (n, c) in a.choices.iter().enumerate() {
+                out.push(format!(
+                    "    {}: theseus project task answer {id} {}",
+                    c.label,
+                    n + 1
+                ));
+            }
+        }
     }
     out
 }

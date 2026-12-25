@@ -1,5 +1,5 @@
 // The activity strip's lines, folded (theseus-hnof.5). The strip at every page's foot merges the narrative's sentences
-// with the ledger's rows, newest first. A busy daemon says the same thing over and over (Jev's shadow verdict on every
+// with the ledger's rows, newest first. A busy daemon says the same thing over and over (Jev's verdict on every
 // probe, the dev page served again), and 500 copies of one line pushed every other line out. So lines that say the
 // same thing fold into one, with a count: the same kind and the same words, numbers aside ("served the dev page 6×"
 // and "… 8×" are one line). A fold sits where its newest line sits, says when the first one was, and keeps every line

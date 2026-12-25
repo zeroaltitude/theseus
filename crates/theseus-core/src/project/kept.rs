@@ -80,6 +80,11 @@ impl Side {
             && Self {
                 state: now.state,
                 owner: self.owner.clone().or_else(|| now.owner.clone()),
+                // What looking into it found is nobody's act on the plan.
+                more: PlanMore {
+                    found: now.more.found.clone(),
+                    ..self.more.clone()
+                },
                 // A yes to it is no change of it.
                 marks: Marks {
                     yes: now.marks.yes.clone(),
@@ -173,6 +178,11 @@ impl Side {
             out.push(format!("{whose} now"));
         }
         out.extend(more_became(&self.more, &now.more));
+        out.extend(super::acts::help::became(
+            &self.more,
+            &now.more,
+            now.due_at_ms,
+        ));
         let others: Vec<&str> = [
             ("what it is for", self.objective != now.objective),
             ("what done means", self.acceptance != now.acceptance),
@@ -479,6 +489,37 @@ pub(super) fn undoing(store: &Store, id: &str) -> Result<Option<Undoing>> {
     store.get_meta(&format!("{UNDO}{id}"))
 }
 
+/// What `turn` did to the plan: each task it changed, and whether it made it; what he took back since too.
+pub fn did(store: &Store, turn: &str) -> Result<Vec<(String, bool)>> {
+    let base = super::acts::undo_of(turn);
+    let (mut id, mut n) = (base.clone(), 1);
+    let mut out: Vec<(String, bool)> = Vec::new();
+    while let Some(u) = undoing(store, &id)? {
+        for e in &u.entries {
+            if !out.iter().any(|(id, _)| *id == e.id) {
+                out.push((e.id.clone(), e.before.is_none()));
+            }
+        }
+        n += 1;
+        id = format!("{base}_{n}");
+    }
+    Ok(out)
+}
+
+/// The conversations the words of `t` came from: a run under it takes their marks.
+pub fn words_from(store: &Store, t: &TaskRecord) -> Result<Vec<String>> {
+    let (goal, done) = goal_hands(store, t)?;
+    let title = crate::task_graph::title_hand(store, t)?;
+    let mut from: Vec<String> = ([goal, done, title].into_iter())
+        .filter_map(|h| match h {
+            crate::content::Hand::Model(s) => Some(s),
+            _ => None,
+        })
+        .collect();
+    from.push(t.origin.session.clone());
+    Ok(from)
+}
+
 /// What `turn` left behind that comes by itself (issue 167): a task it gave Theseus, or one of his with a date, which reminds
 /// him. In the words of a promise that is kept.
 pub fn comes(store: &Store, turn: &str, now_ms: u64) -> Result<Option<String>> {
@@ -506,7 +547,7 @@ pub fn comes(store: &Store, turn: &str, now_ms: u64) -> Result<Option<String>> {
         };
         return Ok(Some(match ToDo::of(&t.owner) {
             ToDo::Theseus if given()? => format!("“{}” is Theseus's to do", t.title),
-            ToDo::His if t.due_at_ms.is_some_and(|d| d > now_ms) => {
+            ToDo::His if super::remind::reminds_at(store, &t)?.is_some_and(|d| d > now_ms) => {
                 format!("“{}” has a reminder", t.title)
             }
             _ => continue,

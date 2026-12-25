@@ -1,13 +1,12 @@
 //! `turn.replay` (own-benchmark): a past turn's first request, rebuilt
 //! byte for byte (`rebuild.rs`), sent to the named profile with no tool run,
-//! the reply and its price returned, and judged against the original's by
-//! `compare.v1`. It writes a `turn.replayed` row and nothing else: no node,
-//! no session, no execution. The owner's run (`judge_act(Act::JudgeRun)`):
+//! the reply and its price returned beside the original's. Nothing judges the
+//! two. It writes a `turn.replayed` row and nothing else: no node, no
+//! session, no execution. The owner's run (`judge_act(Act::JudgeRun)`):
 //! it spends money and sends a session's text to a profile.
 //!
 //! `scope: "whole_turn"` runs the turn's tools too, on a scratch copy of its
-//! directory (`whole/`); the first request, its price and its judgment are
-//! the same.
+//! directory (`whole/`); the first request and its price are the same.
 //!
 //! Anything goes (2026-11-22): any turn, whatever place it was said in, is
 //! replayed on any provider's model, with no rule for what crosses. The act
@@ -18,8 +17,7 @@ use std::time::Instant;
 
 use anyhow::{bail, Context};
 use serde_json::Value;
-use theseus_judge::builders::{CompareInput, CompareReply};
-use theseus_protocol::own_bench::{ReplayVerdict, TurnReplayParams, TurnReplayResult};
+use theseus_protocol::own_bench::{TurnReplayParams, TurnReplayResult};
 
 use super::rebuild::{Original, Said};
 use super::{parse_effort, BY_OWNER, REPLAY_MAX_TOKENS};
@@ -48,14 +46,6 @@ impl std::fmt::Display for CapReached {
 }
 
 impl std::error::Error for CapReached {}
-
-/// A replay done: the result, and what it cost in micros, for the sampler's
-/// books.
-pub struct Replayed {
-    pub result: TurnReplayResult,
-    pub from_effort: String,
-    pub replay_micros: u64,
-}
 
 /// A model's answer as the replay's reply: its text, the calls it asked for
 /// by name, its tokens, and what the call cost in micros.
@@ -103,32 +93,19 @@ impl Core {
             },
         )?;
         let mut spent = 0;
-        Ok(self
-            .replay_turn(&p, BY_OWNER, None, &mut spent)
-            .await?
-            .result)
+        self.replay_turn_with(&p, BY_OWNER, None, &mut spent, None)
+            .await
     }
 
-    /// One turn's first loop replayed on `p.profile`, judged, and written as
-    /// a `turn.replayed` row. No owner check: the owner's method and the
-    /// sampler's own caps are the callers'.
+    /// One turn replayed on `p.profile`, and written as a `turn.replayed`
+    /// row. No owner check and no cap of its own: those are the callers'.
+    /// `minted` is a flow loaded in the replayed model's tool set (a
+    /// whole-turn replay's arm B): the mint step's A/B replay.
     ///
     /// `left` is what a caller's cap still allows, in micros (the owner's run
     /// has none): the call's reservation is checked against it BEFORE the call,
     /// and `CapReached` is the refusal. `spent` is set to what the call cost,
     /// reservation if it failed, even when the replay then fails.
-    pub(crate) async fn replay_turn(
-        self: &Arc<Self>,
-        p: &TurnReplayParams,
-        by: &str,
-        left: Option<u64>,
-        spent: &mut u64,
-    ) -> anyhow::Result<Replayed> {
-        self.replay_turn_with(p, by, left, spent, None).await
-    }
-
-    /// `replay_turn` with a minted flow loaded in the replayed model's tool
-    /// set (a whole-turn replay's arm B): the mint step's A/B replay.
     pub(crate) async fn replay_turn_with(
         self: &Arc<Self>,
         p: &TurnReplayParams,
@@ -136,7 +113,7 @@ impl Core {
         left: Option<u64>,
         spent: &mut u64,
         minted: Option<super::whole::hands::Minted>,
-    ) -> anyhow::Result<Replayed> {
+    ) -> anyhow::Result<TurnReplayResult> {
         let t0 = Instant::now();
         let scope = p.scope.as_deref().unwrap_or(FIRST_LOOP);
         if scope != FIRST_LOOP && scope != super::whole::WHOLE_TURN {
@@ -166,7 +143,7 @@ impl Core {
             .cloned()
             .with_context(|| format!("the provider {:?} is not configured", target.provider))?;
         let request = self.replay_request(p, &original, &target, effort);
-        let (replay, cost, whole_done, original_said) = if whole {
+        let (replay, whole_done, original_said) = if whole {
             let done = self
                 .replay_whole(
                     p,
@@ -177,12 +154,12 @@ impl Core {
                     spent,
                 )
                 .await?;
-            (done.replay, done.micros, Some(done.whole), done.original)
+            (done.replay, Some(done.whole), done.original)
         } else {
-            let (replay, cost) = self
+            let replay = self
                 .call_replay(provider.as_ref(), &request, &target, left, spent)
                 .await?;
-            (replay, cost, None, original.said.clone())
+            (replay, None, original.said.clone())
         };
         let mut result = TurnReplayResult {
             session: p.session.clone(),
@@ -191,27 +168,12 @@ impl Core {
             effort: effort.map(super::effort_word),
             scope: scope.to_string(),
             request_digest: original.digest.clone(),
-            original: original_said.clone(),
-            replay: replay.clone(),
-            verdict: None,
-            unjudged: None,
+            original: original_said,
             cost_usd: replay.cost_usd,
+            replay,
             elapsed_ms: 0,
             whole: whole_done,
         };
-        if p.compare.unwrap_or(true) {
-            self.compare_replay(
-                p,
-                (&original.ask, &original_said),
-                &replay,
-                &mut result,
-                (left.map(|l| l.saturating_sub(cost)), spent),
-            )
-            .await;
-        }
-        if result.whole.is_some() {
-            self.label_whole(p, &target.profile, &mut result);
-        }
         result.elapsed_ms = t0.elapsed().as_millis() as u64;
         let from_effort = from_effort(&original);
         self.rec(Some(&p.session))
@@ -222,16 +184,12 @@ impl Core {
                 from_model: &original.compilation.manifest.model,
                 from_effort: &from_effort,
             });
-        Ok(Replayed {
-            result,
-            from_effort,
-            replay_micros: cost,
-        })
+        Ok(result)
     }
 
     /// The replay's one model call: its reservation checked against what
     /// the caller's cap leaves BEFORE the call, held on the day ceiling, and
-    /// settled at its price. Returns the reply and its cost in micros.
+    /// settled at its price.
     async fn call_replay(
         &self,
         provider: &dyn crate::provider::Provider,
@@ -239,11 +197,11 @@ impl Core {
         target: &crate::turn::Target,
         left: Option<u64>,
         spent: &mut u64,
-    ) -> anyhow::Result<(Said, u64)> {
+    ) -> anyhow::Result<Said> {
         let (resp, cost) = self
             .call_model(provider, request, target, left, spent)
             .await?;
-        Ok((said_of_response(&resp, cost), cost))
+        Ok(said_of_response(&resp, cost))
     }
 
     /// The replay's one model call, as the model answered it.
@@ -259,7 +217,7 @@ impl Core {
             .audit_reserve(request)
             .context("the model has no price in the catalog: a replay needs one to reserve")?;
         if let Some(l) = left.filter(|l| need > *l) {
-            // Who gave the cap tells the owner (theseus-3i6d1, D18): the day's is the sampler's, one replay's the whole loop's.
+            // Who gave the cap tells the owner (theseus-3i6d1, D18): a caller's is the caller's, one replay's the whole loop's.
             return Err(CapReached { need, left: l }.into());
         }
         let hold = self
@@ -312,47 +270,5 @@ impl Core {
             &spec,
             (&o.compilation, &o.nodes, &o.session, &o.sources, &o.view),
         )
-    }
-
-    /// `compare.v1` on the two replies, into the result.
-    async fn compare_replay(
-        &self,
-        p: &TurnReplayParams,
-        (ask, original): (&str, &Said),
-        replay: &Said,
-        result: &mut TurnReplayResult,
-        (left, spent): (Option<u64>, &mut u64),
-    ) {
-        let input = CompareInput {
-            request: ask.to_string(),
-            a: CompareReply {
-                text: original.text.clone(),
-                calls: original.tool_calls.clone(),
-            },
-            b: CompareReply {
-                text: replay.text.clone(),
-                calls: replay.tool_calls.clone(),
-            },
-        };
-        let mut charged = 0;
-        let compared = self
-            .runner
-            .judge
-            .compare_replies(&p.session, &p.turn, input, left, &mut charged)
-            .await;
-        *spent = spent.saturating_add(charged);
-        result.cost_usd += theseus_kernel::micros_to_usd(charged);
-        match compared {
-            Ok(c) => {
-                result.verdict = Some(ReplayVerdict {
-                    verdict: c.verdict,
-                    p: c.p,
-                    same_or_better: c.same_or_better,
-                    judgment: c.judgment,
-                    mode: c.mode,
-                });
-            }
-            Err(why) => result.unjudged = Some(why),
-        }
     }
 }

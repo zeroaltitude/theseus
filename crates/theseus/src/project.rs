@@ -67,7 +67,7 @@ pub enum ProjectCmd {
         #[arg(long)]
         all: bool,
     },
-    /// Your tasks: add, do (have Theseus do it), mine, done, pause, resume, wont-do, reopen, edit, move.
+    /// Your tasks: add, do (have Theseus do it), mine, keep, remind, look, answer, done, pause, resume, wont-do, reopen, edit, move.
     Task {
         #[command(subcommand)]
         cmd: TaskCmd,
@@ -79,6 +79,17 @@ pub enum ProjectCmd {
         title: Option<String>,
         #[command(flatten)]
         words: Words,
+    },
+    /// What Theseus does without asking for each kind of thing you mention, and what you answered; with a kind, change it.
+    Assumes {
+        /// The kind, as the list names it.
+        kind: Option<String>,
+        /// `keep`, `remind`, `look`, or `ask` (the default): to be asked again.
+        #[arg(requires = "kind")]
+        how: Option<String>,
+        /// For `remind`: `this_evening`, `tomorrow`, `weekend`, `next_week`, `hour_before`, `evening_before`, `then`.
+        #[arg(long, requires = "how")]
+        time: Option<String>,
     },
     /// Take an act back, by the id it was printed with.
     Undo { id: String },
@@ -274,6 +285,9 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
         ProjectCmd::Task { cmd } => crate::plan::task(conn, json, cmd).await,
         ProjectCmd::Edit { id, title, words } => {
             crate::plan::edit(conn, json, (id, title, words)).await
+        }
+        ProjectCmd::Assumes { kind, how, time } => {
+            crate::plan::assumes(conn, json, (kind, how, time)).await
         }
         ProjectCmd::Undo { id } => crate::plan::undo(conn, json, id).await,
         ProjectCmd::Item { cmd } => item(conn, json, cmd).await,
@@ -536,7 +550,7 @@ pub fn show_lines(r: &ProjectShowResult, now_ms: u64) -> Vec<String> {
             _ => "·",
         };
         let state = match (r.stages.get(&t.id), t.due_at_ms) {
-            (Some(s), _) => s.line.clone(),
+            (Some(s), _) => s.said(),
             (None, Some(d)) if d < now_ms && !t.state.is_closed() => "OVERDUE".into(),
             (None, _) => theseus_protocol::stage::Stage::ended(t.state)
                 .map_or("open".into(), |s| s.word().to_lowercase()),

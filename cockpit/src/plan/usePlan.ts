@@ -21,7 +21,7 @@ export const usePlanSaid = create<{ last: SaidOf | null; touched: Readonly<Recor
   leave: (to) => set((x) => ({ last: x.last && to && x.last.ids.includes(to) ? x.last : null, touched: {} })),
 }))
 
-const TOUCHED = ['task.list', 'project.list', 'project.show', 'project.changes', 'project.next', 'project.links', 'project.week']
+const TOUCHED = ['task.list', 'project.list', 'project.show', 'project.changes', 'project.next', 'project.links', 'project.week', 'project.habits']
 
 const EVERY = {}
 const NONE: readonly PlanChange[] = []

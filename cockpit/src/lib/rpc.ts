@@ -52,7 +52,7 @@ export async function call<T = unknown>(method: string, params?: unknown): Promi
 
 /** The reads the push keeps fresh (theseus-in3): each execution's change, and each question's, says when to read
  * them again, so they are never polled. */
-export const PUSHED = new Set(['session.list', 'execution.list', 'confirm.list', 'task.list', 'budget.list', 'policy.explain', 'work.digest', 'session.mode', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'list.kept'])
+export const PUSHED = new Set(['session.list', 'execution.list', 'confirm.list', 'task.list', 'budget.list', 'policy.explain', 'work.digest', 'session.mode', 'project.list', 'project.show', 'project.attachments', 'project.changes', 'project.habits', 'list.kept'])
 /** What a push reads again and a slow clock too: a calendar changes with nobody telling (issue 157). */
 const TOO = new Set(['project.today'])
 

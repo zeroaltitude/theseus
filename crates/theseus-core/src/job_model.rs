@@ -112,7 +112,7 @@ impl TurnRunner {
         };
         let mode = self.cfg.routing.pack_mode(
             self.judge
-                .mode_for(&self.judge.placed_draft(ROUTE_PACK, ""), "")
+                .mode_for(&self.judge.placed(ROUTE_PACK, ""), "")
                 .mode,
         );
         let wait = Duration::from_millis(self.cfg.routing.max_wait_ms);

@@ -74,8 +74,8 @@ works (`docs/herdr.md`).
 In the code it is a process the daemon runs for a session (`proc.run` and the like), detached, durable and cancellable,
 wrapped by `job-wrapper` (`crates/theseus-kernel/src/job.rs`). `theseus peek` and `attach` read one.
 
-**judgment**: one typed question put to Jev, recorded with its probabilities, outcome and cost, in shadow before it
-acts. `theseus judge log` lists them.
+**judgment**: one typed question put to Jev, recorded with its probabilities, outcome and cost. Each decides
+something; one that is off is not asked. `theseus judge log` lists them.
 
 ## L
 
@@ -117,8 +117,8 @@ pick (`model=`). A config that still sets `[routing.classes.*]` loads, warns onc
 
 **pack**: a Jev question as versioned TOML data (`crates/theseus-judge/src/pack.rs`). Each pack has a mode.
 
-**rung** (a pack's mode): what a pack may do: `off` (not called), `shadow` (called and recorded), `canary` (acts for a share of
-sessions) or `live` (acts everywhere). The ladder moves a pack between them; the config's `max_mode` is a ceiling; a pack's own `rung` lowers it
+**rung** (a pack's mode): whether a pack is asked: `live` (asked, and its answer decides), `canary` (so for a share of
+sessions, off in the rest) or `off` (not asked). The ladder moves a pack between them; a pack's own `rung = "off"` turns it off
 (`crates/theseus-core/src/config/judge.rs`, `crates/theseus-core/src/judge/ladder/`). `theseus packs` shows each pack's rung.
 
 **persona**: who Theseus speaks as: a name, voice and files, chosen by session, place or `[context] default_persona`

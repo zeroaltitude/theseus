@@ -12,6 +12,7 @@ import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
 import { TaskActs } from '@/plan/Acts'
 import { Order } from '@/plan/Order'
+import { Found } from '@/plan/Help'
 import { Links, useMore } from '@/plan/More'
 import { PRIORITY_WORD } from '@/lib/planmore'
 import { FullWidth } from '../frame/Columns'
@@ -45,6 +46,7 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
           <p className="wk-state">
             <State stand={e.stand} word={wordOf(e)} />
             {!isOver(e.stand) && e.stand !== 'needs' && e.line && <span>{e.line}</span>}
+            {e.stage?.helps && <span data-testid="helps">{e.stage.helps}</span>}
             <span><When e={e} now={now} long /></span>
             <Money v={e.costUsd} />
           </p>
@@ -143,6 +145,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
             {card ? <Answers c={card} large /> : <dl className="wk-qa" data-large=""><dt>Its report begins</dt><dd className="wk-came">{e.line}</dd></dl>}
           </div>
         )}
+        {more?.found && <Found of={more.found} now={now} />}
         {panel && <PanelBox p={panel} at={e.id} onPick={onPick} />}
         {after.length > 0 && (
           <Section name="Comes after">

@@ -236,8 +236,7 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
   clients still decode (the core refuses these methods since 2026-11-22): `thread.seal` (`ThreadSealParams`,
   `ThreadSealResult`, `ThreadCrossed`, `crossed_words`), `thread.unseal`, `thread.seal_dismiss`, and
   `ThreadNewParams.sealed`/`split_from`.
-- `own_bench.rs` (own-benchmark, theseus-pw1q.12): `turn.replay`'s params and result (`TurnReplayParams`, `TurnReplayResult`,
-  `ReplayReply`, `ReplayVerdict`) and `route.report`'s (`RouteReportParams`, `RouteReportResult`, `RouteCell`).
+- `own_bench.rs` (theseus-pw1q.12): `turn.replay`'s params and result (`TurnReplayParams`, `TurnReplayResult`, `ReplayReply`).
 - `card.rs` (theseus-slvl.6): the owner card's wire types: `CardProposal` (a META record `card.proposal.<id>`: text, kind, scope, the question and its options `Keep/Edit/Not this`, the episodes it rests on, expiry, state), `card.propose|list|answer|done`'s params and results, and `card_question`, the one place the question's words are made. Exported under `CARD_`/`card_` names at the crate root; the lib.rs line budget allowed two lines.
 - `standing.rs` (theseus-a7vi, theseus-slvl.4): the standing records' wire types. `StandingScope` has a `Surface(name)` variant
   (store format 34), `SURFACES` names the five (`terminal`, `discord`, `voice`, `cockpit`, `mcp`); `StandingListParams.surface`
@@ -272,7 +271,7 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
 ## The CLI's spellings and the wire (theseus-rwpbg.10)
 
 The CLI's names changed and the wire's did not: a folded command (`answer ID snooze`, `wake pause`, `tasks --watch`,
-`persona rate`, `memory index`, `model bench`, `why --short`, `watch-for`) calls the method it always called. New clients use
+`persona rate`, `memory index`, `why --short`, `watch-for`) calls the method it always called. New clients use
 `work.answer`, `work.watch`, `session.*` and one cancel; the other answer, watch and cancel methods (`action.confirm`,
 `executions.watch`, `execution.cancel`, `task.cancel`, `wake.cancel`) are kept for the cockpit and the TUI and get no new
 siblings. A rename of a wire field or a stored value is a store-format step, never a trim.

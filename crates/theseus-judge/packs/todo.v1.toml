@@ -1,0 +1,28 @@
+# todo.v1 (TODO, issue 167): does the owner's new message name something he himself means to do, or has scheduled? The
+# owner, 2026-12-23: "i'd mention everything i wanted to do or had scheduled". At `inbound`, in the batch classify is
+# in (the same state, one request: no call of its own), asked only of the owner's own typed words. A yes at the act
+# band writes nothing by itself: once the turn has ended, its things are put into words and each is asked about again
+# (`help.v1`), and only what holds there becomes a task (`theseus-core`'s `project/heard.rs`). No list of words
+# anywhere: this question is the whole of the decision.
+# What it must not take for a plan of his: what he asks the assistant to do now (that is the turn's own work), what
+# he quotes or reports of somebody else, what is only imagined, and what is over.
+# Measured once on `fixtures/eval/todo.v1.json` (docs/design/project-plans.md).
+id = "todo"
+version = 1
+jev_model = "jev-1.13.0"
+point = "inbound"
+state = "inbound"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "TODO: whether a message names something the person himself means to do, or has scheduled."
+
+[questions.todo]
+type = "noul"
+decides = true
+instructions = "Judge the person's new message by its own words; `here` only explains what a short message refers to. Does the message itself mention something the person still has to do, wants to do, or has scheduled for himself, as a thing to keep track of beyond this conversation?"
+act = 0.65
+confirm = 0.55
+when_true = "The person says, in passing or as the point of the message, that he has to, needs to, wants to, should, plans to or will do something himself, or that he has an appointment, a trip, a visit, a deadline or an event coming, at his place or elsewhere, alone or with others (\"I need to buy milk\", \"dentist on Tuesday at 3\", \"we have a school concert on Friday\", \"the electrician comes at noon\", \"I still have to call my sister\"), or that something at home has run out, is broken or is waiting for him, or he puts something on his list. It counts also when the rest of the message asks the assistant for something else."
+when_false = "None of these: it asks the assistant to do, find out, change or explain something now, which is the assistant's work and not the person's; it answers the assistant or decides about the work of this conversation; it tells how the assistant should work; it quotes, forwards or reports what somebody else has to do or said; it hands over a text to translate, correct, summarise or judge, whatever that text says; it is imagined, a joke, an example or a condition (\"if I had a boat I'd paint it\"); it is over and done already; or it says what the person is doing or typing at this very moment."

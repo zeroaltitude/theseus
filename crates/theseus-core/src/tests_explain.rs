@@ -135,6 +135,8 @@ fn input_for(tool: &dyn Tool, open: &Path) -> Value {
         "plan.present" => return json!({"steps": ["read the tide table", "add the mean"]}),
         // `names` or `query` (issue 137), so neither is required by the schema.
         "tools.find" => return json!({"query": "the open tide table"}),
+        // One answer at least, which the schema says beside the type.
+        "chat.task_help" => return json!({"answers": [{"task": "0000tide", "how": "keep"}]}),
         _ => {}
     }
     let schema = tool.input_schema();

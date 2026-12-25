@@ -10,6 +10,7 @@ import { KindTile, kindOf } from '@/components/KindTile'
 import { ageWords, DROP, INBOX } from '@/lib/plans'
 import { AddLine, Bulk, Said, Whose } from '@/plan/Acts'
 import { Quick } from '@/plan/Quick'
+import { Assumes } from '@/plan/Help'
 import { usePlan, usePlanSaid } from '@/plan/usePlan'
 import { Grip, useLine } from '@/plan/Drag'
 import { dayWords, isOver, nameOf, wordOf, type Entry, type InboxOf } from './model'
@@ -42,6 +43,7 @@ export function Inbox({ of, drawer, asked, projects, records, now, sel, onPick, 
       <Said except={[sel]} className="wk-said" />
       {!of.rows.length && <Empty icon={InboxIcon}>Nothing is waiting here.</Empty>}
       <div className="wk-lines" data-ordered="">{of.rows.map(({ e, depth, away }) => <TaskLine key={e.id} e={e} depth={depth} now={now} current={sel === e.id} onPick={onPick} c={away ? undefined : c} />)}</div>
+      <Assumes />
       {drawers.length > 0 && (
         <section className="wk-drawers" aria-label="What ended">
           <div className="wk-drawer-row">{drawers.map((d) => <button key={d.id} type="button" className="wk-drawer" aria-expanded={open.has(d.id)} onClick={() => flip(d.id)}><ChevronRight size={13} aria-hidden className="wk-chev" />{d.label} <span className="num">{d.list.length}</span></button>)}</div>
@@ -68,7 +70,7 @@ export function TaskLine({ e, says, depth = 0, now, current, onPick, c }: { e: E
           <span className="simple-row-title block">{nameOf(e)}</span>
           <span className="simple-row-sub wk-line-f">
             <State stand={e.stand} word={says || wordOf(e)} />
-            <Soon e={e} now={now} />
+            <Soon e={e} now={now} said={!!says} />
             {e.place && e.place.id !== INBOX && depth === 0 && <At place={e.place} of={e.id} />}
             {e.had ? <span>{e.had.by} had it, {ago(e.had.at, now)}</span> : e.from && !says && <span>{e.from}</span>}
             {says ? null : isOver(e.stand) ? !did && <When e={e} now={now} /> : e.startedMs != null && <span title={`written down ${monthDay(e.startedMs)}`}>{ageWords(e.startedMs, now)}</span>}

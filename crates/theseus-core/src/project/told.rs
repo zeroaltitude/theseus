@@ -15,7 +15,8 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_kernel::ActionState;
-use theseus_protocol::stage::Stage;
+use theseus_protocol::help::HelpBy;
+use theseus_protocol::stage::{Stage, ToDo};
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::work::shelf::Shelf;
 
@@ -149,6 +150,11 @@ impl Core {
         let his = |t: &&TaskRecord| is_open_task(t, &shelves);
         let mut out: Vec<Word> = Vec::new();
         for t in all.iter().filter(his) {
+            // Of what he only keeps nothing is said (`help::Help`).
+            let help = super::more::get(&self.store, &t.id)?.help;
+            if ToDo::of(&t.owner) != ToDo::Theseus && help.is_some_and(|h| h.keeps()) {
+                continue;
+            }
             let paused = stages.get(&t.id).is_some_and(|s| s.stage == Stage::Paused);
             let late = t.due_at_ms.filter(|_| next::late(t, now) && !paused);
             // Stood so as the daily look first found it, and still for the same reason.
@@ -190,7 +196,14 @@ impl Core {
         let yours = |t: &&TaskRecord| {
             let stands = stages.get(&t.id).map(|s| s.stage);
             let still = t.due_at_ms.is_none() && t.updated_at_ms + STOOD_MS <= now;
-            still && stands == Some(Stage::WithYou)
+            // One that he said to just keep is not brought up; one that is kept because he gave no answer is.
+            let kept = || {
+                let help = super::more::get(&self.store, &t.id)
+                    .unwrap_or_default()
+                    .help;
+                help.is_some_and(|h| h.keeps() && h.by != HelpBy::Nobody)
+            };
+            still && stands == Some(Stage::WithYou) && !kept()
         };
         let mut stood: Vec<&TaskRecord> = all.iter().filter(his).filter(yours).collect();
         stood.sort_by_key(|t| t.updated_at_ms);

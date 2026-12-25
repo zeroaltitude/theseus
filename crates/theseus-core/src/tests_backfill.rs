@@ -33,11 +33,7 @@ fn audit(c: &Core, sample: u32) -> JudgeAuditParams {
 async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     let _clock = crate::test_support::pin_mid_period();
     let jev = FakeJev::start().unwrap();
-    let r = rig_with(texts(3), Some(&jev), |c| {
-        c.judge
-            .packs
-            .insert("categorize.v1".into(), crate::tests_judge::off());
-    });
+    let r = rig_with(texts(3), Some(&jev), |_| {});
     let c = &r.core;
     // Each turn's judgment lands before the next turn begins: the live
     // point reads the session as it stands when its task runs.
@@ -48,7 +44,7 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     turn(c, None, "Count the wrens.").await;
     let live = until_judged(&c.store, 3).await;
     let pack = theseus_judge::pack::by_name("loop.v3").unwrap();
-    let events = c.backfill_events(&pack, 0).unwrap();
+    let events = c.backfill_events(0).unwrap();
     assert_eq!(events.len(), 3);
     for (_, row) in &live {
         let turn = row.data["context"]["turn"].as_str().unwrap();
@@ -84,7 +80,7 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     assert!(rows(c, "judge:loop", LedgerKind::JudgeBackfill).is_empty());
 }
 
-/// From the owner's terminal, a backfill judges each event once, in shadow, keyed by
+/// From the owner's terminal, a backfill judges each event once, as a measurement, keyed by
 /// its event, with the live point's context and the event's time, which
 /// the report's split reads; a second run writes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

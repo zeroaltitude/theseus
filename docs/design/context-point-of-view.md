@@ -76,7 +76,7 @@ is sent: never a partial view. No `context.view_fallback` row is written.
 - **6 and 7, together**: the assembler went straight into the compiler, with no shadow run
   (`docs/design/view-compile.md`); it is now the only way. The memory page, the record of what a turn was shown, `theseus view show`, and
   Theseus's own reading of its view (`look.theseus`) came with it (`docs/design/view-record.md`).
-- **8, in part**: a joined task's card; the change of objective without a card, built, its judge in shadow (§7).
+- **8, in part**: a joined task's card; the change of objective without a card, built, and it decides (§7).
 - **Ahead of the plan, by the same day's trims**: routing by a guess is gone (a message goes to a thread only by its
   address; §9), and the rule by model provider is deleted (decision 8; §4). A failed explicit address is refused
   before anything else and runs nowhere; a thread the reader may not be told of is no thread in every form; a reply
@@ -913,7 +913,7 @@ step 8, after the card.
   called in when the judge's `addressed_task` names exactly one task; a match on the task's name does not call it
   yet: the matcher is wired into the view (§5.4), but the card's check (`task_graph::joined::StoreCards`) is given
   the store's sources, which name nothing.
-- **Decision 6 is built, and its judge runs in shadow.** The checks are written: an independent typed judgment
+- **Decision 6 is built, and it decides** (issue 176). The checks are written: an independent typed judgment
   of this exact message naming this task, this version and a narrowing; the kind `narrows`; not a task's own
   session; the whole id; the newest version, and his message not older than it; nothing the turn admitted from
   outside or from another person; his mark, in person, of the current exchange of this session; his message's
@@ -924,11 +924,11 @@ step 8, after the card.
   in person; it reads his message alone and the task, nothing of the proposal, and answers `restricts`, `pauses`,
   `resumes` or `other` (kept as `task.judged.<node>`). Outside text is judged from the current exchange's nodes and
   the turn's view, failing closed; one message spends one receipt (`task.receipt.<node>`), under a lock keyed by
-  the message. **A new pack starts in shadow**: the `task.change_proposed` row says what the rule would have done
-  (`words.would`: `apply` or `card`, and why: `shadow`, `no_judgment`, `misjudged`, `outside`, `spent`, …; one
-  that names his message but no kind is `no_words`), and every change still keeps its card. Promoting `task_words.v1`
-  (`theseus packs promote task_words.v1 --live`, the operator's act, citing a learning report) makes a clean
-  narrowing apply without one. **Only narrowing can act**: a pause still goes to the card (the judge records
+  the message. A clean narrowing applies with no card,
+  made as every change of a task is: the owner is told, and it has Undo. Anything else keeps its card, and the
+  `task.change_proposed` row says why (`words.card`: `no_judgment`, `misjudged`, `outside`, `spent`, `off`, …; one
+  that names his message but no kind is `no_words`). `[judge.packs."task_words.v1"] rung = "off"`, or its rollback,
+  puts every change back on a card. **Only narrowing can act**: a pause still goes to the card (the judge records
   `pauses`, but the durable cardless pause path is not built), and a resume keeps its card in every state: it
   starts work again.
 - **Asking the task itself is built** (`task_graph/ask.rs`, the tool `task.ask`). The conversation model puts one

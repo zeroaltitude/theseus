@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use theseus_kernel::{ExecState, Execution, Wake};
+use theseus_protocol::help::Help;
 use theseus_protocol::stage::{RunAt, Stage, StageFacts, StageOffer, TaskStage, ToDo, Waits, Why};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
@@ -14,6 +15,47 @@ use crate::task_graph as graph;
 
 /// After how long untouched a conversation has left a step of its own list.
 const LEFT_MS: u64 = 86_400_000;
+
+/// What Theseus does about a task beside doing it.
+#[derive(Debug, Clone, Default)]
+pub struct Helping {
+    pub more: Option<Help>,
+    pub found: bool,
+    /// He asked for a look that has not ended; its run, once there is one.
+    pub looks: Option<Option<String>>,
+}
+
+impl Helping {
+    /// Whether the run in `session` is a look: it is no run of the task's own, and holds nothing of it.
+    fn is_look(&self, session: Option<&str>) -> bool {
+        (self.looks.as_ref()).is_some_and(|l| l.is_some() && l.as_deref() == session)
+    }
+
+    /// The line beside how it stands: `Theseus reminds you Sat 26 Dec, 09:00 · Theseus looks into it`.
+    fn line(&self, t: &TaskRecord, now_ms: u64) -> Option<String> {
+        let mut out: Vec<String> = Vec::new();
+        let open = !t.state.is_closed();
+        let his = ToDo::of(&t.owner) != ToDo::Theseus;
+        if let Some(h) = self.more.as_ref().filter(|_| open && his) {
+            match h.reminds_at(t.due_at_ms) {
+                Some(ms) if ms > now_ms => {
+                    out.push(format!("Theseus reminds you {}", at(ms, now_ms)))
+                }
+                Some(_) => {}
+                None if h.keeps() && self.looks.is_none() && !self.found => {
+                    out.push("Kept: nothing is said of it".into());
+                }
+                None => {}
+            }
+        }
+        match (&self.looks, self.found) {
+            (Some(_), _) if open => out.push("Theseus looks into it".into()),
+            (None, true) => out.push("Theseus looked into it".into()),
+            _ => {}
+        }
+        (!out.is_empty()).then(|| out.join(" · "))
+    }
+}
 
 /// What is read beside the records.
 pub struct Reads<'a> {
@@ -33,6 +75,8 @@ pub struct Reads<'a> {
     pub pot: &'a dyn Fn(&str) -> Option<bool>,
     /// Whether he has said yes to a task as it is now, in the place it is (`kept::has_yes`).
     pub has_yes: &'a dyn Fn(&TaskRecord, &str) -> bool,
+    /// What Theseus does about a task, and whether it looks into it now (`look.rs`).
+    pub help: &'a dyn Fn(&str) -> Helping,
 }
 
 /// The records by id, and the runs right under each.
@@ -225,7 +269,9 @@ impl Reads<'_> {
         let get = |id: &str| tree.by.get(id).copied();
         let whose = ToDo::of(&t.owner);
         let turn = self.turn(tree, t);
+        let help = (self.help)(&t.id);
         let runs = tree.runs.get(t.id.as_str()).into_iter().flatten();
+        let runs = runs.filter(|r| !help.is_look(r.session.as_deref()));
         let mut run: Vec<RunAt> = (runs.filter_map(|r| self.exec_of(r)))
             .filter_map(|e| self.run_at(&e))
             .collect();
@@ -287,11 +333,17 @@ impl Reads<'_> {
         let doing = (self.doing)(&t.id);
         let why = self.why(tree, t, doing.as_ref());
         let mut v = why.view();
+        let help = (self.help)(&t.id);
+        v.helps = help.line(t, self.now_ms);
+        // One look at a time.
+        v.offers
+            .retain(|o| *o != StageOffer::Look || help.looks.is_none());
         let runs = tree.runs.get(t.id.as_str()).into_iter().flatten();
+        let runs = runs.filter(|r| !help.is_look(r.session.as_deref()));
         let live = |r: &&&TaskRecord| self.exec_of(r).is_some_and(|e| !e.state.is_terminal());
         v.run = (runs.clone().find(live).and_then(|r| r.session.clone()))
             .or_else(|| doing.and_then(|d| d.run))
-            .or_else(|| runs.clone().last().and_then(|r| r.session.clone()));
+            .or_else(|| runs.clone().next_back().and_then(|r| r.session.clone()));
         let bound = (self.doing)(&t.id).and_then(|d| d.at_work().map(str::to_string));
         let at_work = runs.clone().find(live).and_then(|r| r.session.clone());
         match at_work {

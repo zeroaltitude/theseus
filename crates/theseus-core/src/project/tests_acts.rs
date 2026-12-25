@@ -16,6 +16,8 @@ struct Rig {
     alive: Vec<String>,
     reached: Vec<String>,
     n: std::cell::Cell<u64>,
+    /// `[tasks] start = "auto"`.
+    auto: std::cell::Cell<bool>,
 }
 
 fn his() -> Hand {
@@ -169,6 +171,7 @@ fn rig() -> Rig {
         alive: vec![],
         reached: vec![],
         n: std::cell::Cell::new(0),
+        auto: std::cell::Cell::new(false),
     }
 }
 
@@ -192,6 +195,8 @@ impl Rig {
             // How a task stands is `tests_drive`'s to try, on a whole daemon.
             stage: &|_, _, _| None,
             budget_micros: 5_000_000,
+            look_micros: 500_000,
+            auto: self.auto.get(),
             max_milestones: 3,
             reached: &|p| self.reached.iter().any(|r| r == p),
             apart: Some("tsk_self".into()),
@@ -1293,6 +1298,7 @@ fn priority_start_notes_and_links_are_changed_as_a_title_is() {
         start: Some("fri".into()),
         notes: Some("Bring the rope.".into()),
         links: Some(vec![link]),
+        ..Default::default()
     };
     let out = r.act(more("chart", all), &theseus());
     assert!(
@@ -1570,3 +1576,6 @@ fn an_undo_after_a_new_order_leaves_a_task_whose_part_stood_in_it() {
     let no = r.no(undo(one.undo), &his());
     assert!(no.contains("left as it is: \u{201c}chart\u{201d}"), "{no}");
 }
+
+#[path = "acts/tests_help.rs"]
+mod help;

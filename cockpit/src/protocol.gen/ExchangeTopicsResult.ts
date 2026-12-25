@@ -57,7 +57,7 @@ undo_declared: boolean, declared_rows: number, undone: number, ended: number,
  */
 no_message: number, 
 /**
- * Those the ontology's judge would not act on now (off, or in shadow).
+ * Those the ontology's judge would not act on now (off).
  */
 not_acting: number, 
 /**

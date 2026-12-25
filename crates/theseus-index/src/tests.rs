@@ -198,7 +198,7 @@ fn synthesis_node() -> Node {
             check: theseus_core::consolidate::CitationCheck::Unchecked {
                 why: "the judge is off".into(),
             },
-            stage: theseus_core::consolidate::Stage::Shadow,
+            stage: theseus_core::consolidate::Stage::Unchecked,
             cluster: "00".into(),
             profile: "glm".into(),
             model: "glm-5.3-flash".into(),

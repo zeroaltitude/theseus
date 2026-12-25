@@ -3,9 +3,8 @@
 //! keeps of routing around those answers: whether it acts, how long a turn waits
 //! for the verdict, the exchanges a `short` context carries, the cache's one
 //! hysteresis (`cold_switch_tokens`), the owner's corrections and a task's
-//! checkpoint triggers. It acts only while `[judge]` is on, and `rung = "shadow"`
-//! (or `[judge.packs."route.v24"] rung = "shadow"`) records the verdict and
-//! routes nothing. Every key has a default, so a sparse note holds only what
+//! checkpoint triggers. It acts only while `[judge]` is on, and
+//! `[judge.packs."route.v24"] rung = "off"` asks and routes nothing. Every key has a default, so a sparse note holds only what
 //! differs.
 //!
 //! The keys of the routing that Jev's choice replaced (a table of profiles per
@@ -285,7 +284,6 @@ mod tests {
     fn the_section_lowers_the_packs_mode_and_never_raises_it() {
         let on = RoutingConfig::default();
         assert_eq!(on.pack_mode(PackMode::Live), PackMode::Live);
-        assert_eq!(on.pack_mode(PackMode::Shadow), PackMode::Shadow);
         assert_eq!(on.pack_mode(PackMode::Off), PackMode::Off);
         let off = cfg("enabled = false").unwrap();
         assert_eq!(off.pack_mode(PackMode::Live), PackMode::Off);

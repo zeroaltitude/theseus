@@ -2100,7 +2100,7 @@ impl Lane {
             Buttons::Again(q) => crate::runtime::again_buttons(q),
             Buttons::Standing(mode, id, wide) => crate::runtime::capture_buttons(mode, id, *wide),
             Buttons::CardQuestion(ask, id) => crate::runtime::card_question::buttons(ask, id),
-            Buttons::Plan(id) => crate::runtime::plan_buttons(id),
+            Buttons::Plan(id, asks) => crate::runtime::plan_buttons(id, asks),
             Buttons::Sources(session, srcs, offer) => {
                 crate::runtime::source_buttons(session, srcs, offer.as_deref())
             }
@@ -2187,7 +2187,7 @@ impl Lane {
                 Some(crate::runtime::capture_buttons(mode, id, *wide))
             }
             Buttons::CardQuestion(ask, id) => Some(crate::runtime::card_question::buttons(ask, id)),
-            Buttons::Plan(id) => Some(crate::runtime::plan_buttons(id)),
+            Buttons::Plan(id, asks) => Some(crate::runtime::plan_buttons(id, asks)),
             Buttons::Sources(session, srcs, offer) => Some(crate::runtime::source_buttons(
                 session,
                 srcs,

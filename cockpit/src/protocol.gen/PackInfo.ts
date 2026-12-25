@@ -18,8 +18,7 @@ mode: string,
  */
 share?: number, 
 /**
- * What it does under the config's ceiling: `off`, `shadow`, `canary`,
- * or `live`.
+ * What it does under the config: `off`, `canary` or `live`.
  */
 acts: string, 
 /**
@@ -58,6 +57,10 @@ parent?: string, root?: string,
  * root no learned version displaces).
  */
 standing: boolean, 
+/**
+ * The learning loop writes new versions of it.
+ */
+learns: boolean, 
 /**
  * The pack file's text, for the diff between versions.
  */

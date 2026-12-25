@@ -10,7 +10,7 @@ import type { RecallWhen } from "./RecallWhen";
 
 /**
  * One recall: what the index offered, what the pack would admit, and why
- * each other candidate was dropped. A turn's `recall.shadow` row is one,
+ * each other candidate was dropped. A turn's `recall.ran` row is one,
  * and so is `memory.search`'s answer.
  */
 export type RecallManifest = { 
@@ -19,7 +19,7 @@ export type RecallManifest = {
  */
 recall_id: string, 
 /**
- * `shadow` (a turn's: nothing reaches the model) or `search`
+ * `live` (a turn's) or `search`
  * (`memory.search`).
  */
 mode: string, 
@@ -71,7 +71,7 @@ drops?: { [key in string]: number },
 budget_tokens: number, used_tokens: number, timings: RecallTimings, 
 /**
  * The session's arm (M6 30b): `baseline` for recall in front of the
- * model, or the control's `none` with `baseline` in shadow.
+ * model, or the control's `none` alone.
  */
 arm?: string, 
 /**

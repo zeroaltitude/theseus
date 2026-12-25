@@ -14,8 +14,8 @@ use super::sync::{SyncDay, DAY};
 use super::tests::{answer, billed, people_on, script};
 use crate::import::session_id_of;
 use crate::import::tests_append::{sync, TAG};
-use crate::judge::categorize::Mark;
-use crate::tests_categorize::{rig, Rig};
+use crate::judge::exchange_end::Mark;
+use crate::tests_exchange_end::{rig, Rig};
 
 fn import(r: &Rig, episodes: &[serde_json::Value]) {
     let lines: Vec<ImportLine> = episodes

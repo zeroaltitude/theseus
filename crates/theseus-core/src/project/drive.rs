@@ -53,18 +53,18 @@ impl Due {
         self.0.store(0, Ordering::Release);
     }
 
-    fn is(&self, now_ms: u64) -> bool {
+    pub(super) fn is(&self, now_ms: u64) -> bool {
         self.0.load(Ordering::Acquire) <= now_ms
     }
 
-    fn at(&self, ms: u64) {
+    pub(super) fn at(&self, ms: u64) {
         // What came while it looked is looked at next.
         let _ = self
             .0
             .compare_exchange(LOOKING, ms, Ordering::AcqRel, Ordering::Acquire);
     }
 
-    fn looks(&self) {
+    pub(super) fn looks(&self) {
         self.0.store(LOOKING, Ordering::Release);
     }
 }
@@ -90,11 +90,13 @@ enum One {
 }
 
 /// No time that a clock reaches.
-const NEVER: u64 = LOOKING - 1;
+pub(super) const NEVER: u64 = LOOKING - 1;
 
 impl Core {
     /// The driver's tick.
-    pub(crate) fn drive_if_due(&self) {
+    pub(crate) fn drive_if_due(self: &std::sync::Arc<Self>) {
+        // What he mentioned in a turn that has ended is written down.
+        self.hear_if_due();
         if self.tools.drive.is(self.kernel.now_ms()) {
             self.drive();
         }
@@ -127,7 +129,9 @@ impl Core {
     fn drive_once(&self, bad: &mut HashSet<String>) -> Result<Step> {
         // Nothing more is read where nothing is Theseus's, and no project gives him its next task.
         let takes = Beside::read(&self.store)?.takes_any();
-        if !takes && !graph::all(&self.store)?.iter().any(is_theseus) {
+        let looks = super::look::all(&self.store)?;
+        let none = !graph::all(&self.store)?.iter().any(is_theseus);
+        if !takes && looks.is_empty() && none {
             return Ok(Step::Rests(NEVER));
         }
         // Read before the lock: it may open a session.
@@ -135,7 +139,12 @@ impl Core {
         let plan = self.store.lock_task(LOCK);
         let all = graph::all(&self.store)?;
         let tree = Tree::of(&all);
-        let mut next = match bad.is_empty() {
+        // What he has Theseus look into comes first: it is short, and he waits for it (`look.rs`).
+        let looks_on = match self.look_step(&all, &home)? {
+            super::look::Step::Took => return Ok(Step::Took),
+            super::look::Step::Rests(at_work) => at_work,
+        };
+        let mut next = match bad.is_empty() && !looks_on {
             true => NEVER,
             false => self.kernel.now_ms() + LOOK_MS,
         };
@@ -378,16 +387,7 @@ impl Core {
         let more = super::more::get(&self.store, &t.id)?;
         let brief = brief(t, &more, &d, self.kernel.now_ms());
         // The marks of every conversation its words came from go with them.
-        let (goal, done) = super::kept::goal_hands(&self.store, t)?;
-        let title = graph::title_hand(&self.store, t)?;
-        let mut from: Vec<String> = [goal, done, title]
-            .into_iter()
-            .filter_map(|h| match h {
-                crate::content::Hand::Model(s) => Some(s),
-                _ => None,
-            })
-            .collect();
-        from.push(t.origin.session.clone());
+        let mut from = super::kept::words_from(&self.store, t)?;
         from.extend(super::kept::marks(&self.store, &t.id)?.noted_by);
         let opened = self.open_under(
             (&t.title, &brief, left),
@@ -427,8 +427,12 @@ fn is_theseus(t: &TaskRecord) -> bool {
     t.owner == THESEUS && t.session.is_none() && t.kind == TaskKind::Item
 }
 
-/// Whether the run in `session` has spent what its task has for it: no call is made past it (`turn/pursuit_step.rs`).
+/// Whether the run in `session` has spent what its task has for it, or what a look has: no call is made past it
+/// (`turn/pursuit_step.rs`).
 pub fn spent(store: &crate::store::Store, session: &str, spent: Micros) -> bool {
+    if super::look::over(store, session, spent.saturating_add(1)) {
+        return true;
+    }
     let run = graph::get(store, &graph::of_session(session));
     let task = run.ok().flatten().and_then(|r| r.parent);
     let kept = task.and_then(|t| doing::get(store, &t).ok().flatten());

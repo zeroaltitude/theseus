@@ -1,6 +1,6 @@
 //! `defcon.v1` (issue 87, slice 4): the DEFCON tender asks Jev for a level over the open signals, off every turn's
 //! path, at most once a minute. Built as `delay.v1` is: the state built and its blob staged off the worker, the
-//! shadow budget's frame beside the call.
+//! day budget's frame beside the call.
 //!
 //! The verdict is two choices and **no text** (`theseus_judge::Answer` holds no sentence). The words the owner and
 //! the model read are composed by `defcon/words.rs` from the choices. A `None` means the judge did not answer, for
@@ -12,7 +12,7 @@ use std::sync::{Arc, Weak};
 use serde_json::json;
 pub use theseus_judge::builders::defcon::{DefconInput, DefconSignal};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 
@@ -49,10 +49,10 @@ pub fn level_of(option: &str) -> Option<u8> {
 }
 
 impl DefconVerdict {
-    /// The verdict a judgment acts with: answered, by its pinned model, in a mode that acts. A shadow judgment, a
-    /// failed one and one with no `level` choice give none.
+    /// The verdict a judgment acts with: answered, by its pinned model, in a mode that acts. A failed
+    /// one and one with no `level` choice give none.
     pub fn of(j: &Judgment) -> Option<Self> {
-        if j.mode == Mode::Shadow || !matches!(j.outcome, Outcome::Answered) || !j.actionable() {
+        if !matches!(j.outcome, Outcome::Answered) || !j.actionable() {
             return None;
         }
         let level = j.answer("level")?;
@@ -79,8 +79,10 @@ const KEY_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 impl JudgeService {
     /// Ask `defcon.v1` about the open signals. `None`: the judge did not answer (see the module).
     pub async fn judge_defcon(&self, input: DefconInput) -> Option<DefconVerdict> {
+        // The tender's own task, on no turn's path: it reads the ladder itself when it runs before the warm read.
+        theseus_store::blocking(|| self.read_ladder());
         // The version standing in defcon.v1's place (issue 118).
-        let name = self.placed_draft(PACK, SESSION);
+        let name = self.placed(PACK, SESSION);
         if self.mode_for(&name, SESSION).mode == PackMode::Off {
             return None;
         }
@@ -104,23 +106,22 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Defcon(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, SESSION, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": SESSION, "purpose": "defcon", "baseline": "rules", "blob": blob,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let ask = Ask::new(pack, &state, mode, context);
         let need = built
             .judge
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
 }

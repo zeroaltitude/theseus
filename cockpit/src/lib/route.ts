@@ -14,7 +14,7 @@ export function pinFooter(reason: string | undefined): 'pinned' | null {
 }
 
 /** The mode in words (theseus-h66v4.3), the mirror of `TurnRoute::mode_words`: on a pinned turn the model was not routed,
- *  so the mode is Jev's shadow read (`Jev: quick`); on every other reason it is the bare mode. */
+ *  so the mode was only Jev's read (`Jev: quick`; rows from before issue 176); on every other reason it is the bare mode. */
 export function modeWords(reason: string | undefined, mode: string): string {
   return pinFooter(reason) ? `Jev: ${mode}` : mode
 }

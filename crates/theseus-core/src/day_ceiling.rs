@@ -64,7 +64,7 @@ use crate::store::Store;
 use crate::turn::TurnRunner;
 
 /// The kinds whose rows of today carry model spend (the module's list).
-pub const SPEND_KINDS: [&str; 19] = [
+pub const SPEND_KINDS: [&str; 20] = [
     "action.succeeded",
     "action.failed",
     "action.outcome_unknown",
@@ -84,6 +84,7 @@ pub const SPEND_KINDS: [&str; 19] = [
     "keep_warm",
     "initiative.spoke",
     "onto.named",
+    "todo.noted",
 ];
 
 /// Kinds no build writes now whose rows still carry model spend the owner

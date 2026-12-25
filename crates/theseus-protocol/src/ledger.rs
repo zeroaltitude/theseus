@@ -197,6 +197,7 @@ ledger_kinds! {
     GroupGranted = "group.granted",
     GroupCovered = "group.covered",
     GrantEnded = "grant.ended",
+    TodoNoted = "todo.noted",
     ToolHinted = "tool.hinted",
     GoogleAuthLapsed = "google.auth_lapsed",
     GoogleAuthorized = "google.authorized",
@@ -216,12 +217,9 @@ ledger_kinds! {
     RouteDecided = "route.decided",
     RoutineChanged = "routine.changed",
     RouteCorrected = "route.corrected",
-    RouteReplayJudged = "route.replay.judged",
     // A rubric's stored version, and which version a build wires (issue 118; theseus-core's `judge::rubrics`).
     RubricLive = "rubric.live",
     RubricVersion = "rubric.version",
-    // A classification created at run time, asked in shadow at its stage (issue 118; `judge::created`).
-    RubricCreated = "rubric.created",
     LspConnected = "lsp.connected",
     LspFailed = "lsp.failed",
     LspTimeout = "lsp.timeout",
@@ -295,7 +293,6 @@ ledger_kinds! {
     ReaskHeld = "reask.held",
     ReaskPassed = "reask.passed",
     RecallRan = "recall.ran",
-    RecallShadow = "recall.shadow",
     Reconcile = "reconcile",
     RequestRedacted = "request.redacted",
     ResidentPeak = "resident.peak",
@@ -411,7 +408,6 @@ ledger_kinds! {
     ThreadUnclaimed = "thread.unclaimed",
     SynthesisChecked = "synthesis.checked",
     SynthesisProposed = "synthesis.proposed",
-    SynthesisScored = "synthesis.scored",
     StoreCorrupt = "store.corrupt",
     StoreIndexReplaced = "store.index_replaced",
     StoreRestored = "store.restored",
@@ -426,7 +422,6 @@ ledger_kinds! {
     TaskClaimed = "task.claimed",
     TaskClosed = "task.closed",
     TaskCreated = "task.created",
-    TaskDraft = "task.draft",
     TaskEnded = "task.ended",
     TaskLeaseExpired = "task.lease_expired",
     TaskMessageRead = "task.message_read",
@@ -503,6 +498,15 @@ impl LedgerKind {
     /// Kinds renamed after rows were stored under the old name, as (now,
     /// before). A query for either name reads both.
     pub const RENAMED: &[(LedgerKind, &str)] = &[(LedgerKind::ActionDeclined, "action.denied")];
+
+    /// Kinds this build writes no more, whose stored rows a query still finds by name (issue 176).
+    pub const GONE: &[&str] = &[
+        "recall.shadow",
+        "route.replay.judged",
+        "rubric.created",
+        "synthesis.scored",
+        "task.draft",
+    ];
 }
 
 impl std::fmt::Display for LedgerKind {

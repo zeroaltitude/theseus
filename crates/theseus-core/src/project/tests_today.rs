@@ -101,7 +101,6 @@ impl World {
                 calendars: self.calendars.clone(),
                 hm: &hm,
                 day: &day,
-                does: &|_, _| None,
                 mask: &|s| s.replace("hush", "[redacted]"),
                 midnight: &midnight,
             },
@@ -345,8 +344,8 @@ fn what_theseus_does_is_said_in_a_few_words() {
         ..task("a", Some(MON))
     };
     let due = On::Due { begun: false };
-    let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), due);
-    let at = |t: &TaskRecord, on: On| does(t, &stage(Stage::Scheduled, false, false), on);
+    let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), due, None);
+    let at = |t: &TaskRecord, on: On| does(t, &stage(Stage::Scheduled, false, false), on, None);
     assert_eq!(at(&his, On::Start), "yours");
     assert_eq!(at(&his, On::Both), "Theseus reminds you");
     assert_eq!(at(&its, On::Start), "Theseus starts on it");
@@ -362,6 +361,79 @@ fn what_theseus_does_is_said_in_a_few_words() {
     assert_eq!(say(&his, Stage::Paused, false), "paused");
     // What it asks or waits for is said whole.
     assert_eq!(say(&its, Stage::Blocked, false), "line of Blocked");
+}
+
+/// What he answered about a task is what its line says, and the day he is reminded is a day of it: one he only keeps is never
+/// late, one that is looked into is worked on, and a reminder at another time than its date has a line of its own.
+#[test]
+fn a_task_is_on_the_day_he_is_reminded_and_says_what_he_chose() {
+    use theseus_protocol::help::{Found, Help, RemindAt};
+    use theseus_protocol::plan_more::PlanMore;
+    let said = |helps: &str| {
+        let mut s = stage(Stage::WithYou, false, false);
+        s.helps = Some(helps.into());
+        Some(s)
+    };
+    let mut w = World::new(vec![
+        (
+            task("dentist", Some(MON + DAY + 9 * HOUR)),
+            said("Theseus reminds you Mon, 18:00"),
+        ),
+        (
+            task("oil", Some(MON + 16 * HOUR)),
+            said("Theseus reminds you Mon, 15:00"),
+        ),
+        (
+            task("kept", Some(MON - DAY)),
+            said("Kept: nothing is said of it"),
+        ),
+        (
+            task("today", Some(MON + 12 * HOUR)),
+            said("Kept: nothing is said of it"),
+        ),
+        (task("rope", None), said("Theseus looks into it")),
+        (task("salt", None), said("Theseus looked into it")),
+        (
+            task("old", Some(MON - DAY)),
+            said("Theseus reminds you Mon, 10:00"),
+        ),
+    ]);
+    let help = |remind: Option<u64>, look: bool| Help {
+        remind: remind.map(RemindAt::At),
+        look,
+        ..Default::default()
+    };
+    for (id, h, found) in [
+        ("dentist", help(Some(MON + 18 * HOUR), false), false),
+        ("oil", help(Some(MON + 15 * HOUR), false), false),
+        ("kept", help(None, false), false),
+        ("today", help(None, false), false),
+        ("rope", help(None, true), false),
+        ("salt", help(None, true), true),
+        ("old", help(Some(MON + 10 * HOUR), false), false),
+    ] {
+        let more = PlanMore {
+            help: Some(h),
+            found: found.then(Found::default),
+            ..Default::default()
+        };
+        w.list.more.insert(id.into(), more);
+    }
+    let t = w.days(MON + HOUR, 2);
+    let on = |d: usize| t.days[d].lines();
+    assert_eq!(
+        on(0),
+        [
+            "10:00 OLD: Theseus reminds you",
+            "12:00 TODAY: yours",
+            "16:00 OIL: Theseus reminds you Mon, 15:00",
+            "18:00 DENTIST: Theseus reminds you",
+        ]
+    );
+    assert_eq!(on(1), ["09:00 DENTIST: Theseus reminds you Mon, 18:00"]);
+    assert!(t.late.is_empty(), "{:?}", ids(&t.late));
+    assert_eq!(ids(&t.working), ["rope"]);
+    assert_eq!(t.working[0].line(80), "ROPE: Theseus looks into it");
 }
 
 /// A calendar that could not be read gives no events, also not those it knew before; a busy block clashes with nothing; and a

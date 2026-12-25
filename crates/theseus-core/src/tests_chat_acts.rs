@@ -84,7 +84,7 @@ fn rig_judged(jev: &FakeJev, tweak: impl FnOnce(&mut Config)) -> Rig {
             for p in crate::judge::inbound::PACKS {
                 c.judge.packs.insert((*p).into(), crate::tests_judge::off());
             }
-            for (p, _) in crate::judge::WIRED {
+            for p in crate::judge::WIRED {
                 if *p != crate::judge::undo::PACK_NAME {
                     c.judge.packs.insert((*p).into(), crate::tests_judge::off());
                 }

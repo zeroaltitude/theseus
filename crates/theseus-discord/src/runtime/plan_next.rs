@@ -283,6 +283,7 @@ impl Shared {
                     start: get("start"),
                     notes: get("notes").map(|n| if n == "none" { String::new() } else { n }),
                     links,
+                    ..MorePatch::default()
                 },
                 ..PlanPatch::default()
             },

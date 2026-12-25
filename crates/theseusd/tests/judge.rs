@@ -1,8 +1,8 @@
-//! The judge in a real daemon (M5 23a): `loop.v3` in shadow, with the real
+//! The judge in a real daemon (M5 23a): `loop.v3` at a turn's stop, with the real
 //! `theseusd`, a stand-in for the Messages API, and the fake Jev.
 //! - a start with the judge enabled and Jev out of reach answers health at
 //!   once, and builds nothing of the judge before a judgment;
-//! - a turn is judged once, after it, and recorded with its cost, which
+//! - a turn is judged once, at its stop, and recorded with its cost, which
 //!   health's judge block counts; the model's request is the same bytes with
 //!   the judge on and off;
 //! - a `kill -9` while a judgment is out leaves today's block reserved past
@@ -113,6 +113,14 @@ impl Rig {
         self.call("health", Value::Null).unwrap()["judge"].clone()
     }
 
+    /// Wait for the ladder's first read, after serving: until it, nothing is asked (issue 176).
+    fn ladder_read(&self) {
+        self.wait("the ladder's first read", || {
+            let packs = self.judge()["packs"].to_string();
+            (!packs.contains("until the ladder is read")).then_some(())
+        });
+    }
+
     fn ask(&self, prompt: &str) -> Value {
         self.call(
             "turn.submit",
@@ -155,20 +163,21 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "security.v6: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md))",
             "classify.v6: off",
             "split.v1: off",
-            "route.v24: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
-            "directive.v3: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
+            "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
+            "effort.v2: live",
+            "work.v1: live",
+            "focus.v1: live",
+            "directive.v3: off (by the config; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
             "onto.v2: off",
             // The sweep's merge and split packs, live from their landing (theseus-nzzz4).
             "same_thing.v1: live",
             "two_things.v1: live",
             "same_kind.v1: live",
             "name_it.v1: live",
-            "categorize.v1: shadow",
             "rerank.v1: live (owner: decision of 2026-10-04)",
             "families.v1: live",
             // Which tools a message needs (issue 137).
             "tools.v1: live",
-            "compare.v1: shadow",
             "heard.v1: live",
             "people.v2: live",
             "people_seen.v1: live",
@@ -185,7 +194,13 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "defcon.v1: live",
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
             "call_kind.v1: live",
+            // Whether his words allow a call that waits for him, and what they ask of a task (issue 176).
+            "allow_said.v1: live",
+            "task_words.v1: live",
             "stuck.v1: live",
+            "filing.v1: live",
+            "todo.v1: live",
+            "help.v1: live",
         ])
     );
     assert_eq!(rig.rows("pack.mode").len(), 4, "one adoption row each");
@@ -237,13 +252,14 @@ fn the_time_a_prompt_leads_with_is_named_and_nothing_else() {
     assert_ne!(unstamped(&a), unstamped(&a.replace("Terminal", "Termina1")));
 }
 
-/// One turn is judged once, after it, with its cost in health's block; the
+/// One turn is judged once, at its stop, with its cost in health's block; the
 /// model was asked the same bytes as with the judge off.
 #[test]
-fn a_turn_is_judged_after_it_and_asks_the_model_the_same_bytes() {
+fn a_turn_is_judged_at_its_stop_and_asks_the_model_the_same_bytes() {
     let jev = FakeJev::start().unwrap();
     let on = Rig::new(Some(&jev.base()));
     let d = on.spawn();
+    on.ladder_read();
     let res = on.ask("Say done.");
     assert_eq!(res["stop_reason"], "no_tool_calls", "{res}");
     let rows = on.wait("the judgment", || {
@@ -297,6 +313,7 @@ fn a_kill_mid_block_books_the_rest_at_the_next_starts_first_judgment() {
     jev.set_mode(FakeMode::Slow(Duration::from_secs(4)));
     let rig = Rig::new(Some(&jev.base()));
     let d = rig.spawn();
+    rig.ladder_read();
     rig.ask("Say done.");
     rig.wait("the call to Jev", || (jev.connections() == 1).then_some(()));
     drop(d); // SIGKILL, then reaped
@@ -311,6 +328,7 @@ fn a_kill_mid_block_books_the_rest_at_the_next_starts_first_judgment() {
         rig.rows("judge.block_booked").is_empty(),
         "nothing booked before a judgment"
     );
+    rig.ladder_read();
     rig.ask("Say done again.");
     let booked = rig.wait("the booked rest", || {
         let r = rig.rows("judge.block_booked");
@@ -329,10 +347,11 @@ fn a_kill_mid_block_books_the_rest_at_the_next_starts_first_judgment() {
 /// The ladder (M5 26a) on a real daemon, over its socket as the CLI sends:
 /// the owner's forced canary is a row and health's line; a security
 /// promotion is a card listed with every question, whose approval writes
-/// the mode; and after a restart with `max_mode = "shadow"`, health shows
-/// every pack in shadow and the restart wrote no row.
+/// the mode; and after a restart under an old file's `max_mode = "shadow"`,
+/// which reads as the judge off now (issue 176), health shows every pack off
+/// and the restart wrote no row.
 #[test]
-fn the_ladder_moves_over_the_socket_and_max_mode_caps_it_after_a_restart() {
+fn the_ladder_moves_over_the_socket_and_an_old_max_mode_turns_it_off_after_a_restart() {
     let rig = Rig::new(Some("http://127.0.0.1:9"));
     let d = rig.spawn();
     let r = rig
@@ -394,20 +413,16 @@ fn the_ladder_moves_over_the_socket_and_max_mode_caps_it_after_a_restart() {
         .insert("max_mode".into(), "shadow".into());
     std::fs::write(&path, toml::to_string(&t).unwrap()).unwrap();
     let d = rig.spawn();
-    let lines = rig.wait("the ladder's first read", || {
-        let p = rig.judge()["packs"].clone();
-        p.to_string().contains("the config's ceiling").then_some(p)
-    });
-    for l in lines.as_array().unwrap().iter().filter_map(Value::as_str) {
-        assert!(
-            l.contains(": shadow") || l.contains(": off"),
-            "{l}: every pack capped"
-        );
+    let j = rig.judge();
+    assert_eq!(j["enabled"], false, "{j}");
+    for l in j["packs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+    {
+        assert!(l.ends_with(": off"), "{l}");
     }
-    assert!(
-        lines.to_string().contains("on the ladder: canary 1.0"),
-        "{lines}"
-    );
     assert_eq!(rig.rows("pack.mode").len(), rows, "a restart writes none");
     rig.stop(d);
 }

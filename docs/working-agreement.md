@@ -304,9 +304,9 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 - **A judgment pack is never edited in place once shipped.** A change is a new version (`route.v15`, `directive.v3`).
   The old one is kept byte for byte, embedded while it may be replayed or under `packs/retired/` once retired, and
   its judgments stay under its own name. It goes live on landing,
-  with no shadow period (as `security.v6` did, issue 105). A side-by-side or shadow run happens only when the owner
-  asks for one: `focus.v1` (issue 107) is asked and recorded in shadow, and nothing reads it until he promotes it
-  ([design/judge-focus.md](design/judge-focus.md)). The mechanics are under
+  with no trial period (as `security.v6` did, issue 105). **A judgment decides something, or it is not asked** (the
+  owner, 2026-12-24, issue 176): nothing is asked only to be recorded. A new version is measured on labelled cases and
+  by a replay, before it lands. The mechanics are under
   [Self-improvement](development.md#self-improvement). Retired versions are recorded in
   [`design/retired-judge-questions.md`](design/retired-judge-questions.md).
 - **The issue is the mandate.** A pack change the owner put in a release needs no further yes, unless it moves a keel

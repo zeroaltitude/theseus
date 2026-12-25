@@ -123,7 +123,7 @@ impl TurnRunner {
     /// session's persona (theseus-slvl.2).
     pub fn target_for_session(&self, s: &SessionRecord, live_profile: &str) -> Result<Target> {
         let tg = self.target_as_ran(s, live_profile)?;
-        let tg = self.helper_target(s, tg);
+        let tg = self.look_target(&s.session_id, self.helper_target(s, tg));
         Ok(Target {
             persona: self.persona_of(s),
             engages: self.engages(s),

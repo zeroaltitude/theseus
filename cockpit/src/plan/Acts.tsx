@@ -1,16 +1,17 @@
 // What the owner can do to a task, a milestone or a project, in place (GitHub issue 157, step 2): the same on Work and in
 // Ops's details, at any width. An act is one press; what it came to stands under it in Theseus's own words, with Undo.
 // Only a drop that takes parts with it, and a close, show their list first.
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
-import { BellRing, Ban, Check, ChevronDown, CirclePause, CirclePlay, FolderInput, Hand, Inbox, Pencil, PencilLine, Plus, RotateCcw, Sailboat, Undo2, X, type LucideIcon } from 'lucide-react'
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { BellRing, Ban, Check, ChevronDown, CirclePause, CirclePlay, FolderInput, Hand, Inbox, Pencil, PencilLine, Plus, RotateCcw, Sailboat, Telescope, Undo2, X, type LucideIcon } from 'lucide-react'
 import type { ChangesResult, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TaskListResult, TaskRecord, TaskStage } from '@protocol'
 import { cn } from '@/lib/format'
 import { call, useRpc } from '@/lib/rpc'
 import { KindTile } from '@/components/KindTile'
 import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft, type Target } from '@/lib/plans'
-import { badLink, moreDraftOf, morePatchOf, whenOf, type MoreDraft } from '@/lib/planmore'
+import { badLink, moreDraftOf, morePatchOf, remindAct, whenOf, type MoreDraft } from '@/lib/planmore'
 import { CloseProject } from './Close'
 import { tasksToGoUnder } from './drag'
+import { Asks } from './Help'
 import { MoreFields, TakeNext, useMore, Week } from './More'
 import { usePlan, usePlanSaid } from './usePlan'
 import { wordsOf } from '@/ops/refusal'
@@ -34,7 +35,7 @@ export function Said({ ids, except, className }: { ids?: readonly string[]; /** 
 interface Near { projects: readonly (Pick<ProjectInfo, 'id' | 'title' | 'state'> & Partial<Pick<ProjectInfo, 'takes'>>)[]; records: readonly TaskRecord[] }
 
 /** Each answer's own sign. */
-const OFFER_ICON: Readonly<Record<StageOffer, LucideIcon>> = { start: Sailboat, mine: Hand, done: Check, pause: CirclePause, resume: CirclePlay, drop: Ban }
+const OFFER_ICON: Readonly<Record<StageOffer, LucideIcon>> = { start: Sailboat, look: Telescope, mine: Hand, remind: BellRing, done: Check, pause: CirclePause, resume: CirclePlay, drop: Ban }
 
 /** "Have Theseus do it": what the run is told, whole; what it may cost, which he can write over; a line of his to go with
  *  it; and one button that says both. */
@@ -64,8 +65,9 @@ function Start({ of, asks, busy, onStart, onClose }: { of: readonly TaskRecord[]
   )
 }
 
-/** When to be reminded: one press for the usual times, or his own. The task's date is its reminder. */
-export function Remind({ at, busy, onPick }: { at?: number | null; busy: boolean; onPick: (at: string) => void }) {
+/** When to be reminded: one press for the usual times, its own date, or his own time; or not at all, which is only to keep
+ *  it. Of what is Theseus's it is when it starts. */
+export function Remind({ at, his, busy, onPick }: { at?: number | null; his: boolean; busy: boolean; onPick: (at: string) => void }) {
   const [own, setOwn] = useState('')
   return (
     <form className="pl-sheet" onSubmit={(e) => { e.preventDefault(); if (own) onPick(own.replace('T', ' ')) }}>
@@ -73,7 +75,12 @@ export function Remind({ at, busy, onPick }: { at?: number | null; busy: boolean
         {remindTimes(Date.now()).map((t) => <button key={t.label} type="button" className="pl-btn" disabled={busy} onClick={() => onPick(t.at)}>{t.label}</button>)}
         <input type="datetime-local" className="pl-field" aria-label="Another time" value={own} onChange={(e) => setOwn(e.target.value)} />
         <button type="submit" className="pl-btn" data-lead="" disabled={busy || !own}>Set it</button>
-        {at != null && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>No date</button>}
+        {!his
+          ? at != null && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>No date</button>
+          : <>
+              {at != null && <button type="button" className="pl-btn" disabled={busy} onClick={() => onPick('due')}>At its date</button>}
+              <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('keep')}>Just keep it</button>
+            </>}
       </div>
     </form>
   )
@@ -122,14 +129,14 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
       <div className="pl-row">
         {answers.map((o, i) => {
           const Icon = OFFER_ICON[o]
-          const more = o === 'start' || (o === 'drop' && parts.length > 0)
-          const press = () => (o === 'start' ? (setWithout(stage?.without ? { id: stage.without, line: stage.line } : undefined), flip('start')) : o === 'drop' ? drop() : void act(answerAct(o, [r.id]), [r]))
-          return <button key={o} type="button" className="pl-btn" data-answer={o} data-lead={i === 0 ? '' : undefined} aria-expanded={more ? open === (o === 'start' ? 'start' : 'drop') : undefined} disabled={busy} onClick={press}><Icon size={14} aria-hidden /> {OFFER_WORD[o]}{more && '…'}</button>
+          const more = o === 'start' || o === 'remind' || (o === 'drop' && parts.length > 0)
+          const press = () => (o === 'start' ? (setWithout(stage?.without ? { id: stage.without, line: stage.line } : undefined), flip('start')) : o === 'remind' ? flip('remind') : o === 'drop' ? drop() : void act(answerAct(o, [r.id]), [r]))
+          return <button key={o} type="button" className="pl-btn" data-answer={o} data-lead={i === 0 ? '' : undefined} aria-expanded={more ? open === (o === 'start' || o === 'remind' ? o : 'drop') : undefined} disabled={busy} onClick={press}><Icon size={14} aria-hidden /> {OFFER_WORD[o]}{more && '…'}</button>
         })}
       </div>
       <div className="pl-row pl-rest">
         {has('reopen') && <button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => void act({ do: 'reopen', ids: [r.id] }, [r])}><RotateCcw size={13} aria-hidden /> Reopen</button>}
-        {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'remind'} disabled={busy} onClick={() => flip('remind')}><BellRing size={13} aria-hidden /> {r.owner === 'theseus' ? 'Start on…' : 'Remind me…'}</button>}
+        {has('move') && !answers.includes('remind') && <button type="button" className="pl-btn" aria-expanded={open === 'remind'} disabled={busy} onClick={() => flip('remind')}><BellRing size={13} aria-hidden /> {r.owner === 'theseus' ? 'Start on…' : 'Remind me…'}</button>}
         {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'move'} disabled={busy} onClick={() => flip('move')}><FolderInput size={14} aria-hidden /> Move to…</button>}
         {has('edit') && <button type="button" className="pl-btn" aria-expanded={open === 'edit'} disabled={busy} onClick={() => flip('edit')}><Pencil size={13} aria-hidden /> Edit</button>}
         {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
@@ -138,7 +145,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
       {open === 'start' && <Start of={[r]} asks={without?.line} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without?.id), seen) }} />}
-      {open === 'remind' && <Remind at={starts ? more?.start_at_ms : r.due_at_ms} busy={busy} onPick={(at) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: starts ? { start: at } : { due: at } }, [r]) }} />}
+      {open === 'remind' && <Remind at={starts ? more?.start_at_ms : r.due_at_ms} his={r.owner !== 'theseus'} busy={busy} onPick={(at) => { setOpen(null); void act(remindAct(r, more, at), [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} more={more} records={records} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
       {open === 'add' && <div className="pl-sheet"><AddLine to={r.id} label={r.kind === 'milestone' ? 'A new task' : 'A new subtask'} onDone={shut} auto /></div>}
@@ -297,7 +304,7 @@ export function Told({ session, since }: { session: string; /** when he last sai
   if (past || (!now.length && !words)) return null
   return (
     <div ref={box} role="status" className="pl-told" data-testid="plan-told">
-      {now.map((c) => <p key={c.id}><PencilLine size={13} aria-hidden /><span>{changeSaid(c)}</span><button type="button" className="pl-link" disabled={busy} onClick={() => void back(c)}><Undo2 size={12} aria-hidden /> Undo</button></p>)}
+      {now.map((c) => <Fragment key={c.id}><p><PencilLine size={13} aria-hidden /><span>{changeSaid(c)}</span><button type="button" className="pl-link" disabled={busy} onClick={() => void back(c)}><Undo2 size={12} aria-hidden /> Undo</button></p><Asks of={c} /></Fragment>)}
       {words && <p><Undo2 size={13} aria-hidden /><span>{words}</span></p>}
     </div>
   )

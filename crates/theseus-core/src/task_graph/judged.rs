@@ -16,15 +16,12 @@
 //!    anything unreadable, counts as outside.
 //! 3. **A one-use receipt**, `task.receipt.<node>`: one judged message
 //!    authorises one change, to one task, once. It is claimed under a lock
-//!    keyed by the message, in the frame of the change (or, in shadow, of the
-//!    proposal that would have applied), so a replay, a second task or a later
+//!    keyed by the message, in the frame of the change, so a replay, a second task or a later
 //!    turn finds it spent.
 //!
-//! **What state this lands in is the ladder's** (m5-judgment §2.7): a new
-//! pack starts in shadow. In shadow the judgment is asked and kept, the
-//! `task.change_proposed` row says what the rule WOULD have done
-//! (`words.would`), and every change still waits on the card. Only an
-//! operator's promotion of `task_words.v1` makes it act.
+//! The pack decides from the first day (issue 176). Turned off or rolled back
+//! (`theseus packs rollback task_words.v1`), nothing is asked and every change
+//! waits on the card.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -41,19 +38,26 @@ pub const JUDGED_PREFIX: &str = "task.judged.";
 pub const RECEIPT_PREFIX: &str = "task.receipt.";
 
 /// The judgment kept for one message: what it asks of which task, whether
-/// the pack acted when it was asked (live or in the canary's arm), and the
+/// the pack was on when it was asked, and the
 /// judgment's own id, the ledger row that holds the rest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Judged {
     pub change: JudgedChange,
     pub acting: bool,
     pub judgment: String,
+    /// The version that judged (none in a record from before it was kept: the pack itself).
+    #[serde(default = "own_pack")]
+    pub pack: String,
     /// The option the judge chose, before the band: `restricts`, `other`, ….
     pub answer: String,
     pub at_ms: u64,
 }
 
-/// The one change one message authorised, or would have in shadow.
+fn own_pack() -> String {
+    crate::judge::task_words::PACK.into()
+}
+
+/// The one change one message authorised.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
     pub node: String,
@@ -61,7 +65,8 @@ pub struct Receipt {
     pub base_version: u64,
     pub kind: Kind,
     pub turn: String,
-    /// It applied without a card (false: shadow, it would have).
+    /// It applied without a card (false in rows from before issue 176, of one
+    /// that would have).
     pub acting: bool,
     pub at_ms: u64,
 }
@@ -99,20 +104,24 @@ pub fn operation_of(answer: &theseus_judge::judge::AnswerRecord) -> Operation {
 
 /// A `task.update` that names his message, at its gate: ask `task_words.v1`
 /// of that message, once, when `addressed_task` names exactly one task and
-/// the message is his, in person; keep the answer. Anything missing asks
+/// the message is his, in person, and everything else about the change is as a
+/// narrowing without a card needs it; keep the answer. Anything missing asks
 /// nothing, and nothing asked is the card.
 pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Value) {
     if tool != super::tools::UPDATE || tc.task.is_some() {
         return;
     }
-    let (Some(node), Some(_)) = (input.get("said").and_then(Value::as_str), input.get("kind"))
-    else {
+    let Some(node) = input.get("said").and_then(Value::as_str) else {
         return;
     };
     if !matches!(judged(tc.store, node), Ok(None)) {
         return;
     }
-    let Some((message, task)) = asked_of(judge, tc, node) else {
+    // Asked only where the answer can matter: every other check is made first.
+    let Some(named) = super::tools::could_by_words(tc, input) else {
+        return;
+    };
+    let Some((message, task)) = asked_of(judge, tc, node).filter(|(_, t)| t.id == named) else {
         return;
     };
     let base = task.version;
@@ -144,11 +153,9 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
             base_version: base,
             operation,
         },
-        acting: matches!(
-            j.mode,
-            theseus_judge::Mode::Live | theseus_judge::Mode::Canary
-        ),
+        acting: true,
         judgment: j.id.clone(),
+        pack: j.pack.clone(),
         answer: answer
             .and_then(|a| a.ran())
             .unwrap_or("unanswered")
@@ -415,16 +422,16 @@ fn outside_viewed(store: &crate::store::Store, turn: &str, nodes: &[crate::node:
     })
 }
 
-/// Whether the ladder lets `task_words.v1` act for `session` NOW: its rows
+/// Whether the ladder lets `pack`, the version of `task_words` that judged,
+/// act for `session` NOW: its rows
 /// read from the store at this moment and folded, so a rollback or an `off`
 /// written since the judgment was asked takes the act back. A row that
 /// cannot be read is no permission.
-pub fn acts_now(store: &crate::store::Store, session: &str) -> bool {
+pub fn acts_now(store: &crate::store::Store, session: &str, pack: &str) -> bool {
     use crate::judge::ladder::{fold, given_of, scope};
-    use crate::judge::task_words::PACK;
     // Strictly: a rollback row that cannot be read is no permission, never
     // a row skipped.
-    let Ok(records) = store.inner().scan_scope_strict(&scope(PACK), 0, usize::MAX) else {
+    let Ok(records) = store.inner().scan_scope_strict(&scope(pack), 0, usize::MAX) else {
         return false;
     };
     let mut rows = Vec::new();
@@ -439,18 +446,18 @@ pub fn acts_now(store: &crate::store::Store, session: &str) -> bool {
         else {
             return false;
         };
-        if m.pack == PACK {
+        if m.pack == pack {
             m.position = r.position;
             m.at_unix_ms = row.at_unix_ms;
             rows.push(m);
         }
     }
     let s = fold(
-        crate::config::PackMode::Shadow,
+        crate::judge::wired_mode(pack),
         &rows,
         theseus_protocol::now_unix_ms(),
     );
-    given_of(s.rung.acts_as(), s.share, PACK, session).judge_mode() != theseus_judge::Mode::Shadow
+    given_of(s.rung.acts_as(), s.share, pack, session).on()
 }
 
 /// Theseus's own check flagged what the session read as steering it; a

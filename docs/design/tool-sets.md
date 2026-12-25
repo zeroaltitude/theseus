@@ -65,7 +65,7 @@ fetches a page or looks at a picture. `needs_tools` stays the no-match: an unsur
 - **Only where it saves**, as for a quick reply: on a switch to another model, or on the session's own model when its
   cache is cold. On a warm stay the request keeps its whole set, since dropping tools would change the cached prefix
   and write it again.
-- Only this turn's own fresh verdict acts, from a route pack that acts; a pinned or steered turn, a shadow or late
+- Only this turn's own fresh verdict acts, from a route pack that acts; a pinned or steered turn, a late
   verdict and an unsure answer change nothing (`quick::shape_now`).
 - A profile's own `tools` and a task's list narrow it further: the set a turn is offered is the place's, less what any
   of the three leaves out.

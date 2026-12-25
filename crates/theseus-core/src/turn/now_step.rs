@@ -409,16 +409,22 @@ impl TurnRunner {
         out
     }
 
-    /// `spec` without the project's item tools, when the project they were offered for is no longer the
-    /// conversation's; none when nothing changed.
+    /// `spec` without the project's item tools, when the project they were offered for is no longer the conversation's; and
+    /// without the answer to what he was asked about his tasks, whose words name them, where others read by now. None when
+    /// nothing changed.
     pub(super) fn unfiled(&self, t: &Turn<'_>, spec: &RequestSpec) -> Option<RequestSpec> {
         let acts = &self.tools.chat_acts;
-        let offered = acts.project_offered(t.tc.session_id, t.tc.turn_id)?;
-        if self.project_now(t).as_deref() == Some(offered.id.as_str()) {
-            return None;
+        let (session, turn) = (t.tc.session_id, t.tc.turn_id);
+        let mut names: Vec<String> = Vec::new();
+        if let Some(offered) = acts.project_offered(session, turn) {
+            if self.project_now(t).as_deref() != Some(offered.id.as_str()) {
+                names.extend(crate::chat_acts::ITEM_TOOLS.map(str::to_string));
+            }
         }
-        let names = crate::chat_acts::ITEM_TOOLS.map(str::to_string);
-        Some(RequestSpec {
+        if acts.help_offered(session, turn) && self.others_read(session) {
+            names.push(crate::chat_acts::help::WIRE.into());
+        }
+        (!names.is_empty()).then(|| RequestSpec {
             tools: spec.tools.without(&names),
             ..spec.clone()
         })

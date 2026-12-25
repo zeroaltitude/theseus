@@ -1,9 +1,7 @@
 //! The three things decision 6 needs before it may act (issue 44): the
 //! judge's typed answer, evidence from the turn's admitted inputs, and the
-//! one-use receipt; and the shadow the new pack starts in. Through the
-//! tool's own path, a clean narrowing in his own words is recorded as what
-//! it WOULD do and keeps its card in shadow, applies once when its judge
-//! acts, and a replay, text from outside, or an agent's process at the
+//! one-use receipt. Through the tool's own path, a clean narrowing in his
+//! own words applies once, told and with Undo (issue 176), and a replay, text from outside, or an agent's process at the
 //! terminal keeps the card.
 
 use std::sync::{Arc, Mutex};
@@ -19,8 +17,9 @@ use theseus_store::{kinds, NewRecord};
 use super::*;
 use crate::approval::{Client, Surface};
 use crate::exchange::{Exchange, Opener, OwnerMark, Peer, OWNER};
+use crate::judge::task_words::PACK;
 use crate::peer_proc::Behind;
-use crate::task_graph::words::{applies, decide, Ask, Evidence, Operation, Why, Words};
+use crate::task_graph::words::{applies, Ask, Evidence, Operation, Why, Words};
 use crate::task_graph::{NewTask, TaskOrigin, TaskRecord, TaskState};
 use crate::view_gate::{present, Input, OwnerMarks};
 
@@ -104,6 +103,8 @@ struct Clean {
     spent: bool,
     acting: bool,
     outside: bool,
+    /// His whole message.
+    said: &'static str,
 }
 
 const SAID: &str = "staging only";
@@ -115,6 +116,7 @@ impl Clean {
             spent: false,
             acting: false,
             outside: false,
+            said: SAID,
         }
     }
 }
@@ -167,8 +169,11 @@ impl Evidence for Clean {
     fn present(&self, mark: &OwnerMark) -> Present {
         present(&Place::Private, None, Input::Message(&mark.node), self)
     }
+    fn newest(&self) -> anyhow::Result<Option<String>> {
+        Ok(Some("msg_1".into()))
+    }
     fn text(&self, _: &str) -> anyhow::Result<Option<String>> {
-        Ok(Some(SAID.into()))
+        Ok(Some(self.said.into()))
     }
     fn outside(&self) -> bool {
         self.outside
@@ -203,21 +208,16 @@ fn narrowing(objective: &str) -> Ask<'_> {
     }
 }
 
-/// In shadow a clean narrowing in his own words passes every check and keeps
-/// its card (`shadow`); when its judge acts it applies; a spent receipt, an
-/// `other` (unsure) answer, or outside text keeps the card in either.
+/// A clean narrowing in his own words applies (issue 176); with its judge
+/// off, or on a spent receipt, an `other` (unsure) answer, or outside text,
+/// the card stays.
 #[test]
-fn shadow_keeps_the_card_acting_applies_and_a_spent_receipt_never_does() {
+fn a_clean_narrowing_applies_and_a_spent_receipt_never_does() {
     let rec = task();
     let new = format!("{}; {SAID}", rec.objective);
     let ask = narrowing(&new);
-    let shadow = Clean::new(Operation::Restricts);
-    assert_eq!(
-        decide(&shadow, &rec, &ask),
-        Ok(Kind::Narrows),
-        "it would apply"
-    );
-    assert_eq!(applies(&shadow, &rec, &ask), Err(Why::Shadow));
+    let off = Clean::new(Operation::Restricts);
+    assert_eq!(applies(&off, &rec, &ask), Err(Why::Off));
     let acting = Clean {
         acting: true,
         ..Clean::new(Operation::Restricts)
@@ -248,7 +248,7 @@ fn shadow_keeps_the_card_acting_applies_and_a_spent_receipt_never_does() {
     }
     assert_eq!(Why::Spent.as_str(), "spent");
     assert_eq!(Why::Clipped.as_str(), "clipped");
-    assert_eq!(Why::Shadow.as_str(), "shadow");
+    assert_eq!(Why::Off.as_str(), "off");
 }
 
 /// The traps of the brief, each answered by the judge as its labelled set
@@ -268,6 +268,7 @@ fn every_trap_and_every_pause_or_resume_through_update_keeps_the_card() {
         let new = format!("{}; {trap}", rec.objective);
         let ev = Clean {
             acting: true,
+            said: trap,
             ..Clean::new(Operation::Unsure)
         };
         assert_eq!(
@@ -340,6 +341,7 @@ impl Judging {
                 },
                 acting,
                 judgment: "jdg_test".into(),
+                pack: PACK.into(),
                 answer: "restricts".into(),
                 at_ms: 0,
             };
@@ -501,13 +503,11 @@ fn proposed(core: &crate::rpc::Core) -> Vec<Value> {
         .collect()
 }
 
-/// His clean narrowing at the terminal, with the judge's `restricts` asked in
-/// shadow: the proposal's row says it WOULD apply (`card: shadow`), the card
-/// still asks and nothing changes, and the message's receipt is spent once. A
-/// replay of the same message, read over the same turn's records, is
-/// `spent`.
+/// A `restricts` whose judge did not act (its pack off when it was kept, or a
+/// row from before issue 176): the card asks, nothing changes, and the
+/// message's receipt is not spent.
 #[tokio::test]
-async fn in_shadow_his_clean_narrowing_would_apply_once_and_keeps_its_card() {
+async fn with_its_judge_off_his_narrowing_keeps_its_card() {
     let (_dir, core, model) = judging_core();
     let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
     let first = submit(&core, owner(), "hello", None).await;
@@ -518,7 +518,7 @@ async fn in_shadow_his_clean_narrowing_would_apply_once_and_keeps_its_card() {
         vec![narrow(&new)],
         Some((Operation::Restricts, false)),
     );
-    let res = submit(&core, owner(), said, Some(&first.session_id)).await;
+    submit(&core, owner(), said, Some(&first.session_id)).await;
     let now = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
     assert_eq!(
         (now.version, &now.objective),
@@ -529,41 +529,13 @@ async fn in_shadow_his_clean_narrowing_would_apply_once_and_keeps_its_card() {
     assert!(crate::test_support::ledger_rows_100k(&core, "task.change_accepted").is_empty());
     let rows = proposed(&core);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(
-        (rows[0]["would"].as_str(), rows[0]["card"].as_str()),
-        (Some("apply"), Some("shadow"))
-    );
+    assert_eq!(rows[0]["card"], "off");
     let node = rows[0]["said"].as_str().unwrap();
-    let r = receipt(&core.store, node)
-        .unwrap()
-        .expect("the receipt is spent");
-    assert_eq!(
-        (r.task.as_str(), r.base_version, r.acting),
-        (TASK, 1, false)
-    );
-    // The same message again, over the same turn's records: spent.
-    let ev = crate::task_graph::words::Records {
-        store: &core.store,
-        outbox: &core.outbox,
-        session: &res.session_id,
-        turn: &res.turn_id,
-        class: crate::places::PlaceClass::Private,
-        task: false,
-        outside: false,
-    };
-    let ask = Ask {
-        named: TASK,
-        version: 1,
-        said: Some(node),
-        kind: Some(Kind::Narrows),
-        objective: Some(&new),
-        ..Ask::default()
-    };
-    assert_eq!(decide(&ev, &now, &ask), Err(Why::Spent));
+    assert!(receipt(&core.store, node).unwrap().is_none());
 }
 
-/// With its judge acting, his clean narrowing applies at once, without a
-/// card, and spends the message's receipt; a second change from the same
+/// His clean narrowing applies at once, without a card, is told with an Undo
+/// that takes it back, and spends the message's receipt; a second change from the same
 /// message keeps its card.
 #[tokio::test]
 async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
@@ -573,10 +545,16 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     let said = "make it the north side only";
     let new = format!("{}; {said}", before.objective);
     let again = json!({"id": TASK, "version": 2, "patch": {"objective": format!("{new}; {said}")}, "kind": "narrows"});
-    ladder_row(&core.store, "live");
+    // A second task of his, which the same message is made to change too.
+    let mut second = before.clone();
+    second.id = "tsk_second".into();
+    let kept = crate::task_graph::record(&second).unwrap();
+    core.store.append(&[kept]).unwrap();
+    let mut other = narrow(&new);
+    other["id"] = json!(second.id);
     model.next(
         &first.session_id,
-        vec![narrow(&new), again],
+        vec![narrow(&new), other, again],
         Some((Operation::Restricts, true)),
     );
     submit(&core, owner(), said, Some(&first.session_id)).await;
@@ -586,21 +564,33 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
         (2, new.as_str()),
         "applied once"
     );
-    let accepted = crate::test_support::ledger_rows_100k(&core, "task.change_accepted");
-    assert_eq!(accepted.len(), 1);
-    assert_eq!(accepted[0].data["words"]["kind"], "narrows");
-    let node = accepted[0].data["words"]["said"]
-        .as_str()
+    // His words are kept behind the version they made.
+    let behind = crate::task_graph::words::words(&core.store, TASK, 2)
         .unwrap()
-        .to_string();
-    let r = receipt(&core.store, &node)
+        .expect("his words, by reference");
+    assert_eq!((behind.kind, behind.carded), (Kind::Narrows, false));
+    let r = receipt(&core.store, &behind.node)
         .unwrap()
         .expect("the receipt is spent");
     assert_eq!((r.base_version, r.acting), (1, true));
     let rows = proposed(&core);
-    assert_eq!(rows.len(), 1, "the second waits on a card: {rows:?}");
-    assert_eq!(rows[0]["would"], "card");
-    assert_eq!(core.confirm_list().unwrap().len(), 1, "one card asks");
+    let why: Vec<&str> = rows.iter().filter_map(|r| r["card"].as_str()).collect();
+    assert_eq!(
+        why.first(),
+        Some(&"spent"),
+        "a second waits on a card: {rows:?}"
+    );
+    let untouched = crate::task_graph::get(&core.store, "tsk_second").unwrap();
+    assert_eq!(untouched.unwrap().version, 1);
+    // Told, as every change of a task is, and his to take back.
+    let told = crate::project::kept::changes(&core.store, &|_| false).unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let undo = theseus_protocol::plan::PlanAct::Undo { id: told[0].undo() };
+    core.project_act(&theseus_protocol::plan::PlanActParams::of(undo), "cli")
+        .await
+        .unwrap();
+    let back = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
+    assert_eq!(back.objective, before.objective, "taken back");
 }
 
 /// A page the session read before his message, and an agent's process at
@@ -625,7 +615,6 @@ async fn keeps_its_card(client: Client, page: bool) {
     assert_eq!(now.version, 1, "nothing changed");
     let rows = proposed(&core);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["would"], "card");
     if page {
         assert_eq!(rows[0]["card"], "outside");
     }
@@ -694,7 +683,7 @@ fn ladder_row(store: &crate::store::Store, mode: &str) -> u64 {
     let row = theseus_protocol::packs::PackModeRow {
         pack: crate::judge::task_words::PACK.into(),
         mode: mode.into(),
-        from: "shadow".into(),
+        from: "off".into(),
         who: "owner".into(),
         why: "test".into(),
         ..Default::default()
@@ -714,19 +703,22 @@ fn ladder_row(store: &crate::store::Store, mode: &str) -> u64 {
 
 /// Review P1.4: a judgment asked while the pack was live, then a rollback
 /// (and, apart, `off`) before the update: the card, nothing changed, nothing
-/// spent. With no row at all the pack stands in shadow and does not act.
+/// spent. With no row at all the pack is on, as the build wires it (issue 176).
 #[tokio::test]
 async fn a_rollback_or_off_after_a_live_judgment_keeps_the_card() {
     for after in [None, Some("rolled_back"), Some("off")] {
         let (_dir, core, model) = judging_core();
         let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
         let first = submit(&core, owner(), "hello", None).await;
-        assert!(!acts_now(&core.store, &first.session_id), "no row: shadow");
+        assert!(
+            acts_now(&core.store, &first.session_id, PACK),
+            "no row: wired"
+        );
         ladder_row(&core.store, "live");
-        assert!(acts_now(&core.store, &first.session_id));
+        assert!(acts_now(&core.store, &first.session_id, PACK));
         if let Some(mode) = after {
             ladder_row(&core.store, mode);
-            assert!(!acts_now(&core.store, &first.session_id), "{mode}");
+            assert!(!acts_now(&core.store, &first.session_id, PACK), "{mode}");
         }
         let said = "make it the north side only";
         let new = format!("{}; {said}", before.objective);
@@ -743,11 +735,7 @@ async fn a_rollback_or_off_after_a_live_judgment_keeps_the_card() {
                 assert_eq!(now.version, 1, "{mode}: nothing changed");
                 let rows = proposed(&core);
                 assert_eq!(rows.len(), 1, "{rows:?}");
-                assert_eq!(
-                    (rows[0]["would"].as_str(), rows[0]["card"].as_str()),
-                    (Some("apply"), Some("shadow")),
-                    "{mode}"
-                );
+                assert_eq!(rows[0]["card"], "off", "{mode}");
             }
         }
     }
@@ -920,7 +908,10 @@ fn an_unreadable_rollback_row_is_no_permission() {
         .inner()
         .scan_scope_strict(&scope, 0, usize::MAX)
         .is_err());
-    assert!(!acts_now(&store, "ses_any"), "unreadable = no permission");
+    assert!(
+        !acts_now(&store, "ses_any", PACK),
+        "unreadable = no permission"
+    );
 }
 
 /// Review 2, item 7: a view index entry that cannot be read counts as outside,

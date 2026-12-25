@@ -141,7 +141,7 @@ fn rig_launched(
     for p in crate::judge::inbound::PACKS {
         cfg.judge.packs.insert(p.into(), off());
     }
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         if *p != crate::judge::undo::PACK_NAME {
             cfg.judge.packs.insert((*p).into(), off());
         }
@@ -585,18 +585,17 @@ async fn a_call_the_place_refuses_is_never_sent_to_jev() {
     assert!(r.rows("tool.held").is_empty());
 }
 
-/// `[judge] reversibility = false` holds the pack in shadow: the judgment is
-/// still made and recorded, and the call runs. That is the switch's whole
-/// contract, and it is what makes this revertible without a build.
+/// `[judge] reversibility = false` turns the pack off: nothing is asked and
+/// the call runs, revertible without a build.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_switch_off_judges_and_holds_nothing() {
+async fn the_switch_off_asks_and_holds_nothing() {
     let r = rig(RESHAPEABLE, 0.99, false, |c| c.judge.reversibility = false);
     let sid = r.session();
     r.turn(&sid).await;
-    assert_eq!(r.bytes(), NOW, "in shadow the call runs");
+    assert_eq!(r.bytes(), NOW, "the call runs");
     assert!(r.rows("tool.held").is_empty());
     assert!(r.rows("tool.raised").is_empty());
-    assert_eq!(r.jev.seen().len(), 1, "and it was still judged");
+    assert!(r.jev.seen().is_empty(), "and nothing was asked");
 }
 
 // ---------------------------------------------------------------------------
@@ -1330,7 +1329,7 @@ fn repo_rig(
     for p in crate::judge::inbound::PACKS {
         cfg.judge.packs.insert(p.into(), off());
     }
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         if *p != crate::judge::undo::PACK_NAME {
             cfg.judge.packs.insert((*p).into(), off());
         }
@@ -1785,10 +1784,10 @@ async fn the_undo_gate_holds_on_undo_v2_from_the_first_call_and_after_a_rollback
         j.ladder().standing("undo.v1").rung,
         crate::judge::ladder::Rung::RolledBack
     );
-    // The owner's rollback acts as it did on undo.v1: the pack is held in shadow, holding nothing.
+    // The owner's rollback acts as it did on undo.v1: the pack is off, holding nothing.
     assert_eq!(
         j.mode_for(PACK_NAME, &sid).mode,
-        crate::config::PackMode::Shadow
+        crate::config::PackMode::Off
     );
 }
 

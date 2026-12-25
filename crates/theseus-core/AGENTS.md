@@ -62,8 +62,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   its `turn.nudged` row ride one frame, and the turn calls the model once more; at most once a turn. Never in a shared place, with the session's own switch off
   (`session.nudge`, META `stop_nudge.<session>`), while a job of the turn runs, at a strict loop cap, or with Jev
   unreachable. A stop judged live is marked with point `stop` and not judged again after the turn; a judgment after
-  the turn only records how the work stands. The result's `nudged` (with `acted`) is on `turn.ended`'s row, which the prove
-  counts. Tests: `tests_stop_nudge.rs`, theseusd's `tests/stop_nudge.rs`; the judge's other tests judge it
+  the turn only records how the work stands. The result's `nudged` (with `acted`) is on `turn.ended`'s row.
+  Tests: `tests_stop_nudge.rs`, theseusd's `tests/stop_nudge.rs`; the judge's other tests judge it
   after the turn (`tests_judge::judge_config`).
   **A harness nudge's reply is not the owner's** (theseus-emqbm; `content::harness_nudge`,
   `content::HARNESS_NUDGE_AUTHORS`, `turn::Turn::relayed`, `turn/reply_step.rs::posted_loops`): a loop whose request
@@ -185,7 +185,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     `Summary` nodes still decode and render (`compiler/summary.rs`). `[context] working_window_tokens`
     (`config/context.rs`) lowers the window through `window_override` (`TurnRunner::working_window`). The budget and
     its report are `compiler/budget.rs`. Tests: `tests_one_turn.rs`, the room's own in `turn/view_step/room`.
-  - **CONTINUE's candidate signals are gone** (2026-11-21): `signals.rs`, `continue.v1` in shadow and `[judge.signals]`
+  - **CONTINUE's candidate signals are gone** (2026-11-21): `signals.rs`, `continue.v1` and `[judge.signals]`
     were deleted; a stored `context.compiled` row's `signals` is still read (`CompileSignal`) and nothing writes it.
   - **The system header** (`TurnRunner::system_blocks`): the persona, the assembly note (`turn::ASSEMBLY`: what the
     harness puts in a request, and that a recalled note is no part of the person's message; theseus-fpm2), the
@@ -410,9 +410,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   same kind, words and source). No coding scope: the route mode is decided after the standing block is fixed.
   Tests: `card/tests_pure.rs`, `card/tests_job.rs` (the invented archive in `card/fixture.rs`, and its `setup_export`),
   `config/tests_card.rs`.
-  **The observer** (theseus-6f8t0; `card/observe.rs`, `card/observe/extract.rs`, hooked in `judge/categorize.rs`'s
+  **The observer** (theseus-6f8t0; `card/observe.rs`, `card/observe/extract.rs`, hooked in `judge/exchange_end.rs`'s
   `at_exchange_end` beside people.v1's): in a Private session the owner is alone in (`capture::owner_alone`; never a
-  task), at `categorize::due` on its own META mark `card.observe.<session>`, one forced-tool call on `[card] profile`
+  task), at `exchange_end::due` on its own META mark `card.observe.<session>`, one forced-tool call on `[card] profile`
   (scrubbed; `audit_reserve`, `[card] day_usd` and `day_hold`)
   reads the owner's own lines since the mark: only the nodes `turn.submit` noted as the owner's (`capture::expect`'s
   owner mark, in memory, so lost at a restart: earlier lines are then not read). Code keeps an item only if it cites a
@@ -840,7 +840,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   made inside the ladder has exactly the shape `policy/modes.rs`'s `gate` lowers in an `edits` or `auto` session, so
   in `auto` mode the owner would never be asked. `gate` and `admit` are async for it, and `At`'s `labels` and `mcp`
   closures are `Send + Sync` because the gate awaits a model with them in scope. It FAILS OPEN at every arm: the
-  judge off, the pack in shadow, the credential unresolved, the breaker open, the call shed, the wait missed, or an
+  judge off, the pack off, the credential unresolved, the breaker open, the call shed, the wait missed, or an
   answer under the question's confirm bar. Not resolved for v1, each erring toward holding: `remote_keeps`
   (`p5kln-remote-keeps`) and `read_this_session` stay unresolved, and `posture` is empty because 0d precedes every
   layer. The owner's override of a `reshapeable` hold IS built (theseus-p5kln): `toolrun/holds.rs`, `undo.allow`,
@@ -931,11 +931,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (one field: a helper is a task with it set), the wait writes `task.wait.started` and `task.wait.ended` (`fact/fan_out.rs`), and the
   cockpit's Money tree draws one header per call from the rows it is sent (`lib/budgets.ts`: `fanOutHeaders`, `waitingOn`).
   Tests: `tests_fan_out_ops.rs`, `cockpit/test/budgets.test.ts`.
-  **`split.v1` asks, in shadow, whether a message's work divides by area** (theseus-z9mze.5; `packs/split.v1.toml`,
-  `judge/inbound.rs::SPLIT_PACK`): one question in the inbound batch (no request of its own), acting on nothing. The static cue
-  (`turn/route_step/fan_out_cue.rs`) still decides; the answer is a `judge.call` row and the cue is a `fan_out.cue` row, and they
-  share `turn_id`: read the 2x3 table of `fired` against the answer from that join. A pack of its own, not a route version
-  (`route.v9` belongs to theseus-gezlj). Tests: `tests_split_shadow.rs`.
+  **`split.v1` decides whether a message's work divides by area** (theseus-z9mze.5, issue 176; `packs/split.v1.toml`,
+  `judge/inbound.rs::SPLIT_PACK`): one question in the route lane, asked at a person's message whether or not he chose the model, and
+  its answer is the fan-out cue's (`turn/route_step/fan_out_cue.rs`; a `fan_out.cue` row beside the `judge.call` row, sharing
+  `turn_id`). A pack of its own, not a route version (`route.v9` belongs to theseus-gezlj). Tests: `tests_split.rs`.
   **A silent job's wait returns at a beat** (theseus-53ujg.6; `[tools] job_wait_beat_secs`, 600, 0 off, else at
   most 3600 and tied to neither `proc_sync_secs` nor the cap, since the bench profile's 900 s foreground wait keeps it; `toolrun/jobs_tools/wait_facts.rs`): a job whose spool output file has not
   grown for that long in this wait (each look stats it; growth restarts the window) returns the wait early, with
@@ -1558,8 +1557,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   sampled from health's block each metrics interval after serving, only while telemetry has an endpoint
   (`tender/sample.rs`, theseus-gfi4; tests `telemetry/tests_index.rs`).
 - **The judge** (M5, steps 23a and 23b): `judge/` (`JudgeService`, built at the first judgment; `sink.rs`, the
-  batched frames; `spend.rs`, the shadow day budget; `loop_end.rs`, loop.v1's input; `mark.rs`, a dispatch's mark).
-  A judgment a turn dispatches is decided (mode and sample, pure) and its id minted before the turn's last frame,
+  batched frames; `spend.rs`, the day budget; `loop_end.rs`, loop.v1's input; `mark.rs`, a dispatch's mark).
+  **Every judgment decides something, or is not asked** (issue 176): `WIRED` lists the packs this build asks, each of them on;
+  the config or the ladder turns one off, and off is not asked. There is no pack that is asked and only recorded. What the
+  owner runs to measure a version (a replay, a backfill, history) is asked as `Mode::Measured`, and nothing acts on it.
+  A judgment a turn dispatches is decided (its mode, pure) and its id minted before the turn's last frame,
   and marked in the trace there (a zero-length `judge` span of kind `mark`: pack, point, mode, judgment); the call is
   spawned after the frame with that id (`theseus_judge::Ask::id`). Every point that dispatches inside a turn marks
   the same way. The facts (`fact/judge.rs`) say their sentences, and `Telemetry::record_judgment` counts each
@@ -1571,9 +1573,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   quiet bound it drains in the next gaps; a clean stop writes the queue before its last checkpoint (`finish_stop`,
   `JudgeService::flush_sink`, theseus-ych4), and a SIGKILL loses it. Tests: `tests_sink_backlog.rs`,
   `tests_sink_flush.rs`. A frame's staged blobs are written before its wait, as one batch (`Blobs::put_many`), a
-  stop's frames hold 512, categorize's mark rides in its row's frame, and a shadow judgment no turn waits on writes
-  its budget block between turns (`reserve_between`; theseus-ehkp, theseus-xkbs; `tests_sink_blobs.rs`,
-  `tests_sink_off_turn.rs`, `tests_sink_busy.rs`, `judge/tests_ahead.rs`, and categorize.rs's own, theseus-5o3d).
+  stop's frames hold 512, and the next budget block is written ahead in one of them (theseus-ehkp, theseus-xkbs;
+  `tests_sink_blobs.rs`, `tests_sink_busy.rs`, `judge/tests_ahead.rs`).
   A crash inside a batch leaves its temporary files, and the next start sweeps a dead writer's once it serves, on a
   thread of its own (`Blobs::sweep`, `Core::sweep_blobs_after_serving`; theseus-vipg; theseusd's `tests/spool_sweep.rs`).
   `theseus-sim bench turn --judge` measures where the judge's frames land.
@@ -1583,7 +1584,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `telemetry/tests_judge.rs`.
   - **The judgments a turn waits on write nothing before their call** (theseus-otny): route.v1's inbound batch and
     a live rerank stage their state's blob (`stage_blob`; the sink writes it just before the first row naming it,
-    `write_staged_blobs`) and write the shadow budget's block beside the call (`reserve_beside`, `Beside`), so their
+    `write_staged_blobs`) and write the day budget's block beside the call (`reserve_beside`, `Beside`), so their
     syncs (1.4 s each under a neighbour's IO, 2026-10-04: the 3.2 s late verdict) never delay a verdict. A person's
     message warms Jev's client as it arrives (`warm_on_message`, from `TurnRunner::run`: built, and two `HEAD`s of
     the judge's path, nothing billed, unless it answered within `theseus_judge::client::POOL_IDLE`, 180 s, under the
@@ -1603,8 +1604,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     press's frame) before its row is written. A notified call's score, v3's `risky` and the pack's mode, follows its
     notice as `judge.scored`. Tests: `tests_security.rs`.
   - **v3's live notices** (step 24's notices, theseus-0j2.13; the owner's decision of 2026-10-04): `notice.rs`.
-    `WIRED` gives `security.v3` `live` while `[judge.packs."security.v3"] notices` is on (the default;
-    `JudgeService::given`/`mode`), so its judgments are marked and recorded `live`. When v3, live, answers `risky`
+    The pack is on until its
+    day's brake fires; with `[judge.packs."security.v3"] notices = false` it is asked only of a call the owner is told
+    of, whose risk stands beside it. When v3, live, answers `risky`
     act-true for an open call that no question made wait (`notice::flagged`), the gate's task posts once the
     judgments land, never on the call's path: one frame with the post to the owner (`Outbox::stage_to_operator`,
     kind `jev_notice`, which the Discord courier posts to the owner's DM alone) and its `tool.notified` row
@@ -1618,16 +1620,14 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     local midnight (`read_day`, theseus-b8e2), never the scope whole but while the index's shape is built. A label on a noticed judgment edits its post (`jev_labeled`), and `judge.label` takes a
     judgment whose `judge.call` row the sink has not written yet from its notice's row. Health's `notices`.
     Tests: `tests_notices.rs`.
-  - **At an exchange's end** (step 28b, `categorize.rs`): at a private conversation's exchange end (never a shared
-    place's, never a task's), `categorize.v1` judges in shadow when 10 human messages arrived since the session's
-    last judgment, or the exchange began after 30 minutes' quiet; the decision, off the turn's path, reads the
-    session's records after its mark (META `judge.categorize.<session>`, moved as a judgment is dispatched). It
-    runs outside every turn, so it marks no trace. The service reaches the core by `Weak`
-    (`JudgeService::attach`). Jev writes no membership: `rpc/proposals.rs` lists its proposals
-    (`ontology.proposals`, one scan of `judge:categorize`) and takes the operator's answer
-    (`ontology.proposal.accept`/`reject`, through `judge_act`): an accept's membership, its topic for
-    `new_topic`, and its `judge.label` row (`fact::judge::ProposalLabel`) in one frame. Tests:
-    `tests_categorize.rs`.
+  - **At an exchange's end** (`exchange_end.rs`): what is read once a conversation's turn has ended with no tool
+    calls, each in a task of its own, off the turn's path: its people (`people/live.rs`), the owner's lines for the
+    card (`card/observe.rs`), its `did` line (`ladder/build.rs`). The first two are `due` when 10 human messages
+    arrived since the session's own mark, or the exchange began after 30 minutes' quiet. The service reaches the
+    core by `Weak` (`JudgeService::attach`). Jev writes no person's membership: `rpc/proposals.rs` lists what it
+    proposes (`ontology.proposals`) and takes the operator's answer (`ontology.proposal.accept`/`reject`, through
+    `judge_act`): an accept's membership, the new person, and its `judge.label` row (`fact::judge::ProposalLabel`)
+    in one frame. Suggesting topics went in issue 176. Tests: `tests_exchange_end.rs`.
   - **Jev files the session into the ontology** (theseus-xzxqv; no store format change: two ledger kinds, `onto.filed` and
     `onto.named`, and a META key `onto.named.<session>.<kind>`; `judge/onto/`, `config/ontology.rs`, `rpc/ontology_kinds.rs`,
     `rpc/judge_latency.rs`, `fact/onto.rs`; pack `onto.v2`): `onto.v2` is live (`WIRED`) and rides the inbound batch beside
@@ -1674,8 +1674,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     category since issue 46), and hands the pure pipeline a `theseus_memory::CategoryBoost` (project weight 1, topic
     0.6, the rest 0.3). Ambient turn recall only: the model's lookups and a shared place have none. Tests:
     `tests_onto.rs`, `tests_category.rs` (memory), `tests_manifest.rs`.
-  - **People from text** (theseus-wy7y, `judge/people/`): `people.v1`, live (`WIRED`), at the same exchange end as
-    `categorize.v1` (`live.rs`: private places only, never a task's, `categorize::due` over the records after its own
+  - **People from text** (theseus-wy7y, `judge/people/`): `people.v1`, live (`WIRED`), at an exchange's end
+    (`live.rs`: never a task's, `exchange_end::due` over the records after its own
     mark, META `judge.people.<session>`, moved in the extraction's frame), and the owner's backfill
     (`backfill.rs`, `import.people { propose }`: a tag's sessions in id order, the machine's quiet between them,
     under a spend cap for the run, resumable from META `import.people.propose.<tag>`, a dry run pricing it with no
@@ -1692,7 +1692,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     leave or HR matters: either, or unanswered, drops the line), the candidate in its context. Code
     decides as the proposals are read (`people::decide`, `[people] act`/`confirm`; a person the exclusions exclude
     is not listed nor bulk-accepted, counted in `ontology.proposals`' `hidden`): `rpc/proposals.rs` lists them
-    beside the topics' (`OntologyProposal.person`), and an accept joins the held person, or declares the new one
+    (`OntologyProposal.person`), and an accept joins the held person, or declares the new one
     (unless an exact handle or name finds it by then: any `name:` handle of a live person counts, not only the display name, and two such people refuse the accept with both ids, `name_holders`, theseus-7mow). Tests: `judge/people/tests.rs`, `tests_handles.rs`.
     **Live, gated by Jev** (theseus-u5n8, the owner's "combine, gated by Jev"; `seen.rs`, pack `people_seen.v1`,
     scope `judge:people_seen`): at each due point one Jev call first, over the exchange's lines and the held people
@@ -1838,7 +1838,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     the turn from opus to sonnet; `tests_route_cliff` holds it, and `tests_route_keep`'s `FILLER` records the four
     re-tunings that preceded the fix. theseus-rr15's warm-prefix discount still applies for a switch that holds,
     on the library's warmth **beyond** that prefix. A turn whose
-    profile the owner chose (`Target.chosen`; the pane's `carried` profile is none) is recorded in shadow. Only the
+    profile the owner chose (`Target.chosen`; the pane's `carried` profile is none) is asked no route, effort, work or focus (issue 176). Only the
     compilation the call uses is persisted (`RouteState.defer_persist`), and only its `context.compiled` and
     `loop.started` recorded (`RouteState.deferred`, theseus-d13v); a detour's loop records `loop.started` and
     `context.detoured` (`ContextDetour` carries `recall`, whether the detour's request held the turn's own recall, and `kind` is `steered` for a steer that names no mode, theseus-nfrlj; the names and token counts of its request's parts and the families it loaded, `fact/detour.rs`, `turn/detour_step.rs`,
@@ -1851,7 +1851,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     after the turn's start, if it had; each live turn's wait is `theseus.route.wait` by `theseus.route.late`,
     `tests_route_late.rs`); thinking goes back only to the model that wrote it (`tests_thinking_writer.rs`), and no place
     caps it. `routed` holds only while route.v1
-    acts live for the session (theseus-9yyr, `route_base`): routing off or in shadow, the ladder's rollback, the
+    acts live for the session (theseus-9yyr, `route_base`): routing off, the ladder's rollback, the
     judge off, or Jev unreachable (`JudgeService::reachable`) clear it at the next turn, in the turn's own session
     write, and so does a `profile.use` (or `profile.release`) after the session's last turn began (META `live_profile.switched_ms`
     against the turn id's time, `crate::id_ms`). A move keeps its base, `Routed.from` (the profile's name it was
@@ -1869,7 +1869,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     Tests: `routing::tests`, `routing::tests_model`.
     **A conversation's wake turn** (issue 79 line 3; `turn/wake_step.rs`): a continuation that took a wake (not a task's,
     not a promise wake, `Turn::wake_opened`) asks the route pack alone about the newest wake's line (`JudgeService::at_wake`,
-    `Point::Brief`), in the mode `route_mode` gives it (shadow under a hold or a pin), waits for it as a message does, and
+    `Point::Brief`), in the mode `route_mode` gives it (off under a hold or a pin), waits for it as a message does, and
     `decide_route` moves it as it moves a message, with its `route.decided` row. The driver pins a due wake's turn to a
     runtime `profile use` as `turn_submit` pins a message (`continue_execution`). Its first view starts from slot G held to
     `WAKE_HERE_TOKENS` (8,000; `wake_step::opening`, through `view_refrozen`): the floor stands, the rest gives way to its
@@ -1909,7 +1909,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     `no_match`, `high`, for every model** (reason word `no_match`; `effort::NO_MATCH`, held equal to the pack's by a
     test), never the model's own default effort, which differs for Haiku, Opus and Flash — `effort.v2` has no
     `default` option and the `model_default` reason word is gone (theseus-h66v4.6.1); only for a model whose catalog
-    row takes effort, else the answer is recorded and the request carries none (`no_effort`); a pin, shadow, or a
+    row takes effort, else the answer is recorded and the request carries none (`no_effort`); a pin or a
     late (carried) verdict leave the profile's own.
     `apply_effort` sets it on the spec and the first compile's request (`compiler::output_config`), and takes that
     request's digest again, which the turn records and the overflow retry compares. `route.decided`'s `effort_*`
@@ -1955,9 +1955,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     **one tail line**, `<Name> answers this turn`, attached after the cached blocks of the request's last message
     (`persona_line`, like the surface's standing records), so a switch changes no prefix byte. The decision
     (`engage::decide`, pure) is, in order: an explicit address (`engage::address`: a name then a comma or colon at the
-    message's start, `@name`, `/as name`; confidence 1; Jev still asked), the owner's persona correction (`Steer::Persona`,
+    message's start, `@name`, `/as name`; confidence 1; Jev is not asked), the owner's persona correction (`Steer::Persona`,
     how `corrected`), Jev's `persona` answer when
-    `[threads] persona_engage = "act"` and the judgment acts (at the pack's act bar silent, from confirm to act with the
+    `[threads] persona_engage = "act"` (off by default) and the judgment acts (at the pack's act bar silent, from confirm to act with the
     why shown, below that or late the prior), else the prior: who answered the session's last turn
     (`persona::Board::engaged`, in memory), else the session's own. A late verdict, or one carried from the last message,
     never changes a persona. The inbound point decides an address, a correction or a turn routing does not wait on
@@ -2083,8 +2083,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     **Drafts are gone** (row 6, theseus-kn9or; theseus-a1wvq.13 built them): the China-origin draft in its own git tree, its
     `final` review and `first_pass`, `[server] drafts_dir` and the `DraftReach` view (`draft.rs`, `turn/draft_step.rs`,
     `fact/draft.rs`, `draft_view.rs`) were deleted with the class table that opened them. Flash is a `model` option Jev may
-    pick for a session whose labels allow it; the review is Jev's pick at a task's `report` checkpoint. History keeps the
-    ledger kind `task.draft` and the route row's `draft_skip`, which `own_bench/drafts.rs` still reads.
+    pick for a session whose labels allow it; the review is Jev's pick at a task's `report` checkpoint. Old rows keep the
+    kind `task.draft` and the route row's `draft_skip`.
   - **Privacy warnings** (theseus-gasov; `routing/personal.rs`, `turn/personal_step.rs`, `fact/privacy.rs`): route.v7 asks
     `personal` of every message (`none`, `elicit`: it tries to draw out the operator's personal details; `expose`: it asks to
     open a conversation with others where they could come out). The owner's personal details live in the context by design
@@ -2138,26 +2138,20 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     (`learning/backfill_tool.rs`: what goes to Jev, how much and the estimate, frozen; his press runs exactly its
     events once); one judgment per event (keyed by it), `event_at_ms`, which `read_scope` takes as the judgment's
     time. Tests: `tests_replay.rs`, `tests_audit.rs`, `tests_backfill.rs`, `learning/tests_backfill_tool.rs`.
-  - **The prove** (L3, roadmap row 50, theseus-0j2.18): `learning/prove.rs` builds `theseus_judge::prove`'s records,
-    one per `task.ended`, from rows the ledger holds (`build` is pure; `Core::prove_input` reads pages by kind and
-    session), every outcome from the labels as `labels::resolve` settles them, never a rule derived again;
-    `classify_quality` is classification's half. `judge.prove` (`rpc/judge_prove.rs`, a read: its window reads the
-    `pack.mode` rows from their scope, since the ladder's first load writes) runs the generator over them; `theseus
-    judge prove` prints its Markdown byte for byte as `theseus-judge prove` does. Tests: `tests_prove.rs`.
   - **The ladder** (step 26a, `judge/ladder/`): each pack version's mode as `pack.mode` rows scoped per pack id
     (`pack:<id>`, a few rows), read once after serving (`Core::warm_ladder`, `JudgeService::read_ladder`), or by an
     RPC (`pack.*`, `judge.label`) or the nightly check, then kept (`Ladder`; with no row, `WIRED`'s line). No point
-    reads it (theseus-289c): before the warm read, `Ladder::given` answers `Ladder::unread`, the wired line under
-    the config with a pack that would act in shadow (a row may have rolled it back; never act on an unread ladder),
-    `placed` the root, health's lines say so (`… shadow (until the ladder is read; wired live)`), and route_base
+    reads it (theseus-289c): before the warm read, `Ladder::given` answers
+    every pack off (a row may have rolled one back; nothing is asked that cannot count),
+    `placed` the root, health's lines say so (`… off (until the ladder is read; then live)`), and route_base
     keeps a session's move for the read ladder. The warm read writes the adoptions in one frame, a quiet stretch
     after serving and between turns (`memory_pass::turns`). A new local day starts empty, reading nothing: every
     event since midnight landed through `land`, and the notices' brake reloads the ladder. Core rigs whose turns are
     judged do the warm read at build (`tests_judge::warm`: `tests_judge`'s rigs, `tests_route`, `tests_rerank`,
     `tests_notices`, `tests_security`); `tests_ladder_unread.rs` holds the rule. Every point asks
-    `JudgeService::mode_for(pack, session)` (or `ask_mode`, which records `pack_arm` in the judgment's context): the
-    ladder's rung under `JudgeConfig::mode_of`'s ceiling, a canary acting in its `learn::arm` and the control in
-    shadow, `rolled_back` as shadow. A ceiling at shadow needs no read. Rollback (`rules.rs`): each event a rule
+    `JudgeService::mode_for(pack, session)`: the
+    ladder's rung unless `JudgeConfig::mode_of` turns it off, a canary on in its `learn::arm` and off in the
+    control, `rolled_back` off (as is a row that says `shadow`, from before issue 176). Rollback (`rules.rs`): each event a rule
     counts is a `pack.event` row scoped `pack.event:<id>:<day>`, so a restart reads the day back; `learn::check_all`
     runs as each lands (`JudgeService::land`; `judge.label` lands a label's) and again after the nightly report; a
     rule from the adoption table (`adopt.rs`: `route.v1`, `rerank.v1`, `security.v3`, live before the ladder,
@@ -2189,20 +2183,20 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `op://` reference that is not a placeholder (the vault is never asked at the start: a reference it cannot answer
   leaves the judge on with its key unresolved, as `enabled = true` does); off with no entry, an unset variable, an
   unreadable file or a placeholder. `enabled = false` is off whatever the key, `true` with no entry still refuses to
-  load. `features.rs` words health's first line (`HealthResult.features`: memory, Jev with routing live or shadow or
+  load. `features.rs` words health's first line (`HealthResult.features`: memory, Jev with routing on or
   off and why, the scrub, the daily ceiling), which `theseusd check` prints too. Memory on also means the memory pass
   after each turn and the nightly dream's guidance (`synth_limit_usd_per_day`). Tests:
   `config/tests_fresh.rs`, `tests_fresh_recall.rs`, `features::tests`. A test that counts Jev's calls, frames or
   transcript reads sets `memory.mode = Off` (the judge rigs do), and a daemon test's `safe_note` sets
   `[judge] enabled = false`, so no test daemon turns the judge on from a stand-in key.
-- **Recall** (M6 step 30a, in shadow): `recall.rs` (`Memory`: `[memory]`, the science, and who answers the index's
+- **Recall** (M6 step 30a): `recall.rs` (`Memory`: `[memory]`, the science, and who answers the index's
   query, the tender or a test's stand-in, `Memory::set_ask`; the manifest; `TurnRunner::place_of`, the place rule
   read as `class_of` reads it), `turn/recall_step.rs` (begun as the first loop's model call goes out, read once it
   answers, never past `[memory] recall_deadline_ms`: a stalled index costs a turn at most the deadline past its
-  call), `fact/recall.rs` (the `recall.shadow` row, scoped `recall:<session>`, with references and the query's
+  call), `fact/recall.rs` (the `recall.ran` row, scoped `recall:<session>`, with references and the query's
   digest, never copies; the `recall` span; the narrative line), `rpc/memory.rs` (`memory.search`, which writes
-  nothing, and `memory.recalls`), and `config/memory.rs`. In shadow the model's request is the one compiled without
-  recall, and the row rides in the turn's next frame. The filters and pack are `theseus_memory::recall`. Tests:
+  nothing, and `memory.recalls`), and `config/memory.rs`.
+  The filters and pack are `theseus_memory::recall`. Tests:
   `tests_recall.rs`.
   - **Words in time** (theseus-w9qv): a query that asks for vectors goes out twice at once (`recall::race`): as
     asked, and for its word sources alone, which answer in a few ms while the query's embedding may take hundreds.
@@ -2318,9 +2312,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     (`recall_compiled`) and an overage (a range of nodes, the ring's cut, appears only in compilations from before
     2026-11-22); the reply's `TurnSubmitResult.recalled` feeds Discord's
     `🧠 N recalled` footer. Tests: `tests_recall_node.rs`, `recall::render::tests`.
-  - **The `+rerank` arm in shadow** (step 32c): `judge/rerank.rs`. After the shadow recall's pipeline
-    (`recall_end`: `[memory] mode = "shadow"`), the recall step's one call,
-    `JudgeService::at_recall`, picks the candidates that passed every filter (`theseus_memory::rerank::eligible`,
+  - **The `+rerank` arm** (step 32c): `judge/rerank.rs`. After the recall's pipeline, the recall step's one call,
+    `JudgeService::at_recall_live`, picks the candidates that passed every filter (`theseus_memory::rerank::eligible`,
     the place rule first, and the operator's labels: only they may reach Jev), marks the turn's trace (`judge`,
     kind `mark`, with the judgment's id), and spawns `rerank.v1` under its own 600 ms deadline (a live-urgency
     call): the reorder, the repack, and a `judge.call` row (scoped `judge:rerank`, context `purpose: "recall"`,
@@ -2330,7 +2323,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   - **Rerank live, bounded** (step 32d, theseus-6fn.7): `WIRED` gives `rerank.v1` `Live`. The arms rule: memory's
     mode decides what reaches the model, rerank's whether Jev orders it. A recall in front of the model goes through
     one call, `TurnRunner::recall_reranked` (`turn/rerank_step.rs`; the mode is read before the candidates are
-    cloned): live, `JudgeService::at_recall_live` dispatches as `at_recall` does and the turn waits at most
+    cloned): live, `JudgeService::at_recall_live` dispatches and the turn waits at most
     `[memory] rerank_wait_ms` (200; 1 to 600) from the rerank's start, on a oneshot the turn closes when the wait
     ends (`try_recv` takes what was sent before, so `applied` and `late` never both hold); in time and answered,
     `Memory::refill` packs again in Jev's order. Rerank's breaker open, the day's budget paused, or Jev known
@@ -2502,7 +2495,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the transport; `Walk::of` takes a stored person the place also gives once; handles, merges and their undo are
   `rpc/people.rs` (`ontology.person.merge`, the `ontology.merged` row holds what moved; a DM's first bind whose id
   another person holds merges that one into it), with `ontology.proposal.accept_all`, the bulk yes. Tests:
-  `import/tests_people.rs`, `tests_people_proposals.rs`, theseus-ontology's `tests_people.rs`.
+  `import/tests_people.rs`, `judge/people/tests_groups.rs`, theseus-ontology's `tests_people.rs`.
 - **The books, first cut** (theseus-civ0): `books/`, `rpc/books.rs`. `books.list` (each of the seven books and
   `unsorted` with its count and its episodes' first and last start) and `books.page` (a book's episodes newest first,
   by cursor, filtered by topic, source and place, its facets on a first page), read only, from the import's labels
@@ -2764,7 +2757,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`shelves.rs`), and `Done::row` refuses one of his any other way (`tests_plan_doors.rs` lists the files
   that write a task's record). **How a task stands** (issue 167; `docs/design/task-stages.md`) is one reading (`project/stage.rs`)
   over the protocol's table (`theseus_protocol::stage`); what is Theseus's to do is carried to an end by `project/drive.rs`, by
-  what `doing.rs` keeps of the owner's word (`tests_drive.rs`). Reminders are synced after the act's frame, and once at a start (`Core::plans_settled`); a plain item costs a kind
+  what `doing.rs` keeps of the owner's word (`tests_drive.rs`). **What he mentions** (`project/heard.rs`, `judge/help.rs`,
+  `tests_todo.rs`) is heard by `todo.v1`, written down after the turn, and asked about once (`acts/help.rs`); `look.rs` is the
+  run that only reads, `habits.rs` what is assumed, `remind::reminds_at` the one answer to when a task reminds him. Reminders are synced after the act's frame, and once at a start (`Core::plans_settled`); a plain item costs a kind
   test. `context.compiled.project` names the slice (`theseus why` prints it). Tests: `project/tests.rs` (pure, and the
   slice's bench), `tests_projects.rs` (the owner's create, a moved date and a close, a date firing, an overdue notice with no
   sound, the review's run in its log, a model's change and its undo, the model's card, and three compactions), `tests_layouts.rs`.
@@ -2997,12 +2992,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   turn's `RouteState.injection` when it is fixed before `defer_tools` (a verdict landed by then; else ordinary; a routed
   recompile takes the fixed one); the three alike are one ceiling for all. The census's fresh request is ordinary.
   The `families.v1` call is made on every routed
-  prompt, a model with tool search included unless the route pack is below canary (the owner's decision of 2026-10-21:
+  prompt, a model with tool search included unless the route pack is off (the owner's decision of 2026-10-21:
   always try to categorize each toolset), so `families_start` is not narrowed. Tests: `tests_families.rs` (the two that
   read Jev's answer set `judge_wait_ms` to 2,000 in their rig, so the answer is waited for, not raced).
-- **Your own benchmark** (own-benchmark, theseus-pw1q.12; store format 34; `own_bench/`, `compiler/cache.rs`,
-  `judge/compare.rs`, `config/route.rs`, `fact/own_bench.rs`; a yardstick, not a self-change: it is not behind `[self]
-  mode`, and nothing it finds moves routing): "which model you actually need, measured on your own past work".
+- **A past turn replayed by hand** (theseus-pw1q.12; store format 34; `own_bench/`, `compiler/cache.rs`,
+  `config/route.rs`, `fact/own_bench.rs`): one past turn sent to another model, and the two replies shown side by side.
+  Nothing judges them and nothing it finds moves routing. (The nightly replay on cheaper models, its report
+  `route.report` and `compare.v1`, which judged it, are gone: issue 176.)
   - **System blocks by digest.** A new compilation stamps each system block's SHA-256 into its cache layout
     (`BlockBreakpoint.digest`, `compiler::cache::stamp`) and writes each distinct text once to the blobs (`cache::keep`,
     one `put_many` on the blocking pool; `TurnRunner::keep_blocks`, called beside `persist_compilation` in
@@ -3014,7 +3010,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     are of the request's own system blocks, so a guidance edit or a changed context file is a new blob. A compilation
     from before format 34 has none, and a replay says so. Blobs follow the blobs' own rules (nothing sweeps them but a
     person).
-  - **`turn.replay { session, turn, profile, effort?, scope?, compare? }`** (`own_bench/replay.rs`, the owner's run:
+  - **`turn.replay { session, turn, profile, effort?, scope? }`** (`own_bench/replay.rs`, the owner's run:
     `judge_act(Act::JudgeRun)`, in the CLI's `OPERATORS`; `theseus model replay`). `rebuild_first` (`rebuild.rs`) renders
     the turn's first request again from its compilation, the blobs, the tools (their digest against the manifest's) and
     the nodes before its first answer, trying the profile's effort and then each level, and accepts it only when its
@@ -3022,38 +3018,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     ride the last block); otherwise `NotRebuildable { part, why }` names the part (`system`, `tools`, `messages`,
     `compilation`, `profile`, `answer`). The replay is that request for the other profile's model (its thinking, its
     effort, `max_tokens` at most `REPLAY_MAX_TOKENS`), no tool run, reserved and held on the day ceiling as a
-    consolidation call is, then judged by `compare.v1` (unless `compare: false`) and written as a `turn.replayed` row:
-    no node, no session, no execution. Never a shared place's turn; and when the other profile's provider is not the
-    original's (`Core::crossing`), never one whose session is in a sealed thread, whose recall carries a `personal` or
+    consolidation call is, then written as a `turn.replayed` row: no node, no session, no execution. Never a shared
+    place's turn; and when the other profile's provider is not the original's (`Core::crossing`), never one whose session is in a sealed thread, whose recall carries a `personal` or
     `partner-confidential` imported source, or whose rebuilt messages carry an image or a document block.
-  - **`compare.v1`** (`theseus-judge/packs/compare.v1.toml`, builder `compare`, point `replay`): the request's last
-    user message, reply A (the original) and reply B (the replay), each with the calls it asked for named; one Choice,
-    `same`, `better`, `weaker`, `different`, or `other`. `WIRED` in shadow, no action, awaited by the replay that asks
-    it (`JudgeService::compare_replies`). Its holdout baseline is the owner's labels and route corrections; a version
-    that moved routing would climb the ladder on it.
-  - **The sampler** (`own_bench/sampler.rs`, `route_replay_after_serving`): two hours after the learning hour, a missed
-    night once, never within 10 minutes of a start; before each replay it waits for the machine to be quiet
-    (`pressure`). Per (model, effort) cell of the last seven days' turns (`turn.ended` rows and `route.decided`'s
-    `effort_ran`), the newest `PER_CELL` (3) not yet judged, replayed on the rung down the routing table
-    (`own_bench/rung.rs`: the profiles that run a model Jev chooses among, a model once, by catalog price). The day's spend is read back
-    from today's `route.replay.judged` rows (replay plus judgment, a failed call at its reservation) against `[route_bench]
-    replay_day_usd` (1.00; 0 is off), and a replay whose reservation passes what is left is not made: the check is
-    before the call (`CapReached`). Each result is a `route.replay.judged` row.
-  - **`route.report { week? }`** (`own_bench/report.rs`, a read, any surface): per cell, the turns and spend, the
-    replays and the ones `compare.v1` called same or better at `MATCH_BAR` (0.8), the turns whose routing the owner
-    corrected (`route.corrected`), the one-sided Wilson floor at 90% of the match rate, the replays' cost against the
-    originals', and `movable = spend × floor × (1 − cost ratio)`; the replays' cost today against the cap. The
-    cockpit's Benchmarks view has a "Your work" panel over it; `theseus model bench [--week]`.
-  The report's draft columns (theseus-a1wvq.12; `own_bench/drafts.rs`, read only): one `DraftCell` per (draft model,
-  review model) from the `task.draft` rows (drafts, applied, reviewed, both costs, measured `lines_changed`, `total_usd`;
-  the reviewer's reported "tests fixed" is never summed), and `draft_skips`, the turns per `draft_skip` word of
-  `route.decided`; `theseus model bench` prints a line per cell and one `draft skips:` line, and nothing without them.
-  Tests: `own_bench/tests.rs` (blocks, the rebuild's golden `first_request.golden.json`, refusals, the replay's row,
-  `compare.v1` through the fake Jev), `tests_sampler.rs` (the cap, the rung, shared places, attachments),
-  `report::tests`, `rung::tests`.
-  - **Whole turns** (part (c), theseus-pw1q.20; no store format change: a ledger row's fields and a label's source;
+  Tests: `own_bench/tests.rs` (blocks, the rebuild's golden `first_request.golden.json`, refusals, the replay's row).
+  - **Whole turns** (part (c), theseus-pw1q.20; no store format change: a ledger row's fields;
     `own_bench/whole/`): `turn.replay { scope: "whole_turn" }` runs the turn's tools too, on a scratch copy of its
-    directory, and judges what it did. `scratch.rs` copies the session's directory (`cwd_for(session.dir)`) into
+    directory, and says what it did beside the original. `scratch.rs` copies the session's directory (`cwd_for(session.dir)`) into
     an owner-only directory under the temp dir, without `target/`, `node_modules/` or `.theseus-files/` (named in the
     row's caveats), refusing past `[route_bench] whole_tree_mb` or 200,000 entries, and removes it when its guard drops.
     `undo.rs` puts back the directory *as it was at the turn's start* by taking back, newest first, every recorded write
@@ -3069,15 +3040,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     that tool, else a sentence. `runloop.rs` is the loop (`Core::replay_whole`) under `[route_bench] whole_loops|whole_seconds|
     whole_usd`, each call reserved first as a first-loop replay's is (`call_model`, shared with `call_replay`), the cap
     named in the row. `compare.rs` is the deterministic half (the last test run's pass/fail by the argv's words, the
-    set of paths changed, the set of exit codes) beside `compare.v1` on the final replies. `label.rs`: a judged match at
-    `[route_bench] whole_label_bar` (0.9) with no cap, the same last test result and the same paths becomes a `judge.label` row
-    on the turn's route judgment (question `mode`, the class whose profile list leads with the rung, source `replay`,
-    weight `learning::REPLAY_WEIGHT` 0.4, keyed once per judgment and turn). The learning loop drops `replay` labels from
-    every holdout (`learning::without_machine` in the report, `propose::gather`'s owner-labeled holdout), counts them
-    apart (`LabelCounts.replay`) and uses them on the train side only; the route pack stays in `LEFT_ALONE` and a
-    version trained on them still has to beat its baseline on the owner's labels. `route.report` has the columns
-    (`whole_replayed`, `whole_matched`, `tests_same`) and `labels_fed`. Only the owner's `turn.replay` runs it; the
-    sampler still replays first requests. Tests: `own_bench/whole/tests.rs`, `compare::tests`, `report::tests`,
+    set of paths changed, the set of exit codes). The owner's `turn.replay` runs it, and the mint's A/B (`rsi/mint`,
+    `replay_turn_with`). The learning loop still drops the `replay` labels older builds wrote from every holdout
+    (`learning::without_machine`). Tests: `own_bench/whole/tests.rs`, `compare::tests`,
     `tests_learning.rs`'s holdout and `tests_learn_loop.rs`'s train-only tests; a test sets `runloop::TEST_PROGRAMS`
     (a stand-in for L1, which refuses a root test runner) under a lock.
 - **Rewind** (theseus-23rk, R20; store format 40): `rewind.rs`, `rewind/{restore,points}.rs`, `rpc/rewind.rs`. Before `fs.edit`,
@@ -3211,7 +3176,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   ($2,000; 0 never): the refusal and its sticky rule below are then the runaway line's (`Reached.runaway`, its own words
   and class `daily_runaway`). **`stop`** is the money row's: the ceiling refuses. A turn's refused call fails it, class
   `daily_ceiling` (or `daily_runaway`), and leaves a harness note the next context reads (`turn/ceiling_step.rs`); the
-  judge's day budget holds on it (`ShadowBudget::set_ceiling`), and consolidation, the audit, replay, backfill and the
+  judge's day budget holds on it (`DayBudget::set_ceiling`), and consolidation, the audit, replay, backfill and the
   learning writer hold through `TurnRunner::day_hold`; speech asks before its call. The stop is sticky (theseus-l9on): after a refusal every call that day is refused,
   however small, until local midnight or a higher bar at the next start; the words say a refused turn or task ends (it
   does not wait). **The burn-rate brake** (`[kernel] runaway_usd_per_10min`, $200; 0 never): a settled provider call

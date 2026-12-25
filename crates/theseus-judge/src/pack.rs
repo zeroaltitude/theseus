@@ -48,6 +48,9 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("loop.v3", include_str!("../packs/loop.v3.toml")),
     // Issue 174: whether a turn that keeps failing is getting anywhere.
     ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
+    // Issue 167: what the owner mentions becomes a task of his, and what is done about it.
+    ("todo.v1", include_str!("../packs/todo.v1.toml")),
+    ("help.v1", include_str!("../packs/help.v1.toml")),
     // v3, v4 and v5 stay for replay and their stored judgments (v4 was the gate's from issue 72, with its
     // labels; v5 from issue 77, the labels' notice bars); v6 is the gate's since issue 105 (`concealed`).
     ("security.v3", include_str!("../packs/security.v3.toml")),
@@ -60,7 +63,6 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     // bar at 0.75).
     ("directive.v2", include_str!("../packs/directive.v2.toml")),
     ("directive.v3", include_str!("../packs/directive.v3.toml")),
-    ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
     // v22 since issue 131, part 3: route.v21 (the reply's shape, `tools` and `history`, beside `model`) with the
     // trivial and quick turns (a greeting, a thank-you, a remark that asks for nothing, a one-line answer, needing no
@@ -75,7 +77,6 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
-    ("compare.v1", include_str!("../packs/compare.v1.toml")),
     ("heard.v1", include_str!("../packs/heard.v1.toml")),
     ("task_words.v1", include_str!("../packs/task_words.v1.toml")),
     ("filing.v1", include_str!("../packs/filing.v1.toml")),
@@ -104,8 +105,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("focus.v1", include_str!("../packs/focus.v1.toml")),
 ];
 
-/// The versions this build retired from [`EMBEDDED`] (issue 44): the shadows
-/// that never graduated (`role.v1`, `continue.v1`) and the versions the live
+/// The versions this build retired from [`EMBEDDED`] (issue 44): the ones
+/// that never decided anything (`role.v1`, `continue.v1`; `categorize.v1`, `compare.v1`) and the versions the live
 /// ones superseded. Each file is under `packs/retired/`; the daemon carries its
 /// text ([`RETIRED_TEXTS`]) and never runs it. A stored judgment of one still decodes and is still read (its
 /// family is among [`readable_ids`]), but it is not REPLAYED: a replay finds
@@ -190,6 +191,10 @@ pub const RETIRED: &[&str] = &[
     // Its `real` question named software and companies only, and a town, a role word, a git status letter and a code
     // guard's name were proposed as people: people.v2's words name them (issue 117).
     "people.v1",
+    // It suggested topics for a conversation, and nothing but the owner's yes acted on one (issue 176).
+    "categorize.v1",
+    // It judged the nightly replay's replies, for a report that nothing acted on (issue 176).
+    "compare.v1",
 ];
 
 /// A retired version's own rollback rules, as its file declares them: a stored adoption or mode row of a retired version is
@@ -327,6 +332,14 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("undo.v1", include_str!("../packs/retired/undo.v1.toml")),
     ("undo.v2", include_str!("../packs/retired/undo.v2.toml")),
     ("people.v1", include_str!("../packs/retired/people.v1.toml")),
+    (
+        "categorize.v1",
+        include_str!("../packs/retired/categorize.v1.toml"),
+    ),
+    (
+        "compare.v1",
+        include_str!("../packs/retired/compare.v1.toml"),
+    ),
 ];
 
 /// A retired version, parsed from its file under `packs/retired/`: for
@@ -490,6 +503,8 @@ pub enum Builder {
     Filing,
     /// `stuck.v1`'s: a turn's last rounds with no check passed (issue 174).
     Stuck,
+    /// `help.v1`'s: one thing the owner mentioned, and what may be done about it (issue 167).
+    Help,
     /// `delay.v1`'s: one delayed piece of work, its elapsed and cost, and
     /// each progress signal with whether it moved (theseus-5x8ry).
     Delay,
@@ -637,6 +652,16 @@ pub enum Source {
     ToolOptions,
     /// One item when the person already said yes to work that goes on (`loop.v3`'s `asks_again`, issue 174).
     Agreed,
+    /// The times a reminder can be offered at (`help.v1`'s `when`, issue 167): at most six.
+    Times,
+    /// The kinds of thing the owner was asked about before, each with examples (`help.v1`'s `kind`): at most twelve.
+    HelpKinds,
+    /// One item when a task of his may be the thing already (`help.v1`'s `same`).
+    There,
+    /// One item when a date was read beside the thing (`help.v1`'s `dated`).
+    Dated,
+    /// One item when a time was read at which he asks to be reminded of the thing (`help.v1`'s `reminded`).
+    Reminded,
 }
 
 /// One dynamic item: its key (an option id, or what a per-item Noul is
@@ -759,6 +784,7 @@ pub struct Pack {
     pub point: Point,
     pub builder: Builder,
     pub state_cap_tokens: u64,
+    /// Kept in the files, and 1 in every one: a judgment is asked of each event it is for (issue 176).
     pub sample: f64,
     pub baseline: Baseline,
     pub action: Action,

@@ -95,7 +95,7 @@ pub mod method {
         ONTOLOGY_CATEGORY_ADD = "ontology.category.add",
         ONTOLOGY_GUIDANCE_SET = "ontology.guidance.set",
         ONTOLOGY_MEMBERSHIP_SET = "ontology.membership.set",
-        /// `categorize.v1`'s unanswered proposals (M5 28b), and the operator's answers to one, judged as the ontology's writes are.
+        /// The people Jev proposed that wait for an answer, and the operator's answers to one, judged as the ontology's writes are.
         ONTOLOGY_PROPOSALS = "ontology.proposals",
         ONTOLOGY_PROPOSAL_ACCEPT = "ontology.proposal.accept",
         /// The owner's standing orders, preferences and facts (theseus-a7vi, `standing::StandingListParams`): a read, and the owner's two writes.
@@ -142,7 +142,7 @@ pub mod method {
         /// The end of a project (issue 37): its open items, its review and its reminders end with it.
         PROJECT_CLOSE = "project.close",
         /// What he plans, changed (issue 157, `plan.rs`): one act, done when it is his in person, else kept as proposed; and what waits for his Keep or No.
-        PROJECT_ACT = "project.act", PROJECT_CHANGES = "project.changes",
+        PROJECT_ACT = "project.act", PROJECT_CHANGES = "project.changes", PROJECT_HABITS = "project.habits",
         /// What is on, day by day (issues 157 and 167, `today.rs`): the calendar beside his tasks. The owner in person. A read.
         PROJECT_TODAY = "project.today",
         /// What is open, next or late, in the one order (`next.rs`); how a task's links stand where they live; and a project's week from its records.
@@ -185,7 +185,7 @@ pub mod method {
         /// Recall's pipeline over a query, as a turn in a session's place would run it (M6 step 30a; `memory::MemorySearchParams`): what it would admit, and why each other hit was dropped. A read; it writes nothing.
         MEMORY_SEARCH = "memory.search",
         /// A session's recalls (`memory::MemoryRecallsParams`): each turn's
-        /// `recall.shadow` manifest, newest last. A read.
+        /// `recall.ran` manifest, newest last. A read.
         MEMORY_RECALLS = "memory.recalls",
         /// The sources of the handles a session's replies cite (`cite::MemoryCitesParams`; theseus-ejdk). A read.
         MEMORY_CITES = "memory.cites",
@@ -197,8 +197,8 @@ pub mod method {
         HISTORY_READ = "history.read",
         /// Mark a node wrong and find where it went (`retract::FactRetractParams`; theseus-2ced): the `wrong` label, a correction note for each live session that used it, its syntheses stale, one card for the tasks to re-run. Acting: the owner, from a private place.
         FACT_RETRACT = "fact.retract",
-        /// Your own benchmark (theseus-pw1q.12; `own_bench`): a past turn's first request replayed on another profile (the owner's run), and the report of what the owner's turns need (a read).
-        TURN_REPLAY = "turn.replay", ROUTE_REPORT = "route.report",
+        /// A past turn's first request, or the whole turn, replayed on another profile (theseus-pw1q.12; `own_bench`): the owner's run.
+        TURN_REPLAY = "turn.replay",
         /// Jev's judgments (M5 23b; `judge::JudgeListParams`): the newest `judge.call` rows, by pack, session, and
         /// time, without their states. A read.
         JUDGE_LIST = "judge.list",
@@ -213,8 +213,8 @@ pub mod method {
         /// `judge.label` is.
         ROUTE_CORRECT = "route.correct",
         /// The owner's runs over the ledger (M5 25d; `judge_runs`): a candidate replayed, an audit,
-        /// a backfill (only under the owner's consent); and `judge.prove`, the prove's report (L3), a read.
-        JUDGE_REPLAY = "judge.replay", JUDGE_AUDIT = "judge.audit", JUDGE_BACKFILL = "judge.backfill", JUDGE_LEARN = "judge.learn", JUDGE_PROVE = "judge.prove",
+        /// a backfill (only under the owner's consent), and the learning loop.
+        JUDGE_REPLAY = "judge.replay", JUDGE_AUDIT = "judge.audit", JUDGE_BACKFILL = "judge.backfill", JUDGE_LEARN = "judge.learn",
         /// The ladder (M5 26a; `packs`): each pack's mode, a read; the owner's promote and rollback.
         PACK_LIST = "pack.list", PACK_PROMOTE = "pack.promote", PACK_ROLLBACK = "pack.rollback",
         /// The import (theseus-0lrr.6; `import`): a batch of episodes; a tag's erase, the owner's; the tags, a read;

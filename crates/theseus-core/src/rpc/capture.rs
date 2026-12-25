@@ -213,6 +213,20 @@ impl Core {
         if self.capture_wanted(p, conn) {
             self.runner.standing.expected.note(session, &p.input);
         }
+        // What he mentions as something to do (issue 167): wherever it is he himself.
+        if self.cfg.judge.enabled
+            && self.cfg.tasks.listens()
+            && Self::owner_message(p, conn)
+            && !Self::agents(conn)
+        {
+            let who = conn.answerer(
+                p.author.clone(),
+                p.speaking.as_ref().map(|s| s.discord.clone()),
+            );
+            if crate::places::owner_anywhere(&who, &self.runner.place_rule, &self.cfg).is_ok() {
+                self.runner.standing.expected.note_his(session, &p.input);
+            }
+        }
         // The exchange-end observer reads these, with capture off too.
         if self.cfg.card.observe && Self::owner_message(p, conn) {
             self.runner.standing.expected.note_owner(session, &p.input);

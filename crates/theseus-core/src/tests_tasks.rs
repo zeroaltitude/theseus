@@ -124,7 +124,33 @@ pub(crate) fn rig(
     script: impl Fn(&ProviderRequest) -> Scripted + Send + Sync + 'static,
     tweak: impl FnOnce(&mut Config),
 ) -> Rig {
-    rig_defer(script, tweak, (false, None))
+    rig_defer(script, tweak, (false, None), None)
+}
+
+/// [`rig`], with a judge that answers what `jev` holds: the inbound point's own packs, and no other's.
+pub(crate) fn rig_judged(
+    jev: &theseus_judge::fake::FakeJev,
+    script: impl Fn(&ProviderRequest) -> Scripted + Send + Sync + 'static,
+    tweak: impl FnOnce(&mut Config),
+) -> Rig {
+    let base = jev.base();
+    let judged = move |c: &mut Config| {
+        crate::tests_inbound::inbound_only(c);
+        c.judge.enabled = true;
+        c.judge.api_base = base;
+        c.judge.connect_secs = 1;
+        c.judge.total_secs = 10;
+        c.ontology.judge = false;
+        tweak(c);
+    };
+    let r = rig_defer(
+        script,
+        judged,
+        (false, None),
+        Some(crate::tests_judge::board()),
+    );
+    crate::tests_judge::warm(&r.core);
+    r
 }
 
 /// [`rig`], its scrubber knowing `values`.
@@ -134,7 +160,7 @@ pub(crate) fn rig_knowing(
     values: Vec<(String, String)>,
 ) -> Rig {
     let scrubber = crate::scrub::Scrubber::with_values(values);
-    rig_defer(script, tweak, (false, Some(scrubber)))
+    rig_defer(script, tweak, (false, Some(scrubber)), None)
 }
 
 /// [`rig`], its tools deferred as a daemon's are (`tests_defer`).
@@ -142,13 +168,14 @@ pub(crate) fn rig_deferring(
     script: impl Fn(&ProviderRequest) -> Scripted + Send + Sync + 'static,
     tweak: impl FnOnce(&mut Config),
 ) -> Rig {
-    rig_defer(script, tweak, (true, None))
+    rig_defer(script, tweak, (true, None), None)
 }
 
 fn rig_defer(
     script: impl Fn(&ProviderRequest) -> Scripted + Send + Sync + 'static,
     tweak: impl FnOnce(&mut Config),
     (deferring, scrubber): (bool, Option<crate::scrub::Scrubber>),
+    secrets: Option<Arc<crate::secrets::SecretBoard>>,
 ) -> Rig {
     let dir = crate::scratch::tempdir();
     let root = dir.path().join("work");
@@ -169,6 +196,9 @@ fn rig_defer(
     parts.cfg.tools.defer.enabled = deferring && wanted;
     if let Some(s) = scrubber {
         parts.scrubber = Arc::new(s);
+    }
+    if let Some(s) = secrets {
+        parts.secrets = s;
     }
     let core = Core::build(parts).unwrap();
     // The driver takes every task's turns, as the daemon's does.

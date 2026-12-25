@@ -300,7 +300,7 @@ follow.
 
 - **Jev's judgments** (`route.v8`, `classify.v4`, `rerank.v1`, `recall_cross.v1` and `security.v3`, live). Each message a person sends
   gets its model and effort, its class and its thread from Jev, waited for at most 300 ms on the owner's daemon (200 by
-  default); Jev's persona pick is recorded in shadow, and recall's order waits for `rerank.v1`. At the v1 benchmarks
+  default); with several personas Jev can pick the one a message means, and recall's order waits for `rerank.v1`. At the v1 benchmarks
   (2026-10-18) Theseus paid the least of four harnesses for a solved task at high effort, level with Claude Code on
   the score. Still rough:
   - It sometimes calls a hard task routine and sends it to Haiku. On the 30 hardest tasks, every turn it called
@@ -362,8 +362,8 @@ follow.
     in the DM, with its size and `theseus thread split home@<place>` (undone by `thread unsplit`). Nothing splits on its own.
 - **Personas** (`[personas.<name>]`). Five are set up on the owner's daemon.
   - Addressing a persona by name (`name,`, `@name` or `/as name`) and binding one to a channel work live.
-  - Jev's per-message pick (the `persona` question of `route.v5` and `route.v6`) runs in shadow
-    (`[threads] persona_engage = "shadow"`) until its holdout.
+  - Jev's per-message pick (the route pack's `persona` question) decides under
+    `[threads] persona_engage = "act"`, unless the message names one. Off by default.
   - The personality exam (`bench/personality/`) is built and not yet published.
 
 ## Working today
@@ -409,11 +409,11 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
 - **Fast replies.** A greeting's reply shows on Discord as its model streams, the verdicts a turn waits on land
   inside their wait, and a trivial message routes to the small model from a 0.4 bar (Item 158). A trivial
   detour sends no recall and writes none (Item 161).
-- **Jev in the loop.** Every judgment pack runs beside the turn in shadow: the loop's stopping point, the gate's
-  safety call (`security.v1` and `security.v3`), each message's class and role, continuation, and a private
-  conversation's topics. Each judgment is marked in the trace, shown by `theseus judge show`, and counted in the
+- **Jev in the loop.** Every judgment decides something, or is not asked (issue 176): the loop's stopping point, the gate's
+  safety calls, each message's class, its model and effort, whether its work divides, and a private conversation's
+  topic. Each judgment is marked in the trace, shown by `theseus judge show`, and counted in the
   cockpit's Judgment section (Items 105, 119, 120,
-  121, 122 and 126). Three are live:
+  121, 122 and 126). Among them:
   - `route.v1`, above;
   - `rerank.v1`: Jev's order of recall goes in front of the model, waited for at most 300 ms (his setting; 200 by
     default), with a breaker of its own (Items 128 and 141);
@@ -424,14 +424,12 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   from the cockpit's buttons, feed the learning ledger's nightly report with its frozen holdouts (Item
   129), and the learning loop rewrites a pack version's wording from them, nightly, under a
   $2.00-a-day limit (Item 164). Replay, audit and backfill try a pack version against the record
-  (Item 144), and `theseus judge prove` reports lane L3's exit from the daemon's own ledger (Items
-  101 and 179). Replay and the loop share one rule for whether a lean was right, the audit runs off its low
-  thread, and the prove leaves out a learned loop version's tasks and names its placement (Item
-  203).
+  (Item 144). Replay and the loop share one rule for whether a lean was right, and the audit runs off its low
+  thread (Item 203).
 - **Memory in every turn.** Recall runs live in front of the model, place-safe (a shared place recalls only its own
   sessions; a private one draws on every session), on the `baseline` arm, with `rerank.v1`'s order (Items
   99, 112 and 160). The memory pass after each turn labels
-  what was said and links duplicates and corrections, with `memory.v1` and `attribution.v1` in shadow (Item
+  what was said and links duplicates and corrections (Item
   136). A long session is compacted into summaries with a floor, on GLM-5.3 Flash by his routing
   table (the session's own model by default), and its
   context is assembled as recall, then the summary, then the tail (Item 131); the system header
@@ -589,7 +587,7 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   asking the index, and a turn's request part by part with its tokens and why each note was recalled
   (`context.explain`), from any ship or bench.
 - **The ontology, wired in:** categories, guidance and memberships as records, which every compile walks (Item
-  100); `categorize.v1` proposes a private conversation's topics, in shadow.
+  100).
 - **Voice in a Discord voice channel**, with Deepgram: `/join` from a private place, speech both ways, replies spoken
   sentence by sentence with barge-in, and speech counted as spend. On since October 3 at 23:38. Since October 6 a
   barge-in holds the reply until the words over it decide: a wordless sound, an echo, a backchannel or "go on"
@@ -789,6 +787,14 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
 
 ## Recently landed
 
+- **2026-12: every judgment decides, or is gone** (issue 176; the owner: nothing runs whose answer nobody uses). Gone,
+  with no switch left: the nightly replay with its report and setting; the topic, the model and the effort on a turn whose
+  model the owner chose; topic suggestions; how a turn ended, asked after it; classifications made at run time; the
+  persona, for a message that names one; two leftovers of memory's trial mode. Decides now: whether work splits, wherever
+  it is asked; and whether the owner's own words narrow a task, which then changes with no card, told and with Undo. A
+  judgment is on or off, and off is not asked: a file that says `shadow` loads and is told what it means now.
+  `[judge] limit_usd_per_day` is the budget's name (`shadow_limit_usd_per_day` loads as it). Until the ladder is read
+  after a start, nothing is asked. What went: `docs/design/retired-judge-questions.md`. No store format change.
 - **2026-12: `theseus init`, a guided first setup** (issue 121; `docs/setup.md`). It asks for the bot's token as a
   reference (`env:`, `file:` or `op://`; a pasted token goes to a mode-600 file), your name once and your model key,
   then binds you as the owner by a one-time code you send the bot in a direct message: only whoever holds the code
@@ -809,11 +815,10 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
   stage's classifications with their questions, categories, bars and mode, one rubric whole, and a search of past
   judgments by time, channel, session, turn, call, classification or rubric, question and answer, band, label and the
   input's words. The same tool writes (bundle 245): a new version drafted from its whole text (stored beside the old,
-  standing nowhere until placed), a new classification asked in shadow and acted on by nothing, a removal that retires
+  standing nowhere until placed), a removal that retires
   without erasing, and a move on the ladder; making a version act, or turning off or loosening one that acts, is a card
   in the owner's DM. Since bundle 246 every classification a point asks takes a draft (each point asks the version
-  placed in its root's place, the route pack's included), and a classification can be created at every lifecycle stage,
-  asked in shadow beside the build's own there. No store format change.
+  placed in its root's place, the route pack's included). No store format change.
 - **2026-11: a card run whose model call fails retries the next night, not the next week** (theseus-kinfs;
   the release note theseus-4vsrz owed for it). `[card] every_days` (7 by default) is a floor measured from the
   *last run*, and until now a run that ended because its model call failed still stamped that floor — so a card
@@ -1069,7 +1074,7 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
   yes warns the owner by DM (since
   2026-10-21, with the reply held in a shared place: see the entry above). The template now shows the China-origin
   coding guidance (`cn_draft` and `final` on `routine_coding` and `deep_coding`, commented, with why), and
-  `theseus model bench` reports each draft and its review's cost and the turns whose class drafts that did not
+  `theseus model bench` (gone since issue 176) reports each draft and its review's cost and the turns whose class drafts that did not
   (theseus-a1wvq.12).
 - **2026-10-21: China-origin follow-ups** (theseus-gmyoy, theseus-5u16e, theseus-mhqlm, theseus-qul8y, theseus-y8k3u,
   theseus-z1ros, theseus-350xc, theseus-1v7fl):

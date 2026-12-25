@@ -114,6 +114,7 @@ use theseus_tools::Tool as _;
 use crate::approval::Answerer;
 use crate::Core;
 
+pub(crate) mod help;
 mod items;
 pub(crate) use items::WIRE as ITEM_TOOLS;
 pub mod judged;
@@ -140,8 +141,13 @@ pub const ITEM_ADD: &str = "project.item_add";
 pub const ITEM_CLOSE: &str = "project.item_close";
 pub const ITEM_LIST: &str = "project.item_list";
 
-/// The six, as `[policy.tools]` names them.
-pub const NAMES: [&str; 6] = [ANSWER, ALLOW, SYNC, ITEM_ADD, ITEM_CLOSE, ITEM_LIST];
+/// The tool that takes his answer to what he was asked about a task he mentioned (`help.rs`, issue 167).
+pub const TASK_HELP: &str = "chat.task_help";
+
+/// All of them, as `[policy.tools]` names them.
+pub const NAMES: [&str; 7] = [
+    ANSWER, ALLOW, SYNC, ITEM_ADD, ITEM_CLOSE, ITEM_LIST, TASK_HELP,
+];
 
 /// Whether `name` is a chat act: **never in a place's kept catalog**, and put
 /// into a turn's request only by [`Board::offers`], which knows what is
@@ -268,6 +274,8 @@ pub(crate) struct Offered {
     /// The project the conversation is attached to, with its open items
     /// (`items.rs`).
     pub project: Option<items::ProjectOffer>,
+    /// The questions about what he mentioned that this turn may answer.
+    pub help: Vec<help::HelpOffer>,
 }
 
 /// What the chat acts reach: the core, given once it is built
@@ -393,6 +401,11 @@ impl Board {
             false => None,
         };
         defs.extend(items::definitions(project.as_ref()));
+        let help = match said.owner_input {
+            true => Self::help_offer(&core, session),
+            false => vec![],
+        };
+        defs.extend(help::definition(&help));
         self.offered
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -404,6 +417,7 @@ impl Board {
                     waiting,
                     held,
                     project,
+                    help,
                 },
             );
         defs.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
@@ -442,6 +456,7 @@ pub(crate) fn register(cfg: &crate::Config, r: &mut theseus_tools::Registry) {
     r.register(Arc::new(items::ItemAdd));
     r.register(Arc::new(items::ItemClose));
     r.register(Arc::new(items::ItemList));
+    r.register(Arc::new(help::TaskHelp));
 }
 
 /// Keeps a request's provenance until it completes, including cancellation or steering.

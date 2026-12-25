@@ -123,6 +123,11 @@ impl Core {
         if !(cap_usd.is_finite() && cap_usd > 0.0) {
             anyhow::bail!("--cap is a positive number of dollars, not {cap_usd}");
         }
+        let j = &self.runner.judge;
+        theseus_store::blocking(|| j.read_ladder());
+        if !j.pack_on(&j.placed(super::PACK, "")) {
+            anyhow::bail!("{} is off, so nobody would judge the names", super::PACK);
+        }
         let cap = usd_to_micros(cap_usd);
         let key = format!("{MARK_PREFIX}{}", p.tag);
         let (target, _) = self.people_priced_on().map_err(anyhow::Error::msg)?;
@@ -196,7 +201,10 @@ impl Core {
     ) -> anyhow::Result<Option<String>> {
         let id = sid.to_string();
         let nodes = theseus_store::blocking(|| self.store.session_nodes(&id))?;
-        let found = lines(&nodes);
+        let found = match self.people_judged_in(sid) {
+            true => lines(&nodes),
+            false => Vec::new(),
+        };
         let extractor = if p.dry_run || found.is_empty() {
             None
         } else {

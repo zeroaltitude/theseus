@@ -122,8 +122,8 @@ pub enum Buttons {
     SelfResume,
     /// A capture's card (theseus-slvl.5): `(mode, id, everywhere)`, a kept record's Undo or an ask's keep and not.
     Standing(String, String, bool),
-    /// What Theseus changed of his plan (issue 157): the undo's id, for the one button.
-    Plan(String),
+    /// What Theseus changed of his plan (issue 157): the undo's id; and what he is asked about the new ones of it (issue 167).
+    Plan(String, Vec<theseus_protocol::help::PlanAsk>),
     /// A live owner-card question (theseus-6f8t0): `(ask, proposal id)`.
     CardQuestion(String, String),
     /// A content label's one Remove button, for this `(session, flag)` (theseus-9ymz0).
@@ -287,7 +287,7 @@ struct ToolLine {
     /// and the hosts it reached.
     l1: Option<String>,
     /// Its notice's score once its judgment lands (M5 step 24): `risk 12%
-    /// (shadow)`.
+    /// (canary)`.
     risk: Option<String>,
     /// Its end comes back late, in a turn of its own: it went to the
     /// background, or it waited for an answer. theseus-9zif keeps its turn
@@ -1343,7 +1343,7 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
     if r.continuation {
         bits.push("continued".into());
     }
-    // A reply recall fed (M6 30b: canary and live; nothing in shadow).
+    // A reply recall fed (M6 30b).
     if r.recalled > 0 {
         bits.push(format!("🧠 {} recalled", r.recalled));
     }

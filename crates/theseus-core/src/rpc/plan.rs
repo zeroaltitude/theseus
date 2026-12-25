@@ -138,14 +138,25 @@ impl Core {
             }
             let rec = self.session_rec(&home);
             let said = json!({"by": who.who(), "via": who.via()});
-            let (mut records, changes) = out.frame(&rec, &home, &said)?;
+            let mut out = out;
+            let mut told = Vec::new();
             let mut post = None;
-            if let Some(c) = &out.taken_back {
-                let body = crate::project::asked::told_body(c, &out.said);
-                let (a, more) = self.outbox.stage_to_operator(c.session.as_deref(), body)?;
-                records.extend(more);
+            // The message that asked says what he answered, wherever he answered it.
+            if let Some(c) = &out.retold.clone().filter(|c| c.post.is_some()) {
+                let body = crate::project::asked::undo_body(c);
+                let (a, more) = crate::project::asked::retell(&self.outbox, c, body)?;
+                out.retold_by(&a.correlation_id);
+                told.extend(more);
                 post = Some(a);
             }
+            if let Some(c) = &out.taken_back {
+                let body = crate::project::asked::told_body(c, &out.said);
+                let (a, more) = crate::project::asked::retell(&self.outbox, c, body)?;
+                told.extend(more);
+                post = Some(a);
+            }
+            let (mut records, changes) = out.frame(&rec, &home, &said)?;
+            records.extend(told);
             return Ok(Ready {
                 out,
                 records,
@@ -163,6 +174,17 @@ impl Core {
     fn with_world<R>(
         &self,
         home: &str,
+        key: String,
+        his: bool,
+        f: impl FnOnce(&World<'_>) -> R,
+    ) -> R {
+        self.with_world_of(home, key, his, f)
+    }
+
+    /// The same for a task whose words came from the conversation `from`.
+    pub(crate) fn with_world_of<R>(
+        &self,
+        from: &str,
         key: String,
         his: bool,
         f: impl FnOnce(&World<'_>) -> R,
@@ -185,11 +207,13 @@ impl Core {
             when: &when,
             alive: &alive,
             budget_micros: crate::project::drive::budget(kc),
+            look_micros: crate::project::look::budget(kc),
+            auto: self.cfg.tasks.auto(),
             max_milestones: self.runner.tools.projects.max_milestones,
             apart: crate::rsi::backlog::container(&self.store),
             key,
             origin: TaskOrigin {
-                session: home.to_string(),
+                session: from.to_string(),
                 principal: "operator".into(),
                 by_model: !his,
                 ..Default::default()
@@ -219,6 +243,8 @@ impl Core {
         let has_yes = |t: &TaskRecord, place: &str| {
             crate::project::kept::has_yes(&self.store, t, place).unwrap_or(false)
         };
+        let looks = crate::project::look::all(&self.store).unwrap_or_default();
+        let help = |task: &str| crate::project::look::helping(&self.store, &looks, task);
         f(&Reads {
             now_ms: self.kernel.now_ms(),
             auto: self.cfg.tasks.auto(),
@@ -229,6 +255,7 @@ impl Core {
             start: &start,
             pot: &pot,
             has_yes: &has_yes,
+            help: &help,
         })
     }
 
@@ -265,6 +292,39 @@ impl Core {
         drop(plan);
         self.engine_wrote(&home, &changes);
         Ok(())
+    }
+
+    /// What a look into `task` came to, put on it. The caller holds the plan's lock.
+    pub(crate) fn plan_looked(
+        &self,
+        task: &str,
+        how: &crate::project::look::Ended,
+    ) -> anyhow::Result<()> {
+        let home = self.home()?.session_id;
+        let hand = Hand {
+            by: "Theseus".into(),
+            engine: true,
+            ..Hand::default()
+        };
+        let tasks = graph::all(&self.store)?;
+        let key = theseus_kernel::new_id("act");
+        let out = self
+            .with_world(&home, key, false, |w| {
+                acts::help::looked(w, tasks, (task, how), &hand)
+            })
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let (records, changes) =
+            out.frame(&self.session_rec(&home), &home, &json!({"by": "Theseus"}))?;
+        self.store.append(&records)?;
+        self.engine_wrote(&home, &changes);
+        Ok(())
+    }
+
+    /// `project.habits`: what is assumed, and what he answered for each kind of thing, the latest first.
+    pub fn project_habits(&self) -> Result<theseus_protocol::help::HabitsResult, RpcFailure> {
+        let mut habits = crate::project::habits::all(&self.store)?;
+        habits.sort_by_key(|h| (h.assumed.is_none(), std::cmp::Reverse(h.at_ms)));
+        Ok(theseus_protocol::help::HabitsResult { habits })
     }
 
     /// Why `task`'s run was not opened, for him. The caller holds the plan's lock.
@@ -405,7 +465,7 @@ impl Core {
         Ok(changes)
     }
 
-    fn engine_wrote(
+    pub(crate) fn engine_wrote(
         &self,
         home: &str,
         changes: &[(&'static str, crate::fact::task_graph::Change)],
@@ -444,7 +504,7 @@ impl Core {
     }
 
     /// The reminders of `t`, a project or a milestone, as its act left it; how many were cancelled. Then they are owed no more.
-    fn reminders_follow(&self, t: &TaskRecord, by: &str) -> u32 {
+    pub(crate) fn reminders_follow(&self, t: &TaskRecord, by: &str) -> u32 {
         // Most plain tasks have no date and never had one.
         let owes = |all: std::collections::BTreeMap<String, u64>| all.contains_key(&t.id);
         if t.kind.is_item() && !crate::project::kept::owed(&self.store).is_ok_and(owes) {
@@ -625,6 +685,7 @@ impl Core {
                 .collect(),
             undo: out.undo,
             ends: out.ends,
+            told: out.retold,
             brief: None,
         })
     }

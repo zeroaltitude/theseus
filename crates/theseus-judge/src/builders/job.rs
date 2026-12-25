@@ -70,6 +70,8 @@ pub enum JobKind {
     OntologyName {
         kind: String,
     },
+    /// The things a message of the owner's names, put into words (`[tasks] notes_profile`, issue 167).
+    Todo,
 }
 
 /// A job and the facts to ask it with.
@@ -163,6 +165,9 @@ impl JobKind {
                  are not repeated, keeping every id, option and threshold.",
                 part(pack, PART_CHARS)
             ),
+            JobKind::Todo => "Read one short message of the owner's and write down the things he says he has to do or has \
+                 scheduled, each in a few of his own words with its date, in a form."
+                .to_string(),
             JobKind::OntologyName { kind } => format!(
                 "Name a new category of {} for the owner's ontology: three names and a line \
                  that says what it holds.",

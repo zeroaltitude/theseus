@@ -103,9 +103,8 @@ fn enabled_false_wins_and_true_with_no_key_still_refuses() {
     assert!(named.enabled);
 }
 
-/// The packs keep their own modes: with the judge on by auto, routing and
-/// rerank act, and a pack with no line of its own is in shadow until the
-/// ladder says otherwise; a ceiling lowers all of them.
+/// With the judge on by auto each pack does what the ladder says; with it
+/// off, none is asked.
 #[test]
 fn an_auto_judge_keeps_each_packs_own_mode() {
     let j = parse(SET, "").unwrap().judge;
@@ -113,7 +112,7 @@ fn an_auto_judge_keeps_each_packs_own_mode() {
     for pack in ["route.v3", "rerank.v1"] {
         assert_eq!(j.mode_of(pack, live), live, "{pack}");
     }
-    assert_eq!(j.mode_of("loop.v3", PackMode::Shadow), PackMode::Shadow);
+    assert_eq!(j.mode_of("loop.v3", PackMode::Off), PackMode::Off);
     let off = parse(UNSET, "").unwrap().judge;
     assert_eq!(off.mode_of("route.v3", live), PackMode::Off);
 }

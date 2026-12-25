@@ -85,9 +85,9 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a voice transcript's state is one utterance's text, the sentences it may echo and \
              its timing, which the record keeps only in the judgment's blob",
         ),
-        Builder::TaskWords | Builder::Stuck | Builder::Filing => Some(
-            "the operator's message and the task, a turn's last rounds, or a new task and the open projects, as \
-             they stood at that moment, are kept only in the judgment's blob",
+        Builder::TaskWords | Builder::Stuck | Builder::Filing | Builder::Help => Some(
+            "the operator's message and the task, a turn's last rounds, a new task and the open projects, or one \
+             thing the owner mentioned, as they stood at that moment, are kept only in the judgment's blob",
         ),
         Builder::SameThing
         | Builder::TwoThings

@@ -23,8 +23,4 @@ effort?: string,
  * copy of its directory, its writes discarded, the owner-facing tools
  * stubbed (theseus-pw1q.20).
  */
-scope?: string, 
-/**
- * Judge the two replies with `compare.v1` (default true).
- */
-compare?: boolean, };
+scope?: string, };

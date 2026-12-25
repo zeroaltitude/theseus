@@ -164,6 +164,18 @@ fn acts_of(id: String, p: tools::Patch) -> Result<Vec<PlanAct>, String> {
         let ids = ids.clone();
         acts.push(PlanAct::Move { ids, to });
     }
+    // `pause` and `resume` are said where the other helps are, and are acts of their own.
+    let help = match p.help.as_deref() {
+        Some("pause") => {
+            acts.push(PlanAct::Pause { ids: ids.clone() });
+            None
+        }
+        Some("resume") => {
+            acts.push(PlanAct::Resume { ids: ids.clone() });
+            None
+        }
+        _ => p.help,
+    };
     let patch = PlanPatch {
         title: p.title,
         objective: p.objective,
@@ -175,6 +187,8 @@ fn acts_of(id: String, p: tools::Patch) -> Result<Vec<PlanAct>, String> {
             start: p.start,
             notes: p.notes,
             links: (p.links).map(|l| l.into_iter().map(Into::into).collect()),
+            help,
+            remind: p.remind,
         },
     };
     if !patch.is_empty() {
@@ -530,6 +544,7 @@ fn stage_of(
         let key = format!("{}{session}", crate::rpc::task_pause::KEY);
         tc.store.get_meta::<bool>(&key).ok().flatten() == Some(true)
     };
+    let looks = super::look::all(tc.store).unwrap_or_default();
     let r = Reads {
         now_ms: theseus_protocol::now_unix_ms(),
         auto: true,
@@ -540,6 +555,7 @@ fn stage_of(
         start: &|id| super::more::start_of(tc.store, id),
         pot: &|p| super::takes::pot(tc.store, p),
         has_yes: &|t, place| super::kept::has_yes(tc.store, t, place).unwrap_or(false),
+        help: &|id| super::look::helping(tc.store, &looks, id),
     };
     r.why(&Tree::of(all), t, d).stage()
 }
@@ -590,6 +606,8 @@ pub fn act<'a>(
         when: &when,
         alive: &alive,
         budget_micros: super::drive::budget(tc.kernel),
+        look_micros: super::look::budget(tc.kernel),
+        auto: tc.places.cfg.tasks.auto(),
         max_milestones: ext.map_or(MILESTONES, |(_, c)| c.max_milestones),
         apart: crate::rsi::backlog::container(tc.store),
         key: call.to_string(),
@@ -608,6 +626,13 @@ pub fn act<'a>(
     )?;
     let mut out = written(&w, all, (acts, seen), &hand)?;
     let mut done = Done::default();
+    // What he answered in words is said in the message that asked, and in no second one.
+    if let Some(c) = &out.retold.clone().filter(|c| c.post.is_some()) {
+        let (post, more) = retell(tc.outbox, c, undo_body(c)).map_err(fail)?;
+        out.retold_by(&post.correlation_id);
+        done.records.extend(more);
+        done.posts.push(post);
+    }
     let mut how = "";
     if let Some(told) = out.told() {
         let nothing = told.lines.is_empty();
@@ -634,8 +659,8 @@ pub fn act<'a>(
             done.posts.push(post);
         }
     }
-    let who = json!({"by": THESEUS, "session": tc.session_id});
-    let (records, changes) = out.frame(&tc.rec(), tc.session_id, &who).map_err(fail)?;
+    let (records, changes) =
+        (out.frame(&tc.rec(), tc.session_id, &hand_of(tc, seen))).map_err(fail)?;
     let tasks: Vec<&str> = out.changed.iter().map(|(_, t, _)| t.id.as_str()).collect();
     done.meta = json!({"plan": {"undo": out.undo, "tasks": tasks}});
     done.records.extend(records);
@@ -693,10 +718,39 @@ fn with_review(
     Ok(())
 }
 
+/// Whose hand a change's row names: Theseus's, and the owner's message where his own words made it (issue 176).
+fn hand_of(tc: &TurnCtx<'_>, seen: &Asked) -> Value {
+    let mut who = json!({"by": THESEUS, "session": tc.session_id});
+    if let Some((_, said)) = &seen.narrows {
+        who["words"] = json!({"said": said, "kind": "narrows"});
+    }
+    who
+}
+
 /// The message that says what was changed, with its Undo.
 pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
-    json!({"kind": KIND, "text": c.said(), "undo": c.id, "back": c.undo(),
+    // The one question about the new ones of it stands under it (issue 167).
+    let text = match theseus_protocol::help::asked(&c.asks) {
+        Some(q) => format!("{} {q}", c.said()),
+        None => c.said(),
+    };
+    json!({"kind": KIND, "text": text, "undo": c.id, "back": c.undo(), "asks": c.asks,
            crate::outbox::ANNOUNCE_KEY: false})
+}
+
+/// The message about `c` written over with `body`: its frame's records are the change's own and never those of a conversation
+/// that others read, whoever's words began it.
+pub fn retell(
+    outbox: &crate::outbox::Outbox,
+    c: &theseus_protocol::plan::PlanChange,
+    body: Value,
+) -> anyhow::Result<(theseus_kernel::Action, Vec<theseus_store::NewRecord>)> {
+    let own = |s: &&str| {
+        outbox
+            .target(s)
+            .is_none_or(|t| t.starts_with("discord:dm:"))
+    };
+    outbox.stage_to_operator(c.session.as_deref().filter(own), body)
 }
 
 /// The turn's message with nothing in it to take back: `said`, and no button.

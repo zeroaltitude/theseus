@@ -208,6 +208,8 @@ mod tests {
             start: start.map(Into::into),
             notes: notes.map(Into::into),
             links: None,
+            help: None,
+            remind: None,
         };
         let a = patched(
             &PlanMore::default(),

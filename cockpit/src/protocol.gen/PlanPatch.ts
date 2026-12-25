@@ -36,4 +36,13 @@ notes?: string,
 /**
  * Its links, replacing the list.
  */
-links?: Array<PlanLink>, };
+links?: Array<PlanLink>, 
+/**
+ * What Theseus does about it: `keep` (nothing, and lets go of the others), `remind`, `look`; or `none` of a project. That
+ * it does it is `start`.
+ */
+help?: string, 
+/**
+ * When he is reminded, in `wake.at`'s words, or `due` for its own date; it says `remind` by itself.
+ */
+remind?: string, };

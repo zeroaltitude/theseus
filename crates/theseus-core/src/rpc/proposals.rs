@@ -1,21 +1,17 @@
-//! `categorize.v1`'s proposals (M5 step 28b; design §2.12): the read,
-//! `ontology.proposals`, and the operator's two answers. Jev writes no
-//! membership in M5. An accept makes the `operator`-origin membership
-//! through the ontology's write path, with the judgment's `judge.label` row
-//! in the same frame (and, for `new_topic`, the topic the operator names); a
-//! reject writes the label alone. Both are judged as the ontology's writes
-//! are (`judge_act(Act::Ontology)`: the owner, from a private place), before
+//! The people Jev proposes for a session: the read, `ontology.proposals`, and
+//! the operator's two answers. Jev writes no membership of a person. An
+//! accept makes the `operator`-origin membership through the ontology's write
+//! path, with the judgment's `judge.label` row in the same frame; a reject
+//! writes the label alone. Both are judged as the ontology's writes are
+//! (`judge_act(Act::Ontology)`: the owner, from a private place), before
 //! anything is read, so a refused answer writes neither.
 //!
-//! The judgments and their labels share one scope, `judge:categorize`, so
-//! the read is one scan of it; a label is a row keyed by its own id
-//! (`lbl_…`), and a judgment with an operator's label is answered.
-//!
-//! `people.v1`'s proposals (theseus-wy7y) are read the same way from
-//! `judge:people`, decided by code as they are read (`judge::people::decide`,
-//! the bands of `[people]`): a held person the session joins, or a new one
-//! the accept declares (or joins the held person an exact handle or name
-//! finds by then), its labels in that scope.
+//! `people.v1`'s (theseus-wy7y) are read from `judge:people`, where its
+//! judgments and their labels share one scope, decided by code as they are
+//! read (`judge::people::decide`, the bands of `[people]`): a held person the
+//! session joins, or a new one the accept declares (or joins the held person
+//! an exact handle or name finds by then). A label is a row keyed by its own
+//! id (`lbl_…`), and a judgment with an operator's label is answered.
 //!
 //! A person's proposal is not listed (and so never taken in bulk) when the
 //! exclusions exclude its person (theseus-0p1r: `Core::not_people`, the
@@ -35,7 +31,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{anyhow, bail, Result};
-use theseus_judge::{Answer, Judgment, Outcome};
+use theseus_judge::Judgment;
 use theseus_ontology::{Category, CategoryId, Ontology, Origin};
 use theseus_protocol::{
     method, OntologyProposal, OntologyProposalAcceptParams, OntologyProposalAnswered,
@@ -52,65 +48,29 @@ use super::confirms::Act;
 use super::Core;
 use crate::approval::Answerer;
 use crate::fact;
-use crate::judge::categorize::PACK;
 use crate::judge::people::{self, seen, Decided, Whom};
 use crate::ledger::LedgerRow;
 
-/// The pack's scope: its judgments and their labels.
-pub const SCOPE: &str = "judge:categorize";
 /// The read's default limit.
 const LIMIT: u32 = 50;
 
-/// A judgment's `topic` answer, as a proposal.
+/// A judgment's person, as a proposal.
 pub(super) struct Proposed {
     judgment: Judgment,
     session: String,
-    /// `new_topic`, or the option's id (a topic's local id).
+    /// `new_person`, or the held person's local id.
     choice: String,
     confidence: f64,
     band: String,
     at_ms: u64,
-    /// `people.v1`'s: the person code decided on.
-    person: Option<Decided>,
+    /// The person code decided on.
+    person: Decided,
     /// The gate's (`people_seen.v1`): the question its Noul answered, so its
     /// proposals of one judgment are told apart.
     asked: Option<String>,
 }
 
 impl Proposed {
-    /// The answered `topic` of a `judge.call` row; none for `none`, an
-    /// unanswered judgment, or another pack's.
-    fn of(row: &LedgerRow) -> Option<Proposed> {
-        let judgment: Judgment = serde_json::from_value(row.data.clone()).ok()?;
-        if !crate::judge::reads_as(&judgment, PACK) || judgment.outcome != Outcome::Answered {
-            return None;
-        }
-        let a = judgment.answers.iter().find(|a| a.question == "topic")?;
-        let Answer::Choice {
-            choice, confidence, ..
-        } = &a.answer
-        else {
-            return None;
-        };
-        if choice == "none" {
-            return None;
-        }
-        let band = serde_json::to_value(a.band.band)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_default();
-        Some(Proposed {
-            session: row.session_id.clone()?,
-            choice: choice.clone(),
-            confidence: *confidence,
-            band,
-            at_ms: row.at_unix_ms,
-            judgment,
-            person: None,
-            asked: None,
-        })
-    }
-
     /// An answered `people.v1` judgment code keeps, under `[people]`'s
     /// bands (`act`, `confirm`).
     fn of_person(row: &LedgerRow, act: f64, confirm: f64) -> Option<Proposed> {
@@ -126,7 +86,7 @@ impl Proposed {
             band: d.band.into(),
             at_ms: row.at_unix_ms,
             judgment,
-            person: Some(d),
+            person: d,
             asked: None,
         })
     }
@@ -153,7 +113,7 @@ impl Proposed {
                     confidence: p,
                     band: band.into(),
                     at_ms: row.at_unix_ms,
-                    person: Some(Decided {
+                    person: Decided {
                         candidate: theseus_judge::builders::PersonCandidate {
                             name,
                             handles: Vec::new(),
@@ -165,7 +125,7 @@ impl Proposed {
                         band,
                         role_line: None,
                         real: None,
-                    }),
+                    },
                     asked: Some(asked),
                     judgment: judgment.clone(),
                 }
@@ -184,68 +144,44 @@ impl Proposed {
 
     /// The pack's scope, where its labels go.
     fn scope(&self) -> &'static str {
-        match (&self.asked, &self.person) {
-            (Some(_), _) => seen::SEEN_SCOPE,
-            (None, Some(_)) => people::SCOPE,
-            (None, None) => SCOPE,
+        match &self.asked {
+            Some(_) => seen::SEEN_SCOPE,
+            None => people::SCOPE,
         }
     }
 
     /// The question the label answers.
     fn question(&self) -> &str {
-        match (&self.asked, &self.person) {
-            (Some(q), _) => q,
-            (None, Some(_)) => "match",
-            (None, None) => "topic",
-        }
+        self.asked.as_deref().unwrap_or("match")
     }
 
-    /// Whether a topic proposal is one never proposed: a new topic for a
-    /// session that has none, or the topic by its name or its id.
-    fn never_by(&self, o: &Ontology, never: &super::never::NeverSet) -> bool {
-        if self.new_topic() {
-            return never.new_topic_in(&self.session);
-        }
-        let name = self
-            .category(o)
-            .and_then(|t| o.category(&t).map(|c| c.name.clone()));
-        never.topic(name.as_deref().unwrap_or(&self.choice), &self.choice)
-    }
-
-    fn new_topic(&self) -> bool {
-        self.person.is_none() && self.choice == "new_topic"
-    }
-
-    /// The category the choice names, among the kinds the operator assigns
-    /// (the candidates' kinds); `topic:<choice>` when none holds it now.
+    /// The held person the choice names; none for a new one.
     fn category(&self, o: &Ontology) -> Option<CategoryId> {
-        let kind = match &self.person {
-            Some(d) if d.whom == Whom::New => return None,
-            Some(_) => Some(theseus_ontology::person::KIND),
-            None if self.new_topic() => return None,
-            None => None,
-        };
+        if self.person.whom == Whom::New {
+            return None;
+        }
+        let kind = theseus_ontology::person::KIND;
         o.categories()
             .find(|c| {
                 c.id.local() == self.choice
-                    && kind.is_none_or(|k| c.kind() == k)
+                    && c.kind() == kind
                     && o.kind(c.kind())
                         .is_some_and(|k| k.stores() && k.assigned_by.contains(&Origin::Operator))
             })
             .map(|c| c.id.clone())
-            .or_else(|| CategoryId::new(kind.unwrap_or("topic"), &self.choice).ok())
+            .or_else(|| CategoryId::new(kind, &self.choice).ok())
     }
 
     /// The protocol's word for its person.
-    fn person_info(&self) -> Option<theseus_protocol::ProposedPerson> {
-        let d = self.person.as_ref()?;
-        Some(theseus_protocol::ProposedPerson {
+    fn person_info(&self) -> theseus_protocol::ProposedPerson {
+        let d = &self.person;
+        theseus_protocol::ProposedPerson {
             name: d.candidate.name.clone(),
             handles: d.candidate.handles.clone(),
             role_line: d.role_line.clone(),
             new: d.whom == Whom::New,
             real: d.real,
-        })
+        }
     }
 }
 
@@ -256,8 +192,7 @@ impl Core {
         let mut proposed = Vec::new();
         let mut labelled = HashSet::new();
         let (act, confirm) = (self.runner.cfg.people.act, self.runner.cfg.people.confirm);
-        let mut rows = self.store.scope_after(SCOPE, 0)?;
-        rows.extend(self.store.scope_after(people::SCOPE, 0)?);
+        let mut rows = self.store.scope_after(people::SCOPE, 0)?;
         rows.extend(self.store.scope_after(seen::SEEN_SCOPE, 0)?);
         for r in rows {
             let Ok(row) = r.decode::<LedgerRow>() else {
@@ -295,22 +230,19 @@ impl Core {
                         }
                     }
                 }
-                "judge.call" => {
-                    match Proposed::of(&row).or_else(|| Proposed::of_person(&row, act, confirm)) {
-                        Some(p) => proposed.push(p),
-                        None => proposed.extend(Proposed::of_seen(&row, act, confirm)),
-                    }
-                }
+                "judge.call" => match Proposed::of_person(&row, act, confirm) {
+                    Some(p) => proposed.push(p),
+                    None => proposed.extend(Proposed::of_seen(&row, act, confirm)),
+                },
                 _ => {}
             }
         }
         Ok((proposed, labelled))
     }
 
-    /// `ontology.proposals`: each answered `categorize.v1` judgment whose
-    /// topic names a topic its session is not in now, or `new_topic`, that
-    /// no operator has labelled, newest first; with `by_person`, the
-    /// people's one row per person (theseus-fvyx).
+    /// `ontology.proposals`: each person proposed for a session he is not of
+    /// now, that no operator has answered, newest first; with `by_person`,
+    /// one row per person (theseus-fvyx).
     pub fn ontology_proposals(
         &self,
         p: &OntologyProposalsParams,
@@ -323,8 +255,8 @@ impl Core {
         let mut out: Vec<OntologyProposal> = listed.into_iter().map(|(x, _)| x).collect();
         let mut people = Vec::new();
         if p.by_person {
-            let (topics, groups) = super::proposal_groups::group(&o, &not, out, min);
-            (out, people) = (topics, groups);
+            people = super::proposal_groups::group(&o, &not, out, min);
+            out = Vec::new();
         } else {
             out.retain(|x| x.confidence >= min);
         }
@@ -355,31 +287,24 @@ impl Core {
         let mut out = Vec::new();
         let mut hidden = 0u32;
         let mut shown: HashSet<(String, String)> = HashSet::new();
-        let never = self.never_set();
         for pr in proposed.into_iter().rev() {
             if labelled.contains(&pr.id()) || session.is_some_and(|s| s != pr.session) {
                 continue;
             }
-            if pr.person.as_ref().is_some_and(|d| excluded(o, not, d)) {
-                hidden += 1;
-                continue;
-            }
-            // A topic or a new topic the owner (or the config) said never
-            // to (theseus-648f8): hidden, and counted.
-            if pr.person.is_none() && pr.never_by(o, &never) {
+            if excluded(o, not, &pr.person) {
                 hidden += 1;
                 continue;
             }
             // A held person once a session, the newest; the gate's, none
             // the owner rejected there (theseus-u5n8).
-            let held = matches!(pr.person.as_ref().map(|d| &d.whom), Some(Whom::Held(_)));
+            let held = matches!(pr.person.whom, Whom::Held(_));
             if (pr.asked.is_some() && labelled.contains(&format!("{}/{}", pr.session, pr.choice)))
                 || (held && !shown.insert((pr.session.clone(), pr.choice.clone())))
             {
                 continue;
             }
-            let topic = pr.category(o).or_else(|| new_person_held(o, &pr));
-            if let Some(t) = &topic {
+            let who = pr.category(o).or_else(|| new_person_held(o, &pr));
+            if let Some(t) = &who {
                 if o.memberships(&pr.session).iter().any(|m| m.category == *t) {
                     continue;
                 }
@@ -398,7 +323,6 @@ impl Core {
                     .and_then(|t| o.category(t))
                     .map(|c| c.name.clone()),
                 topic: topic.map(|t| t.to_string()),
-                new_topic: pr.new_topic(),
                 confidence: pr.confidence,
                 person: pr.person_info(),
                 band: pr.band.clone(),
@@ -435,13 +359,13 @@ impl Core {
         let row: LedgerRow = rec.decode()?;
         let (act, confirm) = (self.runner.cfg.people.act, self.runner.cfg.people.confirm);
         let pr = match person {
-            None => Proposed::of(&row).or_else(|| Proposed::of_person(&row, act, confirm)),
+            None => Proposed::of_person(&row, act, confirm),
             Some(p) => Proposed::of_seen(&row, act, confirm)
                 .into_iter()
                 .find(|s| s.choice == p),
         }
         .ok_or_else(|| {
-            anyhow!("{id} is not a categorize.v1, people or people_seen.v1 judgment that proposes a topic or a person")
+            anyhow!("{id} is not a people or people_seen.v1 judgment that proposes a person")
         })?;
         if self.proposals_scan()?.1.contains(id) {
             bail!("{id} is answered already: its label is in the ledger (`theseus ledger -k judge.label`)");
@@ -449,9 +373,8 @@ impl Core {
         Ok(pr)
     }
 
-    /// `ontology.proposal.accept`: the session joins the proposed topic (for
-    /// `new_topic`, the one `topic` names, made now when no topic has that
-    /// name), with the judgment's label, in one frame.
+    /// `ontology.proposal.accept`: the session joins the proposed person (a new
+    /// one declared now), with the judgment's label, in one frame.
     pub fn ontology_proposal_accept(
         &self,
         p: &OntologyProposalAcceptParams,
@@ -551,10 +474,10 @@ pub(super) fn answering() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The topic an accept joins, and the topic it makes: the proposal's own;
-/// or, for `new_topic`, the one `topic` names, made now (with
-/// `description`) when no topic has that name.
-pub(super) fn topic_of(
+/// The person an accept joins, and the one it declares: the held person the
+/// proposal names, or, for a new one, the person an exact handle or the name
+/// finds by now, else one made now.
+pub(super) fn person_of(
     o: &Ontology,
     pr: &Proposed,
     p: &OntologyProposalAcceptParams,
@@ -565,13 +488,8 @@ pub(super) fn topic_of(
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    if let Some(d) = pr.person.as_ref().filter(|d| d.whom == Whom::New) {
-        if p.topic.is_some() {
-            bail!(
-                "{} proposes a new person by name; --topic is a topic's",
-                pr.judgment.id
-            );
-        }
+    let d = &pr.person;
+    let Whom::Held(id) = &d.whom else {
         // Accepted as another name's person (theseus-fvyx): a bare first
         // name beside its full name.
         let held = match as_person {
@@ -585,15 +503,8 @@ pub(super) fn topic_of(
                 (c.id.clone(), Some(c))
             }
         });
-    }
-    if let (
-        Some(name),
-        Some(Decided {
-            whom: Whom::Held(id),
-            ..
-        }),
-    ) = (as_person, &pr.person)
-    {
+    };
+    if let Some(name) = as_person {
         if person_named(o, name)?.is_none_or(|n| n.local() != id.as_str()) {
             bail!(
                 "{} proposes the held person {id}; --as names another",
@@ -601,41 +512,11 @@ pub(super) fn topic_of(
             );
         }
     }
-    Ok(match (pr.new_topic(), p.topic.as_deref().map(str::trim)) {
-        (false, None) => (
-            pr.category(o)
-                .filter(|t| o.category(t).is_some())
-                .ok_or_else(|| anyhow!("the topic {} it proposed is gone", pr.choice))?,
-            None,
-        ),
-        (false, Some(_)) => bail!(
-            "{} proposes {} already; --topic names the topic of a new_topic proposal",
-            pr.judgment.id,
-            pr.choice
-        ),
-        (true, None | Some("")) => bail!(
-            "{} proposes a new topic: name it with --topic (an existing topic, or a new one \
-             with --desc)",
-            pr.judgment.id
-        ),
-        (true, Some(name)) => match super::ontology::resolve(o, "topic", name) {
-            Ok(id) => (id, None),
-            Err(_) => {
-                let c = Category {
-                    id: o.mint_id("topic", name)?,
-                    name: name.to_string(),
-                    parent: None,
-                    description: p.description.clone().unwrap_or_default().trim().to_string(),
-                    added_by: super::ontology::added_by(who),
-                    retired_ms: None,
-                    handles: Vec::new(),
-                    merged_into: None,
-                    persona: None,
-                };
-                (c.id.clone(), Some(c))
-            }
-        },
-    })
+    let held = pr
+        .category(o)
+        .filter(|t| o.category(t).is_some())
+        .ok_or_else(|| anyhow!("the person {} it proposed is gone", pr.choice))?;
+    Ok((held, None))
 }
 
 /// Whether the exclusions exclude a person's proposal: a new person by its
@@ -666,7 +547,7 @@ pub(super) fn held_excluded(o: &Ontology, not: &people::NotPeople, id: &str) -> 
 /// A new person's proposal's person when the ontology holds one by now: by
 /// an exact handle of the candidate's, or by its name.
 fn new_person_held(o: &Ontology, pr: &Proposed) -> Option<CategoryId> {
-    let d = pr.person.as_ref().filter(|d| d.whom == Whom::New)?;
+    let d = Some(&pr.person).filter(|d| d.whom == Whom::New)?;
     held_for(o, &d.candidate.name, &d.candidate.handles)
 }
 

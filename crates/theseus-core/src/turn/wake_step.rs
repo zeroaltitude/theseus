@@ -7,7 +7,7 @@
 //!   pack (and the effort and the work beside it, as for a task's brief) judges that line in the mode the turn
 //!   gives it, its verdict waited for beside the first compile, and `decide_route` moves the turn as it moves a
 //!   message's (the data rule, the cache hold, route.v14's unsure rule, the warm-cache guard), with its
-//!   `route.decided` row. A hold or another pin of the owner's keeps the pack in shadow (`route_mode`), so a held
+//!   `route.decided` row. A hold or another pin of the owner's keeps the pack from being asked (`route_mode`), so a held
 //!   conversation's wake runs on the hold and says so. Not `classify`, the split or the other inbound packs: the
 //!   line is the harness's, no person's ask.
 //! - **It starts from what its note needs** ([`opening`]). Its first view holds slot G, the window and the
@@ -25,7 +25,7 @@
 
 use super::*;
 use crate::config::PackMode;
-use crate::judge::inbound::{author_of, place_kind, Inbound};
+use crate::judge::inbound::{author_of, place_kind, Inbound, PersonaCtx};
 use crate::view::record::Room;
 
 /// Slot G's allowance, in tokens, a conversation's wake turn starts its first view from (the whole allowance
@@ -67,9 +67,10 @@ impl TurnRunner {
             return;
         }
         let (sid, class) = (t.tc.session_id, t.tc.class);
-        // Shadow under a hold or another pin of the owner's, so the turn stays where the owner put it.
+        // Off under a hold or another pin of the owner's: nothing is asked, the turn stays where the owner put it,
+        // and its row says so.
         let route = self.route_mode(t.target, sid);
-        if route == PackMode::Off {
+        if route == PackMode::Off && t.target.chosen.is_none() {
             return;
         }
         let Some((node_id, text)) = t.wake_node.clone() else {
@@ -89,11 +90,14 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
-                chosen: t.target.chosen.clone(),
+                helpers: false,
+                placed: false,
+                joined: false,
                 task: false,
                 own: false,
-                persona: self.persona_ctx(sid, class),
+                persona: PersonaCtx::default(),
                 capture: false,
+                todo: false,
                 data_names: self.cfg.privacy.data_names(),
                 attachments: Vec::new(),
             },

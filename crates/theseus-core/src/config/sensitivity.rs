@@ -614,7 +614,6 @@ mod tests {
             "discord.forum_channel",
             "discord.task_home",
             "discord.notify_channel",
-            "ontology.not_topics",
             "people.not_people",
             "model.provider",
             "profiles.sonnet.provider",

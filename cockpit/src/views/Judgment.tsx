@@ -113,7 +113,7 @@ export default function Judgment() {
                     <Fragment key={p}>
                     <tr className={cn('cursor-pointer border-t border-line hover:bg-gold/5', pack === p && 'bg-live/5')} onClick={() => set('pack', pack === p ? null : p)}>
                       <td className="num px-3 py-1.5 text-ink">{p}</td>
-                      <td className="px-2"><Pill tone={modes.get(p) === 'off' ? 'idle' : modes.get(p) === 'shadow' ? 'think' : modes.get(p) === 'rolled back' ? 'fault' : 'live'}>{modes.get(p) ?? 'not wired'}</Pill></td>
+                      <td className="px-2"><Pill tone={modes.get(p) === 'off' ? 'idle' : modes.get(p) === 'rolled back' ? 'fault' : 'live'}>{modes.get(p) ?? 'not wired'}</Pill></td>
                       <td className="num px-2">{s ? `v${s.version}` : '—'}</td>
                       <td className="num px-2 text-right" title={s ? `${s.answered} answered · ${s.failed} failed · ${s.skipped} skipped · ${s.disagrees} disagree` : ''}>{s?.calls ?? 0}</td>
                       <td className="num px-2 text-right">{money(s?.costMicros ?? 0)}</td>
@@ -131,7 +131,7 @@ export default function Judgment() {
           )}
           {h?.enabled && !world && (
             <div className="num border-t border-line px-3 py-1.5 text-[11px] text-ink-faint">
-              today ({h.day}): {h.calls_today} calls · {h.failed_today} failed · {h.skipped_today} skipped · {h.shed} shed · {usd(h.spend_today_usd, 6)} of {usd(h.shadow_limit_usd)}{h.paused ? ' · shadow paused until midnight' : ''}
+              today ({h.day}): {h.calls_today} calls · {h.failed_today} failed · {h.skipped_today} skipped · {h.shed} shed · {usd(h.spend_today_usd, 6)} of {usd(h.limit_usd)}{h.paused ? ' · paused until midnight' : ''}
             </div>
           )}
         </Panel>

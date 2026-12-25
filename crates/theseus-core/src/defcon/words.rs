@@ -111,7 +111,7 @@ pub enum Reading {
     Code,
     /// Jev's reading.
     Jev,
-    /// The judge did not answer (or its pack is in shadow or off): min(floor, 3).
+    /// The judge did not answer (or its pack is off): min(floor, 3).
     Unanswered,
     /// The floor moved the level before the judge answered.
     Floor,

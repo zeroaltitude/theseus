@@ -99,7 +99,7 @@ pub(crate) async fn replay(
         let ask = Ask::new(
             pack.clone(),
             &prepared,
-            Mode::Shadow,
+            Mode::Measured,
             json!({"probe": true}),
         );
         let need = judge
@@ -115,7 +115,7 @@ pub(crate) async fn replay(
         let js = judge
             .judge(DecisionPoint {
                 asks: vec![ask],
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let Some(j) = js.into_iter().next() else {

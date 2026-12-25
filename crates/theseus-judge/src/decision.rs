@@ -4,8 +4,8 @@
 //! Noul speaks when it leans true past its bar: its `confirm` threshold, or
 //! its own `decide_above` where the pack sets one (`security.v3`'s `steered`
 //! decides above 0.75, beside `risky` at 0.60). Past the bar the question
-//! says *ask*; at its `act` threshold it says *act*, which a pack in shadow
-//! (`action = "none"`) never does. The decision is the strongest of what the
+//! says *ask*; at its `act` threshold it says *act*, which a pack with
+//! `action = "none"` never does. The decision is the strongest of what the
 //! deciding questions say, so any one of them passing its bar is enough.
 //!
 //! A pack with no `decide_above` reads exactly as the band does: a Noul

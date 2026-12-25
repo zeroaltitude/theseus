@@ -23,7 +23,7 @@ pub enum Rule {
     /// The hard multiple of a session's limit.
     #[default]
     A4,
-    /// Jev's shadow day budget.
+    /// Jev's day budget.
     D1,
     /// Self-improvement, per branch.
     D2,
@@ -58,7 +58,7 @@ pub enum Rule {
     /// Thread import, per day: the importer is gone (2026-11-21), the row stays
     /// in the spending table (`EXEMPT`).
     D17,
-    /// Route-bench replay, per day and whole.
+    /// One replay of a whole past turn.
     D18,
     /// The AWS month.
     F1,
@@ -108,9 +108,9 @@ pub const RULES: &[Spec] = &[
     s(
         Rule::D1,
         "D1",
-        "Theseus stopped its practice judgments for today",
+        "Theseus stopped its small judgments for today",
         TOMORROW,
-        "[judge] shadow_limit_usd_per_day",
+        "[judge] limit_usd_per_day",
     ),
     s(
         Rule::D2,
@@ -220,9 +220,9 @@ pub const RULES: &[Spec] = &[
     s(
         Rule::D18,
         "D18",
-        "Theseus stopped trying cheaper models on past work for today",
-        TOMORROW,
-        "[route_bench] replay_day_usd",
+        "A replay of a past turn stopped at what one replay may cost",
+        "The others are not affected. A higher limit lets one go further.",
+        "[route_bench] whole_usd",
     ),
     s(
         Rule::F1,
@@ -474,7 +474,7 @@ mod tests {
         });
         let last = t.lines().last().unwrap();
         assert!(last.contains("rule D1"), "{t}");
-        assert!(last.contains("shadow_limit_usd_per_day"), "{t}");
+        assert!(last.contains("limit_usd_per_day"), "{t}");
         assert!(
             t.contains("$1.90 of $2.00 a day is spent; the next step could have cost up to $0.41."),
             "{t}"
@@ -538,7 +538,7 @@ mod tests {
                 assert!(crate::outbox::announces(&body), "{}", sp.id);
             }
         }
-        // The owner's example, the stop of the replays, goes to the notify channel.
+        // A replay's stop goes to the notify channel.
         let d18 = text(&Notice {
             rule: Rule::D18,
             limit_usd: 3.0,
@@ -547,7 +547,7 @@ mod tests {
         });
         assert!(
             d18.starts_with(
-                "ℹ️ FYI · Theseus stopped trying cheaper models on past work for today\n"
+                "ℹ️ FYI · A replay of a past turn stopped at what one replay may cost\n"
             ),
             "{d18}"
         );

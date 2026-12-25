@@ -72,10 +72,10 @@ fn judged_thing(point: &str) -> &'static str {
     }
 }
 
-/// The mode as the narrative says it: `in shadow`, `in canary`, `live`.
+/// The mode as the narrative says it: `measured`, `in canary`, `live`.
 fn mode_words(mode: theseus_judge::Mode) -> &'static str {
     match mode_str(mode) {
-        "shadow" => "in shadow",
+        "measured" => "measured",
         "canary" => "in canary",
         _ => "live",
     }
@@ -99,8 +99,8 @@ fn baseline(j: &Judgment) -> &'static str {
     }
 }
 
-/// The judgment's sentence: `Jev, in shadow, judged the stop: progressing
-/// (0.81, act band). The baseline ended the turn; recorded, not acted on.`
+/// The judgment's sentence: `Jev, live, judged the stop: progressing (0.81,
+/// act band). The baseline ended the turn; recorded.`
 pub fn sentence(j: &Judgment) -> String {
     let point = serde_json::to_value(j.point)
         .ok()
@@ -128,7 +128,7 @@ pub fn sentence(j: &Judgment) -> String {
                 ));
             }
             let acted = match j.mode {
-                theseus_judge::Mode::Shadow => "recorded, not acted on",
+                theseus_judge::Mode::Measured => "recorded, not acted on",
                 _ => "recorded",
             };
             let against = if disagrees(j) { " Jev disagrees." } else { "" };
@@ -155,7 +155,8 @@ pub fn sentence(j: &Judgment) -> String {
 /// `judge:<pack id>` by the sink, with the budget that paid.
 pub struct JudgeCall<'a> {
     pub judgment: &'a Judgment,
-    /// `shadow`: the judge's own day budget (§2.6).
+    /// `judge`: the judge's own day budget (§2.6); rows from before issue 176
+    /// say `shadow` of the same one.
     pub budget: &'a str,
 }
 
@@ -183,11 +184,11 @@ impl Fact for JudgeCall<'_> {
     }
 }
 
-/// The judge's day budget reached a line: shadow pauses at its line (70%
-/// of the limit, `what: "shadow"`), and live at the limit (`what: "live"`),
-/// each until local midnight and said once a day.
+/// The judge's day budget is spent: nothing more is asked until local
+/// midnight, and it is said once a day. (`what: "live"` in the row tells it
+/// from a pause of the notices; a row from before issue 176 may say
+/// `shadow`, of the part of the budget that experiments had.)
 pub struct JudgePaused<'a> {
-    pub what: &'a str,
     pub day: &'a str,
     pub limit_micros: u64,
     pub spent_micros: u64,
@@ -198,31 +199,26 @@ impl Fact for JudgePaused<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::JudgePaused);
 
     fn row(&self) -> Value {
-        json!({"what": self.what, "day": self.day, "limit_micros": self.limit_micros,
+        json!({"what": "live", "day": self.day, "limit_micros": self.limit_micros,
             "spent_micros": self.spent_micros, "needed_micros": self.needed_micros})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
-        let line = match self.what {
-            "live" => format!(
-                "Judging paused: today's {} is spent, live judgments too. It resumes at local midnight.",
+        say.line(
+            NarrativePart::Session,
+            format!(
+                "Judging paused: today's {} is spent. It resumes at local midnight.",
                 usd(self.limit_micros)
             ),
-            _ => format!(
-                "Shadow judging paused: today's {} is spent. It resumes at local midnight.",
-                usd(self.limit_micros)
-            ),
-        };
-        say.line(NarrativePart::Session, line);
+        );
     }
 }
 
-/// A class of the judge's day budget reached its line, or a further multiple
-/// of it, and judges on: past the line the owner is told, at the line and at
+/// The judge's day reached its limit, or a further multiple of it, and
+/// judges on: past the limit the owner is told, at the limit and at
 /// each multiple (`1x`, `2x` ... `10x`), and only the stop at ten times it
 /// skips a judgment (`JudgePaused`). Said once per multiple a day.
 pub struct JudgeOverLine<'a> {
-    pub what: &'a str,
     pub day: &'a str,
     pub line_micros: u64,
     pub multiple: u64,
@@ -234,20 +230,16 @@ impl Fact for JudgeOverLine<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::JudgeOverLine);
 
     fn row(&self) -> Value {
-        json!({"what": self.what, "day": self.day, "line_micros": self.line_micros,
+        json!({"what": "live", "day": self.day, "line_micros": self.line_micros,
             "multiple": self.multiple, "stop_micros": self.stop_micros,
             "spent_micros": self.spent_micros})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
-        let who = match self.what {
-            "live" => "Judging",
-            _ => "Shadow judging",
-        };
         say.line(
             NarrativePart::Session,
             format!(
-                "{who} is at {}x its {} line for today, and goes on. It stops at {}.",
+                "Judging is at {}x its {} limit for today, and goes on. It stops at {}.",
                 self.multiple,
                 usd(self.line_micros),
                 usd(self.stop_micros)
@@ -256,7 +248,7 @@ impl Fact for JudgeOverLine<'_> {
     }
 }
 
-/// Shadow judging resumed (23b): the first judgment of a new local day
+/// Judging resumed (23b): the first judgment of a new local day
 /// after a day it paused, in this process (a restart forgets the pause, and
 /// says nothing).
 pub struct JudgeResumed<'a> {
@@ -275,7 +267,7 @@ impl Fact for JudgeResumed<'_> {
         say.line(
             NarrativePart::Session,
             format!(
-                "Shadow judging resumed: a new day ({}) after {}'s pause.",
+                "Judging resumed: a new day ({}) after {}'s pause.",
                 self.day, self.paused_day
             ),
         );
@@ -353,7 +345,7 @@ impl Fact for JudgeCircuit<'_> {
     }
 }
 
-/// Shadow judgments shed for want of a free in-flight permit since the
+/// Judgments nobody waited for that were shed for want of a free in-flight permit since the
 /// last such row (one a minute at most).
 pub struct JudgeShed {
     pub shed: u64,
@@ -368,8 +360,8 @@ impl Fact for JudgeShed {
 
     fn narrate(&self, say: &mut Say<'_>) {
         let n = match self.shed {
-            1 => "1 shadow judgment".to_string(),
-            n => format!("{n} shadow judgments"),
+            1 => "1 judgment".to_string(),
+            n => format!("{n} judgments"),
         };
         say.line(
             NarrativePart::Session,
@@ -500,7 +492,7 @@ impl Fact for JudgeReport<'_> {
 }
 
 /// The operator's label on a judgment (design §2.5's `judge.label`; M5
-/// 28b): an accepted or rejected `categorize.v1` proposal. Keyed `lbl_<id>`
+/// 28b): an accepted or rejected proposal of a person. Keyed `lbl_<id>`
 /// and scoped `judge:<pack id>` by its writer, in the frame that writes the
 /// membership an accept makes. Labels are rows, never edits, so the
 /// learning ledger (25c) takes them over as they are. Step 24's press
@@ -509,15 +501,15 @@ pub struct ProposalLabel<'a> {
     /// `lbl_<uuid v7>`.
     pub id: &'a str,
     pub judgment: &'a str,
-    /// `categorize.v1`.
+    /// `people.v2` or `people_seen.v1`.
     pub pack: &'a str,
-    /// The question labelled (`topic`).
+    /// The question labelled (`match`, or the gate's own).
     pub question: &'a str,
     /// `accepted` or `rejected`.
     pub label: &'a str,
-    /// What the judgment answered (`harbor`, `new_topic`).
+    /// What the judgment answered (a held person's id, `new_person`).
     pub answer: &'a str,
-    /// The topic the session joined, on an accept.
+    /// The person the session joined, on an accept.
     pub topic: Option<&'a str>,
     pub who: &'a str,
     pub via: &'a str,
@@ -603,9 +595,9 @@ impl Fact for JudgeNotified<'_> {
 
 /// The gate pack's notices paused for the rest of the local day: a rule of
 /// the `security` pack's rollback rules fired (design §2.7's brake). A
-/// `judge.paused` row with `pack` and `what: "notices"`, unlike the shadow
-/// budget's, scoped `judge:security` by its writer; the pack still judges,
-/// in shadow. Step 26a's ladder reads it as the mode it sets. Or (issue 72)
+/// `judge.paused` row with `pack` and `what: "notices"`, unlike the day
+/// budget's, scoped `judge:security` by its writer; the pack is off until
+/// then. Step 26a's ladder reads it as the mode it sets. Or (issue 72)
 /// `what: "label_notices"`: the label notices alone paused, on a key of their
 /// own that the ladder does not read, and `risky`'s go on.
 pub struct JudgeNoticesPaused<'a> {
@@ -632,7 +624,7 @@ impl Fact for JudgeNoticesPaused<'_> {
         }
         json!({"id": crate::judge::notice::paused_key(self.day), "pack": self.pack,
             "what": "notices", "day": self.day, "until": self.until,
-            "rule": self.rule, "why": self.why, "short": self.short, "mode": "shadow"})
+            "rule": self.rule, "why": self.why, "short": self.short, "mode": "off"})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
@@ -642,7 +634,7 @@ impl Fact for JudgeNoticesPaused<'_> {
                 self.pack, self.until, self.short
             ),
             _ => format!(
-                "Jev's notices ({}) paused until tomorrow, {}: {}. It still judges in shadow.",
+                "Jev's notices ({}) paused until tomorrow, {}: {}. No call is judged until then.",
                 self.pack, self.until, self.short
             ),
         };

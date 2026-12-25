@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::help::{Found, Help};
+
 /// The most links a task holds.
 pub const MAX_LINKS: usize = 20;
 /// The longest notes, in characters.
@@ -84,6 +86,14 @@ pub struct PlanMore {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub takes: Option<Takes>,
+    /// What Theseus does about it, where that was ever said or asked; of a project, what comes into it starts with this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub help: Option<Help>,
+    /// What looking into it found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub found: Option<Found>,
 }
 
 impl PlanMore {
@@ -112,6 +122,15 @@ pub struct MorePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub links: Option<Vec<PlanLink>>,
+    /// What Theseus does about it: `keep` (nothing, and lets go of the others), `remind`, `look`; or `none` of a project. That
+    /// it does it is `start`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub help: Option<String>,
+    /// When he is reminded, in `wake.at`'s words, or `due` for its own date; it says `remind` by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub remind: Option<String>,
 }
 
 impl MorePatch {

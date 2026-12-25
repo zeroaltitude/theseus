@@ -2,7 +2,7 @@
 // says and what to send. One call does them all, `project.act`; the daemon judges it and says what came of it, in the
 // words every surface shows. What was not done by his own hand is told him (`project.changes`), with Undo.
 // Pure: test/plans.test.ts.
-import type { PlanAct, PlanActParams, PlanChange, PlanPlace, ProjectInfo, Shelf, StageOffer, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
+import type { PlanAct, PlanActParams, PlanAsk, PlanChange, PlanPlace, ProjectInfo, Shelf, StageOffer, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
 
 /** The word for ending a task that is not done: the daemon's one line (`theseus_protocol::plan::DROP`). */
 import { DROP, OFFER_WORD } from '../protocol.gen/PlanWords.ts'
@@ -63,7 +63,16 @@ export const answersOf = (r: TaskRecord, stage: TaskStage | undefined): readonly
   r.session || (r.kind ?? 'item') === 'project' ? [] : stage?.offers ?? (isEnded(r) ? [] : ['done', 'drop'])
 
 /** What a press on an answer sends, for the ones that need nothing more. */
-export const answerAct = (o: Exclude<StageOffer, 'start' | 'drop'>, ids: string[]): PlanAct => ({ do: o, ids })
+export const answerAct = (o: Exclude<StageOffer, 'start' | 'drop' | 'remind'>, ids: string[]): PlanAct => (o === 'look' ? helpAct(ids[0], 'look') : { do: o, ids })
+/** What Theseus does about a task of his: `keep`, `look`, or `remind` with a time (`due`: at its own date). */
+export const helpAct = (id: string, help: 'keep' | 'look' | 'remind', remind?: string): PlanAct => ({ do: 'edit', id, patch: { help, ...(remind ? { remind } : {}) } })
+/** His answer to the question about a new task (`theseus_protocol::help::PlanAsk`), by the place of its choice. */
+export const askAct = (change: string, task: string, choice: number): PlanAct => ({ do: 'answer', id: change, task, choice })
+/** What is asked under what changed (`theseus_protocol::help::asked`): of one thing, or of several together. */
+export function askedOf(asks: readonly PlanAsk[] | undefined): Array<{ ask: PlanAsk; question: string }> {
+  const Q = { keep: 'Shall I do anything about it?', remind: 'Shall I remind you?', look: 'Shall I look into it?', do: 'Shall I do it?' } as const
+  return (asks ?? []).filter((a) => !a.answered && a.choices.length > 0).map((ask) => ({ ask, question: Q[ask.choices[0].how] }))
+}
 export const startAct = (ids: string[], budget: number | undefined, say?: string, /** what it goes on without, where he was asked that */ without?: string): PlanAct => ({ do: 'start', ids, ...(budget ? { budget_usd: budget } : {}), ...(say?.trim() ? { say: say.trim() } : {}), ...(without ? { without } : {}) })
 
 /** When a reminder is set for with one press, in this browser's days: this evening, tomorrow morning, Monday morning. */
@@ -197,3 +206,19 @@ export function ageWords(from: number, now: number): string {
   if (days < 60) return n(Math.floor(days / 7), 'week')
   return n(Math.floor(days / 30), 'month')
 }
+
+/** Text as it was written, line by line, with each web address in it apart; what ends a sentence is no part of one. */
+export const linesWithLinks = (text: string): Array<Array<{ text: string; url?: string }>> => text.split('\n').filter((l) => l.trim()).map((line) => {
+  const out: Array<{ text: string; url?: string }> = []
+  let at = 0
+  for (const m of line.matchAll(/https?:\/\/[^\s<>"'`]+/g)) {
+    let url = m[0].replace(/[.,;:!?\]*]+$/, '')
+    // A bracket that was opened before the address closes after it.
+    while (url.endsWith(')') && !url.includes('(')) url = url.slice(0, -1).replace(/[.,;:!?]+$/, '')
+    if (m.index > at) out.push({ text: line.slice(at, m.index) })
+    out.push({ text: url.replace(/^https?:\/\/(www\.)?/, ''), url })
+    at = m.index + url.length
+  }
+  if (at < line.length) out.push({ text: line.slice(at) })
+  return out
+})

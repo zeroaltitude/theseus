@@ -107,12 +107,13 @@ export function Empty({ icon: Icon, children }: { icon?: LucideIcon; children: R
 }
 
 /** How soon he wants it, where he said more than nothing, and when it starts: small, and after its name. */
-export function Soon({ e, now }: { e: Pick<Entry, 'more' | 'stand'>; now: number }) {
+export function Soon({ e, now, said }: { e: Pick<Entry, 'more' | 'stand' | 'stage'>; now: number; /** what Theseus does about it is said beside this already */ said?: boolean }) {
   const { priority, start_at_ms: start } = e.more ?? {}
   if (isOver(e.stand)) return null
   return <>
     {(priority === 'first' || priority === 'later') && <span className="wk-soon" data-soon={priority}>{priority === 'first' ? <ChevronsUp size={12} aria-hidden /> : <ChevronsDown size={12} aria-hidden />}{priority === 'first' ? 'First' : 'Later'}</span>}
     {start != null && start > now && <span>from {monthDay(start)}</span>}
+    {!said && e.stage?.helps && (e.more?.help?.look || e.more?.help?.remind) && <span data-helps="">{e.stage.helps}</span>}
   </>
 }
 

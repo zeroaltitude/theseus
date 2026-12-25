@@ -31,7 +31,6 @@ import { daylightColor } from '@/lib/daylight'
 import { Echart } from '@/components/Echart'
 import { ChartPanel, Swatch, type Column } from '@/components/ChartPanel'
 import { Panel } from '@/components/ui'
-import { YourWork } from '@/components/YourWork'
 
 const C = CHROME.dark
 
@@ -130,8 +129,6 @@ export default function Benchmarks() {
           <div>as this build embeds them: measured data only, nothing live</div>
         </div>
       </div>
-
-      <YourWork />
 
       <Cards list={list} />
 

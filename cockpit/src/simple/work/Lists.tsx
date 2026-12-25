@@ -10,6 +10,7 @@ import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
 import { Said, Whose } from '@/plan/Acts'
 import { TaskLine } from './Inbox'
+import { Asks } from '@/plan/Help'
 import { usePlan } from '@/plan/usePlan'
 import { changeSaid, seenCall, undoCall } from '@/lib/plans'
 import { ago } from '@/lib/figures'
@@ -177,6 +178,7 @@ export function Changes({ list, book, talks, now, onPick, onBack }: { list: read
               </span>
             </button>
             <span className="pl-row" data-small=""><button type="button" className="pl-btn" disabled={busy} onClick={() => void act(undoCall(c))}><Undo2 size={13} aria-hidden /> Undo</button></span>
+            <Asks of={c} />
           </div>
         ))}
       </div>

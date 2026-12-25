@@ -1759,6 +1759,8 @@ mod tests {
         "outbox.rs",
         "personas/note.rs",
         "project/asked.rs",
+        "project/heard.rs",
+        "project/look.rs",
         "retract.rs",
         "rpc/disk_watch.rs",
         "rpc/plan.rs",

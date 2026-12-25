@@ -60,7 +60,7 @@ fn marks(trace: &Option<Span>) -> Vec<Value> {
         .collect()
 }
 
-/// `loop.v3`, the gate's packs (step 24), `categorize.v1` (28b) and `rerank.v1` (32c) off, so the inbound point's
+/// `loop.v3`, the gate's packs (step 24) and `rerank.v1` (32c) off, so the inbound point's
 /// call is the only one; and `route.v1` (25e) off, so this is 25a's pack
 /// alone (`tests_route` asks the route pack too).
 pub(crate) fn inbound_only(c: &mut crate::Config) {
@@ -69,13 +69,14 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
     c.judge
         .packs
         .insert(crate::judge::inbound::ROUTE_PACK.into(), off());
+    // The split has a request of its own beside the batch: `tests_split` is its own.
+    c.judge
+        .packs
+        .insert(crate::judge::inbound::SPLIT_PACK.into(), off());
     c.judge.packs.insert("loop.v3".into(), off());
     c.judge
         .packs
         .insert(crate::judge::gate::SECURITY_PACK.into(), off());
-    c.judge
-        .packs
-        .insert(crate::judge::categorize::PACK.into(), off());
     // The reversibility layer asks about every tool call (theseus-p5kln),
     // and these tests count the calls Jev is made at the inbound point.
     c.judge
@@ -103,25 +104,26 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 /// Health's pack list under `inbound_only`.
 /// Health's lines once the turn's judged point has read the ladder: the
 /// three packs the owner put live stand as his adoption, under the
-/// config's ceiling (26a).
-const INBOUND_ALONE: [&str; 25] = [
+/// config (26a).
+const INBOUND_ALONE: [&str; 31] = [
     "loop.v3: off",
-    "security.v6: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)))",
+    "security.v6: off (by the config; on the ladder: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v6: live",
-    "split.v1: shadow",
-    "route.v24: off (the config's ceiling; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
+    "split.v1: off",
+    "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
+    "effort.v2: live",
+    "work.v1: live",
+    "focus.v1: live",
     "directive.v3: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md))",
     "onto.v2: off",
     "same_thing.v1: live",
     "two_things.v1: live",
     "same_kind.v1: live",
     "name_it.v1: live",
-    "categorize.v1: off",
-    "rerank.v1: off (the config's ceiling; on the ladder: live (owner: decision of 2026-10-04))",
+    "rerank.v1: off (by the config; on the ladder: live (owner: decision of 2026-10-04))",
     "families.v1: live",
     // Which tools a message needs (issue 137).
     "tools.v1: live",
-    "compare.v1: shadow",
     "heard.v1: live",
     "people.v2: off",
     "people_seen.v1: off",
@@ -134,8 +136,13 @@ const INBOUND_ALONE: [&str; 25] = [
     "defcon.v1: live",
     // What a program call does beyond this machine (issue 98): asked at a program call's start and undo's raise.
     "call_kind.v1: live",
+    "allow_said.v1: live",
+    "task_words.v1: live",
     // Whether a turn goes in circles (issue 174): asked at a stall, and no turn here has one.
     "stuck.v1: live",
+    "filing.v1: live",
+    "todo.v1: live",
+    "help.v1: live",
 ];
 
 /// A judgment row's answer to question `q`.

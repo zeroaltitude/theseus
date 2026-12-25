@@ -5,7 +5,7 @@
 //! weights are data: a science names its parameter set by digest in its
 //! [`ScienceId`], so a recall's row says exactly which numbers ranked it.
 //!
-//! Step 30a reads `id`, `min_score`, and `rank` (the recall step in shadow,
+//! Step 30a reads `id`, `min_score`, and `rank` (the recall step,
 //! and `memory.search`). `gate` is read by the memory pass (row 57, 31a),
 //! and `decay_sweep` by tiering (row 60, 33); the baseline's answers to them
 //! are §2.3's table's. The verbs of the retention and activation arms

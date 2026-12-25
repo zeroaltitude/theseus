@@ -8,8 +8,4 @@ export type PackListResult = {
 /**
  * `[judge] enabled`: off, every pack is off whatever its rows say.
  */
-enabled: boolean, 
-/**
- * `[judge] max_mode`: the ceiling of every pack.
- */
-max_mode: string, packs: Array<PackInfo>, };
+enabled: boolean, packs: Array<PackInfo>, };

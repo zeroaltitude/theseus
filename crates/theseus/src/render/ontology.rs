@@ -155,8 +155,8 @@ pub fn person_row_lines(g: &OntologyPersonProposals) -> Vec<String> {
 }
 
 /// `theseus ontology proposals`: a row per proposed person (with
-/// `by_person`), then a line per topic's proposal, newest first, with what
-/// answers them.
+/// `by_person`), or a line per proposal, newest first, with what answers
+/// them.
 pub fn ontology_proposals_lines(r: &OntologyProposalsResult) -> Vec<String> {
     let hidden = (r.hidden > 0).then(|| {
         format!(
@@ -166,9 +166,7 @@ pub fn ontology_proposals_lines(r: &OntologyProposalsResult) -> Vec<String> {
         )
     });
     if r.proposals.is_empty() && r.people.is_empty() {
-        let mut out = vec![
-            "No proposals: Jev's categorize.v1 and people.v1 have none unanswered.".to_string(),
-        ];
+        let mut out = vec!["No proposals: no person Jev proposed waits for an answer.".to_string()];
         out.extend(hidden);
         return out;
     }
@@ -199,32 +197,22 @@ pub fn ontology_proposals_lines(r: &OntologyProposalsResult) -> Vec<String> {
              person's every proposal; `--each` lists them one by one."
                 .into(),
         );
-        if !r.proposals.is_empty() {
-            out.push("Topics:".into());
-        }
     }
     out.extend(r.proposals.iter().map(|p| {
-        let what = match (&p.topic, p.new_topic, &p.person) {
-            (_, _, Some(who)) => format!(
-                "{} {}{}{}",
-                if who.new { "a new person," } else { "person" },
-                who.name,
-                match who.handles.as_slice() {
-                    [] => String::new(),
-                    hs => format!(" ({})", hs.join(", ")),
-                },
-                who.role_line
-                    .as_deref()
-                    .map(|r| format!(": {r}"))
-                    .unwrap_or_default()
-            ),
-            (_, true, _) => "a new topic".to_string(),
-            (Some(t), _, _) => match &p.topic_name {
-                Some(n) => format!("{t} ({n})"),
-                None => format!("{t} (gone)"),
+        let who = &p.person;
+        let what = format!(
+            "{} {}{}{}",
+            if who.new { "a new person," } else { "person" },
+            who.name,
+            match who.handles.as_slice() {
+                [] => String::new(),
+                hs => format!(" ({})", hs.join(", ")),
             },
-            (None, false, _) => "?".to_string(),
-        };
+            who.role_line
+                .as_deref()
+                .map(|r| format!(": {r}"))
+                .unwrap_or_default()
+        );
         format!(
             "{}  {}{} -> {what}  {:.2} {}  {}",
             p.judgment,
@@ -244,8 +232,7 @@ pub fn ontology_proposals_lines(r: &OntologyProposalsResult) -> Vec<String> {
     out.extend(hidden);
     if !r.proposals.is_empty() {
         out.push(
-            "`theseus ontology accept JUDGMENT` (with --topic NAME for a new topic) or `theseus \
-             ontology reject JUDGMENT` answers one."
+            "`theseus ontology accept JUDGMENT` or `theseus ontology reject JUDGMENT` answers one."
                 .into(),
         );
     }
@@ -350,7 +337,7 @@ mod tests {
         );
         assert!(
             lines.iter().all(|l| !l.contains("accept JUDGMENT")),
-            "no topic's line without a topic's proposal"
+            "no line on one proposal where the rows are people"
         );
     }
 

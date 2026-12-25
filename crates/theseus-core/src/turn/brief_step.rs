@@ -16,7 +16,7 @@ use theseus_store::{kinds, NewRecord};
 
 use super::*;
 use crate::config::PackMode;
-use crate::judge::inbound::{author_of, place_kind, Inbound};
+use crate::judge::inbound::{author_of, place_kind, Inbound, PersonaCtx};
 use crate::routing::{self, Decision, Verdict};
 
 /// The META key of a task whose base is chosen from its brief.
@@ -47,9 +47,9 @@ impl TurnRunner {
         if !marked(t.tc.store, sid) {
             return;
         }
-        // Live only: a shadow route (or none) leaves the parent's model.
+        // Not asked: the parent's model stays.
         let route = self.route_mode(t.target, sid);
-        if route < PackMode::Canary {
+        if route == PackMode::Off {
             return;
         }
         let Ok(Some(node)) = crate::task::brief(t.tc.store, sid) else {
@@ -72,11 +72,14 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
-                chosen: None,
+                helpers: false,
+                placed: false,
+                joined: false,
                 task: true,
                 own: false,
-                persona: self.persona_ctx(sid, class),
+                persona: PersonaCtx::default(),
                 capture: false,
+                todo: false,
                 data_names: self.cfg.privacy.data_names(),
                 attachments: Vec::new(),
             },

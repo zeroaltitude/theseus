@@ -6,8 +6,8 @@
 //!   rerank's whether Jev orders it. This recall reaches the model (a
 //!   canary's treatment; every session under `live`): with `rerank.v1`
 //!   `live` the turn waits for Jev's order, at most `[memory]
-//!   rerank_wait_ms` from the rerank's start; `shadow` reranks it off the
-//!   turn's path, as 32c's shadow recalls are; `off` reranks none. The mode
+//!   rerank_wait_ms` from the rerank's start;
+//!   `off` reranks none. The mode
 //!   is read before the candidates are cloned.
 //! - **Bounded.** In time and answered, the node holds the pack again in
 //!   Jev's order (`Memory::refill`: the same filters, the owner's labels
@@ -105,7 +105,6 @@ impl TurnRunner {
         // What the rerank reads of the scene, taken now: the rest of it
         // borrows the turn, which the mark and the span need.
         let parts = Parts::of(scene);
-        let live = rerank == PackMode::Live;
         let recalled = |candidates| Recalled {
             recall_id: m.recall_id.clone(),
             session_id: t.tc.session_id.to_string(),
@@ -124,11 +123,6 @@ impl TurnRunner {
                 .collect(),
             now_ms: theseus_protocol::now_unix_ms(),
         };
-        if !live {
-            let r = recalled(candidates);
-            self.judge.at_recall(&mut t.trace, r);
-            return m;
-        }
         let r = recalled(candidates.clone());
         let wait = Duration::from_millis(self.memory.cfg().rerank_wait_ms);
         let waited = self.judge.at_recall_live(&mut t.trace, r, wait).await;

@@ -10,7 +10,7 @@
 //!   the session's own model when its cache is cold. A turn that stays on a warm cache keeps its request whole,
 //!   because dropping the tools would change the cached prefix and write it again.
 //! - **Only an answer that acts**: this turn's own verdict, from a route pack that acts, each answer at its bar; a
-//!   pinned or steered turn, a shadow or late verdict, and an unsure answer change nothing.
+//!   pinned or steered turn, a late verdict, and an unsure answer change nothing.
 //!
 //! The context fit weighs a pick by the request as it would be compiled for it ([`TurnRunner::least_request`]): the
 //! first compile's upper bound less what its view may cut for a smaller window, and for a quick reply less its
@@ -111,6 +111,10 @@ impl TurnRunner {
         compiled: &Compiled,
     ) {
         t.route.shape = Self::shape_now(t, shape, steering, (verdict, reason));
+        // He was asked what to do about something he mentioned, and "Saturday" is an answer that takes a tool (issue 167).
+        if (self.tools.chat_acts).help_offered(t.tc.session_id, t.tc.turn_id) {
+            t.route.shape = None;
+        }
         let quick = t.route.shape.and_then(|s| s.quick());
         t.route.request = self.least_request(t, compiled, quick);
     }

@@ -6,7 +6,7 @@
 //!
 //! - [`client`]: the typed wire shapes (verified against the live API),
 //!   strict parsing, classified errors, timeouts, and the in-flight semaphore
-//!   that sheds shadow work;
+//!   that sheds what nobody waits for;
 //! - [`judge`]: the `Judge` trait, `JevJudge`, and `Recording`, which hands
 //!   every judgment to a `JudgmentSink`;
 //! - [`pack`]: packs as versioned TOML data, and the loader's rules;
@@ -22,8 +22,6 @@
 //! - [`replay`]: what a candidate changes beside its incumbent, and a
 //!   thresholds-only candidate re-banded (M5 25d);
 //! - [`route_cases`]: `route.v10`'s labelled cases, their asks and their grade (`judge replay --cases`);
-//! - [`prove`]: the exit report, a pure generator over plain task records
-//!   (`theseus-judge prove`);
 //! - [`fake`] (feature `fake`): a fake Jev on 127.0.0.1.
 //!
 //! `jev-probe` (feature `probe`) makes real calls on synthetic states.
@@ -45,7 +43,6 @@ pub mod pack;
 pub mod pic;
 pub mod price;
 pub mod propose;
-pub mod prove;
 pub mod replay;
 pub mod route_cases;
 pub mod score;
@@ -78,8 +75,6 @@ mod tests_onto;
 mod tests_pack;
 #[cfg(test)]
 mod tests_pic;
-#[cfg(test)]
-mod tests_prove;
 #[cfg(test)]
 mod tests_public_names;
 #[cfg(test)]

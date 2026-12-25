@@ -64,7 +64,7 @@ unchanged?: boolean,
  */
 unbuilt?: string, 
 /**
- * The turn's recalls (its `recall.shadow` manifests, each admitted
+ * The turn's recalls (its `recall.ran` manifests, each admitted
  * node's excerpt filled to a private place), and each recalled
  * session's place.
  */

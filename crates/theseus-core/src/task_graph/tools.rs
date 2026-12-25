@@ -58,7 +58,7 @@ pub fn is_edit(name: &str) -> bool {
     NAMES.contains(&name)
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Patch {
     #[serde(default)]
@@ -98,6 +98,11 @@ pub(crate) struct Patch {
     pub(crate) notes: Option<String>,
     #[serde(default)]
     pub(crate) links: Option<Vec<LinkIn>>,
+    /// What Theseus does about it, in the owner's words: `keep`, `remind`, `look`; or `pause`, `resume`. And when it reminds.
+    #[serde(default)]
+    pub(crate) help: Option<String>,
+    #[serde(default)]
+    pub(crate) remind: Option<String>,
     /// Where it stands in the owner's order: right before or after another task.
     #[serde(default)]
     pub(crate) before: Option<String>,
@@ -106,7 +111,7 @@ pub(crate) struct Patch {
 }
 
 /// A link as a call says it: an address, and after a space what it is called; or the two by name.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum LinkIn {
     Words(String),
@@ -145,6 +150,8 @@ impl Patch {
             || self.start.is_some()
             || self.notes.is_some()
             || self.links.is_some()
+            || self.help.is_some()
+            || self.remind.is_some()
             || self.before.is_some()
             || self.after.is_some()
     }
@@ -186,6 +193,11 @@ impl UpdateIn {
             kind: self.kind,
             objective: self.patch.objective.as_deref(),
             acceptance: self.patch.acceptance.as_deref(),
+            more: Patch {
+                objective: None,
+                acceptance: None,
+                ..self.patch.clone()
+            } != Patch::default(),
         }
     }
 }
@@ -194,25 +206,37 @@ impl UpdateIn {
 /// his own current words (`words.rs`); why not otherwise. Read again under
 /// the task's lock when the call runs.
 pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<super::words::Kind, super::words::Why> {
-    would(tc, input).and_then(|(kind, acting)| match acting {
-        true => Ok(kind),
-        false => Err(super::words::Why::Shadow),
+    with_words(tc, input, |ev, rec, ask| {
+        super::words::applies(ev, rec, ask)
     })
 }
 
-/// What the rule makes of a `task.update` naming his words: the kind it
-/// would apply, and whether its judge acts; or why it keeps the card.
-fn would(tc: &TurnCtx<'_>, input: &Value) -> Result<(super::words::Kind, bool), super::words::Why> {
+/// The task a `task.update` names, when Jev's reading of his message could let it apply without a card
+/// (`words::could`); nothing is asked of any other call.
+pub(super) fn could_by_words(tc: &TurnCtx<'_>, input: &Value) -> Option<String> {
+    let could = |ev: &super::words::Records<'_>, rec: &TaskRecord, ask: &super::words::Ask<'_>| {
+        super::words::could(ev, rec, ask).map(|_| rec.id.clone())
+    };
+    with_words(tc, input, could).ok()
+}
+
+fn with_words<T>(
+    tc: &TurnCtx<'_>,
+    input: &Value,
+    f: impl FnOnce(
+        &super::words::Records<'_>,
+        &TaskRecord,
+        &super::words::Ask<'_>,
+    ) -> Result<T, super::words::Why>,
+) -> Result<T, super::words::Why> {
     use super::words::Why;
     let i = update_in(input).map_err(|_| Why::NoWords)?;
-    let (Some(said), Some(_)) = (i.said.as_deref(), i.kind) else {
+    if i.said.is_none() || i.kind.is_none() {
         return Err(Why::NoWords);
-    };
+    }
     let all = super::all(tc.store).map_err(|_| Why::NotOneTask)?;
     let rec = super::resolve(&all, &i.id).map_err(|_| Why::NotOneTask)?;
-    let ev = super::words::Records::of(tc);
-    let kind = super::words::decide(&ev, rec, &i.ask())?;
-    Ok((kind, super::words::Evidence::acting(&ev, said)))
+    f(&super::words::Records::of(tc), rec, &i.ask())
 }
 
 #[derive(Debug, Deserialize)]
@@ -500,8 +524,7 @@ pub fn authority_for(
         plan.authority = None;
     }
     // A change in the owner's own current words that only narrows needs no
-    // card once an independent judgment says so (issue 44; none does yet, so
-    // every change keeps it).
+    // card: an independent judgment says so (issues 44 and 176).
     if plan.authority.is_some() && name == UPDATE && by_words(tc, input).is_ok() {
         plan.authority = None;
     }
@@ -551,6 +574,8 @@ impl Tool for TaskUpdate {
                         "reopen": {"type": "boolean"},
                         "priority": {"enum": ["first", "normal", "later", "none"]},
                         "start": {"type": "string", "description": "Not before; as `due`."},
+                        "help": {"enum": ["keep", "remind", "look", "pause", "resume"], "description": "What you do about theirs, when they say it."},
+                        "remind": {"type": "string"},
                         "notes": {"type": "string"},
                         "links": {"type": "array", "items": {"type": "string"}, "description": "An address each, then its title. Replaces the list."},
                         "before": {"type": "string", "description": "In their order, right before this task; or `after` it."},
@@ -594,6 +619,8 @@ impl Tool for TaskUpdate {
             ("reopen", i.patch.reopen.is_some()),
             ("priority", i.patch.priority.is_some()),
             ("start", i.patch.start.is_some()),
+            ("help", i.patch.help.is_some()),
+            ("remind", i.patch.remind.is_some()),
             ("notes", i.patch.notes.is_some()),
             ("links", i.patch.links.is_some()),
             ("order", i.patch.before.is_some() || i.patch.after.is_some()),
@@ -898,7 +925,7 @@ pub fn run<'a>(
     let mut done = match asked::of_edit(tc, name, input, (correlation_id, lease_ms))? {
         Some((acts, seen)) => asked::act(tc, &acts, &seen, correlation_id, None, None)?,
         None => match name {
-            UPDATE => update(tc, input, approved, lease_ms)?,
+            UPDATE => update(tc, input, (correlation_id, approved), lease_ms)?,
             SPLIT => split(tc, input, correlation_id, lease_ms)?,
             CLOSE => close(tc, input, correlation_id, approved, said_yes)?,
             super::lease::CLAIM => super::lease::claim(tc, input, lease_ms)?,
@@ -913,7 +940,7 @@ pub fn run<'a>(
 fn update<'a>(
     tc: &TurnCtx<'a>,
     input: &Value,
-    approved: bool,
+    (call, approved): (&str, bool),
     lease_ms: u64,
 ) -> Result<Done<'a>, String> {
     let mut done = Done::default();
@@ -948,7 +975,9 @@ fn update<'a>(
     // (theseus-ext.10); the owner's waits for the operator's yes.
     let touches_layer1 = i.patch.layer1().is_some();
     let layer1 = i.patch.layer1().filter(|_| rec.is_owners());
-    let by_words = his_words(tc, &rec, &i, layer1, approved, &mut done)?;
+    if let Some(kind) = his_words(tc, &rec, &i, layer1, approved, &mut done)? {
+        return narrowed(tc, &rec, i, kind, (call, lease_ms), done);
+    }
     if let Some(deps) = &i.patch.deps {
         let all = nameable(tc)?;
         for d in deps {
@@ -978,7 +1007,7 @@ fn update<'a>(
             turn: tc.turn_id.into(),
             session: tc.session_id.into(),
             kind,
-            carded: by_words.is_none(),
+            carded: true,
             before: None,
             at_ms: now,
         }),
@@ -989,10 +1018,7 @@ fn update<'a>(
     } else {
         "updated"
     };
-    let mut detail = json!({"fields": fields.join(",")});
-    if let (Some(w), Some(kind)) = (&kept, by_words) {
-        detail["words"] = json!({"said": w.node, "kind": kind.as_str()});
-    }
+    let detail = json!({"fields": fields.join(",")});
     let c = change(tc, &rec, Some(from), detail);
     done.row(tc, verb, c)?;
     done.records.extend(retitled);
@@ -1000,21 +1026,73 @@ fn update<'a>(
         done.records
             .push(super::words::words_record(w).map_err(|e| format!("{e:#}"))?);
     }
-    done.text = match by_words {
-        Some(_) => by_words_text(&rec),
-        None => format!(
-            "Updated task {} ({}): v{from} → v{}.{}",
-            rec.id,
-            fields.join(", "),
-            rec.version,
-            if layer1.is_some() {
-                " The operator accepted the change."
-            } else {
-                ""
-            }
-        ),
-    };
+    done.text = format!(
+        "Updated task {} ({}): v{from} → v{}.{}",
+        rec.id,
+        fields.join(", "),
+        rec.version,
+        if layer1.is_some() {
+            " The operator accepted the change."
+        } else {
+            ""
+        }
+    );
     done.meta = json!({"task": rec.id, "version": rec.version, "from": from, "fields": fields});
+    Ok(done)
+}
+
+/// A change of his own that only narrows a run of his, made as every act on a task is (`project::acts`): he is told, and
+/// it has Undo (issue 176). `done` holds his message's receipt and the locks. The plan's lock is the caller's.
+fn narrowed<'a>(
+    tc: &TurnCtx<'a>,
+    rec: &TaskRecord,
+    i: UpdateIn,
+    kind: super::words::Kind,
+    (call, lease_ms): (&str, u64),
+    held: Done<'a>,
+) -> Result<Done<'a>, String> {
+    let act = theseus_protocol::plan::PlanAct::Edit {
+        id: rec.id.clone(),
+        patch: theseus_protocol::plan::PlanPatch {
+            objective: i.patch.objective.clone(),
+            acceptance: i.patch.acceptance.clone(),
+            ..Default::default()
+        },
+    };
+    let accepted = i.patch.acceptance;
+    let seen = acts::Asked {
+        renews: Some((tc.execution_id.into(), lease_ms)),
+        narrows: Some((rec.id.clone(), i.said.clone().unwrap_or_default())),
+        ..Default::default()
+    };
+    let mut done = asked::act(tc, &[act], &seen, call, None, None)?;
+    let words = super::words::Words {
+        task: rec.id.clone(),
+        version: rec.version + 1,
+        from: rec.version,
+        node: i.said.unwrap_or_default(),
+        turn: tc.turn_id.into(),
+        session: tc.session_id.into(),
+        kind,
+        carded: false,
+        before: None,
+        at_ms: theseus_protocol::now_unix_ms(),
+    };
+    done.records
+        .push(super::words::words_record(&words).map_err(|e| format!("{e:#}"))?);
+    done.records.extend(held.records);
+    done.locks.extend(held.locks);
+    let line = accepted.as_ref().and_then(|a| a.last());
+    let (what, now) = match (&i.patch.objective, line) {
+        (Some(o), _) => ("objective", o),
+        (None, Some(l)) => ("acceptance, a line more,", l),
+        (None, None) => ("objective", &rec.objective),
+    };
+    done.text = format!(
+        "{} {}",
+        by_words_text((&rec.id, words.version), what, now),
+        done.text
+    );
     Ok(done)
 }
 
@@ -1111,11 +1189,10 @@ fn patched(
 /// What the model is told of a change made in the owner's own words: what
 /// was accepted, so the reply can say it back, and the task hears it at its
 /// next step.
-fn by_words_text(rec: &TaskRecord) -> String {
+fn by_words_text((id, version): (&str, u64), what: &str, now: &str) -> String {
     format!(
-        "Version {} of task {}'s objective accepted, in the operator's own words: \"{}\". \
-         Accepted, not yet heard: the task hears it at its next step.",
-        rec.version, rec.id, rec.objective
+        "Version {version} of task {id}'s {what} accepted, in the operator's own words: \"{now}\". \
+         Accepted, not yet heard: the task hears it at its next step."
     )
 }
 
@@ -1470,16 +1547,7 @@ pub fn lock_for_call<'a>(tc: &TurnCtx<'a>, name: &str, input: &Value) -> Vec<Ses
     let Some(rec) = owners_target(tc.store, name, input) else {
         return Vec::new();
     };
-    let mut locks = vec![tc.store.lock_task(acts::LOCK), tc.store.lock_task(&rec.id)];
-    // The message a change names is held too, through the proposal's frame:
-    // its shadow receipt is measured once (issue 44).
-    if let Some(said) = input
-        .get("said")
-        .and_then(Value::as_str)
-        .filter(|_| name == UPDATE)
-    {
-        locks.push(super::judged::lock_said(tc, said));
-    }
+    let locks = vec![tc.store.lock_task(acts::LOCK), tc.store.lock_task(&rec.id)];
     locks
 }
 
@@ -1531,46 +1599,24 @@ pub fn proposed(
         at_ms: theseus_protocol::now_unix_ms(),
     });
     let mut detail = json!({"fields": fields, "card": card, "before": {"objective": rec.objective, "acceptance": rec.acceptance}});
-    // A proposal that named his words and fell to the card says why, and
-    // what the rule would have done: the cards counted, and the shadow's
-    // measure (issue 44). One that would have applied spends its message's
-    // receipt here, so a replay is counted as one.
-    let mut spent = None;
+    // A proposal that named his words and fell to the card says why, so the cards are counted (issue 44).
     if name == UPDATE && input.get("said").is_some() {
-        // Its message's lock is the caller's (`lock_for_call`), held until
-        // this frame commits.
-        let said = input["said"].as_str().unwrap_or_default();
-        let (would, card) = match would(tc, input) {
-            // It would apply and its judge acts, yet the card asks: another
-            // rule of the gate held it, and his yes decides.
-            Ok((_, true)) => ("apply", "held"),
-            Ok((kind, false)) => {
-                spent = Some(super::judged::receipt_record(&super::judged::Receipt {
-                    node: said.into(),
-                    task: rec.id.clone(),
-                    base_version: rec.version,
-                    kind,
-                    turn: tc.turn_id.into(),
-                    acting: false,
-                    at_ms: theseus_protocol::now_unix_ms(),
-                })?);
-                ("apply", super::words::Why::Shadow.as_str())
-            }
-            Err(why) => ("card", why.as_str()),
+        let card = match by_words(tc, input) {
+            // Another rule of the gate held it, and his yes decides.
+            Ok(_) => "held",
+            Err(why) => why.as_str(),
         };
         detail["words"] = json!({
             "said": input["said"],
             "kind": input.get("kind").cloned().unwrap_or(Value::Null),
             "card": card,
-            "would": would,
         });
     }
     let c = change(tc, &rec, None, detail);
-    let mut records = vec![
+    let records = vec![
         record(&rec)?,
         facts::row_of(&tc.rec(), "change_proposed", &c)?,
     ];
-    records.extend(spent);
     Ok(Some((records, c)))
 }
 

@@ -420,7 +420,7 @@ mod tests {
             subs,
             [
                 "trust", "untrust", "trusted", "item", "show", "attach", "detach", "inbox",
-                "today", "new", "edit", "close", "task", "next", "week", "take"
+                "today", "new", "edit", "close", "assumes", "task", "next", "week", "take"
             ]
         );
         for name in ["trust", "untrust"] {

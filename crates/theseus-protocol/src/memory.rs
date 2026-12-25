@@ -1,5 +1,5 @@
 //! Recall's wire types (M6 §2.14, step 30a): a recall's manifest, which a
-//! turn's `recall.shadow` row holds and `memory.search` answers, and
+//! turn's `recall.ran` row holds and `memory.search` answers, and
 //! `memory.recalls`, a session's manifests; and (30b) the `BudgetReport`
 //! and `memory.label`. Each name carries `Recall`, `Memory`, or (the
 //! design's name) `Budget`, since the web apps' types share one namespace.
@@ -59,14 +59,14 @@ pub struct MemoryRecallsResult {
 }
 
 /// One recall: what the index offered, what the pack would admit, and why
-/// each other candidate was dropped. A turn's `recall.shadow` row is one,
+/// each other candidate was dropped. A turn's `recall.ran` row is one,
 /// and so is `memory.search`'s answer.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct RecallManifest {
     /// `rcl_<id>`.
     pub recall_id: String,
-    /// `shadow` (a turn's: nothing reaches the model) or `search`
+    /// `live` (a turn's) or `search`
     /// (`memory.search`).
     pub mode: String,
     /// The science and its parameters' digest (`baseline@<digest>`).
@@ -115,7 +115,7 @@ pub struct RecallManifest {
     pub used_tokens: u64,
     pub timings: RecallTimings,
     /// The session's arm (M6 30b): `baseline` for recall in front of the
-    /// model, or the control's `none` with `baseline` in shadow.
+    /// model, or the control's `none` alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub arm: Option<String>,
@@ -241,7 +241,7 @@ pub struct RecallRetention {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct MemoryHealth {
-    /// `off`, `shadow`, `canary`, or `live`.
+    /// `off` or `live`.
     pub mode: String,
     /// The arm canary and live sessions get.
     pub arm: String,

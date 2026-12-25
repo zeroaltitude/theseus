@@ -3,12 +3,11 @@ import type { DiscordOrigin } from "./DiscordOrigin";
 
 /**
  * `ontology.proposal.accept`: the operator's yes to a proposal. The
- * session joins the topic (an `operator`-origin membership, through the
- * ontology's write path) and the judgment gets its `judge.label` row, in
- * one frame. For `new_topic`, `topic` names the topic: an existing one, or
- * a new one made in the same frame, with `description`.
+ * session joins the person (an `operator`-origin membership, through the
+ * ontology's write path; a new person is declared in the same frame) and the
+ * judgment gets its `judge.label` row, in one frame.
  */
-export type OntologyProposalAcceptParams = { judgment: string, topic?: string, description?: string, 
+export type OntologyProposalAcceptParams = { judgment: string, 
 /**
  * A new person's proposal accepted as this person (theseus-fvyx): a
  * held person by id or name, or else the name of the person the accept
