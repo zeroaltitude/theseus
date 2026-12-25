@@ -298,9 +298,16 @@ pub(in crate::project) fn became(
     }
     let on = |ms: u64| at(ms, theseus_protocol::now_unix_ms());
     let mut out = Vec::new();
-    // A look leaves the reminder as it was, which may be paused where reminders are listed: nothing is said of it.
+    let known = was.help.as_ref().and_then(|w| w.apart.as_ref());
+    let second = (h.apart.as_ref()).filter(|a| known.is_none_or(|w| w.wake != a.wake));
     let looks = h.looks > was.help.as_ref().map_or(0, |w| w.looks);
-    let as_it_was = looks && help::reminds_at(was.help.as_ref(), due) == h.reminds_at(due);
+    // A look and a second reminder leave its own as it was, which may be paused where reminders are listed: nothing is said
+    // of that.
+    let same = help::reminds_at(was.help.as_ref(), due) == h.reminds_at(due);
+    let as_it_was = same && (looks || second.is_some());
+    if let Some(a) = second.filter(|_| same && h.remind.is_some()) {
+        out.push(format!("to be reminded of on {} too", on(a.at_ms)));
+    }
     if let Some(ms) = h.reminds_at(due).filter(|_| !as_it_was && !held) {
         let beside = h.apart.as_ref().map_or(String::new(), |a| {
             format!(", beside what a conversation had set for {}", on(a.at_ms))

@@ -665,6 +665,8 @@ fn a_second_reminder_leaves_the_one_he_chose() {
             ..Noted::default()
         };
         let out = r.noted("8", &[second]);
+        let said = out.told().unwrap().said();
+        assert_eq!(said.contains(" too"), chose, "{said}");
         let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
         let wants = match chose {
             true => (apart_at(5_000), RemindAt::At(NOW + 9_000), 0),

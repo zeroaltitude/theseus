@@ -118,7 +118,7 @@ pub struct Help {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub says: Option<String>,
-    /// A reminder of it that was set in a conversation and does more than remind: the task itself says nothing then.
+    /// A reminder of it that is a conversation's: it does more than remind, or comes beside a time that he chose for the task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub apart: Option<Apart>,

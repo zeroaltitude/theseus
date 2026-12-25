@@ -215,9 +215,10 @@ hold together, and *do* is the task being Theseus's. It is his to say, by his ha
 read nothing of others. `help::reminds_at` is the one rule for when a task reminds him: setting, moving, delivering and
 promising a reminder all ask it. A reminder that he moves or cancels where reminders are listed is moved on its task
 (`Core::reminder_moved`), so that the two never say different things; a model is sent to the task for it. *At
-its time* is at the task's date, whatever that is by then; any other time stays as it was said. A reminder that a
-conversation set and that does more than remind stays its own (`Help::apart`): the task says nothing beside it, and *just keep
-it* does not promise silence while it stands. A project may have a help that what he puts into it starts with.
+its time*, *an hour before* and *the evening before* go with the task's date (`RemindAt`); a time that he names stays. A
+reminder that a conversation set stays its own (`Help::apart`) where it does more than remind, or is a second one beside a time
+he chose: the task's line shows both, and *just keep it* does not promise silence while that one stands. One that he pauses
+where reminders are listed is shown as paused. A project may have a help that what he puts into it starts with.
 
 **Look into it** (`project/look.rs`) is a run under the task that only reads (`look::TOOLS`: files, the web, what was said
 before, his calendar), for $0.50 at most; a call that could pass that is not made. The task stays his, and what the run found
