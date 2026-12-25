@@ -207,10 +207,10 @@ impl Core {
         let by = self.import_judged(conn, method::IMPORT_EPISODES, &what)?;
         // The agent notes are written only on the owner's say, given in person (issue 127: it was the standing
         // `[import.notes]` switch): `theseus import notes --write` from his own terminal or the web UI. With no say,
-        // every note is refused with what the rule reads it as, which is the preview.
-        let gate = match p.notes {
-            None => notes::Gate::off(),
-            Some(say) => {
+        // every note is refused, which is the preview.
+        let gate = match p.write_notes {
+            false => notes::Gate::off(),
+            true => {
                 let who = conn.answerer(None, None);
                 self.notes_press(&who, &what)
                     .map_err(|e| match e.downcast::<Refusal>() {
@@ -224,7 +224,7 @@ impl Core {
                         },
                         Err(e) => RpcFailure::invalid(e),
                     })?;
-                notes::Gate::open(say.keep_run_state)
+                notes::Gate::open()
             }
         };
         let core = self.clone();

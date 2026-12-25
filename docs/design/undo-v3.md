@@ -1,5 +1,7 @@
 # undo.v3: a post the account takes back is not a send that arrives for good (issue 97)
 
+_Since issue 179 the pack is `undo.v4`, this one with two sentences more, on Jev 1.16: [`judge-1.16.md`](judge-1.16.md)._
+
 ## The problem
 
 `undo.v2`'s step one said that a call which sends, posts or hands something to another party's service is beyond recall,

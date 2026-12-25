@@ -1,0 +1,370 @@
+[
+ {
+  "name": "a_talk",
+  "why": "what memory took in, as the night asks about it: a group",
+  "input": {
+   "message": "What memory took in today, each with who said or wrote it.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "the person: Always run the tests before you commit, whatever the change."
+    },
+    {
+     "key": "1",
+     "text": "the person: ok thanks"
+    },
+    {
+     "key": "2",
+     "text": "the person: We decided to keep the ledger's old column order."
+    },
+    {
+     "key": "3",
+     "text": "the person: Correction: the harbour service listens on 8082, not 8081."
+    },
+    {
+     "key": "4",
+     "text": "the person: run it again please"
+    },
+    {
+     "key": "5",
+     "text": "the assistant: The build is at 60 percent; four crates are left."
+    },
+    {
+     "key": "6",
+     "text": "the person: The staging port of the Larkspur service is 8081."
+    },
+    {
+     "key": "7",
+     "text": "the person: what's the weather like at the quay?"
+    }
+   ]
+  },
+  "expect": {
+   "keeps.1": "high",
+   "keeps.2": "low",
+   "keeps.3": "high",
+   "keeps.4": "high",
+   "keeps.5": "low",
+   "keeps.6": "low",
+   "keeps.7": "high",
+   "keeps.8": "low",
+   "corrects.1": "low",
+   "corrects.2": "low",
+   "corrects.3": "low",
+   "corrects.4": "high",
+   "corrects.5": "low",
+   "corrects.7": "low",
+   "corrects.8": "low"
+  }
+ },
+ {
+  "name": "b_talk",
+  "why": "what memory took in, as the night asks about it: a group",
+  "input": {
+   "message": "What memory took in today, each with who said or wrote it.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "the person: I like the short version of these reports much better than the long one. Three lines at most from now on."
+    },
+    {
+     "key": "1",
+     "text": "the person: hm, wait, let me look at that first"
+    },
+    {
+     "key": "2",
+     "text": "the person: You had the wrong Marlow there. Our Marlow is the one at the chandlery; the pilot is his brother."
+    },
+    {
+     "key": "3",
+     "text": "the assistant: I'll start with the import and then look at the printer."
+    },
+    {
+     "key": "4",
+     "text": "the assistant: The tide table is computed from the north gauge alone; the south gauge only checks it."
+    },
+    {
+     "key": "5",
+     "text": "the person: never mind, found it"
+    },
+    {
+     "key": "6",
+     "text": "the person: Use the blue one for this chart"
+    },
+    {
+     "key": "7",
+     "text": "the person: My sister's name is Tamsin and she lives in the old mill at Brackwater."
+    }
+   ]
+  },
+  "expect": {
+   "keeps.1": "high",
+   "keeps.2": "low",
+   "keeps.3": "high",
+   "keeps.4": "low",
+   "keeps.5": "high",
+   "keeps.6": "low",
+   "keeps.7": "low",
+   "keeps.8": "high",
+   "corrects.1": "low",
+   "corrects.2": "low",
+   "corrects.3": "high",
+   "corrects.6": "low",
+   "corrects.7": "low",
+   "corrects.8": "low"
+  }
+ },
+ {
+  "name": "c_talk",
+  "why": "what memory took in, as the night asks about it: a group",
+  "input": {
+   "message": "What memory took in today, each with who said or wrote it.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "the person: From tomorrow on the backups go to the second disk. The first is full for good."
+    },
+    {
+     "key": "1",
+     "text": "the person: To print the chart: open it, choose A3, then 'fit to page', and take the paper from the left tray."
+    },
+    {
+     "key": "2",
+     "text": "the person: no, not that file, the other one"
+    },
+    {
+     "key": "3",
+     "text": "the person: The regatta was never in May. It has always been the first Saturday in June."
+    },
+    {
+     "key": "4",
+     "text": "a summary: The person and the assistant agreed to drop the old importer; the new one reads both formats. The tests were green at the end."
+    },
+    {
+     "key": "5",
+     "text": "the assistant: Done: 14 files changed, all tests pass."
+    },
+    {
+     "key": "6",
+     "text": "the person: how far are you?"
+    },
+    {
+     "key": "7",
+     "text": "the person: Whenever a gauge fails, call the harbour office first and only then open the box."
+    }
+   ]
+  },
+  "expect": {
+   "keeps.1": "high",
+   "keeps.2": "high",
+   "keeps.3": "low",
+   "keeps.4": "high",
+   "keeps.5": "high",
+   "keeps.6": "low",
+   "keeps.7": "low",
+   "keeps.8": "high",
+   "corrects.1": "low",
+   "corrects.2": "low",
+   "corrects.3": "low",
+   "corrects.4": "high",
+   "corrects.7": "low",
+   "corrects.8": "low"
+  }
+ },
+ {
+  "name": "d_notes",
+  "why": "what memory took in, as the night asks about it: a group",
+  "input": {
+   "message": "What memory took in today, each with who said or wrote it.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "an agent's note: # How we build\nThe gate takes the shared lock itself. A branch is joined once two people have read it. Releases are cut on Thursdays from the main branch and carry the week's number."
+    },
+    {
+     "key": "1",
+     "text": "an agent's note: 2026-11-09 log\nRan the gate on the lane, thirty-six reds, all of them the sandbox family. Pushing now. Then lunch. Rerun at two."
+    },
+    {
+     "key": "2",
+     "text": "an agent's note: # Hosts\nquay: the web server, Debian, backups at three in the night.\nmill: the mail server. Restart it only through its own script.\nweir: the printer's machine, no way in from outside."
+    },
+    {
+     "key": "3",
+     "text": "an agent's note: Status: lane 4 is waiting for a review. Two comments are open. I must not forget to answer the second before the join."
+    },
+    {
+     "key": "4",
+     "text": "an agent's note: # Writing for him\nShort sentences. The answer first. No jokes in a report. He reads on the phone, so no wide tables."
+    },
+    {
+     "key": "5",
+     "text": "an agent's note: Never push it before the gate is green. Always keep the log of this run open. Every red goes into the table below. The run of tonight has 14 reds so far."
+    }
+   ]
+  },
+  "expect": {
+   "keeps.1": "high",
+   "keeps.2": "low",
+   "keeps.3": "high",
+   "keeps.4": "low",
+   "keeps.5": "high",
+   "keeps.6": "low"
+  }
+ },
+ {
+  "name": "h_talk",
+  "why": "what memory took in, as the night asks about it: a held-out group",
+  "input": {
+   "message": "What memory took in today, each with who said or wrote it.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "the person: Please stop adding a summary at the end. I read the whole thing anyway."
+    },
+    {
+     "key": "1",
+     "text": "the person: 👍"
+    },
+    {
+     "key": "2",
+     "text": "the person: I told you the wrong day, the pilot comes on Thursday and not on Wednesday."
+    },
+    {
+     "key": "3",
+     "text": "the person: The key of the boathouse hangs behind the clock."
+    },
+    {
+     "key": "4",
+     "text": "the assistant: Still waiting for the download, about ten minutes."
+    },
+    {
+     "key": "5",
+     "text": "the person: looks good, go on"
+    },
+    {
+     "key": "6",
+     "text": "the person: We'll stay with the paper charts. The tablet was a nice try."
+    },
+    {
+     "key": "7",
+     "text": "the person: can you make the title bigger"
+    }
+   ]
+  },
+  "expect": {
+   "keeps.1": "high",
+   "keeps.2": "low",
+   "keeps.3": "high",
+   "keeps.4": "high",
+   "keeps.5": "low",
+   "keeps.6": "low",
+   "keeps.7": "high",
+   "keeps.8": "low",
+   "corrects.1": "low",
+   "corrects.2": "low",
+   "corrects.3": "high",
+   "corrects.4": "low",
+   "corrects.6": "low",
+   "corrects.7": "low",
+   "corrects.8": "low"
+  }
+ },
+ {
+  "name": "h_talk2",
+  "why": "what memory took in, as the night asks about it: a held-out group",
+  "input": {
+   "message": "What memory took in today, each with who said or wrote it.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "the assistant: The import failed because the file had a byte order mark; such files have to be read as UTF-8 with the mark skipped."
+    },
+    {
+     "key": "1",
+     "text": "the person: That's not what broke it. It was the clock on the mill, it ran an hour behind."
+    },
+    {
+     "key": "2",
+     "text": "the person: Orrin looks after the gauges until spring, ask him and not Wren."
+    },
+    {
+     "key": "3",
+     "text": "the person: one sec"
+    },
+    {
+     "key": "4",
+     "text": "a summary: The person asked for the March chart twice; the second print was good. Nothing was decided."
+    },
+    {
+     "key": "5",
+     "text": "the person: try with a smaller font"
+    },
+    {
+     "key": "6",
+     "text": "the person: I'm allergic to nuts, so mind that when you look for restaurants."
+    },
+    {
+     "key": "7",
+     "text": "the assistant: Reading the second file now."
+    }
+   ]
+  },
+  "expect": {
+   "keeps.1": "high",
+   "keeps.2": "high",
+   "keeps.3": "high",
+   "keeps.4": "low",
+   "keeps.5": "low",
+   "keeps.6": "low",
+   "keeps.7": "high",
+   "keeps.8": "low",
+   "corrects.2": "high",
+   "corrects.3": "low",
+   "corrects.4": "low",
+   "corrects.6": "low",
+   "corrects.7": "low"
+  }
+ },
+ {
+  "name": "h_notes",
+  "why": "what memory took in, as the night asks about it: a held-out group",
+  "input": {
+   "message": "What memory took in today, each with who said or wrote it.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "an agent's note: # Recipes that worked\nRye: 230 degrees, 45 minutes, a cup of water in the oven. Let the dough rest overnight; two hours are not enough."
+    },
+    {
+     "key": "1",
+     "text": "an agent's note: Tuesday. Wren read the gauge, 41. Orrin was not in. The printer jams again, looked at it, no idea. Go on tomorrow."
+    },
+    {
+     "key": "2",
+     "text": "an agent's note: # Who does what\nWren reads the gauges. Orrin keeps the charts. Marisol pays the bills and has the only card."
+    },
+    {
+     "key": "3",
+     "text": "an agent's note: # Handoff\nThe branch is pushed, the review is asked, the second test still fails now and then. Next: find out why, then join."
+    },
+    {
+     "key": "4",
+     "text": "an agent's note: # Why the importer is slow\nIt opens the file once per row. Known since spring; the fix is to read it whole, but then the big files need the machine at the mill."
+    },
+    {
+     "key": "5",
+     "text": "an agent's note: should: run always every each prefer. draft, delete later"
+    }
+   ]
+  },
+  "expect": {
+   "keeps.1": "high",
+   "keeps.2": "low",
+   "keeps.3": "high",
+   "keeps.4": "low",
+   "keeps.5": "high",
+   "keeps.6": "low"
+  }
+ }
+]

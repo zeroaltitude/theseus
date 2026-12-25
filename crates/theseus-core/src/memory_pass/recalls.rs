@@ -1,18 +1,15 @@
 //! The pass's attribution of recalled items (M6 §2.6, step 31a): which of a
 //! session's `Recall` nodes still have items without a `memory.used` row,
-//! what their turn did, and what the session said next; then a row for each
-//! item whose answer is known. An item not used is written at once (it is
-//! no review); a used one waits for the session's next input, which gives
-//! its outcome. Only recalls of turns that have ended are read: the job's
+//! what their turn did; then a row for each item. Only recalls of turns that have ended are read: the job's
 //! own turn, and those before it.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::attribution::{self, Next, Turned};
+use super::attribution::{self, Turned};
 use super::{Done, MemoryPass, Unit};
 use crate::fact::memory::MemoryUsed;
-use crate::node::{Body, Node, Origin, RecalledRef};
+use crate::node::{Body, Node, RecalledRef};
 use crate::store::Transcript;
 
 /// A recall with items still to attribute.
@@ -25,26 +22,15 @@ pub(super) struct Pending {
     /// The turn's reply, and its calls' inputs.
     pub reply: String,
     pub calls: String,
-    /// The session's next input after the turn; `None`: none yet.
-    pub next: Option<NextInput>,
-}
-
-pub(super) enum NextInput {
-    Operator(String),
-    Other,
 }
 
 impl Pending {
     /// The texts whose entities attribution needs, in the order
-    /// `units` reads them: each item's excerpt, the reply, the
-    /// calls, and the operator's next message.
+    /// `units` reads them: each item's excerpt, the reply, and the calls.
     pub fn texts(&self, out: &mut Vec<String>) {
         out.extend(self.items.iter().map(|(_, e)| e.clone()));
         out.push(self.reply.clone());
         out.push(self.calls.clone());
-        if let Some(NextInput::Operator(t)) = &self.next {
-            out.push(t.clone());
-        }
     }
 }
 
@@ -55,14 +41,13 @@ pub(super) fn waiting(
     nodes: &Transcript,
     turn_id: &str,
     done: &Done,
-) -> Vec<(usize, Arc<Node>, Vec<RecalledRef>)> {
+) -> Vec<(Arc<Node>, Vec<RecalledRef>)> {
     let first_of_job = nodes
         .iter()
         .find(|(_, n)| n.turn_id.as_deref() == Some(turn_id))
         .map(|(p, _)| *p);
     let mut out = Vec::new();
-    let recalls = nodes.iter().enumerate();
-    for (i, (pos, n)) in recalls.filter(|(_, (_, n))| n.kind == crate::stub::Kind::Recall) {
+    for (pos, n) in (nodes.iter()).filter(|(_, n)| n.kind == crate::stub::Kind::Recall) {
         let Body::Recall {
             recall_id, items, ..
         } = &n.body
@@ -79,7 +64,7 @@ pub(super) fn waiting(
             .cloned()
             .collect();
         if !left.is_empty() {
-            out.push((i, n.node(), left));
+            out.push((n.node(), left));
         }
     }
     out
@@ -90,10 +75,10 @@ impl MemoryPass {
     pub(super) fn resolve(
         &self,
         nodes: &Transcript,
-        waiting: Vec<(usize, Arc<Node>, Vec<RecalledRef>)>,
+        waiting: Vec<(Arc<Node>, Vec<RecalledRef>)>,
     ) -> Vec<Pending> {
         let mut out = Vec::new();
-        for (i, n, left) in waiting {
+        for (n, left) in waiting {
             let Body::Recall { recall_id, arm, .. } = &n.body else {
                 continue;
             };
@@ -120,14 +105,6 @@ impl MemoryPass {
                     _ => {}
                 }
             }
-            let last = nodes.iter().rposition(|(_, m)| in_turn(m)).unwrap_or(i);
-            let next = nodes[last + 1..].iter().find_map(|(_, m)| match &m.body {
-                Body::UserMessage { text, .. } if m.turn_id != turn => Some(match m.origin {
-                    Origin::Operator => NextInput::Operator(text.clone()),
-                    _ => NextInput::Other,
-                }),
-                _ => None,
-            });
             out.push(Pending {
                 recall_id: recall_id.clone(),
                 arm: arm.clone(),
@@ -136,14 +113,13 @@ impl MemoryPass {
                 items,
                 reply: reply.join("\n"),
                 calls: calls.join("\n"),
-                next,
             });
         }
         out
     }
 }
 
-/// The rows of `r`'s items whose answer is known, reading their entities
+/// The rows of `r`'s items, reading their entities
 /// from `entities` at `*at` (moved past `r`'s texts).
 pub(super) fn units(
     r: &Pending,
@@ -161,8 +137,7 @@ pub(super) fn units(
     let n = r.items.len();
     let reply_e = set(base + n);
     let call_e = set(base + n + 1);
-    let next_e = set(base + n + 2);
-    *at += n + 2 + usize::from(matches!(r.next, Some(NextInput::Operator(_))));
+    *at += n + 2;
     let turned = Turned {
         reply: &r.reply,
         reply_entities: &reply_e,
@@ -172,25 +147,12 @@ pub(super) fn units(
     for (k, (item, excerpt)) in r.items.iter().enumerate() {
         let mine = set(base + k);
         let u = attribution::used(excerpt, &mine, &turned);
-        let outcome = match (&u.used, &r.next) {
-            (false, _) => None,
-            (true, None) => continue,
-            (true, Some(NextInput::Other)) => {
-                Some(attribution::outcome(excerpt, &mine, &Next::Other))
-            }
-            (true, Some(NextInput::Operator(t))) => Some(attribution::outcome(
-                excerpt,
-                &mine,
-                &Next::Operator(t, &next_e),
-            )),
-        };
         let f = MemoryUsed {
             recall_id: &r.recall_id,
             arm: &r.arm,
             node_id: &item.node_id,
             source_session: &item.session_id,
             used: &u,
-            outcome,
             entities_unavailable: unavailable,
         };
         match crate::fact::row(&f, Some(&r.session_id), r.turn_id.as_deref()) {

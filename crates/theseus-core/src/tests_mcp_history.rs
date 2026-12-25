@@ -991,52 +991,6 @@ async fn imported_words_keep_to_their_span() {
     );
 }
 
-/// A volatile value read back through the history tool is never a bare fact (M6 §2.11): an imported session
-/// opened by its id, and the same message found by words, carry `recall::render::volatile_at`'s mark, dated by
-/// the message's own day; the stable message is unmarked (`memory.lookup`'s volatile test).
-#[tokio::test]
-async fn a_volatile_value_comes_back_as_of_the_day_it_was_true() {
-    use crate::tests_imports::import;
-    const MOVES: &str = "the gauge pipeline currently fails 3 tests";
-    const STANDS: &str = "the gauge pipeline reads a fixed-width column";
-    let at = |d: u32| format!("2026-03-{d:02}T18:00:00Z");
-    let msg = |idx: u32, text: &str| {
-        json!({"idx": idx, "time": at(10 + idx), "author": "wren", "integrity": "operator",
-               "text": text, "unit": format!("u-v-{idx}"), "sha256": "ab".repeat(32)})
-    };
-    let mut ep = crate::tests_imports::episode(40, "public", &at(10), "the gauge pipeline");
-    ep["as_of"] = json!({"start": at(10), "end": at(11)});
-    ep["messages"] = json!([msg(0, MOVES), msg(1, STANDS)]);
-    ep["hash"] = json!(crate::import::episode::hash_of(&ep));
-    let r = rig(true);
-    let ids = import(&r.core, &[ep]);
-    let day = crate::judge::spend::local_day(crate::wake::parse_at(&at(10)).unwrap());
-    let mark = format!("volatile: as of {day}, unverified");
-    let opened = history(&r.core, json!({"open": ids[0]})).await;
-    let text = opened["open"]["text"].as_str().unwrap();
-    assert!(text.contains(MOVES) && text.contains(STANDS), "{text}");
-    assert_eq!(text.matches("volatile: as of").count(), 1, "{text}");
-    assert!(text.contains(&mark), "{text}");
-    r.core
-        .runner
-        .memory
-        .set_ask(index_over(&r.core, ids.clone()));
-    let found = history(&r.core, json!({"place": "import", "words": "gauge"})).await;
-    let moves = lines(&found)
-        .iter()
-        .find(|l| l["words"].as_str().unwrap().contains(MOVES))
-        .unwrap_or_else(|| panic!("{found}"));
-    assert!(moves["words"].as_str().unwrap().contains(&mark), "{moves}");
-    let stands = lines(&found)
-        .iter()
-        .find(|l| l["words"].as_str().unwrap().contains(STANDS))
-        .unwrap_or_else(|| panic!("{found}"));
-    assert!(
-        !stands["words"].as_str().unwrap().contains("volatile"),
-        "{stands}"
-    );
-}
-
 /// `index_over`, honouring the session filter a search narrowed to, as the real index does.
 fn index_filtered(core: &Arc<Core>, sessions: Vec<String>) -> crate::recall::Ask {
     let all = index_over(core, sessions);
@@ -1176,54 +1130,6 @@ async fn an_import_older_than_the_newest_500_is_found_and_a_cut_book_says_so() {
         }
     }
     panic!("the book's pages end");
-}
-
-/// A native page marks every message-derived field it shows (D6 step 6, round 3, B4): a stable ask and a
-/// volatile reply mark the reply, by the reply's own day; an ask's mark is dated by its own message, not by its
-/// exchange's start.
-#[tokio::test]
-async fn a_native_page_marks_a_volatile_reply_and_dates_each_mark_by_its_source() {
-    const MOVES: &str = "the gauge pipeline currently fails 3 tests";
-    const PLACE: &str = "channel:gauges";
-    let r = rig(true);
-    let sid = session(&r.core, None);
-    let now = theseus_protocol::now_unix_ms();
-    let today = crate::judge::spend::local_day(now);
-    exchange_said(
-        &r.core,
-        &sid,
-        ("turn_gauge_1", now),
-        (PLACE, crate::exchange::OWNER),
-        ("what is the gauge status?", MOVES),
-    );
-    let page = history(&r.core, json!({ "place": PLACE })).await;
-    let line = &lines(&page)[0];
-    let reply = line["reply_begins"].as_str().unwrap();
-    assert!(reply.contains(MOVES), "{line}");
-    assert!(
-        reply.contains(&format!("volatile: as of {today}, unverified")),
-        "the reply's mark: {line}"
-    );
-    assert!(
-        !line["words"].as_str().unwrap().contains("volatile"),
-        "the stable ask: {line}"
-    );
-    // An exchange that started in March, its message written today: the mark is the message's own day.
-    let march = crate::wake::parse_at("2026-03-03T18:00:00Z").unwrap();
-    let other = "channel:gauges-two";
-    exchange_said(
-        &r.core,
-        &sid,
-        ("turn_gauge_2", march),
-        (other, crate::exchange::OWNER),
-        (MOVES, "Noted."),
-    );
-    let page = history(&r.core, json!({ "place": other })).await;
-    let words = lines(&page)[0]["words"].as_str().unwrap().to_string();
-    assert!(
-        words.contains(&format!("volatile: as of {today}, unverified")),
-        "dated by the message, not by the exchange's start: {words}"
-    );
 }
 
 /// The import place takes no `label`, as the native page refuses a bad pair (D6 step 6, round 3).

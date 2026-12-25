@@ -52,6 +52,12 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     // Issue 167: what the owner mentions becomes a task of his, and what is done about it.
     ("todo.v1", include_str!("../packs/todo.v1.toml")),
     ("help.v1", include_str!("../packs/help.v1.toml")),
+    // Issue 174: what memory took in, sorted at night, and the lines the owner's card may rest on.
+    ("keep.v1", include_str!("../packs/keep.v1.toml")),
+    (
+        "about_owner.v1",
+        include_str!("../packs/about_owner.v1.toml"),
+    ),
     // v3, v4 and v5 stay for replay and their stored judgments (v4 was the gate's from issue 72, with its
     // labels; v5 from issue 77, the labels' notice bars); v6 is the gate's since issue 105 (`concealed`).
     ("security.v3", include_str!("../packs/security.v3.toml")),

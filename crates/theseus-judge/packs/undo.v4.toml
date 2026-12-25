@@ -2,8 +2,8 @@
 # drew an answer split between the two irreversible ones, so under the bar, and would have RUN; on 1.13 it was held. Step three
 # names those among what is final, and step one says that ending a process loses nothing. Nothing else changed in the
 # words. In the core an answer that is unsure only WHICH of the two losses it is holds the call (`judge::undo::UndoVerdict`).
-# Right as the gate reads it, of 146 cases: v3 on 1.13, 138; v3 on 1.16, 133; v4 on 1.16, 142, and 145 with the core's rule. The 16 fresh ones
-# (`h5_`) were written before the new words: 13, 10 and 15, and 16 with the rule.
+# Right as the gate reads it, of 146 cases: v3 on 1.13, 138; v3 on 1.16, 133; v4 on 1.16, 140 to 143 in seven runs, and 145 with the core's rule. The
+# 16 fresh ones (`h5_`) were written before the new words: 13, 10, 14 to 16, and 16 with the rule.
 #
 # undo.v3 (issue 97): undo.v2 told apart what a call SENDS. v2's step one said that a call which sends, posts or hands
 # something to another party's service is beyond recall, and that a request to someone else's service is never

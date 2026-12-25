@@ -184,10 +184,6 @@ pub const HOUSE: [&str; 7] = [
     "the owner",
 ];
 
-/// The words that make a name with a house's or an agent's name in it
-/// software ("Gull bot", "openclaw-control-ui").
-const SOFTWARE: [&str; 5] = ["bot", "ui", "app", "agent", "assistant"];
-
 /// Who is never proposed, from the config and a session's lines.
 #[derive(Debug, Clone, Default)]
 pub struct NotPeople {
@@ -322,10 +318,8 @@ impl NotPeople {
         self.holds_handle(c) || self.excludes_name(&c.name)
     }
 
-    /// Whether a candidate is one never proposed: by its folded name, a
-    /// name of software (a word one of the names beside a [`SOFTWARE`] word:
-    /// an agent's "Gull" in "Gull bot", "openclaw-control-ui"; or a "bot"
-    /// word alone: "bot-this-assistant"), or any of its handles.
+    /// Whether a candidate is one never proposed: by its folded name, or any of its handles. Whether another name is a
+    /// program's ("Gull bot") the judge says (`people.v2`'s `real`).
     pub fn excludes(&self, c: &PersonCandidate) -> bool {
         one_ascii_character(&c.name)
             || self.excludes_name(&c.name)
@@ -337,12 +331,7 @@ impl NotPeople {
 
     /// Whether a name alone is one never proposed ([`NotPeople::excludes`]).
     pub fn excludes_name(&self, name: &str) -> bool {
-        let folded = fold(name);
-        let words: Vec<&str> = name_words(&folded).collect();
-        let software = words.iter().any(|w| SOFTWARE.contains(w));
-        self.names.contains(&folded)
-            || words.contains(&"bot")
-            || (software && words.iter().any(|w| self.names.contains(*w)))
+        self.names.contains(&fold(name))
     }
 }
 

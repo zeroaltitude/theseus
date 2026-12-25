@@ -73,13 +73,19 @@ fn feedback_is_proposed_never_live_and_kept_for_its_persona_alone() {
             .proposals
     };
 
+    let run = |dry| {
+        let p = import(dry);
+        c.persona_import(&p, c.persona_look(&p).unwrap(), &Default::default())
+            .unwrap()
+    };
+
     // A dry run says what it would propose and files nothing.
-    let dry = c.persona_import(&import(true)).unwrap();
+    let dry = run(true);
     assert_eq!(dry.proposals.len(), 3);
     assert!(open().is_empty());
 
     // The import files three proposals and not one record.
-    let done = c.persona_import(&import(false)).unwrap();
+    let done = run(false);
     assert_eq!(done.proposals.len(), 3, "{:?}", done.proposals);
     assert!(
         live().is_empty(),
@@ -98,7 +104,7 @@ fn feedback_is_proposed_never_live_and_kept_for_its_persona_alone() {
     assert!(rows.iter().any(|(_, r)| r.is_kind("persona.imported")));
 
     // Importing again proposes nothing new.
-    let again = c.persona_import(&import(false)).unwrap();
+    let again = run(false);
     assert!(again.proposals.is_empty() && again.proposals_known == 3);
     assert_eq!(open().len(), 3);
 
@@ -124,7 +130,7 @@ fn feedback_is_proposed_never_live_and_kept_for_its_persona_alone() {
     let gone = c.standing_dismiss(&answer(&brevity.id), cli()).unwrap();
     assert!(gone.record.is_none() && gone.proposal.state == "dismissed");
     assert_eq!(live().len(), 1);
-    let third = c.persona_import(&import(false)).unwrap();
+    let third = run(false);
     assert!(third.proposals.is_empty() && third.proposals_known == 3);
     let all = c
         .standing_proposals(
@@ -177,4 +183,49 @@ fn a_persona_scope_names_a_configured_persona() {
         "{}",
         e.message
     );
+}
+
+/// Which feedback is an order the judge says, asked once about each: never for a preview, and not again when the same
+/// notes come once more. A kept one is a record of its kind.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_judge_says_which_feedback_is_an_order_and_is_asked_once() {
+    use theseus_judge::fake::{FakeJev, Scripted as Jev};
+    use theseus_protocol::{method, PersonaImportResult, StandingKind};
+    let jev = FakeJev::start().unwrap();
+    let kind = |option: &str| Jev::Choice {
+        option: option.into(),
+        confidence: 0.95,
+    };
+    jev.script_when("metres", None, "kind", kind("order"));
+    jev.script("kind", kind("none"));
+    let r = crate::tests_judge::rig_with(vec![], Some(&jev), |c| {
+        c.judge.packs.remove(crate::judge::inbound::DIRECTIVE_PACK);
+        c.personas.insert(
+            "wren".into(),
+            PersonaConfig {
+                files: vec![crate::personas::test_soul("wren")],
+                ..Default::default()
+            },
+        );
+    });
+    crate::tests_judge::warm(&r.core);
+    let run = async |dry| {
+        let p = serde_json::to_value(import(dry)).unwrap();
+        let got = crate::import::tests::call(&r.core, method::PERSONA_IMPORT, p).await;
+        serde_json::from_value::<PersonaImportResult>(got.unwrap()).unwrap()
+    };
+    assert_eq!(run(true).await.proposals.len(), 3);
+    assert_eq!(jev.seen().len(), 0, "a preview asks nobody");
+    let got = run(false).await.proposals;
+    assert_eq!(jev.seen().len(), 3);
+    for p in &got {
+        let order = p.text.contains("metres");
+        assert_eq!(p.kind == StandingKind::Order, order, "{p:?}");
+    }
+    let again = run(false).await;
+    assert_eq!((again.proposals.len(), again.proposals_known), (0, 3));
+    assert_eq!(jev.seen().len(), 3, "nothing is asked twice");
+    let metres = got.iter().find(|p| p.text.contains("metres")).unwrap();
+    let kept = r.core.standing_keep(&answer(&metres.id), cli()).unwrap();
+    assert_eq!(kept.record.unwrap().kind, StandingKind::Order);
 }

@@ -224,8 +224,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     never deleted): the render leaves it out, and so does the check (theseus-783a). The
     precedence line (`PRECEDENCE`) follows the persona and the assembly note in the header. Headers written from 35a
     on (§2.11's testimony): an item's names its origin and place (`TurnRunner::place_name`,
-    `recall::render::item_header`) and ends `volatile: as of <date>, unverified` when its shown text holds one by the
-    labeler's rule; a summary's names its positions and model; a synthesis's sources name their places too. A frozen
+    `recall::render::item_header`) and the day it was said; a summary's names its positions and model; a synthesis's sources name their places too. A frozen
     header never changes. Tests: `tests_situation.rs`, `compiler::situation::tests`, `recall::render::tests`.
 - **Places** (the place rule, theseus-nbsh; it replaced 19a's labels on nodes): `places.rs`. Every place a session
   speaks in is private or shared. Private: the CLI and the web UI (no place), a DM with an owner (`Config::owners_for`),
@@ -377,13 +376,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
 - **The owner card** (theseus-slvl.6; no store format change then: META keys and two ledger kinds; live learning, theseus-6f8t0, is store format 51; `card/`, `rpc/card.rs`,
   `fact/card.rs`, `config/card.rs`, wire `theseus_protocol::card`): standing's facts and preferences, filled from the
   imported history one question at a time. `card::evidence` reads the archive's evidence by labels (a USER-style file, a
-  feedback note, a `sop` book hint, a `decision_or_preference` triage) and **never a partner-confidential episode: the
-  label is checked from the session record before any node is read** (counted as `withheld`); only operator text in a
+  feedback note, a `sop` book hint, a `decision_or_preference` triage), whatever its sensitivity; only operator text in a
   conversation, operator and agent text in a note, never outside text. `card::cluster` (pure) splits lines, joins
   near-duplicates by content-word overlap through an inverted index, ranks by distinct sources then recency, and says a
   cluster is fresh while most of its episodes are not in the seen set (every proposal's sources and every episode sent
   in a call, `card.sent.<call>`). `card::ask` is the request (`[card] profile`, Haiku; one tool, `state_cards`; scrubbed)
-  and the parse (a statement must cite an episode its cluster showed, must not copy a line, one a cluster). `card::run`
+  and the parse (a statement must cite an episode its cluster showed, one a cluster). `card::run`
   (`Core::card_run`, behind `card.propose` and the nightly tender): at most `MAX_CALLS` calls of `BATCH` clusters, each
   reserved on `[card] day_usd` and the day ceiling first, one frame a call (proposals, the sent episodes, the job's
   state, the `card.proposed` spend row); a statement repeating a live standing record or any proposal's words
@@ -397,13 +395,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   The proposals are queue rows with owner-ask's words and options, not parked executions: thirty of those would hold
   thirty executions for a fortnight. The nightly tender (`card/tender.rs`) is the learning tender's `due` held to
   `[card] every_days` for the archive pass, which is off once `card.done`; the live pass runs every night at the same
-  hour for as long as `[card] observe` is on, done or not. **Drafting** (theseus-ly75u): before clustering, `evidence::kept` drops a
-  note's line addressed to an assistant about running itself (`addressed`: "you" as its reader, or a session's
-  machinery, matched on word boundaries by `has_phrase` as `one_task` is; a bare "heartbeat" or "bootstrap" counts only in a line that also says "you"), keeps only the owner's lines (`about_owner`: a pronoun, "the owner", a third-person verb, or a name then one, "Mara prefers", "Mara is", unless the first word is a setup-file order or determiner from `NOT_A_NAME`) of an assistant's setup file (`setup_file`: soul, identity,
-  bootstrap, agents, memory, heartbeat, tools, a dated daily log), and drops any line of one task, repository, branch or
-  run (`one_task`); the result counts them (`setup`, `one_task`). The tool's `scope` takes `one_task`, which `parse`
-  drops and counts (no scope is that narrow); `parse` also drops a thin statement (under two content words) and one
-  that lost the "on whose behalf" of the lines of the episodes it cites (`turned`). The tool's `conflicts` names a call's clusters a statement contradicts, and
+  hour for as long as `[card] observe` is on, done or not. **Drafting** (issue 174, number 9): before a batch of
+  clusters is paid for, the judge is asked which surely say nothing lasting about the owner (`Core::card_about_him`, `about_owner.v1`,
+  each group with where it stands; a group with a partner's episode is not asked about): those are marked seen, counted
+  (`not_about_him`) and never asked about again. No answer: they go on to the draft. The tool's `scope` takes `one_task`, which `parse`
+  drops and counts (no scope is that narrow). The tool's `conflicts` names a call's clusters a statement contradicts, and
   `run::settle_conflicts` keeps the better supported of each pair and notes the other (`CardProposeResult.conflicts`). A later call of one run lists the run's earlier proposals after its clusters as `P1`, `P2`, … (`Job.earlier`, in the user message only: the system text and the tool stay the same bytes); a statement the model says conflicts with one is not offered and is noted the same way, and the call's privacy routing covers those proposals' clusters' sessions. `card.answer` refuses a decline that carries a `scope`.
   **Scope**: `card.answer {scope}` (`StandingScope::from_words`, the one parser of `words()`'s forms) sets a keep's or
   an edit's scope; option `scope` on a kept proposal writes its record again there (`standing.add` with `replaces`,
@@ -831,7 +827,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   to who started the turn. Its note is staged as the fetch starts and says only that.
   **Reversibility** (theseus-p5kln, row B6 `theseus-2yowd`; `toolrun/reversible.rs`, `judge/undo.rs`,
   `judge/undo/state.rs`; `[judge] reversibility`, on by default, the owner's word 2026-11-12; the design of the
-  consumption is `docs/design/undo-v1.md`): `undo.v3` (undo.v2 until issue 97) is asked ONCE for a planned call, on the gate's own path
+  consumption is `docs/design/undo-v1.md`): `undo.v4` (undo.v3 until issue 179) is asked ONCE for a planned call, on the gate's own path
   (`judge_undo`, at most `undo::WAIT`, 300 ms, the pack's own `on_path_p95` bar), at **0d**, which sits AFTER every
   outright refusal (`ToolRuntime::refusals`) and BEFORE the order, so a call the gate was going to refuse never has
   its argv, its paths or the bytes it was about to write sent to a model. Its verdict is consumed TWICE, on opposite
@@ -1906,12 +1902,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     **The effort** (route.v10, theseus-h66v4, row 6 theseus-kn9or deleted the bounds, the high-effort gate, the routed
     profile's floor, `effort_fixed`'s clamp, the confidence bars and the `floored`, `gated`, `held_high*` and
     `applied_unsure` reasons; `[routing] high_effort_confidence`, `effort_bounds`, `effort_confidence` and
-    `effort_floor_confidence` load, warn once and do nothing): `effort.v2` is asked in the same inbound batch as the
+    `effort_floor_confidence` load, warn once and do nothing): `effort.v3` is asked in the same inbound batch as the
     model (theseus-h66v4.6) and its answer is laid over the route verdict by `inbound::verdict_of`;
     `routing/effort.rs::decide_open` decides, purely: Jev's level, when its answer reached the question's
     confirm bar, is the effort, whatever the level (`applied`); an answer under the bar is **that pack's own
     `no_match`, `high`, for every model** (reason word `no_match`; `effort::NO_MATCH`, held equal to the pack's by a
-    test), never the model's own default effort, which differs for Haiku, Opus and Flash — `effort.v2` has no
+    test), never the model's own default effort, which differs for Haiku, Opus and Flash — `effort.v3` has no
     `default` option and the `model_default` reason word is gone (theseus-h66v4.6.1); only for a model whose catalog
     row takes effort, else the answer is recorded and the request carries none (`no_effort`); a pin or a
     late (carried) verdict leave the profile's own.
@@ -2184,7 +2180,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   needs its key, as it needs three more (`config/needs.rs`; `docs/design/needs.md`). `features.rs` words health's first
   line (`HealthResult.features`: memory, Jev with routing on or off, the scrub, the daily ceiling, and what a
   scratch Theseus goes without), which `theseusd check` prints too. Memory on also means the memory pass
-  after each turn and the nightly dream's guidance (`synth_limit_usd_per_day`). Tests:
+  after each turn, the night's sort of what it wrote down (`memory_pass/night.rs`, `keep.v1`, `docs/design/what-memory-keeps.md`)
+  and the nightly dream's guidance (`synth_limit_usd_per_day`). Tests:
   `config/tests_fresh.rs`, `tests_fresh_recall.rs`, `features::tests`. A test that counts Jev's calls, frames or
   transcript reads sets `memory.mode = Off` (the judge rigs do), and a daemon test's `safe_note` sets
   `[judge] enabled = false`, so no test daemon turns the judge on from a stand-in key.

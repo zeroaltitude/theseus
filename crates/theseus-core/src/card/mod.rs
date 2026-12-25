@@ -23,12 +23,9 @@
 //!   edit or end it, `rpc/card_stale.rs`), Add, and Pattern (the same
 //!   preference or decision in `pattern_sessions` conversations). Only the
 //!   owner's answer keeps, edits or ends a record.
-//! - **Labels are respected, before any call.** An episode labelled
-//!   `partner-confidential` (or naming a partner codename) is counted and
-//!   never read: its text is in no cluster and no request. Outside text is
-//!   never evidence. A `personal` episode may be read: the card is private
-//!   (standing's privacy rule shows a shared place that its preferences and
-//!   facts are withheld, never their text).
+//! - **Whatever its label.** A `partner-confidential` episode is read as any other (anything goes, 2026-11-22), and only
+//!   the judge is not asked about it (`run.rs`). Outside text is never evidence. The card is private
+//!   (standing's privacy rule shows a shared place that its preferences and facts are withheld, never their text).
 //! - **Budgeted.** Every call reserves its worst case first, on the day's
 //!   `[card] day_usd` and the daemon's day ceiling; a call that would pass
 //!   either is not made (`stopped: budget`), and the cost is a `card.proposed`

@@ -339,7 +339,7 @@ strategies.
   2 seconds, whichever comes first. _(As built, 2026-10-04, Part III Item 136: on the pass's own task, and written only between turns (theseus-ms5m, the owner's decision 10): when no turn has run anywhere in the daemon for 500 ms; after 120 s of waiting, at any moment with no turn running; after 600 s of turns running all the while, beside them, the one case in which a pass frame can land inside a turn. A node not yet embedded is asked again for at most 4 s a pass, then left for its session's next pass. Nothing runs on the start path: a session's first pass reads back what was done from its own rows.)_
 - **Who is eligible** (§5.2): human and agent messages, tool results, summaries, syntheses, lessons. Never
   `Recall` nodes, harness lines, judgments, manifests, or ledger rows. _(As built by 31a: user and assistant messages and tool results with text, and, by decision 10, a non-empty compaction `Summary` (written by the harness), labeled as a reply is and with its range's trust; never a `Recall`, a tool call, or an `Arrangement`, whose text is its sources'.)_
-- **Labels, the deterministic baseline:**
+- **Labels, the deterministic baseline** _(gone since issue 174, number 9, but for `about` and `trust`: what a thing is worth and whether it corrects another the judge says at night, [`what-memory-keeps.md`](what-memory-keeps.md); the volatile mark and an item's outcome are gone):_
 
   | Label | Rule |
   |---|---|
@@ -650,7 +650,7 @@ early signal, because each item runs under every arm.
 - **Testimony.** Recall notes and summaries render with their as-of (date and position) and origin (place,
   author, model). A summary's header reads like `[Summary of 212 earlier messages, 2026-09-20 to 2026-09-27,
   written by glm]`. _(As built 2026-10-05; Part III Item 183: a recalled item's header, frozen at recall, names its origin (`a message from <author>`, or `a reply by <model>`), its place (the bound place's name, its target, or `<session> on the CLI or the web UI`), its UTC time and its position: `a reply by glm-5.3-flash in #harbor, 2026-09-30 14:34 UTC (as of @18231)`. A new summary's header names its range's positions and the model that wrote it: `[Summary of 6 earlier messages, 2026-09-20 to 2026-09-27 (@120 to @4810), written by glm on glm-5.3-flash]`. Consolidation's synthesis sources name their places too. Old headers render their stored bytes.)_
-- **Volatile values** render "as of <date>, unverified", unless re-derived in the same compile. LiveFact
+- **Volatile values** _(the mark went with the list of words that gave it, issue 174, number 9; each item still says when it was said)_ render "as of <date>, unverified", unless re-derived in the same compile. LiveFact
   probes, which re-derive them, are filed. _(As built 2026-10-05; Part III Item 183: an item whose shown text holds a volatile value, by the memory pass's own rule (§2.6) over that text, ends its header `, volatile: as of <the source's UTC date>, unverified`; the `commit:` entity reason, which needs the tender's extractor, cannot fire at recall. Summaries carry dates but no mark, and "unless re-derived" is not built.)_
 - **Lessons (35b)**, as an arm:
   - `Lesson { situation, reflex, instead, because, scope, stage, warrant, reverify }`, in `sys:memory`;

@@ -313,6 +313,8 @@ The clipping is silent. When the parameters become configurable, the loader says
 
 ### 5.2 The memory pass
 
+_(Since 2026-12-25, issue 174, number 9: after a turn the pass writes down what each node names and whose text it is, and links near-duplicates; what a node is worth, and whether it sets an older one right, the judge says once a night, `keep.v1`. `docs/design/what-memory-keeps.md`.)_
+
 1. Jev `memory.v1` labels each new node: kind (preference · fact · decision · procedure · episode · transient · other), durability, `about` targets, trust.
 2. Policy: transient and low-durability nodes stay heat-managed; secrets and external untrusted text never become durable without operator confirmation.
 3. `gate()` assigns initial retention, merges by adding `same_entity` edges (the duplicate node remains; the edge routes recall to the canonical one), and flags contradictions with `contradicts` plus `supersedes` when the human is the source. "Drop" means starting retention at the floor so the node is cold from birth; it does not mean deletion.

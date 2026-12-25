@@ -45,7 +45,9 @@ fn rig_with(fake: FakeProvider, tweak: impl FnOnce(&mut Config)) -> Rig {
     tweak(&mut cfg);
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = Arc::new(fake);
-    let core = Core::build(crate::rpc::Parts::for_tests(cfg, fake.clone(), store)).unwrap();
+    let mut parts = crate::rpc::Parts::for_tests(cfg, fake.clone(), store);
+    parts.secrets = crate::tests_judge::board();
+    let core = Core::build(parts).unwrap();
     Rig {
         core,
         fake,
@@ -68,7 +70,7 @@ async fn import(c: &Arc<Core>, eps: &[Value]) {
         lines: lines(eps),
         batch: None,
         batches: None,
-        notes: None,
+        write_notes: false,
     };
     let got = call(c, method::IMPORT_EPISODES, serde_json::to_value(p).unwrap())
         .await
@@ -251,8 +253,7 @@ async fn a_proposed_card_call_is_inside_the_day_ceilings_spend() {
 }
 
 /// A second run over the same history proposes nothing and asks nothing.
-/// (Planted revert: forget the sent episodes and the open proposals' sources
-/// in `state::seen`, and the second run calls again.)
+/// (Planted revert: forget what was sent in `state::lines`, and the second run calls again.)
 #[tokio::test]
 async fn a_second_run_proposes_nothing_new() {
     let r = rig(vec![two(), two()], |_| {});
@@ -1022,28 +1023,104 @@ async fn archive_with_setup(r: &Rig) {
     import(&r.core, &eps).await;
 }
 
-/// An assistant's setup note gives no lines, a USER file gives only its
-/// owner line, a one-task line is dropped before any call, and the run's
-/// result counts both. (Planted revert: `evidence::kept` keeps every line,
-/// and the setup lines reach the request and the counts are 0.)
-#[tokio::test]
-async fn an_assistants_setup_and_one_tasks_words_are_no_evidence() {
-    let r = rig(vec![two()], |_| {});
+/// The judge is asked about the groups of lines a call would be paid for: what it is sure says nothing lasting about the
+/// owner never reaches the model, is counted, and is not asked about again. A group with a partner's episode is not sent
+/// to the judge, and goes on as it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_not_about_him_is_sorted_out_by_the_judge_once() {
+    use theseus_judge::fake::{FakeJev, Scripted as Jev};
+    let jev = FakeJev::start().unwrap();
+    jev.script("about_owner", Jev::Noul(0.03));
+    let r = rig(vec![two(), two()], |c| {
+        crate::test_support::judged_by(c, &jev);
+        c.judge.packs.remove(crate::judge::keep::ABOUT_OWNER_PACK);
+    });
     archive_with_setup(&r).await;
+    r.core.runner.judge.read_ladder();
     let got = propose(&r).await;
-    let sent = bodies(&r);
-    assert_eq!(sent.len(), 1, "{got:?}");
-    let leaked = fixture::SETUP_LINES
-        .iter()
-        .chain([&fixture::HELPER_LINE, &fixture::ONE_TASK_LINE]);
-    for line in leaked {
-        assert!(!sent[0].contains(line), "{line} reached the model");
+    assert!(got.not_about_him > 0, "{got:?}");
+    // What was asked about is out; the partner's group was not asked about, and is what the model reads.
+    let sent = bodies(&r).concat();
+    assert!(sent.contains(fixture::SECRET), "{got:?}");
+    for line in fixture::SETUP_LINES {
+        assert!(!sent.contains(line), "{line} reached the model");
     }
+    let states: String = (jev.seen().iter())
+        .map(|s| s.body["state"].to_string())
+        .collect();
     assert!(
-        sent[0].contains(fixture::OWNER_LINE),
-        "the owner's line did"
+        states.contains("lantern-setup.md: "),
+        "told where it stands"
     );
-    assert_eq!((got.setup, got.one_task), (4, 1), "{got:?}");
+    assert!(!states.contains(fixture::SECRET), "a partner's stays here");
+    let before = jev.seen().len();
+    let again = propose(&r).await;
+    assert_eq!(again.not_about_him, 0, "{again:?}");
+    assert_eq!(jev.seen().len(), before, "nothing is asked twice");
+}
+
+/// An archive whose every drafting call fails, judged by `jev`.
+async fn failing(jev: &theseus_judge::fake::FakeJev) -> Rig {
+    let r = rig(vec![Scripted::tools("", &[]); 3], |c| {
+        crate::test_support::judged_by(c, jev);
+        c.judge.packs.remove(crate::judge::keep::ABOUT_OWNER_PACK);
+    });
+    archive_with_setup(&r).await;
+    r.core.runner.judge.read_ladder();
+    r
+}
+
+/// The number the assistant's line had among those `jev` was asked about.
+fn helpers_number(jev: &theseus_judge::fake::FakeJev) -> Value {
+    let notes = jev.seen().into_iter().flat_map(|s| {
+        let state = &s.body["state"];
+        let v = state
+            .as_str()
+            .map(|s| serde_json::from_str::<Value>(s).unwrap());
+        let v = v.unwrap_or_else(|| state.clone());
+        v["notes"].as_array().cloned().unwrap_or_default()
+    });
+    let is_it = |n: &Value| {
+        n["text"]
+            .as_str()
+            .is_some_and(|t| t.contains(fixture::HELPER_LINE))
+    };
+    notes.into_iter().find(is_it).unwrap()["note"].clone()
+}
+
+/// A file with two things to say, one of them not about the owner: what the judge says of that one never costs the other,
+/// when the call for it fails. It is read again, and not judged again. (Planted revert: remember the file, or no answer
+/// but a no.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_line_that_is_not_about_him_takes_no_other_line_of_its_file_with_it() {
+    use theseus_judge::fake::{FakeJev, Scripted as Jev};
+    let unsure = FakeJev::start().unwrap();
+    unsure.script("about_owner", Jev::Noul(0.5));
+    let r = failing(&unsure).await;
+    let got = propose(&r).await;
+    assert_eq!((got.not_about_him, got.calls), (0, 1), "{got:?}");
+    let asked = unsure.seen().len();
+    let again = propose(&r).await;
+    assert_eq!((again.fresh, again.calls), (got.fresh, 1), "{again:?}");
+    assert_eq!(unsure.seen().len(), asked, "nothing is asked twice");
+
+    let jev = FakeJev::start().unwrap();
+    let helper = format!("about_owner.{}", helpers_number(&unsure));
+    jev.script_when(fixture::HELPER_LINE, None, &helper, Jev::Noul(0.03));
+    jev.script("about_owner", Jev::Noul(0.5));
+    let r = failing(&jev).await;
+    let got = propose(&r).await;
+    assert_eq!((got.not_about_him, got.calls), (1, 1), "{got:?}");
+    let sent = bodies(&r).concat();
+    assert!(sent.contains(fixture::OWNER_LINE) && !sent.contains(fixture::HELPER_LINE));
+    let done = state::lines(&r.core.store, state::SENT_PREFIX).unwrap();
+    assert_eq!(
+        done.len(),
+        1,
+        "the one line, and no more of its file: {done:?}"
+    );
+    let again = propose(&r).await;
+    assert_eq!(again.fresh + 1, got.fresh, "{again:?}");
 }
 
 /// The model's `one_task` mark drops a statement (an invented project's

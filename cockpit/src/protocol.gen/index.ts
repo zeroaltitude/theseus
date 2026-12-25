@@ -474,7 +474,6 @@ export type * from './NodeListResult';
 export type * from './NodeReachParams';
 export type * from './NodeReachResult';
 export type * from './NodeWritten';
-export type * from './NotesWrite';
 export type * from './Notice';
 export type * from './Notification';
 export type * from './ObservationKind';

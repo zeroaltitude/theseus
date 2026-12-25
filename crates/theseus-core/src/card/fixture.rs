@@ -115,7 +115,7 @@ pub fn export_text(now_ms: u64) -> String {
     out
 }
 
-/// An assistant's own setup note (theseus-ly75u): every line speaks to the
+/// An assistant's own setup note: every line speaks to the
 /// assistant about running itself, so none is evidence about the owner.
 pub const SETUP_LINES: [&str; 3] = [
     "You are the lantern keeper's helper and you answer in a calm voice",

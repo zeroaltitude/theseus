@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use theseus_protocol::{PersonaImportParams, StandingKind};
 
-use super::run::{check_name, digest, import};
+use super::run::{check_name, digest, import, look};
 use super::{card, feedback, split, Manifest};
 
 fn fixture(agent: &str) -> PathBuf {
@@ -25,9 +25,16 @@ fn params(agent: &str, name: &str, dry: bool) -> PersonaImportParams {
 }
 
 fn run(state: &Path, agent: &str, name: &str, dry: bool) -> theseus_protocol::PersonaImportResult {
-    import(state, &params(agent, name, dry), &names(), 64 * 1024, 1_000)
-        .unwrap()
-        .0
+    let p = params(agent, name, dry);
+    import(
+        state,
+        &p,
+        look(&p, &names(), 64 * 1024).unwrap(),
+        &Default::default(),
+        1_000,
+    )
+    .unwrap()
+    .0
 }
 
 /// The carried files are the workspace's bytes: CRLF, curly quotes, a missing
@@ -82,13 +89,37 @@ fn a_later_import_is_a_new_version_and_the_old_bytes_are_kept() {
         name: "wren".into(),
         ..Default::default()
     };
-    let one = import(state.path(), &p, &names(), 64 * 1024, 1).unwrap().0;
+    let one = import(
+        state.path(),
+        &p,
+        look(&p, &names(), 64 * 1024).unwrap(),
+        &Default::default(),
+        1,
+    )
+    .unwrap()
+    .0;
     assert_eq!(one.version, 1);
-    let again = import(state.path(), &p, &names(), 64 * 1024, 2).unwrap().0;
+    let again = import(
+        state.path(),
+        &p,
+        look(&p, &names(), 64 * 1024).unwrap(),
+        &Default::default(),
+        2,
+    )
+    .unwrap()
+    .0;
     assert!(again.unchanged && again.version == 1);
     let old = std::fs::read(Path::new(&one.dir).join("SOUL.md")).unwrap();
     std::fs::write(ws.path().join("SOUL.md"), b"# Soul\n\nA new line.\n").unwrap();
-    let two = import(state.path(), &p, &names(), 64 * 1024, 3).unwrap().0;
+    let two = import(
+        state.path(),
+        &p,
+        look(&p, &names(), 64 * 1024).unwrap(),
+        &Default::default(),
+        3,
+    )
+    .unwrap()
+    .0;
     assert_eq!(two.version, 2);
     assert!(two.files.iter().any(|f| f.rel == "SOUL.md" && f.changed));
     assert_eq!(
@@ -152,7 +183,15 @@ fn the_importer_splits_a_big_file_and_reports_it() {
         name: "big".into(),
         ..Default::default()
     };
-    let r = import(state.path(), &p, &names(), 64 * 1024, 1).unwrap().0;
+    let r = import(
+        state.path(),
+        &p,
+        look(&p, &names(), 64 * 1024).unwrap(),
+        &Default::default(),
+        1,
+    )
+    .unwrap()
+    .0;
     assert_eq!(r.over_limit.len(), 1);
     assert_eq!(r.over_limit[0].rel, "AGENTS.md");
     let parts: Vec<_> = r.files.iter().filter(|f| f.part_of.is_some()).collect();
@@ -181,7 +220,9 @@ fn an_import_that_would_split_a_known_value_is_refused_before_anything_is_writte
         name: "split".into(),
         ..Default::default()
     };
-    let err = import(state.path(), &p, &names(), 32, 1).unwrap_err();
+    let err = look(&p, &names(), 32)
+        .and_then(|plan| import(state.path(), &p, plan, &Default::default(), 1))
+        .unwrap_err();
     let said = format!("{err:#}");
     assert_eq!(
         said,
@@ -227,11 +268,13 @@ fn the_card_draft_is_deterministic_and_marked_a_draft() {
 #[test]
 fn feedback_items_become_proposals_by_shape() {
     let state = tempfile::tempdir().unwrap();
+    // The judge's word on which are rules; the rest are wishes.
+    let rules = ["Never pad an answer with a recap of the question.".to_string()].into();
     let (r, props) = import(
         state.path(),
         &params("wren", "wren", false),
-        &names(),
-        64 * 1024,
+        look(&params("wren", "wren", false), &names(), 64 * 1024).unwrap(),
+        &rules,
         1,
     )
     .unwrap();
@@ -244,7 +287,7 @@ fn feedback_items_become_proposals_by_shape() {
         "{texts:?}"
     );
     assert!(texts.contains(&(
-        StandingKind::Order,
+        StandingKind::Preference,
         "Always give tide heights in metres, not feet."
     )));
     assert!(texts.contains(&(
@@ -258,8 +301,8 @@ fn feedback_items_become_proposals_by_shape() {
     let again = import(
         state.path(),
         &params("wren", "wren", true),
-        &names(),
-        64 * 1024,
+        look(&params("wren", "wren", true), &names(), 64 * 1024).unwrap(),
+        &rules,
         2,
     )
     .unwrap()
@@ -290,7 +333,9 @@ fn a_bad_name_or_an_empty_workspace_is_refused() {
         name: "x".into(),
         ..Default::default()
     };
-    let e = import(state.path(), &p, &names(), 64 * 1024, 1).unwrap_err();
+    let e = look(&p, &names(), 64 * 1024)
+        .and_then(|plan| import(state.path(), &p, plan, &Default::default(), 1))
+        .unwrap_err();
     assert!(format!("{e:#}").contains("none of the persona files"));
     assert_eq!(digest(b"a").len(), 16);
 }

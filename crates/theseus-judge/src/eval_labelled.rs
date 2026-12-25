@@ -89,6 +89,8 @@ const HELP_V1: &str = include_str!("../fixtures/eval/help.v1.json");
 
 /// The sets of issue 179, each for a pack that had none, written before it was first measured on them. Everything in
 /// them is invented; `people.v2`'s are issue 117's, `same_fault.v1`'s issue 160's.
+const ABOUT_OWNER_V1: &str = include_str!("../fixtures/eval/about_owner.v1.json");
+const KEEP_V1: &str = include_str!("../fixtures/eval/keep.v1.json");
 const ALLOW_SAID_V1: &str = include_str!("../fixtures/eval/allow_said.v1.json");
 const CLASSIFY_V6: &str = include_str!("../fixtures/eval/classify.v6.json");
 const DELAY_V1: &str = include_str!("../fixtures/eval/delay.v1.json");
@@ -110,6 +112,7 @@ const UNDO_V4: &str = include_str!("../fixtures/eval/undo.v4.json");
 
 /// Every labelled set, by its pack: the files whose cases it is, in order.
 pub const SETS: &[(&str, &[&str])] = &[
+    ("about_owner.v1", &[ABOUT_OWNER_V1]),
     ("allow_said.v1", &[ALLOW_SAID_V1]),
     ("call_kind.v1", &[CALL_KIND_V1]),
     ("classify.v4", &[CLASSIFY_V4]),
@@ -131,6 +134,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("filing.v1", &[FILING_V1]),
     ("focus.v1", &[FOCUS_V1]),
     ("help.v1", &[HELP_V1]),
+    ("keep.v1", &[KEEP_V1]),
     ("loop.v3", &[LOOP_V3]),
     ("name_it.v1", &[NAME_IT_V1]),
     ("onto.v2", &[ONTO_V2]),

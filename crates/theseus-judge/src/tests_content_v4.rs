@@ -17,6 +17,46 @@ fn q<'a>(p: &'a crate::pack::Pack, n: &str) -> &'a QuestionDef {
     p.question(n).unwrap_or_else(|| panic!("{n}"))
 }
 
+/// `content.v5` (issue 179) says in other words what is an organisation's matter and what is not, and changes nothing else.
+#[test]
+fn content_v5_changes_the_words_of_confidential_alone() {
+    let (v4, v5) = (
+        crate::pack::retired("content.v4").unwrap(),
+        crate::pack::by_name("content.v5").unwrap(),
+    );
+    let mut said_as_before = (*v5).clone();
+    let changed = (said_as_before.questions.iter_mut())
+        .find(|q| q.id == "confidential")
+        .unwrap();
+    let before = q(&v4, "confidential");
+    assert_ne!(changed.options, before.options);
+    for (o, was) in changed.options.iter_mut().zip(&before.options) {
+        assert_eq!(o.id, was.id);
+        o.means.clone_from(&was.means);
+    }
+    assert_eq!(said_as_before.questions, v4.questions);
+    assert_eq!(
+        (
+            v5.point,
+            v5.builder,
+            v5.baseline,
+            v5.action,
+            v5.state_cap_tokens,
+            v5.sample,
+            &v5.rollback
+        ),
+        (
+            v4.point,
+            v4.builder,
+            v4.baseline,
+            v4.action,
+            v4.state_cap_tokens,
+            v4.sample,
+            &v4.rollback
+        )
+    );
+}
+
 /// `content.v4` (theseus-3i6d1) changes exactly one question. The owner's
 /// words are the specification: "this shouldn't be 'is it personal' it should
 /// be 'is this specifically sensitive information that would not be

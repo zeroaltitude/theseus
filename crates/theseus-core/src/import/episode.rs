@@ -58,8 +58,7 @@ pub const VESTIGE_SOURCE: &str = "vestige";
 /// [`DIGESTED_SOURCES`] and never reaches `append`.
 ///
 /// Every episode of this source goes through `notes::refused` before it is
-/// written: nothing is, without the owner's say (issue 127), and the rule decides the rest
-/// (`docs/design/agent-notes-rule.md`).
+/// written: nothing is, without the owner's say (issue 127; `docs/design/what-memory-keeps.md`).
 pub const NOTES_SOURCE: &str = "agent-notes";
 
 /// The source a GitHub issue comes in under (`b4-theseus-holds-its-own-notes`,
@@ -74,8 +73,7 @@ pub const NOTES_SOURCE: &str = "agent-notes";
 /// the read path takes JSON a person's own `gh` produced.
 ///
 /// It is NOT gated by the agent notes' say: a row or an issue is durable until it
-/// is retired, so the durable-versus-run-state rule does not judge it (the
-/// owner, 2026-11-12: the Beads rows and the GitHub issues are a yes).
+/// is retired (the owner, 2026-11-12: the Beads rows and the GitHub issues are a yes).
 pub const ISSUES_SOURCE: &str = "github-issues";
 
 /// The sources whose message digests the daemon computes itself, over the text

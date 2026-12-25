@@ -115,7 +115,6 @@ fn used(core: &Core, sid: &str, recall_id: &str, node_id: &str, yes: bool) {
         node_id,
         source_session: "ses_src",
         used: &u,
-        outcome: None,
         entities_unavailable: None,
     };
     let row = crate::fact::row(&f, Some(sid), None)

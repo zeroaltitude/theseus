@@ -44,12 +44,16 @@ pub fn new_records(
     found: &[ProposedStanding],
     now_ms: u64,
 ) -> Result<(Vec<NewRecord>, Vec<StandingProposal>, u32)> {
-    let known: std::collections::BTreeSet<String> = all(store)?.into_iter().map(|p| p.id).collect();
+    // The words decide, whichever kind they were proposed as.
+    let known: std::collections::BTreeSet<String> = (all(store)?.into_iter())
+        .filter(|p| p.persona == persona)
+        .map(|p| p.text)
+        .collect();
     let mut records = Vec::new();
     let mut fresh = Vec::new();
     let mut seen = 0;
     for f in found {
-        if known.contains(&f.id) {
+        if known.contains(&f.text) {
             seen += 1;
             continue;
         }

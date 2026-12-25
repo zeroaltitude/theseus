@@ -792,8 +792,13 @@ async fn shared_states_ride_one_call_and_split_its_cost_by_question_count() {
     assert!(
         ids.contains(&"probe.v1/cause".to_string()) && ids.contains(&"probe.v2/cause".to_string())
     );
+    // Every request asks the one version, whatever the pack.
+    for s in &seen {
+        assert_eq!(s.body["model"], price::JEV_MODEL);
+    }
     for j in &js {
         assert!(j.actionable(), "{:?}", j.outcome);
+        assert_eq!(j.model, price::JEV_MODEL);
         assert_eq!(j.answers.len(), 4);
         assert_eq!(j.context["session"], "s1");
     }

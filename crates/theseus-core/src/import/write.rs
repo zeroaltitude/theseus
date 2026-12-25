@@ -327,10 +327,8 @@ fn take(
     (frame, counts, seen): (&mut Frame, &mut Counts<'_>, &mut BTreeMap<String, String>),
     (gate, cuts): (&notes::Gate, &Cuts),
 ) -> Result<Took> {
-    // The agent-notes gate is asked FIRST, before any read: a note the
-    // missing say or the durable-versus-run-state rule holds back costs one
-    // pure reading and no store work, and the refusal carries that reading,
-    // which is what makes a batch without the say a preview (`import/notes.rs`).
+    // The agent-notes gate is asked FIRST, before any read: a note without the owner's say costs no store work
+    // (`import/notes.rs`).
     if let Some(why) = notes::refused(&e, gate) {
         return Ok(Took::Refused(why));
     }

@@ -43,6 +43,7 @@ pub mod heard;
 pub mod help;
 pub mod inbound;
 pub(crate) mod job;
+pub mod keep;
 pub mod labels;
 pub mod ladder;
 pub mod lineage;
@@ -152,6 +153,9 @@ pub const WIRED: &[&str] = &[
     // What he mentions as his own to do, and what may be done about each thing (issue 167).
     help::TODO_PACK,
     help::PACK,
+    // Which of the things memory took in are worth keeping, and which lines are about him (issue 174).
+    keep::PACK,
+    keep::ABOUT_OWNER_PACK,
 ];
 /// Whether `name` is `root` itself or a version learned or drafted in `root`'s classification (numbered in the
 /// learned range), which a point asks in `root`'s place while it is placed there (issue 118): code reads such a
@@ -179,7 +183,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 32] = [
+pub const ASKED_IN_PLACE: [&str; 34] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -212,6 +216,8 @@ pub const ASKED_IN_PLACE: [&str; 32] = [
     heard::PACK,
     delay::PACK,
     defcon::PACK,
+    keep::PACK,
+    keep::ABOUT_OWNER_PACK,
 ];
 
 /// On for a pack [`WIRED`] lists, off for any other.

@@ -86,7 +86,7 @@ pub async fn vestige(conn: &mut Conn, json: bool, path: &Path) -> Result<()> {
                 lines: batch.to_vec(),
                 batch: None,
                 batches: None,
-                notes: None,
+                write_notes: false,
             };
             let v = conn
                 .request(method::IMPORT_EPISODES, serde_json::to_value(p)?)

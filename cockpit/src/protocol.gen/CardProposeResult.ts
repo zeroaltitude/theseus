@@ -15,17 +15,12 @@ run: string,
  */
 evidence: number, 
 /**
- * Episodes left unread because they are partner-confidential.
+ * Groups of lines the judge was sure say nothing lasting about the owner (an assistant's instructions to itself, one
+ * task's detail).
  */
-withheld: number, 
+not_about_him: number, 
 /**
- * Lines left out as an assistant's setup (its instructions to itself),
- * not the owner's words (theseus-ly75u).
- */
-setup: number, 
-/**
- * Lines and statements left out as one task's, one repository's,
- * branch's or run's: the card holds what lasts.
+ * Statements left out as one task's, one repository's, branch's or run's: the card holds what lasts.
  */
 one_task: number, 
 /**

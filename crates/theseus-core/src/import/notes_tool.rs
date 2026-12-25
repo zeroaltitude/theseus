@@ -7,9 +7,7 @@
 //!   where the approved call runs. A shared place is never offered it.
 //! - **The directory is a read the gate judges** (the plan's resource), and a directory that is, or holds, a path
 //!   on the floor (Theseus's own state, the vault's token, the prompt files) is refused outright ([`floor_held`]).
-//! - **The card is the preview** ([`preview`]): every note the walk takes (`notes_dir`), each with what the
-//!   durable-versus-run-state rule (`docs/design/agent-notes-rule.md`) reads it as and whether the write takes it,
-//!   and what the walk left out. It is made once and kept under the call's id ([`CARD_KEY`]) with each note's path
+//! - **The card is the preview** ([`preview`]): every note the walk takes (`notes_dir`), and what the walk left out. It is made once and kept under the call's id ([`CARD_KEY`]) with each note's path
 //!   and sha256, so what the owner reads cannot move under him.
 //! - **The press is his** ([`crate::rpc::Core::judge_notes_card`]): Approve counts only from the owner in person
 //!   (his DM, his own terminal or the web UI; never an agent's process or a channel), and a yes in words is refused
@@ -17,7 +15,7 @@
 //! - **Exactly the card's notes, once** ([`run`]): the directory is walked again and a note is written only when
 //!   its path and its sha256 are the card's; one that changed or went since the card is skipped and named. A call
 //!   whose card already ran never runs again ([`RAN_KEY`]). The write is the import's own (`import.episodes`'s
-//!   gated batch), so the rule decides again at the write and the import's tag takes it all back.
+//!   gated batch), and the import's tag takes it all back.
 //!
 //! Registered only on a daemon started from a settings file, and deferred everywhere (the `owner-runs` family): it
 //! adds nothing to a first request.
@@ -32,7 +30,7 @@ use theseus_protocol::import::{ImportEpisodesParams, ImportLine};
 use theseus_protocol::ConfirmPreview;
 use theseus_tools::{Access, Backend, Plan, Resource, Retry, Tool, ToolClass, ToolCtx};
 
-use super::{episode, notes, notes_dir};
+use super::{notes, notes_dir};
 use crate::approval::Answerer;
 use crate::policy::{Decision, Posture};
 use crate::toolrun::TurnCtx;
@@ -86,16 +84,15 @@ pub struct CardNote {
     pub rel: String,
     /// Its text's sha256, as the card read it.
     pub sha256: String,
-    /// Whether the write takes it.
-    pub takes: bool,
 }
 
-/// A card as it was first drawn: the directory, the say, the tag, every note and its words. Kept in the store, so a
-/// restart between the card and the press leaves the press acting on exactly this.
+/// A card as it was first drawn: the directory, the tag, every note and its words. Kept in the store, so a
+/// restart between the card and the press leaves the press acting on exactly this. A card from before issue 174's number 9
+/// marked some notes as not written: it no longer reads, so its press writes nothing and says so ([`NO_CARD`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Card {
     pub dir: String,
-    pub keep_run_state: bool,
     pub tag: String,
     pub notes: Vec<CardNote>,
     pub body: String,
@@ -119,11 +116,13 @@ pub fn freeze(
     let _one = ONCE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(c) = card_of(store, call) {
-        return Some(c);
+    let key = format!("{CARD_KEY}{call}");
+    if let Some(kept) = store.get_meta::<Value>(&key).ok()? {
+        // A card this build cannot read is never drawn again: its press writes nothing.
+        return serde_json::from_value(kept).ok();
     }
     let card = make();
-    store.put_meta(&format!("{CARD_KEY}{call}"), &card).ok()?;
+    store.put_meta(&key, &card).ok()?;
     Some(card)
 }
 
@@ -153,8 +152,6 @@ pub fn register(cfg: &crate::Config, r: &mut theseus_tools::Registry) {
 #[serde(deny_unknown_fields)]
 struct Input {
     dir: String,
-    #[serde(default)]
-    keep_run_state: bool,
 }
 
 fn parse(input: &Value) -> Result<Input, String> {
@@ -189,8 +186,7 @@ impl Tool for ImportNotes {
 
     fn description(&self) -> &'static str {
         "Import an agent's notes directory into the owner's memory: in his own private conversation, on his own \
-         press. He gets a card that lists every note with what the durable-versus-run-state rule reads it as and \
-         whether the write takes it (the durable ones; the run-state ones too with keep_run_state); his press of \
+         press. He gets a card that lists every note; his press of \
          Approve writes exactly those, once, and Decline writes nothing. Not in a task or a shared place."
     }
 
@@ -198,8 +194,7 @@ impl Tool for ImportNotes {
         json!({
             "type": "object",
             "properties": {
-                "dir": {"type": "string", "description": "The notes directory's whole path, such as ~/notes."},
-                "keep_run_state": {"type": "boolean", "description": "Write the notes the rule reads as run state too (off: only the durable ones)."}
+                "dir": {"type": "string", "description": "The notes directory's whole path, such as ~/notes."}
             },
             "required": ["dir"],
             "additionalProperties": false
@@ -234,15 +229,7 @@ impl Tool for ImportNotes {
 }
 
 fn summary(i: &Input) -> String {
-    format!(
-        "import the agent notes of {}{} into memory",
-        i.dir.trim(),
-        if i.keep_run_state {
-            " (run state too)"
-        } else {
-            ""
-        }
-    )
+    format!("import the agent notes of {} into memory", i.dir.trim())
 }
 
 /// The decision for a call of `tool`: for `import.notes`, `approve` whatever came before, with its own reason; any
@@ -333,75 +320,42 @@ fn walked(cfg: &crate::Config, dir: &Path) -> anyhow::Result<notes_dir::Walked> 
     Ok(w)
 }
 
-/// What the rule reads `note` as, exactly as the import's gate reads its episode, and whether `keep_run_state`'s
-/// write takes it.
-fn reading(
-    note: &notes_dir::Note,
-    tag: &str,
-    keep_run_state: bool,
-) -> anyhow::Result<(notes::Reading, bool)> {
-    let e = episode::parse(&notes_dir::episode(note, tag).to_string())
-        .map_err(|b| anyhow::anyhow!("{}: {}", note.rel, b.why))?;
-    let (name, text) = notes::note_of(&e);
-    let r = notes::read(&name, &text);
-    let takes = r.verdict == notes::Verdict::Durable || keep_run_state;
-    Ok((r, takes))
-}
-
-/// The card for the canonical `dir` under `keep_run_state`, made at `at_ms`.
-fn card_for(
-    cfg: &crate::Config,
-    dir: &Path,
-    keep_run_state: bool,
-    at_ms: u64,
-) -> anyhow::Result<Card> {
+/// The card for the canonical `dir`, made at `at_ms`.
+fn card_for(cfg: &crate::Config, dir: &Path, at_ms: u64) -> anyhow::Result<Card> {
     let w = walked(cfg, dir)?;
     let tag = format!("notes-{}", notes_dir::day(at_ms));
-    let mut notes = Vec::with_capacity(w.notes.len());
-    let mut lines = Vec::with_capacity(w.notes.len());
-    for n in &w.notes {
-        let (r, takes) = reading(n, &tag, keep_run_state)?;
-        lines.push(format!(
-            "- {}: {}, {}",
-            n.rel,
-            r.line(),
-            if takes { "written" } else { "not written" }
-        ));
-        notes.push(CardNote {
+    let notes: Vec<CardNote> = (w.notes.iter())
+        .map(|n| CardNote {
             rel: n.rel.clone(),
             sha256: n.sha256(),
-            takes,
-        });
-    }
-    let taken = notes.iter().filter(|n| n.takes).count();
+        })
+        .collect();
     let mut body = format!(
-        "Import the agent notes of {} into your memory (tag {tag}). The durable-versus-run-state rule ({}) reads \
-         each note:",
-        dir.display(),
-        notes::RULE_DOC
+        "Import the agent notes of {} into your memory (tag {tag}):",
+        dir.display()
     );
-    if lines.is_empty() {
+    if notes.is_empty() {
         body.push_str("\n(no note)");
     }
-    for l in lines {
-        body.push('\n');
-        body.push_str(&l);
+    for n in &notes {
+        body.push_str(&format!("\n- {}", n.rel));
     }
     body.push_str(&format!(
         "\nLeft out by the walk: {} too big, {} empty, {} unreadable, {} named like a secret.",
         w.too_big, w.empty, w.unreadable, w.secret_name
     ));
-    if taken == 0 {
+    if notes.is_empty() {
         body.push_str("\nNothing would be written: Approve writes nothing.");
     } else {
         body.push_str(&format!(
-            "\nApprove writes exactly the {taken} marked written, once; a note changed since this card is skipped. \
-             Decline writes nothing. `theseus import erase --tag {tag}` takes them back."
+            "\nApprove writes exactly these {}, once; a note changed since this card is skipped. Decline writes nothing. \
+             The night after, the judge says which are worth keeping at hand. `theseus import erase --tag {tag}` takes \
+             them back.",
+            notes.len()
         ));
     }
     Ok(Card {
         dir: dir.display().to_string(),
-        keep_run_state,
         tag,
         notes,
         body,
@@ -409,7 +363,7 @@ fn card_for(
 }
 
 /// The card's preview for the call `call`, made at `requested_at_ms`: the kept card when there is one, else every
-/// note the walk takes with its reading (or why it cannot run), kept as the call's card before it is shown. A `post`
+/// note the walk takes (or why it cannot run), kept as the call's card before it is shown. A `post`
 /// preview, so no surface cuts it.
 pub fn preview(
     core: Option<&crate::rpc::Core>,
@@ -421,7 +375,7 @@ pub fn preview(
     let i = parse(input).ok()?;
     let dir = theseus_tools::paths::canonical_best_effort(&dir_of(&i));
     let card = freeze(&core.store, call, || {
-        card_for(&core.cfg, &dir, i.keep_run_state, requested_at_ms).unwrap_or_else(|e| Card {
+        card_for(&core.cfg, &dir, requested_at_ms).unwrap_or_else(|e| Card {
             body: format!("{e:#}. Approve writes nothing."),
             ..Card::default()
         })
@@ -473,7 +427,7 @@ pub fn run(
     let core =
         core.ok_or("Refused: memory is not reachable from this runtime; nothing was written")?;
     let card = card_of(&core.store, call_id).ok_or(NO_CARD)?;
-    if !card.notes.iter().any(|n| n.takes) {
+    if card.notes.is_empty() {
         return Ok((
             "Nothing was written: the card listed no note to write.".into(),
             json!({"written": 0}),
@@ -486,7 +440,7 @@ pub fn run(
         .map_err(|e| format!("Refused: {e:#}; nothing more was written"))
 }
 
-/// The card's notes written: the directory walked again, each note the card marked written taken when its path and
+/// The card's notes written: the directory walked again, each of the card's notes taken when its path and
 /// its sha256 are the card's, the rest named as skipped.
 fn write_card(
     core: &Arc<crate::rpc::Core>,
@@ -497,7 +451,7 @@ fn write_card(
     let w = walked(&core.cfg, Path::new(&card.dir))?;
     let mut lines = Vec::new();
     let mut changed = Vec::new();
-    for c in card.notes.iter().filter(|n| n.takes) {
+    for c in &card.notes {
         match w.notes.iter().find(|n| n.rel == c.rel) {
             Some(n) if n.sha256() == c.sha256 => lines.push(ImportLine {
                 line: lines.len() as u64 + 1,
@@ -511,7 +465,7 @@ fn write_card(
         lines,
         ..Default::default()
     };
-    let gate = notes::Gate::open(card.keep_run_state);
+    let gate = notes::Gate::open();
     let cuts = core.tools.scrubber.cuts();
     let by = format!("{} (press:{call_id})", who.label);
     let b = super::write::import_batch_gated(

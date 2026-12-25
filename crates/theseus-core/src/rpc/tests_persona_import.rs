@@ -36,15 +36,17 @@ fn info(c: &crate::Core, key: &str) -> theseus_protocol::PersonaInfo {
 fn the_drafted_card_is_offered_to_jev_only_once_kept() {
     let draft = {
         let state = tempfile::tempdir().unwrap();
+        let p = PersonaImportParams {
+            from: fixture("wren"),
+            name: "wren".into(),
+            ..Default::default()
+        };
+        let names = crate::config::PersonaSettings::default().import_files;
         run::import(
             state.path(),
-            &PersonaImportParams {
-                from: fixture("wren"),
-                name: "wren".into(),
-                ..Default::default()
-            },
-            &crate::config::PersonaSettings::default().import_files,
-            64 * 1024,
+            &p,
+            run::look(&p, &names, 64 * 1024).unwrap(),
+            &Default::default(),
             1,
         )
         .unwrap()
@@ -84,17 +86,24 @@ fn the_drafted_card_is_offered_to_jev_only_once_kept() {
         dry_run: true,
         ..Default::default()
     };
-    let dry = c.persona_import(&p).unwrap();
+    let rules = Default::default();
+    let dry = c
+        .persona_import(&p, c.persona_look(&p).unwrap(), &rules)
+        .unwrap();
     assert!(dry.dry_run && dry.version == 1);
     assert!(!run::dir_of(&c.runner.state_root(), "wren").exists());
     // Before any import there is no record: a card is a card.
     assert!(!info(c, "wren").card_draft && info(c, "wren").offered);
 
     let done = c
-        .persona_import(&PersonaImportParams {
-            dry_run: false,
-            ..p
-        })
+        .persona_import(
+            &PersonaImportParams {
+                dry_run: false,
+                ..p.clone()
+            },
+            c.persona_look(&p).unwrap(),
+            &rules,
+        )
         .unwrap();
     assert_eq!(done.card.as_deref(), Some(draft.as_str()));
     let dir = run::dir_of(&c.runner.state_root(), "wren");

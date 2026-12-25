@@ -1,5 +1,5 @@
 //! `import.notes` through the whole core (issue 127): the model calls it in the owner's DM; the card lists every note
-//! with what the durable-versus-run-state rule reads it as and whether the write takes it; only his own press writes,
+//! the write takes; only his own press writes,
 //! exactly the card's notes whose path and sha256 still match, once; an agent's process, a channel and a yes in words
 //! write nothing; a directory over the floor is never read; a shared place gets no card; and it is deferred. The notes
 //! are invented and hold no person's name and no real path.
@@ -10,7 +10,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use theseus_protocol::{ConfirmPreview, SessionKind, TurnSubmitResult};
 
-use super::notes_tool::{first_run, TOOL, WIRE};
+use super::notes_tool::{card_of, first_run, freeze, Card, CARD_KEY, TOOL, WIRE};
 use super::{notes_dir, session_id_of};
 use crate::policy::Posture;
 use crate::provider::{FakeProvider, Scripted};
@@ -36,7 +36,7 @@ const MORE: &str = "\
 - Measure a test that flakes alone before you call it flaky in a report.
 ";
 
-/// A run log: run state.
+/// A run log.
 const LOG: &str = "Ran the suite after the rebase. Pushed it. Waiting for the reviewer now.\n";
 
 /// A daemon started from a settings file (so the tool is registered), whose owner is [`OWNER`], with `script`.
@@ -147,7 +147,7 @@ fn stored(core: &Core, rel: &str, text: &str) -> bool {
 }
 
 /// The card lists every note and its reading; an agent's process, a channel and a yes in words write nothing; the
-/// owner's press writes exactly the card's durable notes, skips one that changed since the card, and runs once.
+/// owner's press writes exactly the card's notes, skips one that changed since the card, and runs once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_owners_press_writes_exactly_what_the_card_listed() {
     let dir = crate::scratch::tempdir();
@@ -166,12 +166,11 @@ async fn the_owners_press_writes_exactly_what_the_card_listed() {
     let p = q.preview.clone().expect("the card lists the notes");
     assert_eq!(p.kind, ConfirmPreview::POST, "a post: no surface cuts it");
     for want in [
-        "- refs/building.md: durable (3 rule lines), written",
-        "- refs/review.md: durable (3 rule lines), written",
-        "- day-notes.md: run state",
-        "not written",
-        "Approve writes exactly the 2 marked written, once",
-        "docs/design/agent-notes-rule.md",
+        "- refs/building.md",
+        "- refs/review.md",
+        "- day-notes.md",
+        "Approve writes exactly these 3, once",
+        "the judge says which are worth keeping",
     ] {
         assert!(p.body.contains(want), "{want}: {}", p.body);
     }
@@ -223,7 +222,7 @@ async fn the_owners_press_writes_exactly_what_the_card_listed() {
         .unwrap();
     let out = said(&core, &sid).join("\n");
     assert!(
-        out.contains("Written on the owner's press: 1 note into memory"),
+        out.contains("Written on the owner's press: 2 notes into memory"),
         "{out}"
     );
     assert!(
@@ -232,7 +231,7 @@ async fn the_owners_press_writes_exactly_what_the_card_listed() {
     );
     assert!(
         stored(&core, "refs/building.md", RULES),
-        "the card's durable note went in"
+        "the card's note went in"
     );
     assert!(
         !stored(&core, "refs/review.md", MORE),
@@ -243,31 +242,22 @@ async fn the_owners_press_writes_exactly_what_the_card_listed() {
         !stored(&core, "refs/review.md", &changed),
         "nor its new text"
     );
-    assert!(
-        !stored(&core, "day-notes.md", LOG),
-        "the run log was not asked for"
-    );
+    assert!(stored(&core, "day-notes.md", LOG), "the run log too");
     // Once: the call's write is marked, and a second start is refused.
     assert!(!first_run(&core.store, &q.correlation_id));
 }
 
-/// With keep_run_state the run log is marked written too, and Decline writes nothing at all.
+/// Decline writes nothing at all.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn decline_writes_nothing() {
     let dir = crate::scratch::tempdir();
     let notes = notes_in(dir.path());
-    let core = rig(
-        dir.path(),
-        call(json!({"dir": notes.to_string_lossy(), "keep_run_state": true})),
-    );
+    let core = rig(dir.path(), call(json!({"dir": notes.to_string_lossy()})));
     let sid = session(&core, &format!("dm:{OWNER}"));
-    let res = owners_turn(&core, &sid, "import my agent notes, run state too").await;
+    let res = owners_turn(&core, &sid, "import my agent notes").await;
     let q = core.pending_confirms(&sid).unwrap().remove(0);
     let body = q.preview.clone().unwrap().body;
-    assert!(
-        body.contains("Approve writes exactly the 3 marked written"),
-        "{body}"
-    );
+    assert!(body.contains("Approve writes exactly these 3"), "{body}");
     core.confirm_action(&q.correlation_id, false, Some("not now"), "test")
         .unwrap();
     core.continue_execution(&res.execution_id.unwrap())
@@ -419,4 +409,18 @@ async fn only_the_owners_own_private_turn_may_call_it() {
         let res = owners_turn(&core, &sid, "import my notes").await;
         assert_eq!(res.stop_reason, "awaiting_confirm", "{place:?}: {res:?}");
     }
+}
+
+/// A card kept by an earlier build, which marked notes as not written, is not drawn again from today's files: the owner's
+/// press would answer a question he was not asked. (Planted revert: `freeze` draws whatever does not read.)
+#[test]
+fn a_card_this_build_cannot_read_is_never_drawn_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+    let old = json!({"dir": "/notes", "tag": "notes", "keep_run_state": false, "body": "2 notes",
+        "notes": [{"rel": "log.md", "sha256": "ab", "refused": "one day's work"}]});
+    store.put_meta(&format!("{CARD_KEY}call_1"), &old).unwrap();
+    assert_eq!(freeze(&store, "call_1", Card::default), None);
+    assert_eq!(card_of(&store, "call_1"), None);
+    assert!(freeze(&store, "call_2", Card::default).is_some());
 }

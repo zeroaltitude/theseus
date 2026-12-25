@@ -188,6 +188,12 @@ mod tests {
             output_tokens: 0,
         };
         assert_eq!(p.cost_micros(&u), 84);
+        // The output counts as the input does, though the maker does not bill it: the safe side.
+        let more = Usage {
+            output_tokens: 100,
+            ..u
+        };
+        assert_eq!(p.cost_micros(&more), 89);
         // One token is a fraction of a micro-dollar, charged as a whole one.
         let one = Usage {
             input_tokens: 1,

@@ -177,27 +177,6 @@ pub fn unplaced(session_id: &str) -> String {
     format!("{session_id} on the CLI or the web UI")
 }
 
-/// The mark that ends a volatile item's frozen header (35a, §2.11):
-/// `volatile: as of 2026-09-30, unverified`, dated by its source. The rule
-/// is the labeler's (`memory_pass::labels::volatile`), the one rule, read
-/// over the text the item shows, with no entities: the tender's extractor
-/// is not asked at recall, and a source written moments ago has no
-/// `memory.labeled` row yet.
-pub fn volatile(n: &Node, shown: &str) -> Option<String> {
-    volatile_at(shown, n.created_at_ms)
-}
-
-/// `volatile`, for a reader that holds its source's text and the time it
-/// was written but no node: the history tool's lines (`history_tool/page.rs`; theseus-3nk). The
-/// one rule and the one wording, so a value answered by the tool and the
-/// same value recalled into a prefix say the same thing.
-pub fn volatile_at(shown: &str, created_at_ms: u64) -> Option<String> {
-    let why = crate::memory_pass::labels::volatile(shown, &[]);
-    // The source's local day, as its header says it.
-    let day = stamp::date(created_at_ms);
-    (!why.is_empty()).then(|| format!("volatile: as of {day}, unverified"))
-}
-
 /// `n`'s text over `[start, end)`, as its item shows it, without the
 /// cut's marks; empty when the range does not read.
 pub fn shown_text(n: &Node, (start, end): (u32, u32)) -> String {
@@ -209,17 +188,13 @@ pub fn shown_text(n: &Node, (start, end): (u32, u32)) -> String {
 
 /// An item's whole frozen header: `header`, then its evidence line (what it
 /// is about and which session it came from, by its id, never its title:
-/// `recall::evidence`, theseus-55hlu, issue 44), ended by
-/// the volatile mark when the text it shows over `chunk` holds a volatile
-/// value (35a).
-pub fn item_header(n: &Node, position: u64, place: &str, chunk: (u32, u32)) -> String {
-    let shown = shown_text(n, chunk);
-    let header = header(n, position, place);
-    let header = format!("{header}, {}", super::evidence::evidence(n));
-    match volatile(n, &shown) {
-        Some(mark) => format!("{header}, {mark}"),
-        None => header,
-    }
+/// `recall::evidence`, theseus-55hlu, issue 44).
+pub fn item_header(n: &Node, position: u64, place: &str) -> String {
+    format!(
+        "{}, {}",
+        header(n, position, place),
+        super::evidence::evidence(n)
+    )
 }
 
 /// The sources of every `Recall` node in `nodes` (`source`).
@@ -430,7 +405,7 @@ mod tests {
             format!("a message from cli in #harbor, {said} (as of @7)")
         );
         assert!(!h.contains("\"yesterday\" ="), "{h}");
-        let whole = item_header(&n, 7, "#harbor", (0, 37));
+        let whole = item_header(&n, 7, "#harbor");
         assert!(
             whole.starts_with(&format!(
                 "a message from cli in #harbor, {said} (as of @7), "
@@ -438,42 +413,6 @@ mod tests {
             "{whole}"
         );
         assert!(!whole.contains("\"yesterday\" ="), "{whole}");
-    }
-
-    /// A volatile value, by the labeler's rule over the shown text, marks
-    /// its item: as of its source's date, unverified (35a).
-    #[test]
-    fn a_volatile_value_is_as_of_and_unverified() {
-        let mut gauge = Node::user(
-            "ses_weir",
-            None,
-            "cli",
-            "The Pellworth harbor gauge read 3.2 m at 14:05 today, on firmware v2.4.1.",
-        );
-        gauge.created_at_ms = 1_790_000_000_000;
-        let shown = shown_text(&gauge, (0, 40));
-        assert_eq!(shown, "The Pellworth harbor gauge read 3.2 m at");
-        assert_eq!(volatile(&gauge, &shown), None, "nothing volatile shown");
-        let all = shown_text(&gauge, (0, 73));
-        assert_eq!(
-            volatile(&gauge, &all).as_deref(),
-            Some(format!(
-                "volatile: as of {}, unverified",
-                stamp::date(gauge.created_at_ms)
-            ))
-            .as_deref()
-        );
-        let heron = Node::user("ses_weir", None, "cli", "The heron nests by the weir.");
-        assert_eq!(volatile(&heron, "The heron nests by the weir."), None);
-        assert_eq!(
-            item_header(&gauge, 42, "#harbor", (0, 73)),
-            format!(
-                "a message from cli in #harbor, said {} (as of @42), session weir, volatile: as of {}, unverified",
-                stamp::said_in(gauge.created_at_ms, &stamp::system),
-                stamp::date(gauge.created_at_ms)
-            )
-        );
-        assert!(!item_header(&gauge, 42, "#harbor", (0, 40)).contains("volatile"));
     }
 
     /// An item recalled before 35a renders the header it was frozen with,

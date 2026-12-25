@@ -1,6 +1,7 @@
 //! The memory pass (M6 step 31a; design §2.6): after a turn ends, off its
-//! path, it labels the session's new nodes, gates each against its nearest
-//! neighbours, and attributes the items its recalls admitted.
+//! path, it writes down the session's new nodes (what they name, whose text they are), gates each against its nearest
+//! neighbours, and attributes the items its recalls admitted. What of it is worth keeping the judge says at night
+//! ([`night`]).
 //!
 //! - **When.** One call beside the judge's `after_turn` hands the session to
 //!   the pass's task and returns ([`MemoryPass::after_turn`]); everything
@@ -12,15 +13,13 @@
 //!   Never a `Recall` node (§5.2's recursion exclusion), a task's
 //!   arrangement, another harness line, a tool call; judgments, manifests,
 //!   and ledger rows are not nodes.
-//! - **Labels** (`labels`): §2.6's table, deterministic; `about` is the
+//! - **What is written down**: `about`, the
 //!   index's entity field, asked of the tender (`index.entities`), the one
-//!   extractor.
+//!   extractor; and `trust`, whether it holds outside text.
 //! - **The gate**: the node's neighbours by the 768-d vector
 //!   (`index.neighbours`, only nodes written before it), and the science's
-//!   thresholds (`MemoryScience::gate`): an operator's correction close
-//!   enough to its top neighbour is a `supersedes` edge from the newer node
-//!   to the older, however close (that rule comes first: theseus-lx3x), and
-//!   any other near-duplicate a `same_entity` edge, both `via = "memory"`.
+//!   thresholds (`MemoryScience::gate`): a near-duplicate is a `same_entity` edge
+//!   from the newer node to the older, `via = "memory"`. Whether it sets the older one right is the night's to say.
 //!   The tender embeds a node a little after its frame: the gate
 //!   asks again, waiting [`NEIGHBOUR_WAIT_FIRST`] and doubling, for at most
 //!   [`NEIGHBOUR_WAIT`] in a pass, and a node still without its vector is
@@ -28,8 +27,7 @@
 //!   at all (no model files: `bm25_only`), or no tender, is said in the
 //!   `memory.gated` row, with no edge.
 //! - **Attribution** (`attribution`), of each item a `Recall` node admitted
-//!   (canary and live): an item not used is written at once; a used one
-//!   when the session's next input has come, with its outcome.
+//!   (canary and live): whether its turn used it.
 //! - **Frames.** The rows and edges go in the pass's own frames: one per
 //!   [`MAX_NODES`] nodes, or [`WINDOW`] after the first waiting, whichever
 //!   comes first; a node's records never split across frames. A frame is
@@ -48,7 +46,7 @@
 //!   on the start path.
 
 pub mod attribution;
-pub mod labels;
+pub mod night;
 mod recalls;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -77,7 +75,6 @@ use crate::node::{Body, Node, Origin};
 use crate::recall::Memory;
 use crate::store::{Store, Transcript};
 use crate::tender::{IndexTender, TenderMiss};
-use labels::Shape;
 
 /// A frame holds at most this many nodes' records.
 pub const MAX_NODES: usize = 32;
@@ -517,15 +514,13 @@ impl MemoryPass {
         about: Vec<String>,
         unavailable: Option<&str>,
     ) -> Option<Unit> {
-        let (shape, external) = shape_of(n, nodes)?;
-        let text = text_of(n);
-        let l = labels::label(shape, n.origin, &text, about, external);
+        let external = external_of(n, nodes);
         let same_turn: BTreeSet<&str> = nodes
             .iter()
             .filter(|(_, m)| m.turn_id.is_some() && m.turn_id == n.turn_id)
             .map(|(_, m)| m.id.as_str())
             .collect();
-        let gated = gate.of(n, position, l.correction, &same_turn).await?;
+        let gated = gate.of(n, position, &same_turn).await?;
         let sid = n.session_id.as_str();
         let turn = n.turn_id.as_deref();
         let body = n.kind_str();
@@ -534,7 +529,8 @@ impl MemoryPass {
             node_id: &n.id,
             position,
             body,
-            labels: &l,
+            about: &about,
+            external,
             entities_unavailable: unavailable,
         };
         let science = self.memory.science();
@@ -556,7 +552,6 @@ impl MemoryPass {
             node_id: &n.id,
             decision,
             to,
-            correction: l.correction,
             neighbours: seen,
             science: &id,
             merge_cosine: merge,
@@ -631,13 +626,7 @@ impl<'a> Gate<'a> {
 
     /// The decision for `n`, at `position`; `None`: its vector is not there
     /// yet, and the pass's wait is spent.
-    async fn of(
-        &mut self,
-        n: &Node,
-        position: u64,
-        correction: bool,
-        same_turn: &BTreeSet<&str>,
-    ) -> Option<Gated> {
+    async fn of(&mut self, n: &Node, position: u64, same_turn: &BTreeSet<&str>) -> Option<Gated> {
         let Some(index) = self.index.clone() else {
             return Some(Gated::Unavailable("no index is configured".into()));
         };
@@ -671,7 +660,7 @@ impl<'a> Gate<'a> {
                         .collect();
                     let fresh = Fresh {
                         node_id: n.id.clone(),
-                        correction,
+                        correction: false,
                     };
                     let d = self.pass.memory.science().gate(&fresh, &near);
                     return Some(Gated::Decided(d, seen));
@@ -772,27 +761,13 @@ fn kept_kind(kind: crate::stub::Kind) -> bool {
     )
 }
 
-/// The labeler's shape of an eligible node, and DD5's flag: a summary's is
-/// its range's, whose external text it may restate.
-fn shape_of(n: &Node, nodes: &Transcript) -> Option<(Shape, bool)> {
+/// Whether an eligible node holds outside text (DD5): a summary's is its range's, whose outside text it may restate.
+fn external_of(n: &Node, nodes: &Transcript) -> bool {
     match &n.body {
-        Body::UserMessage { .. } => Some((Shape::Message, false)),
-        Body::AssistantMessage { .. } => Some((Shape::Reply, false)),
-        Body::ToolResult { external, .. } => Some((Shape::Result, external.is_some())),
-        Body::Summary { first, last, .. } => {
-            Some((Shape::Summary, external_in(nodes, *first, *last)))
-        }
-        Body::Imported { integrity, .. } => Some((
-            Shape::Message,
-            *integrity == crate::import::Integrity::Outside,
-        )),
-        Body::ImportedSummary { .. } => Some((Shape::Message, false)),
-        Body::ToolCall { .. }
-        | Body::Recall { .. }
-        | Body::Arrangement { .. }
-        | Body::Moved { .. }
-        | Body::Synthesis { .. }
-        | Body::Erased { .. } => None,
+        Body::ToolResult { external, .. } => external.is_some(),
+        Body::Summary { first, last, .. } => external_in(nodes, *first, *last),
+        Body::Imported { integrity, .. } => *integrity == crate::import::Integrity::Outside,
+        _ => false,
     }
 }
 

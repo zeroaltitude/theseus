@@ -326,6 +326,7 @@ facts![
     retract::Retracted<'static>,
     retract::Corrected<'static>,
     memory::MemoryLabeled<'static>,
+    memory::MemorySorted<'static>,
     memory::MemoryGated<'static>,
     memory::MemoryUsed<'static>,
     memory::MemoryRead<'static>,

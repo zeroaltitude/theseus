@@ -18,10 +18,7 @@ ONE NOTE IS ONE EPISODE, with one message holding the whole file, verbatim:
                The text is in the id on purpose: an EDITED note is a NEW episode, and
                the one it replaces stays in the store as history. The record only grows,
                and nothing has to decide whether an edit is an append.
-  place        `{"kind": "file", "name": <path relative to --root>}`. The name is what
-               the durable-versus-run-state rule reads as the note's name, so the
-               relative path matters: a note under a `log/` or a dated directory is read
-               as a dated log by its path, not only by its own file name.
+  place        `{"kind": "file", "name": <path relative to --root>}`.
   as_of        the file's modification time, start and end alike. A note is a document
                and not a conversation: it has no span.
   labels       sensitivity `company-confidential` (operating notes are internal; pass
@@ -33,11 +30,9 @@ ONE NOTE IS ONE EPISODE, with one message holding the whole file, verbatim:
 
 THE SAY. The daemon writes an episode of this source only on the owner's say, given in
 person each time (issue 127; it was the `[import.notes]` switch, retired). Without it every
-episode of this source is REFUSED and the refusal names what the durable-versus-run-state
-rule read the note as, with its reason. `theseus import notes DIR` runs this script and
-imports with no say, which is the preview; `--write` is the say. The rule is
-docs/design/agent-notes-rule.md. Do not classify notes here: the rule has one
-implementation and it is the daemon's, so this script and the daemon can never disagree.
+episode of this source is REFUSED. `theseus import notes DIR` runs this script and
+imports with no say, which is the preview; `--write` is the say. Do not classify notes here:
+what a note is worth the judge says at night (docs/design/what-memory-keeps.md).
 
 WHAT IT LEAVES OUT, and counts: a dotfile or a dotted directory, a file whose extension
 is not in --ext, one over --max-bytes, one that is not valid UTF-8, an empty one, and one

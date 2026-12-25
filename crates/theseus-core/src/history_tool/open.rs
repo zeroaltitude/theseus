@@ -204,15 +204,11 @@ fn render(
     let nodes = speakable(nodes);
     let by_id: HashMap<&str, &Node> = nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let mut parts = forms::spoken(&nodes);
-    // Each spoken part's quote, and its text as shown: its words behind the margin, then its mark.
+    // Each spoken part's quote, and its text as shown: its words behind the margin.
     let mut quoted: HashMap<String, (Quoted, String)> = HashMap::new();
     for p in &mut parts {
         if matches!(p.voice, Voice::Person | Voice::Harness | Voice::Theseus) {
-            // A volatile value is read with the time it was true at, never as a bare fact (M6 §2.11).
             let n = by_id.get(p.node.as_str());
-            let mark = n
-                .and_then(|n| crate::recall::render::volatile(n, &p.text))
-                .map_or_else(String::new, |m| format!("\n({m})"));
             let trimmed = p.text.trim();
             let from = trimmed.as_ptr() as usize - p.text.as_ptr() as usize;
             let source = n.and_then(|n| at.get(&n.id).map(|pos| (n, *pos)));
@@ -224,7 +220,7 @@ fn render(
                 let range = from..from + trimmed.len();
                 written::quoted((&n.id, pos), (field, &p.text), range, Form::Margin1)
             });
-            p.text = format!("{}{mark}", margined(&p.text));
+            p.text = margined(&p.text);
             if let Some(q) = q {
                 quoted.insert(p.node.clone(), (q, p.text.clone()));
             }

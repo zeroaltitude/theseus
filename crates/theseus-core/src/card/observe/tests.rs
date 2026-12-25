@@ -627,9 +627,9 @@ async fn an_observation_is_in_no_prompt_and_moves_no_census() {
     }
 }
 
-// 8. parse drops what is not a lasting, cited, specific, short, own-worded fact.
+// 8. parse drops what is not a lasting, cited, short observation.
 #[test]
-fn parse_drops_what_is_not_a_lasting_cited_specific_own_worded_fact() {
+fn parse_drops_what_is_not_a_lasting_cited_short_observation() {
     let lines = [
         line(1, "I moved the office to the north jetty last spring."),
         line(2, "Fix the flaky test in this repo before lunch."),
@@ -649,19 +649,16 @@ fn parse_drops_what_is_not_a_lasting_cited_specific_own_worded_fact() {
         item("fact", "Works from a pier", &["L9"]),
         item("fact", "Works from a pier", &[]),
         not_lasting,
-        item("fact", "Fixes the flaky test", &["L2"]),
-        item("preference", "Wants the flaky test fixed in this repo", &["L1"]),
-        item(
-            "preference",
-            "Please always use the metric units for anything about the tides and the harbour moorings.",
-            &["L3"]
-        ),
         item("fact", &long, &["L1"]),
         item("fact", "", &["L1"]),
-        item("decision", "Uses the north jetty for the office", &["l1", "L1"]),
+        item(
+            "decision",
+            "Uses the north jetty for the office",
+            &["l1", "L1"]
+        ),
     ]);
     let got = parse(&call(items), &lines, &[]).unwrap();
-    assert_eq!(got.returned, 12);
+    assert_eq!(got.returned, 9);
     let texts: Vec<&str> = got.items.iter().map(|i| i.text.as_str()).collect();
     assert_eq!(
         texts,

@@ -259,6 +259,9 @@ async fn run(args: Args) -> Result<()> {
     }
     let mut config = ClientConfig::default();
     let mut fake_for_eval: Option<FakeJev> = None;
+    if args.model != price::JEV_MODEL && args.eval.is_none() && args.replay.is_none() {
+        bail!("--model needs --eval or --replay");
+    }
     let key: Arc<dyn KeySource> = if args.fake {
         // The fake's thread answers until the process ends.
         let fake = scripted_fake()?;

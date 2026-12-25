@@ -1,17 +1,19 @@
 //! The import itself: read the workspace, plan the copy, and (unless it is a
 //! dry run) write it. The only code here that touches the disk.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 use theseus_protocol::{
     ImportedFile, OverLimit, PersonaImportParams, PersonaImportResult, ProposedStanding,
+    StandingKind,
 };
 
 use super::manifest::Manifest;
 use super::{card, feedback, split};
+use crate::import::notes_dir::looks_like_a_secret;
 
 /// The persona's folder under the state dir.
 pub fn dir_of(state_dir: &Path, name: &str) -> PathBuf {
@@ -39,8 +41,8 @@ struct Item {
     note: bool,
 }
 
-/// What the workspace gave, and what it did not.
-struct Plan {
+/// What the workspace gave, and what it did not: read once, so what the judge is asked about is what is imported.
+pub struct Plan {
     items: Vec<Item>,
     skipped: Vec<String>,
     over: Vec<OverLimit>,
@@ -54,15 +56,38 @@ pub fn digest(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))[..16].to_string()
 }
 
-/// Import `p.from` as persona `p.name`. `names` are the config's
-/// `[persona_import] import_files`; `limit` the context-file limit in bytes.
-pub fn import(
-    state_dir: &Path,
-    p: &PersonaImportParams,
-    names: &[String],
-    limit: usize,
-    now_ms: u64,
-) -> Result<(PersonaImportResult, Vec<ProposedStanding>)> {
+impl Plan {
+    /// The feedback it found, each once, for the judge to say which are rules. What a file named like a key says is
+    /// not put to anyone.
+    pub fn feedback(&self) -> BTreeSet<String> {
+        (self.feedback_from.iter())
+            .filter(|(rel, _)| !looks_like_a_secret(rel.rsplit('/').next().unwrap_or(rel)))
+            .flat_map(|(_, text)| feedback::of_note(text).items)
+            .collect()
+    }
+
+    /// What it proposes for persona `name`: the feedback among `rules` as an order.
+    fn proposals(&self, name: &str, rules: &BTreeSet<String>) -> Vec<ProposedStanding> {
+        let mut out: Vec<ProposedStanding> = Vec::new();
+        for (rel, text) in &self.feedback_from {
+            for t in feedback::of_note(text).items {
+                let kind = match rules.contains(&t) {
+                    true => StandingKind::Order,
+                    false => StandingKind::Preference,
+                };
+                let pr = feedback::proposal(name, rel, kind, t);
+                if !out.iter().any(|q| q.id == pr.id) {
+                    out.push(pr);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// What importing `p.from` as persona `p.name` would carry. `names` are the config's `[persona_import] import_files`;
+/// `limit` the context-file limit in bytes.
+pub fn look(p: &PersonaImportParams, names: &[String], limit: usize) -> Result<Plan> {
     check_name(&p.name)?;
     let from = Path::new(&p.from);
     if !from.is_dir() {
@@ -76,6 +101,17 @@ pub fn import(
             names.join(", ")
         );
     }
+    Ok(plan)
+}
+
+/// Import `plan` ([`look`]'s, of `p`); the feedback among `rules` is proposed as an order.
+pub fn import(
+    state_dir: &Path,
+    p: &PersonaImportParams,
+    plan: Plan,
+    rules: &BTreeSet<String>,
+    now_ms: u64,
+) -> Result<(PersonaImportResult, Vec<ProposedStanding>)> {
     let dir = dir_of(state_dir, &p.name);
     let before = Manifest::read(&dir);
     let agent = p.agent.clone().unwrap_or_else(|| p.name.clone());
@@ -111,15 +147,7 @@ pub fn import(
         (Some(m), false) => m.version + 1,
     };
     let draft = card::draft(plan.identity.as_deref(), plan.agents.as_deref());
-    let mut proposals = Vec::new();
-    for (rel, text) in &plan.feedback_from {
-        for (kind, t) in feedback::of_note(text).items {
-            let pr = feedback::proposal(&p.name, rel, kind, t);
-            if !proposals.iter().any(|q: &ProposedStanding| q.id == pr.id) {
-                proposals.push(pr);
-            }
-        }
-    }
+    let proposals = plan.proposals(&p.name, rules);
     let context_paths = files
         .iter()
         .filter(|f| !f.note)

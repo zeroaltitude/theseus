@@ -8,7 +8,7 @@
 //! id as the handle `open` reads whole. A hit is shown only from its node as read now, and is outside text by
 //! the session reader's rule (`session::imported_outside`): a message of outside text, and an agent's beside
 //! one, mark the result External; a node that cannot be read, or has become a tombstone, shows nothing and the
-//! search says it may be incomplete. A volatile value carries its as-of mark, and the result links each
+//! search says it may be incomplete. The result links each
 //! imported message it shows (`copies`).
 //!
 //! - **The self loop's scope** (`Lens::scope`): a self-loop session that does not build (a reviewer, an
@@ -35,7 +35,7 @@ use std::sync::Arc;
 use super::category;
 use super::exclude::{self, Terms};
 use super::page::Lens;
-use super::page::{cursor_text, cut, cut_kept, flat, volatile_marked, when, WORDS_CHARS};
+use super::page::{cursor_text, cut, cut_kept, flat, when, WORDS_CHARS};
 use super::written::{self, Written};
 use crate::import::catalog::{LabelTerm, Narrow};
 use crate::memory_lookup::Scope;
@@ -307,13 +307,11 @@ pub(super) fn project(
             range,
             Form::Flat1,
         );
-        // A volatile value is read with the time it was true at, never as a bare fact (M6 §2.11).
-        let his_words = volatile_marked(shown, h.at_ms);
         lines.push(HistoryLine {
             handle: Handle(h.session_id),
             place: place_of(h.book.as_deref()),
             at_ms: h.at_ms,
-            his_words,
+            his_words: shown,
             did: None,
             person: None,
             reply_begins: None,

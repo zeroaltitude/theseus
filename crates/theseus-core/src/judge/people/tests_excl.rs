@@ -42,27 +42,20 @@ fn cand(name: &str) -> PersonCandidate {
 }
 
 #[test]
-fn a_handles_sigil_folds_away_and_software_names_are_excluded() {
+fn a_handles_sigil_folds_away_and_the_houses_names_are_excluded() {
     assert_eq!(fold("@Sable"), "sable");
     assert_eq!(fold("  @sable   THORN "), "sable thorn");
     assert_eq!(fold("@"), "");
     let not =
         NotPeople::of(&crate::config::Config::example(), &[]).with_names(&["gull".to_string()]);
-    for name in [
-        "Jev",
-        "theseus",
-        "OpenClaw",
-        "bot-of-the-harbour",
-        "Gull bot",
-        "openclaw-control-ui",
-    ] {
+    for name in ["Jev", "theseus", "OpenClaw", "gull"] {
         assert!(not.excludes(&cand(name)), "{name}");
     }
     assert!(!not.excludes(&cand("Wren Halloway")));
-    assert!(
-        !not.excludes(&cand("Gull Halloway")),
-        "a house word alone is no software"
-    );
+    // Whether a name with one of theirs in it is a program's is the judge's question.
+    for name in ["Gull Halloway", "Gull bot"] {
+        assert!(!not.excludes(&cand(name)), "{name}");
+    }
     assert_eq!(
         identity_names(
             "# IDENTITY.md\n\n- **Name:** Tern\n- **Creature:** a gull\n- **Avatar:** *(pending)*"
@@ -310,7 +303,8 @@ async fn the_owner_his_agents_and_the_house_are_never_proposed_and_old_proposals
     backfill(&r, &jev, &owner).await;
     old_proposals_hide(&r.core, &owner);
 
-    // The people import: Tern (an agent) and the harbour's bot are no people.
+    // The people import: Tern (an agent) is nobody. The harbour's bot is an author like any other here: which names are a
+    // program's the judge says, and it is asked where people are proposed, not by this import.
     let got = crate::import::tests::call(
         &r.core,
         method::IMPORT_PEOPLE,
@@ -320,7 +314,7 @@ async fn the_owner_his_agents_and_the_house_are_never_proposed_and_old_proposals
     .unwrap();
     assert_eq!(
         (got["people"].as_u64(), got["excluded"].as_u64()),
-        (Some(1), Some(2)),
+        (Some(2), Some(1)),
         "{got}"
     );
 }

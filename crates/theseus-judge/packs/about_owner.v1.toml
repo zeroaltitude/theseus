@@ -1,0 +1,22 @@
+# about_owner.v1 (issue 174, number 9): which lines of the archive the owner's card may rest on, asked of the lines a card's
+# question would be drafted from, in place of lists of words (`you`, `each session`, `heartbeat`, `this task`, a file named
+# `soul`). A sure no leaves a group of lines out for good; anything else, and no answer, goes on to the card's drafting.
+id = "about_owner"
+version = 1
+point = "memory_pass"
+state = "rerank"
+state_cap_tokens = 8000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "ABOUT OWNER: whether lines of the owner's archive say something lasting about him, rather than how an assistant runs itself or what one task needs."
+
+[questions.about_owner]
+type = "noul"
+per = "notes"
+max = 10
+instructions = "Does note {item} say something lasting about the person the assistant works for, such as who he is, what he wants or how he works?"
+act = 0.80
+confirm = 0.60
+when_true = "It says what holds for this person beyond one piece of work: his wishes, habits, standing rules, people, places or circumstances, in his own words, in somebody's note about him, or in what an assistant was told of him."
+when_false = "It tells an assistant how to run itself (how to start a session, which file to read, how to keep its memory, who it is), or it holds for one task, one repository, one branch or one run alone, or it is about a machine or somebody else."

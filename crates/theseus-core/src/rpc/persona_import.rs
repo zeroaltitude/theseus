@@ -7,12 +7,13 @@
 //! beside the store, and the next compile that sees their digests change
 //! writes the `persona.changed` row (`persona::Board::observe`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde_json::Value;
 use theseus_protocol::{
     method, PersonaCardConfirmParams, PersonaCardConfirmResult, PersonaImportParams,
-    PersonaImportResult,
+    PersonaImportResult, StandingKind,
 };
 
 use super::confirms::Act;
@@ -45,7 +46,20 @@ impl Core {
             )
             .map_err(refused)?;
             let core = Arc::clone(&self);
-            let out = tokio::task::spawn_blocking(move || core.persona_import(&p))
+            let (p, plan, mut rules, ask) = tokio::task::spawn_blocking(move || {
+                let plan = core.persona_look(&p)?;
+                let (rules, ask) = core.persona_rules(&p, &plan)?;
+                anyhow::Ok((p, plan, rules, ask))
+            })
+            .await
+            .map_err(|e| RpcFailure::invalid(anyhow::anyhow!("{e}")))?
+            .map_err(RpcFailure::invalid)?;
+            // A preview asks nobody: it writes nothing and costs nothing.
+            if !p.dry_run {
+                rules.extend(self.runner.judge.judge_rules(&ask).await);
+            }
+            let core = Arc::clone(&self);
+            let out = tokio::task::spawn_blocking(move || core.persona_import(&p, plan, &rules))
                 .await
                 .map_err(|e| RpcFailure::invalid(anyhow::anyhow!("{e}")))?
                 .map_err(RpcFailure::invalid)?;
@@ -64,20 +78,42 @@ impl Core {
         reply(self.persona_card_confirm(&p).map_err(RpcFailure::invalid)?)
     }
 
-    /// The import, run now.
+    /// What the import would carry, read now; refused as the import would be.
+    pub(crate) fn persona_look(&self, p: &PersonaImportParams) -> anyhow::Result<run::Plan> {
+        let names = &self.cfg.persona_import.import_files;
+        run::look(p, names, crate::context_files::MAX_BYTES)
+    }
+
+    /// The feedback of `plan` that was proposed as an order before, and what was never proposed, which the judge is
+    /// still to be asked about.
+    fn persona_rules(
+        &self,
+        p: &PersonaImportParams,
+        plan: &run::Plan,
+    ) -> anyhow::Result<(BTreeSet<String>, Vec<String>)> {
+        let known: BTreeMap<String, StandingKind> = crate::standing_proposals::all(&self.store)?
+            .into_iter()
+            .filter(|k| k.persona == p.name)
+            .map(|k| (k.text, k.kind))
+            .collect();
+        let (said, ask): (Vec<String>, Vec<String>) =
+            (plan.feedback().into_iter()).partition(|t| known.contains_key(t));
+        let rules = (said.into_iter())
+            .filter(|t| known[t] == StandingKind::Order)
+            .collect();
+        Ok((rules, ask))
+    }
+
+    /// The import of `plan`, run now; the feedback among `rules` is proposed as an order.
     pub(crate) fn persona_import(
         &self,
         p: &PersonaImportParams,
+        plan: run::Plan,
+        rules: &BTreeSet<String>,
     ) -> anyhow::Result<PersonaImportResult> {
         let transaction = theseus_store::blocking(|| self.persona_writes.lock().unwrap());
         let now = theseus_protocol::now_unix_ms();
-        let (mut result, found) = run::import(
-            &self.runner.state_root(),
-            p,
-            &self.cfg.persona_import.import_files,
-            crate::context_files::MAX_BYTES,
-            now,
-        )?;
+        let (mut result, found) = run::import(&self.runner.state_root(), p, plan, rules, now)?;
         result.dry_run = p.dry_run;
         // The feedback it found is proposed, never live: each proposal is a
         // META record of its own, in one frame with the import's row. A dry

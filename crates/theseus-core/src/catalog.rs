@@ -1403,6 +1403,13 @@ impl SpeechPrice {
 mod tests {
     use super::*;
 
+    /// Its price is the judge's own (`theseus_judge::price`).
+    #[test]
+    fn jev_is_no_model_of_a_turns() {
+        let c = Catalog::builtin();
+        assert!(!c.entries.contains_key(theseus_judge::price::JEV_MODEL));
+    }
+
     #[test]
     fn builtin_rows_are_sane_and_priced() {
         let c = Catalog::builtin();

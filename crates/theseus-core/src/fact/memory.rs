@@ -1,9 +1,9 @@
-//! The memory pass's facts (M6 step 31a, design §2.6, §2.8): a node's
-//! labels (`memory.labeled`) and the gate's decision with the neighbours it
+//! The memory pass's facts (M6 step 31a, design §2.6, §2.8): what a node
+//! names (`memory.labeled`) and the gate's decision with the neighbours it
 //! saw (`memory.gated`), each keyed by the node and scoped
 //! `memory:<session>`, so a session's next pass reads what is done with one
-//! scan of its own; and a recalled item's attribution and outcome
-//! (`memory.used`), scoped `recall:<session>` with the session's recalls.
+//! scan of its own; what the judge said of it at night (`memory.sorted`, keyed `sorted:<node>`); and whether a recalled
+//! item was used (`memory.used`), scoped `recall:<session>` with the session's recalls.
 //! Rows only: the pass runs after the turn, and a surface reads them.
 
 use serde::Serialize;
@@ -11,21 +11,24 @@ use serde_json::{json, Value};
 use theseus_protocol::LedgerKind;
 
 use super::Fact;
-use crate::memory_pass::attribution::{Outcome, Use};
-use crate::memory_pass::labels::Labels;
+use crate::memory_pass::attribution::Use;
 
 /// The scope of a session's labels and gate decisions.
 pub fn scope(session_id: &str) -> String {
     format!("memory:{session_id}")
 }
 
-/// A node's labels, the deterministic baseline's.
+/// A node as memory took it in: what it names, and whose text it is. Rows from before issue 174's number 9 also hold
+/// a kind, a durability, a volatile mark and a correction, read off lists of words.
 pub struct MemoryLabeled<'a> {
     pub node_id: &'a str,
     pub position: u64,
     /// The node's kind as the index names it (`user_message`).
     pub body: &'a str,
-    pub labels: &'a Labels,
+    /// The entity field's terms (`path:…`, `commit:…`), from the tender.
+    pub about: &'a [String],
+    /// It holds outside text (DD5).
+    pub external: bool,
     /// `None`: the tender named its entities; else why it could not.
     pub entities_unavailable: Option<&'a str>,
 }
@@ -34,11 +37,10 @@ impl Fact for MemoryLabeled<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::MemoryLabeled);
 
     fn row(&self) -> Value {
-        let mut v = serde_json::to_value(self.labels).unwrap_or(Value::Null);
-        v["node_id"] = json!(self.node_id);
-        v["position"] = json!(self.position);
-        v["body"] = json!(self.body);
-        v["by"] = json!("rules");
+        let mut v = json!({
+            "node_id": self.node_id, "position": self.position, "body": self.body, "about": self.about,
+            "trust": if self.external { "external" } else { "own" },
+        });
         if let Some(why) = self.entities_unavailable {
             v["entities_unavailable"] = json!(why);
         }
@@ -46,8 +48,34 @@ impl Fact for MemoryLabeled<'_> {
     }
 }
 
+/// The key of what the night said of `node`: with one it is not asked about again.
+pub fn sorted_key(node: &str) -> String {
+    format!("sorted:{node}")
+}
+
+/// What the judge said of a thing memory took in ([`crate::memory_pass::night`]).
+pub struct MemorySorted<'a> {
+    pub node_id: &'a str,
+    /// `high` (kept at hand), `medium`, or `floor` (let go), which the index reads.
+    pub durability: &'a str,
+    /// The older node it sets right.
+    pub corrects: Option<&'a str>,
+    pub judgment: &'a str,
+}
+
+impl Fact for MemorySorted<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::MemorySorted);
+
+    fn row(&self) -> Value {
+        json!({
+            "node_id": self.node_id, "durability": self.durability, "corrects": self.corrects,
+            "judgment": self.judgment,
+        })
+    }
+}
+
 /// One neighbour the gate saw.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
 pub struct Seen {
     pub node_id: String,
     pub session_id: String,
@@ -58,11 +86,10 @@ pub struct Seen {
 /// The gate's decision for a node, and the neighbours it saw.
 pub struct MemoryGated<'a> {
     pub node_id: &'a str,
-    /// `store`, `same_entity`, `supersedes`, or `unavailable`.
+    /// `store`, `same_entity`, or `unavailable` (`supersedes` in rows from before issue 174's number 9).
     pub decision: &'a str,
     /// The edge's other end.
     pub to: Option<&'a str>,
-    pub correction: bool,
     pub neighbours: &'a [Seen],
     /// The science and its parameters (`baseline@…`), whose thresholds
     /// decided.
@@ -79,15 +106,14 @@ impl Fact for MemoryGated<'_> {
     fn row(&self) -> Value {
         json!({
             "node_id": self.node_id, "decision": self.decision, "to": self.to,
-            "correction": self.correction, "neighbours": self.neighbours,
+            "neighbours": self.neighbours,
             "science": self.science, "merge_cosine": self.merge_cosine,
             "supersede_cosine": self.supersede_cosine, "why": self.why,
         })
     }
 }
 
-/// A recalled item's attribution: whether the turn used it, why, and, for
-/// one used, how it turned out.
+/// A recalled item's attribution: whether the turn used it, and why.
 pub struct MemoryUsed<'a> {
     pub recall_id: &'a str,
     pub arm: &'a str,
@@ -95,8 +121,6 @@ pub struct MemoryUsed<'a> {
     pub node_id: &'a str,
     pub source_session: &'a str,
     pub used: &'a Use,
-    /// `None` for an item not used: exposure is no review.
-    pub outcome: Option<Outcome>,
     pub entities_unavailable: Option<&'a str>,
 }
 
@@ -107,7 +131,7 @@ impl Fact for MemoryUsed<'_> {
         json!({
             "recall_id": self.recall_id, "arm": self.arm, "node_id": self.node_id,
             "source_session": self.source_session, "used": self.used.used, "by": self.used.by,
-            "outcome": self.outcome, "entities_unavailable": self.entities_unavailable,
+            "entities_unavailable": self.entities_unavailable,
         })
     }
 }

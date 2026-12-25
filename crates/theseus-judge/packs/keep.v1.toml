@@ -1,0 +1,34 @@
+# keep.v1 (issue 174, number 9): the judge sorts what memory took in, once a night, in place of lists of words
+# (`must`, `never`, `always`; `ok`, `thanks`; `correction`, `actually`; an agent's note with three "rule lines"). One call
+# asks about ten things at most, each with who said or wrote it (the state is recall's `rerank`: a message, then numbered notes).
+# `keeps` is memory's durability: a sure yes keeps it at hand, a sure no lets it go. `corrects` ends what the person set
+# right. With no answer a thing stays as it was taken in.
+id = "keep"
+version = 1
+point = "memory_pass"
+state = "rerank"
+state_cap_tokens = 8000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "KEEP: which of the things memory took in will still be worth knowing later, and which of them set right what was said before."
+
+[questions.keeps]
+type = "noul"
+per = "notes"
+max = 10
+instructions = "Will what note {item} says still be worth knowing after the work it came from is finished?"
+act = 0.80
+confirm = 0.60
+when_true = "It says something that goes on holding: a wish or a standing rule of the person's, a decision that was taken, a way to do something again, how something is set up, who does what, why something happens, or a fact about a person, a place or a thing."
+when_false = "It tells only of the work as it went: what one run did, how far something has got, what comes next in it, a request for one act, a question, an acknowledgement, small talk, or notes with no sense outside that day."
+
+[questions.corrects]
+type = "noul"
+per = "notes"
+max = 10
+instructions = "Does note {item} say that something said or believed before was wrong, and give what is right instead?"
+act = 0.80
+confirm = 0.60
+when_true = "It sets an earlier statement of fact right: another number, name, person, place, time or cause than the one given before."
+when_false = "It adds, asks, agrees, declines, picks another file or version, or changes a wish or a plan, without saying that an earlier statement of fact was wrong."

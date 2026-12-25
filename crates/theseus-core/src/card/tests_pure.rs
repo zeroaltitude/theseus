@@ -98,6 +98,8 @@ fn ep(id: &str, at: u64, lines: &[&str]) -> Episode {
         kind: Kind::Decision,
         end_ms: at,
         anchor: format!("{id}_0"),
+        from: "his own message".into(),
+        partners: false,
         lines: lines
             .iter()
             .map(|t| Line {
@@ -158,6 +160,25 @@ fn a_cluster_is_fresh_while_most_of_its_episodes_are_new() {
     assert!(!fresh(c, &eps, &seen), "two of three seen: not fresh");
 }
 
+/// What was sent is remembered by the line: the rest of the same file is still to be read. (Planted revert: remember
+/// the file.)
+#[test]
+fn a_line_that_was_sent_leaves_the_rest_of_its_file_fresh() {
+    let eps = vec![ep(
+        "a",
+        1,
+        &[
+            "Prefers tide tables in metric units",
+            "Answers go out before the evening ferry",
+        ],
+    )];
+    let all = cluster(&eps);
+    assert_eq!(all.len(), 2);
+    let seen = all[0].said.iter().map(|(_, k)| k.clone()).collect();
+    assert!(!fresh(&all[0], &eps, &seen));
+    assert!(fresh(&all[1], &eps, &seen));
+}
+
 #[test]
 fn similar_is_a_word_overlap_not_a_substring() {
     assert!(similar(
@@ -214,23 +235,6 @@ fn a_statement_is_kept_only_when_it_cites_its_clusters_episodes() {
         StandingScope::Surface("terminal".into())
     );
     assert!(parse(&[json!({"type": "text", "text": "hm"})], &s, 0).is_none());
-}
-
-#[test]
-fn a_pasted_line_is_not_a_statement() {
-    let line =
-        "keeps every commit behind a green gate before pushing anything to the shared branch";
-    let eps = vec![ep("a", 1, &[line])];
-    let cs = cluster(&eps);
-    let s = shown(&[0], &cs);
-    let e = s[0].episodes[0].0.clone();
-    let got = parse(
-        &answer(json!([{"cluster": "K1", "text": line, "kind": "fact", "scope": "everywhere", "episodes": [e]}])),
-        &s,
-        0,
-    )
-    .unwrap();
-    assert_eq!((got.statements.len(), got.dropped), (0, 1));
 }
 
 #[test]
@@ -294,102 +298,6 @@ fn the_committed_fixture_is_the_builders_export() {
     }
 }
 
-/// What an assistant's setup is, by a line's words and a file's name; what
-/// the owner's lines are; and the count of what is dropped (theseus-ly75u).
-#[test]
-fn an_assistants_setup_is_no_evidence_and_the_owners_lines_stay() {
-    use super::evidence::{about_owner, addressed, kept, setup_file, Scan};
-    for l in [
-        "You are the lantern keeper's helper and you answer in a calm voice",
-        "Your first job is to greet the harbour master",
-        "Read this file first at every session start",
-        "Keep the daily log under the notes folder",
-    ] {
-        assert!(addressed(l), "{l}");
-    }
-    for l in [
-        "Never commit before the whole gate is green on the branch",
-        "Prefers short answers in the terminal and longer ones in documents",
-        "When you have an opinion on the mooring layout, give me your opinion",
-    ] {
-        assert!(!addressed(l), "{l}");
-    }
-    assert!(setup_file("memory.md") && setup_file("2026-10-01.md") && setup_file("heartbeat"));
-    assert!(!setup_file("user-harbour.md") && !setup_file("feedback_gate.md"));
-    for l in [
-        "Prefers tide tables in metric units",
-        "Lives in Mountain time",
-        "The owner keeps a boat at the north quay",
-        "He works best in the mornings",
-    ] {
-        assert!(about_owner(l), "{l}");
-    }
-    for l in [
-        "Always answer in a calm voice",
-        "Be warm but brief",
-        "You keep the ledger",
-    ] {
-        assert!(!about_owner(l), "{l}");
-    }
-    let mut scan = Scan::default();
-    // A note: the assistant's lines go, the owner's order stays.
-    assert!(!kept("You keep the harbour ledger", true, false, &mut scan));
-    assert!(kept(
-        "Never commit before the gate is green",
-        true,
-        false,
-        &mut scan
-    ));
-    // A setup file keeps only the owner's lines.
-    assert!(!kept(
-        "Be warm but brief with everyone",
-        true,
-        true,
-        &mut scan
-    ));
-    assert!(kept(
-        "Prefers tide tables in metric units",
-        true,
-        true,
-        &mut scan
-    ));
-    // A conversation's "you" is the owner speaking to his assistant.
-    assert!(kept(
-        "You should give me your opinion first",
-        false,
-        false,
-        &mut scan
-    ));
-    // One task's line, anywhere.
-    assert!(!kept(
-        "No builds in this task, the runner is busy",
-        false,
-        false,
-        &mut scan
-    ));
-    assert_eq!((scan.setup, scan.one_task), (2, 1));
-}
-
-#[test]
-fn one_tasks_words_are_found_and_a_lasting_line_is_not() {
-    use super::evidence::one_task;
-    for l in [
-        "No builds in this task",
-        "For this repo, merge lanes with a plain merge",
-        "Keep this branch rebased on main",
-        "In this run, skip the benches",
-    ] {
-        assert!(one_task(l), "{l}");
-    }
-    for l in [
-        "Read this runbook before a release",
-        "Wants the gate green before any commit",
-        "Prefers this terminal's colours dark",
-    ] {
-        assert!(!one_task(l), "{l}");
-    }
-}
-
 /// The instructions carry the who-and-on-whose-behalf rule, the specific
 /// wording rule, and the setup rule; the tool offers `one_task` and
 /// `conflicts`.
@@ -412,54 +320,30 @@ fn the_instructions_keep_who_acts_and_on_whose_behalf() {
     assert_eq!(item["conflicts"]["type"], "array");
 }
 
-/// A statement that turns "do not speak on the owner's behalf" into "do not
-/// speak as yourself" is dropped; one that keeps it stays; a thin one is
-/// dropped; a `one_task` one is counted and not kept.
+/// A `one_task` statement is counted and not kept; what a statement's words say is the owner's to judge: each is a question
+/// to him.
 #[test]
-fn a_turned_thin_or_one_task_statement_is_not_kept() {
-    let eps = vec![
-        ep(
-            "a",
-            1,
-            &["Do not speak on the owner's behalf in the harbour group chat"],
-        ),
-        ep(
-            "b",
-            2,
-            &["Have a real personality when answering questions"],
-        ),
-        ep("c", 3, &["For this repo, merge lanes with a plain merge"]),
-    ];
+fn a_one_task_statement_is_not_kept() {
+    let eps = vec![ep(
+        "c",
+        3,
+        &["For this repo, merge lanes with a plain merge"],
+    )];
     let cs = cluster(&eps);
-    let picked: Vec<usize> = (0..cs.len()).collect();
-    let s = shown(&picked, &cs);
-    let label_of = |id: &str| {
-        let i = eps.iter().position(|e| e.id == id).unwrap();
-        let k = s
-            .iter()
-            .find(|x| cs[x.cluster].episodes.contains(&i))
-            .unwrap();
-        (k.label.clone(), k.episodes[0].0.clone())
-    };
-    let (ka, ea) = label_of("a");
-    let (kb, eb) = label_of("b");
-    let (kc, ec) = label_of("c");
-    let turned = answer(json!([
-        {"cluster": ka, "text": "does not speak as itself in group chats", "kind": "preference", "scope": "everywhere", "episodes": [ea]},
-        {"cluster": kb, "text": "Have a personality", "kind": "preference", "scope": "everywhere", "episodes": [eb]},
-        {"cluster": kc, "text": "merges lanes with a plain merge", "kind": "preference", "scope": "one_task", "episodes": [ec]},
-    ]));
-    let got = parse(&turned, &s, 0).unwrap();
+    let s = shown(&[0], &cs);
+    let got = parse(
+        &answer(json!([
+            {"cluster": "K1", "text": "merges lanes with a plain merge", "kind": "preference", "scope": "one_task", "episodes": ["E1"]},
+        ])),
+        &s,
+        0,
+    )
+    .unwrap();
     assert_eq!(
         (got.statements.len(), got.dropped, got.one_task),
-        (0, 2, 1),
+        (0, 0, 1),
         "{got:?}"
     );
-    let kept = answer(json!([
-        {"cluster": ka, "text": "never speaks on the owner's behalf in group chats", "kind": "preference", "scope": "everywhere", "episodes": [ea]},
-    ]));
-    let got = parse(&kept, &s, 0).unwrap();
-    assert_eq!(got.statements.len(), 1, "{got:?}");
 }
 
 /// Of two statements that conflict, the better supported stays and the
@@ -499,102 +383,6 @@ fn of_two_conflicting_statements_the_better_supported_stays() {
         notes,
         ["kept 'asks before acting' over 'acts without asking': they conflict"]
     );
-}
-
-/// An agent-file imperative with a plural noun ("Commit messages carry the
-/// id") reads as no one's name (theseus-7q9wt).
-#[test]
-fn an_agent_files_imperative_with_a_plural_noun_is_not_the_owners() {
-    use super::evidence::about_owner;
-    for l in [
-        "Commit messages carry the id",
-        "Ask questions before acting",
-        "Open issues need a label",
-        "Review changes before merging",
-    ] {
-        assert!(!about_owner(l), "{l}");
-    }
-    assert!(about_owner("Mara prefers tide tables in metric units"));
-}
-
-/// A setup line that starts with the owner's name is the owner's; an order
-/// with a plural noun is not (theseus-0ly2a).
-#[test]
-fn a_setup_line_that_starts_with_the_owners_name_is_kept() {
-    use super::evidence::about_owner;
-    for l in [
-        "Mara prefers tide tables in metric units",
-        "Mara is vegetarian",
-    ] {
-        assert!(about_owner(l), "{l}");
-    }
-    for l in [
-        "Keep notes short",
-        "Check logs every morning",
-        "Always answer in a calm voice",
-        "Be warm but brief",
-        "You keep the ledger",
-    ] {
-        assert!(!about_owner(l), "{l}");
-    }
-}
-
-/// A note's line naming a wake update or a heartbeat is the owner's, unless
-/// it is addressed to its reader (theseus-0ly2a).
-#[test]
-fn a_notes_wake_update_and_heartbeat_line_is_the_owners() {
-    use super::evidence::addressed;
-    for l in [
-        "Post the wake update before nine",
-        "Heartbeat agents must claim before working",
-    ] {
-        assert!(!addressed(l), "{l}");
-    }
-    for l in [
-        "Read this file first at every session start",
-        "Keep the daily log under the notes folder",
-        "On each heartbeat you check the tide board",
-    ] {
-        assert!(addressed(l), "{l}");
-    }
-}
-
-/// A statement is turned only by the lines of the episodes it cites
-/// (theseus-0ly2a).
-#[test]
-fn a_statement_on_a_clusters_other_lines_is_not_turned() {
-    let line = |e: &str, t: &str| (e.to_string(), t.to_string());
-    let s = vec![ask::Shown {
-        label: "K1".into(),
-        cluster: 0,
-        episodes: vec![("E1".into(), 0), ("E2".into(), 1), ("E3".into(), 2)],
-        lines: vec![
-            line(
-                "E1",
-                "Do not speak on the owner's behalf in the harbour group chat",
-            ),
-            line(
-                "E2",
-                "Do not post in the harbour group chat before the tide bell",
-            ),
-            line(
-                "E3",
-                "Never post in the harbour group chat during the lantern round",
-            ),
-        ],
-    }];
-    let (behalf, bell, round) = ("E1", "E2", "E3");
-    let k = &s[0].label;
-    let others = answer(json!([
-        {"cluster": k, "text": "never posts in the harbour group chat around the tide bell", "kind": "preference", "scope": "everywhere", "episodes": [bell, round]},
-    ]));
-    let got = parse(&others, &s, 0).unwrap();
-    assert_eq!((got.statements.len(), got.dropped), (1, 0), "{got:?}");
-    let turned = answer(json!([
-        {"cluster": k, "text": "never posts in the harbour group chat", "kind": "preference", "scope": "everywhere", "episodes": [behalf]},
-    ]));
-    let got = parse(&turned, &s, 0).unwrap();
-    assert_eq!((got.statements.len(), got.dropped), (0, 1), "{got:?}");
 }
 
 /// The card call forces its tool where thinking is off, and asks `auto` with

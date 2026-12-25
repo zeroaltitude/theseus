@@ -197,7 +197,7 @@ fn an_answer_split_between_the_two_losses_holds_and_an_unsure_one_still_fails_op
         read(RESHAPEABLE, 0.48, [0.04, 0.65, 0.31]),
         Some(Says::Reshapeable)
     );
-    assert_eq!(read(RESHAPEABLE, 0.30, [0.31, 0.53, 0.16]), None);
+    assert_eq!(read(RESHAPEABLE, 0.30, [0.25, 0.53, 0.22]), None);
     assert_eq!(read(REVERSIBLE, 0.40, [0.60, 0.25, 0.15]), None);
     // At the bar an answer stands as it is.
     assert_eq!(read(FINAL, 0.60, [0.05, 0.22, 0.73]), Some(Says::Final));

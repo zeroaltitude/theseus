@@ -195,7 +195,7 @@ async fn send(conn: &mut Conn, name: &str, lines: Vec<ImportLine>, total: &mut S
         lines,
         batch: Some(total.batches),
         batches: None,
-        notes: None,
+        write_notes: false,
     };
     let v = conn
         .request(method::IMPORT_EPISODES, serde_json::to_value(p)?)

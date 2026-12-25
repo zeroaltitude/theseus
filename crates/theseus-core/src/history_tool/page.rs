@@ -457,17 +457,13 @@ impl Lens<'_> {
     pub(super) fn line(&self, ex: &Exchange) -> HistoryLine {
         let ask = ex.ask.as_deref().and_then(|id| node_at(self.store, id));
         let answer = ex.reply.as_deref().and_then(|id| node_at(self.store, id));
-        // Each text's volatile mark is dated by its source's own time (M6 §2.11): the message's, and the
-        // reply's for its beginning and for a stored account of it; the exchange's start only for a source
-        // that cannot be read.
-        let at = |n: &Option<(u64, Node)>| n.as_ref().map_or(ex.start_ms, |(_, n)| n.created_at_ms);
         let stored = did_at(self.store, &ex.turn_id);
         let did = (stored.as_ref()).map(|(pos, d)| {
             let line = crate::ladder::did::shown_line(self.store, d);
             // A line not shown as written is the code's own words.
             let source = (line == d.line).then_some((d.turn_id.as_str(), *pos));
             let (shown, quoted) = self.cut_quoted(source, (Field::Did, &line), REPLY_CHARS);
-            (volatile_marked(shown, at(&answer)), quoted)
+            (shown, quoted)
         });
         let reply = (answer.as_ref())
             .filter(|_| did.is_none())
@@ -507,7 +503,7 @@ impl Lens<'_> {
         let reply = reply.map(|(r, source)| {
             let (shown, quoted) =
                 self.cut_quoted(Some(source), (Field::ReplyText, &r), REPLY_CHARS);
-            (volatile_marked(shown, at(&answer)), quoted)
+            (shown, quoted)
         });
         let (did, did_q) = did.unzip();
         let (reply_begins, reply_q) = reply.unzip();
@@ -516,7 +512,7 @@ impl Lens<'_> {
             handle: Handle(ex.turn_id.clone()),
             place: ex.place.clone(),
             at_ms: ex.start_ms,
-            his_words: volatile_marked(words, at(&ask)),
+            his_words: words,
             did,
             person: ex.person.clone(),
             reply_begins,
@@ -673,15 +669,6 @@ impl Lens<'_> {
 impl History for Lens<'_> {
     fn page(&self, _pov: &PointOfView, a: &HistoryArgs, looks: u32) -> Result<HistoryPage> {
         Ok(self.walk(a, a.before.clone(), looks)?.page)
-    }
-}
-
-/// `shown` with the as-of mark a volatile value takes when it is read back (M6 §2.11,
-/// `recall::render::volatile_at`), dated by `at_ms`: never a bare fact.
-pub(super) fn volatile_marked(shown: String, at_ms: u64) -> String {
-    match crate::recall::render::volatile_at(&shown, at_ms) {
-        Some(m) => format!("{shown} ({m})"),
-        None => shown,
     }
 }
 

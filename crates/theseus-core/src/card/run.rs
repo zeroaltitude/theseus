@@ -6,9 +6,10 @@
 //! run here, as an attempt that records itself and scans nothing (a dry run
 //! still counts); scan (a read of the
 //! imported records on the blocking pool); cluster and rank; drop the
-//! clusters whose episodes were mostly seen already; then, in batches of
-//! [`ask::BATCH`], reserve the call's worst case on `[card] day_usd` and the
-//! day ceiling, call, parse, drop the statements that repeat a live standing
+//! clusters whose episodes were mostly seen already; ask the judge which of
+//! those this run reads say nothing lasting about the owner (issue 174: they
+//! are done with); then, for the rest, in batches of [`ask::BATCH`], reserve
+//! the call's worst case on `[card] day_usd` and the day ceiling, call, parse, drop the statements that repeat a live standing
 //! record or another proposal, and write the call's proposals, the episodes
 //! it was sent, the spend and the `card.proposed` row in **one frame**. The
 //! run stops when `[card] max_open` are waiting, the day's line would be
@@ -20,6 +21,7 @@
 //! stays, and the run's result notes the other.
 
 use crate::sweep_notice::SweepId;
+use theseus_judge::builders::RerankNote;
 use theseus_kernel::micros_to_usd;
 use theseus_protocol::{
     card_options, card_question, CardProposal, CardProposeResult, CardSource, ProposalState,
@@ -31,7 +33,7 @@ use super::cluster::{self, Cluster};
 use super::evidence::{self, Episode, Scan};
 use super::state::{self, State};
 use crate::fact::card::CardProposed;
-use crate::judge::spend;
+use crate::judge::{keep::TOGETHER, spend};
 use crate::rpc::Core;
 use crate::standing;
 
@@ -209,13 +211,16 @@ impl Core {
             self.people_write(&[st.record()?]).await?;
             return Ok(out);
         }
-        let seen = theseus_store::blocking(|| state::seen(&self.store, &all))?;
-        let scan = theseus_store::blocking(|| evidence::scan(&self.store))?;
+        let seen = theseus_store::blocking(|| state::lines(&self.store, state::SENT_PREFIX))?;
+        let scan = theseus_store::blocking(|| {
+            evidence::scan(&self.store, &self.runner.memory.labeled(&self.store)?)
+        })?;
         let clusters = cluster::cluster(&scan.episodes);
         let fresh: Vec<usize> = (0..clusters.len())
             .filter(|&i| cluster::fresh(&clusters[i], &scan.episodes, &seen))
             .collect();
-        counted(&mut out, &scan);
+        out.evidence = scan.episodes.len() as u64;
+        out.tags_unread = (scan.tags_unread > 0).then_some(scan.tags_unread);
         out.clusters = clusters.len() as u64;
         out.fresh = fresh.len() as u64;
         if full {
@@ -247,16 +252,13 @@ impl Core {
             live: None,
         };
         out.run = job.run.clone();
-        let batches: Vec<Vec<usize>> = fresh
-            .chunks(ask::BATCH)
-            .take(MAX_CALLS)
-            .map(<[usize]>::to_vec)
-            .collect();
+        let now_read = &fresh[..fresh.len().min(MAX_CALLS * ask::BATCH)];
         if dry_run {
-            out.at_most_usd = self.dry_worst_case(&job, &batches);
+            out.at_most_usd = self.dry_worst_case(&job, now_read);
             return Ok(out);
         }
-        for (n, picked) in batches.iter().enumerate() {
+        let stays = self.card_about_him(&job, now_read, &mut out).await?;
+        for (n, picked) in stays.chunks(ask::BATCH).enumerate() {
             if job.room == 0 {
                 out.stopped = Some(format!("full: {} proposals are waiting", cfg.max_open));
                 break;
@@ -278,6 +280,62 @@ impl Core {
         Ok(out)
     }
 
+    /// Those of `picked` that are worth a call. The judge is asked which say nothing lasting about the owner (an
+    /// assistant's instructions to itself, one task's detail): those are done with, as what was sent is. A cluster with a
+    /// partner's episode is not asked about, and stays, as does one the judge let stay before; one whose source was erased
+    /// or withdrawn since the scan is left out.
+    async fn card_about_him(
+        &self,
+        job: &Job<'_>,
+        picked: &[usize],
+        out: &mut CardProposeResult,
+    ) -> anyhow::Result<Vec<usize>> {
+        let of = |c: usize| ask::cluster_episodes(&job.clusters[c], &job.scan.episodes);
+        let kept = theseus_store::blocking(|| state::lines(&self.store, state::KEPT_PREFIX))?;
+        let asks = |&&c: &&usize| {
+            !of(c).iter().any(|e| e.partners)
+                && cluster::fresh(&job.clusters[c], &job.scan.episodes, &kept)
+        };
+        let mut stays = Vec::new();
+        for (n, part) in picked.chunks(TOGETHER).enumerate() {
+            let mut part = part.to_vec();
+            theseus_store::blocking(|| {
+                let withdrawn = self.runner.memory.labeled(&self.store)?;
+                let there = |e: &&Episode| evidence::still_there(&self.store, e, &withdrawn);
+                part.retain(|&c| of(c).iter().all(there));
+                anyhow::Ok(())
+            })?;
+            let groups = (part.iter())
+                .filter(asks)
+                .map(|&c| RerankNote {
+                    key: c.to_string(),
+                    text: ask::where_and_what(&job.clusters[c], &job.scan.episodes),
+                })
+                .collect();
+            let Some(said) = self.runner.judge.judge_not_about_owner(groups).await else {
+                stays.extend(part);
+                continue;
+            };
+            let (gone, stay): (Vec<usize>, Vec<usize>) =
+                (part.iter()).partition(|c| said.get(&c.to_string()) == Some(&true));
+            out.not_about_him += gone.len() as u64;
+            // Each answer is kept, so nothing is asked twice.
+            let lines = |of: &[usize], prefix| {
+                let of = (of.iter())
+                    .filter(|c| said.contains_key(&c.to_string()))
+                    .map(|&c| &job.clusters[c]);
+                state::lines_record(prefix, &format!("{}_judged_{n}", job.run), of)
+            };
+            let answers = [
+                lines(&gone, state::SENT_PREFIX)?,
+                lines(&stay, state::KEPT_PREFIX)?,
+            ];
+            self.people_write(&answers).await?;
+            stays.extend(stay);
+        }
+        Ok(stays)
+    }
+
     /// What a new statement must not repeat: the standing board's live texts,
     /// then every proposal's text and its kept text.
     fn known_texts(&self, all: &[CardProposal], now: u64) -> anyhow::Result<Vec<String>> {
@@ -296,9 +354,9 @@ impl Core {
 
     /// The most the batches could cost: each call also lists, at most, a
     /// batch of entries per earlier call, each as long as an entry can be.
-    fn dry_worst_case(&self, job: &Job<'_>, batches: &[Vec<usize>]) -> f64 {
+    fn dry_worst_case(&self, job: &Job<'_>, picked: &[usize]) -> f64 {
         let mut usd = 0.0;
-        for (n, b) in batches.iter().enumerate() {
+        for (n, b) in picked.chunks(ask::BATCH).enumerate() {
             let list = vec!["x".repeat(ask::TEXT_CHARS); (n * ask::BATCH).min(job.room)];
             if let Some(m) = self.audit_reserve(&job.scrubbed(self, b, &list).1) {
                 usd += micros_to_usd(m);
@@ -371,19 +429,10 @@ impl Core {
             // The observations a question rests on are used, in its frame.
             frame.extend(live.used(&made, job.scan)?);
         } else if failed.is_none() {
-            // Every episode of every cluster sent is seen, shown or not.
-            let mut sent: Vec<String> = picked
-                .iter()
-                .flat_map(|&c| {
-                    job.clusters[c]
-                        .episodes
-                        .iter()
-                        .map(|&e| job.scan.episodes[e].id.clone())
-                })
-                .collect();
-            sent.sort();
-            sent.dedup();
-            frame.push(state::sent_record(&format!("{}_{n}", job.run), &sent)?);
+            // Every line of every cluster sent is seen, shown or not.
+            let sent = picked.iter().map(|&c| &job.clusters[c]);
+            let call = format!("{}_{n}", job.run);
+            frame.push(state::lines_record(state::SENT_PREFIX, &call, sent)?);
         }
         frame.push(job.st.record()?);
         frame.push(crate::fact::row(&f, None, None)?);
@@ -488,15 +537,6 @@ impl Core {
             .ok_or_else(|| format!("no provider {:?} for {}", target.provider, target.profile))?;
         Ok((target, provider))
     }
-}
-
-/// What a scan read and left out, on the run's result.
-fn counted(out: &mut CardProposeResult, scan: &Scan) {
-    out.evidence = scan.episodes.len() as u64;
-    out.withheld = scan.withheld;
-    out.setup = scan.setup;
-    out.one_task = scan.one_task;
-    out.tags_unread = (scan.tags_unread > 0).then_some(scan.tags_unread);
 }
 
 /// The statements of one call with no conflicting pair: of two that conflict

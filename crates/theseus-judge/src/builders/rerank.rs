@@ -14,7 +14,7 @@ use super::*;
 /// The most notes one rerank asks about (design M6 §2.7: the top 20).
 pub const RERANK_NOTES: usize = 20;
 /// A note's text at most, in characters: twenty fit the notes' share.
-const NOTE_CHARS: usize = 1000;
+pub const NOTE_CHARS: usize = 1000;
 /// The message at most, in characters, before the state's own cap.
 const MESSAGE_CHARS: usize = 4000;
 /// Notes per source: a per-item Noul asks at most ten.

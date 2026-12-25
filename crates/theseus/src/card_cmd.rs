@@ -247,12 +247,13 @@ fn short(id: &str) -> &str {
 /// `theseus card propose`'s lines.
 pub fn propose_lines(r: &CardProposeResult, dry_run: bool) -> Vec<String> {
     let mut out = vec![format!(
-        "Read {} evidence episodes ({} partner-confidential left unread): {} clusters, {} new.",
-        r.evidence, r.withheld, r.clusters, r.fresh
+        "Read {} evidence episodes: {} clusters, {} new.",
+        r.evidence, r.clusters, r.fresh
     )];
     if dry_run {
         out.push(format!(
-            "A run would make up to {} calls, at most ${:.2} (the day's line is ${:.2}, ${:.2} spent).",
+            "A run would make up to {} calls, at most ${:.2} (the day's line is ${:.2}, ${:.2} spent). \
+             The judge is asked first which are about you, on its own budget.",
             r.fresh.div_ceil(8).min(8),
             r.at_most_usd,
             r.day_usd,
@@ -274,11 +275,11 @@ pub fn propose_lines(r: &CardProposeResult, dry_run: bool) -> Vec<String> {
             }
         ));
     }
-    if r.setup + r.one_task > 0 {
+    if r.not_about_him + r.one_task > 0 {
         out.push(format!(
-            "Left out: {} lines of an assistant's setup (its instructions to itself), {} of one task, \
+            "Left out: {} groups of lines that say nothing lasting about you, {} statements of one task, \
              repository or run.",
-            r.setup, r.one_task
+            r.not_about_him, r.one_task
         ));
     }
     if let Some(n) = r.tags_unread {
@@ -518,7 +519,6 @@ mod tests {
     fn a_run_says_what_it_read_spent_and_why_it_stopped() {
         let r = CardProposeResult {
             evidence: 6,
-            withheld: 1,
             clusters: 5,
             fresh: 4,
             calls: 1,
@@ -536,10 +536,7 @@ mod tests {
             ..CardProposeResult::default()
         };
         let lines = propose_lines(&r, false);
-        assert_eq!(
-            lines[0],
-            "Read 6 evidence episodes (1 partner-confidential left unread): 5 clusters, 4 new."
-        );
+        assert_eq!(lines[0], "Read 6 evidence episodes: 5 clusters, 4 new.");
         assert!(lines[1].contains("1 calls, $0.01 spent ($0.03 of $2.00 today): 1 proposed, 2 statements dropped, 1 unanswered expired to Not this."), "{lines:?}");
         assert!(lines[2].starts_with("Stopped: budget"), "{lines:?}");
         assert!(

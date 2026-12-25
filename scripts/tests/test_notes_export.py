@@ -2,8 +2,8 @@
 """notes-export.py's own unit tests: the walk, the id, the hash and what it leaves out.
 
 Each case builds a throwaway notes directory, runs the exporter in-process, and reads
-the episode lines back. Nothing here classifies a note: the durable-versus-run-state
-rule has one implementation and it is the daemon's (crates/theseus-core/src/import/notes.rs).
+the episode lines back. Nothing here classifies a note: what one is worth the judge says at
+night (docs/design/what-memory-keeps.md).
 """
 
 import hashlib

@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | recency | the node's *own* time (an import of old sessions is old, never new) | halves every 30 days |
 //! | use | `memory.used` rows: a recall admitted it and the turn used it | a lot at the first, less at each more; a use is itself recent or not |
-//! | importance | `memory.labeled` rows' durability: high is kept, floor is let go | a floor under the score |
+//! | importance | `memory.sorted` rows' durability (`memory.labeled`'s before issue 174's number 9): high is kept, floor is let go | a floor under the score |
 //! | the operator's labels | `memory.label` rows | useful and should-have make it hot; wrong and stale keep it out of the hot set |
 //!
 //! A *record* is a text, and many nodes can say it: its score is its best node's. The log's rows
@@ -121,7 +121,7 @@ pub fn from_ledger(payload: &[u8]) -> Option<Signal> {
             node,
             label: row.data.get("label")?.as_str()?.to_string(),
         }),
-        "memory.labeled" => Some(Signal::Durability {
+        "memory.labeled" | "memory.sorted" => Some(Signal::Durability {
             node,
             durability: row.data.get("durability")?.as_str()?.to_string(),
         }),

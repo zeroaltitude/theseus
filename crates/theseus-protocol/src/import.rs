@@ -54,20 +54,9 @@ pub struct ImportEpisodesParams {
     pub batches: Option<u32>,
     /// The owner's say to write this batch's agent notes (issue 127): `theseus import notes --write` sends it, and
     /// the daemon honours it only from the owner in person (his own terminal or the web UI, never an agent's
-    /// process). Absent, every agent note is refused with what the rule reads it as: the preview. It does nothing
-    /// for any other source.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub notes: Option<NotesWrite>,
-}
-
-/// The owner's say to write agent notes (issue 127): durable notes are written; a run-state one only with
-/// `keep_run_state`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-pub struct NotesWrite {
-    #[serde(default)]
-    pub keep_run_state: bool,
+    /// process). Without it every agent note is refused: the preview. It does nothing for any other source.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write_notes: bool,
 }
 
 /// A line the import did not take, and why.

@@ -278,9 +278,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   private place; `theseus history --label person:ID` reads what is filed under them.
 - **`import`**: bring past history in as imported sessions (closed and private): OpenClaw, Claude Code, Codex.
   `theseus import claude-code`; `import list`, `import erase --tag TAG`.
-  `theseus import notes DIR` previews an agent's notes directory (each note with what the durable-versus-run-state
-  rule reads it as) and writes nothing; `--write` writes the durable ones (`--keep-run-state` the rest too), from your
-  own terminal only.
+  `theseus import notes DIR` lists an agent's notes directory and writes nothing; `--write` writes the notes, from your
+  own terminal only. The night after, the judge says which are worth keeping at hand.
 - **`retract`**: mark one node wrong: recall never serves it again. `theseus retract NODE`.
 
 ## Threads, places and projects

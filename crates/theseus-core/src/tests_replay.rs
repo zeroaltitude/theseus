@@ -480,6 +480,42 @@ async fn a_thresholds_only_candidate_makes_no_call() {
     assert!(rows(c, "judge.replay:loop", LedgerKind::JudgeCall).is_empty());
 }
 
+/// What an earlier version of Jev answered says nothing of this one: moving a bar alone asks about it again, and only
+/// about it (issue 179). (Planted revert: re-band whatever is stored.)
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn moving_a_bar_asks_again_about_what_an_earlier_jev_answered() {
+    let jev = scripted_fake();
+    let r = rig(texts(0), &jev, |_| {});
+    let c = &r.core;
+    let mut rows = Vec::new();
+    for (id, model) in [
+        ("jdg_now", theseus_judge::price::JEV_MODEL),
+        ("jdg_before", "jev-1.13.0"),
+    ] {
+        let (state, blob) = loop_state(c, &format!("Count the herons of {id}."));
+        let context = json!({"blob": blob, "session": "ses_x", "turn": id, "class": "reply", "decision": "no_tool_calls"});
+        let answers = vec![choice("complete", 0.8), noul("announced_unfinished", 0.2)];
+        let mut j = judgment(id, "loop.v3", &state, answers, context);
+        j.model = model.into();
+        rows.push(call_row(&j, 10));
+    }
+    c.store.append(&rows).unwrap();
+    let lowered =
+        LOOP_V1
+            .replacen("version = 3", "version = 4", 1)
+            .replacen("act = 0.90", "act = 0.75", 1);
+    let p = JudgeReplayParams {
+        pack_text: Some(lowered),
+        judgments: vec!["jdg_now".into(), "jdg_before".into()],
+        ..Default::default()
+    };
+    let out = c.judge_replay(p, "cli").await.unwrap();
+    assert_eq!((out.called, out.rebanded), (1, 1));
+    let seen = jev.seen();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].body["state"].to_string().contains("jdg_before"));
+}
+
 /// A judgment whose builder version differs from the candidate's is asked
 /// with its state rebuilt from the turn's record; a gate judgment, whose
 /// input can't be rebuilt, is left out with the reason; and a security
@@ -747,10 +783,9 @@ fn content_judgment_by(
 /// that asks the same things is only rebanded, with no state sent). Its
 /// questions are the incumbent's, `injection` still conditional.
 fn content_next() -> String {
-    // Version 5: the candidate must be a version this build does not dispatch, and
-    // `content.v4` became the wired pack at theseus-3i6d1 (the privacy bar), so the
-    // next unused number moved up by one. Nothing else about these tests changes.
-    CONTENT_V3.replacen("version = 3", "version = 5", 1).replacen(
+    // Version 6: the candidate must be a version this build does not dispatch, and
+    // `content.v5` is the wired pack since issue 179.
+    CONTENT_V3.replacen("version = 3", "version = 6", 1).replacen(
         "Judge what this item reveals, not what it is about: does it reveal an organisation's",
         "Judge carefully what this item reveals, not what it is about: does it reveal an organisation's",
         1,
@@ -760,7 +795,7 @@ fn content_next() -> String {
 /// The same candidate at a learned version (25f numbers a learned pack from
 /// `propose::LEARNED_FROM`, 101).
 fn content_learned() -> String {
-    content_next().replacen("version = 5", "version = 101", 1)
+    content_next().replacen("version = 6", "version = 101", 1)
 }
 
 async fn replay_content(c: &Arc<Core>, ids: &[&str]) -> JudgeReplayResult {

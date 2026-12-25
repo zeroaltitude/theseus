@@ -604,7 +604,11 @@ pub fn import_lines(r: &PersonaImportResult) -> Vec<String> {
             out.push(format!(
                 "    {} [{}] {}  (from {})",
                 p.id,
-                p.kind.name(),
+                // A preview asks the judge nothing: which are orders is said by the import.
+                match r.dry_run {
+                    true => "sorted by the import",
+                    false => p.kind.name(),
+                },
                 p.text,
                 p.from
             ));
@@ -989,9 +993,17 @@ mod tests {
             "card (a DRAFT; no model wrote it): Tides.",
             "--confirm-card",
             "none is live until you keep it",
-            "stp_aaaaaaaaaaaa [order] Never pad.",
+            "stp_aaaaaaaaaaaa [sorted by the import] Never pad.",
         ] {
             assert!(text.contains(want), "{want:?} not in\n{text}");
         }
+        // The import itself says which are orders.
+        let done = import_lines(&PersonaImportResult {
+            dry_run: false,
+            ..r
+        });
+        assert!(done
+            .join("\n")
+            .contains("stp_aaaaaaaaaaaa [order] Never pad."));
     }
 }

@@ -6,8 +6,7 @@
 //!   the place's name or a topic), an SOP (`book_hint` `sop`), and a
 //!   `decision_or_preference` triage. Anything else is not read at all.
 //! - **Every label is read** (anything goes, 2026-11-22): a
-//!   partner-confidential episode is evidence as any other; `withheld` is
-//!   always 0, and stays in the answer for old readers.
+//!   partner-confidential episode is evidence as any other.
 //! - **Whose words.** A conversation (`decision`) gives the owner's own
 //!   messages (`Integrity::Operator`) only. A note (a file the owner kept,
 //!   or his earlier assistant's USER file about him) gives operator and
@@ -15,17 +14,10 @@
 //! - **Lines.** A note is split into its lines and bullets, a message into
 //!   its paragraphs; each is cut to [`LINE_CHARS`], and an episode gives at
 //!   most [`PER_EPISODE`].
-//! - **Not an assistant's setup** (theseus-ly75u). A note's line addressed
-//!   to an assistant about running itself ([`addressed`]: "you" as its reader, or a
-//!   session's machinery) is no evidence about the owner; an assistant's
-//!   setup file ([`setup_file`]: its soul, identity, bootstrap, agents,
-//!   memory, heartbeat or tools file, or a dated daily log) gives only the
-//!   lines whose subject is the owner ([`about_owner`]). Both are counted in
-//!   [`Scan::setup`].
-//! - **Not one task's** (theseus-ly75u). A line that says it holds for one
-//!   task, repository, branch or run ([`one_task`]) is dropped and counted
-//!   in [`Scan::one_task`]: the card holds what lasts.
+//! - **What is not about him** (an assistant's instructions to itself, one task's detail) is not read off the words here:
+//!   the run asks the judge about the lines it is about to draft from (`run.rs`, `about_owner.v1`).
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use theseus_protocol::{CardObservation, ObservationState};
 
@@ -42,6 +34,8 @@ pub const LINE_CHARS: usize = 300;
 pub const PER_EPISODE: usize = 40;
 /// The fewest words a line has.
 pub const MIN_WORDS: usize = 4;
+/// Where an owner's own message stands, for the judge.
+const HIS_MESSAGE: &str = "his own message";
 
 /// What an episode is evidence of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +83,10 @@ pub struct Episode {
     pub end_ms: u64,
     /// The node that cites it: its summary, else its first line's.
     pub anchor: String,
+    /// Where it stands, as the judge is told: the note's name, or his own message.
+    pub from: String,
+    /// A partner's matter ([`ImportedFrom::a_partners`]).
+    pub partners: bool,
     pub lines: Vec<Line>,
 }
 
@@ -96,148 +94,9 @@ pub struct Episode {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Scan {
     pub episodes: Vec<Episode>,
-    /// Evidence episodes left unread for a label: none any more (anything
-    /// goes); kept for the answer's shape.
-    pub withheld: u64,
-    /// Lines dropped as an assistant's setup, not the owner's words.
-    pub setup: u64,
-    /// Lines dropped as one task's, one repository's, branch's or run's.
-    pub one_task: u64,
     /// Records under the tags' prefix that could not be read as a tag's
     /// counts: their sessions are not read.
     pub tags_unread: u64,
-}
-
-/// What an assistant's instructions to itself say: a session's machinery.
-const MACHINERY: &[&str] = &[
-    "read this file",
-    "this file is",
-    "each session",
-    "every session",
-    "new session",
-    "session start",
-    "when you wake",
-    "wake up",
-    "memory file",
-    "daily log",
-    "daily note",
-    "long-term memory",
-    "your human",
-    "your owner",
-    "your user",
-];
-
-/// Words of a session's machinery that an owner's own note may also name
-/// ("Heartbeat agents must claim before working"): they count only in a line
-/// that is also addressed to its reader.
-const BARE_MACHINERY: &[&str] = &["bootstrap", "heartbeat"];
-
-/// Whether `phrase` stands in `lower` (already lower case) as whole words:
-/// not inside a longer one ("wake up" is not in "wake update").
-fn has_phrase(lower: &str, phrase: &str) -> bool {
-    lower.match_indices(phrase).any(|(i, _)| {
-        let before = lower[..i].chars().next_back();
-        let after = lower[i + phrase.len()..].chars().next();
-        !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-    })
-}
-
-/// Whether a line is addressed to an assistant about running itself: "you"
-/// is its reader, or it names a session's machinery. An order the owner
-/// gives ("Never commit before the gate is green") is not.
-pub fn addressed(line: &str) -> bool {
-    let l = line.to_lowercase();
-    let mut words = l
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|w| !w.is_empty());
-    let you = |w: &str| {
-        matches!(
-            w,
-            "you" | "your" | "you're" | "youre" | "yourself" | "you'll"
-        )
-    };
-    let first = words.next().unwrap_or("");
-    you(first)
-        || MACHINERY.iter().any(|m| has_phrase(&l, m))
-        || (BARE_MACHINERY.iter().any(|m| has_phrase(&l, m))
-            && l.split(|c: char| !c.is_alphanumeric() && c != '\'')
-                .any(you))
-}
-
-/// Whether a file, by its name, is an assistant's setup: its soul, identity,
-/// bootstrap, agents, memory, heartbeat or tools file, or a dated daily log.
-pub fn setup_file(name: &str) -> bool {
-    let stem = name.split('.').next().unwrap_or("").to_lowercase();
-    let dated = stem.len() >= 10
-        // plain cut: a file name's first ten characters, read for a date and never kept
-        && stem.chars().take(10).enumerate().all(|(i, c)| {
-            if i == 4 || i == 7 {
-                c == '-'
-            } else {
-                c.is_ascii_digit()
-            }
-        });
-    dated
-        || matches!(
-            stem.as_str(),
-            "soul" | "identity" | "bootstrap" | "agents" | "memory" | "heartbeat" | "tools"
-        )
-}
-
-/// What a setup line starts with when it is an order or a determiner, never
-/// a name ("Keep notes short").
-const NOT_A_NAME: &[&str] = &[
-    "keep", "check", "read", "write", "use", "make", "run", "update", "add", "remove", "store",
-    "save", "log", "post", "send", "avoid", "prefer", "follow", "stay", "take", "give", "ensure",
-    "be", "do", "don't", "never", "if", "when", "before", "after", "a", "an", "the", "this",
-    "that", "these", "those", "all", "each", "every", "any", "no", "some", "my", "our", "you",
-    "commit", "push", "ask", "tell", "reply", "open", "close", "merge", "review", "test", "search",
-    "start", "stop", "set", "call", "fetch", "list", "note",
-];
-
-/// Whether `w` looks like a third-person verb: "prefers", "is", "has".
-fn third_person(w: &str) -> bool {
-    matches!(w, "is" | "has" | "was" | "does")
-        || (w.len() > 3 && w.ends_with('s') && !w.ends_with("ss") && !w.ends_with("us"))
-}
-
-/// Whether a line's subject is the owner: it starts with the owner, the
-/// user, a third person, or a third-person verb ("Prefers", "Lives"), or a
-/// name and then one ("Mara prefers", "Mara is").
-pub fn about_owner(line: &str) -> bool {
-    let l = line.to_lowercase();
-    let mut ws = l
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty());
-    let first = ws.next().unwrap_or("");
-    match first {
-        "he" | "she" | "they" | "his" | "her" | "their" | "owner" | "user" => true,
-        "the" | "my" => matches!(ws.next(), Some("owner" | "user" | "human")),
-        "always" | "sometimes" | "perhaps" | "unless" | "thus" | "this" | "does" => false,
-        w => {
-            !addressed(line)
-                && ((w.len() > 3 && third_person(w))
-                    || (!NOT_A_NAME.contains(&w) && ws.next().is_some_and(third_person)))
-        }
-    }
-}
-
-/// What says a line holds for one task, repository, branch or run.
-const ONE_TASK: &[&str] = &[
-    "this task",
-    "this repo",
-    "this repository",
-    "this branch",
-    "this run",
-    "this pr",
-    "this pull request",
-    "this ticket",
-];
-
-/// Whether a line says it holds for one task, repository, branch or run.
-pub fn one_task(line: &str) -> bool {
-    let l = line.to_lowercase();
-    ONE_TASK.iter().any(|p| has_phrase(&l, p))
 }
 
 /// What `i` is evidence of, by its labels alone.
@@ -320,8 +179,9 @@ fn cut(cuts: &Cuts, s: &str, max: usize) -> String {
 }
 
 /// Read the archive's evidence. A read for a job, off every turn: it walks
-/// the tags' session records, and the nodes of the evidence episodes alone.
-pub fn scan(store: &Store) -> Result<Scan> {
+/// the tags' session records, and the nodes of the evidence episodes alone. What is `withdrawn` (labelled wrong or
+/// stale), or carries an injection label, is no evidence.
+pub fn scan(store: &Store, withdrawn: &BTreeSet<String>) -> Result<Scan> {
     let mut out = Scan::default();
     let list = write::list(store)?;
     out.tags_unread = list.unread.len() as u64;
@@ -333,7 +193,7 @@ pub fn scan(store: &Store) -> Result<Scan> {
                 continue;
             }
             let Some(kind) = classify(&i) else { continue };
-            if let Some(e) = episode(store, &sid, &i, kind, &mut out)? {
+            if let Some(e) = episode(store, &sid, (&i, kind), withdrawn)? {
                 out.episodes.push(e);
             }
         }
@@ -342,45 +202,30 @@ pub fn scan(store: &Store) -> Result<Scan> {
     Ok(out)
 }
 
-/// Whether a line of an episode is evidence about the owner: not an
-/// assistant's setup, and not one task's. `note`: the episode is a file, not
-/// a conversation (in a conversation "you" is the owner speaking to his
-/// assistant); `setup`: its file is an assistant's setup file. What is
-/// dropped is counted in `scan`.
-pub fn kept(line: &str, note: bool, setup: bool, scan: &mut Scan) -> bool {
-    if (note || setup) && (addressed(line) || (setup && !about_owner(line))) {
-        scan.setup += 1;
+/// Whether `e` still stands as it was read: not erased since, and no line of it withdrawn or labelled injection.
+pub fn still_there(store: &Store, e: &Episode, withdrawn: &BTreeSet<String>) -> bool {
+    let nodes: BTreeSet<&String> = e.lines.iter().map(|l| &l.node).collect();
+    if (nodes.iter())
+        .any(|&n| withdrawn.contains(n) || crate::recall::node_injected(store, n, &e.session_id))
+    {
         return false;
     }
-    if one_task(line) {
-        scan.one_task += 1;
-        return false;
-    }
-    true
-}
-
-/// Whether an episode's file (its note's name, else its path) is an
-/// assistant's setup file.
-fn setup_of(i: &ImportedFrom) -> bool {
-    let file = Path::new(&i.file)
-        .file_name()
-        .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    i.place.name.as_deref().is_some_and(setup_file) || setup_file(&file)
+    let rec = store.get_session::<crate::session::SessionRecord>(&e.session_id);
+    matches!(rec, Ok(Some(r)) if r.imported.as_ref().is_some_and(|i| i.erased.is_none()))
 }
 
 fn episode(
     store: &Store,
     sid: &str,
-    i: &ImportedFrom,
-    kind: Kind,
-    scan: &mut Scan,
+    (i, kind): (&ImportedFrom, Kind),
+    withdrawn: &BTreeSet<String>,
 ) -> Result<Option<Episode>> {
-    let setup = setup_of(i);
-    let note = kind.note() || i.place.kind == "file";
     let mut lines = Vec::new();
     let mut summary = None;
     for (_, n) in shown(store, store.session_nodes(sid)?)? {
+        if withdrawn.contains(&n.id) || crate::recall::node_injected(store, &n.id, sid) {
+            continue;
+        }
         match n.body {
             Body::Imported {
                 text, integrity, ..
@@ -393,16 +238,11 @@ fn episode(
                 if !ok {
                     continue;
                 }
-                for l in lines_of(&text) {
-                    if !kept(&l, note, setup, scan) {
-                        continue;
-                    }
-                    lines.push(Line {
-                        text: l,
-                        node: n.id.clone(),
-                        at_ms: n.created_at_ms,
-                    });
-                }
+                lines.extend(lines_of(&text).into_iter().map(|text| Line {
+                    text,
+                    node: n.id.clone(),
+                    at_ms: n.created_at_ms,
+                }));
             }
             Body::ImportedSummary { .. } => summary = Some(n.id),
             _ => {}
@@ -418,6 +258,11 @@ fn episode(
         kind,
         end_ms: i.as_of.end_ms,
         anchor: summary.unwrap_or_else(|| first.node.clone()),
+        from: match kind.note() || i.place.kind == "file" {
+            true => i.place.name.clone().unwrap_or_else(|| "a note".into()),
+            false => HIS_MESSAGE.into(),
+        },
+        partners: i.a_partners(),
         lines,
     }))
 }
@@ -446,6 +291,8 @@ pub fn observations(store: &Store) -> Result<LiveScan> {
             kind: Kind::Live,
             end_ms: o.at_ms,
             anchor: o.nodes[0].clone(),
+            from: HIS_MESSAGE.into(),
+            partners: false,
             lines: vec![Line {
                 text: o.text.clone(),
                 node: o.nodes[0].clone(),

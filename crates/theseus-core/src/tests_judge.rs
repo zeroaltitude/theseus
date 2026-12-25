@@ -306,6 +306,8 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once() {
             "same_fault.v1: live",
             "todo.v1: off",
             "help.v1: live",
+            "keep.v1: live",
+            "about_owner.v1: live",
         ]
     );
     assert_eq!((h.calls_today, h.failed_today), (1, 0));
@@ -533,6 +535,8 @@ async fn an_off_judge_or_pack_calls_nothing() {
             "same_fault.v1: live",
             "todo.v1: off",
             "help.v1: live",
+            "keep.v1: live",
+            "about_owner.v1: live",
         ]
     );
 }

@@ -5,7 +5,7 @@
 //! id, bar and `no_match` the gate reads is v2's; v2 is retired, its file kept as it was.
 
 use crate::eval_labelled::set;
-use crate::pack::{retired, Pack};
+use crate::pack::{by_name, retired, Pack};
 
 fn v2() -> std::sync::Arc<Pack> {
     retired("undo.v2").expect("undo.v2 is kept under packs/retired/")
@@ -21,6 +21,26 @@ fn v3() -> std::sync::Arc<Pack> {
 fn undo_v3_keeps_every_rule_the_gate_reads_from_undo_v2() {
     let (old, new) = (v2(), v3());
     assert_eq!((old.version, new.version), (2, 3));
+    same_rules(&old, &new);
+    let asked: Vec<&str> = new.questions.iter().map(|q| q.id.as_str()).collect();
+    assert_eq!(asked.len(), 3, "reversible, shape and sends: {asked:?}");
+}
+
+/// `undo.v4` (issue 179) has other words in `reversible` and nothing else of v3 changed.
+#[test]
+fn undo_v4_changes_the_words_of_reversible_alone() {
+    let (old, new) = (v3(), by_name("undo.v4").unwrap());
+    same_rules(&old, &new);
+    for (a, b) in old.questions.iter().zip(&new.questions) {
+        match b.id.as_str() {
+            "reversible" => assert_ne!(a.instructions, b.instructions),
+            id => assert_eq!(a, b, "{id}"),
+        }
+    }
+    assert_eq!(old.questions.len(), new.questions.len());
+}
+
+fn same_rules(old: &Pack, new: &Pack) {
     assert_eq!(new.id, old.id);
     assert_eq!(new.point, old.point);
     assert_eq!(new.builder, old.builder);
@@ -40,8 +60,6 @@ fn undo_v3_keeps_every_rule_the_gate_reads_from_undo_v2() {
         };
         assert_eq!(ids(b), ids(a), "{id}");
     }
-    let asked: Vec<&str> = new.questions.iter().map(|q| q.id.as_str()).collect();
-    assert_eq!(asked.len(), 3, "reversible, shape and sends: {asked:?}");
 }
 
 /// `sends` decides nothing, so it can never hold or raise a call; it falls back to `nothing`; and each of its places

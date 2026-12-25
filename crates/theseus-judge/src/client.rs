@@ -487,8 +487,8 @@ impl JevError {
             )
     }
 
-    /// A non-success status, classified as the provider's are. A refusal that names the version asked is Jev's
-    /// "Unknown model" (a 400 today).
+    /// A non-success status, classified as the provider's are. Jev's "Unknown model" of the version asked (a 400
+    /// today) is a version its maker took away; any other refusal of it is about the request.
     pub fn from_status(
         status: u16,
         body: &str,
@@ -498,7 +498,9 @@ impl JevError {
     ) -> Self {
         let message = error_message(body);
         match status {
-            400 | 404 | 410 | 422 if message.contains(model) => {
+            400 | 404 | 410 | 422
+                if message.contains(model) && message.to_lowercase().contains("unknown model") =>
+            {
                 JevError::ModelGone { status, message }
             }
             429 => JevError::RateLimited {

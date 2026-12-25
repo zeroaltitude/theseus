@@ -156,9 +156,7 @@ fn a_dry_run_asks_nothing(r: &Rig) {
     let (out, err, code) = cli(r.dir.path(), &["card", "propose", "--dry-run"]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(
-        out.contains(
-            "Read 7 evidence episodes (0 partner-confidential left unread): 6 clusters, 6 new."
-        ),
+        out.contains("Read 7 evidence episodes: 6 clusters, 6 new."),
         "{out}"
     );
     assert!(out.contains("A run would make up to 1 calls"), "{out}");

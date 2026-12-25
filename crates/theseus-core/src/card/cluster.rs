@@ -7,8 +7,8 @@
 //!   of the leaders' words so 10,000 lines do not compare pairwise.
 //! - **Support** is the distinct episodes of a cluster; the rank is support,
 //!   then how recently it was said.
-//! - **Fresh** clusters are those whose episodes are mostly not in the set
-//!   already seen (proposed, answered, or sent to the model before).
+//! - **Fresh** clusters are those most of whose episodes say something here that was not sent before
+//!   ([`sent_key`]: a line, so what else a file says is still to be read).
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,7 +36,15 @@ pub struct Cluster {
     pub lines: Vec<Member>,
     /// The distinct episodes, by scan index, newest line first.
     pub episodes: Vec<usize>,
+    /// Every line of it, kept or not: its episode and its [`sent_key`].
+    pub said: Vec<(usize, String)>,
     pub newest_ms: u64,
+}
+
+/// What stands for `text` of episode `id` in the set of what was sent. A record from before 2026-12-25 names the
+/// episode alone, all of it.
+fn sent_key(id: &str, text: &str) -> String {
+    format!("{id}#{:016x}", hash(text))
 }
 
 const STOP: &[&str] = &[
@@ -147,6 +155,7 @@ pub fn cluster(eps: &[Episode]) -> Vec<Cluster> {
                 break;
             }
         }
+        let said = (ep, sent_key(&eps[ep].id, text));
         let m = Member {
             episode: ep,
             text: text.to_string(),
@@ -158,6 +167,7 @@ pub fn cluster(eps: &[Episode]) -> Vec<Cluster> {
                 if !cl.episodes.contains(&ep) {
                     cl.episodes.push(ep);
                 }
+                cl.said.push(said);
                 if cl.lines.len() < KEEP_LINES {
                     cl.lines.push(m);
                 }
@@ -171,6 +181,7 @@ pub fn cluster(eps: &[Episode]) -> Vec<Cluster> {
                 clusters.push(Cluster {
                     lines: vec![m],
                     episodes: vec![ep],
+                    said: vec![said],
                     newest_ms: at,
                 });
             }
@@ -195,12 +206,15 @@ fn key<'a>(c: &Cluster, eps: &'a [Episode]) -> &'a str {
     eps[c.episodes[0]].id.as_str()
 }
 
-/// Whether most of the cluster's episodes are not in `seen`.
+/// Whether most of the cluster's episodes say something in it that is not in `seen`.
 pub fn fresh(c: &Cluster, eps: &[Episode], seen: &HashSet<String>) -> bool {
     let new = c
         .episodes
         .iter()
-        .filter(|&&e| !seen.contains(&eps[e].id))
+        .filter(|&&e| {
+            !seen.contains(&eps[e].id)
+                && (c.said.iter()).any(|(of, key)| *of == e && !seen.contains(key))
+        })
         .count();
     new * 2 > c.episodes.len()
 }

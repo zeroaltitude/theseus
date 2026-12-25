@@ -27,7 +27,7 @@ use theseus_client::Conn;
 use theseus_protocol::import::{
     ImportEpisodesParams, ImportEpisodesResult, ImportEraseParams, ImportEraseResult, ImportLine,
     ImportListResult, ImportPeopleParams, ImportPeopleResult, ImportRejected, ImportTopicsParams,
-    ImportTopicsResult, NotesWrite,
+    ImportTopicsResult,
 };
 use theseus_protocol::method;
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -104,19 +104,15 @@ pub enum ImportCmd {
     },
     /// Import a Vestige dump (a file, or the `vestige*.json` files of a directory) as notes, once.
     Vestige { path: PathBuf },
-    /// Import an agent's notes directory into memory (issue 127): each note read by the durable-versus-run-state
-    /// rule (docs/design/agent-notes-rule.md). Without --write it is a preview: every note is listed with what the
-    /// rule reads it as, and nothing is written. --write writes the durable ones (and the run-state ones with
-    /// --keep-run-state), and counts only from your own terminal: an agent's process is refused. TAG defaults to
+    /// Import an agent's notes directory into memory (issue 127). Without --write it is a preview: every note is
+    /// listed, and nothing is written. --write writes them, and counts only from your own terminal: an agent's process
+    /// is refused. The night after, the judge says which are worth keeping at hand. TAG defaults to
     /// notes-<today>; `import erase --tag` takes it back.
     Notes {
         dir: PathBuf,
-        /// Write the notes the rule reads as durable. Without it nothing is written.
+        /// Write the notes. Without it nothing is written.
         #[arg(long)]
         write: bool,
-        /// With --write, the notes the rule reads as run state too.
-        #[arg(long, requires = "write")]
-        keep_run_state: bool,
         #[arg(long)]
         tag: Option<String>,
     },
@@ -265,7 +261,7 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ImportCmd) -> Result<()> {
 /// `import openclaw`: each file's counts, and its rejected lines.
 async fn openclaw(conn: &mut Conn, json: bool, files: Vec<PathBuf>) -> Result<()> {
     for f in files {
-        let r = file(conn, &f, None).await?;
+        let r = file(conn, &f).await?;
         let v = serde_json::to_value(&r)?;
         let name = f.display().to_string();
         output(json, v, |r: ImportEpisodesResult| {
@@ -277,17 +273,13 @@ async fn openclaw(conn: &mut Conn, json: bool, files: Vec<PathBuf>) -> Result<()
 }
 
 /// One file, streamed a batch at a time: the batches' counts summed.
-async fn file(
-    conn: &mut Conn,
-    path: &PathBuf,
-    notes: Option<NotesWrite>,
-) -> Result<ImportEpisodesResult> {
+async fn file(conn: &mut Conn, path: &PathBuf) -> Result<ImportEpisodesResult> {
     let name = path.display().to_string();
     let f = tokio::fs::File::open(path)
         .await
         .with_context(|| format!("opening {name}"))?;
     let f_len = f.metadata().await.map_or(0, |m| m.len());
-    stream(conn, &name, (BufReader::new(f), f_len), notes).await
+    stream(conn, &name, (BufReader::new(f), f_len), false).await
 }
 
 /// One file's lines, read from `reader` (`f_len` bytes, for the batches' estimate) and sent a batch at a time as
@@ -296,7 +288,7 @@ async fn stream(
     conn: &mut Conn,
     name: &str,
     (mut reader, f_len): (impl tokio::io::AsyncBufRead + Unpin, u64),
-    notes: Option<NotesWrite>,
+    write_notes: bool,
 ) -> Result<ImportEpisodesResult> {
     let name = name.to_string();
     let mut total = ImportEpisodesResult::default();
@@ -326,7 +318,7 @@ async fn stream(
                         &name,
                         std::mem::take(&mut batch),
                         &mut total,
-                        (n, notes),
+                        (n, write_notes),
                     )
                     .await?;
                     bytes = 0;
@@ -348,7 +340,7 @@ async fn stream(
     if !batch.is_empty() {
         sent += 1;
         let n = Numbered::of(sent, estimate, true);
-        send(conn, &name, batch, &mut total, (n, notes)).await?;
+        send(conn, &name, batch, &mut total, (n, write_notes)).await?;
     }
     Ok(total)
 }
@@ -358,14 +350,14 @@ async fn send(
     file: &str,
     lines: Vec<ImportLine>,
     total: &mut ImportEpisodesResult,
-    (n, notes): (Numbered, Option<NotesWrite>),
+    (n, write_notes): (Numbered, bool),
 ) -> Result<()> {
     let p = ImportEpisodesParams {
         file: file.to_string(),
         lines,
         batch: Some(n.batch),
         batches: Some(n.batches),
-        notes,
+        write_notes,
     };
     let v = conn
         .request(method::IMPORT_EPISODES, serde_json::to_value(p)?)
@@ -401,17 +393,10 @@ pub const NOTES_SCRIPT: &str = include_str!("../../../scripts/notes-export.py");
 
 /// `import notes`'s arguments, to [`notes`].
 async fn notes_cmd(conn: &mut Conn, json: bool, cmd: ImportCmd) -> Result<()> {
-    let ImportCmd::Notes {
-        dir,
-        write,
-        keep_run_state,
-        tag,
-    } = cmd
-    else {
+    let ImportCmd::Notes { dir, write, tag } = cmd else {
         bail!("not `import notes`");
     };
-    let say = write.then_some(NotesWrite { keep_run_state });
-    notes(conn, json, &dir, say, tag).await
+    notes(conn, json, &dir, write, tag).await
 }
 
 /// `import notes`: the exporter's episodes of `dir`, sent as one file; the preview, or the write on the owner's say.
@@ -419,7 +404,7 @@ async fn notes(
     conn: &mut Conn,
     json: bool,
     dir: &std::path::Path,
-    write: Option<NotesWrite>,
+    write: bool,
     tag: Option<String>,
 ) -> Result<()> {
     if !dir.is_dir() {
@@ -456,8 +441,8 @@ async fn notes(
     let v = serde_json::to_value(&r)?;
     output(json, v, |r: ImportEpisodesResult| {
         print!("{}", lines(&name, &r));
-        if write.is_none() {
-            println!("A preview: nothing was written. `theseus import notes {name} --write` writes the durable ones.");
+        if !write {
+            println!("A preview: nothing was written. `theseus import notes {name} --write` writes them.");
         }
         Ok(())
     })
@@ -681,7 +666,7 @@ mod tests {
                 }
                 batches
             });
-            file(&mut conn, &path, None).await.unwrap();
+            file(&mut conn, &path).await.unwrap();
             drop(conn);
             let batches = daemon.await.unwrap();
             assert_eq!(batches.len(), count.div_ceil(BATCH_LINES));

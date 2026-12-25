@@ -263,14 +263,11 @@ pub struct CardProposeResult {
     /// Imported episodes that count as evidence (feedback, SOP, USER files,
     /// decisions and preferences).
     pub evidence: u64,
-    /// Episodes left unread because they are partner-confidential.
-    pub withheld: u64,
-    /// Lines left out as an assistant's setup (its instructions to itself),
-    /// not the owner's words (theseus-ly75u).
+    /// Groups of lines the judge was sure say nothing lasting about the owner (an assistant's instructions to itself, one
+    /// task's detail).
     #[serde(default)]
-    pub setup: u64,
-    /// Lines and statements left out as one task's, one repository's,
-    /// branch's or run's: the card holds what lasts.
+    pub not_about_him: u64,
+    /// Statements left out as one task's, one repository's, branch's or run's: the card holds what lasts.
     #[serde(default)]
     pub one_task: u64,
     /// Records under the import's tags' prefix that could not be read as a

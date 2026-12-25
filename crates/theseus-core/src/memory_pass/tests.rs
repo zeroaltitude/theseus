@@ -443,8 +443,8 @@ async fn a_summary_is_labeled_with_its_ranges_trust() {
     };
     let s = of(&fetched_too).expect("the summary's row");
     assert_eq!(
-        (&s["body"], &s["kind"], &s["trust"]),
-        (&json!("summary"), &json!("fact"), &json!("external")),
+        (&s["body"], &s["trust"]),
+        (&json!("summary"), &json!("external")),
         "{s}"
     );
     assert_eq!(
@@ -460,9 +460,9 @@ async fn a_summary_is_labeled_with_its_ranges_trust() {
     );
 }
 
-/// A node's row: its labels, its entities (from the index), and its trust.
+/// A node's row: its entities (from the index) and its trust, and no word on what it is worth: the night's to say.
 #[tokio::test(start_paused = true)]
-async fn a_labeled_row_carries_the_tables_labels_and_the_indexs_entities() {
+async fn a_labeled_row_carries_the_indexs_entities_and_its_trust() {
     let r = rig(MemoryMode::Live);
     let sid = "ses_kestrel";
     let u = user(
@@ -475,11 +475,9 @@ async fn a_labeled_row_carries_the_tables_labels_and_the_indexs_entities() {
     let rows = r.labeled(sid);
     assert_eq!(rows.len(), 1);
     let d = &rows[0].data;
-    assert_eq!(d["kind"], "preference");
-    assert_eq!(d["durability"], "high");
+    assert_eq!(d["durability"], Value::Null);
     assert_eq!(d["trust"], "own");
     assert_eq!(d["about"], json!(["path:crates/kestrel/tests"]));
-    assert_eq!(d["by"], "rules");
     assert_eq!(rows[0].session_id.as_deref(), Some(sid));
 
     // No tender to ask: labeled all the same, and the row says why there
@@ -489,20 +487,18 @@ async fn a_labeled_row_carries_the_tables_labels_and_the_indexs_entities() {
     r.put(&[&u]);
     r.pass(sid, "trn_1").await;
     let l = r.labeled(sid);
-    assert_eq!(l[0].data["kind"], "preference");
+    assert_eq!(l.len(), 1);
     assert!(l[0].data["entities_unavailable"]
         .as_str()
         .unwrap()
         .contains("enabled = false"));
 }
 
-/// §2.3's thresholds over fixed neighbours: a near-duplicate (0.92 or
-/// more) is `same_entity`, an operator's correction whose top neighbour
-/// reaches 0.75 is `supersedes` from the newer node to the older, even past
-/// 0.92 (theseus-lx3x), and the rest store. Each edge is `via = "memory"`,
-/// scoped into the older node; each row names the neighbours it saw.
+/// §2.3's threshold over fixed neighbours: a near-duplicate (0.92 or more) is `same_entity`, and the rest store, whatever
+/// words they use. The edge is `via = "memory"`, scoped into the older node; each row names the neighbours it saw, which
+/// the night reads.
 #[tokio::test(start_paused = true)]
-async fn the_gates_thresholds_make_the_right_edges() {
+async fn the_gates_threshold_makes_the_right_edges() {
     let r = rig(MemoryMode::Live);
     let sid = "ses_larkspur";
     let dup = user(
@@ -515,70 +511,29 @@ async fn the_gates_thresholds_make_the_right_edges() {
         "trn_2",
         "Correction: Larkspur's staging port is 8082, not 8081.",
     );
-    let far = user(
-        sid,
-        "trn_3",
-        "Correction: lunch moved to the second floor this week.",
-    );
-    let plain = user(
-        sid,
-        "trn_4",
-        "The Larkspur dashboards live on the staging host.",
-    );
     r.index
         .near(&dup.id, &[("msg_old_a", 0.95), ("msg_old_b", 0.40)]);
     r.index.near(&fix.id, &[("msg_old_a", 0.80)]);
-    r.index.near(&far.id, &[("msg_old_c", 0.70)]);
-    r.index.near(&plain.id, &[("msg_old_a", 0.80)]);
-    // The live check's correction (theseus-lx3x): 0.954 against the fact it
-    // corrects, on Nomic v1.5.
-    let close = user(
-        sid,
-        "trn_5",
-        "Correction: the Larkspur staging host is stg-2, not stg-1.",
-    );
-    r.index.near(&close.id, &[("msg_old_d", 0.954)]);
-    r.put(&[&dup, &fix, &far, &plain, &close]);
-    r.pass(sid, "trn_5").await;
+    r.put(&[&dup, &fix]);
+    r.pass(sid, "trn_2").await;
     let g = r.gated(sid);
-    assert_eq!(
-        g[&close.id]["decision"], "supersedes",
-        "past the merge line"
-    );
-    assert_eq!(g[&close.id]["to"], "msg_old_d");
     assert_eq!(g[&dup.id]["decision"], "same_entity");
     assert_eq!(g[&dup.id]["to"], "msg_old_a");
     assert_eq!(g[&dup.id]["neighbours"].as_array().unwrap().len(), 2);
-    assert_eq!(g[&fix.id]["decision"], "supersedes");
-    assert_eq!(g[&fix.id]["correction"], true);
-    assert_eq!(g[&far.id]["decision"], "store", "a correction below 0.75");
-    assert_eq!(
-        g[&plain.id]["decision"], "store",
-        "0.80 without a correction"
-    );
+    assert_eq!(g[&fix.id]["decision"], "store");
+    assert_eq!(g[&fix.id]["neighbours"][0]["node_id"], "msg_old_a");
     assert_eq!(g[&dup.id]["merge_cosine"].as_f64().unwrap(), 0.92f32 as f64);
-    let edges = r.edges_into("msg_old_a");
-    let mut seen: Vec<(String, String, String)> = edges
-        .iter()
+    let seen: Vec<(String, String, String)> = (r.edges_into("msg_old_a").iter())
         .map(|e| (e.kind.clone(), e.from.clone(), e.via.clone()))
         .collect();
-    seen.sort();
-    let mut want = vec![
-        (
+    assert_eq!(
+        seen,
+        [(
             "same_entity".to_string(),
             dup.id.clone(),
-            "memory".to_string(),
-        ),
-        (
-            "supersedes".to_string(),
-            fix.id.clone(),
-            "memory".to_string(),
-        ),
-    ];
-    want.sort();
-    assert_eq!(seen, want);
-    assert!(r.edges_into("msg_old_c").is_empty());
-    // The gate asked as of each node's position: only nodes before it.
+            "memory".to_string()
+        )]
+    );
 }
 
 /// The tender embeds a node a little after its frame: the gate asks again
@@ -716,13 +671,10 @@ async fn with_memory_off_the_pass_does_nothing() {
     assert!(r.index.asked.lock().unwrap().is_empty());
 }
 
-/// Attribution through a session's `Recall` node: an item the reply used
-/// (an 8-word run of its excerpt) waits for the session's next input, and
-/// is `ok` after a plain message; an item a tool call named (its path) is
-/// used; an item nothing used is written at once, with no outcome. A
-/// correction that overlaps a used item makes it `corrected`.
+/// Attribution through a session's `Recall` node: an item the reply used (an 8-word run of its excerpt), one a tool
+/// call named (its path), and one nothing used, each written with the turn's own pass.
 #[tokio::test(start_paused = true)]
-async fn recalled_items_are_attributed_and_their_outcome_follows() {
+async fn recalled_items_are_attributed() {
     let r = rig(MemoryMode::Live);
     let src = "ses_source";
     let a = user(
@@ -763,46 +715,21 @@ async fn recalled_items_are_attributed_and_their_outcome_follows() {
     r.put(&[&q, &rc, &read, &ans]);
     r.pass(sid, "trn_1").await;
     let used = r.used(sid);
-    assert_eq!(used.len(), 1, "only the unused item is known yet: {used:?}");
-    assert_eq!(used[0]["node_id"], c.id.as_str());
-    assert_eq!(used[0]["used"], false);
-    assert_eq!(used[0]["outcome"], Value::Null);
-    // The next message goes on: both used items are `ok`.
-    let next = user(sid, "trn_2", "Thanks. And who owns the dashboards?");
-    r.put(&[&next]);
-    r.pass(sid, "trn_2").await;
-    let used = r.used(sid);
     assert_eq!(used.len(), 3, "{used:?}");
     let of = |id: &str| used.iter().find(|u| u["node_id"] == id).unwrap().clone();
+    assert_eq!(of(&c.id)["used"], false);
     assert_eq!(of(&a.id)["used"], true);
     assert_eq!(of(&a.id)["by"], json!(["run"]));
-    assert_eq!(of(&a.id)["outcome"], "ok");
     assert_eq!(
         of(&b.id)["by"],
         json!(["entity:path:docs/heron/notes.md in a call"])
     );
-    assert_eq!(of(&b.id)["outcome"], "ok");
     assert_eq!(of(&a.id)["recall_id"], "rcl_1");
-
-    // A correction that overlaps the used item: `corrected`.
-    let r = rig(MemoryMode::Live);
-    r.put(&[&a]);
-    let rc = Node::recall(sid, "trn_1", "rcl_2", "baseline", vec![item(&r.store, &a)]);
-    let ans = reply(
-        sid,
-        "trn_1",
-        "The staging port of the Larkspur service is 8082 since the move.",
-    );
-    let fix = user(
-        sid,
-        "trn_2",
-        "Correction: the Larkspur staging port is 8083 now.",
-    );
-    r.put(&[&q, &rc, &ans, &fix]);
+    // A later pass writes none of them again.
+    let next = user(sid, "trn_2", "Thanks. And who owns the dashboards?");
+    r.put(&[&next]);
     r.pass(sid, "trn_2").await;
-    let used = r.used(sid);
-    assert_eq!(used.len(), 1);
-    assert_eq!(used[0]["outcome"], "corrected");
+    assert_eq!(r.used(sid).len(), 3);
 }
 
 /// Wait, on the real clock, until `f` holds (the core's pass runs on its
@@ -843,18 +770,44 @@ fn said_in(c: &crate::Core, sid: &str, said: &str) -> Node {
         .1
 }
 
+/// The night: the judge says `fix` sets something right, and `fact` ends.
+async fn a_night_that_ends(
+    c: &crate::Core,
+    jev: &theseus_judge::fake::FakeJev,
+    fact: &Node,
+    fix: &Node,
+) {
+    use theseus_judge::fake::Scripted::Noul;
+    c.runner.judge.read_ladder();
+    jev.script("keeps", Noul(0.9));
+    jev.script_when("Correction: Larkspur", None, "corrects", Noul(0.95));
+    let now = theseus_protocol::now_unix_ms();
+    let night = c.sort_memory(now).await.unwrap();
+    assert_eq!(night.corrected, 1, "{night:?}");
+    let into = c.store.scope_after(&Edge::scope_into(&fact.id), 0).unwrap();
+    let e = into
+        .iter()
+        .map(|r| r.decode::<Edge>().unwrap())
+        .find(|e| e.kind == "supersedes")
+        .expect("the edge");
+    assert_eq!(
+        (e.from.as_str(), e.via.as_str()),
+        (fix.id.as_str(), "memory")
+    );
+}
+
 /// The live check's story through a whole core, offline (§3.2's 31a live
 /// check, with stand-in indexes): the operator corrects an earlier fact in
-/// another session, and the pass after that session's turn writes a
-/// `supersedes` edge from the correction to the fact; a later question's
+/// another session, and the night after, the judge having said so, a
+/// `supersedes` edge goes from the correction to the fact; a later question's
 /// recall (live, `baseline`) admits the correction and drops the fact as
-/// `superseded`; the reply uses the note, and after the session's next
-/// message its `memory.used` row says `used`, outcome `ok`.
+/// `superseded`; the reply uses the note, and its `memory.used` row says so.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_correction_supersedes_the_fact_and_recall_prefers_it() {
     use crate::provider::Scripted;
-    use crate::tests_recall::{index_of, recalls, rig_with, session, turn};
-    let r = rig_with(MemoryMode::Live, |c| c.memory.recall_deadline_ms = 2000);
+    use crate::tests_recall::{index_of, recalls, session, turn};
+    let jev = theseus_judge::fake::FakeJev::start().unwrap();
+    let r = super::tests_jev::rig(&jev, |_| {});
     let c = &r.core;
     let index = Arc::new(Fixed {
         mode: Mutex::new("hybrid".into()),
@@ -894,18 +847,8 @@ async fn a_correction_supersedes_the_fact_and_recall_prefers_it() {
     .await;
     let g = core_rows(c, &mscope(&b), "memory.gated");
     let row = g.iter().find(|g| g["node_id"] == fix.id.as_str()).unwrap();
-    assert_eq!(row["decision"], "supersedes", "{row}");
-    assert_eq!(row["to"], fact.id.as_str());
-    let into = c.store.scope_after(&Edge::scope_into(&fact.id), 0).unwrap();
-    let e = into
-        .iter()
-        .map(|r| r.decode::<Edge>().unwrap())
-        .find(|e| e.kind == "supersedes")
-        .expect("the edge");
-    assert_eq!(
-        (e.from.as_str(), e.via.as_str()),
-        (fix.id.as_str(), "memory")
-    );
+    assert_eq!(row["decision"], "store", "{row}");
+    a_night_that_ends(c, &jev, &fact, &fix).await;
     assert_eq!(res.session_id, b);
 
     // C asks: recall admits the correction, and drops the fact.
@@ -934,7 +877,7 @@ async fn a_correction_supersedes_the_fact_and_recall_prefers_it() {
         "{dropped:?}"
     );
 
-    // The next message: the used note's row, `ok`.
+    // The next message has its own recall.
     r.model
         .script
         .lock()
@@ -956,13 +899,9 @@ async fn a_correction_supersedes_the_fact_and_recall_prefers_it() {
     );
     let of = |id: &str| u.iter().find(|x| x["node_id"] == id).cloned().unwrap();
     assert_eq!(of(&fix.id)["used"], true, "{u:?}");
-    assert_eq!(of(&fix.id)["outcome"], "ok");
     assert_eq!(of(&fix.id)["by"], json!(["run"]));
     let other = u.iter().find(|x| x["node_id"] != fix.id.as_str()).unwrap();
-    assert_eq!(
-        (other["used"].clone(), other["outcome"].clone()),
-        (json!(false), Value::Null)
-    );
+    assert_eq!(other["used"], json!(false));
 }
 
 /// A whole core with memory and the stand-in index, whose model

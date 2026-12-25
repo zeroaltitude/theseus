@@ -1,5 +1,5 @@
 //! The route family's case sets (theseus-h66v4.6): `work.v1`'s and `split.v1`'s own, and the model
-//! file's `effort` labels graded by `effort.v2` (`effort.v1` before it). Each set parses against the pack it is for, is
+//! file's `effort` labels graded by `effort.v3` (`effort.v1` and `effort.v2` before it). Each set parses against the pack it is for, is
 //! held to the counts its header states, and agrees with `route.v10.cases.toml` about every
 //! message they share, so the sets cannot drift apart unseen.
 
@@ -51,6 +51,7 @@ fn the_model_file_grades_the_effort_too_and_no_other_pack_may_read_it() {
     );
     // The versions before read it too, to be compared with it (`route_cases::read_as`).
     assert_eq!(parse(V10, "effort.v1").cases, effort.cases);
+    assert_eq!(parse(V10, "effort.v2").cases, effort.cases);
     assert_eq!(parse(V10, "route.v10").cases, model.cases);
     // Never graded by a pack the file is not for.
     let work = by_name("work.v1").unwrap();

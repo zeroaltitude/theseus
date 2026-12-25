@@ -943,7 +943,7 @@ pub use heard::{HeardInput, HeardOverlap, SAID};
 pub use help::{HelpInput, HelpOption, HELP_KINDS};
 pub use memory::{AttributionInput, MemoryInput, NoteInput, NOTES};
 pub use people::{HeldPerson, PeopleInput, PeopleSeenInput, PersonCandidate, PEOPLE, SEEN};
-pub use rerank::{RerankInput, RerankNote, RERANK_NOTES};
+pub use rerank::{RerankInput, RerankNote, NOTE_CHARS, RERANK_NOTES};
 pub use stuck::{StuckInput, StuckRound, STUCK_ROUNDS};
 pub use sweep::{
     SameThingInput, SweepCategory, TwoThingsInput, FIRST_ASKED, SAMPLE as SWEEP_SAMPLE,

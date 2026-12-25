@@ -194,7 +194,7 @@ impl Core {
         // whose rows would record a name under two texts (and `replay` refuses
         // the name afterwards).
         if let Some(e) = theseus_judge::pack::by_name(&pack.name()) {
-            if e.sha256 != pack.sha256 {
+            if !theseus_judge::pack::same_text(&e.name(), &e.sha256, &pack.sha256) {
                 bail!(
                     "{} is this build's embedded version, under another text (sha256 {}); give \
                      the candidate a version of its own",

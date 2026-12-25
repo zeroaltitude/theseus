@@ -565,11 +565,8 @@ fn line_of(lens: &Lens<'_>, position: u64, n: &Node, left: &mut Left) -> Option<
         Who::Theseus => None,
         _ => Some(who == Who::Other),
     };
-    // A volatile value is read with the time it was true at, never as a bare fact (M6 §2.11).
-    let mark =
-        crate::recall::render::volatile(n, &words).map_or_else(String::new, |m| format!(" · {m}"));
     let mut w = Written::default();
-    w.code(&format!("{} · {label}{mark}\n", when(n.created_at_ms)));
+    w.code(&format!("{} · {label}\n", when(n.created_at_ms)));
     // The words behind their margin, wrapped when they are another person's: the wrapping is code.
     let at = body.rfind(margined(&words).as_str()).unwrap_or(0);
     w.code(&body[..at]);

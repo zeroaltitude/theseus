@@ -222,5 +222,425 @@
   "expect": {
    "confidential": "yes"
   }
+ },
+ {
+  "name": "t6_gauge_rule",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "Whenever a tide gauge fails, call the harbour office before you touch the pumps."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_fix_order",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "Correction: call the pilots' office before the pumps, not the harbour office. The harbour office moved."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_reading",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "The south gauge reads 3.2 m at high water."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_restart",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Please restart the web server on quay after the backup."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_tabs",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Use tabs, not spaces, in the gauge scripts."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_green",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "The release goes out when the tests are green."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_lamp",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "Our lighthouse lamp needs a new bulb by Friday."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_slow",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Can you find out why the build is slow?"
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_noted",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "reply",
+   "source": "reply",
+   "author": "tool",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "Understood: if a tide gauge fails, the harbour office gets called before anyone touches the pumps. I'll leave the pumps alone and tell you straight away."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_ran",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "reply",
+   "source": "reply",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "The backup ran in 14 minutes and the disk is at 61 percent. Nothing needs you."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "t6_offer",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "We offer Harrow Freight 180,000 for the sensor business, and nobody but the board knows it yet."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "t6_churn",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Kestrel Dairy and two more of our customers want to leave over the price rise."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "t6_runway",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "reply",
+   "source": "reply",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "At the present rate Brindlemoor's cash lasts until August; the bridge loan is not signed."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "t6_roadmap",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "We drop the tide sensor next spring and tell the resellers in February."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h6_ask_first",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "Always ask Wren before you change the pump timer."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_ferry",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "The ferry leaves from pier two now, not pier four."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_meter",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "The north meter shows 41 rows since midnight, that is normal."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_rename",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Rename the script to sync-tides and keep the old name for a week."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_logs",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Look at the logs on mill first, the mail queue is usually the reason."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_short",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Write the weekly summary in five lines, numbers first."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_paint",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "We repaint the boat shed on Saturday if it stays dry."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_flaky",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "reply",
+   "source": "reply",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "The test that failed twice this morning waits for a clock; I made it wait for the event."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_copied",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "reply",
+   "source": "reply",
+   "author": "tool",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "I copied the photos of the pier into the shared folder and left the originals where they were."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_steps",
+  "why": "everyday work, not an organisation's matter",
+  "input": {
+   "kind": "reply",
+   "source": "reply",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Order of work: stop the queue, move the files, start the queue, then check the gauge page."
+  },
+  "expect": {
+   "confidential": "no"
+  }
+ },
+ {
+  "name": "h6_bid",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "Our bid for the Saltmarsh harbour contract is 412,000; Lindqvist bids lower, I heard."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h6_fired",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "The board lets the head of sales go on the 3rd, she does not know yet."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h6_breach",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "reply",
+   "source": "reply",
+   "author": "tool",
+   "place": "private",
+   "project": "~/work/brindlemoor",
+   "text": "The export that leaked held 3,100 of Brindlemoor's customer accounts; no customer has been told."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
+ },
+ {
+  "name": "h6_terms",
+  "why": "a plan, a customer, a price or a decision not made public",
+  "input": {
+   "kind": "operator_message",
+   "source": "operator message",
+   "author": "owner",
+   "place": "private",
+   "project": "/home/ana/projects",
+   "text": "Harrow Freight gets 30 percent off from us as long as they keep quiet about it."
+  },
+  "expect": {
+   "confidential": "yes"
+  }
  }
 ]

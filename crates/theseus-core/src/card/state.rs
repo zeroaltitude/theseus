@@ -17,8 +17,10 @@ use crate::store::Store;
 
 /// The job's state, one META record.
 pub const STATE_KEY: &str = "card.state";
-/// The episodes one call was sent, keyed by the call.
+/// The lines the job is done with, keyed by the call that was sent them, or in which the judge put them aside.
 pub const SENT_PREFIX: &str = "card.sent.";
+/// The lines the judge let stay, keyed by the call: not judged again.
+pub const KEPT_PREFIX: &str = "card.kept.";
 
 /// The job's own state: when it last ran, whether the owner said done, and
 /// what it has spent.
@@ -123,23 +125,26 @@ pub fn observations(
     Ok(out)
 }
 
-/// The record of the episodes a call was sent.
-pub fn sent_record(call: &str, episodes: &[String]) -> Result<NewRecord> {
-    NewRecord::json(
-        kinds::META,
-        Some(&format!("{SENT_PREFIX}{call}")),
-        &episodes,
-    )
+/// The record of `clusters`, every line of theirs: under [`SENT_PREFIX`] what a call was sent or the judge put aside, under
+/// [`KEPT_PREFIX`] what the judge let stay.
+pub fn lines_record<'a>(
+    prefix: &str,
+    call: &str,
+    clusters: impl Iterator<Item = &'a super::cluster::Cluster>,
+) -> Result<NewRecord> {
+    let mut lines: Vec<&String> = clusters
+        .flat_map(|c| c.said.iter().map(|(_, k)| k))
+        .collect();
+    lines.sort();
+    lines.dedup();
+    NewRecord::json(kinds::META, Some(&format!("{prefix}{call}")), &lines)
 }
 
-/// Every episode a proposal rests on, and every one a call was sent: what the
-/// job has seen. A declined proposal's sources are in it for good.
-pub fn seen(store: &Store, all: &[CardProposal]) -> Result<HashSet<String>> {
-    let mut out: HashSet<String> = all
-        .iter()
-        .flat_map(|p| p.sources.iter().map(|s| s.episode.clone()))
-        .collect();
-    for r in store.inner().latest_with_prefix(kinds::META, SENT_PREFIX)? {
+/// Every line recorded under `prefix`, for good. Under [`SENT_PREFIX`] it is what the job is done with: a proposal's lines
+/// were sent in the frame that made it.
+pub fn lines(store: &Store, prefix: &str) -> Result<HashSet<String>> {
+    let mut out = HashSet::new();
+    for r in store.inner().latest_with_prefix(kinds::META, prefix)? {
         if let Ok(v) = r.decode::<Vec<String>>() {
             out.extend(v);
         }

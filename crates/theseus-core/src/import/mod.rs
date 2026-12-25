@@ -298,6 +298,13 @@ pub struct ImportedFrom {
     pub diverged_at: Vec<u32>,
 }
 
+impl ImportedFrom {
+    /// The episode is a partner's matter: the judge is not asked about it at night, nor for the card.
+    pub fn a_partners(&self) -> bool {
+        self.labels.sensitivity == "partner-confidential" || self.labels.partner.is_some()
+    }
+}
+
 /// A tag's counts, a META record (`tag_key`), written in every frame of a
 /// batch or an erase, as they stand after it: what `import.list` and health
 /// show. `erased` is the tag's sessions erased, counted whole by each erase

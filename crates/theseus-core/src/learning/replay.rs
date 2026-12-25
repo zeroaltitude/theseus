@@ -270,7 +270,7 @@ impl<'a> Caller<'a> {
                 (&mut cand, a_cand, &plan.candidate),
             ] {
                 match self.ask(ask) {
-                    Some(j) if j.outcome == Outcome::Answered => {
+                    Some(j) if j.actionable() => {
                         for c in theseus_judge::eval::check(&case, pack, &j.answers) {
                             match c.met {
                                 true => side.met += 1,
@@ -331,7 +331,7 @@ fn not_built_in(candidate: &Pack) -> anyhow::Result<()> {
         );
     }
     if let Some(e) = theseus_judge::pack::by_name(&candidate.name()) {
-        if e.sha256 != candidate.sha256 {
+        if !theseus_judge::pack::same_text(&e.name(), &e.sha256, &candidate.sha256) {
             bail!(
                 "{} is this build's embedded version, under another text (sha256 {}); give \
                  the candidate a version of its own",
@@ -713,7 +713,7 @@ impl Core {
                     continue;
                 }
                 Ready::Call { ask, how } => match caller.ask(ask) {
-                    Some(j) if j.outcome == Outcome::Answered => {
+                    Some(j) if j.actionable() => {
                         cand_of.insert(i, (j, how));
                         continue;
                     }
@@ -748,6 +748,7 @@ impl Core {
             // Answers of an earlier version of Jev say nothing of what this one would: asked again.
             if change == Change::ThresholdsOnly
                 && s.judgment.model == theseus_judge::price::JEV_MODEL
+                && !s.judgment.model_drift
             {
                 let mut j = s.judgment.clone();
                 j.answers = reband(&j.answers, &cand);

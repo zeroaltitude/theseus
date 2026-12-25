@@ -92,9 +92,9 @@ pub const FINAL: &str = "irreversible_final";
 
 /// The most `reversible` may still weigh in an answer under the bar that holds its call all the same (issue 179): the
 /// answer is split between the two irreversible ones, so it is unsure which kind of loss this is, not whether there is
-/// one. It is read as the lesser of the two, a hold, which costs one more try. Set on `undo.v3`'s 130 cases, before
-/// the 16 fresh ones were asked.
-const LOSS_SURE: f64 = 0.30;
+/// one. It is read as the lesser of the two, a hold, which costs one more try. Any value from 0.10 to
+/// 0.20 reads the 146 labelled cases alike.
+const LOSS_SURE: f64 = 0.20;
 
 /// The most the gate waits for the verdict: the pack's own `on_path_p95`
 /// rollback bar. A verdict later than this acts on nothing.

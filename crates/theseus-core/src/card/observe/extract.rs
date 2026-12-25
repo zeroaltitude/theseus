@@ -8,7 +8,7 @@
 use serde_json::{json, Value};
 use theseus_protocol::{ObservationKind, CARD_OBS_MAX_TEXT};
 
-use crate::card::{ask, cluster, evidence};
+use crate::card::cluster;
 use crate::provider::one_tool::{one_tool, Forcing};
 use crate::provider::ProviderRequest;
 
@@ -161,8 +161,7 @@ fn kind_of(v: &Value) -> Option<ObservationKind> {
 
 /// The items of an answer's `observe` call that are well formed: a kind that
 /// parses, `lasting` true, a text of 1 to [`CARD_OBS_MAX_TEXT`] characters
-/// (never cut), at least one real line cited, no one-task text or line, and
-/// no copy of a line. `None` when the answer holds no such call.
+/// (never cut), and at least one real line cited. `None` when the answer holds no such call.
 pub fn parse(content: &[Value], lines: &[OwnerLine], records: &[Shown]) -> Option<Parsed> {
     let input = content
         .iter()
@@ -199,17 +198,6 @@ pub fn parse(content: &[Value], lines: &[OwnerLine], records: &[Shown]) -> Optio
             }
         }
         if nodes.is_empty() {
-            continue;
-        }
-        let cited = || {
-            nodes
-                .iter()
-                .filter_map(|n| lines.iter().find(|l| &l.node == n))
-        };
-        if evidence::one_task(&text) || cited().any(|l| evidence::one_task(&l.text)) {
-            continue;
-        }
-        if ask::pasted_in(&text, lines.iter().map(|l| l.text.as_str())) {
             continue;
         }
         let known = |v: &Value| label(v, 'R').filter(|&i| i < records.len());

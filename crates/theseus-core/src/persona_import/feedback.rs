@@ -1,9 +1,8 @@
 //! Feedback in an agent's memory notes, proposed as standing records for the
 //! persona. Found by shape, not by meaning: a note whose frontmatter says
 //! `type: feedback` gives its first paragraph; a `## Feedback` heading gives
-//! each bullet under it. The kind is `order` when the text is a command
-//! (never, always, must, do not, stop) and `preference` otherwise. The owner
-//! decides; nothing here is live.
+//! each bullet under it. Which of them are rules (`order`) the judge says (`judge::keep`); the rest, and all with no
+//! answer, are proposed as `preference`. The owner decides; nothing here is live.
 
 use sha2::{Digest, Sha256};
 use theseus_protocol::{ProposedStanding, StandingKind};
@@ -14,7 +13,7 @@ const MAX_TEXT: usize = 1000;
 /// What a note proposes, and what it holds that is too long to propose.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Found {
-    pub items: Vec<(StandingKind, String)>,
+    pub items: Vec<String>,
     pub too_long: usize,
 }
 
@@ -45,27 +44,10 @@ fn push(found: &mut Found, text: String) {
         found.too_long += 1;
         return;
     }
-    if found.items.iter().any(|(_, t)| *t == text) {
+    if found.items.contains(&text) {
         return;
     }
-    found.items.push((kind_of(&text), text));
-}
-
-/// `order` for a command, `preference` otherwise.
-pub fn kind_of(text: &str) -> StandingKind {
-    let lower = text.to_lowercase();
-    let words: Vec<&str> = lower
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .collect();
-    let command = ["never", "always", "must", "stop", "don't", "dont"]
-        .iter()
-        .any(|w| words.contains(w))
-        || lower.contains("do not");
-    if command {
-        StandingKind::Order
-    } else {
-        StandingKind::Preference
-    }
+    found.items.push(text);
 }
 
 /// A proposal's id: stable for the same persona, kind and text.

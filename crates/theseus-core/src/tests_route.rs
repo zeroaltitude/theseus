@@ -60,7 +60,8 @@ pub(crate) fn glm_placements(c: &mut Config) {
 pub(crate) fn five_effort_levels(r: &Rig) {
     let mut p =
         (*theseus_judge::pack::retired("effort.v1").expect("effort.v1's file is kept")).clone();
-    p.version = 2;
+    let acting = theseus_judge::pack::by_name(crate::judge::inbound::EFFORT_PACK);
+    p.version = acting.expect("the acting effort pack").version;
     r.core
         .runner
         .judge

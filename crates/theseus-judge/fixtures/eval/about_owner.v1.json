@@ -1,0 +1,155 @@
+[
+ {
+  "name": "a_lines",
+  "why": "lines the owner's card may rest on: a group",
+  "input": {
+   "message": "Lines from which something lasting about the person is to be learned, each with where it stands.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "USER.md: Prefers short answers, and tables only when there are three columns or more."
+    },
+    {
+     "key": "1",
+     "text": "AGENTS.md: When you wake up, read this file first, then today's log."
+    },
+    {
+     "key": "2",
+     "text": "his own message: I never answer mail before ten in the morning."
+    },
+    {
+     "key": "3",
+     "text": "his own message: For this branch, skip the slow tests."
+    },
+    {
+     "key": "4",
+     "text": "AGENTS.md: You are Gull, a calm assistant with dry humour."
+    },
+    {
+     "key": "5",
+     "text": "USER.md: His daughter Edda plays the cello; her concerts are on Sundays."
+    },
+    {
+     "key": "6",
+     "text": "AGENTS.md: Write down what mattered at the end of each session."
+    },
+    {
+     "key": "7",
+     "text": "his own message: Don't speak for me to the harbour office. I do that myself."
+    }
+   ]
+  },
+  "expect": {
+   "about_owner.1": "high",
+   "about_owner.2": "low",
+   "about_owner.3": "high",
+   "about_owner.4": "low",
+   "about_owner.5": "low",
+   "about_owner.6": "high",
+   "about_owner.7": "low",
+   "about_owner.8": "high"
+  }
+ },
+ {
+  "name": "b_lines",
+  "why": "lines the owner's card may rest on: a group",
+  "input": {
+   "message": "Lines from which something lasting about the person is to be learned, each with where it stands.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "USER.md: He is colour-blind: no red against green in charts."
+    },
+    {
+     "key": "1",
+     "text": "his own message: This pull request needs another look before the join."
+    },
+    {
+     "key": "2",
+     "text": "AGENTS.md: Heartbeat: every 30 minutes, look at the queue."
+    },
+    {
+     "key": "3",
+     "text": "USER.md: The gate must be green before a commit. He has said so many times."
+    },
+    {
+     "key": "4",
+     "text": "his own message: I want to hear bad news first."
+    },
+    {
+     "key": "5",
+     "text": "USER.md: The server at the quay runs Debian."
+    },
+    {
+     "key": "6",
+     "text": "AGENTS.md: Keep MEMORY.md under 200 lines."
+    },
+    {
+     "key": "7",
+     "text": "his own message: rename that file to tides.csv"
+    }
+   ]
+  },
+  "expect": {
+   "about_owner.1": "high",
+   "about_owner.2": "low",
+   "about_owner.3": "low",
+   "about_owner.4": "high",
+   "about_owner.5": "high",
+   "about_owner.6": "low",
+   "about_owner.7": "low",
+   "about_owner.8": "low"
+  }
+ },
+ {
+  "name": "h_lines",
+  "why": "lines the owner's card may rest on: a held-out group",
+  "input": {
+   "message": "Lines from which something lasting about the person is to be learned, each with where it stands.",
+   "notes": [
+    {
+     "key": "0",
+     "text": "USER.md: Works from the mill on Fridays."
+    },
+    {
+     "key": "1",
+     "text": "AGENTS.md: Your human wakes up at seven; be quiet before that."
+    },
+    {
+     "key": "2",
+     "text": "his own message: In this repository we use tabs."
+    },
+    {
+     "key": "3",
+     "text": "his own message: Ask me before anything that costs money."
+    },
+    {
+     "key": "4",
+     "text": "AGENTS.md: If the log is missing, make a new one from the template."
+    },
+    {
+     "key": "5",
+     "text": "USER.md: Likes to be told why, not only what."
+    },
+    {
+     "key": "6",
+     "text": "his own message: the third column is wrong"
+    },
+    {
+     "key": "7",
+     "text": "USER.md: Heartbeat agents must claim a task before they work on it. That is his rule since the doubled work in August."
+    }
+   ]
+  },
+  "expect": {
+   "about_owner.1": "high",
+   "about_owner.2": "high",
+   "about_owner.3": "low",
+   "about_owner.4": "high",
+   "about_owner.5": "low",
+   "about_owner.6": "high",
+   "about_owner.7": "low",
+   "about_owner.8": "high"
+  }
+ }
+]

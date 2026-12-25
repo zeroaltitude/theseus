@@ -428,9 +428,9 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   thread (Item 203).
 - **Memory in every turn.** Recall runs live in front of the model, place-safe (a shared place recalls only its own
   sessions; a private one draws on every session), on the `baseline` arm, with `rerank.v1`'s order (Items
-  99, 112 and 160). The memory pass after each turn labels
-  what was said and links duplicates and corrections (Item
-  136). A long session is compacted into summaries with a floor, on GLM-5.3 Flash by his routing
+  99, 112 and 160). The memory pass after each turn links duplicates (Item
+  136), and once a night the judge says which of the day's things are worth keeping at hand and which set right what was
+  said before (issue 174; `docs/design/what-memory-keeps.md`). A long session is compacted into summaries with a floor, on GLM-5.3 Flash by his routing
   table (the session's own model by default), and its
   context is assembled as recall, then the summary, then the tail (Item 131); the system header
   says how a request was assembled (Item 156). A bounded node cache means a turn decodes only what
@@ -442,7 +442,7 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
 - **Situations, checked before anything is sent** (35a, enforced from the first day). Each turn's compiled
   request is checked against its situation: a turn whose compiled set does not close fails before anything is
   sent, with a `context.unadmitted` row and words that name the piece. A recalled item's header names its place
-  and the reply's model, and a volatile value says it is unverified (Item 183).
+  and the reply's model, and the day it was said (Item 183).
 - **The operator's earlier history, imported.** `theseus import openclaw|list|erase` brings the episodes of
   his earlier agent's history in as imported sessions: closed, private, left out of the session list, each
   message at its own time with an `import` origin, idempotent, and erasable by tag (Item

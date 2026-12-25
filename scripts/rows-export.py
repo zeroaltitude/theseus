@@ -40,8 +40,8 @@ ONE ROW IS ONE EPISODE:
                The owner's logins are the owner's, so they are named on the command
                line and never in this repository.
 
-A ROW IS DURABLE UNTIL IT IS RETIRED, so the durable-versus-run-state rule
-(docs/design/agent-notes-rule.md) does not judge these: it reads notes, and a row is not
+A ROW IS DURABLE UNTIL IT IS RETIRED, so the owner's say over an agent's notes
+(docs/design/what-memory-keeps.md) does not hold for these: a row is not
 a note. `--include-retired` is OFF by default, so a closed or retired row is counted and
 left out until the owner says otherwise.
 

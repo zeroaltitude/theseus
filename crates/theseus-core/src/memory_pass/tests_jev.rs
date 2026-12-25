@@ -1,6 +1,6 @@
-//! The memory pass asks the judge nothing (D8a: its shadow judgments, `memory.v1` and
-//! `attribution.v1`, are retired): with a judge on the fake Jev and every wired pack off, the
-//! pass's own labels are written and Jev hears nothing.
+//! The memory pass after a turn asks the judge nothing (what a thing is worth is the night's question,
+//! `night`): with a judge on the fake Jev and every wired pack off, the
+//! pass's own rows are written and Jev hears nothing.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
@@ -16,7 +16,10 @@ use crate::Core;
 
 /// A canary core (every session on `baseline`) with the judge on the fake
 /// Jev, its key ready, and a stand-in index for the pass.
-fn rig(jev: &FakeJev, tweak: impl FnOnce(&mut crate::Config)) -> crate::tests_recall::Rig {
+pub(super) fn rig(
+    jev: &FakeJev,
+    tweak: impl FnOnce(&mut crate::Config),
+) -> crate::tests_recall::Rig {
     let board = SecretBoard::new(["jev_api_key".to_string()], Instant::now());
     board.publish(
         BTreeMap::from([(

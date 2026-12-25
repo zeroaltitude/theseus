@@ -1,7 +1,7 @@
 //! The nightly run (M6 31b; M5's nightly pattern, as the learning
 //! tender's): at `[memory] consolidate_hour` local time (4 by default), a
 //! missed night once as soon as it may, never within 10 minutes of a start.
-//! It runs the dream's guidance; the synthesis writer it ran first is
+//! It has the judge sort what memory took in (`memory_pass::night`) and runs the dream's guidance; the synthesis writer it ran first is
 //! retired. Nothing with memory off: the tender is not started.
 
 use std::sync::Arc;
@@ -62,6 +62,20 @@ impl Core {
                     let now = theseus_protocol::now_unix_ms();
                     if let Err(e) = c.mark_night(now).await {
                         tracing::warn!(error = %format!("{e:#}"), "dream: the night's mark was not written");
+                    }
+                    // What memory took in since the last night (issue 174).
+                    match c.sort_memory(now).await {
+                        Ok(s) => tracing::info!(
+                            asked = s.asked,
+                            high = s.high,
+                            floor = s.floor,
+                            corrected = s.corrected,
+                            stopped = s.stopped,
+                            "memory: the night's sort ran"
+                        ),
+                        Err(e) => {
+                            tracing::warn!(error = %format!("{e:#}"), "memory: the night's sort did not run");
+                        }
                     }
                     // The dream's guidance (theseus-olt3h).
                     match c.dream_guidance(now).await {

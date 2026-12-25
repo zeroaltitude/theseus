@@ -1,21 +1,15 @@
 //! The agent-notes import's say, through the whole core (issue 127; it was the `[import.notes]` switch): with no say
-//! every note is refused and its refusal carries the durable-versus-run-state rule's reading, which is what makes it
-//! the preview; with the owner's say a durable note is written and a run-state one still refused unless he asked for
-//! those too; and the say from an agent's process is refused, with nothing written. The notes are invented and hold
-//! no person's name and no real path.
-//!
-//! The rule itself is tested pure in `notes/tests.rs`; this file tests the GATE: that the say reaches the write, that
-//! no client goes round it, and that a refusal is not a store write.
+//! every note is refused, which is the preview; with the owner's say every note is written; and the say from an agent's
+//! process is refused, with nothing written. The notes are invented and hold no person's name and no real path. What the
+//! judge makes of them at night is `memory_pass/tests_night.rs`'s.
 
 use serde_json::{json, Value};
 
-use theseus_protocol::import::{
-    ImportEpisodesParams, ImportEpisodesResult, ImportLine, NotesWrite,
-};
+use theseus_protocol::import::{ImportEpisodesParams, ImportEpisodesResult, ImportLine};
 use theseus_protocol::{error_code, method};
 
 use super::tests::{call_as, import, lines};
-use super::{episode, notes, session_id_of};
+use super::{episode, session_id_of};
 use crate::approval::{Client, Surface};
 use crate::config::MemoryMode;
 use crate::peer_proc::{Behind, JOB};
@@ -36,13 +30,13 @@ fn owners() -> Client {
 async fn import_say(
     core: &std::sync::Arc<crate::Core>,
     lines: Vec<ImportLine>,
-    say: Option<NotesWrite>,
+    write_notes: bool,
     who: Client,
 ) -> Result<ImportEpisodesResult, (i64, String)> {
     let p = serde_json::to_value(ImportEpisodesParams {
         file: "notes.jsonl".into(),
         lines,
-        notes: say,
+        write_notes,
         ..Default::default()
     })
     .unwrap();
@@ -55,11 +49,8 @@ async fn import_say(
 async fn written(
     core: &std::sync::Arc<crate::Core>,
     lines: Vec<ImportLine>,
-    keep_run_state: bool,
 ) -> ImportEpisodesResult {
-    import_say(core, lines, Some(NotesWrite { keep_run_state }), owners())
-        .await
-        .unwrap()
+    import_say(core, lines, true, owners()).await.unwrap()
 }
 
 const TAG: &str = "agent-notes-2026-11";
@@ -114,10 +105,9 @@ fn stored(core: &std::sync::Arc<crate::Core>, e: &Value) -> bool {
         .is_some()
 }
 
-/// No say. Both notes are refused, nothing is written, and each refusal names the rule, its document and what it
-/// read the note as: the preview the owner is shown.
+/// No say. Both notes are refused and nothing is written.
 #[tokio::test]
-async fn with_no_say_every_note_is_refused_with_its_reading_and_nothing_is_written() {
+async fn with_no_say_every_note_is_refused_and_nothing_is_written() {
     let r = rig_of_notes();
     let c = &r.core;
     let eps = both();
@@ -135,49 +125,23 @@ async fn with_no_say_every_note_is_refused_with_its_reading_and_nothing_is_writt
             x.why.contains("a preview: no agent note is written"),
             "{x:?}"
         );
-        assert!(x.why.contains(notes::RULE_DOC), "it names the rule: {x:?}");
     }
-    // The dry run's point: the reading, note by note, with nothing written.
-    assert!(
-        got.rejected[0].why.contains("durable (3 rule lines)"),
-        "{:?}",
-        got.rejected[0]
-    );
-    assert!(
-        got.rejected[1]
-            .why
-            .contains("run state (it states no rule)"),
-        "{:?}",
-        got.rejected[1]
-    );
+    for (x, e) in got.rejected.iter().zip(&eps) {
+        let name = e["place"]["name"].as_str().unwrap();
+        assert!(x.why.starts_with(&format!("{name}: ")), "says which: {x:?}");
+    }
     for e in &eps {
         assert!(!stored(c, e), "nothing was written for {}", e["place"]);
     }
 }
 
-/// The owner's say, run state not asked for: the durable note is written and the run log is refused and named.
+/// The owner's say: every note goes in as it is, the run log too. Which are worth keeping is asked at night.
 #[tokio::test]
-async fn with_the_owners_say_the_durable_note_is_written_and_the_run_log_is_refused() {
+async fn with_the_owners_say_every_note_goes_in() {
     let r = rig_of_notes();
     let c = &r.core;
     let eps = both();
-    let got = written(c, lines(&eps), false).await;
-    assert_eq!((got.read, got.imported, got.nodes), (2, 1, 1), "{got:?}");
-    assert_eq!(got.rejected.len(), 1, "{:?}", got.rejected);
-    let why = &got.rejected[0].why;
-    assert!(why.contains("run-state notes were not asked for"), "{why}");
-    assert!(why.contains("run state"), "{why}");
-    assert!(stored(c, &eps[0]), "the rules note went in");
-    assert!(!stored(c, &eps[1]), "the run log did not");
-}
-
-/// The say with run state asked for: the run-state half goes in as well, which is the only say under which it does.
-#[tokio::test]
-async fn with_run_state_asked_for_the_run_log_goes_in_too() {
-    let r = rig_of_notes();
-    let c = &r.core;
-    let eps = both();
-    let got = written(c, lines(&eps), true).await;
+    let got = written(c, lines(&eps)).await;
     assert_eq!((got.read, got.imported, got.nodes), (2, 2, 2), "{got:?}");
     assert!(got.rejected.is_empty(), "{:?}", got.rejected);
     assert!(stored(c, &eps[0]) && stored(c, &eps[1]));
@@ -269,17 +233,11 @@ async fn the_notes_exporters_lines_are_what_the_daemon_takes() {
         })
         .collect();
     assert_eq!(lines.len(), 2, "two notes: {out}");
-    // With the owner's say, the rules note is written and the log is refused by the rule: so the exporter's
-    // episodes are valid AND the rule reaches them.
+    // With the owner's say both are written: the exporter's episodes are valid.
     let r = rig_of_notes();
-    let got = written(&r.core, lines, false).await;
-    assert_eq!((got.read, got.imported), (2, 1), "{got:?}");
-    assert_eq!(got.rejected.len(), 1, "{:?}", got.rejected);
-    assert!(
-        got.rejected[0].why.contains("run state"),
-        "{:?}",
-        got.rejected[0]
-    );
+    let got = written(&r.core, lines).await;
+    assert_eq!((got.read, got.imported), (2, 2), "{got:?}");
+    assert!(got.rejected.is_empty(), "{:?}", got.rejected);
 }
 
 /// What `scripts/rows-export.py` writes is what the daemon takes, and a row
@@ -328,10 +286,7 @@ async fn the_say_from_an_agents_process_writes_nothing() {
     let eps = both();
     for who in [Behind::Agent("claude".into()), Behind::Agent(JOB.into())] {
         let client = owners().behind(who.clone());
-        let say = Some(NotesWrite {
-            keep_run_state: true,
-        });
-        let (code, msg) = import_say(c, lines(&eps), say, client).await.unwrap_err();
+        let (code, msg) = import_say(c, lines(&eps), true, client).await.unwrap_err();
         assert_eq!(code, error_code::REFUSED, "{who:?}: {msg}");
         assert!(
             msg.contains("an agent's process") && msg.contains("Nothing was written"),
@@ -348,7 +303,7 @@ async fn the_say_from_an_agents_process_writes_nothing() {
         .collect();
     assert_eq!(refused.len(), 2, "each refusal recorded: {refused:?}");
     // And from his own terminal the same say writes.
-    let got = written(c, lines(&eps), true).await;
+    let got = written(c, lines(&eps)).await;
     assert_eq!(got.imported, 2, "{got:?}");
 }
 

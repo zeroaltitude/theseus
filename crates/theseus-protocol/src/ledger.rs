@@ -238,6 +238,7 @@ ledger_kinds! {
     MemoryGated = "memory.gated",
     MemoryLabel = "memory.label",
     MemoryLabeled = "memory.labeled",
+    MemorySorted = "memory.sorted",
     MemoryRead = "memory.read",
     MemoryUsed = "memory.used",
     OntoFiled = "onto.filed",

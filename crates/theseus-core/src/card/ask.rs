@@ -4,11 +4,9 @@
 //! (the repository's minimal-prompting rule). Every line sent is scrubbed.
 //!
 //! A statement is kept only if it is **cited** (it names an episode the call
-//! showed for its cluster), **its own words** (it does not copy a line of 60
-//! characters or more), and **short**; and (theseus-ly75u) **lasting** (the
-//! model did not mark it `one_task`), **specific** (two content words at
-//! least), and **for whom it was said** (a line about acting on someone's
-//! behalf keeps that in the statement). Whether it repeats something, and
+//! showed for its cluster), **short**, and **lasting** (the
+//! model did not mark it `one_task`, theseus-ly75u). That it is in words of its own, says something a turn can act on, and
+//! keeps on whose behalf one acts is the instructions' to ask and the owner's to see: each is a question to him. Whether it repeats something, and
 //! which of two conflicting statements is offered, is the job's (`run.rs`).
 
 use std::collections::BTreeMap;
@@ -29,24 +27,11 @@ pub const MAX_TOKENS: u32 = 1500;
 /// The clusters one call reads, the lines shown of one, and the episodes one
 /// cluster names.
 pub const BATCH: usize = 8;
-const SHOWN_LINES: usize = 4;
+pub(super) const SHOWN_LINES: usize = 4;
 /// A statement's characters at most.
 pub const TEXT_CHARS: usize = 160;
-/// A line this long, copied, is a message and not a statement.
-const PASTE_CHARS: usize = 60;
 /// The scope a statement of one task, repository, branch or run is given.
 pub const ONE_TASK: &str = "one_task";
-/// The fewest content words a statement has: fewer says nothing a turn can act on.
-const MIN_CONTENT: usize = 2;
-/// The words that say on whose behalf one acts.
-const BEHALF: &[&str] = &[
-    "behalf",
-    "in his name",
-    "in her name",
-    "in their name",
-    "speak for",
-];
-
 /// What the model is told, beside the tool.
 pub const INSTRUCTIONS: &str = "These clusters are the owner's own words, grouped by what they \
 say. State each as a card entry with the state_cards tool, from the lines below and nothing else. \
@@ -197,8 +182,7 @@ pub struct Statement {
 }
 
 /// What the answer's `state_cards` call held: its kept statements, how many
-/// it dropped (an unknown cluster, uncited, a paste, empty, thin, a turned
-/// "on whose behalf", or a second for one cluster), and how many were one
+/// it dropped (an unknown cluster, uncited, empty, or a second for one cluster), and how many were one
 /// task's.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Parsed {
@@ -236,11 +220,7 @@ pub fn parse(content: &[Value], shown: &[Shown], earlier: usize) -> Option<Parse
             out.dropped += 1;
             continue;
         };
-        if pasted(&text, s)
-            || thin(&text)
-            || turned(&text, s, &cites)
-            || out.statements.iter().any(|x| x.cluster == s.cluster)
-        {
+        if out.statements.iter().any(|x| x.cluster == s.cluster) {
             out.dropped += 1;
             continue;
         }
@@ -293,48 +273,18 @@ fn cut(cuts: &Cuts, s: &str, max: usize) -> String {
     safe::head_marked_with(cuts, &one, max)
 }
 
-fn norm(s: &str) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
-}
-
-/// Whether `text` says too little for a turn to act on.
-fn thin(text: &str) -> bool {
-    super::cluster::words(text).len() < MIN_CONTENT
-}
-
-/// Whether `text` lost the "on whose behalf" its cluster's lines say: a line
-/// about acting on someone's behalf, restated without it, has changed who
-/// the instruction is about. Only the lines of the episodes `cites` names
-/// count: a statement resting on the cluster's other lines is not turned by
-/// one it does not use.
-fn turned(text: &str, s: &Shown, cites: &[&str]) -> bool {
-    let has = |t: &str| {
-        let t = norm(t);
-        BEHALF.iter().any(|b| t.contains(b))
-    };
-    !has(text)
-        && s.lines
-            .iter()
-            .any(|(e, l)| cites.contains(&e.as_str()) && has(l))
-}
-
-/// Whether `text` copies a line shown for its cluster, or a stretch of one.
-fn pasted(text: &str, s: &Shown) -> bool {
-    pasted_in(text, s.lines.iter().map(|(_, l)| l.as_str()))
-}
-
-/// Whether `text` copies one of `lines`, or a stretch of one: the rule
-/// `pasted` and the exchange-end observer (`observe`) share.
-pub(crate) fn pasted_in<'a>(text: &str, lines: impl IntoIterator<Item = &'a str>) -> bool {
-    let t = norm(text);
-    lines.into_iter().any(|l| {
-        let l = norm(l);
-        (l.chars().count() >= PASTE_CHARS && t.contains(&l))
-            || (t.chars().count() >= PASTE_CHARS && l.contains(&t))
-    })
+/// A cluster as the judge reads it: where it stands (two places at most, and how many more) and its first lines.
+pub fn where_and_what(c: &Cluster, eps: &[Episode]) -> String {
+    let from: std::collections::BTreeSet<&str> =
+        c.episodes.iter().map(|&e| eps[e].from.as_str()).collect();
+    let mut at = from.iter().take(2).copied().collect::<Vec<_>>().join(", ");
+    if from.len() > 2 {
+        at.push_str(&format!(" and {} more", from.len() - 2));
+    }
+    let said: Vec<&str> = (c.lines.iter().take(SHOWN_LINES))
+        .map(|l| l.text.as_str())
+        .collect();
+    format!("{at}: {}", said.join("\n"))
 }
 
 /// The episodes a scan shows for a cluster whole (not just the lines

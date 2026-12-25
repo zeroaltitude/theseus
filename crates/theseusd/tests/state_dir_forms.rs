@@ -186,15 +186,17 @@ fn a_stdio_daemon_reads_personas_from_the_flagged_state_dir() {
     let from =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../theseus-core/tests/fixtures/agents/wren");
     let state = r.path("base/stdio-state");
+    let p = PersonaImportParams {
+        from: from.display().to_string(),
+        name: "wren".into(),
+        ..Default::default()
+    };
+    let names = theseus_core::config::PersonaSettings::default().import_files;
     let draft = theseus_core::persona_import::run::import(
         &state,
-        &PersonaImportParams {
-            from: from.display().to_string(),
-            name: "wren".into(),
-            ..Default::default()
-        },
-        &theseus_core::config::PersonaSettings::default().import_files,
-        64 * 1024,
+        &p,
+        theseus_core::persona_import::run::look(&p, &names, 64 * 1024).unwrap(),
+        &Default::default(),
         1,
     )
     .unwrap()

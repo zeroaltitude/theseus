@@ -64,7 +64,8 @@ pub struct Walked {
     pub cut: bool,
 }
 
-fn looks_like_a_secret(name: &str) -> bool {
+/// Whether a file of this name is taken to hold a key: it is left out by its name alone.
+pub(crate) fn looks_like_a_secret(name: &str) -> bool {
     let n = name.to_lowercase();
     SECRET_WHOLE.contains(&n.as_str())
         || SECRET_SUFFIX.iter().any(|s| n.ends_with(s))
