@@ -250,8 +250,8 @@ pub trait Evidence {
     fn exchange(&self) -> Result<Option<Exchange>>;
     /// [`present_in_person`] for the message `mark` marks.
     fn present(&self, mark: &OwnerMark) -> Present;
-    /// The newest message of a person in the session, from its own records: one that joined the turn is not in the
-    /// stored exchange until the turn ends.
+    /// The newest message of a person in the session, when this turn read it and none waits to join the turn: the
+    /// stored exchange holds one that joined only once the turn ends.
     fn newest(&self) -> Result<Option<String>>;
     /// The words of the message `node`.
     fn text(&self, node: &str) -> Result<Option<String>>;
@@ -277,16 +277,20 @@ fn plain(s: &str) -> String {
         .to_string()
 }
 
-/// `part` is the whole of his message, word for word, and says something. What joins it to an objective is taken off its
-/// front, and what ends a sentence off both; a mark before a word (`-prod`, `!staging`) can turn it, so it counts.
+/// `part` is the whole of his message, word for word, and says something. One mark that joins it to an objective, with a
+/// space after it, is taken off its front, and what ends a sentence off both; a mark on a word (`-prod`, `!staging`,
+/// `.env`) can turn it, so it counts.
 fn whole(part: &str, his: &str) -> bool {
     let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
     let end = |s: String| s.trim_end_matches([';', ',', ':', '.', '!']).to_string();
-    let part =
-        end(words(part.trim_start_matches([
-            ' ', '\n', ';', ',', ':', '.', '—', '–',
-        ])));
-    plain(&part).chars().count() >= QUOTE_MIN && part == end(words(his))
+    let bare = part.trim_start();
+    let joined = (bare.strip_prefix([';', ',', ':', '.', '—', '–', '-']))
+        .filter(|rest| rest.starts_with(char::is_whitespace));
+    let is_his = |p: &str| {
+        let p = end(words(p));
+        plain(&p).chars().count() >= QUOTE_MIN && p == end(words(his))
+    };
+    is_his(bare) || joined.is_some_and(is_his)
 }
 
 /// What a narrowing of `old` to `new` adds, when it keeps all of `old`.
@@ -372,7 +376,6 @@ pub fn could<'a>(
         Ok(Some(ex)) => {
             ex.session_id == ev.session()
                 && mark.ran_session == ev.session()
-                && (ex.ask.as_deref() == Some(said) || ex.messages.iter().any(|m| m == said))
                 && matches!(ev.newest(), Ok(Some(n)) if n == said)
         }
         _ => false,
@@ -474,6 +477,8 @@ pub struct Records<'a> {
     /// Something the turn admitted came from outside or from another person,
     /// or the session is flagged steered (`judged::outside_admitted`).
     pub outside: bool,
+    /// A message has come for the running turn, which has not read it yet.
+    pub waiting: bool,
 }
 
 impl<'a> Records<'a> {
@@ -493,6 +498,7 @@ impl<'a> Records<'a> {
             class: tc.class,
             task: tc.task.is_some(),
             outside: outside || steered,
+            waiting: (tc.steers.get(tc.session_id)).is_some_and(|s| s.pending()),
         }
     }
 }
@@ -535,8 +541,14 @@ impl Evidence for Records<'_> {
         let said = |n: &crate::node::Node| {
             n.origin == Origin::Operator && matches!(n.body, Body::UserMessage { .. })
         };
+        if self.waiting {
+            return Ok(None);
+        }
         let nodes = self.store.session_nodes(self.session)?;
-        Ok((nodes.into_iter().rev()).find_map(|(_, n)| said(&n).then_some(n.id)))
+        let newest = nodes.into_iter().rev().map(|(_, n)| n).find(said);
+        Ok(newest
+            .filter(|n| n.turn_id.as_deref() == Some(self.turn))
+            .map(|n| n.id))
     }
 
     fn text(&self, node: &str) -> Result<Option<String>> {

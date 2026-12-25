@@ -159,6 +159,34 @@ async fn a_place_that_cannot_start_helpers_is_not_asked_its_split() {
     assert!(kinds(&c.store, "fan_out.cue").is_empty());
 }
 
+/// A profile he pinned with a tool set of its own is offered that set whole: neither its tools nor its split is asked,
+/// where the set starts no helpers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pinned_profile_with_its_own_tools_is_asked_neither_tools_nor_split() {
+    for (own, asks) in [(true, false), (false, true)] {
+        let jev = FakeJev::start().unwrap();
+        let o = crate::tests_route_open::open(&jev, 1, |c| {
+            if own {
+                c.set_profile_tools("fable", &["fs.read", "fs.list"]);
+            }
+        });
+        turn(&o.r.core, None, OPEN, Some("fable")).await;
+        let asked = |p: &str| {
+            let of =
+                |s: &theseus_judge::fake::Seen| s.body["questions"].as_object().unwrap().clone();
+            jev.seen()
+                .iter()
+                .flat_map(of)
+                .any(|(q, _)| q.starts_with(p))
+        };
+        assert_eq!(
+            (asked("split.v1/"), asked("tools.v1/")),
+            (asks, asks),
+            "{own}"
+        );
+    }
+}
+
 /// A slash command is no ask to divide: it is not judged, so nothing is asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_slash_command_is_not_asked_whether_it_splits() {
