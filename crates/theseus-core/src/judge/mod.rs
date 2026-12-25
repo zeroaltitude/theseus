@@ -146,7 +146,7 @@ pub const WIRED: &[&str] = &[
     task_words::PACK,
     // Whether a turn whose checks keep failing is getting anywhere (issue 174).
     stuck::PACK,
-    // Which of his projects a task that a turn left in the Inbox is part of (issue 157).
+    // Which project a new task of his belongs to (issue 157): each move has its Undo.
     filing::PACK,
     // Whether the shared Theseus has a fix already (issue 160): asked before one is built here.
     same_fault::PACK,

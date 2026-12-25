@@ -52,7 +52,6 @@ pub enum Rule {
     D13,
     /// Routines' run and month.
     D14,
-    /// Project reviews' run and month.
     /// The owner card job, per day (an estimate).
     D16,
     /// Thread import, per day: the importer is gone (2026-11-21), the row stays
@@ -281,7 +280,7 @@ impl Rule {
     fn period(self) -> &'static str {
         match self {
             Rule::D1 | Rule::D3 | Rule::D6 | Rule::D7 | Rule::D8 | Rule::D9 => " a day",
-            Rule::D10 | Rule::D16 | Rule::D17 | Rule::D18 => " a day",
+            Rule::D10 | Rule::D16 | Rule::D17 => " a day",
             Rule::D14 | Rule::F1 => " a month",
             _ => "",
         }
