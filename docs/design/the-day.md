@@ -38,7 +38,10 @@ task comes with its stage and what Theseus does about it, in a few words. It ask
 - **What Theseus does is what he answered** (`PlanMore::help`, [project-plans.md](project-plans.md)): a task is also on the day he
   is reminded of it, one that is looked into is worked on, and one he only keeps is on its day and never late. A start is no
   reminder.
-- **A calendar that could not be read** says so and gives no events, also not those it knew before.
+- **Every reminder that will come is said**, also one that a conversation set for a task: on that task's line, and as a line of
+  its own where the task is paused or is late and only kept. One that he has paused is promised nowhere.
+- **A calendar that could not be read** says so and gives no events, also not those it knew before; and then no day is called
+  free, only "nothing is known to be on".
 - Drawn by Work (*Today*, with the week), `theseus project today`, `/project today`, and the morning note.
 - In chat it is two reads the model has already, the tracker's and the calendar tool's, each with its own marks on whose words
   it holds. The day as one answer is in no tool, because it would lose them.
