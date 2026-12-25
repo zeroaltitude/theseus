@@ -18,7 +18,7 @@ use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 use super::{broken, named, no, Asked, Desk, Hand, No, World, Written};
 use crate::project::habits;
 use crate::project::heard::words::Wake;
-use crate::project::kept::{changes, Side, Undoing};
+use crate::project::kept::{changes, Side, UndoOne, Undoing};
 use crate::project::look::{self, Ended, Looking, Looks};
 use crate::project::planned::by_id;
 use crate::project::stage::at;
@@ -316,6 +316,36 @@ pub(in crate::project) fn became(
     Some(said)
 }
 
+/// What an undo says of a task whose only change was that a conversation had set a reminder of it.
+pub(super) const APART_STAYS: &str =
+    "Left as it is, since the reminder is a conversation's: cancel it where your reminders are listed";
+
+/// Whether a conversation's reminder became known on the task with the change from `was`, none for a new task, to `after`.
+pub(super) fn newly_apart(was: Option<&Side>, after: &Side) -> bool {
+    let apart = |s: &Side| s.more.help.as_ref().is_some_and(|h| h.apart);
+    apart(after) && !was.is_some_and(apart)
+}
+
+/// Whether that was all of the change: it cannot be taken back here, since the reminder itself stands.
+pub(super) fn only_apart(e: &UndoOne) -> bool {
+    let Some(b) = e.before.as_ref().filter(|b| newly_apart(Some(b), &e.after)) else {
+        return false;
+    };
+    let mut b = b.clone();
+    b.more.help.clone_from(&e.after.more.help);
+    b.marks.rev = e.after.marks.rev;
+    b.alike(&e.after)
+}
+
+/// What an undo says of the reminders that conversations set for its tasks: they stand.
+pub(super) fn apart_undone(u: &Undoing) -> &'static str {
+    let stands = |e: &UndoOne| !only_apart(e) && newly_apart(e.before.as_ref(), &e.after);
+    match u.entries.iter().any(stands) {
+        true => " The reminder that a conversation had set stays: cancel it where your reminders are listed.",
+        false => "",
+    }
+}
+
 impl Desk<'_> {
     /// What is done about `n`, and what is asked: what was assumed of its kind may be assumed no more by now.
     fn still<'n>(&self, n: &'n Noted) -> Result<(Help, &'n [HelpChoice]), No> {
@@ -368,6 +398,8 @@ impl Desk<'_> {
             return Ok(());
         }
         h.remind = h.remind.filter(|_| named);
+        // Its words go with a reminder that this takes the place of.
+        h.says = h.says.filter(|_| named);
         (h.apart, h.by) = (true, HelpBy::Owner);
         m.help = Some(h);
         self.more.insert(id.into(), m);

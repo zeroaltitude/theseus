@@ -1462,7 +1462,7 @@ impl Desk<'_> {
         let asks_again = self.assumed_back(&u)?;
         let entry = self.note("undone", None);
         let (mut back, mut gone, mut left, mut ids) = (vec![], vec![], vec![], vec![]);
-        let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
+        let (mut inbox, mut holds, mut over, mut apart) = (vec![], vec![], vec![], vec![]);
         let mut review = false;
         let GivenBack {
             same,
@@ -1482,6 +1482,7 @@ impl Desk<'_> {
                     Some(&mut left)
                 }
                 id if self.looked_into(id)? => Some(&mut left),
+                _ if help::only_apart(e) => Some(&mut apart),
                 _ => None,
             };
             if let Some(kept) = kept {
@@ -1503,6 +1504,7 @@ impl Desk<'_> {
             ("Changed since, and left as it is", left),
             ("Kept, since something in it is still open", holds),
             ("Left as it is, since its project has ended", over),
+            (help::APART_STAYS, apart),
         ];
         if ids.is_empty() && ordered != Some(true) {
             let mut none = undone("Nothing was undone.", kept);
@@ -1546,7 +1548,7 @@ impl Desk<'_> {
             true => " Its weekly review has stopped and does not come back.",
             false => "",
         };
-        [order, takes, review].concat()
+        [order, takes, review, help::apart_undone(u)].concat()
     }
 
     /// One task of an undo as it was before; and whether its project's review ended for good.
@@ -1605,6 +1607,10 @@ impl Desk<'_> {
         // A budget that was taken away, or replaced, is not given again by taking something else back.
         let still = |t: &Takes| after.more.takes.as_ref().is_some_and(|now| now.id == t.id);
         more.takes = more.takes.filter(|t| !shut && still(t));
+        // Nor is a reminder that a conversation set, which stands: the task goes on knowing of it.
+        if help::newly_apart(Some(was), after) {
+            more.help = after.more.help.clone();
+        }
         // What a look found since is no part of what is taken back.
         more.found = (super::more::get(self.w.store, id).ok()).and_then(|m| m.found);
         if more != after.more {
