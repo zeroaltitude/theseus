@@ -30,8 +30,9 @@ Every setting is in one file per service, and the hash of what the server was st
 **2. The connection** (`crates/theseus-core/src/lsp`). `[lsp.servers.<name>]` gives `extensions`, `root`, `connect` and
 `mirrors`, and nothing about how a server runs. The first code tool or edit that needs a server connects; the connection
 is kept; one that drops is made again once, at the next call. A server that is not there fails the call in one line, and
-that answer is kept until Theseus restarts, so a missing service costs one try and not one a call. A server still loading
-its project is asked anyway, and its answers say that they may be partial.
+that answer is kept for a minute, so a missing service costs one try and not one a call, and one started later is used
+with no restart of Theseus. A server still loading its project is asked anyway, and its answers say that they may be
+partial.
 
 **3. The service** (`deploy/lsp`, [`docs/lsp-service.md`](../lsp-service.md)). A systemd user template unit, a config
 file per server, a memory limit per instance, and a script that keeps the served checkout at main.
@@ -212,7 +213,7 @@ from `theseus-lspd --hub`, a service of the machine's. Theseus asks the hub at `
 only when no entry, mirror or recognised checkout covers the file; the hub checks its own file (which folders it serves;
 never keys, Theseus's state or system folders), starts a broker for that root as a transient unit of the user's service
 manager with its language's memory limit if none runs, and answers with the broker's socket. A refusal is kept by Theseus
-until it restarts, as an absence is.
+until it restarts; an absence, the hub's own included, is kept for a minute, and the next call after it asks again.
 
 - The workspace root is found as its build tool would: the outermost `Cargo.toml` with `[workspace]`, else the nearest
   `Cargo.toml` (none: no server); the outermost uv workspace, else the nearest `pyproject.toml`, `ty.toml`, `setup.py` or
@@ -271,7 +272,8 @@ Until build 282 the hub was set up by hand, from a page of commands and an examp
   program are on the floor: a command in them runs outside a job's walls.
 - **The clone of Theseus's own code is never deleted by it**, only named: whether git holds work in it is a question with too many answers.
 - **The hub follows its file and its program without a restart**, because a restart stops every warm server, and because Theseus remembers an absent
-  hub until it restarts itself. Where a rule gets stricter (a folder no longer served, `never` grown), the servers under the old one are stopped.
+  hub (for a minute; until it restarted itself, when this was decided). Where a rule gets stricter (a folder no longer served, `never` grown), the
+  servers under the old one are stopped.
 - **The root helper still installs four programs.** A fifth would be refused by every helper that is installed already.
 - **A language is an entry in the hub's file**, and Theseus learns its extensions and root files from what the hub writes beside its socket: one place to
   write, no restart, and the daemon has no table of the world's languages.

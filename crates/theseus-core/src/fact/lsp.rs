@@ -39,9 +39,9 @@ impl Fact for LspConnected<'_> {
     }
 }
 
-/// A server that could not be connected to (it is not asked again until the
-/// daemon restarts), or whose connection ended unasked (`pid` is then its
-/// process, and the next call connects once more).
+/// A server that could not be connected to (asked again a minute or more
+/// later, and said once while the reason holds), or whose connection ended
+/// unasked (`pid` is then its process, and the next call connects once more).
 pub struct LspFailed<'a> {
     pub server: &'a str,
     pub root: &'a Path,

@@ -586,8 +586,8 @@ async fn a_server_whose_socket_cannot_be_covered_is_not_used() {
     );
     assert_eq!(spawner.count(), 0);
     let h = core.health().lsp.unwrap();
-    assert_eq!(
-        h.iter().find(|s| s.server == "fake").unwrap().state,
-        "absent"
-    );
+    let fake = h.iter().find(|s| s.server == "fake").unwrap();
+    assert_eq!(fake.state, "not used", "no later call asks it");
+    let why = fake.why.as_deref().unwrap();
+    assert!(why.starts_with("its directory is not there"), "{why}");
 }

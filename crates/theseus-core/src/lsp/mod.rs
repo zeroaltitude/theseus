@@ -11,8 +11,8 @@
 //! - **Another checkout's changed files are laid over the server** for the length of a question (`overlay`), one set at
 //!   a time per server, and its answers are shown at that checkout's paths.
 //! - **A connection is made at the first need** and kept for the daemon's life; one that drops is made again once, at
-//!   the next call. One that cannot be made is remembered until the daemon restarts: every later call gets the same
-//!   line at once (`conn`).
+//!   the next call. One that cannot be made is remembered for a minute: every call within it gets the same line at
+//!   once, and the first after it asks again (`conn`).
 //! - **No wait for a server that still loads**: its answers say that they may be partial ([`LOADING`]).
 //! - **What a server names is read under the session's own rule** (`readable`), since the server sees the whole project
 //!   and Theseus's mask is not over it.

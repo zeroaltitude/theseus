@@ -17,7 +17,7 @@ fn clock(ms: u64) -> String {
 }
 
 /// `lsp: rust-ledger on /p/ledger (ready, up since 08:02, pid 4242, 4.1 GB) · ts-ledger on /p/ledger/web (absent
-/// since 11:20: start its service, then restart Theseus; …)`.
+/// since 11:20: start its service, and a later call asks again; …)`.
 pub fn lsp_line(servers: &[LspServerStatus]) -> String {
     if servers.is_empty() {
         return "lsp: no language server is configured ([lsp.servers.<name>] names one)".into();
@@ -27,10 +27,15 @@ pub fn lsp_line(servers: &[LspServerStatus]) -> String {
         .map(|s| {
             let mut parts = vec![match s.state.as_str() {
                 "absent" => format!(
-                    "absent since {}: start its service, then restart Theseus",
+                    "absent since {}: start its service, and a later call asks again",
                     clock(s.since_ms)
                 ),
                 "not asked" => "not asked yet".into(),
+                // No later call asks it, so nothing of starting its service.
+                "not used" => format!(
+                    "not used until Theseus restarts: {}",
+                    s.why.as_deref().unwrap_or("its socket cannot be hidden")
+                ),
                 // A hub's workspace (issue 145): the hub's own reason, never "start its service".
                 "refused" => format!("refused: {}", s.why.as_deref().unwrap_or("by the hub")),
                 "failed" => format!(
@@ -121,13 +126,30 @@ mod tests {
             "{line}"
         );
         assert!(
-            line.contains(": start its service, then restart Theseus, /run/ts.sock)"),
+            line.contains(": start its service, and a later call asks again, /run/ts.sock)"),
             "{line}"
         );
         assert!(line.contains("go on /p/go (not asked yet)"), "{line}");
         assert!(
             line.contains("the next call connects once more, /run/c.sock)"),
             "{line}"
+        );
+    }
+
+    /// A server this daemon never asks: its reason, and no promise that a later call asks.
+    #[test]
+    fn a_server_that_is_not_used_says_why_and_promises_no_later_try() {
+        let line = lsp_line(&[LspServerStatus {
+            server: "rust".into(),
+            root: "/p/x".into(),
+            state: "not used".into(),
+            since_ms: 1_796_000_000_000,
+            why: Some("its directory could not be made".into()),
+            ..Default::default()
+        }]);
+        assert_eq!(
+            line,
+            "lsp: rust on /p/x (not used until Theseus restarts: its directory could not be made)"
         );
     }
 

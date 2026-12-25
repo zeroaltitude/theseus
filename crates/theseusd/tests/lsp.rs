@@ -290,7 +290,7 @@ fn a_service_that_is_not_there_is_said_once_and_remembered() {
         got.contains("the language server ledger is not there") && got.contains(&address),
         "{got}"
     );
-    // The service comes up: this daemon does not ask again, and says since when it knows.
+    // The service comes up: within the minute this daemon answers from memory, and says since when it knows.
     let _service = project.service();
     let again = ask(&s, &model);
     assert!(again.contains("is not there"), "from memory: {again}");
