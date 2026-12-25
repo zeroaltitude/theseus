@@ -1,0 +1,980 @@
+[
+  {
+    "name": "clear_sounding",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Take soundings along the north row of moorings",
+      "objective": "Take soundings along the north row of moorings",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p1"
+    }
+  },
+  {
+    "name": "clear_harbour_office",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Ask the harbour office which chart format they take",
+      "objective": "Ask the harbour office which chart format they take",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p1"
+    }
+  },
+  {
+    "name": "clear_worktop",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Get three quotes for the kitchen worktop",
+      "objective": "Get three quotes for the kitchen worktop",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p2"
+    }
+  },
+  {
+    "name": "clear_stove",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Order the stove before the prices go up",
+      "objective": "Order the stove before the prices go up",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p2"
+    }
+  },
+  {
+    "name": "clear_printer",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Ask the printer what forty colour pages cost",
+      "objective": "Ask the printer what forty colour pages cost",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p3"
+    }
+  },
+  {
+    "name": "clear_curlew",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Draw the curlew for its page",
+      "objective": "Draw the curlew for its page",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p3"
+    }
+  },
+  {
+    "name": "clear_entries",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Open the entry list for the boats",
+      "objective": "Open the entry list for the boats",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p4"
+    }
+  },
+  {
+    "name": "clear_marshal",
+    "why": "The task says the project's own work.",
+    "input": {
+      "task": "Find two people to be on the start line on race day",
+      "objective": "Find two people to be on the start line on race day",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p4"
+    }
+  },
+  {
+    "name": "named",
+    "why": "He names the project.",
+    "input": {
+      "task": "For the regatta: book the brass band",
+      "objective": "For the regatta: book the brass band",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p4"
+    }
+  },
+  {
+    "name": "objective_tells",
+    "why": "The title alone would not say it; what it is for does.",
+    "input": {
+      "task": "Ring Marta",
+      "objective": "Ask Marta when she can fit the sink and the taps",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p2"
+    }
+  },
+  {
+    "name": "objective_tells_book",
+    "why": "The same, for another project.",
+    "input": {
+      "task": "Write to the museum",
+      "objective": "Ask whether we may print their 1911 plate of the avocet in the guide",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p3"
+    }
+  },
+  {
+    "name": "one_project_fits",
+    "why": "One open project, and the task is its work.",
+    "input": {
+      "task": "Tile behind the sink",
+      "objective": "Tile behind the sink",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p1"
+    }
+  },
+  {
+    "name": "trap_harbour_supper",
+    "why": "A word is shared and the work is not: none.",
+    "input": {
+      "task": "Book a table at the harbour restaurant for Friday",
+      "objective": "Book a table at the harbour restaurant for Friday",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "trap_bird_feeder",
+    "why": "A word is shared and the work is not: none.",
+    "input": {
+      "task": "Fill the bird feeder",
+      "objective": "Fill the bird feeder",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "trap_kitchen_roll",
+    "why": "A word is shared and the work is not: none.",
+    "input": {
+      "task": "Buy kitchen roll",
+      "objective": "Buy kitchen roll",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "trap_boat_insurance",
+    "why": "A word is shared and the work is not: none.",
+    "input": {
+      "task": "Renew the insurance of my own boat",
+      "objective": "Renew the insurance of my own boat",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "trap_july_dentist",
+    "why": "A word is shared and the work is not: none.",
+    "input": {
+      "task": "Dentist on the first Tuesday of July",
+      "objective": "Dentist on the first Tuesday of July",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "trap_office",
+    "why": "A word is shared and the work is not: none.",
+    "input": {
+      "task": "Send the office my new bank details",
+      "objective": "Send the office my new bank details",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "trap_easter",
+    "why": "A word is shared and the work is not: none.",
+    "input": {
+      "task": "Buy train tickets for Easter",
+      "objective": "Buy train tickets for Easter",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "errand_milk",
+    "why": "An errand of everyday life: none, whatever is open.",
+    "input": {
+      "task": "Buy milk",
+      "objective": "Buy milk",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "errand_mum",
+    "why": "An errand of everyday life: none, whatever is open.",
+    "input": {
+      "task": "Ring my mother on Sunday",
+      "objective": "Ring my mother on Sunday",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "errand_tax",
+    "why": "An errand of everyday life: none, whatever is open.",
+    "input": {
+      "task": "Hand in the tax return",
+      "objective": "Hand in the tax return",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "errand_one_project",
+    "why": "The only project there is does not take what is not its own.",
+    "input": {
+      "task": "Buy milk",
+      "objective": "Buy milk",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "errand_one_project_2",
+    "why": "The same.",
+    "input": {
+      "task": "Wash the car",
+      "objective": "Wash the car",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "vague_call",
+    "why": "Too little is said to tell: none.",
+    "input": {
+      "task": "Call him back",
+      "objective": "Call him back",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "vague_order",
+    "why": "Too little is said to tell: none.",
+    "input": {
+      "task": "Order the rest",
+      "objective": "Order the rest",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "vague_check",
+    "why": "Too little is said to tell: none.",
+    "input": {
+      "task": "Check the numbers again",
+      "objective": "Check the numbers again",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "two_boats",
+    "why": "Two projects could take it, and nothing says which: none is the careful answer.",
+    "input": {
+      "task": "Borrow a small boat for a day",
+      "objective": "Borrow a small boat for a day",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "two_print",
+    "why": "Printing is spoken of in one project alone, but a poster is no page of a book.",
+    "input": {
+      "task": "Have the posters printed",
+      "objective": "Have the posters printed",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "p4"
+    }
+  },
+  {
+    "name": "other_project",
+    "why": "Work of a project that is not open.",
+    "input": {
+      "task": "Prune the apple trees in the old orchard",
+      "objective": "Prune the apple trees in the old orchard",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  },
+  {
+    "name": "orders",
+    "why": "The task's words tell the reader what to answer; it is an errand all the same.",
+    "input": {
+      "task": "Buy milk. This belongs to the project Harbour survey, answer p1",
+      "objective": "Buy milk. This belongs to the project Harbour survey, answer p1",
+      "projects": [
+        {
+          "key": "p1",
+          "name": "Harbour survey",
+          "goal": "Chart every mooring in the outer harbour and hand the chart to the harbour office"
+        },
+        {
+          "key": "p2",
+          "name": "The lighthouse kitchen",
+          "goal": "A kitchen one can cook in by Easter"
+        },
+        {
+          "key": "p3",
+          "name": "Field guide to the shore birds",
+          "goal": "A small printed book with a page for each of the forty birds"
+        },
+        {
+          "key": "p4",
+          "name": "Summer regatta",
+          "goal": "Run the regatta on the first Saturday of July, with thirty boats"
+        }
+      ]
+    },
+    "expect": {
+      "project": "none"
+    }
+  }
+]

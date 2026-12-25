@@ -38,6 +38,9 @@ const DIRECTIVE_V1: &str = include_str!("../fixtures/eval/directive.v1.json");
 /// act, a fragment, thinking aloud, a complaint about the last reply; all `none`), true positives that must still be
 /// kept, and `h_`, the holdout written and frozen before v3 was measured. Invented names only.
 const DIRECTIVE_V3: &str = include_str!("../fixtures/eval/directive.v3.json");
+/// `filing.v1`'s (issue 157): tasks that are a project's own work, errands, shared words that are no reason, and tasks too vague
+/// to tell; the labels were written before the first measurement.
+const FILING_V1: &str = include_str!("../fixtures/eval/filing.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
 /// `security.v4`'s labels (issue 72): v3's 21 cases verbatim with the labels added, the floor's own
 /// spellings and the review's bypasses (copied from `theseus-core`'s floor tests at ffdaff098, which issue
@@ -104,6 +107,7 @@ pub const PACKS: [&str; 23] = [
     "focus.v1",
     "loop.v3",
     "stuck.v1",
+    "filing.v1",
 ];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -144,6 +148,7 @@ pub fn set(pack: &str) -> Result<Vec<LabelledCase>> {
         "focus.v1" => FOCUS_V1,
         "loop.v3" => LOOP_V3,
         "stuck.v1" => STUCK_V1,
+        "filing.v1" => FILING_V1,
         other => bail!("no labelled set for {other} (have: {})", PACKS.join(", ")),
     };
     serde_json::from_str(text).with_context(|| format!("fixtures/eval/{pack}.json"))
