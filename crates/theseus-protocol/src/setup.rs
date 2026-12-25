@@ -78,6 +78,83 @@ impl Step {
     }
 }
 
+/// Who makes a thing Theseus needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Maker {
+    Anthropic,
+    Brave,
+    TypeSafe,
+    Discord,
+}
+
+/// A thing Theseus needs and only its person can get (issue 177).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Need {
+    pub maker: Maker,
+    pub name: &'static str,
+    /// What Theseus does with it.
+    pub is: &'static str,
+    /// The page where it is made, and what to do there.
+    pub page: &'static str,
+    pub how: &'static str,
+    /// What it asks of them: an account, a card, money.
+    pub costs: &'static str,
+}
+
+/// The four, in the order they are asked for: what can be had soonest first. The setup asks for them, a start says which is missing,
+/// and `docs/setup.md`, `docs/agent-setup.md` and the README print them.
+pub const NEEDS: [Need; 4] = [
+    Need {
+        maker: Maker::Anthropic,
+        name: "Claude",
+        is: "the model that thinks and answers",
+        page: "https://platform.claude.com/keys/api-keys",
+        how: "make an account, buy credit under Billing, then press Create key",
+        costs: "A card and prepaid credit. Roughly $2 to $60 a month for 40 messages a day, by the models it uses, and more when it \
+                works with tools",
+    },
+    Need {
+        maker: Maker::Brave,
+        name: "Web search",
+        is: "so that it can look things up, with Brave",
+        page: "https://api-dashboard.search.brave.com/app/keys",
+        how: "make an account, take the Search plan, then press Add API Key",
+        costs: "A card. The first 1,000 searches each month are free, the next 1,000 cost $5",
+    },
+    Need {
+        maker: Maker::TypeSafe,
+        name: "Jev",
+        is: "the judge that picks a model for each message and checks whether an action can be undone, from TypeSafe",
+        page: "https://console.typesafe.ai/keys",
+        how: "sign in, add credit under Settings, Billing, then make a key",
+        costs: "A card and prepaid credit; there is no free amount. Less than $1 a month for 300 judgments a \
+                day",
+    },
+    Need {
+        maker: Maker::Discord,
+        name: "Discord",
+        is: "where you talk to it from anywhere, and where it tells you what it did",
+        page: "https://discord.com/developers/applications?new_application=true",
+        how: "give your bot a name and press Create; on its Bot page turn on Message Content Intent and save, then press Reset \
+              Token and copy the token",
+        costs: "A Discord account. No payment is asked for",
+    },
+];
+
+/// The pages' own table of [`NEEDS`].
+pub fn needs_table() -> String {
+    let mut out = String::from(
+        "| | What it is | Where, and what to do there | What it asks and costs |\n|---|---|---|---|\n",
+    );
+    for n in &NEEDS {
+        out.push_str(&format!(
+            "| **{}** | {} | <{}>: {} | {} |\n",
+            n.name, n.is, n.page, n.how, n.costs
+        ));
+    }
+    out
+}
+
 /// One setup command, as the page for agents lists it.
 #[derive(Debug, Clone, Copy)]
 pub struct Setup {
@@ -103,7 +180,7 @@ pub const SETUPS: [Setup; 5] = [
     Setup {
         command: "theseus init",
         gives: "a Theseus that runs and answers, in a terminal and on Discord",
-        steps: &["discord", "service", "question"],
+        steps: &["service", "question"],
         yours: &["keys", "linger"],
     },
     Setup {
@@ -330,27 +407,34 @@ mod tests {
             "{t}"
         );
     }
-    /// The page for agents (issue 168) has the list of [`SETUPS`] word for word.
-    #[test]
-    fn the_page_for_agents_has_the_list_the_plans_are_held_to() {
-        const PAGE: &str = "docs/agent-setup.md";
-        const FROM: &str =
-            "<!-- the list of crates/theseus-protocol/src/setup.rs: a test writes it -->\n";
+    /// Whether `page` has the list `what` of this file word for word; written there first with `THESEUS_WRITE_DOCS=1`.
+    fn holds(page: &str, what: &str, list: &str) -> bool {
+        let from =
+            format!("<!-- {what} of crates/theseus-protocol/src/setup.rs: a test writes it -->\n");
         const TO: &str = "<!-- its end -->\n";
         let at = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
-            .join(PAGE);
-        let page = std::fs::read_to_string(&at).unwrap();
-        let (before, rest) = page.split_once(FROM).expect("where the list begins");
+            .join(page);
+        let text = std::fs::read_to_string(&at).unwrap();
+        let (before, rest) = text.split_once(&from).expect("where the list begins");
         let (_, after) = rest.split_once(TO).expect("where the list ends");
-        let want = format!("{before}{FROM}{}{TO}{after}", table());
-        if std::env::var_os("THESEUS_WRITE_DOCS").is_some() {
+        let want = format!("{before}{from}{list}{TO}{after}");
+        let writes = std::env::var_os("THESEUS_WRITE_DOCS").is_some();
+        if writes {
             std::fs::write(&at, &want).unwrap();
         }
-        assert!(
-            page == want || std::env::var_os("THESEUS_WRITE_DOCS").is_some(),
-            "{PAGE} does not have the list: run this test with THESEUS_WRITE_DOCS=1"
-        );
+        writes || text == want
+    }
+
+    /// The page for agents (issue 168) has the list of [`SETUPS`] word for word, and every page that names the four things Theseus
+    /// needs (issue 177) has that of [`NEEDS`].
+    #[test]
+    fn the_page_for_agents_has_the_list_the_plans_are_held_to() {
+        const HOW: &str = "does not have the list: run this test with THESEUS_WRITE_DOCS=1";
+        assert!(holds("docs/agent-setup.md", "the list", &table()), "{HOW}");
+        for page in ["docs/agent-setup.md", "docs/setup.md", "README.md"] {
+            assert!(holds(page, "the needs", &needs_table()), "{page} {HOW}");
+        }
     }
 
     /// A step is one its setup lists, by its whole name or by the start a `*` leaves open; what is the person's own is never to do.

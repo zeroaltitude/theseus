@@ -614,7 +614,7 @@ class EndToEnd(unittest.TestCase):
                 values = tb.settings("claude-sonnet-5-5", str(root / "app"), proc_sync_secs=2,
                                      api_base=f"http://127.0.0.1:{port}")
                 (d / "theseus.toml").write_text(tb.profile(tb.PROFILE.read_text(), values))
-                env = FakeEnv(root, {"THESEUS_CONFIG": str(d / "theseus.toml"), "THESEUS_STATE_DIR": str(state),
+                env = FakeEnv(root, {"THESEUS_CONFIG": str(d / "theseus.toml"), "THESEUS_SCRATCH": "true", "THESEUS_STATE_DIR": str(state),
                                      "ANTHROPIC_API_KEY": "sk-invented", "HOME": str(d)})
                 trial = driver.Theseus(str(bins), str(state), str(logs))
                 inj = driver.Injection(driver.injection_of(task).message, "train-model", "start", 1, 30)

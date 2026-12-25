@@ -385,7 +385,7 @@ async fn a_failed_counters_words_stop_before_a_known_value() {
 /// half.
 #[tokio::test]
 async fn a_failed_counters_words_keep_no_line_a_known_value_runs_into() {
-    const VALUE: &str = "kelp-one-0417\nferry-two-0417";
+    const VALUE: &str = "kelp-one-tlgr\nferry-two-tlgr";
     let r = rig_knowing(VALUE);
     let out = format!("note: {VALUE} later");
     let main = counter(&format!("print({out:?}); sys.exit(1)"));
@@ -397,7 +397,7 @@ async fn a_failed_counters_words_keep_no_line_a_known_value_runs_into() {
         said.contains("main's counter (--count-head) exited 1"),
         "{said}"
     );
-    for piece in ["kelp-one", "ferry-two", "0417", "later"] {
+    for piece in ["kelp-one", "ferry-two", "tlgr", "later"] {
         assert!(!said.contains(piece), "{piece} is kept: {said}");
     }
     assert_eq!(j["numbers"]["stats_skip"], "failed", "{}", j["numbers"]);

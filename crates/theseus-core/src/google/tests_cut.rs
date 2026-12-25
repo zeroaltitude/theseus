@@ -14,7 +14,7 @@ use crate::store::Store;
 use crate::test_support::turn;
 use crate::Core;
 
-const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
 
 #[tokio::test]
 async fn a_searchs_plan_summary_stops_before_a_known_value() {

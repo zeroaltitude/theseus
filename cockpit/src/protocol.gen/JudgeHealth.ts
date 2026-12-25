@@ -9,12 +9,6 @@ export type JudgeHealth = {
  */
 enabled: boolean, 
 /**
- * Why it is off (theseus-is8t): `[judge] enabled = false`, or what auto
- * found (`no jev_api_key entry under [secrets]`). Empty when on, and
- * from a daemon before it.
- */
-why: string, 
-/**
  * Each wired pack, on (`loop.v1: live`) or off.
  */
 packs: Array<string>, 

@@ -642,6 +642,20 @@ fn known_names(changes: &[edit::Change]) -> Result<(), String> {
     Ok(())
 }
 
+/// The settings with the change, which must load and may not take away what Theseus needs (issue 177).
+pub(super) fn loads(base: &str, candidate: &str) -> Result<crate::Config, String> {
+    let (loaded, _) = crate::Config::parse(candidate)
+        .map_err(|e| format!("the settings with that change do not load: {e:#}"))?;
+    let now = crate::Config::parse(base).map(|(c, _)| c);
+    match now
+        .ok()
+        .and_then(|now| crate::config::needs::taken_away(&now, &loaded))
+    {
+        Some(why) => Err(why),
+        None => Ok(loaded),
+    }
+}
+
 /// What a change carries beyond its settings: the undo it is, or the vault item
 /// it gives to use.
 #[derive(Default)]
@@ -674,8 +688,7 @@ pub(crate) fn put_using(
     let w = &rt.config_change;
     known_names(if undoes.is_none() { changes } else { &[] })?;
     let candidate = edit::apply(base, changes)?;
-    let (loaded, _) = crate::Config::parse(&candidate)
-        .map_err(|e| format!("the settings with that change do not load: {e:#}"))?;
+    let loaded = loads(base, &candidate)?;
     let settings = diff::between(base, &candidate)?;
     if settings.is_empty() {
         return Err("that would change nothing: the file already has those values".into());

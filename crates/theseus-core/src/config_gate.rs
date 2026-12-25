@@ -26,6 +26,7 @@ use futures_util::future::BoxFuture;
 use serde_json::json;
 use theseus_protocol::{ConfigRestart, ConfigStatus};
 
+use crate::config::needs;
 use crate::config_copy::{self, Compared};
 use crate::ledger::LedgerRow;
 use crate::narrative::narrate;
@@ -356,8 +357,13 @@ fn judge(core: &Core, reference: &str, answer: Result<String, String>) -> Step {
             )
         }
     };
-    let vault = match Config::parse(&text) {
-        Ok((cfg, _)) => cfg,
+    // One that takes away what Theseus needs (issue 177) is held as one that does not load is.
+    let whole = |(cfg, _): (Config, Vec<String>)| match needs::taken_away(&core.cfg, &cfg) {
+        Some(why) => Err(anyhow::anyhow!(why)),
+        None => Ok(cfg),
+    };
+    let vault = match Config::parse(&text).and_then(whole) {
+        Ok(cfg) => cfg,
         Err(e) => {
             let e = format!("{e:#}");
             return Step::Held(

@@ -123,7 +123,7 @@ class Daemon:
     def start(self, timeout: float = 30.0) -> float:
         """Start it and wait until it answers health; returns spawn -> first answer in ms."""
         t0 = time.monotonic_ns()
-        self.proc = subprocess.Popen([self.bin("theseusd"), "--config", str(self.conf), "--socket", str(self.socket),
+        self.proc = subprocess.Popen([self.bin("theseusd"), "--scratch", "--config", str(self.conf), "--socket", str(self.socket),
                                       "--state-dir", str(self.state)], env=self.env, cwd=str(self.work),
                                      stdout=open(self.root / "theseusd.log", "ab"), stderr=subprocess.STDOUT)
         deadline = time.monotonic() + timeout

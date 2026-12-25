@@ -210,7 +210,7 @@ fn a_long_command_line_is_cut_and_a_filter_is_read_past_the_cut() {
 /// to find the value, one character or the whole.
 #[test]
 fn a_known_value_is_masked_and_match_cannot_find_it() {
-    const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+    const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let scrubber = Scrubber::with_values(vec![(V.into(), "lantern_key".into())]);
     let scrub = |s: &str| scrubber.scrub(s).0;
     let cuts = scrubber.cuts();
@@ -225,7 +225,7 @@ fn a_known_value_is_masked_and_match_cannot_find_it() {
         "{t}"
     );
     assert!(!t.contains(V));
-    for probe in [V, "kqzv", "9932-hmfb", "kqzv-0417-wjxp-9932-hmfb --verbose"] {
+    for probe in [V, "kqzv", "nwsp-hmfb", "kqzv-tlgr-wjxp-nwsp-hmfb --verbose"] {
         let t = go(json!({"match": probe}));
         assert!(
             t.starts_with("No process whose arguments hold"),
@@ -409,7 +409,7 @@ fn the_real_machine_is_listed_and_an_environment_is_never_in_it() {
 /// the answer, and `match` cannot find it either.
 #[test]
 fn a_known_value_with_a_control_character_in_it_is_masked_before_it_is_cleaned() {
-    const V: &str = "kqzv-0417\twjxp-9932\nhmfb-0001";
+    const V: &str = "kqzv-tlgr\twjxp-nwsp\nhmfb-0001";
     let scrubber = Scrubber::with_values(vec![(V.into(), "lantern_key".into())]);
     let scrub = |s: &str| scrubber.scrub(s).0;
     let cuts = scrubber.cuts();
@@ -428,7 +428,7 @@ fn a_known_value_with_a_control_character_in_it_is_masked_before_it_is_cleaned()
     for part in ["kqzv", "wjxp", "hmfb"] {
         assert!(!t.contains(part), "{part}: {t}");
     }
-    for probe in ["kqzv-0417 wjxp-9932", "wjxp-9932 hmfb-0001", "kqzv"] {
+    for probe in ["kqzv-tlgr wjxp-nwsp", "wjxp-nwsp hmfb-0001", "kqzv"] {
         let t = go(json!({"match": probe}));
         assert!(
             t.starts_with("No process whose arguments hold"),

@@ -47,12 +47,7 @@ fn usd(v: f64) -> String {
 /// until midnight` at the day's limit.
 pub fn judge_line(h: &JudgeHealth) -> String {
     if !h.enabled {
-        let why = if h.why.is_empty() {
-            "[judge] enabled = false"
-        } else {
-            &h.why
-        };
-        return format!("judge: off ({why})");
+        return "judge: off".into();
     }
     let mut s = format!("judge: {} · breaker {}", h.packs.join(", "), h.breaker);
     // A breaker of its own (32d), `rerank: closed`: `rerank breaker closed`.
@@ -475,10 +470,7 @@ mod tests {
 
     #[test]
     fn the_judge_line_says_off_or_its_counts() {
-        assert_eq!(
-            judge_line(&JudgeHealth::default()),
-            "judge: off ([judge] enabled = false)"
-        );
+        assert_eq!(judge_line(&JudgeHealth::default()), "judge: off");
         let h = JudgeHealth {
             enabled: true,
             packs: vec!["loop.v1: live".into()],

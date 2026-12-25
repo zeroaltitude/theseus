@@ -144,7 +144,7 @@ def command(harness: str, n: int, base: str, scratch: Path, bin_dir: str | None 
         values = tb.settings(MODEL, str(scratch / "work"), max_loops=5, spend_limit_usd=2.0, proc_sync_secs=60,
                              api_base=base)
         files[str(cfg)] = tb.profile(tb.PROFILE.read_text(), values)
-        env.update({"THESEUS_CONFIG": str(cfg), "THESEUS_STATE_DIR": str(scratch / "state"),
+        env.update({"THESEUS_CONFIG": str(cfg), "THESEUS_SCRATCH": "true", "THESEUS_STATE_DIR": str(scratch / "state"),
                     "ANTHROPIC_API_KEY": KEY, "THESEUS_LOG": "warn"})
         argv = [f"{b}/theseus", "--spawn", f"{b}/theseusd", "--json", "ask", "-"]
         stdin = text

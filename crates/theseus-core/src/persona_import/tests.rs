@@ -170,7 +170,7 @@ fn the_importer_splits_a_big_file_and_reports_it() {
 /// no value, before any file of the import is written.
 #[test]
 fn an_import_that_would_split_a_known_value_is_refused_before_anything_is_written() {
-    let v = "kqzv-0417-wjxp-9932-hmfb-lopa-0417-vesk";
+    let v = "kqzv-tlgr-wjxp-nwsp-hmfb-lopa-tlgr-vesk";
     let board = crate::secrets::SecretBoard::empty();
     board.hold("cut_test", crate::secrets::Secret::new(v.into()));
     let state = tempfile::tempdir().unwrap();

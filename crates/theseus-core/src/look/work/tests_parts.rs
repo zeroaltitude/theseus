@@ -84,7 +84,7 @@ async fn look_parts_render_byte_identical() {
 /// the value, and what they show holds none of it but whole.
 #[tokio::test]
 async fn a_looks_quotes_never_begin_or_end_inside_a_known_value() {
-    const VALUE: &str = "kelp-ferry-0417-vault-token";
+    const VALUE: &str = "kelp-ferry-tlgr-vault-token";
     let r = rig_scripted(|_| {}, |_| crate::provider::Scripted::text("ok"));
     let sid = session(&r.core, None);
     let said = format!("{} {VALUE} by the weir", "t".repeat(LINE_CHARS - 10));

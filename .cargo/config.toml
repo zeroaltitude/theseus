@@ -9,3 +9,6 @@ linker = "rust-lld"
 [env]
 CC_x86_64_unknown_linux_musl = { value = "musl-gcc", force = false }
 AR_x86_64_unknown_linux_musl = { value = "ar", force = false }
+# A daemon that a test or `cargo run` starts is a scratch one (`theseusd --scratch`): it works with the keys its settings have,
+# where any other needs all four of issue 177. An installed program never sees this.
+THESEUS_SCRATCH = { value = "true", force = false }

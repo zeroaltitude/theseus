@@ -13,11 +13,6 @@ use serde::{Deserialize, Serialize};
 pub struct JudgeHealth {
     /// Whether the judge is on. Off: nothing below is counted.
     pub enabled: bool,
-    /// Why it is off (theseus-is8t): `[judge] enabled = false`, or what auto
-    /// found (`no jev_api_key entry under [secrets]`). Empty when on, and
-    /// from a daemon before it.
-    #[serde(default)]
-    pub why: String,
     /// Each wired pack, on (`loop.v1: live`) or off.
     pub packs: Vec<String>,
     /// The circuit breaker: `closed`, `open (Ns left)`, `half_open`, or

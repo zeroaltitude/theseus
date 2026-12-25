@@ -11,7 +11,7 @@ use theseus_protocol::tasks::TaskEvidence;
 use super::*;
 use crate::task_graph::{NewTask, TaskOrigin};
 
-const V: &str = "kqzv-0417-wjxp-9932-hmfb";
+const V: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
 
 /// No four characters in a row of V outside a whole copy of it.
 fn whole_or_absent(what: &str, text: &str) {

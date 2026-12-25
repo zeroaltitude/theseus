@@ -220,6 +220,7 @@ fn start(theseusd: &Path, mut config: toml::Table) -> Result<Scratch> {
     let file = dir.path().join("config.toml");
     std::fs::write(&file, toml::to_string(&config)?)?;
     let child = Command::new(theseusd)
+        .env("THESEUS_SCRATCH", "true")
         .arg("--config")
         .arg(&file)
         .env(KEY_ENV, "a-stand-in-key")

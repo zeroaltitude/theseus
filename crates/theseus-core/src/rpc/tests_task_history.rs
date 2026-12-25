@@ -454,7 +454,7 @@ fn a_reports_first_line_stops_before_a_known_value() {
     let line = super::first_line(&format!("\n{}{V} done\nmore", "x".repeat(230))).unwrap();
     whole_or_absent("the line", &line, V);
     assert_eq!(line, format!("{}…", "x".repeat(230)));
-    let broken = "kqzv-0417-wjxp\n9932-hmfb-ylno";
+    let broken = "kqzv-tlgr-wjxp\nnwsp-hmfb-ylno";
     board.hold("cut_broken", crate::secrets::Secret::new(broken.into()));
     let line = super::first_line(&format!("found {broken} here")).unwrap();
     whole_or_absent("the line", &line, broken);

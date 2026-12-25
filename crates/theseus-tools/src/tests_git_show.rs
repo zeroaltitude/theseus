@@ -764,7 +764,7 @@ fn a_long_line_at_a_revision_is_cut_before_a_known_value_and_never_through_it() 
     if !has_git() {
         return;
     }
-    const SECRET: &str = "kqzv-0417-wjxp-9932-hmfb";
+    const SECRET: &str = "kqzv-tlgr-wjxp-nwsp-hmfb";
     let d = tempfile::tempdir().unwrap();
     let r = d.path();
     git(r, &["init", "-q", "-b", "main"]);

@@ -224,6 +224,7 @@ class Theseus(BaseInstalledAgent):
         env = {
             tb.key_env(provider): (access.api_key if anthropic else os.environ.get(tb.key_env(provider))) or "",
             "THESEUS_CONFIG": CONFIG,
+            "THESEUS_SCRATCH": "true",
             "THESEUS_STATE_DIR": STATE,
             "THESEUS_LOG": "info",
             "THESEUS_BENCH_INSTRUCTION": instruction,

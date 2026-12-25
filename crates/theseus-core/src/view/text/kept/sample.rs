@@ -3,8 +3,8 @@
 //! blanks and line breaks, and a known value placed anywhere in it. All values invented.
 
 /// A known value with no blank in it, and one that holds a line break.
-pub const VALUE: &str = "kelp-ferry-0417-vault-token";
-pub const BROKEN: &str = "kelp-one-0417\nferry-two-0417";
+pub const VALUE: &str = "kelp-ferry-tlgr-vault-token";
+pub const BROKEN: &str = "kelp-one-tlgr\nferry-two-tlgr";
 
 /// A xorshift draw from a fixed seed: the same cases every run.
 pub struct Draw(u64);

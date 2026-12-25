@@ -713,7 +713,7 @@ class TheseusEndToEnd(unittest.TestCase):
                 values = tb.settings("claude-sonnet-5-5", str(root / "app"), proc_sync_secs=1,
                                      api_base=f"http://127.0.0.1:{port}")
                 (d / "theseus.toml").write_text(tb.profile(tb.PROFILE.read_text(), values))
-                renv = {"THESEUS_CONFIG": str(d / "theseus.toml"), "THESEUS_STATE_DIR": str(state),
+                renv = {"THESEUS_CONFIG": str(d / "theseus.toml"), "THESEUS_SCRATCH": "true", "THESEUS_STATE_DIR": str(state),
                         "ANTHROPIC_API_KEY": "sk-invented", "HOME": str(d)}
                 env = FakeEnv(root, renv)
                 env.env["ASYNC_TIME_SCALE"] = "0.2"

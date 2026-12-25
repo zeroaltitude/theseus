@@ -1,46 +1,43 @@
-//! `theseus init`'s files (issue 121): what it writes loads as a start loads it, names every secret by reference and
-//! never by value, fills the owner's identity everywhere from one answer, never replaces a file without saying so, and
-//! its check says what is missing and how to fix it.
+//! `theseus init` (issues 121, 177): what it writes loads as a start loads it and names every secret by reference, never by value;
+//! each of the four things Theseus needs is asked for, tried and kept before the next; it can be left and gone on with; and
+//! settings that are there are changed in what is answered and in nothing else.
 
 use std::path::Path;
 
-use super::mine::{self, token_reference};
-use super::{
-    bindings_text, check, config_text, may_replace, Answers, Ask, InitArgs, Place, MODEL_SECRET,
-};
+use theseus_core::config::needs;
+use theseus_core::config_change::edit::{apply, Change};
+use theseus_core::Config;
+
+use super::{bindings_text, mine, new_settings, Ask, InitArgs, Place};
 
 /// Invented.
 const ANA: u64 = 900_000_000_000_000_101;
 
-/// Scripted answers, and what was said.
+/// Scripted answers in turn, and what was asked and said.
 #[derive(Default)]
 struct Script {
-    answers: Vec<Option<String>>,
-    said: Vec<String>,
+    answers: Vec<String>,
+    said: String,
 }
 
 impl Ask for Script {
-    fn line(&mut self, _q: &str) -> anyhow::Result<Option<String>> {
-        Ok(if self.answers.is_empty() {
-            None
-        } else {
-            self.answers.remove(0)
-        })
+    fn line(&mut self, q: &str) -> anyhow::Result<Option<String>> {
+        self.say(q);
+        Ok((!self.answers.is_empty()).then(|| self.answers.remove(0)))
     }
     fn say(&mut self, words: &str) {
-        self.said.push(words.to_string());
+        self.said.push_str(words);
+        self.said.push('\n');
     }
 }
 
-fn answers(dir: &Path, default_dir: bool) -> Answers {
-    Answers {
-        dir: dir.to_path_buf(),
-        default_dir,
-        token: Some(format!("file:{}/secrets/discord-bot-token", dir.display())),
-        model_key: "env:THESEUS_INIT_TEST_KEY_UNSET".into(),
-        name: "Ana Quill".into(),
-        user: Some(ANA),
-        auto: Some(false),
+/// Nothing is missing.
+const NONE: [&str; 0] = [];
+
+fn script(answers: &[&str]) -> Script {
+    Script {
+        answers: answers.iter().map(|a| (*a).to_string()).collect(),
+        ..Script::default()
     }
 }
 
@@ -49,25 +46,131 @@ fn template() -> String {
     theseus_core::sandbox::new_install::this_host().0
 }
 
-fn bindings(a: &Answers) -> String {
-    bindings_text(a.user.unwrap(), &a.name, "2026-12-13 00:00 UTC")
+/// The four makers behind one address: a key with "good" in it is taken ("closed" as well: a bot's switch is off), "poor" can't pay, "busy" gets no answer that says
+/// anything, and any other is refused. Every key that was tried is kept.
+struct Makers {
+    base: String,
+    tried: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
 }
 
+impl Makers {
+    fn start() -> Self {
+        use std::io::{Read as _, Write as _};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let tried = std::sync::Arc::<std::sync::Mutex<Vec<String>>>::default();
+        let seen = tried.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let (mut s, mut got, mut b) = (s.unwrap(), Vec::new(), [0u8; 4096]);
+                while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match s.read(&mut b) {
+                        Ok(n) if n > 0 => got.extend_from_slice(&b[..n]),
+                        _ => break,
+                    }
+                }
+                let head = String::from_utf8_lossy(&got).into_owned();
+                let key = (head.lines())
+                    .find_map(|l| {
+                        let (name, v) = l.split_once(": ")?;
+                        let mine = ["x-api-key", "x-subscription-token", "authorization"];
+                        mine.contains(&name).then(|| v.rsplit(' ').next().unwrap())
+                    })
+                    .unwrap_or_default();
+                let status = match key {
+                    k if k.contains("good") => "200 OK",
+                    k if k.contains("poor") => "402 Payment Required",
+                    k if k.contains("busy") => "529 Busy",
+                    _ => "401 Unauthorized",
+                };
+                seen.lock().unwrap().push(key.to_string());
+                let on = if key.contains("closed") { 0 } else { 1 << 19 };
+                let body = format!("{{\"flags\": {on}}}");
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Self { base, tried }
+    }
+
+    /// Settings that ask them, and the flags for those the settings can't name.
+    fn new_setup(&self, at: &Place) -> (InitArgs, String) {
+        let text = new_settings(at, "x", &template()).unwrap();
+        let there = |table: &str| {
+            Change::Set(
+                vec![table.into(), "api_base".into()],
+                self.base.clone().into(),
+            )
+        };
+        let text = apply(&text, &[there("model"), there("judge")]).unwrap();
+        let args = InitArgs {
+            search_base: Some(format!("{}/search", self.base)),
+            rest_proxy: Some(self.base.replace("http://", "")),
+            ..InitArgs::default()
+        };
+        (args, text)
+    }
+
+    fn tried(&self) -> Vec<String> {
+        std::mem::take(&mut self.tried.lock().unwrap())
+    }
+}
+
+fn place(dir: &tempfile::TempDir) -> Place {
+    Place::at(dir.path().to_path_buf(), true)
+}
+
+fn read(at: &Path) -> String {
+    std::fs::read_to_string(at).unwrap()
+}
+
+/// The person is known to the bot already.
+fn bound(at: &Place) {
+    std::fs::write(&at.bindings, bindings_text(ANA, "Ana Quill", "x")).unwrap();
+}
+
+/// New settings are the template as this machine can run it, without a key, a provider or a model that is for a key nobody gave;
+/// they lack all four, and say so.
 #[test]
-fn the_files_load_name_secrets_by_reference_and_fill_the_owner_from_one_answer() {
+fn new_settings_are_the_template_and_lack_all_four() {
     let dir = tempfile::tempdir().unwrap();
-    let a = answers(dir.path(), false);
-    let config = config_text(&a, "2026-12-13 00:00 UTC", &template()).unwrap();
-    let (cfg, _) = theseus_core::Config::parse(&config).unwrap();
-    assert_eq!(cfg.secrets["discord_bot_token"], *a.token.as_ref().unwrap());
-    assert_eq!(cfg.secrets["anthropic_api_key"], a.model_key);
-    assert_eq!(cfg.places.owner, Some(vec![format!("discord:{ANA}")]));
+    let with = "[sandbox]\ndefault = \"l1\"\n";
+    let whole: toml::Table = template().parse().unwrap();
+    let sandboxed = match whole.contains_key("sandbox") {
+        true => template(),
+        false => format!("{}\n{with}", template()),
+    };
+    let text = new_settings(&place(&dir), "x", &sandboxed).unwrap();
+    let (cfg, _) = Config::parse(&text).unwrap();
+    assert_eq!(needs::lacking(&cfg).len(), 4);
+    let names: Vec<_> = cfg.secrets.keys().map(String::as_str).collect();
+    assert_eq!(
+        names,
+        ["anthropic_api_key"],
+        "and no key nobody gave is named"
+    );
+    assert_eq!(cfg.tools.projects_dir.as_deref(), Some("~/projects"));
+    assert_eq!(cfg.places.owner, None);
+    let written: toml::Table = text.parse().unwrap();
+    assert_eq!(cfg.tasks.start, theseus_core::config::Start::Ask);
+    assert!(
+        !written.contains_key("providers") && !written.contains_key("tasks"),
+        "{text}"
+    );
+    let profiles = written.get("profiles").and_then(|p| p.as_table());
+    for (name, p) in profiles.into_iter().flatten() {
+        assert!(p.get("provider").is_none(), "{name}: {text}");
+    }
+    let of = |t: &str| Config::parse(t).unwrap().0.sandbox;
+    assert_eq!(of(&text), of(&sandboxed), "the sandbox is the template's");
+    // At the daemon's own place nothing about where it lives is written; anywhere else it is.
+    assert!(!text.contains("[server]"), "{text}");
+    let other = Place::at(dir.path().to_path_buf(), false);
+    let (cfg, _) = Config::parse(&new_settings(&other, "x", &sandboxed).unwrap()).unwrap();
     assert_eq!(cfg.server.state_dir, dir.path().display().to_string());
-    let bindings = bindings(&a);
-    let b = theseus_discord::bindings::Bindings::parse(&bindings).unwrap();
-    assert_eq!(b.dm.len(), 1);
-    assert_eq!(b.dm[0].user, ANA.to_string());
-    assert_eq!(b.dm[0].name.as_deref(), Some("Ana Quill"));
     // The three channels made in a trusted server are named side by side, commented (issue 122): the file loads
     // with the defaults, and loads the same with the block taken in.
     for key in [
@@ -75,348 +178,432 @@ fn the_files_load_name_secrets_by_reference_and_fill_the_owner_from_one_answer()
         "task_home = \"theseus-tasks\"",
         "notify_channel = \"theseus-notify\"",
     ] {
-        assert!(config.contains(&format!("# {key}")), "{key}: {config}");
+        assert!(text.contains(&format!("# {key}")), "{key}: {text}");
     }
-    let taken_in = config
+    let taken_in = text
         .replace("# [discord]", "[discord]")
         .replace("# forum_channel", "forum_channel")
         .replace("# task_home", "task_home")
         .replace("# notify_channel", "notify_channel");
-    let (on, _) = theseus_core::Config::parse(&taken_in).unwrap();
-    assert_eq!(
-        (
-            on.discord.forum_channel,
-            on.discord.task_home,
-            on.discord.notify_channel
-        ),
-        (
-            cfg.discord.forum_channel.clone(),
-            cfg.discord.task_home.clone(),
-            cfg.discord.notify_channel.clone()
-        )
-    );
-    assert_eq!(cfg.discord.notify_channel, "theseus-notify");
-    // At the daemon's own place, nothing about where it lives is written: the defaults say it.
-    let home = config_text(&answers(dir.path(), true), "x", &template()).unwrap();
-    assert!(!home.contains("[server]"), "{home}");
+    let (on, _) = Config::parse(&taken_in).unwrap();
+    let of = |c: &Config| {
+        let d = &c.discord;
+        [&d.forum_channel, &d.task_home, &d.notify_channel].map(String::clone)
+    };
+    assert_eq!(of(&on), of(&cfg));
 }
 
-/// A new install keeps what the template gives one (the sandbox where it runs, the projects' folder), names no key nobody gave,
-/// no provider and no model such a key is for, and asks before a task starts until the person says otherwise. Discord can wait.
+/// Each of the four is said, with its page, tried as it is pasted, and in the settings before the next is asked for. A refused one
+/// is asked for again; one can be left; what is missing is named, and the next run goes on from there.
 #[test]
-fn a_new_config_is_the_template_with_the_keys_there_are() {
-    let dir = tempfile::tempdir().unwrap();
-    let with = "[sandbox]\ndefault = \"l1\"\n";
-    let sandboxed = match template()
-        .parse::<toml::Table>()
-        .unwrap()
-        .contains_key("sandbox")
-    {
-        true => template(),
-        false => format!("{}\n{with}", template()),
-    };
-    let mut a = answers(dir.path(), true);
-    (a.token, a.user) = (None, None);
-    let text = config_text(&a, "x", &sandboxed).unwrap();
-    let (cfg, _) = theseus_core::Config::parse(&text).unwrap();
-    assert_eq!(cfg.secrets.keys().collect::<Vec<_>>(), [MODEL_SECRET]);
-    assert_eq!(cfg.tools.projects_dir.as_deref(), Some("~/projects"));
-    assert_eq!(cfg.places.owner, None);
-    let written: toml::Table = text.parse().unwrap();
-    assert_eq!(cfg.tasks.start, theseus_core::config::Start::Ask);
-    assert!(!written.contains_key("providers"), "{text}");
-    for (name, p) in written
-        .get("profiles")
-        .and_then(|p| p.as_table())
-        .into_iter()
-        .flatten()
-    {
-        assert!(p.get("provider").is_none(), "{name}: {text}");
+fn the_four_are_asked_for_tried_and_kept_one_by_one() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    let (args, new) = makers.new_setup(&at);
+    let mut s = script(&["cut-off", "poor-key", "good-claude", "", "good-jev", ""]);
+    let left = mine::asks(&args, &at, &new, &mut s).unwrap();
+    assert_eq!(left, ["Web search", "Discord"], "{}", s.said);
+    for part in [
+        "Theseus needs four things",
+        "1 of 4: Claude,",
+        "https://",
+        "the key is not taken. Copy it again",
+        "nothing to pay with",
+        "Claude works.",
+        "4 of 4: Discord,",
+    ] {
+        assert!(s.said.contains(part), "{part}: {}", s.said);
     }
-    let of = |t: &str| theseus_core::Config::parse(t).unwrap().0.sandbox;
-    assert_eq!(of(&text), of(&sandboxed), "the sandbox is the template's");
-    a.auto = Some(true);
-    assert!(config_text(&a, "x", &sandboxed)
-        .unwrap()
-        .contains("start = \"auto\""));
-    a.auto = None;
-    assert!(!config_text(&a, "x", &sandboxed)
-        .unwrap()
-        .contains("[tasks]"));
-}
-
-#[test]
-fn a_pasted_token_goes_to_a_private_file_and_a_flag_never_takes_a_value() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = Script {
-        answers: vec![Some("MTIz.fake-token-value".into())],
-        ..Script::default()
-    };
-    let r = token_reference(&InitArgs::default(), dir.path(), &mut s)
-        .unwrap()
+    assert!(
+        !s.said.contains("may it start by itself"),
+        "not before all four are there: {}",
+        s.said
+    );
+    // The one without credit was kept as it was given, and the one that works has a file of its own.
+    assert_eq!(
+        read(&dir.path().join("secrets/anthropic-api-key")),
+        "poor-key"
+    );
+    let (_, cfg) = super::loaded(&at.config).unwrap();
+    let file = cfg.secrets["anthropic_api_key"]
+        .strip_prefix("file:")
         .unwrap();
-    let path = dir.path().join("secrets/discord-bot-token");
-    assert_eq!(r, format!("file:{}", path.display()));
+    let file = Path::new(file).to_path_buf();
+    assert_eq!(read(&file), "good-claude");
     use std::os::unix::fs::PermissionsExt as _;
+    for f in [&file, &at.config] {
+        assert_eq!(
+            std::fs::metadata(f).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    let lacks: Vec<_> = needs::lacking(&cfg).iter().map(|l| l.need.name).collect();
+    assert_eq!(lacks, ["Web search", "Discord"]);
+    // Gone on with: what works is not asked for again.
+    for key in ["cut-off", "poor-key", "good-"] {
+        assert!(!s.said.contains(key), "{key} was said back: {}", s.said);
+    }
+    bound(&at);
+    makers.tried();
+    let before = read(&at.config);
+    let mut s = script(&["good-search", "good-bot", "y"]);
     assert_eq!(
-        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    assert_eq!(
-        std::fs::read_to_string(&path).unwrap(),
-        "MTIz.fake-token-value"
-    );
-    // A reference is kept as given; a value in the flag is refused.
-    let mut none = Script::default();
-    let args = InitArgs {
-        token: Some("env:DISCORD_TOKEN".into()),
-        ..InitArgs::default()
-    };
-    assert_eq!(
-        token_reference(&args, dir.path(), &mut none)
-            .unwrap()
-            .as_deref(),
-        Some("env:DISCORD_TOKEN")
-    );
-    // Enter alone is no Discord for now.
-    let mut enter = Script {
-        answers: vec![Some(String::new())],
-        ..Script::default()
-    };
-    assert_eq!(
-        token_reference(&InitArgs::default(), dir.path(), &mut enter).unwrap(),
-        None
-    );
-    let raw = InitArgs {
-        token: Some("MTIz.fake-token-value".into()),
-        ..InitArgs::default()
-    };
-    assert!(token_reference(&raw, dir.path(), &mut none).is_err());
-}
-
-#[test]
-fn an_existing_file_is_never_replaced_without_saying_so() {
-    let dir = tempfile::tempdir().unwrap();
-    let config = dir.path().join("theseus.toml");
-    let bindings = dir.path().join("bindings.toml");
-    assert!(may_replace(
-        &[&config, &bindings],
-        &InitArgs::default(),
-        &mut Script::default()
-    )
-    .unwrap());
-    std::fs::write(&config, "# mine\n").unwrap();
-    // Nobody to ask: refused, and said with the way on.
-    let mut quiet = Script::default();
-    assert!(!may_replace(&[&config, &bindings], &InitArgs::default(), &mut quiet).unwrap());
-    assert!(
-        quiet.said[0].contains("nothing was written") && quiet.said[0].contains("--force"),
-        "{:?}",
-        quiet.said
-    );
-    // Asked: a no keeps it, a yes or --force replaces it, the old one kept first.
-    let mut no = Script {
-        answers: vec![Some("n".into())],
-        ..Script::default()
-    };
-    assert!(!may_replace(&[&config], &InitArgs::default(), &mut no).unwrap());
-    let force = InitArgs {
-        force: true,
-        ..InitArgs::default()
-    };
-    assert!(may_replace(&[&config], &force, &mut Script::default()).unwrap());
-    let mut said = Script::default();
-    super::replace(&config, "# new\n", 7, &mut said).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(dir.path().join("theseus.toml.bak-7")).unwrap(),
-        "# mine\n"
-    );
-    assert!(said.said[0].starts_with("Kept the old"), "{:?}", said.said);
-}
-
-#[test]
-fn the_check_says_what_is_missing_and_how_to_fix_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let a = answers(dir.path(), false);
-    std::fs::create_dir_all(dir.path().join("secrets")).unwrap();
-    super::write_private(&dir.path().join("secrets/discord-bot-token"), "fake-token").unwrap();
-    let at = Place::at(dir.path().to_path_buf(), false);
-    let config = at.config.clone();
-    std::fs::write(&config, config_text(&a, "x", &template()).unwrap()).unwrap();
-    std::fs::write(&at.bindings, bindings(&a)).unwrap();
-    let c = check(&config, Some(&at.bindings));
-    assert!(c.ok.iter().any(|l| l.contains("loads")), "{c:?}");
-    assert!(
-        c.ok.iter()
-            .any(|l| l.starts_with("discord_bot_token") && l.ends_with("is set.")),
-        "{c:?}"
+        mine::asks(&args, &at, "", &mut s).unwrap(),
+        NONE,
+        "{}",
+        s.said
     );
     assert!(
-        c.ok.iter().any(|l| l.contains("binds 1 direct message.")),
-        "{c:?}"
+        s.answers.is_empty() && s.said.contains("Claude works."),
+        "{}",
+        s.said
     );
-    let model = c
-        .missing
-        .iter()
-        .find(|l| l.starts_with("anthropic_api_key"))
-        .expect("the unset model key");
-    assert!(model.contains("Theseus needs it to answer"), "{model}");
+    let text = read(&at.config);
+    assert!(text.contains("start = \"auto\""), "{text}");
+    let (cfg, _) = Config::parse(&text).unwrap();
     assert!(
-        c.missing
-            .iter()
-            .any(|l| l.starts_with("jev_api_key (optional)")),
-        "{c:?}"
+        needs::lacking(&cfg).is_empty() && cfg.secrets["discord_bot_token"].starts_with("file:")
     );
-    // The token's value is in its file alone.
-    assert!(!std::fs::read_to_string(&config)
-        .unwrap()
-        .contains("fake-token\""));
-}
-
-/// A provider that answers each request with the next of `statuses`, the last one for ever.
-fn provider(statuses: &[&'static str]) -> String {
-    use std::io::{Read as _, Write as _};
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", l.local_addr().unwrap());
-    let mut statuses = statuses.to_vec();
-    std::thread::spawn(move || {
-        for s in l.incoming() {
-            let (mut s, mut got, mut b) = (s.unwrap(), Vec::new(), [0u8; 4096]);
-            while !got.windows(4).any(|w| w == b"\r\n\r\n") {
-                match s.read(&mut b) {
-                    Ok(n) if n > 0 => got.extend_from_slice(&b[..n]),
-                    _ => break,
-                }
-            }
-            let status = match statuses.len() {
-                1 => statuses[0],
-                _ => statuses.remove(0),
-            };
-            let _ = write!(
-                s,
-                "HTTP/1.1 {status}\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
-            );
+    let bot = dir.path().join("secrets/discord-bot-token");
+    let mode = |f: &Path| std::fs::metadata(f).unwrap().permissions().mode() & 0o777;
+    assert_eq!((read(&bot).as_str(), mode(&bot)), ("good-bot", 0o600));
+    let kept: Vec<_> = (std::fs::read_dir(dir.path()).unwrap())
+        .map(|f| f.unwrap().path())
+        .filter(|f| f.to_string_lossy().contains(".bak-"))
+        .collect();
+    assert_eq!(kept.len(), 1, "the settings as they were are kept once");
+    assert_eq!(read(&kept[0]), before);
+    // One that is there and good is replaced by a flag, and a flag that is refused is no success.
+    let by_flag = |file: &str, key: &str| {
+        super::write_private(&dir.path().join(file), key).unwrap();
+        InitArgs {
+            jev_key: Some(format!("file:{}", dir.path().join(file).display())),
+            ..args.clone()
         }
-    });
-    base
-}
-
-fn script(answers: &[&str]) -> Script {
-    Script {
-        answers: answers.iter().map(|a| Some((*a).to_string())).collect(),
-        ..Script::default()
+    };
+    let bad = by_flag("bad", "refused");
+    let left = mine::asks(&bad, &at, "", &mut Script::default()).unwrap();
+    assert_eq!((left, read(&at.config)), (vec!["Jev"], text.clone()));
+    let good = by_flag("other", "good-other");
+    let left = mine::asks(&good, &at, "", &mut Script::default()).unwrap();
+    assert_eq!(left, NONE);
+    assert!(read(&at.config).contains(&dir.path().join("other").display().to_string()));
+    // A key is never said back, and never in the settings.
+    for key in ["cut-off", "poor-key", "good-"] {
+        assert!(!s.said.contains(key) && !text.contains(key), "{key}");
     }
 }
 
-/// A pasted key is tried, asked for again while the provider does not take it, and kept in a file of the person's own. It is
-/// never said back.
-#[test]
-fn a_pasted_model_key_is_tried_and_kept_in_a_private_file() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = Place::at(dir.path().to_path_buf(), true);
-    let base = provider(&["401 Unauthorized", "200 OK"]);
-    let mut s = script(&["", "sk-made-up-cut", "sk-made-up-whole", "n", ""]);
-    let a = mine::all(&InitArgs::default(), &at, &base, &mut s).unwrap();
-    let file = dir.path().join("secrets/anthropic-api-key");
-    assert_eq!(a.model_key, format!("file:{}", file.display()));
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "sk-made-up-whole");
-    assert_eq!((a.token, a.user, a.auto), (None, None, Some(false)));
-    let said = s.said.join("\n");
-    assert!(
-        said.contains("Anthropic does not take that key")
-            && said.contains("Anthropic takes the key"),
-        "{said}"
-    );
-    assert!(!said.contains("sk-made-up"), "a key was said back: {said}");
-    // Three that are not one: nothing is written.
-    let none = tempfile::tempdir().unwrap();
-    let at = Place::at(none.path().to_path_buf(), true);
-    let mut s = script(&["a-made-up", "b-made-up", "c-made-up"]);
-    let e = mine::all(
-        &InitArgs::default(),
-        &at,
-        &provider(&["401 Unauthorized"]),
-        &mut s,
-    );
-    assert!(e.unwrap_err().to_string().contains("nothing was written"));
-    assert!(!none.path().join("secrets").exists());
-}
-
-/// The person's part again, on settings that are there: Enter keeps everything, another key takes the old one's place, and
-/// whatever else they wrote stays as it is, to the letter.
+/// With all four there, each is offered to be changed: Enter keeps it, and nothing that is not answered is touched, to the letter. One
+/// that could not be tried does not take the place of one that is there.
 #[test]
 fn the_persons_part_again_changes_what_is_answered_and_nothing_else() {
-    let dir = tempfile::tempdir().unwrap();
-    let at = Place::at(dir.path().to_path_buf(), true);
-    let old = dir.path().join("mine");
-    super::write_private(&old, "sk-made-up-old").unwrap();
-    let base = provider(&["200 OK"]);
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    bound(&at);
+    let key = |name: &str| {
+        let f = dir.path().join(name);
+        super::write_private(&f, "good-old").unwrap();
+        f.display().to_string()
+    };
     let text = format!(
-        "# my own words\n[model]\napi_base = \"{base}\" # and here\n\n[tasks]\nstart = \"auto\"\n\n[secrets]\n\
-         anthropic_api_key = \"file:{}\"\n",
-        old.display()
+        "# my own words\n[model]\napi_base = \"{0}\" # and here\n\n[judge]\napi_base = \"{0}\"\n\n[tasks]\nstart = \"auto\"\n\n\
+         [secrets]\nanthropic_api_key = \"file:{1}\"\nbrave_api_key = \"file:{2}\"\njev_api_key = \"env:MADE_UP\"\n\
+         discord_bot_token = \"op://Work/Bot/token\"\n",
+        makers.base,
+        key("mine"),
+        key("mine2")
     );
     std::fs::write(&at.config, &text).unwrap();
+    // Looked at as a plan does: the 1Password of whoever runs this test is not asked.
     let args = InitArgs {
-        keys: true,
-        ..InitArgs::default()
+        plan: true,
+        ..makers.new_setup(&at).0
     };
-    // Enter twice: the key stays, and there is still no Discord.
-    let mut s = script(&["", ""]);
-    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
-    assert_eq!(std::fs::read_to_string(&at.config).unwrap(), text);
-    assert!(
-        s.said.join("\n").contains("Anthropic takes it"),
-        "{:?}",
-        s.said
-    );
-    assert!(s.answers.is_empty(), "it asked for less: {:?}", s.answers);
-    // Another key: only its line changes, and the old settings are kept beside the new ones.
-    let mut s = script(&["sk-made-up-new", ""]);
-    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
-    let new = dir.path().join("secrets/anthropic-api-key");
-    assert_eq!(std::fs::read_to_string(&new).unwrap(), "sk-made-up-new");
+    let mut s = script(&["", "", "", ""]);
     assert_eq!(
-        std::fs::read_to_string(&at.config).unwrap(),
-        text.replace(&old.display().to_string(), &new.display().to_string())
-    );
-    assert_eq!(std::fs::read_to_string(&old).unwrap(), "sk-made-up-old");
-    assert!(
-        s.said.iter().any(|l| l.starts_with("Kept the old")),
-        "{:?}",
+        mine::asks(&args, &at, "", &mut s).unwrap(),
+        NONE,
+        "{}",
         s.said
     );
-    // A variable is the service's: another key under its name in this terminal is no reason to refuse Enter.
-    let env = text.replace(&format!("file:{}", old.display()), "env:HOME");
-    std::fs::write(&at.config, &env).unwrap();
-    let mut s = script(&["", ""]);
-    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
-    assert_eq!(std::fs::read_to_string(&at.config).unwrap(), env);
-    // A provider that is busy says nothing of the key: Enter keeps it all the same, and what comes after is asked.
-    let busy = text.replace(&base, &provider(&["529 Busy"]));
-    std::fs::write(&at.config, &busy).unwrap();
-    let mut s = script(&["", ""]);
-    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
-    assert_eq!(std::fs::read_to_string(&at.config).unwrap(), busy);
+    assert_eq!(read(&at.config), text);
+    assert!(s.answers.is_empty(), "it asked for less: {}", s.said);
+    for part in [
+        "Claude works.",
+        "Your settings have it checked, and used, at http://127.0.0.1",
+        "it is for Theseus's service to read, from env:MADE_UP",
+        "it is for Theseus's service to read, from op://Work/Bot/token",
+    ] {
+        assert!(s.said.contains(part), "{part}: {}", s.said);
+    }
+    let mut s = script(&["good-new", "busy-new", "", "", ""]);
+    mine::asks(&args, &at, "", &mut s).unwrap();
     assert!(
-        s.said.join("\n").contains("was not tried") && s.answers.is_empty(),
-        "{:?}",
+        s.said
+            .contains("Put it in the place of the one that is there all the same?"),
+        "{}",
         s.said
     );
-    // One in 1Password is not read here, and Enter keeps it.
-    let vault = "[secrets]\nanthropic_api_key = \"op://Work/Model/key\"\n";
-    std::fs::write(&at.config, vault).unwrap();
-    let mut s = script(&["", "", "n"]);
-    assert_eq!(mine::again(&args, &at, &mut s).unwrap(), 0);
+    let new = dir.path().join("secrets/anthropic-api-key");
+    assert_eq!(read(&new), "good-new");
+    let old = dir.path().join("mine").display().to_string();
+    let changed = text.replace(&format!("{old}\""), &format!("{}\"", new.display()));
+    assert_eq!(read(&at.config), changed);
+    assert_eq!(read(&dir.path().join("mine")), "good-old");
+    assert!(s.said.contains("Kept the old"), "{}", s.said);
+}
+
+/// A maker who is down, or a place this terminal can't read, keeps nobody from going on; and what is typed after a slip is not said back.
+#[test]
+fn a_maker_who_is_down_keeps_nobody_from_going_on() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    bound(&at);
+    let (args, new) = makers.new_setup(&at);
+    let mut s = script(&[
+        "busy-claude",
+        "env:se-cret",
+        "env:bsk_a_slip",
+        "n",
+        "env:MADE_UP_SEARCH",
+        "y",
+        "good-jev",
+        "good-bot",
+    ]);
+    let left = mine::asks(&args, &at, &new, &mut s).unwrap();
+    assert!(left.is_empty(), "{left:?} {}", s.said);
     assert!(
-        s.said.join("\n").contains("read from 1Password"),
-        "{:?}",
+        s.said
+            .contains("could not be seen just now: it answered 529"),
+        "{}",
         s.said
     );
-    let now = std::fs::read_to_string(&at.config).unwrap();
     assert!(
-        now.starts_with(vault) && now.contains("start = \"ask\""),
+        s.said.contains("That names no place") && !s.said.contains("se-cret"),
+        "{}",
+        s.said
+    );
+    let (_, cfg) = super::loaded(&at.config).unwrap();
+    assert_eq!(cfg.secrets["brave_api_key"], "env:MADE_UP_SEARCH");
+}
+
+/// A key that is known and can't be used yet is not to be pasted again: Enter tries it, and leaving keeps it.
+#[test]
+fn a_key_that_waits_for_its_page_is_held() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    let (args, new) = makers.new_setup(&at);
+    let mut s = script(&[
+        "good-claude",
+        "good-search",
+        "poor-jev",
+        "",
+        "",
+        "good-closed",
+        "",
+        "",
+    ]);
+    let left = mine::asks(&args, &at, &new, &mut s).unwrap();
+    assert_eq!(left, ["Jev", "Discord"], "{}", s.said);
+    for part in [
+        "Message Content Intent is off",
+        "Press Enter when that is done",
+    ] {
+        assert!(s.said.contains(part), "{part}: {}", s.said);
+    }
+    assert!(
+        !s.said.contains("What should Theseus call you"),
+        "{}",
+        s.said
+    );
+    let tried = makers.tried();
+    assert_eq!(
+        tried.iter().filter(|k| *k == "poor-jev").count(),
+        3,
+        "{tried:?}"
+    );
+    let (_, cfg) = super::loaded(&at.config).unwrap();
+    assert!(needs::lacking(&cfg).is_empty(), "both are kept");
+    // The next run has them, and asks for no paste.
+    std::fs::write(dir.path().join("secrets/jev-api-key"), "good-by-now").unwrap();
+    let mut s = script(&["", "", ""]);
+    assert_eq!(
+        mine::asks(&args, &at, "", &mut s).unwrap(),
+        ["Discord"],
+        "{}",
+        s.said
+    );
+    assert!(
+        s.said.contains("Jev works.") && !s.said.contains("Paste it"),
+        "{}",
+        s.said
+    );
+}
+
+/// Settings that turn a part off are asked about, never changed unasked; and settings with no line for the model's key, which do not
+/// load, are what the setup is for.
+#[test]
+fn a_part_that_is_turned_off_is_asked_about_and_a_lost_line_is_asked_for() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    bound(&at);
+    let text = format!(
+        "[model]\napi_base = \"{0}\"\n\n[judge]\napi_base = \"{0}\"\n\n[discord]\nenabled = false\n\n[secrets]\n\
+         brave_api_key = \"env:B\"\njev_api_key = \"env:J\"\ndiscord_bot_token = \"env:D\"\n",
+        makers.base
+    );
+    std::fs::write(&at.config, &text).unwrap();
+    assert!(Config::parse(&text).is_err());
+    let (args, _) = makers.new_setup(&at);
+    let mut s = script(&["good-claude", "n"]);
+    assert_eq!(
+        mine::asks(&args, &at, "", &mut s).unwrap(),
+        ["Discord"],
+        "{}",
+        s.said
+    );
+    assert!(read(&at.config).contains("enabled = false"));
+    let mut s = script(&["y"]);
+    assert_eq!(
+        mine::asks(&args, &at, "", &mut s).unwrap(),
+        NONE,
+        "{}",
+        s.said
+    );
+    let now = read(&at.config);
+    assert!(
+        !now.contains("enabled = false") && now.contains("env:D"),
         "{now}"
+    );
+}
+
+/// An older Theseus's ceiling reads as Jev turned off, and there may be no line that says so. A yes takes out what does it.
+#[test]
+fn an_old_ceiling_that_turns_jev_off_is_taken_out_on_a_yes() {
+    for (lines, says) in [
+        ("max_mode = \"shadow\"\n", "([judge] max_mode = \"shadow\")"),
+        (
+            "enabled = false\nmax_mode = \"off\"\n",
+            "([judge] enabled = false, max_mode = \"off\")",
+        ),
+    ] {
+        let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+        let at = place(&dir);
+        bound(&at);
+        let text = format!(
+            "[model]\napi_base = \"{0}\"\n\n[judge]\napi_base = \"{0}\"\n{lines}\n[tasks]\nstart = \"ask\"\n\n[secrets]\n\
+             anthropic_api_key = \"env:A\"\nbrave_api_key = \"env:B\"\njev_api_key = \"env:J\"\ndiscord_bot_token = \"env:D\"\n",
+            makers.base
+        );
+        std::fs::write(&at.config, &text).unwrap();
+        assert!(!Config::parse(&text).unwrap().0.judge.wanted);
+        let (args, _) = makers.new_setup(&at);
+        let mut s = script(&["y"]);
+        let left = mine::asks(&args, &at, "", &mut s).unwrap();
+        assert!(s.said.contains(says), "{}", s.said);
+        assert_eq!(left, NONE, "{}", s.said);
+        let now = read(&at.config);
+        assert!(Config::parse(&now).unwrap().0.judge.wanted, "{now}");
+        assert!(
+            !now.contains("max_mode") && !now.contains("enabled"),
+            "{now}"
+        );
+    }
+}
+
+/// Three that are refused leave nothing behind, and a file that can't be read is no place for a key.
+#[test]
+fn what_is_refused_is_not_kept() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    let (args, new) = makers.new_setup(&at);
+    let open = dir.path().join("open");
+    std::fs::write(&open, "good-but-open").unwrap();
+    std::fs::set_permissions(&open, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    let open = format!("file:{}", open.display());
+    let mut s = script(&["a-bad", "b-bad", "c-bad", &open, "", "", ""]);
+    let left = mine::asks(&args, &at, &new, &mut s).unwrap();
+    assert_eq!(left.len(), 4, "{}", s.said);
+    assert!(s.said.contains("chmod 600"), "{}", s.said);
+    assert!(!at.config.exists() && !dir.path().join("secrets").exists());
+}
+
+/// Run again on a bad day: a maker who is busy says nothing of the key that is there, and a variable that this terminal has too, under
+/// the name of the service's, says nothing of that one. Enter keeps both.
+#[test]
+fn enter_keeps_what_could_not_be_seen_to_work() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    bound(&at);
+    let (args, new) = makers.new_setup(&at);
+    let busy = dir.path().join("busy");
+    super::write_private(&busy, "busy-now").unwrap();
+    let set = |name: &str, to: String| Change::Set(vec!["secrets".into(), name.into()], to.into());
+    let text = apply(
+        &new,
+        &[
+            set("anthropic_api_key", format!("file:{}", busy.display())),
+            set("brave_api_key", "env:HOME".into()),
+            set("jev_api_key", "env:HOME".into()),
+            set("discord_bot_token", "env:HOME".into()),
+        ],
+    )
+    .unwrap();
+    std::fs::write(&at.config, &text).unwrap();
+    let mut s = script(&["", "", "", "", ""]);
+    assert_eq!(
+        mine::asks(&args, &at, "", &mut s).unwrap(),
+        NONE,
+        "{}",
+        s.said
+    );
+    assert!(s.said.contains("could not be seen just now"), "{}", s.said);
+    assert_eq!(
+        makers.tried(),
+        ["busy-now"],
+        "and what this terminal has is not sent"
+    );
+    let now = read(&at.config);
+    assert!(
+        now.starts_with(&text) && now.contains("start = \"ask\""),
+        "{now}"
+    );
+}
+
+/// A flag names a key by a reference, and is never given the key itself.
+#[test]
+fn a_flag_takes_a_reference_and_never_a_key() {
+    let (dir, makers) = (tempfile::tempdir().unwrap(), Makers::start());
+    let at = place(&dir);
+    bound(&at);
+    let (args, new) = makers.new_setup(&at);
+    let raw = InitArgs {
+        jev_key: Some("good-jev".into()),
+        ..args.clone()
+    };
+    let e = mine::asks(&raw, &at, &new, &mut Script::default())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        e.contains("--jev-key names a key by a reference") && !e.contains("good-jev"),
+        "{e}"
+    );
+    let named = InitArgs {
+        model_key: Some("env:A".into()),
+        search_key: Some("env:B".into()),
+        jev_key: Some("env:C".into()),
+        token: Some("env:D".into()),
+        ..args
+    };
+    assert_eq!(
+        mine::asks(&named, &at, &new, &mut Script::default()).unwrap(),
+        NONE
+    );
+    let (_, cfg) = super::loaded(&at.config).unwrap();
+    assert_eq!(
+        (cfg.secrets["jev_api_key"].as_str(), makers.tried().len()),
+        ("env:C", 0)
     );
 }
 
