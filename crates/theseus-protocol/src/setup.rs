@@ -95,7 +95,9 @@ pub const SETUPS: [Setup; 5] = [
     Setup {
         command: "scripts/setup.sh",
         gives: "Theseus's programs, built on this machine",
-        steps: &["machine", "rust", "node", "build", "programs", "service"],
+        steps: &[
+            "machine", "rust", "node", "build", "programs", "memory", "service",
+        ],
         yours: &["system", "vault", "settings"],
     },
     Setup {

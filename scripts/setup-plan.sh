@@ -34,6 +34,15 @@ packages_command() {
   elif command -v zypper >/dev/null 2>&1; then echo "sudo zypper install -y gcc gcc-c++ make cmake curl"
   fi
 }
+# The model memory finds things by their meaning with, its files and their sums: as crates/theseus-index/src/embedder.rs names them,
+# which checks them again each time it reads them. A file is put in its place only once it has its sum, so one that is there is whole.
+model_says() { sed -n "s/^ *$1: \"\([^\"]*\)\".*/\1/p" "$ROOT/crates/theseus-index/src/embedder.rs" | head -n 1; }
+model_dir() {
+  local d=""
+  [ ! -r "$CONFIG" ] || d=$(flat "$CONFIG" | sed -n 's/^\[index\] weights_dir\t"\([^"]*\)".*/\1/p')
+  printf '%s/%s' "$(absolute "${d:-~/.cache/theseus/models}")" "$(model_says name)"
+}
+has_model() { [ -s "$MODEL_DIR/model.safetensors" ] && [ -s "$MODEL_DIR/tokenizer.json" ]; }
 linger_on() { [ "$(loginctl show-user "$ME" --property=Linger --value 2>/dev/null)" = yes ]; }
 
 # Whether the target dir's release build is of this very tree, by the proof build.sh leaves beside it: the commit, what is changed
@@ -91,6 +100,10 @@ machine_lacks() {
   [ "$gb" -ge $((NEEDS_MEMORY - 1)) ] || echo "building Theseus takes about $NEEDS_MEMORY GB of memory (swap counts), and there are $gb"
 }
 
+MODEL_LACKS=0 MODEL_DIR=""
+BUILD_TAKES="20 to 30 minutes"
+[ "$(nproc)" -ge 8 ] || BUILD_TAKES="longer than half an hour on $(nproc) cores"
+
 NAMES=() STATES=() DOES=() SAYS=() RUNS=() CHECKS=()
 BLOCKED=0 # 1: something of the person's own comes before anything can be done
 plan_step() { # plan_step NAME STATE DOES [SAY RUN CHECK]
@@ -98,11 +111,11 @@ plan_step() { # plan_step NAME STATE DOES [SAY RUN CHECK]
 }
 
 make_plan() {
-  local CLI cores minutes lacks root_line="" what="" theseus running refs
+  local CLI cores i lacks root_line="" what="" theseus running refs
   built=1 placed=0
   [ "$BUILD" = 0 ] || is_built || built=0
   [ $built = 1 ] && is_placed && placed=1
-  cores=$(nproc) minutes=$((10 + 120 / cores))
+  cores=$(nproc)
   lacks=$(machine_lacks | paste -sd';')
   if [ -n "$lacks" ]; then
     plan_step machine yours "$lacks" "Theseus can't be set up here yet: $lacks." "" "$AGAIN has this step as done"
@@ -125,11 +138,20 @@ make_plan() {
     else plan_step rust to_do "get Rust $CHANNEL from rust-lang.org, checked against its published sum, for this user alone (~/.cargo and ~/.rustup)"; fi
     if node_ok; then plan_step node done "Node $(node --version)"
     else plan_step node to_do "get Node $NODE_PIN from nodejs.org, checked against its published sum, for this user alone (~/.nvm): the web page is built with it"; fi
-    plan_step build to_do "build Theseus from this checkout: about $minutes minutes on this machine, so start it in the background with its output in a file"
+    plan_step build to_do "build Theseus from this checkout: $BUILD_TAKES, most of them silent; --apply does it in the background"
   elif [ "$BUILD" = 0 ]; then plan_step build done "left out (--no-build): the programs are those in $TARGET"
   else plan_step build done "built from this checkout"; fi
   if [ $placed = 1 ]; then plan_step programs done "theseus, theseusd and what goes with them are in $PREFIX"
   else plan_step programs to_do "put theseus, theseusd and what goes with them into $PREFIX"; fi
+  # A service that is kept has settings this script does not read, and with them its own place for the model.
+  if [ -z "$KEPT" ] && ! { [ -r "$CONFIG" ] && flat "$CONFIG" | grep -c '^\[index\] enabled.false' >/dev/null; }; then
+    MODEL_DIR=$(model_dir)
+    if has_model; then plan_step memory done "the model memory finds things by their meaning with is in $MODEL_DIR"
+    else
+      MODEL_LACKS=1
+      plan_step memory to_do "get the model memory finds things by their meaning with: 550 MB from huggingface.co, checked against the sum this source names, into $MODEL_DIR. Without it memory finds things by their words alone"
+    fi
+  fi
   running=$(systemctl --user is-active "$UNIT" 2>/dev/null)
   theseus=$(shq "$PREFIX/theseus")
   if [ -n "$KEPT" ]; then
@@ -161,8 +183,8 @@ make_plan() {
         "Theseus reads its keys from 1Password with a service account's token. Put that token in a file only you can read (docs/user-service.md shows how), and tell me the file's name, not what is in it." \
         "" "scripts/setup.sh$GIVEN --op-token-file FILE --plan"
       BLOCKED=1
-    elif [ $placed = 1 ] && [ "$running" = active ] && ! runs_old; then plan_step service done "Theseus runs, with $CONFIG"
-    else plan_step service to_do "Theseus is started as a service of this user on these programs, with $CONFIG, now and at every login, its unit written again where it differs$(linger_on || echo ", and goes on when you log out")"; fi
+    elif [ $placed = 1 ] && [ $MODEL_LACKS = 0 ] && [ "$running" = active ] && ! runs_old; then plan_step service done "Theseus runs, with $CONFIG"
+    else plan_step service to_do "Theseus is started as a service of this user on these programs, with $CONFIG, now and $(linger_on && echo "with the machine" || echo "at every login; it goes on when you log out where the system lets it"), its unit written again where it differs"; fi
   fi
   # Named by all it was made from: the steps, the tree, the options, the settings, and the service's state.
   PLAN_ID=$({
@@ -170,7 +192,16 @@ make_plan() {
     "$ROOT/scripts/tree-stamp.sh" 2>/dev/null
     cat "$CONFIG" "$UNIT_FILE" 2>/dev/null
   } | sha256sum | cut -c1-12)
+  # Said of the first thing to do, and no part of the plan's name: it is another number of minutes at every look.
+  [ "$RUNS" = 0 ] && runs_now || return 0
+  UNDER_WAY=1
+  for i in "${!NAMES[@]}"; do
+    [ "${STATES[$i]}" = to_do ] || continue
+    DOES[i]="UNDER WAY for $(minutes "$(run_took)") by an --apply, so don't start another ($WAIT waits for its end): ${DOES[$i]}"
+    break
+  done
 }
+UNDER_WAY=0 # 1: an --apply works in the background now
 
 plan_text() {
   local i
@@ -180,6 +211,7 @@ plan_text() {
     [ -z "${RUNS[$i]}" ] || printf '         run: %s\n' "${RUNS[$i]}"
     [ -z "${CHECKS[$i]}" ] || printf '         then: %s\n' "${CHECKS[$i]}"
   done
+  if [ $UNDER_WAY = 1 ]; then printf 'It is being done now. This waits for its end: %s\n' "$WAIT"; return; fi
   if [ $BLOCKED = 1 ]; then printf 'Yours comes first. Then look again: %s\n' "$AGAIN"; return; fi
   case " ${STATES[*]} " in *" to_do "*) printf 'To do it: scripts/setup.sh%s --apply %s\n' "$GIVEN" "$PLAN_ID" ;; esac
 }
@@ -220,6 +252,25 @@ fetched() {
     say "$1 does not have the sum its makers publish: not used"
     return 1
   }
+}
+# The model's two files, each gone on with where an earlier download was cut off.
+get_model() {
+  local from f sum got
+  from=https://huggingface.co/nomic-ai/$(model_says name)/resolve/$(model_says revision)
+  mkdir -p "$MODEL_DIR" || return 1
+  for f in tokenizer.json model.safetensors; do
+    case $f in tokenizer.json) sum=$(model_says tokenizer_sha256) ;; *) sum=$(model_says weights_sha256) ;; esac
+    [ ! -s "$MODEL_DIR/$f" ] || continue
+    say "getting $f from huggingface.co"
+    curl -fsSL --proto '=https' --retry 3 -C - -o "$MODEL_DIR/$f.part" "$from/$f"
+    got=$?
+    if [ "$(sha256sum "$MODEL_DIR/$f.part" 2>/dev/null | cut -d' ' -f1)" != "$sum" ]; then
+      # A whole file that is not the one: thrown away. A part of it: kept for the next time.
+      [ $got != 0 ] || { rm -f "$MODEL_DIR/$f.part"; say "$f is not the file this source names: not used"; }
+      return 1
+    fi
+    mv -f "$MODEL_DIR/$f.part" "$MODEL_DIR/$f" || return 1
+  done
 }
 get_rust() { # get_rust DIR
   local from

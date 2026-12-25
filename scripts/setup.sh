@@ -32,12 +32,16 @@
 # only an administrator can replace, or whose config is a note in 1Password, is left as it is (KEPT).
 #
 # For the agent a person already has (issue 168, docs/agent-setup.md): `--plan` says each step as done, to do, or yours, and changes
-# nothing; `--plan --json` is the same for a program; `--apply ID` does that plan, asks nothing, and gets Rust and Node by itself,
-# for this user alone (scripts/setup-plan.sh).
+# nothing; `--plan --json` is the same for a program; `--apply ID` does that plan, asks nothing, and gets Rust, Node and the model
+# memory searches with by itself, for this user alone (scripts/setup-plan.sh). It works in the background, and `--wait` says how it
+# ended (scripts/setup-run.sh).
 #
 # Options:
 #   --plan [--json]        show the plan, and change nothing
-#   --apply ID             do the plan that was shown, without a question; refused when it is another one by now
+#   --apply ID             do the plan that was shown, without a question; refused when it is another one by now. It
+#                          works in the background and comes back at once
+#   --wait                 wait for the end of what --apply began, and say how it ended, with its exit status; also
+#                          beside --apply ID. Off a terminal it comes back after nine minutes: 4 is not over yet
 #   --dry-run              print every step and its commands, and change nothing (the preflight's reads run)
 #   --op-token-file FILE   the 1Password service-account token's file, mode 0600 (default $THESEUS_OP_TOKEN_FILE):
 #                          the check resolves the config's op:// references with it, and the unit names it
@@ -55,7 +59,7 @@
 #
 # It never prints a secret, never stores sudo's password (sudo asks for it itself), and never touches a config
 # or a unit it did not make. Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a
-# plan that is another one by now; 3 stopped before the service for you to act (fill in the config's secrets, or name a token file), as the last lines say.
+# plan that is another one by now, or a setup under way; 3 stopped before the service for you to act (fill in the config's secrets, or name a token file), as the last lines say.
 set -u
 set -o pipefail
 exec 3>&1 # "+ command" lines reach the terminal from inside a $(...)
@@ -81,6 +85,10 @@ JEV_KEY=""
 PLAN=0
 JSON=0
 APPLY=""
+WAITS=0
+RUNS=${THESEUS_SETUP_RUNS:-0} # 1: started by --apply, in the background; 2: the work itself
+unset THESEUS_SETUP_RUNS
+ARGS=("$@")
 PREFIX=$HOME/.local/bin
 CONFIG=$DEFAULT_CONFIG_FILE
 CONFIG_NAMED=0
@@ -163,17 +171,18 @@ need_value() { [ $# -ge 2 ] && [ -n "$2" ] || {
   echo "$SELF: $1 needs a value (--help lists the options)" >&2
   exit 2
 }; }
-# The options as given, but for --plan, --json and --apply: the commands a plan prints repeat them.
+# The options as given, but for --plan, --json, --apply and --wait: the commands a plan prints repeat them.
 GIVEN="" skip=0
 for a in "$@"; do
   if [ $skip = 1 ]; then skip=0; continue; fi
-  case $a in --plan | --json) ;; --apply) skip=1 ;; *) GIVEN+=" $(shq "$a")" ;; esac
+  case $a in --plan | --json | --wait) ;; --apply) skip=1 ;; *) GIVEN+=" $(shq "$a")" ;; esac
 done
 while [ $# -gt 0 ]; do
   case $1 in
   --plan) PLAN=1 ;;
   --json) JSON=1 ;;
   --apply) need_value "$@"; APPLY=$2; YES=1; shift ;;
+  --wait) WAITS=1 ;;
   --dry-run) DRY=1 ;;
   --no-build) BUILD=0 ;;
   --yes | -y) YES=1 ;;
@@ -208,8 +217,8 @@ if [ -n "$JEV_KEY" ] && [ "$JEV_KEY" != skip ] && ! jev_reference_ok "$JEV_KEY";
   exit 2
 fi
 
-if [ "$JSON" = 1 ] && [ "$PLAN" = 0 ] || [ $((PLAN + DRY)) = 2 ] || { [ -n "$APPLY" ] && [ $((PLAN + DRY)) != 0 ]; }; then
-  echo "$SELF: one of --plan (with --json for a program), --apply ID, and --dry-run" >&2
+if [ "$JSON" = 1 ] && [ "$PLAN" = 0 ] || [ $((PLAN + DRY)) = 2 ] || { [ -n "$APPLY$WAITS" ] && [ "$APPLY$WAITS" != 0 ] && [ $((PLAN + DRY)) != 0 ]; }; then
+  echo "$SELF: one of --plan (with --json for a program), --apply ID (with or without --wait), --wait, and --dry-run" >&2
   exit 2
 fi
 
@@ -331,8 +340,12 @@ case ":$PATH:" in *":$PREFIX:"*) PREFIX_ON_PATH=1 ;; *) PREFIX_ON_PATH=0 ;; esac
 export PATH="$PREFIX:$PATH"
 
 . "$ROOT/scripts/setup-plan.sh"
+. "$ROOT/scripts/setup-run.sh"
+[ "$RUNS" != 1 ] || run_whole "${ARGS[@]}"
+[ "$WAITS" = 0 ] || [ -n "$APPLY" ] || run_wait
 use_node
 if [ "$PLAN" = 1 ] || [ -n "$APPLY" ]; then
+  [ -z "$APPLY" ] || [ "$RUNS" = 2 ] || ! runs_now || run_is_on
   make_plan
   if [ "$PLAN" = 1 ]; then
     if [ "$JSON" = 1 ]; then plan_json; else plan_text; fi
@@ -348,6 +361,12 @@ if [ "$PLAN" = 1 ] || [ -n "$APPLY" ]; then
     case " ${STATES[*]} " in *" yours "*) stop_here 3 "Nothing else to do here." ;; esac
     stop_here 0 "Nothing to do here." ;;
   esac
+  if [ "$RUNS" = 0 ]; then
+    run_start "${ARGS[@]}"
+    [ "$WAITS" = 0 ] || run_wait
+    stop_here 0 "It works in the background now$([ $built = 1 ] || echo "; the build takes $BUILD_TAKES"). Its log, with a line a minute: $RUN_DIR/log" \
+      "This waits for its end and says how it ended:" "  $WAIT"
+  fi
 fi
 
 # ===================================================================================================
@@ -581,6 +600,17 @@ if [ -z "$APPLY" ] && git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   fi
 fi
 
+# What memory finds things by their meaning with: the plan's own step. Theseus works without it, so a download that fails stops nothing.
+BROUGHT=0
+if [ "$MODEL_LACKS" = 1 ] && [ -n "$APPLY" ]; then
+  if get_model; then
+    BROUGHT=1
+    ok "memory's model is in $MODEL_DIR"
+  else
+    warn "memory's model did not come, so memory finds things by their words alone. $AGAIN has it as to do, for another day"
+  fi
+fi
+
 if [ -n "$KEPT" ]; then
   if [ $RESTARTS = 1 ] && systemctl --user is-active "$UNIT" >/dev/null 2>&1 && { dry || [ $CHANGED_BINS -gt 0 ] || runs_old; }; then
     run "$ROOT/scripts/user-service.sh" ${UNIT_ARGS[@]+"${UNIT_ARGS[@]}"} restart || stop_here 1 "Not set up: the restart failed (above)."
@@ -792,10 +822,10 @@ else
   state=$(systemctl --user is-active "$UNIT" 2>/dev/null)
   answers=0
   timeout 5 "$PREFIX/theseus" --socket "$SOCKET" health >/dev/null 2>&1 && answers=1
-  if [ $matches = 1 ] && [ "$state" = active ] && [ $answers = 1 ] && [ $CHANGED_BINS = 0 ] && ! runs_old; then
+  if [ $matches = 1 ] && [ "$state" = active ] && [ $answers = 1 ] && [ $CHANGED_BINS = 0 ] && [ $BROUGHT = 0 ] && ! runs_old; then
     ok "the unit matches the plan, is active, and its daemon answers on $SOCKET: nothing to do"
   elif [ $matches = 1 ] && [ "$state" = active ]; then
-    info "the unit matches the plan and is active, and its programs changed or it does not answer: a restart runs the new ones"
+    info "the unit matches the plan and is active, and its programs or its model changed, or it does not answer: a restart runs the new ones"
     run "${us[@]}" restart || stop_here 1 "Not set up: the restart failed (above; ${us[*]} logs)."
   else
     # A service that runs and hangs does not answer it: the restart below is what it needs, once its unit is written.

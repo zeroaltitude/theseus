@@ -69,6 +69,7 @@ impl Rig {
         for tool in ["systemctl", "loginctl", "op"] {
             write_exe(&d.join("bin").join(tool), STANDIN);
         }
+        write_exe(&d.join("bin/curl"), "#!/bin/sh\nexit 7\n");
         std::fs::create_dir_all(d.join("fake")).unwrap();
         std::fs::create_dir_all(d.join("home")).unwrap();
         let built = d.join("target/release");
@@ -266,6 +267,15 @@ esac
             &self.at("target/release/theseus"),
             "#!/bin/sh\ncase \"$*\" in *health*) [ -e \"$FAKE/up\" ] || exit 1 ;; esac\necho 'theseus, a stand-in'\n",
         );
+    }
+
+    /// The files of the model memory searches with, there already: a test downloads nothing.
+    fn has_model(&self) {
+        let at = self.at("home/.cache/theseus/models/nomic-embed-text-v1.5");
+        std::fs::create_dir_all(&at).unwrap();
+        for f in ["model.safetensors", "tokenizer.json"] {
+            std::fs::write(at.join(f), "a stand-in").unwrap();
+        }
     }
 
     /// What the service was told to do since the last look.
@@ -727,8 +737,25 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     }
     assert_eq!(r.tree(), before, "looking, or a refusal, changed something");
 
+    // It goes into the background and comes back at once; `--wait` says how it ended, and ends as it did.
+    let (code, out, _) = r.agent(&["--no-build", "--wait"], system);
+    assert!(code == 2 && out.contains("No setup was started"), "{out}");
     let (code, out, _) = r.agent(&["--no-build", "--apply", &plan.id], system);
+    assert!(
+        code == 0 && out.contains("in the background") && out.contains("scripts/setup.sh --wait"),
+        "{out}"
+    );
+    let (code, out, _) = r.agent(&["--no-build", "--wait"], system);
     assert_eq!(code, 3, "the settings are the person's: {out}");
+    assert!(
+        out.contains("It ended at ") && out.contains("There are no settings at "),
+        "{out}"
+    );
+    let log = std::fs::read_to_string(r.at("home/.cache/theseus/setup/log")).unwrap();
+    assert!(
+        log.contains("-- it ended after ") && log.contains("memory's model did not come"),
+        "{log}"
+    );
     assert!(
         r.at("prefix/theseusd").is_file() && !r.config().exists(),
         "{out}"
@@ -736,6 +763,12 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
     let (_, _, after) = r.agent(&["--no-build", "--plan", "--json"], system);
     let after = after.unwrap();
     assert_eq!(step(&after, "programs").state, State::Done);
+    // No download got through here: Theseus is set up without the model, which stays to do until its files are there.
+    assert_eq!(step(&after, "memory").state, State::ToDo);
+    r.has_model();
+    let (_, _, after) = r.agent(&["--no-build", "--plan", "--json"], system);
+    let after = after.unwrap();
+    assert_eq!(step(&after, "memory").state, State::Done);
     let settings = step(&after, "settings");
     assert_eq!(settings.state, State::Yours);
     // A config that an option names is written by the script; `theseus init` is for the person's own.
@@ -760,6 +793,42 @@ fn an_agent_does_the_plan_it_was_shown_and_nothing_else() {
         "{out}"
     );
     assert_eq!(r.tree(), tree);
+}
+
+/// One setup at a time: while one works, a plan says so and a second is refused, and one that was cut off is said to be.
+#[test]
+fn a_setup_under_way_is_said_and_no_second_one_begins() {
+    let r = rig!();
+    let system = "/usr/bin:/bin";
+    let ask = |a: &[&str]| r.agent(&[&["--no-build"], a].concat(), system);
+    let (_, _, plan) = ask(&["--plan", "--json"]);
+    let id = plan.unwrap().id;
+    // A stand-in for the work: a process whose command line names the script, as the real one's does.
+    let mut work = Command::new("bash")
+        .args(["-c", "read -r _", "scripts/setup.sh"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let at = r.at("home/.cache/theseus/setup");
+    std::fs::create_dir_all(&at).unwrap();
+    std::fs::write(at.join("pid"), format!("{}\n", work.id())).unwrap();
+    std::fs::write(at.join("log"), "== 2. build\n").unwrap();
+    let (_, out, plan) = ask(&["--plan", "--json"]);
+    let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
+    assert_eq!(plan.id, id, "the same plan, being done");
+    let first = plan.steps.iter().find(|s| s.state == State::ToDo).unwrap();
+    assert!(first.does.starts_with("UNDER WAY for "), "{first:?}");
+    let (_, text, _) = ask(&["--plan"]);
+    assert!(
+        text.contains("It is being done now") && !text.contains("To do it: "),
+        "{text}"
+    );
+    let (code, out, _) = ask(&["--apply", &id]);
+    assert!(code == 2 && out.contains("nothing was started"), "{out}");
+    drop(work.stdin.take());
+    work.wait().unwrap();
+    let (code, out, _) = ask(&["--wait"]);
+    assert!(code == 1 && out.contains("cut off before its end"), "{out}");
 }
 
 /// A machine with no compiler: that is one line with sudo, the person's own, and comes before anything is fetched or built.
@@ -805,6 +874,7 @@ fn what_needs_root_is_asked_for_once_and_before_anything_else() {
         }
     }
     write_exe(&tools.join("apt-get"), STANDIN);
+    std::fs::remove_file(r.at("bin/curl")).unwrap();
     let path = tools.display().to_string();
     let (_, out, plan) = r.agent(&["--plan", "--json"], &path);
     let plan = plan.unwrap_or_else(|| panic!("no plan: {out}"));
