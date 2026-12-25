@@ -53,9 +53,11 @@ pub struct PlanLink {
 
 /// That Theseus takes a project's next task by itself: how many at once, and how much for all of it.
 #[cfg_attr(test, derive(ts_rs::TS))]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Takes {
-    /// For every task it takes, together, since he said so.
+    /// Which budget it is: each one he gives has its own account.
+    pub id: String,
+    /// For every task it takes, together.
     pub budget_micros: u64,
     pub at_once: u32,
     /// When he said so.

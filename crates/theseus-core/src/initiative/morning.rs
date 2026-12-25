@@ -16,13 +16,15 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
+use theseus_protocol::today::TodayResult;
 use theseus_protocol::{LedgerKind, Proactive};
 use theseus_store::{kinds, NewRecord};
 
 use super::lines::Line;
 use super::morning_day::{fitted, MorningDay};
 use super::morning_google::Day;
-use super::speak::{headed, Facts, Post, Spoken};
+use super::speak::{headed, Facts, Spoken};
+use crate::project::told::Word;
 use crate::rpc::Core;
 use crate::wake::local;
 
@@ -45,6 +47,15 @@ impl Core {
     pub fn is_morning(&self) -> bool {
         let first = self.cfg.initiative.morning_hour;
         (first..first + HOURS).contains(&local(theseus_protocol::now_unix_ms()).hour)
+    }
+
+    /// Whether what is late or stuck is the morning note's to say: one may still go today.
+    pub(crate) fn morning_tells(&self) -> bool {
+        let here = local(theseus_protocol::now_unix_ms());
+        let day = format!("{:04}-{:02}-{:02}", here.year, here.month, here.day);
+        let persona = self.personas().persona_for(None, None);
+        let went = self.store.get_meta::<String>(MARK).ok().flatten();
+        self.is_morning() && persona.initiative.lets(Proactive::Morning) && went != Some(day)
     }
 
     /// The tick: claim today's note when it is due. Whether the work began.
@@ -217,13 +228,24 @@ impl Core {
         };
         // The day as it stands now that the model has spoken.
         let now = now + asked.elapsed().as_millis() as u64;
-        let today = match self.today_read(now, 1).await {
-            Ok(t) => MorningDay::of(&t, now, &|_| false),
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "the morning note's day was not read");
-                MorningDay::default()
-            }
-        };
+        let read = self.today_read(now, 1).await.unwrap_or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "the morning note's day was not read");
+            TodayResult::default()
+        });
+        // Under the plan's lock from what is owed until it is written as said.
+        let _plan = self.store.lock_task(crate::project::acts::LOCK);
+        let owed = self.plan_owed_words().unwrap_or_else(|e| {
+            tracing::warn!(error = %format!("{e:#}"), "what is late or stuck was not read");
+            Vec::new()
+        });
+        let owed: Vec<Word> = (owed.into_iter())
+            .map(|w| Word {
+                title: self.tools.scrubber.scrub(&w.title).0,
+                what: self.tools.scrubber.scrub(&w.what).0,
+                ..w
+            })
+            .collect();
+        let today = MorningDay::of(&read, now, &|_| false, &owed);
         let mark = NewRecord::json(kinds::META, Some(MARK), &json!(day));
         let written = mark.and_then(|mark| {
             if facts.is_none() && !today.brings {
@@ -233,17 +255,14 @@ impl Core {
             before.extend([ontology.join("\n"), folded.lines().join("\n")]);
             before.retain(|p| !p.is_empty());
             let head = headed("morning", "").encode_utf16().count() + 1;
-            spoken.text = fitted(&before.join("\n\n"), &today, head);
+            let (text, said) = fitted(&before.join("\n\n"), &today, head);
+            spoken.text = text;
             // His events and his tasks reach his direct messages, and no other place and no ledger row.
             let private = today != MorningDay::default();
-            self.initiative_post_with(
-                "morning",
-                &spoken,
-                Post {
-                    private,
-                    more: vec![mark],
-                },
-            )?;
+            self.initiative_post_with("morning", &spoken, private, |post| match said {
+                0 => Ok(vec![mark]),
+                n => Ok(vec![mark, self.plan_words_said(&owed[..n], post)?]),
+            })?;
             if !folded.is_empty() {
                 self.folded_told(&folded);
             }

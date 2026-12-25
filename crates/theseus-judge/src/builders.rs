@@ -65,6 +65,8 @@ pub const HEARD_VERSION: u32 = 1;
 /// `allow_said.v1`'s builder (module `allow_said`, chat-acts-are-tools S43-1).
 pub const ALLOW_SAID_VERSION: u32 = 1;
 
+/// `filing.v1`'s builder (module `filing`, issue 157).
+pub const FILING_VERSION: u32 = 1;
 /// `task_words.v1`'s builder (module `task_words`, issue 44).
 pub const TASK_WORDS_VERSION: u32 = 1;
 /// `stuck.v1`'s builder (module `stuck`, issue 174).
@@ -501,6 +503,8 @@ pub enum Input {
     Compare(CompareInput),
     /// `heard.v1`'s (theseus-s3dwj): a short or unclear transcript in a call.
     Heard(HeardInput),
+    /// `filing.v1`'s (issue 157): one new task, and the open projects it may be part of.
+    Filing(FilingInput),
     /// `task_words.v1`'s (issue 44): one message of the operator's and the
     /// one task it addresses.
     TaskWords(TaskWordsInput),
@@ -571,6 +575,7 @@ impl Input {
             Input::Families(_) => Builder::Families,
             Input::Tools(_) => Builder::Tools,
             Input::Content(_) => Builder::Content,
+            Input::Filing(_) => Builder::Filing,
             Input::TaskWords(_) => Builder::TaskWords,
             Input::Stuck(_) => Builder::Stuck,
             Input::Delay(_) => Builder::Delay,
@@ -603,6 +608,7 @@ impl Input {
             Builder::PeopleSeen => Input::PeopleSeen(serde_json::from_str(json)?),
             Builder::Compare => Input::Compare(serde_json::from_str(json)?),
             Builder::Heard => Input::Heard(serde_json::from_str(json)?),
+            Builder::Filing => Input::Filing(serde_json::from_str(json)?),
             Builder::TaskWords => Input::TaskWords(serde_json::from_str(json)?),
             Builder::Stuck => Input::Stuck(serde_json::from_str(json)?),
             Builder::AllowSaid => Input::AllowSaid(serde_json::from_str(json)?),
@@ -667,6 +673,7 @@ pub fn prepare(pack: &Pack, input: &Input, scrub: &dyn Scrub) -> Result<Prepared
         Input::PeopleSeen(i) => people::people_seen(i, cap, scrub),
         Input::Compare(i) => compare::compare(i, cap, scrub),
         Input::Heard(i) => heard::heard(i, cap, scrub),
+        Input::Filing(i) => filing::filing(i, cap, scrub),
         Input::TaskWords(i) => task_words::task_words(i, cap, scrub),
         Input::Stuck(i) => stuck::stuck(i, cap, scrub),
         Input::AllowSaid(i) => allow_said::allow_said(i, cap, scrub),
@@ -898,6 +905,7 @@ mod cross;
 pub mod defcon;
 pub mod delay;
 mod families;
+mod filing;
 mod focus;
 mod heard;
 mod memory;
@@ -921,6 +929,7 @@ pub use content::{
 };
 pub use cross::{CrossInput, CrossNote, CROSS_NOTES};
 pub use families::{FamiliesInput, FamilyItem, FamilyTool, FAMILIES_MAX, FAMILY_TOOLS};
+pub use filing::{FilingInput, FilingProject, PROJECTS as FILING_PROJECTS};
 pub use focus::{FocusInput, RecentTopic, FOCUS_TOPICS};
 pub use heard::{HeardInput, HeardOverlap, SAID};
 pub use memory::{AttributionInput, MemoryInput, NoteInput, NOTES};

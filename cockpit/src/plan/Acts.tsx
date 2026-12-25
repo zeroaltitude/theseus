@@ -3,12 +3,14 @@
 // Only a drop that takes parts with it, and a close, show their list first.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { BellRing, Ban, Check, ChevronDown, CirclePause, CirclePlay, FolderInput, Hand, Inbox, Pencil, PencilLine, Plus, RotateCcw, Sailboat, Undo2, X, type LucideIcon } from 'lucide-react'
-import type { ChangesResult, PlanActResult, PlanChange, ProjectInfo, StageOffer, TaskRecord, TaskStage } from '@protocol'
+import type { ChangesResult, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TaskRecord, TaskStage } from '@protocol'
 import { cn } from '@/lib/format'
 import { call, useRpc } from '@/lib/rpc'
 import { KindTile } from '@/components/KindTile'
 import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft } from '@/lib/plans'
+import { badLink, moreDraftOf, morePatchOf, type MoreDraft } from '@/lib/planmore'
 import { CloseProject } from './Close'
+import { MoreFields, TakeNext, useMore, Week } from './More'
 import { usePlan, usePlanSaid } from './usePlan'
 import { wordsOf } from '@/ops/refusal'
 import './plan.css'
@@ -28,7 +30,7 @@ export function Said({ ids, except, className }: { ids?: readonly string[]; /** 
   )
 }
 
-interface Near { projects: readonly Pick<ProjectInfo, 'id' | 'title' | 'state'>[]; records: readonly TaskRecord[] }
+interface Near { projects: readonly (Pick<ProjectInfo, 'id' | 'title' | 'state'> & Partial<Pick<ProjectInfo, 'takes'>>)[]; records: readonly TaskRecord[] }
 
 /** Each answer's own sign. */
 const OFFER_ICON: Readonly<Record<StageOffer, LucideIcon>> = { start: Sailboat, mine: Hand, done: Check, pause: CirclePause, resume: CirclePlay, drop: Ban }
@@ -95,7 +97,9 @@ export function Whose({ of, small }: { of: readonly TaskRecord[]; small?: boolea
 
 export function TaskActs({ r, stage, projects, records, className }: { r: TaskRecord; /** how it stands, by the daemon */ stage?: TaskStage; className?: string } & Near) {
   const { act, busy, past } = usePlan()
-  const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | null>(null)
+  const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | 'take' | 'week' | null>(null)
+  const more = useMore(r.id)
+  const project = r.kind === 'project' ? projects.find((p) => p.id === r.id) : undefined
   const offers = offersOf(r)
   const answers = answersOf(r, stage)
   // As it was asked when the sheet was opened.
@@ -126,12 +130,14 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'move'} disabled={busy} onClick={() => flip('move')}><FolderInput size={14} aria-hidden /> Move to…</button>}
         {has('edit') && <button type="button" className="pl-btn" aria-expanded={open === 'edit'} disabled={busy} onClick={() => flip('edit')}><Pencil size={13} aria-hidden /> Edit</button>}
         {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
+        {project && <button type="button" className="pl-btn" aria-expanded={open === 'take'} disabled={busy} onClick={() => flip('take')}><Sailboat size={13} aria-hidden /> {'takes' in project && project.takes ? 'Theseus takes the next…' : 'Have Theseus take the next…'}</button>}
+        {project && <button type="button" className="pl-btn" aria-expanded={open === 'week'} onClick={() => flip('week')}>Its week</button>}
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
       {open === 'start' && <Start of={[r]} asks={without?.line} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without?.id), seen) }} />}
       {open === 'remind' && <Remind r={r} busy={busy} onPick={(due) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: { due } }, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
-      {open === 'edit' && <Edit r={r} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
+      {open === 'edit' && <Edit r={r} more={more} records={records} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
       {open === 'add' && <div className="pl-sheet"><AddLine to={r.id} label={r.kind === 'milestone' ? 'A new task' : 'A new subtask'} onDone={shut} auto /></div>}
       {open === 'drop' && (
         <div className="pl-sheet">
@@ -140,6 +146,8 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
           <div className="pl-row"><button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => { const all = withParts([r], records); setOpen(null); void act({ do: 'drop', ids: all.map((x) => x.id) }, all) }}>{DROP.act}: all {parts.length + 1}</button><button type="button" className="pl-btn" onClick={shut}>Leave it</button></div>
         </div>
       )}
+      {open === 'take' && project && <TakeNext p={project} onClose={shut} />}
+      {open === 'week' && project && <Week id={r.id} />}
       {open === 'close' && <CloseProject id={r.id} onClose={shut} />}
       <Said ids={[r.id]} />
     </div>
@@ -177,16 +185,20 @@ export function Targets({ of, projects, records, busy, onPick }: { of: readonly 
 }
 
 /** A task's words and its date, in place. What was left alone is not sent. */
-export function Edit({ r, busy, onSave, onClose }: { r: TaskRecord; busy: boolean; onSave: (p: NonNullable<ReturnType<typeof patchOf>>, was: TaskRecord) => void; onClose: () => void }) {
+export function Edit({ r, more, records, busy, onSave, onClose }: { r: TaskRecord; more?: PlanMore; records: readonly TaskRecord[]; busy: boolean; onSave: (p: NonNullable<ReturnType<typeof patchOf>>, was: TaskRecord) => void; onClose: () => void }) {
   // As it was when he began to write: what he sends is told from that, and is refused where the task has changed since.
   const [was] = useState(r)
   const [d, setD] = useState<Draft>(() => draftOf(was))
+  const [had] = useState<MoreDraft>(() => moreDraftOf(more, r.deps))
+  const [m, setM] = useState<MoreDraft>(had)
   const id = useId()
-  const patch = patchOf(was, d)
+  const beside = morePatchOf(had, m)
+  const words = patchOf(was, d)
+  const patch = words || Object.keys(beside).length ? { ...words, ...beside } : null
   const moved = r.version !== was.version && patchOf(was, draftOf(r)) !== null
   const set = (k: keyof Draft) => (e: { target: { value: string } }) => setD({ ...d, [k]: e.target.value })
   return (
-    <form className="pl-sheet pl-form" onSubmit={(e) => { e.preventDefault(); if (patch && d.title.trim()) onSave(patch, was) }}>
+    <form className="pl-sheet pl-form" onSubmit={(e) => { e.preventDefault(); if (patch && d.title.trim() && !badLink(m.links)) onSave(patch, was) }}>
       {moved && <p className="pl-hint" role="status">It was changed elsewhere while you wrote. Leave it to see how it is now.</p>}
       {/* What is on its way is not written on: a later word would be lost with the answer. */}
       <fieldset disabled={busy} className="contents">
@@ -195,7 +207,8 @@ export function Edit({ r, busy, onSave, onClose }: { r: TaskRecord; busy: boolea
       <label htmlFor={`${id}a`}>What done means <span>a line each</span></label><textarea id={`${id}a`} className="pl-field" rows={2} value={d.acceptance} onChange={set('acceptance')} />
       <label htmlFor={`${id}d`}>Date</label>
       <span className="pl-date"><input id={`${id}d`} type="date" className="pl-field" value={d.due} onChange={set('due')} />{d.due && <button type="button" className="pl-link" onClick={() => setD({ ...d, due: '' })}>No date</button>}</span>
-      <div className="pl-row"><button type="submit" className="pl-btn" data-lead="" disabled={busy || !patch || !d.title.trim()}>Save</button><button type="button" className="pl-btn" onClick={onClose}>Leave it</button></div>
+      <MoreFields r={was} d={m} onChange={setM} records={records} />
+      <div className="pl-row"><button type="submit" className="pl-btn" data-lead="" disabled={busy || !patch || !d.title.trim() || !!badLink(m.links)}>Save</button><button type="button" className="pl-btn" onClick={onClose}>Leave it</button></div>
       </fieldset>
     </form>
   )

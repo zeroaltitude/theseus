@@ -8,7 +8,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** open, and its day is over */ late: string[]; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -26,6 +26,7 @@ export class World {
   /** His own order: a list for each place. */
   order: Record<string, string[]> = {}
   more: Record<string, PlanMore> = {}
+  takes: Record<string, ProjectInfo['takes']> = {}
   changes: PlanChange[] = []
   /** What the daemon would say of a task that this world's own rule does not know. */
   says: Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>> = {}
@@ -90,7 +91,7 @@ export class World {
   changed(key: string, lines: PlanLine[], ago: number) { this.changes.push({ id: `und_${key}`, by: 'Theseus', lines, acts: lines.length, session: 'ses_talk1', at_ms: this.now - ago, told: false }) }
 
   done(): Made {
-    const out: Made = { ...this.read(), order: this.order, more: this.more, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next; out.late = r.late } }
+    const out: Made = { ...this.read(), order: this.order, more: this.more, takes: this.takes, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next; out.late = r.late } }
     return out
   }
 
@@ -104,7 +105,7 @@ export class World {
     return open.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : (rank(a) - rank(b) || 0) || (at(a) === 'tsk_inbox' ? b.created_at_ms - a.created_at_ms : 0))).map((r) => r.id)
   }
 
-  private read(): Omit<Made, 'changes' | 'again' | 'order' | 'more'> {
+  private read(): Omit<Made, 'changes' | 'again' | 'order' | 'more' | 'takes'> {
     const projects: ProjectInfo[] = []
     const next = this.next()
     const shows: Record<string, ProjectShowResult> = {}
@@ -121,7 +122,7 @@ export class World {
         return t ? [{ task_id: id, short: t.short, title: t.title ?? '', state: t.state, ended: ['complete', 'failed', 'cancelled'].includes(t.state), how, started_at_ms: t.created_at_ms, ended_at_ms: v?.ended_at_ms }] : []
       }).sort((a, b) => Number(a.ended) - Number(b.ended) || b.started_at_ms - a.started_at_ms)
       const info: ProjectInfo = {
-        id: p.id, title: p.title, objective: p.objective, acceptance: p.acceptance, state: p.state, review: p.review, next_title: open[0]?.title, next_task: next.flatMap((id) => { const r = steps.find((x) => x.id === id && x.state !== 'blocked' && !x.deps.some((d) => this.records.find((y) => y.id === d)?.state !== 'done')); return r ? [{ id: r.id, title: r.title }] : [] })[0], tasks: list.length, tasks_running: list.filter((t) => !t.ended).length,
+        id: p.id, title: p.title, objective: p.objective, acceptance: p.acceptance, state: p.state, review: p.review, takes: this.takes[p.id], next_title: open[0]?.title, next_task: next.flatMap((id) => { const r = steps.find((x) => x.id === id && x.state !== 'blocked' && !x.deps.some((d) => this.records.find((y) => y.id === d)?.state !== 'done')); return r ? [{ id: r.id, title: r.title }] : [] })[0], tasks: list.length, tasks_running: list.filter((t) => !t.ended).length,
         progress: { steps_done: steps.filter((r) => r.state === 'done').length, steps_total: steps.length, milestones_done: stones.filter((r) => r.state === 'done').length, milestones_total: stones.length, next_due_ms: open.find((r) => r.due_at_ms != null)?.due_at_ms, overdue: open.filter((r) => r.due_at_ms != null && r.due_at_ms < this.now).length },
       }
       projects.push(info)

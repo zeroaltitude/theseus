@@ -53,7 +53,6 @@ pub enum Rule {
     /// Routines' run and month.
     D14,
     /// Project reviews' run and month.
-    D15,
     /// The owner card job, per day (an estimate).
     D16,
     /// Thread import, per day: the importer is gone (2026-11-21), the row stays
@@ -205,13 +204,6 @@ pub const RULES: &[Spec] = &[
         "theseus routine update <id> --month <usd>",
     ),
     s(
-        Rule::D15,
-        "D15",
-        "{} did not run: too little of its month's money is left",
-        "It runs again when the month turns. To have it run sooner, give reviews more a month.",
-        "[projects] review_run_usd / review_month_usd",
-    ),
-    s(
         Rule::D16,
         "D16",
         "Theseus stopped updating what it knows of you for today",
@@ -281,7 +273,6 @@ impl Rule {
                 | Rule::D9
                 | Rule::D10
                 | Rule::D14
-                | Rule::D15
                 | Rule::D18
         )
     }
@@ -291,7 +282,7 @@ impl Rule {
         match self {
             Rule::D1 | Rule::D3 | Rule::D6 | Rule::D7 | Rule::D8 | Rule::D9 => " a day",
             Rule::D10 | Rule::D16 | Rule::D17 | Rule::D18 => " a day",
-            Rule::D14 | Rule::D15 | Rule::F1 => " a month",
+            Rule::D14 | Rule::F1 => " a month",
             _ => "",
         }
     }
@@ -649,14 +640,14 @@ mod tests {
     /// leaves this test green (the compiler says only `dead_code`); a planted
     /// revert like that was caught by the behaviour test alone. Two rules
     /// have a behaviour test that reads the staged post and asserts its text:
-    /// F1 (`aws::month_warn::tests`) and A4 (`tests_money`); D14 and D15
-    /// are read by `tests_routines::a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review`.
+    /// F1 (`aws::month_warn::tests`) and A4 (`tests_money`); D14
+    /// is read by `tests_routines::a_skipped_run_names_its_rule`.
     /// The other rules rest on this census alone.
     #[test]
     fn every_rule_is_routed() {
         assert_eq!(
             RULES.len(),
-            20,
+            19,
             "the table has every id of the spending table"
         );
         let mut seen = BTreeSet::new();
@@ -713,7 +704,7 @@ mod tests {
             }
         }
         assert_eq!(
-            pairs, 9,
+            pairs, 8,
             "D1 begins D10 to D18, and no other rule begins another"
         );
     }

@@ -23,7 +23,7 @@ use crate::project::acts::Asked;
 use crate::project::{self, remind};
 
 /// The projects' methods, routed by `rpc_prefixed`.
-pub(super) const OWN: [&str; 12] = [
+pub(super) const OWN: [&str; 15] = [
     method::PROJECT_CREATE,
     method::PROJECT_LIST,
     method::PROJECT_SHOW,
@@ -36,6 +36,9 @@ pub(super) const OWN: [&str; 12] = [
     method::PROJECT_ACT,
     method::PROJECT_CHANGES,
     method::PROJECT_TODAY,
+    method::PROJECT_NEXT,
+    method::PROJECT_LINKS,
+    method::PROJECT_WEEK,
 ];
 
 fn invalid(e: impl std::fmt::Display) -> RpcFailure {
@@ -98,6 +101,12 @@ impl Core {
                 let p = super::server::parse(params)?;
                 super::server::reply(self.project_today(p, conn).await?)
             }
+            method::PROJECT_NEXT => route(params, |p| self.project_next(&p)),
+            method::PROJECT_WEEK => route(params, |p| self.project_week(&p)),
+            method::PROJECT_LINKS => {
+                let p = super::server::parse(params)?;
+                super::server::reply(self.project_links(&p).await?)
+            }
             method::PROJECT_ACT => {
                 let p: PlanActParams = super::server::parse(params)?;
                 let who = conn.answerer(p.author.clone(), p.discord.clone());
@@ -131,7 +140,45 @@ impl Core {
         let involved = self.project_involved(tasks, p);
         info.tasks = involved.len() as u32;
         info.tasks_running = involved.iter().filter(|t| !t.ended).count() as u32;
+        info.takes = project::takes::info_of(&self.store, tasks, &p.id).unwrap_or_default();
         info
+    }
+
+    /// `project.week`: what the last days of a project came to, from its records.
+    pub fn project_week(
+        &self,
+        p: &theseus_protocol::next::WeekParams,
+    ) -> Result<theseus_protocol::next::WeekResult, RpcFailure> {
+        use project::week;
+        let tasks = crate::task_graph::all_shown(&self.store, &self.kernel)?;
+        let t = super::project_items::project_by(&tasks, &p.id)?;
+        let next = self.project_next(&theseus_protocol::next::NextParams {
+            project: Some(t.id.clone()),
+            limit: Some(week::PROPOSED),
+            ..Default::default()
+        })?;
+        let runs: Vec<(ProjectTask, u64)> = (self.project_involved(&tasks, t).into_iter())
+            .map(|r| {
+                let e = r
+                    .task_id
+                    .split_once('_')
+                    .map(|(_, tail)| format!("exe_{tail}"));
+                let e = e.and_then(|id| self.kernel.execution(&id).ok().flatten());
+                (r, e.map_or(0, |e| e.budget.spent_micros))
+            })
+            .collect();
+        let stages = self.record_stages(&tasks);
+        Ok(week::week(
+            &tasks,
+            t,
+            &week::Read {
+                now_ms: self.kernel.now_ms(),
+                days: p.days.unwrap_or(week::DAYS).clamp(1, week::DAYS_MOST),
+                stage: &|id| stages.get(id).cloned(),
+                runs: &runs,
+                next: &next,
+            },
+        ))
     }
 
     /// The tasks involved in `p` (`project::involved`): those still going first, then the newest first.
@@ -232,8 +279,7 @@ impl Core {
             (Some(schedule), true) => {
                 let frame = std::mem::take(&mut ready.records);
                 if let Some((_, t, _)) = ready.out.changed.first_mut() {
-                    let new =
-                        project::review::request(cfg, (&t.id, &t.title), schedule, p.review_usd);
+                    let new = project::review::request(cfg, (&t.id, &t.title), schedule);
                     let at = (&*self.kernel, &self.store, &self.runner.tools.routines);
                     let spec = project::review::with_project(at, &new, &who.label, t, frame)
                         .map_err(invalid)?;
@@ -292,7 +338,11 @@ impl Core {
         let projects = tasks
             .iter()
             .filter(|t| project::is_project(t) && (p.all || !t.state.is_closed()))
-            .map(|t| self.project_info(&tasks, t))
+            .map(|t| {
+                let mut i = self.project_info(&tasks, t);
+                i.next_task = self.next_in(&tasks, &t.id);
+                i
+            })
             .collect();
         Ok(ProjectListResult { projects })
     }
@@ -376,8 +426,14 @@ impl Core {
         stages.retain(|id, _| records.iter().any(|r| r.id == *id));
         let (involved, more) =
             project::involved::bounded(self.project_involved(&tasks, t), PROJECT_TASKS_LISTED);
+        let beside = self.beside(&tasks, &|id| records.iter().any(|r| r.id == id))?;
+        let mut project = self.project_info(&tasks, t);
+        project.next_task = self.next_in(&tasks, &t.id);
         Ok(ProjectShowResult {
-            project: self.project_info(&tasks, t),
+            more: beside.more,
+            next: beside.next,
+            late: beside.late,
+            project,
             records,
             stages,
             tasks: involved,

@@ -125,9 +125,24 @@ pub struct TakesInfo {
 }
 
 impl TakesInfo {
-    /// What is left for another task.
+    /// Too little for a task: under a dollar, or a quarter of a small budget.
+    fn too_little(&self, micros: u64) -> bool {
+        micros < 1_000_000.min(self.budget_micros / 4).max(1)
+    }
+
+    /// What is left for another task now: what is kept for those at work may come back.
     pub fn left_micros(&self) -> u64 {
         (self.budget_micros).saturating_sub(self.spent_micros.saturating_add(self.held_micros))
+    }
+
+    /// Whether another task may be taken now: a place and money for it are free.
+    pub fn may_take(&self) -> bool {
+        self.running < self.at_once && !self.too_little(self.left_micros())
+    }
+
+    /// Whether it is spent, but for less than a task needs, whatever comes back.
+    pub fn used_up(&self) -> bool {
+        self.too_little(self.budget_micros.saturating_sub(self.spent_micros))
     }
 
     /// `Theseus takes the next task by itself, 1 at a time: $3.20 of $20.00 spent, $5.00 kept for 1 at work`
@@ -145,16 +160,11 @@ impl TakesInfo {
                 usd(self.held_micros)
             ));
         }
-        if self.spent() {
+        if self.used_up() {
             line.push_str(". That budget is used up: it takes no more until you give it another");
         }
         self.line = line;
         self
-    }
-
-    /// Whether too little is left for another task: under a dollar, or a quarter of a small budget.
-    pub fn spent(&self) -> bool {
-        self.left_micros() < 1_000_000.min(self.budget_micros / 4).max(1)
     }
 }
 
@@ -219,14 +229,10 @@ pub struct ProjectCreateParams {
     #[cfg_attr(test, ts(optional))]
     pub due: Option<String>,
     /// A weekly review's schedule, in a routine's words (`mon 08:00`). Absent or `none`: no review, which is the
-    /// default (issue 157), since each run costs.
+    /// default (issue 157). It is written from the records and costs nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub review: Option<String>,
-    /// A review's run budget, dollars.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub review_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub author: Option<String>,

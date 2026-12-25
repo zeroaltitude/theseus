@@ -10,4 +10,8 @@ export type NextRow = { id: string, title: string, place: PlanPlace, stage: Task
 /**
  * Its date in words, by the daemon's clock.
  */
-due?: string, late?: boolean, };
+due?: string, late?: boolean, 
+/**
+ * Nobody said whose it is.
+ */
+nobodys?: boolean, };

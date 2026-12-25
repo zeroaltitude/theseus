@@ -254,7 +254,7 @@ pub fn at_most(mut v: Vec<String>, most: usize) -> Vec<String> {
 const WHOLE: usize = 200;
 
 /// `s` on one line, `most` characters of it at the most.
-fn one_line(s: &str, most: usize) -> String {
+pub fn one_line(s: &str, most: usize) -> String {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     match s.char_indices().nth(most) {
         Some(_) => {

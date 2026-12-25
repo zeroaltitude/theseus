@@ -49,7 +49,7 @@
   "tools": []
 }
 tools: card_observed channel_post context_history extend_propose file_read fs_edit fs_glob fs_grep fs_list fs_patch fs_read fs_stat fs_write git_diff git_log git_show git_status http_fetch job_read job_stop job_wait mcp_sign_in_offer owner_ask plan_present plan_step proc_run project_attach routine_create task_ask task_claim task_close task_create task_fan_out task_split task_update task_wait term_close term_open term_read term_send text_diff time_wait wake_at wake_cancel wake_move watch web_search
-tools sha256: c2343d7e44c7f3cd5d5b6b7fc231b9b24ae125d57a923587453a796a1204ffd0
+tools sha256: b61eaeca68b6f0eb8157e65e6f0bc5a348e7dcc64f304bddfac75b0606acf6ea
 == call 1
 {
   "betas": [],
@@ -122,7 +122,7 @@ tools sha256: c2343d7e44c7f3cd5d5b6b7fc231b9b24ae125d57a923587453a796a1204ffd0
   "tools": []
 }
 tools: card_observed channel_post context_history extend_propose file_read fs_edit fs_glob fs_grep fs_list fs_patch fs_read fs_stat fs_write git_diff git_log git_show git_status http_fetch job_read job_stop job_wait mcp_sign_in_offer owner_ask plan_present plan_step proc_run project_attach routine_create task_ask task_claim task_close task_create task_fan_out task_split task_update task_wait term_close term_open term_read term_send text_diff time_wait wake_at wake_cancel wake_move watch web_search
-tools sha256: c2343d7e44c7f3cd5d5b6b7fc231b9b24ae125d57a923587453a796a1204ffd0
+tools sha256: b61eaeca68b6f0eb8157e65e6f0bc5a348e7dcc64f304bddfac75b0606acf6ea
 == call 2
 {
   "betas": [],
@@ -251,7 +251,7 @@ tools sha256: c2343d7e44c7f3cd5d5b6b7fc231b9b24ae125d57a923587453a796a1204ffd0
   "tools": []
 }
 tools: card_observed channel_post context_history extend_propose file_read fs_edit fs_glob fs_grep fs_list fs_patch fs_read fs_stat fs_write git_diff git_log git_show git_status http_fetch job_read job_stop job_wait mcp_sign_in_offer owner_ask plan_present plan_step proc_run project_attach routine_create task_ask task_claim task_close task_create task_fan_out task_split task_update task_wait term_close term_open term_read term_send text_diff time_wait wake_at wake_cancel wake_move watch web_search
-tools sha256: c2343d7e44c7f3cd5d5b6b7fc231b9b24ae125d57a923587453a796a1204ffd0
+tools sha256: b61eaeca68b6f0eb8157e65e6f0bc5a348e7dcc64f304bddfac75b0606acf6ea
 == call 3
 {
   "betas": [],
@@ -398,4 +398,4 @@ tools sha256: c2343d7e44c7f3cd5d5b6b7fc231b9b24ae125d57a923587453a796a1204ffd0
   "tools": []
 }
 tools: card_observed channel_post context_history extend_propose file_read fs_edit fs_glob fs_grep fs_list fs_patch fs_read fs_stat fs_write git_diff git_log git_show git_status http_fetch job_read job_stop job_wait mcp_sign_in_offer owner_ask plan_present plan_step proc_run project_attach routine_create task_ask task_claim task_close task_create task_fan_out task_split task_update task_wait term_close term_open term_read term_send text_diff time_wait wake_at wake_cancel wake_move watch web_search
-tools sha256: c2343d7e44c7f3cd5d5b6b7fc231b9b24ae125d57a923587453a796a1204ffd0
+tools sha256: b61eaeca68b6f0eb8157e65e6f0bc5a348e7dcc64f304bddfac75b0606acf6ea

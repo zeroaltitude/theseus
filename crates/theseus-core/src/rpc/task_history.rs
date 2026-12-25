@@ -150,6 +150,7 @@ impl Core {
         let planned = planned_in(&records, p, mask);
         shelves.retain(|id, _| planned.iter().any(|t| t.id == *id));
         stages.retain(|id, _| shelves.contains_key(id));
+        let beside = self.beside(&records, &|id| shelves.contains_key(id))?;
         // The runs' own records, and what was planned and matches with no run of its own (issue 166).
         let records = (records.iter())
             .filter(|r| r.session.as_deref().is_some_and(|s| sessions.contains(s)))
@@ -164,6 +165,9 @@ impl Core {
             shelves,
             stages,
             start_usd: None,
+            more: beside.more,
+            next: beside.next,
+            late: beside.late,
         })
     }
 
@@ -225,7 +229,11 @@ impl Core {
         let (mut shelves, mut stages) = self.record_shelves(records, tasks);
         shelves.retain(|id, _| kept.iter().any(|r| r.id == *id));
         stages.retain(|id, _| shelves.contains_key(id));
+        let beside = self.beside(records, &|id| shelves.contains_key(id))?;
         Ok(TaskListResult {
+            more: beside.more,
+            next: beside.next,
+            late: beside.late,
             tasks: info.cloned().into_iter().collect(),
             records: kept,
             details: detail.into_iter().collect(),

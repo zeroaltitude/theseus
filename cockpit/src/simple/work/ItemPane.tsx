@@ -12,6 +12,8 @@ import { KINDS, type Kind } from '@/lib/kinds'
 import { Panel } from '@/components/ui'
 import { TaskActs } from '@/plan/Acts'
 import { Order } from '@/plan/Order'
+import { Links, useMore } from '@/plan/More'
+import { PRIORITY_WORD } from '@/lib/planmore'
 import { FullWidth } from '../frame/Columns'
 import { useReviewed } from './useReviewed'
 import { CHANGE, dayWords, daysTo, isOver, nameOf, overAt, STAND_WORDS, starterFact, toReview, wordOf, type Book, type Entry } from './model'
@@ -112,6 +114,7 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
   // What Theseus's run came to, or the one at work: over everything else, since that is what his answer is about.
   const run = e.stage?.run ? book.byId.get(e.stage.run) : undefined
   const came = run && isOver(run.stand) ? cardOf(run) : undefined
+  const more = useMore(r?.id ?? '')
   const history = r ? [...r.evidence].sort((a, b) => b.at_ms - a.at_ms) : []
   return (
     <div className="wk-body">
@@ -152,6 +155,8 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
           </Section>
         )}
         {r?.objective && r.objective.trim() !== e.title.trim() && <Section name="What it is for"><Words text={r.objective} lines={10} /></Section>}
+        {more?.notes && <Section name="Notes"><Words text={more.notes} lines={14} /></Section>}
+        {r && (more?.links?.length ?? 0) > 0 && <Section name="Links"><Links id={r.id} links={more!.links!} /></Section>}
         {inside.length > 0 && <Section name="Under it" note={String(inside.length)}><More list={inside} first={12} what="more" draw={(x) => <Ref key={x.id} e={x} onPick={onBeside} say={x.line} cost />} /></Section>}
       </div>
       <div className="wk-body-b">
@@ -163,6 +168,8 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
             {e.had && <Fact k="Who had it">{e.had.by}, until {stamp(e.had.at)}</Fact>}
             {!e.task && e.from && <Fact k="Where it came from">{e.from[0].toUpperCase() + e.from.slice(1)}</Fact>}
             {e.endedMs != null ? <Fact k="Ended">{stamp(e.endedMs)}</Fact> : <Fact k="Last update">{stamp(e.updatedMs)}</Fact>}
+            {more?.priority && <Fact k="Priority">{PRIORITY_WORD[more.priority]}</Fact>}
+            {more?.start_at_ms != null && <Fact k="Not before">{monthDay(more.start_at_ms)}, {dayWords(more.start_at_ms, now)}</Fact>}
             {r?.due_at_ms != null && <Fact k="Due" tone={!isOver(e.stand) && r.due_at_ms < now ? 'wait' : undefined}>{monthDay(r.due_at_ms)}, {dayWords(r.due_at_ms, now)}</Fact>}
             {e.task && <Fact k="Its session cost"><span className="num">{usd(e.task.cost_usd, 2)}</span>{e.task.limit_usd > 0 && <span className="wk-quiet !p-0"> · limit <span className="num">{usd(e.task.limit_usd, 2)}</span></span>}</Fact>}
             {e.task && <Fact k="Turns"><span className="num">{e.task.turns}</span></Fact>}

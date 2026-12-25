@@ -51,6 +51,9 @@ const THREADS: &str = "threads are no longer containers (2026-11-22): a thread's
 const MAX_LIVE: &str =
     "threads are no longer containers (2026-11-22): nothing counts live threads, so \
                         there is no bound to set";
+const REVIEW: &str =
+    "a project's weekly review is written from the records and runs nothing, so it has no budget \
+                      (issue 157)";
 const EFFORT_FIXED: &str =
     "nothing reads it since the effort bounds and their clamp went: a profile's \
                             effort is what it sets, or what the route pack answers";
@@ -89,6 +92,8 @@ const DIGEST: &str =
 /// went on 2026-11-22 are here too, and `[cache] keep_warm_every_minutes`, whose one reader (the read
 /// during a wait) went that day. So are the prefix library's (`[prefix]`), gone the same day.
 pub const RETIRED: &[Retired] = &[
+    r("projects", "review_run_usd", REVIEW),
+    r("projects", "review_month_usd", REVIEW),
     r("context", "assembly", VIEW),
     r("memory", "session_recall_cap_tokens", CAP),
     r("memory", "experiment", EXPERIMENT),

@@ -115,6 +115,9 @@ impl Core {
     pub fn due_without_turns(self: &std::sync::Arc<Self>) {
         self.fire_notices();
         self.watch_tick();
+        // What the turns that ended wrote down goes to its project; what is late or stuck is said, once a day (issue 157).
+        self.file_if_due();
+        self.tell_plan_if_due();
         // The day's morning note, when the persona's initiative lets one (theseus-slvl.9).
         if self.is_morning() {
             self.post_morning_if_due();

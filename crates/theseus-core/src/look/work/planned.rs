@@ -40,7 +40,10 @@ pub(super) fn planned(r: &Reader<'_>, ask: &Ask, inbox: bool) -> (String, HashSe
         };
         return (format!("{whose}: {none}.\n"), HashSet::new());
     }
-    let mut out = format!("{whose} ({}). {WRITTEN}:\n", rows.len() + more);
+    let mut out = format!(
+        "{whose} ({}), what comes next first. {WRITTEN}:\n",
+        rows.len() + more
+    );
     for row in &rows {
         let t = &row.task;
         let at = match &row.project {
@@ -54,7 +57,16 @@ pub(super) fn planned(r: &Reader<'_>, ask: &Ask, inbox: bool) -> (String, HashSe
             _ => String::new(),
         };
         let due = match t.due_at_ms {
+            Some(ms) if row.late => format!(" · LATE, due {}", crate::wake::local(ms).full()),
             Some(ms) => format!(" · due {}", crate::wake::local(ms).full()),
+            None => String::new(),
+        };
+        let start = match row.more.start_at_ms {
+            Some(ms) if ms > now => format!(" · not before {}", crate::wake::local(ms).full()),
+            _ => String::new(),
+        };
+        let soon = match row.more.priority {
+            Some(p) => format!(" · {}", p.word()),
             None => String::new(),
         };
         let state = match t.state {
@@ -70,7 +82,7 @@ pub(super) fn planned(r: &Reader<'_>, ask: &Ask, inbox: bool) -> (String, HashSe
         let title = r.hand(&row.title, &t.title, 100);
         let _ = writeln!(
             out,
-            "- {} v{} · {kind}{title} · {at}{part}{due}{state}",
+            "- {} v{} · {kind}{title} · {at}{part}{soon}{start}{due}{state}",
             t.short(),
             t.version
         );

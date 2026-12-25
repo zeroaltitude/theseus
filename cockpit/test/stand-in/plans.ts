@@ -83,8 +83,27 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
         change(r, { parent: to.parent ?? 'tsk_inbox' })
         return { said: `“${r.title}” is ${a.before ? 'before' : 'after'} “${to.title}” now.`, changed: [r] }
       }
+      case 'take': {
+        const p = get(a.id)
+        const takes = a.budget_usd ? { budget_micros: a.budget_usd * 1e6, spent_micros: 0, held_micros: 0, at_once: a.at_once ?? 1, running: 0, line: `Theseus takes the next task by itself, ${a.at_once ?? 1} at a time: $0.00 of $${a.budget_usd.toFixed(2)} spent` } : undefined
+        w.takes[p.id] = takes
+        change(p, {})
+        return { said: takes ? `“${p.title}” is worked on by Theseus by itself now, ${a.at_once === 1 ? '1 task' : `${a.at_once} tasks`} at a time, for up to $${a.budget_usd!.toFixed(2)} in all.` : `“${p.title}” is not worked on by Theseus by itself any more.`, changed: [p] }
+      }
       case 'move': { const l = a.ids.map(get); for (const r of l) change(r, { parent: place(a.to) }); return { said: l.length === 1 ? `${q(l)} is ${words(place(a.to))} now.` : `${q(l)} are ${words(place(a.to))} now: ${l.map((r) => `“${r.title}”`).join(', ')}.`, changed: l } }
-      case 'edit': { const r = get(a.id); const was = r.title; const { due, waits_for, ...rest } = a.patch; void waits_for; change(r, { ...rest, ...(due != null ? { due_at_ms: due === 'none' ? undefined : dated(due) } : {}) }); return { said: was === r.title ? `“${was}” is changed.` : `“${was}” is called “${r.title}” now.`, changed: [r] } }
+      case 'edit': {
+        const r = get(a.id)
+        const was = r.title
+        const { due, waits_for, priority, start, notes, links, ...rest } = a.patch
+        const m = { ...w.more[r.id] }
+        if (priority != null) { if (priority === 'none') delete m.priority; else m.priority = priority as 'first' }
+        if (start != null) { if (start === 'none') delete m.start_at_ms; else m.start_at_ms = dated(start) }
+        if (notes != null) { if (notes) m.notes = notes; else delete m.notes }
+        if (links != null) m.links = links
+        w.more[r.id] = m
+        change(r, { ...rest, ...(waits_for ? { deps: waits_for } : {}), ...(due != null ? { due_at_ms: due === 'none' ? undefined : dated(due) } : {}) })
+        return { said: was === r.title ? `“${was}” is changed.` : `“${was}” is called “${r.title}” now.`, changed: [r] }
+      }
       case 'add': case 'new': {
         const id = `tsk_made${++n}`
         const r: TaskRecord = { id, version: 1, title: a.title, objective: a.objective ?? a.title, acceptance: a.acceptance ?? [], state: 'accepted', deps: [], owner: (a.do === 'add' && a.owner) || 'agent', origin: { session: 'ses_talk1', principal: 'operator' }, evidence: [], created_at_ms: now, updated_at_ms: now, ...(a.do === 'new' ? { kind: 'project' as const } : { parent: place(a.to), ...(a.milestone ? { kind: 'milestone' as const } : {}) }), ...(a.due ? { due_at_ms: dated(a.due) } : {}) } as TaskRecord

@@ -2,20 +2,22 @@
 //! the owner. The lines are the daemon's own words from the records (`project::today`), set under what the persona says and
 //! never given to a model. Pure.
 //!
-//! - **What brings a note** is something that is on today: an event that is not over, a task or a milestone whose day it is.
-//!   What goes on, what is late from before and what asks him stand in a note that goes anyway: they were said when they
-//!   began, and a note that repeats them every morning says nothing.
+//! - **What brings a note** is something that is on today: an event that is not over, a task or a milestone whose day it is;
+//!   and what is late or stuck and has not been said yet (`project::told`), which is said here once. What goes on, what was
+//!   late before and what asks him stand in a note that goes anyway: a note that repeats them every morning says nothing.
 //! - **Not in it**: what he said to just keep, what is paused, a reminder that has gone off, a routine.
 //! - **It fits**: a title is cut at [`TITLE`], and lines are left out from the end, counted, until the whole message is under
 //!   Discord's limit ([`fitted`]).
 
+use crate::project::told::{Kind, Word};
 use theseus_protocol::stage::Stage;
 use theseus_protocol::today::{DayItem, DayKind, TodayResult};
 
 /// The most of a title that is said.
 const TITLE: usize = 80;
-/// The most lines of what is on, and of what asks him.
+/// The most lines of what is on, of what is said once, and of what asks him.
 const ON: usize = 12;
+const OWED: usize = 6;
 const NEEDS: usize = 3;
 /// What a message may hold on Discord, less a little: it counts in UTF-16.
 const ROOM: usize = 1_950;
@@ -27,14 +29,22 @@ pub(crate) struct MorningDay {
     pub date: String,
     pub on: Vec<String>,
     pub needs: Vec<String>,
-    /// One of the lines is of today: it is worth a message of its own.
+    /// What is late or stuck and was not said before, in the order of the words it was given.
+    pub owed: Vec<String>,
+    /// One of the lines is of today, or is new: it is worth a message of its own.
     pub brings: bool,
 }
 
 impl MorningDay {
-    /// What is said of `t` at `now`; `kept` names what he has said to just keep.
-    pub fn of(t: &TodayResult, now: u64, kept: &dyn Fn(&str) -> bool) -> Self {
-        let mut out = MorningDay::default();
+    /// What is said of `t` at `now`; `kept` names what he has said to just keep, and `owed` is what has still to be said once.
+    pub fn of(t: &TodayResult, now: u64, kept: &dyn Fn(&str) -> bool, owed: &[Word]) -> Self {
+        let mut out = MorningDay {
+            brings: !owed.is_empty(),
+            owed: owed.iter().map(owed_line).collect(),
+            ..Default::default()
+        };
+        // Said there, it is not said a second time here.
+        let once = |i: &&DayItem| !owed.iter().any(|w| w.id == i.id);
         let Some(day) = t.days.first() else {
             return out;
         };
@@ -70,11 +80,15 @@ impl MorningDay {
         // Stable: what has no time keeps the daemon's order.
         on.sort_by_key(|(later, at, _)| (*later, *at));
         out.on = on.into_iter().map(|(_, _, l)| l).collect();
-        let (asks, late): (Vec<&DayItem>, Vec<&DayItem>) =
-            t.late.iter().filter(said).partition(|i| i.asks());
+        let (asks, late): (Vec<&DayItem>, Vec<&DayItem>) = t
+            .late
+            .iter()
+            .filter(said)
+            .filter(once)
+            .partition(|i| i.asks());
         out.needs.extend(
             asks.into_iter()
-                .chain(t.asks.iter().filter(said))
+                .chain(t.asks.iter().filter(said).filter(once))
                 .map(|i| i.line(TITLE)),
         );
         match late.len() {
@@ -86,10 +100,10 @@ impl MorningDay {
     }
 
     fn is_empty(&self) -> bool {
-        self.on.is_empty() && self.needs.is_empty()
+        self.on.is_empty() && self.needs.is_empty() && self.owed.is_empty()
     }
 
-    fn text(&self, on: usize, needs: usize) -> String {
+    fn text(&self, (on, owed, needs): (usize, usize, usize)) -> String {
         let mut out = Vec::new();
         let mut part = |head: String, all: &[String], most: usize| {
             if all.is_empty() {
@@ -102,8 +116,20 @@ impl MorningDay {
             }
         };
         part(format!("**Today, {}**", self.date), &self.on, on);
+        part("**Late, or standing still**".into(), &self.owed, owed);
         part("**Theseus needs from you**".into(), &self.needs, needs);
         out.join("\n")
+    }
+}
+
+/// `“Chart the reef” is late: it was due Fri 18 Dec`.
+fn owed_line(w: &Word) -> String {
+    let title = theseus_protocol::today::one_line(&w.title, TITLE);
+    let what = theseus_protocol::today::one_line(&w.what, 160);
+    match w.kind {
+        Kind::Late => format!("\u{201c}{title}\u{201d} is late: {what}"),
+        Kind::Stuck => format!("\u{201c}{title}\u{201d} has stood for two days or more: {what}"),
+        Kind::UsedUp | Kind::Stood => format!("\u{201c}{title}\u{201d}: {what}"),
     }
 }
 
@@ -113,27 +139,35 @@ fn long(s: &str) -> usize {
 }
 
 /// The note's text: what the persona said and the night's own lines (`before`), then the day, as many of its lines as fit
-/// under a head of `head` characters. What stands before it is cut, by whole lines, only where it leaves no room by itself.
-pub(crate) fn fitted(before: &str, day: &MorningDay, head: usize) -> String {
+/// under a head of `head` characters; and how many of what is to be said once are in it. What stands before it is cut, by
+/// whole lines, only where it leaves no room by itself.
+pub(crate) fn fitted(before: &str, day: &MorningDay, head: usize) -> (String, usize) {
     let room = ROOM.saturating_sub(head);
     let before = whole_lines(before.trim_end(), room);
     if day.is_empty() {
-        return before;
+        return (before, 0);
     }
-    let (mut on, mut needs) = (day.on.len().min(ON), day.needs.len().min(NEEDS));
+    let mut most = (
+        day.on.len().min(ON),
+        day.owed.len().min(OWED),
+        day.needs.len().min(NEEDS),
+    );
     loop {
-        let text = day.text(on, needs);
+        let text = day.text(most);
         let gap = if before.is_empty() { 0 } else { 2 };
         if long(&before) + gap + long(&text) <= room {
-            return match before.is_empty() {
+            let whole = match before.is_empty() {
                 true => text,
                 false => format!("{before}\n\n{text}"),
             };
+            return (whole, most.1);
         }
-        match (on, needs) {
-            (0, 0) => return before,
-            (0, _) => needs -= 1,
-            _ => on -= 1,
+        // What is on goes first from its end; what is said once goes last.
+        match &mut most {
+            (0, 0, 0) => return (before, 0),
+            (on @ 1.., ..) => *on -= 1,
+            (_, _, needs @ 1..) => *needs -= 1,
+            (_, owed, _) => *owed -= 1,
         }
     }
 }
@@ -215,7 +249,7 @@ mod tests {
     }
 
     fn of(t: &TodayResult) -> MorningDay {
-        MorningDay::of(t, NOW, &|id| id == "kept")
+        MorningDay::of(t, NOW, &|id| id == "kept", &[])
     }
 
     /// A day with nothing brings nothing; what goes on, is late or asks brings nothing either, and stands in a note that
@@ -281,11 +315,54 @@ mod tests {
         assert_eq!(m.on, ["t2000 dentist: yours", "3000–3500 Tide"]);
         assert_eq!(m.needs, ["t5000 rope: yours"]);
         assert_eq!(
-            fitted("Good morning.", &m, 40),
+            fitted("Good morning.", &m, 40).0,
             "Good morning.\n\n**Today, Fri 25 Dec**\nt2000 dentist: yours\n3000–3500 Tide\n\
              **Theseus needs from you**\nt5000 rope: yours"
         );
-        assert!(!fitted("", &m, 40).starts_with('\n'));
+        assert!(!fitted("", &m, 40).0.starts_with('\n'));
+    }
+
+    fn word(kind: Kind, id: &str) -> Word {
+        Word {
+            kind,
+            id: id.into(),
+            title: id.to_uppercase(),
+            what: "it was due Fri 18 Dec".into(),
+            of: "1".into(),
+        }
+    }
+
+    /// What is late or stuck is said once, brings a note by itself, and is in it at no second place; the count says of which it
+    /// is, so that no more than that is marked as said.
+    #[test]
+    fn what_is_late_is_said_once_and_brings_a_note() {
+        let t = TodayResult {
+            late: vec![
+                item("old", Some(1), Stage::WithYou, false),
+                item("new", Some(2), Stage::WithYou, false),
+            ],
+            asks: vec![item("stuck", None, Stage::Blocked, true)],
+            ..day(vec![], vec![])
+        };
+        let owed = [word(Kind::Late, "new"), word(Kind::Stuck, "stuck")];
+        let m = MorningDay::of(&t, NOW, &|_| false, &owed);
+        assert!(m.brings && m.needs.is_empty());
+        assert_eq!(m.on, ["1 task is late"], "the one that was said before");
+        let (text, n) = fitted("", &m, 40);
+        assert_eq!(n, 2);
+        assert!(
+            text.contains("“NEW” is late: it was due Fri 18 Dec\n“STUCK” has stood"),
+            "{text}"
+        );
+        let many: Vec<Word> = (0..9).map(|i| word(Kind::Late, &format!("t{i}"))).collect();
+        let m = MorningDay::of(&day(vec![], vec![]), NOW, &|_| false, &many);
+        let (text, n) = fitted("", &m, 40);
+        assert_eq!((n, text.contains("and 3 more")), (6, true), "{text}");
+        assert_eq!(
+            fitted(&"x".repeat(1_890), &m, 40).1,
+            0,
+            "what does not fit is not said"
+        );
     }
 
     /// Whatever the titles, the night's lines and the head come to, it is one message that Discord takes, and what is left
@@ -298,20 +375,21 @@ mod tests {
                 .map(|i| format!("{i} {}", "\u{1f9ed}".repeat(80)))
                 .collect(),
             needs: vec!["What length?".into(); 9],
+            owed: vec![],
             brings: true,
         };
-        let text = fitted("Good morning.", &m, 60);
+        let (text, _) = fitted("Good morning.", &m, 60);
         assert!(long(&text) + 60 <= 2_000, "{}", long(&text));
         assert!(text.contains("more, on Work"), "{text}");
         let night = (0..200)
             .map(|i| format!("a change of the night {i}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let text = fitted(&night, &m, 60);
+        let (text, _) = fitted(&night, &m, 60);
         assert!(long(&text) + 60 <= 2_000);
         assert!(text.ends_with("more lines, in `theseus ledger`"), "{text}");
         // A little room left shows less of the day, never half a line.
-        let text = fitted(&"x".repeat(1_700), &m, 60);
+        let (text, _) = fitted(&"x".repeat(1_700), &m, 60);
         assert!(
             long(&text) + 60 <= 2_000 && text.contains("and 40 more, on Work"),
             "{text}"
