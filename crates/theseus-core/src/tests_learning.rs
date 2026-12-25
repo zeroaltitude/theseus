@@ -39,7 +39,7 @@ fn rig(script: Vec<Scripted>, tweak: impl FnOnce(&mut crate::Config)) -> Rig {
     rig_on(script, None, |c| {
         c.judge.enabled = true;
         c.judge.api_base = "http://127.0.0.1:9".into();
-        for (p, _) in crate::judge::WIRED {
+        for p in crate::judge::WIRED {
             c.judge.packs.insert((*p).into(), off());
         }
         c.secrets

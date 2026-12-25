@@ -7,7 +7,7 @@ const row = (at: number, data: Record<string, unknown>) =>
   ({ position: at, at_unix_ms: at, kind: 'judge.call', session_id: 'ses_a', turn_id: 'turn_a', data }) as any
 
 const answered = (id: string, cls: string, ms: number, extra: Record<string, unknown> = {}) => row(1, {
-  id, pack: 'loop.v1', version: 1, mode: 'shadow', outcome: { outcome: 'answered' }, cost_micros: 90,
+  id, pack: 'loop.v1', version: 1, mode: 'live', outcome: { outcome: 'answered' }, cost_micros: 90,
   timing: { total_ms: ms }, context: { class: cls }, disagrees: false,
   answers: [{
     question: 'work_state',
@@ -18,19 +18,19 @@ const answered = (id: string, cls: string, ms: number, extra: Record<string, unk
 })
 
 test('a judgment in short says what Jev answered and whether it agrees', () => {
-  assert.equal(line(judged(answered('jdg_1', 'reply', 400))), 'Jev (shadow): complete 0.93 · agrees')
-  assert.equal(line(judged(answered('jdg_2', 'reply', 400, { disagrees: true }))), 'Jev (shadow): complete 0.93 · disagrees')
-  assert.equal(line(judged(answered('jdg_3', 'reply', 400, { model_drift: true }))), 'Jev (shadow): complete 0.93 · drift, not acted on')
-  const failed = judged(row(2, { id: 'jdg_4', pack: 'loop.v1', mode: 'shadow', outcome: { outcome: 'failed', class: 'timeout' } }))
-  assert.equal(line(failed), 'Jev (shadow): failed · timeout')
-  const skipped = judged(row(3, { id: 'jdg_5', pack: 'loop.v1', mode: 'shadow', outcome: { outcome: 'skipped', reason: 'shed' } }))
-  assert.equal(line(skipped), 'Jev (shadow): skipped · shed')
+  assert.equal(line(judged(answered('jdg_1', 'reply', 400))), 'Jev (live): complete 0.93 · agrees')
+  assert.equal(line(judged(answered('jdg_2', 'reply', 400, { disagrees: true }))), 'Jev (live): complete 0.93 · disagrees')
+  assert.equal(line(judged(answered('jdg_3', 'reply', 400, { model_drift: true }))), 'Jev (live): complete 0.93 · drift, not acted on')
+  const failed = judged(row(2, { id: 'jdg_4', pack: 'loop.v1', mode: 'live', outcome: { outcome: 'failed', class: 'timeout' } }))
+  assert.equal(line(failed), 'Jev (live): failed · timeout')
+  const skipped = judged(row(3, { id: 'jdg_5', pack: 'loop.v1', mode: 'live', outcome: { outcome: 'skipped', reason: 'shed' } }))
+  assert.equal(line(skipped), 'Jev (live): skipped · shed')
 })
 
 test('a pack counts its calls and cost, and times them by class over the ones that reached Jev', () => {
   const js = [
     answered('a', 'reply', 100), answered('b', 'reply', 300), answered('c', 'tools', 900, { disagrees: true }),
-    row(4, { id: 'd', pack: 'loop.v1', version: 1, mode: 'shadow', outcome: { outcome: 'skipped', reason: 'shed' }, context: { class: 'reply' }, timing: { total_ms: 0 } }),
+    row(4, { id: 'd', pack: 'loop.v1', version: 1, mode: 'live', outcome: { outcome: 'skipped', reason: 'shed' }, context: { class: 'reply' }, timing: { total_ms: 0 } }),
   ].map(judged)
   const [p] = packStats(js)
   assert.deepEqual(
@@ -55,9 +55,9 @@ test('a trace names each judgment its turn dispatched, and the loop it judged', 
   const trace = {
     name: 'turn', kind: 'turn', start_us: 0, children: [
       { name: 'loop 0', kind: 'loop', start_us: 10, children: [] },
-      { name: 'judge', kind: 'mark', start_us: 90, attrs: { pack: 'loop.v1', point: 'loop_end', mode: 'shadow', judgment: 'jdg_1', loop: 0 } },
+      { name: 'judge', kind: 'mark', start_us: 90, attrs: { pack: 'loop.v1', point: 'loop_end', mode: 'live', judgment: 'jdg_1', loop: 0 } },
     ],
   }
-  assert.deepEqual(marksOf(trace), [{ judgment: 'jdg_1', pack: 'loop.v1', point: 'loop_end', mode: 'shadow', loop: 0, at: 90 }])
+  assert.deepEqual(marksOf(trace), [{ judgment: 'jdg_1', pack: 'loop.v1', point: 'loop_end', mode: 'live', loop: 0, at: 90 }])
   assert.deepEqual(marksOf(null), [])
 })

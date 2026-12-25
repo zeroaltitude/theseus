@@ -57,7 +57,7 @@ index has a gap the walk waits, since a hole and a removed row look alike.
 - **The floor**: `displayed = min(reading, floor)`. An open hard signal floors the display at 2, a chain failure or
   the owner's Lock at 1. A confused or persuaded judgment cannot show better than the floor. The judge's 1 counts only
   with two or more hard signals open (or the floor at 1); otherwise it reads as 2.
-- **When the judge does not answer** (a time-out, a refusal, a malformed answer, the pack off or in shadow): the
+- **When the judge does not answer** (a time-out, a refusal, a malformed answer, the pack off): the
   display is `min(floor, 3)` while any signal is open, said as "the judge did not answer". Never a silent 4.
 - **Only the owner and time improve it.** A new reading can only worsen the display; only a reading made after the
   owner's acknowledgement may improve it.
@@ -100,7 +100,7 @@ session) read as Watch, as before the retune, and once a holdout case labelled n
 of surprises) read as Watch. The holdout was synthetic: every real window carried the same label, so
 none was held out of the tuning.
 
-**The shadow replay.** `theseus-sim defcon-replay --wal <state>/store/wal` reads the store's WAL
+**The replay.** `theseus-sim defcon-replay --wal <state>/store/wal` reads the store's WAL
 read-only (the daemon may be running), and for windows ending every six hours over the last 30 days runs the
 classifier and the floor over each window. It approximates the tender's open set rather than replaying its history:
 a soft signal counts as open for 24 hours after its own row (the tender counts quiet from the newest signal, and holds

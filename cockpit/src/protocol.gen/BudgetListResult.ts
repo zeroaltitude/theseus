@@ -19,7 +19,7 @@ executions: Array<BudgetRow>, totals: BudgetTotals,
  */
 config_limit_usd: number, 
 /**
- * The judge's shadow budget for the local day (`[judge]`), a budget of
+ * The judge's budget for the local day (`[judge]`), a budget of
  * its own that no session's spends from.
  */
 judge?: JudgeDayBudget, 

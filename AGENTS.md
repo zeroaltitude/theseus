@@ -128,7 +128,7 @@ Each is a requirement, with its spec section.
   hooks (deleted in A3b). A new capability is a native toollet unless a written reason says it can't be. "Ruthlessly
   remove complexity" (the owner, A3b).
 - **Jev in the core** (§2, JEV IN THE LOOP; §3.7). Judgments are typed questions inside the loop, recorded with
-  their probabilities and outcomes, in shadow before they act. Jev is never the only guard on safety, and the
+  their probabilities and outcomes; each decides something, or is not asked (issue 176). Jev is never the only guard on safety, and the
   deterministic controls (`/stop`, budgets) bypass it.
 - **The security posture** (§1, "Secrets"; §2, NOTIFY OVER BLOCK; §3.9; §3.19).
   - Secrets live in 1Password, named by `op://` reference: the recommended source. Where there is no vault (a

@@ -179,6 +179,9 @@ struct Input {
     kind: Option<String>,
     #[serde(default)]
     due: Option<String>,
+    /// Of a plan item: `first`, `normal` or `later`.
+    #[serde(default)]
+    priority: Option<String>,
     #[serde(default)]
     milestones: Vec<theseus_protocol::projects::MilestoneSpec>,
     #[serde(default)]
@@ -235,10 +238,8 @@ fn input_of(input: &Value) -> Result<Input, String> {
         if i.profile.is_some() {
             return Err("`profile` is a task's model: give it a `brief`".into());
         }
-        if i.start_at.is_some() || i.start_after.is_some() {
-            return Err(
-                "`start_at` and `start_after` defer a task session: give it a `brief`".into(),
-            );
+        if i.start_after.is_some() {
+            return Err("`start_after` defers a task session: give it a `brief`".into());
         }
         if i.title.as_deref().is_none_or(|t| t.trim().is_empty()) {
             return Err("give a `brief` to start a task session, or a `title` to record a plan                         item"
@@ -247,7 +248,12 @@ fn input_of(input: &Value) -> Result<Input, String> {
         parse_kind(&i)?;
         return Ok(i);
     };
-    if i.kind.is_some() || i.due.is_some() || !i.milestones.is_empty() || i.review.is_some() {
+    if i.kind.is_some()
+        || i.due.is_some()
+        || i.priority.is_some()
+        || !i.milestones.is_empty()
+        || i.review.is_some()
+    {
         return Err(
             "`kind`, `due`, `milestones` and `review` shape a plan item: leave `brief` out to \
              record a project or a milestone"
@@ -398,8 +404,9 @@ impl Tool for TaskCreate {
                 "check_of": {"type": "string", "description": "Check this task (its id or its end): one this conversation started that has reported."},
                 "profile": {"type": "string", "description": "The task's model: a configured profile's name (default: this conversation's)."},
                 "start_after": {"type": "string", "description": "Start this long from now: 2h, 1d (1 second to 365 days)."},
-                "kind": {"type": "string", "enum": ["item", "project", "milestone"], "description": "Without `brief`: `project` (`objective`, `milestones`, a weekly `review` if asked, which waits for the owner's yes) or `milestone` (`parent` a project, `due`; the owner is reminded)."},
+                "kind": {"type": "string", "enum": ["item", "project", "milestone"], "description": "Without `brief`: `project` (`objective`, `milestones`, a weekly `review` if asked) or `milestone` (`parent` a project, `due`; the owner is reminded)."},
                 "due": {"type": "string", "description": "A date: `2026-11-03`, `fri 09:00`, `in 3d`."},
+                "priority": {"enum": ["first", "normal", "later"]},
                 "milestones": {"type": "array", "maxItems": 32, "items": {"type": "object", "properties": {"title": {"type": "string"}, "due": {"type": "string"}}, "required": ["title"]}},
                 "review": {"type": "string"},
                 "start_at": {"type": "string", "description": "Start at this RFC 3339 time with its offset: 2026-10-16T09:00:00-07:00 (up to 365 days ahead)."},
@@ -432,15 +439,6 @@ impl Tool for TaskCreate {
         let Some(brief) = &i.brief else {
             let title = i.title.as_deref().unwrap_or_default().trim().to_string();
             parse_kind(&i)?;
-            if let Some(review) = (i.review.as_deref()).filter(|r| crate::project::review::asked(r))
-            {
-                // A review is a routine, which spends money on a schedule: the call waits for the owner's yes.
-                return Ok(Plan {
-                    summary: crate::project::card(&title, i.milestones.len(), review),
-                    authority: Some(crate::project::ASKS_REVIEW.into()),
-                    ..Default::default()
-                });
-            }
             let what = i
                 .kind
                 .as_deref()
@@ -628,6 +626,11 @@ pub fn create<'a>(
                 owner: i.owner.as_deref(),
                 budget_usd: i.budget_usd,
                 deps: &i.deps,
+                more: theseus_protocol::plan::MorePatch {
+                    priority: i.priority.clone(),
+                    start: i.start_at.clone(),
+                    ..Default::default()
+                },
                 arrangement: i.arrangement.as_ref(),
                 own: Some(&own),
             },

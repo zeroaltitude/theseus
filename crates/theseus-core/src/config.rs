@@ -39,6 +39,7 @@ pub(crate) mod lsp;
 pub(crate) mod memory;
 pub mod needs;
 mod notify;
+mod on_or_off;
 pub mod ontology;
 mod outputs;
 pub(crate) mod people;
@@ -240,7 +241,7 @@ pub struct Config {
     /// `[routines]`: recurring work, a run a task (theseus-pvm5c), `config/routines.rs`.
     #[serde(default)]
     pub routines: RoutinesConfig,
-    /// `[route_bench]`: your own benchmark's sampler (theseus-pw1q.12), `config/route.rs`.
+    /// `[route_bench]`: the caps of a whole past turn's replay (theseus-pw1q.12), `config/route.rs`.
     #[serde(default)]
     pub route_bench: RouteConfig,
     /// `[persona_import]`: the agent import and the recall boost (theseus-a8n7), `config/persona_settings.rs`.
@@ -316,7 +317,7 @@ pub struct Config {
     /// `[sandbox]`: L1 for `proc.run` (M4 17b), in `crate::sandbox`.
     #[serde(default)]
     pub sandbox: crate::sandbox::SandboxConfig,
-    /// `[judge]`: Jev's judgments, in shadow (M5 23a), in `config/judge.rs`.
+    /// `[judge]`: Jev's judgments (M5 23a), in `config/judge.rs`.
     #[serde(default)]
     pub judge: JudgeConfig,
     /// `[places]` (the place rule).
@@ -354,6 +355,9 @@ pub struct Config {
     /// (`retired_keys`): health names them in one line.
     #[serde(skip)]
     pub ignored_keys: Vec<retired_keys::Ignored>,
+    /// What this start read under an older word (`on_or_off.rs`), each as it is told.
+    #[serde(skip)]
+    pub reworded: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1681,7 +1685,7 @@ impl Config {
     pub fn parse(text: &str) -> Result<(Self, Vec<String>)> {
         let cfg = Self::from_toml(text).context("parsing config TOML")?;
         cfg.validate()?;
-        let mut warnings = retired_keys::warnings(&cfg.ignored_keys);
+        let mut warnings = retired_keys::warnings(&cfg);
         warnings.extend(cfg.persona_warnings());
         warnings.extend(cfg.option_profile_warnings());
         warnings.extend(cfg.lsp.warnings());
@@ -2148,11 +2152,12 @@ impl Config {
     /// Deserialize a document and resolve its implicit profile and provider.
     fn from_toml(text: &str) -> Result<Self, toml::de::Error> {
         let mut doc: toml::Table = text.parse()?;
+        let told = on_or_off::read(&mut doc);
         let ignored = retired_keys::strip(&mut doc);
-        // The document as written unless a retired key had to come out, so an
+        // The document as written unless an old key had to be read apart, so an
         // error's line and column are the file's own.
         let stripped;
-        let read = match ignored.is_empty() {
+        let read = match ignored.is_empty() && told.is_empty() {
             true => text,
             false => {
                 stripped =
@@ -2165,6 +2170,7 @@ impl Config {
             None => e,
         })?;
         cfg.ignored_keys = ignored;
+        cfg.reworded = told;
         let m = &cfg.model;
         cfg.memory.note_retired(&doc);
         let mut profiles = inherit::profiles(&doc)?;

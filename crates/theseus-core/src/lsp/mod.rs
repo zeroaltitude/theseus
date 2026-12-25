@@ -33,6 +33,7 @@ mod hub;
 mod lang;
 mod meta;
 mod mirror;
+mod names;
 mod overlay;
 pub mod own;
 mod pointers;

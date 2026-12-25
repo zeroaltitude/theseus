@@ -240,6 +240,7 @@ pub(crate) fn life_with(dir: &Path, tweak: impl FnOnce(&mut crate::rpc::Parts)) 
     let mut parts = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
     tweak(&mut parts);
     let core = Core::build(parts).unwrap();
+    crate::tests_judge::warm(&core);
     // A DM's person is its owner once the binding binds it (the place rule).
     core.runner.place_rule.bind_one(crate::places::BoundPlace {
         target: TARGET.into(),

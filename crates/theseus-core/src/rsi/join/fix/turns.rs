@@ -198,7 +198,7 @@ pub(crate) async fn within(
 }
 
 /// One turn in a new `"self"` session opened for `role`: its output, cost, profile and model.
-async fn turn(
+pub(in crate::rsi::join) async fn turn(
     core: &Arc<Core>,
     role: Role,
     label: String,

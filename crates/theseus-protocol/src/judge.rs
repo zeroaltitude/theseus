@@ -13,9 +13,7 @@ use serde::{Deserialize, Serialize};
 pub struct JudgeHealth {
     /// Whether the judge is on. Off: nothing below is counted.
     pub enabled: bool,
-    /// `[judge] max_mode`: the ceiling on every pack.
-    pub max_mode: String,
-    /// Each wired pack and the mode it runs in now (`loop.v1: shadow`).
+    /// Each wired pack, on (`loop.v1: live`) or off.
     pub packs: Vec<String>,
     /// The circuit breaker: `closed`, `open (Ns left)`, `half_open`, or
     /// `idle` before the first judgment builds the client.
@@ -30,15 +28,16 @@ pub struct JudgeHealth {
     /// Judgments that reached Jev today, and those that failed there.
     pub calls_today: u64,
     pub failed_today: u64,
-    /// Judgments skipped today without a call: the shadow budget's pause,
+    /// Judgments skipped today without a call: the day budget's pause,
     /// shedding, the breaker, an unsettled key.
     pub skipped_today: u64,
-    /// What shadow judgments spent today, and the day's limit, in dollars.
+    /// What the judge spent today, and the day's limit, in dollars.
     pub spend_today_usd: f64,
-    pub shadow_limit_usd: f64,
-    /// Shadow is paused until midnight: it passed 70% of the day's limit (live runs on to the limit).
+    #[serde(default, alias = "shadow_limit_usd")]
+    pub limit_usd: f64,
+    /// Nothing more is asked until midnight: the day's budget is spent.
     pub paused: bool,
-    /// Shadow judgments shed for want of an in-flight permit since the
+    /// Judgments nobody waited for that were shed for want of an in-flight permit since the
     /// client was built (23b).
     #[serde(default)]
     pub shed: u64,
@@ -137,7 +136,7 @@ pub struct JudgeScored {
     pub pack: String,
     /// The judgment's id, its `judge.call` row's key.
     pub judgment: String,
-    /// The judgment's mode: `live`, or `shadow` as the ladder had it.
+    /// The judgment's mode: `live`, or `canary`.
     pub mode: String,
     /// `risky`'s probability, 0 to 1.
     pub risky: f64,
@@ -242,10 +241,10 @@ mod tests {
         );
         let s = JudgeScored {
             percent: percent(0.12),
-            mode: "shadow".into(),
+            mode: "canary".into(),
             ..Default::default()
         };
-        assert_eq!(s.line(), "risk 12% (shadow)");
+        assert_eq!(s.line(), "risk 12% (canary)");
         let mut n = JudgeNoticed {
             percent: 95,
             ..Default::default()

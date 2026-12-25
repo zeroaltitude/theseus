@@ -81,7 +81,6 @@ async fn refused(
         profile: "haiku".into(),
         effort: None,
         scope: None,
-        compare: Some(false),
     };
     assert!(core.turn_replay(p, "cli").await.is_err(), "not replayed");
     assert_eq!(requests(), sent, "no model was called");

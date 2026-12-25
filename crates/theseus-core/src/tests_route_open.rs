@@ -122,7 +122,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
         (w.choice.as_str(), w.confidence, w.sure),
         ("coding", 0.88, true)
     );
-    let s = v.split.as_ref().expect("the split answer");
+    let s = crate::judge::inbound::split_of(&all).expect("the split answer");
     assert_eq!(
         (s.choice.as_str(), s.confidence, s.sure),
         ("splits_by_area", 0.77, true)
@@ -140,8 +140,8 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
     );
     // A family judgment that did not answer leaves its field out, and the model's verdict stands.
     let v = crate::judge::inbound::verdict_of(std::slice::from_ref(&route), "trn_1").unwrap();
-    assert!(v.effort.is_none() && v.work.is_none() && v.split.is_none());
-    // No route verdict, no verdict, whatever the others said (a pinned turn asks none of them).
+    assert!(v.effort.is_none() && v.work.is_none());
+    // No route verdict, no verdict, whatever the others said.
     assert!(crate::judge::inbound::verdict_of(&[effort, work, split], "trn_1").is_none());
     // A pinned turn asks no model and no effort but still asks persona, and its answer stands
     // (theseus-7l8lr.2, omnibus pass 2 F1: a pinned judgment once had no verdict at all).
@@ -156,7 +156,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
     let j = judgment(vec![choice("mode", "chat", 0.95)], false);
     let v = crate::judge::inbound::verdict(&j, "trn_1").unwrap();
     assert_eq!(v.mode, "chat");
-    assert!(v.model.is_none() && v.work.is_none() && v.split.is_none());
+    assert!(v.model.is_none() && v.work.is_none());
 }
 
 // ------------------------------------------------------------------ the turn
@@ -517,7 +517,6 @@ async fn a_pinned_turn_with_one_persona_asks_the_route_pack_nothing_and_runs_on_
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.97);
     let o = open(&jev, 1, |_| {});
-    o.r.core.runner.judge.pins_wait_for_verdicts();
     let res = turn(
         &o.r.core,
         None,
@@ -603,8 +602,6 @@ async fn a_pinned_turn_with_a_personal_answer_runs_on_its_pin() {
     personal(&jev, "elicit", 0.95);
     let o = open(&jev, 1, |_| {});
     bind_owner_dm(&o);
-    // A pin does not wait for its verdict; the test has it wait, so the verdict has come.
-    o.r.core.runner.judge.pins_wait_for_verdicts();
     let res = turn(&o.r.core, None, ASK_PERSONAL, Some("fable")).await;
     assert_eq!(o.r.claude.requests()[0].model, "claude-fable-5-2");
     assert_eq!(res.route.as_ref().unwrap().reason, "pinned");
@@ -630,7 +627,6 @@ async fn a_shared_place_turn_marked_personal_is_answered_and_its_request_sent() 
     personal(&jev, "elicit", 0.95);
     let o = open(&jev, 1, |_| {});
     bind_owner_dm(&o);
-    o.r.core.runner.judge.pins_wait_for_verdicts();
     let rec = crate::session::SessionRecord::new(SessionKind::Conversation, None);
     o.r.core.store.put_session(&rec.session_id, &rec).unwrap();
     o.r.core

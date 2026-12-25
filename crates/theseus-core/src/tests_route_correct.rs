@@ -334,11 +334,28 @@ async fn a_reaction_and_a_press_are_the_owners_alone() {
     assert!(e.message.contains("names no profile"), "{}", e.message);
 }
 
-/// No Jev request on the turn path: a turn a typed correction steers asks Jev
-/// what a plain message's turn asks, and nothing more (the review's check of
-/// the claim).
+/// He corrects, then picks a model by hand: his later word stands, and the correction does not come back once the pin
+/// is gone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_correction_asks_jev_nothing_a_plain_turn_does_not() {
+async fn a_pin_after_a_correction_ends_the_correction() {
+    let jev = FakeJev::start().unwrap();
+    mode(&jev, "chat", 0.95);
+    let r = rig(Some(&jev), 3, owned);
+    let one = ask(&r.core, None, PARSER).await;
+    let sid = one.session_id.clone();
+    assert!(correct(&r.core, &sid, "fable").await.error.is_none());
+    let pinned =
+        crate::tests_route::turn(&r.core, Some(&sid), "and the docs?", Some("haiku")).await;
+    assert_eq!(pinned.route.unwrap().reason, "pinned");
+    let after = ask(&r.core, Some(&sid), "and the tests for it?").await;
+    assert_ne!(after.route.unwrap().source.as_deref(), Some("correction"));
+}
+
+/// A turn a typed correction steers asks Jev no route, no effort, no work and
+/// no focus (issue 176): what is left is the message's own batch and its
+/// split, both of which a plain message's turn asks too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_corrected_turn_asks_less_than_a_plain_one() {
     let jev = FakeJev::start().unwrap();
     mode(&jev, "chat", 0.95);
     let r = rig(Some(&jev), 4, owned);
@@ -370,12 +387,25 @@ async fn a_correction_asks_jev_nothing_a_plain_turn_does_not() {
     ask(&r.core, Some(&sid), "and what about the tests for it?").await;
     let plain = settled().await;
     assert_eq!(rows(&r.core, "route.corrected").len(), 1);
-    assert_eq!(
-        corrected - before,
-        plain - corrected,
-        "the correcting turn asked Jev {} requests, a plain one {}",
-        corrected - before,
-        plain - corrected
+    let asked = |from: usize, to: usize| {
+        let mut packs: Vec<String> = (jev.seen()[from..to].iter())
+            .flat_map(|s| s.body["questions"].as_object().unwrap().clone())
+            .map(|(q, _)| q.split('/').next().unwrap().to_string())
+            .collect();
+        packs.sort();
+        packs.dedup();
+        packs
+    };
+    let (of_corrected, of_plain) = (asked(before, corrected), asked(corrected, plain));
+    assert!(of_corrected.contains(&"split.v1".to_string()));
+    for gone in ["route.v24", "effort.v2", "work.v1"] {
+        let gone = gone.to_string();
+        assert!(!of_corrected.contains(&gone), "{of_corrected:?}");
+        assert!(of_plain.contains(&gone), "{of_plain:?}");
+    }
+    assert!(
+        of_corrected.iter().all(|p| of_plain.contains(p)),
+        "{of_corrected:?} beside {of_plain:?}"
     );
 }
 

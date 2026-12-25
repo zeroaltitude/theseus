@@ -9,11 +9,7 @@ export type JudgeHealth = {
  */
 enabled: boolean, 
 /**
- * `[judge] max_mode`: the ceiling on every pack.
- */
-max_mode: string, 
-/**
- * Each wired pack and the mode it runs in now (`loop.v1: shadow`).
+ * Each wired pack, on (`loop.v1: live`) or off.
  */
 packs: Array<string>, 
 /**
@@ -35,20 +31,20 @@ day: string,
  */
 calls_today: number, failed_today: number, 
 /**
- * Judgments skipped today without a call: the shadow budget's pause,
+ * Judgments skipped today without a call: the day budget's pause,
  * shedding, the breaker, an unsettled key.
  */
 skipped_today: number, 
 /**
- * What shadow judgments spent today, and the day's limit, in dollars.
+ * What the judge spent today, and the day's limit, in dollars.
  */
-spend_today_usd: number, shadow_limit_usd: number, 
+spend_today_usd: number, limit_usd: number, 
 /**
- * Shadow is paused until midnight: it passed 70% of the day's limit (live runs on to the limit).
+ * Nothing more is asked until midnight: the day's budget is spent.
  */
 paused: boolean, 
 /**
- * Shadow judgments shed for want of an in-flight permit since the
+ * Judgments nobody waited for that were shed for want of an in-flight permit since the
  * client was built (23b).
  */
 shed: number, 

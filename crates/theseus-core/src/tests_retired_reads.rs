@@ -96,7 +96,7 @@ async fn a_retired_familys_records_are_still_listed_and_reported() {
         .ladder()
         .write(PackModeRow {
             pack: "role.v1".into(),
-            mode: Rung::Shadow.as_str().into(),
+            mode: "shadow".into(),
             from: Rung::Off.as_str().into(),
             who: "owner".into(),
             by: "owner".into(),
@@ -112,7 +112,7 @@ async fn a_retired_familys_records_are_still_listed_and_reported() {
         .write(PackModeRow {
             pack: "recall_cross.v1".into(),
             mode: Rung::Live.as_str().into(),
-            from: Rung::Shadow.as_str().into(),
+            from: "shadow".into(),
             who: "owner".into(),
             by: "owner".into(),
             via: "promote".into(),

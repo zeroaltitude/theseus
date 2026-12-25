@@ -279,13 +279,14 @@ async fn an_open_task_follows_a_cheaper_verdict_down_at_once() {
     assert!(down - up >= 3, "up for the loops between: {models:?}");
 }
 
-/// A task's brief and each checkpoint ask the work question beside the model and the effort
-/// (theseus-h66v4.6 fix pass, F5). The work label is what gives a turn the Deep tier, the coding
+/// A task's brief asks the work question beside the model and the effort (theseus-h66v4.6 fix pass, F5), and a
+/// checkpoint the model and the effort alone: nothing reads the work there (issue 176), nor the reply's shape at
+/// either. The work label is what gives a turn the Deep tier, the coding
 /// hint and the narrow reads; a task turn that never asked it got none of them, where route.v8's
 /// `deep_coding` task brief got all three. A task's message is its parent's brief, so the split
 /// question is not asked of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_open_task_asks_the_work_question_at_its_brief_and_each_checkpoint() {
+async fn an_open_task_asks_the_work_question_at_its_brief_and_not_at_a_checkpoint() {
     let t = task_with_open(
         loops(12, 0),
         None,
@@ -314,10 +315,10 @@ async fn an_open_task_asks_the_work_question_at_its_brief_and_each_checkpoint() 
     );
     assert!(model >= 2, "the brief and a checkpoint at least: {model}");
     assert!(effort >= 2, "the effort beside the model: {effort}");
-    assert!(
-        work >= 2,
-        "the work label beside the model, at the brief and at a checkpoint: {work}"
-    );
+    assert_eq!(work, 1, "the work label at the brief alone");
+    for shape in ["route.v24/tools", "route.v24/history"] {
+        assert_eq!(asked(shape), 0, "{shape}");
+    }
     assert_eq!(
         asked("split.v1/split"),
         0,

@@ -38,16 +38,16 @@ struct Row {
 
 /// A listed person's proposal's row: the held person (its id), or a new
 /// person's folded name.
-fn key_of(o: &Ontology, p: &OntologyProposal) -> Option<(String, Option<CategoryId>)> {
-    let who = p.person.as_ref()?;
+fn key_of(o: &Ontology, p: &OntologyProposal) -> (String, Option<CategoryId>) {
+    let who = &p.person;
     let held = match who.new {
         false => p.topic.as_deref().and_then(|t| CategoryId::parse(t).ok()),
         true => super::proposals::held_for(o, &who.name, &who.handles),
     };
-    Some(match held {
+    match held {
         Some(id) => (id.to_string(), Some(id)),
         None => (format!("name:{}", people::fold(&who.name)), None),
-    })
+    }
 }
 
 /// A name's words of two letters or more, folded.
@@ -58,23 +58,17 @@ fn words(name: &str) -> Vec<String> {
         .collect()
 }
 
-/// The topics' proposals as listed, and the people's rows: each whose best
-/// proposal reaches `min`, most sessions first.
+/// The people's rows: each whose best proposal reaches `min`, most sessions
+/// first.
 pub(super) fn group(
     o: &Ontology,
     not: &NotPeople,
     listed: Vec<OntologyProposal>,
     min: f64,
-) -> (Vec<OntologyProposal>, Vec<OntologyPersonProposals>) {
-    let mut topics = Vec::new();
+) -> Vec<OntologyPersonProposals> {
     let mut rows: BTreeMap<String, Row> = BTreeMap::new();
     for p in listed {
-        let Some((key, held)) = key_of(o, &p) else {
-            if p.confidence >= min {
-                topics.push(p);
-            }
-            continue;
-        };
+        let (key, held) = key_of(o, &p);
         rows.entry(key)
             .or_insert_with(|| Row {
                 held,
@@ -105,7 +99,7 @@ pub(super) fn group(
             .cmp(&(a.sessions, a.judgments.len()))
             .then_with(|| a.name.cmp(&b.name))
     });
-    (topics, out)
+    out
 }
 
 /// A row's name: the held person's, or the name most of its proposals give
@@ -121,10 +115,8 @@ fn name_of(o: &Ontology, r: &Row) -> String {
 fn surface(ps: &[OntologyProposal]) -> Option<String> {
     let mut counts: HashMap<&str, (usize, usize)> = HashMap::new();
     for (i, p) in ps.iter().enumerate() {
-        if let Some(who) = &p.person {
-            let e = counts.entry(who.name.trim()).or_insert((0, i));
-            e.0 += 1;
-        }
+        let e = counts.entry(p.person.name.trim()).or_insert((0, i));
+        e.0 += 1;
     }
     counts
         .into_iter()
@@ -218,19 +210,15 @@ fn finish(o: &Ontology, key: String, r: Row) -> OntologyPersonProposals {
         .collect();
     let handles: BTreeSet<String> = all
         .iter()
-        .filter_map(|p| p.person.as_ref())
-        .flat_map(|w| w.handles.iter().cloned())
+        .flat_map(|p| p.person.handles.iter().cloned())
         .collect();
     let first_names: BTreeSet<String> = r
         .first
         .iter()
-        .filter_map(|p| p.person.as_ref().map(|w| w.name.trim().to_string()))
+        .map(|p| p.person.name.trim().to_string())
         .collect();
     let conf = all.iter().map(|p| p.confidence);
-    let real: Vec<f64> = all
-        .iter()
-        .filter_map(|p| p.person.as_ref().and_then(|w| w.real))
-        .collect();
+    let real: Vec<f64> = all.iter().filter_map(|p| p.person.real).collect();
     OntologyPersonProposals {
         kind: theseus_protocol::person_kind(),
         real_min: real.iter().copied().reduce(f64::min),
@@ -247,10 +235,7 @@ fn finish(o: &Ontology, key: String, r: Row) -> OntologyPersonProposals {
         confidence_max: conf.fold(0.0, f64::max),
         bands,
         handles: handles.into_iter().collect(),
-        role_line: r
-            .members
-            .iter()
-            .find_map(|p| p.person.as_ref().and_then(|w| w.role_line.clone())),
+        role_line: r.members.iter().find_map(|p| p.person.role_line.clone()),
         titles,
         first_names: first_names.into_iter().collect(),
         ambiguous: r.ambiguous,

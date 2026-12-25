@@ -143,7 +143,7 @@ pub struct ContentUnjudged<'a> {
     pub kind: ItemKind,
     pub source: &'a str,
     /// `refused` (the day's budget), `failed` (the call, twice), `unbuilt` (the
-    /// state or the client would not build), `shadow` (the pack's mode).
+    /// state or the client would not build).
     pub why: &'a str,
 }
 

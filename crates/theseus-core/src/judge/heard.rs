@@ -3,7 +3,7 @@
 //! noise, when the engine's rules would make a turn of it and it began over
 //! Theseus's speech, just after it, or at the join. The engine waits for the
 //! verdict at most `[voice] judge_ms`, so the state is built and its blob
-//! staged off the worker and the shadow budget's frame is written beside the
+//! staged off the worker and the day budget's frame is written beside the
 //! call (theseus-otny), as at the turn's stop. A verdict the engine did not
 //! wait for is still recorded; its judgment is the sink's `judge.call` row,
 //! scoped `judge:heard`, with the call's own time.
@@ -15,7 +15,7 @@ use serde_json::json;
 use theseus_judge::band::Top;
 pub use theseus_judge::builders::{HeardInput, HeardOverlap};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 
@@ -57,10 +57,7 @@ impl HeardVerdict {
             judgment: j.id.clone(),
             choice: choice.clone(),
             p,
-            acts: j.actionable()
-                && j.mode != Mode::Shadow
-                && a.band.is_act()
-                && a.band.top == Top::Choice(choice.clone()),
+            acts: j.actionable() && a.band.is_act() && a.band.top == Top::Choice(choice.clone()),
         })
     }
 }
@@ -72,7 +69,7 @@ impl JudgeService {
     /// Dropping the future leaves the call to finish and be recorded.
     pub async fn judge_heard(&self, session: &str, input: HeardInput) -> Option<HeardVerdict> {
         // The version standing in heard.v1's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
@@ -102,24 +99,23 @@ impl JudgeService {
         let place = input.place.clone();
         let input = Input::Heard(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": session, "purpose": "voice", "baseline": "rules", "blob": blob,
             "place": place, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let ask = Ask::new(pack, &state, mode, context);
         let need = built
             .judge
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
 }

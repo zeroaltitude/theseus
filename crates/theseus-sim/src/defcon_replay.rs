@@ -1,4 +1,4 @@
-//! `theseus-sim defcon-replay` (issue 87, slice 4; design note "Work hosts", §4.4): DEFCON's shadow replay over the
+//! `theseus-sim defcon-replay` (issue 87, slice 4; design note "Work hosts", §4.4): DEFCON's replay over the
 //! owner's real ledger, for the benchmark the design asks before the judge ships, which has NOT been done yet.
 //!
 //! It reads a store's WAL **read-only** (the frames as recovery checks them; no lock, no write, the daemon may be
@@ -180,7 +180,7 @@ fn case_name(w: &Window) -> String {
 /// The report: counts, levels and kinds only.
 pub fn report(windows: &[Window], read: &Read, days: u64) -> String {
     let mut s = format!(
-        "DEFCON shadow replay over the last {days} days: {} signal rows read, {} ledger rows did not decode, {} windows\n",
+        "DEFCON replay over the last {days} days: {} signal rows read, {} ledger rows did not decode, {} windows\n",
         read.rows.iter().filter(|r| r.kind != "defcon.acked").count(),
         read.undecoded,
         windows.len()

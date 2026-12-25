@@ -164,7 +164,7 @@ const JUDGE_DURATION: Instrument = Instrument {
 const JUDGE_ON_PATH: Instrument = Instrument {
     name: "theseus.judge.on_path_ms",
     description:
-        "What each judgment kept its turn waiting (0 in shadow), by pack and workload class",
+        "What each judgment kept its turn waiting (0: none waited), by pack and workload class",
     unit: "ms",
     kind: Kind::Histogram,
 };

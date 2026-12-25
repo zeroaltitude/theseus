@@ -210,7 +210,7 @@ pub struct ContextExplainResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub unbuilt: Option<String>,
-    /// The turn's recalls (its `recall.shadow` manifests, each admitted
+    /// The turn's recalls (its `recall.ran` manifests, each admitted
     /// node's excerpt filled to a private place), and each recalled
     /// session's place.
     pub recalls: Vec<RecallManifest>,

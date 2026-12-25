@@ -1,14 +1,13 @@
 //! Whole-turn replays through the whole core (own-benchmark part (c),
 //! theseus-pw1q.20): a stand-in coding turn replayed on a second profile, the
 //! real directory untouched; the owner-facing tools stubbed; a turn whose
-//! directory cannot be put back refused; the caps; the machine label.
+//! directory cannot be put back refused; the caps.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use theseus_kernel::job::L1;
 use theseus_kernel::probe_run::ProbeRun;
 use theseus_protocol::own_bench::{TurnReplayParams, TurnReplayResult};
@@ -176,7 +175,6 @@ pub(super) fn params(w: &World, turn: &str) -> TurnReplayParams {
         profile: "haiku".into(),
         effort: None,
         scope: Some("whole_turn".into()),
-        compare: Some(false),
     }
 }
 
@@ -531,299 +529,6 @@ fn the_span_names_what_cannot_be_put_back() {
     assert!(collect([ok("lsp.rename", &none, &none)], |t| t == "lsp.rename").is_err());
 }
 
-// ---- the machine label
-
-/// A route judgment for `turn` that answered `mode`, and its `route.decided`
-/// row, as the judge's sink and the turn write them.
-fn plant_route(w: &World, turn: &str, pick: &str) -> String {
-    use crate::tests_learning::{call_row, choice, judgment};
-    let options = ["haiku", "sonnet", "opus", "fable", "deepseek_flash"];
-    let j = judgment(
-        "jdg_route_whole",
-        "route.v24",
-        vec![choice("model", pick, 0.95, &options)],
-        json!({"session": w.sid, "turn": turn}),
-        11,
-    );
-    let mut row = crate::ledger::LedgerRow::new(
-        LedgerKind::RouteDecided,
-        Some(&w.sid),
-        Some(turn),
-        json!({"mode": pick, "judgment": j.id, "profile": "sonnet"}),
-    );
-    row.at_unix_ms = theseus_protocol::now_unix_ms();
-    let decided = theseus_store::NewRecord::json(theseus_store::kinds::LEDGER, None, &row).unwrap();
-    w.rig
-        .core
-        .store
-        .append(&[call_row(&j, theseus_protocol::now_unix_ms()), decided])
-        .unwrap();
-    j.id
-}
-
-fn judged_world(jev: &FakeJev) -> World {
-    let board = crate::own_bench::tests::board();
-    let base = jev.base();
-    let dir = tempfile::tempdir().unwrap();
-    let work = dir.path().join("proj");
-    std::fs::create_dir_all(&work).unwrap();
-    let work = work.canonicalize().unwrap();
-    std::fs::write(work.join("lib.txt"), "greeting: alpha\n").unwrap();
-    std::fs::write(work.join("check.sh"), "grep -q beta lib.txt\n").unwrap();
-    let roots = vec![work.to_string_lossy().into_owned()];
-    let rig = crate::tests_recall::rig_built(
-        MemoryMode::Off,
-        |c| {
-            c.tools.roots = roots;
-            c.judge.enabled = true;
-            c.judge.api_base = base;
-            c.judge.connect_secs = 1;
-            c.judge.total_secs = 30;
-        },
-        |p| p.secrets = board,
-    );
-    let mut rec = SessionRecord::new(SessionKind::Conversation, None);
-    rec.dir = Some(work.to_string_lossy().into_owned());
-    rig.core.store.put_session(&rec.session_id, &rec).unwrap();
-    World {
-        rig,
-        work,
-        sid: rec.session_id,
-        _dir: dir,
-    }
-}
-
-fn labels(w: &World) -> Vec<crate::ledger::LedgerRow> {
-    w.rig
-        .core
-        .rows_since(LedgerKind::JudgeLabel, 0)
-        .unwrap()
-        .into_iter()
-        .filter(|r| r.data["source"] == "replay")
-        .collect()
-}
-
-/// A judged replay that matches, with the facts not against it, is written as
-/// a machine label on the turn's route judgment: source `replay`, weight 0.4,
-/// the class whose profile list leads with the rung; once. A verdict under
-/// the bar writes none, and says why in the row.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_judged_match_becomes_a_machine_label_once() {
-    let _g = SERIAL.lock().await;
-    *TEST_PROGRAMS.lock().unwrap() = Some(Arc::new(Sh::default()));
-    let jev = FakeJev::start().unwrap();
-    jev.script(
-        "compare.v1/verdict",
-        Jev::Choice {
-            option: "same".into(),
-            confidence: 0.96,
-        },
-    );
-    let w = judged_world(&jev);
-    let t = original(&w).await;
-    plant_route(&w, &t, "opus");
-    // The replay does what the original did: the edit and the check.
-    let same = |w: &World| {
-        push(
-            &w.rig,
-            Scripted::tools(
-                "",
-                &[
-                    ("r1", "fs_edit", edit(&w.work)),
-                    ("r3", "proc_run", check()),
-                ],
-            ),
-        );
-        push(&w.rig, Scripted::text(DONE));
-    };
-    same(&w);
-    let mut p = params(&w, &t);
-    p.compare = None;
-    let r = w.rig.core.turn_replay(p.clone(), "cli").await.unwrap();
-    let whole = r.whole.as_ref().unwrap();
-    assert!(
-        whole.same.files && whole.same.tests == Some(true),
-        "{whole:?}"
-    );
-    assert_eq!(
-        whole.label.as_deref(),
-        Some("route.v24 model=haiku on jdg_route_whole")
-    );
-    let l = labels(&w);
-    assert_eq!(l.len(), 1);
-    assert_eq!(l[0].data["judgment"], "jdg_route_whole");
-    assert_eq!(l[0].data["question"], "model");
-    assert_eq!(l[0].data["label"], "haiku");
-    assert_eq!(l[0].data["weight"], crate::learning::REPLAY_WEIGHT);
-    assert_eq!(l[0].data["pack"], "route.v24");
-    assert_unlabelable_evidence(&w, &p, &r);
-    // The same turn again writes no second label.
-    same(&w);
-    let again = w.rig.core.turn_replay(p, "cli").await.unwrap();
-    assert!(again
-        .whole
-        .unwrap()
-        .label
-        .unwrap()
-        .contains("already labeled"));
-    assert_eq!(labels(&w).len(), 1);
-    // The report counts it, apart from the owner's.
-    let report = w
-        .rig
-        .core
-        .route_report_now(false, theseus_protocol::now_unix_ms())
-        .unwrap();
-    assert_eq!(report.labels_fed, 1);
-    let cell = report
-        .cells
-        .iter()
-        .find(|c| c.whole_replayed > 0)
-        .expect("a whole-turn cell");
-    assert_eq!(
-        (cell.whole_replayed, cell.whole_matched, cell.tests_same),
-        (2, 2, 2)
-    );
-    *TEST_PROGRAMS.lock().unwrap() = None;
-}
-
-fn assert_unlabelable_evidence(w: &World, p: &TurnReplayParams, r: &TurnReplayResult) {
-    let mut stubbed = r.clone();
-    stubbed
-        .whole
-        .as_mut()
-        .unwrap()
-        .calls
-        .push(theseus_protocol::own_bench::WholeCall {
-            tool: "wake.at".into(),
-            how: "stub".into(),
-            exit: None,
-            why: None,
-        });
-    w.rig.core.label_whole(p, &p.profile, &mut stubbed);
-    assert!(stubbed
-        .whole
-        .unwrap()
-        .label
-        .unwrap()
-        .contains("stubbed evidence"));
-    let mut contradicted = r.clone();
-    contradicted
-        .whole
-        .as_mut()
-        .unwrap()
-        .caveats
-        .push(super::compare::EXIT_CONTRADICTION.into());
-    w.rig.core.label_whole(p, &p.profile, &mut contradicted);
-    assert!(contradicted
-        .whole
-        .unwrap()
-        .label
-        .unwrap()
-        .contains("matched command"));
-}
-
-/// No label when the words say weaker: the row says why.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_weak_or_contradicted_replay_writes_no_label() {
-    let _g = SERIAL.lock().await;
-    *TEST_PROGRAMS.lock().unwrap() = Some(Arc::new(Sh::default()));
-    let jev = FakeJev::start().unwrap();
-    jev.script(
-        "compare.v1/verdict",
-        Jev::Choice {
-            option: "weaker".into(),
-            confidence: 0.9,
-        },
-    );
-    let w = judged_world(&jev);
-    let t = original(&w).await;
-    plant_route(&w, &t, "opus");
-    push(
-        &w.rig,
-        Scripted::tools(
-            "",
-            &[
-                ("r1", "fs_edit", edit(&w.work)),
-                ("r3", "proc_run", check()),
-            ],
-        ),
-    );
-    push(&w.rig, Scripted::text(DONE));
-    let mut p = params(&w, &t);
-    p.compare = None;
-    let r = w.rig.core.turn_replay(p, "cli").await.unwrap();
-    let why = r.whole.unwrap().label.unwrap();
-    assert!(
-        why.starts_with("none: compare.v1 put same or better at"),
-        "{why}"
-    );
-    assert!(labels(&w).is_empty());
-    *TEST_PROGRAMS.lock().unwrap() = None;
-}
-
-fn assert_label_veto(capped: Option<&str>, tests: bool, why: &str) {
-    use theseus_protocol::own_bench::{ReplayVerdict, WholeReplay, WholeSame};
-
-    let jev = FakeJev::start().unwrap();
-    let w = judged_world(&jev);
-    let p = params(&w, "turn_label_veto");
-    plant_route(&w, &p.turn, "opus");
-    let mut r = TurnReplayResult {
-        verdict: Some(ReplayVerdict {
-            same_or_better: 1.0,
-            ..Default::default()
-        }),
-        whole: Some(WholeReplay {
-            capped: capped.map(str::to_string),
-            same: WholeSame {
-                files: true,
-                tests: Some(tests),
-                ..Default::default()
-            },
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-    w.rig.core.label_whole(&p, &p.profile, &mut r);
-    assert_eq!(r.whole.as_ref().unwrap().label.as_deref(), Some(why));
-    assert!(labels(&w).is_empty());
-    // With only the veto cleared, this same evidence really writes a label.
-    let whole = r.whole.as_mut().unwrap();
-    whole.capped = None;
-    whole.same.tests = Some(true);
-    w.rig.core.label_whole(&p, &p.profile, &mut r);
-    assert_eq!(labels(&w).len(), 1);
-}
-
-#[tokio::test]
-async fn differing_tests_veto_a_whole_replay_label() {
-    assert_label_veto(
-        None,
-        false,
-        "none: the last test run differs from the original's",
-    );
-}
-
-#[tokio::test]
-async fn a_cap_vetoes_a_whole_replay_label() {
-    for cap in ["loops", "seconds", "usd"] {
-        assert_label_veto(
-            Some(cap),
-            true,
-            &format!("none: the replay ended at its {cap} cap"),
-        );
-    }
-}
-
-/// Which option a rung is: the `model` option whose catalog model the rung's
-/// profile runs.
-#[test]
-fn a_rung_is_labeled_with_the_option_that_names_its_model() {
-    assert_eq!(super::label::option_for("claude-haiku-5-5"), Some("haiku"));
-    assert_eq!(super::label::option_for("claude-opus-5-6"), Some("opus"));
-    assert_eq!(super::label::option_for("glm-5.3-flash"), None);
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_callers_allowance_is_spent_across_replay_loops() {
     let _g = SERIAL.lock().await;
@@ -862,7 +567,7 @@ async fn the_callers_allowance_is_spent_across_replay_loops() {
         spent <= allowance,
         "spent {spent} past caller allowance {allowance}"
     );
-    let whole = r.result.whole.unwrap();
+    let whole = r.whole.unwrap();
     assert_eq!(whole.capped.as_deref(), Some("usd"));
     assert!(whole.loops > 0 && whole.loops < 20);
     assert_eq!(w.rig.model.requests().len() - before, whole.loops as usize);

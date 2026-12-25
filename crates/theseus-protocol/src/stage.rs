@@ -184,8 +184,12 @@ pub struct StageFacts {
     pub first: Option<String>,
     /// It is on a conversation's own list: that one's name; and whether nobody has touched it for a day.
     pub own: Option<(String, bool)>,
-    /// Its date, in words, and whether it has passed.
+    /// Its date, in words, and whether it has passed: when it can begin, where that is said and still to come; else when it is
+    /// due.
     pub due: Option<(String, bool)>,
+    /// It is in a project of which Theseus takes the next task by itself, and may be taken: the project's title, and whether
+    /// there is budget left for it.
+    pub turn: Option<(String, bool)>,
 }
 
 /// Why a task stands as it does: a line of the table.
@@ -200,6 +204,10 @@ pub enum Why {
     Queued,
     /// Theseus's, and nothing holds it: its run opens now.
     Starting,
+    /// Its project has Theseus take the next task by itself, and its turn comes.
+    Turn(String),
+    /// The same, and what the project may spend is spent: the project says so, once, and not each of its tasks.
+    Spent(String),
     RunAsks,
     /// A change to it waits for his yes, or an old record is marked as waiting for him.
     ChangeWaits,
@@ -230,6 +238,8 @@ pub enum Mover {
     Queue,
     /// Theseus's engine, at once.
     Engine,
+    /// Theseus's engine, when those before it in its project are done with.
+    Turn,
     RunEnds,
     /// What it waits for ends.
     OtherEnds,
@@ -244,6 +254,7 @@ impl Mover {
             Mover::He => "he does",
             Mover::Queue => "a place is free",
             Mover::Engine => "Theseus opens its run, at once",
+            Mover::Turn => "Theseus takes it, when those before it are done",
             Mover::RunEnds => "the run asks, sleeps or ends",
             Mover::OtherEnds => "that task ends",
             Mover::Clock => "the clock",
@@ -291,13 +302,19 @@ impl Why {
             Some((at, false)) => Some(Why::Dated(at.clone())),
             _ => None,
         };
+        // What its project has Theseus take asks nobody whose it is.
+        let turn = |f: &StageFacts| match &f.turn {
+            Some((of, true)) => Some(Why::Turn(of.clone())),
+            Some((of, false)) => Some(Why::Spent(of.clone())),
+            None => None,
+        };
         match (&f.left, f.whose) {
             (Some(Left::Needs(what)), ToDo::Theseus) => Why::Needs(what.clone()),
             (Some(Left::Stopped), ToDo::Theseus) => Why::Stopped,
             (Some(Left::Unsaid), ToDo::Theseus) => Why::Back,
             (None, ToDo::Theseus) => match &f.first {
                 Some(asks) => Why::AsksFirst(asks.clone()),
-                None => dated(f).unwrap_or(Why::Starting),
+                None => (dated(f).or_else(|| turn(f))).unwrap_or(Why::Starting),
             },
             (_, ToDo::His) => match &f.due {
                 Some((at, true)) => Why::DatePassed(at.clone()),
@@ -307,7 +324,7 @@ impl Why {
                 Some((of, false)) => Why::OwnList(of.clone()),
                 Some((_, true)) => Why::Unsaid,
                 // He is reminded then, and asked if it is still open.
-                None => dated(f).unwrap_or(Why::Unsaid),
+                None => dated(f).or_else(|| turn(f)).unwrap_or(Why::Unsaid),
             },
         }
     }
@@ -317,7 +334,7 @@ impl Why {
             Why::Ended(s, _) => *s,
             Why::Paused(_) => Stage::Paused,
             Why::RunWorks | Why::Held(_) | Why::OwnList(_) => Stage::InProgress,
-            Why::Queued | Why::Starting => Stage::Ready,
+            Why::Queued | Why::Starting | Why::Turn(_) => Stage::Ready,
             Why::RunAsks
             | Why::ChangeWaits
             | Why::Marked
@@ -327,6 +344,7 @@ impl Why {
             | Why::Stopped
             | Why::Back
             | Why::AsksFirst(_)
+            | Why::Spent(_)
             | Why::Unsaid => Stage::Blocked,
             Why::Asleep(_) | Why::Dated(_) => Stage::Scheduled,
             Why::DatePassed(_) | Why::His => Stage::WithYou,
@@ -347,7 +365,8 @@ impl Why {
             | Why::Back
             | Why::AsksFirst(_)
             | Why::Unsaid => Mover::HeIsAsked,
-            Why::Paused(_) | Why::DatePassed(_) | Why::His => Mover::He,
+            Why::Paused(_) | Why::DatePassed(_) | Why::His | Why::Spent(_) => Mover::He,
+            Why::Turn(_) => Mover::Turn,
             Why::Queued => Mover::Queue,
             Why::Starting => Mover::Engine,
             Why::RunWorks => Mover::RunEnds,
@@ -379,6 +398,8 @@ impl Why {
             Why::OwnList(of) => format!("{word}, on the list of {}", quoted(of)),
             Why::Queued => format!("{word}, it starts as soon as a place is free"),
             Why::Starting => format!("{word}, it starts now"),
+            Why::Turn(of) => format!("{word}, Theseus takes it in its turn in {}", quoted(of)),
+            Why::Spent(of) => format!("{word}: the budget of {} is used up", quoted(of)),
             Why::RunAsks => format!("{word}: it asks you something"),
             Why::ChangeWaits => format!("{word}: a change to it waits for your yes"),
             Why::Marked => format!("{word}: it is marked so, and nobody works on it"),
@@ -567,7 +588,7 @@ pub const STEPS: &[Step] = &[
     Step {
         from: &[Stage::Blocked, Stage::Scheduled],
         to: &[Stage::Ready],
-        by: "what it waited for is done, or its time has come",
+        by: "what it waited for is done, its time has come, or its project gives it to Theseus in its turn",
         who: ENGINE,
     },
     Step {

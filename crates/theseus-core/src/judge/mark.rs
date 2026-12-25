@@ -19,7 +19,7 @@ use crate::trace::Trace;
 
 /// The mark's name, and the kind a live judgment's span takes (26b).
 pub const SPAN: &str = "judge";
-/// A shadow dispatch's span kind: a mark.
+/// The span kind of a dispatch nobody waits for: a mark.
 pub const MARK: &str = "mark";
 
 /// A judgment decided at a dispatch: its pack, its point, its mode, and the
@@ -61,7 +61,7 @@ impl Dispatch {
 
 pub fn mode_str(m: Mode) -> &'static str {
     match m {
-        Mode::Shadow => "shadow",
+        Mode::Measured => "measured",
         Mode::Canary => "canary",
         Mode::Live => "live",
     }
@@ -80,7 +80,7 @@ fn walk(span: &Span, out: &mut Vec<Dispatch>) {
         let mode = match s("mode") {
             Some("canary") => Mode::Canary,
             Some("live") => Mode::Live,
-            _ => Mode::Shadow,
+            _ => Mode::Measured,
         };
         if let (Some(pack), Some(id)) = (s("pack"), s("judgment")) {
             out.push(Dispatch {
@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn a_mark_is_read_back_as_the_dispatch_it_marked() {
         let mut t = Trace::start("turn", "turn", Value::Null);
-        let d = Dispatch::new("loop.v3", "loop_end", Mode::Shadow);
+        let d = Dispatch::new("loop.v3", "stop", Mode::Live);
         assert!(d.id.starts_with("jdg_"), "{}", d.id);
         d.mark(&mut t, json!({"loop": 0}));
         let root = t.finish(Value::Null);
@@ -111,7 +111,7 @@ mod tests {
         assert_eq!((m.name.as_str(), m.kind.as_str()), (SPAN, MARK));
         assert_eq!(m.start_us, m.end_us.unwrap(), "zero-length");
         assert_eq!(m.attrs["loop"], 0);
-        assert_eq!(m.attrs["mode"], "shadow");
+        assert_eq!(m.attrs["mode"], "live");
         assert_eq!(marks(&root), vec![d]);
     }
 }

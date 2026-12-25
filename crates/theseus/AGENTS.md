@@ -203,9 +203,8 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
 - `src/card_cmd.rs` (theseus-slvl.6): `theseus card` (what waits as questions, what was kept and declined, the spend), `card propose [--dry-run]`, `card keep|edit ID TEXT|decline ID`, `card done [--undo]`. The writes are in `client::OPERATORS`, so a job's shell refuses them; the list is a read. Its lines (`list_lines`, `propose_lines`, `answered_line`) are pure.
 - `src/project.rs` (theseus-n5ui2): `theseus projects [--all]` (a bar of milestones done, `▰▰▰▱▱▱▱ 3/7`, the project, its next milestone and
   date, what is overdue, steps done, the weekly review's next run), `project show ID` (the tree with dates, overdue marked),
-  `project new TITLE [--objective] [--accept]… [--milestone TITLE@WHEN]… [--review SCHEDULE|none] [--review-budget USD]`, `project attached [SESSION]` (a read), `project attach SESSION
-  ID` and `project detach SESSION` (each names what it replaces: `docs/design/project-filing.md`). `new` and `attach` are in `client::OPERATORS`, so a job's shell is refused. The review's run log is
-  `theseus routine runs <review>`. The lines are `list_lines` and `show_lines` (tested).
+  `project new TITLE [--objective] [--accept]… [--milestone TITLE@WHEN]… [--review SCHEDULE|none]`, `project attached [SESSION]` (a read), `project attach SESSION
+  ID` and `project detach SESSION` (each names what it replaces: `docs/design/project-filing.md`). `new` and `attach` are in `client::OPERATORS`, so a job's shell is refused. A review opens no run: it is the project's week, posted (`project week`). The lines are `list_lines` and `show_lines` (tested).
 - `src/standing_cmd.rs` (theseus-a7vi): `theseus standing` (the live records: id, kind, scope, since, source, text,
   and a last line "in every compile of their scope since they began: N compiles, M missing" from the manifests;
   `--all` adds the ended), `standing add [--kind order|preference|fact] [--scope everywhere|place:T|surface:NAME|session:ID | --surface
@@ -274,14 +273,11 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   and ends with `import.sync.record` (the new cursor on a run that did not fail; a failed one records its reason, which
   is health's warning). Both methods are in `client::OPERATORS`. A systemd user timer runs it nightly
   (`scripts/user-service.sh sync-timer install`). Tests: `import_sync_tests.rs`, theseusd's `tests/import_sync.rs`.
-- `src/own_bench.rs` and `src/render/own_bench.rs` (own-benchmark, theseus-pw1q.12): `theseus model bench [--week]` (per
-  (model, effort) cell: turns and spend, the replays one rung down and what `compare.v1` made of them, what you checked,
-  the dollars movable at the stated confidence, and the replays' cost against `[route_bench] replay_day_usd`) and `theseus
-  turn replay SESSION TURN -P PROFILE [--effort E] [--no-compare] [--whole]`, a past turn's first request rebuilt byte for byte
-  and sent to another profile (`--whole`: the whole turn, tools and all, on a scratch copy of its directory; the lines add the
-  calls with what ran, what was stubbed and what was refused, the paths changed, the test runs, the caveats and the routing label;
-  the report adds each cell's whole-turn columns and the machine labels fed). The replay is in `client::OPERATORS` (it spends money). The words are pure functions
-  (`report_lines`, `replay_lines`, tested in the file).
+- `src/own_bench.rs` and `src/render/own_bench.rs` (theseus-pw1q.12): `theseus model replay SESSION TURN -P PROFILE
+  [--effort E] [--whole]`, a past turn's first request rebuilt byte for byte and sent to another profile, the two replies
+  side by side (`--whole`: the whole turn, tools and all, on a scratch copy of its directory; the lines add the calls with
+  what ran, what was stubbed and what was refused, the paths changed, the test runs and the caveats). It is in
+  `client::OPERATORS` (it spends money). The words are pure (`replay_lines`, tested in the file).
 - `src/program_status/` (issue 78; `docs/program-status.md` is the guide): the Program Status Protocol (OSC 7501), which tells a
   terminal that reads it what the conversation is doing. `wire.rs` is a report as bytes and the protocol's rules (base64 of one
   line, a message at most 2,048 bytes decoded and a title 192, a key a state does not take left out, under 4,096 bytes, an id

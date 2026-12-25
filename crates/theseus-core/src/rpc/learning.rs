@@ -116,7 +116,7 @@ impl Core {
         }
         // The ladder read first, as an RPC reads it (theseus-289c): the
         // notices' brake and the ladder's rules ask what acts, which an
-        // unread ladder answers in shadow.
+        // unread ladder answers `off`.
         if self.runner.judge.config().enabled {
             self.runner.judge.read_ladder();
         }

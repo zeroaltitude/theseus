@@ -287,7 +287,7 @@ struct ToolLine {
     /// and the hosts it reached.
     l1: Option<String>,
     /// Its notice's score once its judgment lands (M5 step 24): `risk 12%
-    /// (shadow)`.
+    /// (canary)`.
     risk: Option<String>,
     /// Its end comes back late, in a turn of its own: it went to the
     /// background, or it waited for an answer. theseus-9zif keeps its turn
@@ -1343,7 +1343,7 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
     if r.continuation {
         bits.push("continued".into());
     }
-    // A reply recall fed (M6 30b: canary and live; nothing in shadow).
+    // A reply recall fed (M6 30b).
     if r.recalled > 0 {
         bits.push(format!("🧠 {} recalled", r.recalled));
     }

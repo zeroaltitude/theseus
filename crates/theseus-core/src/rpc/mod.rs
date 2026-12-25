@@ -52,7 +52,6 @@ mod index_rebuild;
 mod info;
 mod initiative;
 pub(crate) mod judge;
-mod judge_prove;
 mod judge_runs;
 pub(crate) mod learning;
 mod ledger_rows;
@@ -95,6 +94,7 @@ mod look;
 mod memory_read;
 mod money;
 mod never;
+mod next;
 pub(crate) mod ontology;
 pub(crate) mod ontology_kinds;
 pub(crate) mod ontology_machine;
@@ -118,7 +118,7 @@ mod profile_pins;
 mod project_attach;
 pub(crate) mod project_close;
 mod project_items;
-mod project_look;
+pub(crate) mod project_look;
 mod project_trust;
 mod projects;
 mod proposal_groups;
@@ -377,6 +377,12 @@ pub struct Core {
     pub rsi: crate::rsi::Switch,
     /// The morning note's day (theseus-slvl.9).
     pub initiative: crate::initiative::State,
+    /// The day what is late or stuck was looked at last (`project/told.rs`).
+    pub(crate) told_day: std::sync::Mutex<Option<String>>,
+    /// How links of his tasks stood when they were last looked at (`next.rs`): a minute, in memory.
+    links: std::sync::Mutex<
+        std::collections::HashMap<String, (u64, theseus_protocol::plan_more::LinkState)>,
+    >,
     /// What a first keystroke warmed, and the sessions' idle spells
     /// (theseus-tnky).
     pub warmth: crate::warm::Warmth,
@@ -1105,6 +1111,8 @@ impl Core {
             resident: Default::default(),
             rsi: Default::default(),
             initiative: Default::default(),
+            told_day: Default::default(),
+            links: Default::default(),
             warmth: Default::default(),
             watches,
             on_demand: Default::default(),

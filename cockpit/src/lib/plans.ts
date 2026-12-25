@@ -2,7 +2,7 @@
 // says and what to send. One call does them all, `project.act`; the daemon judges it and says what came of it, in the
 // words every surface shows. What was not done by his own hand is told him (`project.changes`), with Undo.
 // Pure: test/plans.test.ts.
-import type { PlanAct, PlanActParams, PlanChange, PlanPlace, ProjectInfo, Shelf, StageOffer, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
+import type { PlanAct, PlanActParams, PlanChange, PlanPlace, ProjectInfo, Shelf, StageOffer, TaskListResult, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
 
 /** The word for ending a task that is not done: the daemon's one line (`theseus_protocol::plan::DROP`). */
 import { DROP, OFFER_WORD } from '../protocol.gen/PlanWords.ts'
@@ -87,11 +87,47 @@ export function addAct(to: string, line: string, milestone = false, owner?: 'own
   return { do: 'add', to, title, ...(milestone ? { milestone: true } : {}), ...(owner ? { owner } : {}) } as unknown as PlanAct
 }
 
+/** Whether a task that is nobody's is taken by Theseus itself in its turn: its project lets it. */
+export function takenBy(r: TaskRecord, more: TaskListResult['more'], records: readonly TaskRecord[]): boolean {
+  // The daemon leaves `kind` out for a plain task.
+  if (r.owner !== 'agent' || (r.kind ?? 'item') !== 'item') return false
+  const by = new Map(records.map((x) => [x.id, x]))
+  let at = r.parent
+  for (let i = 0; at && i < 64; i++) {
+    if (more?.[at]?.takes) return true
+    at = by.get(at)?.parent
+  }
+  return false
+}
+
 /** The call for an act: with the version of each task it names as this page shows it, so that one that has moved on
  *  refuses it. */
-export function actCall(act: PlanAct, seen: readonly TaskRecord[], key?: string): PlanActParams {
+export function actCall(act: PlanAct, seen: readonly Pick<TaskRecord, 'id' | 'version'>[], key?: string): PlanActParams {
   const versions = Object.fromEntries(seen.map((r) => [r.id, r.version]))
   return { act, ...(seen.length ? { versions } : {}), ...(key ? { key } : {}) } as PlanActParams
+}
+
+/** The daemon's one order of what is open (`TaskListResult.next`), as a place in it: what it does not name goes last. No page
+ *  sorts tasks by a rule of its own. */
+export type Rank = (id: string) => number
+export function rankOf(next: readonly string[] | undefined): Rank {
+  const at = new Map((next ?? []).map((id, i) => [id, i]))
+  return (id) => at.get(id) ?? Number.MAX_SAFE_INTEGER
+}
+
+/** `next` with what stood in `was` and is in it no more, each where it stood: right after what stood before it. A line that he
+ *  has just ended stays where he sees it. */
+export function keepPlaces(was: readonly string[], next: readonly string[]): string[] {
+  const out = [...next]
+  const has = new Set(next)
+  was.forEach((id, i) => {
+    if (has.has(id)) return
+    let j = i - 1
+    while (j >= 0 && !has.has(was[j])) j--
+    out.splice(j < 0 ? 0 : out.indexOf(was[j]) + 1, 0, id)
+    has.add(id)
+  })
+  return out
 }
 
 /** What hangs under `id` and is open, and is no run: what a drop takes with it, shown before it is asked. */

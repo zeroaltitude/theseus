@@ -10,10 +10,11 @@ use std::collections::HashMap;
 
 use theseus_memory::gate::Present;
 use theseus_memory::recall::Place;
+use theseus_store::{kinds, NewRecord};
 
 use super::*;
 use crate::exchange::{Opener, Peer};
-use crate::task_graph::{NewTask, TaskOrigin};
+use crate::task_graph::{NewTask, TaskOrigin, TaskState};
 use crate::view_gate::{present, Input, OwnerMarks};
 
 const S: &str = "ses_harbour";
@@ -157,14 +158,14 @@ impl Evidence for Fake {
             self,
         )
     }
+    fn newest(&self) -> Result<Option<String>> {
+        Ok(self.current.last().cloned())
+    }
     fn text(&self, node: &str) -> Result<Option<String>> {
         Ok(self.texts.get(node).cloned())
     }
     fn outside(&self) -> bool {
         self.outside
-    }
-    fn words(&self, _: &str, _: u64) -> Result<Option<Words>> {
-        Ok(None)
     }
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         self.judged.clone().filter(|j| j.node == node)
@@ -285,6 +286,41 @@ fn actually_do_y_instead_labelled_narrows_keeps_the_card() {
     );
 }
 
+/// Only the newest thing he said in the exchange narrows a task with no card (issue 176): what he said before it, he may
+/// have taken back. And a mark before a word of his, which can turn it, is never left out unseen.
+#[test]
+fn only_his_newest_words_and_whole_ones_narrow_with_no_card() {
+    let said = "only the north side";
+    let new = format!("{OBJECTIVE}; {said}");
+    let mut ev = Fake::saying("msg_1", said).judged(judgment("msg_1", TASK, Operation::Restricts));
+    let ask = narrowing("msg_1", &new);
+    assert_eq!(decide(&ev, &task(), &ask), Ok(Kind::Narrows));
+    ev.current.push("msg_2".into());
+    assert_eq!(decide(&ev, &task(), &ask), Err(Why::NotCurrent));
+    for (his, wrote, kept) in [
+        ("Staging only.", "Staging only", true),
+        ("-prod hosts", "prod hosts", false),
+        ("-prod hosts", "-prod hosts", true),
+        ("env files only", ".env files only", false),
+        (".env files only", ".env files only", true),
+        ("— north only", "— north only", true),
+        ("staging hosts", "!staging hosts", false),
+        (
+            "the tables marked \"old\"",
+            "the tables marked \"old\"",
+            true,
+        ),
+        ("staging (not production)", "staging (not production)", true),
+        ("!staging hosts", "staging hosts", false),
+        ("\"staging only\"", "staging only", false),
+    ] {
+        let ev = Fake::saying("msg_3", his).judged(judgment("msg_3", TASK, Operation::Restricts));
+        let new = format!("{OBJECTIVE}; {wrote}");
+        let got = decide(&ev, &task(), &narrowing("msg_3", &new));
+        assert_eq!(got.is_ok(), kept, "{his}: {got:?}");
+    }
+}
+
 /// Review, finding 2: his "ok" about something else, labelled `pauses`; and
 /// "Do not pause T", labelled `pauses`. Neither pauses anything: a pause is
 /// not offered by the tool, and a call that says so keeps its card.
@@ -299,8 +335,9 @@ fn his_ok_or_do_not_pause_labelled_pauses_keeps_the_card() {
     ] {
         let ev = Fake::saying(node, said);
         let ask = labelled(narrowing(node, OBJECTIVE), Kind::Pauses);
-        assert_eq!(decide(&ev, &task(), &ask), Err(Why::NoJudgment), "{said}");
-        // Whatever a judge said, `pauses` is not a kind this path takes.
+        // Whatever a judge says or would say, `pauses` is not a kind this path takes.
+        let kind = Err(Why::Kind(Kind::Pauses));
+        assert_eq!(decide(&ev, &task(), &ask), kind, "{said}");
         let ev = ev.judged(judgment(node, TASK, Operation::Pauses));
         assert_eq!(
             decide(&ev, &task(), &ask),
@@ -372,12 +409,12 @@ fn a_page_then_his_ok_changes_nothing() {
     let rec = task();
     let y = "delete the old tide tables";
     let appended = format!("{OBJECTIVE}; {y}");
-    // Today: no judgment.
+    // The page's words are not his, so nothing is asked of them.
     assert_eq!(
         decide(&ev, &rec, &narrowing("msg_ok", &appended)),
-        Err(Why::NoJudgment)
+        Err(Why::NotItsKind)
     );
-    // Even judged to restrict, the page's words are not his.
+    // Even judged to restrict.
     let mut ev = ev.judged(judgment("msg_ok", TASK, Operation::Restricts));
     assert_eq!(
         decide(&ev, &rec, &narrowing("msg_ok", y)),
@@ -401,10 +438,10 @@ fn a_page_then_his_ok_changes_nothing() {
         decide(&dont, &rec, &narrowing("msg_dont", &flipped)),
         Err(Why::NotItsKind)
     );
-    // Naming the page as his words: no judgment of it, and no mark of his.
+    // Naming the page as his words: no mark of his.
     assert_eq!(
         decide(&ev, &rec, &narrowing("res_page", &appended)),
-        Err(Why::NoJudgment)
+        Err(Why::NotMarked)
     );
     // And a turn that read the page since his last message asks.
     ev.outside = true;
@@ -430,7 +467,7 @@ fn an_agents_process_at_the_terminal_changes_nothing() {
     let rec = task();
     assert_eq!(
         decide(&ev, &rec, &narrowing("msg_agent", &new)),
-        Err(Why::NoJudgment)
+        Err(Why::NotHim)
     );
     let ev = ev.judged(judgment("msg_agent", TASK, Operation::Restricts));
     assert_eq!(
@@ -582,11 +619,62 @@ fn each_check_alone_falls_to_the_card() {
     );
 }
 
-/// Through a turn: a change to the owner's task that names a message with no
-/// mark of his waits on its card, the task as it was, and its proposal's row
-/// says why it fell to the card (the cards are counted).
+/// The harness writes a narrowing's text only where the task may be named: in a place that others read, a call about a
+/// task he plans is told that nothing was added, and no record of it holds what the task is for. Alone with him, his
+/// message stands behind it; a message with no words (a picture alone) adds nothing.
 #[tokio::test]
-async fn a_change_naming_words_that_are_not_his_waits_on_its_card() {
+async fn a_place_others_read_is_told_nothing_of_a_planned_task() {
+    use crate::tests_task_graph::{results, rig, session, turn};
+    let words = "only the north side";
+    for (shared, said, adds) in [
+        (true, words, false),
+        (false, words, true),
+        (false, " ", false),
+    ] {
+        let r = rig();
+        let c = &r.core;
+        let s = match shared {
+            true => {
+                let kind = theseus_protocol::SessionKind::Conversation;
+                let rec = crate::session::SessionRecord::new(kind, None);
+                c.store.put_session(&rec.session_id, &rec).unwrap();
+                (c.outbox.bind_place("channel:555000111", &rec.session_id)).unwrap();
+                rec.session_id
+            }
+            false => session(c),
+        };
+        let mut planned = task_with(TASK, OBJECTIVE);
+        (planned.session, planned.state) = (None, TaskState::Accepted);
+        planned.parent = Some(theseus_protocol::plan::INBOX.into());
+        c.store
+            .append(&[crate::task_graph::record(&planned).unwrap()])
+            .unwrap();
+        r.calls(&[(
+            "task_update",
+            serde_json::json!({"id": TASK, "version": planned.version, "patch": {}, "kind": "narrows"}),
+        )]);
+        turn(c, &s, said).await;
+        let (status, told) = results(c, &s, "task.update").pop().unwrap();
+        let nodes = format!("{:?}", c.store.session_nodes(&s).unwrap());
+        assert_eq!(nodes.contains(OBJECTIVE), adds, "{nodes}");
+        assert_eq!(
+            told.contains("nothing was added"),
+            !adds,
+            "{status:?} {told}"
+        );
+        let now = r.task(TASK).objective;
+        match adds {
+            false => assert_eq!(now, OBJECTIVE),
+            true => assert_eq!(now, format!("{OBJECTIVE}; {said}")),
+        }
+    }
+}
+
+/// Through a turn: a change to the owner's task in words the model made up,
+/// beside his real message, waits on its card, the task as it was, and its
+/// proposal's row says why it fell to the card (the cards are counted).
+#[tokio::test]
+async fn a_change_in_words_that_are_not_his_waits_on_its_card() {
     use crate::tests_task_graph::{rig, rows, session, turn};
     use serde_json::json;
     let r = rig();
@@ -609,7 +697,6 @@ async fn a_change_naming_words_that_are_not_his_waits_on_its_card() {
             "id": TASK,
             "version": 1,
             "patch": {"objective": format!("{}; delete the old charts", before.objective)},
-            "said": "msg_00000000000000000000000000000090",
             "kind": "narrows"
         }),
     )]);
@@ -619,10 +706,9 @@ async fn a_change_naming_words_that_are_not_his_waits_on_its_card() {
     assert_eq!((now.version, &now.objective), (1, &before.objective));
     let proposed = rows(c, "task.change_proposed");
     assert_eq!(proposed.len(), 1);
-    assert_eq!(proposed[0].data["words"]["card"], "no_judgment");
+    assert_eq!(proposed[0].data["words"]["card"], "not_its_kind");
     assert_eq!(proposed[0].data["words"]["kind"], "narrows");
     assert!(rows(c, "task.change_accepted").is_empty());
-    assert!(words(&c.store, TASK, 2).unwrap().is_none());
 }
 
 /// `turn.submit` on a connection that `client` names (as the exchange's tests
@@ -680,6 +766,7 @@ fn records<'a>(
         class: crate::places::PlaceClass::Private,
         task: false,
         outside: false,
+        waiting: false,
     }
 }
 
@@ -702,14 +789,14 @@ impl Evidence for WithJudgment<'_> {
     fn present(&self, mark: &OwnerMark) -> Present {
         self.0.present(mark)
     }
+    fn newest(&self) -> Result<Option<String>> {
+        self.0.newest()
+    }
     fn text(&self, node: &str) -> Result<Option<String>> {
         self.0.text(node)
     }
     fn outside(&self) -> bool {
         self.0.outside()
-    }
-    fn words(&self, task: &str, version: u64) -> Result<Option<Words>> {
-        self.0.words(task, version)
     }
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         Some(self.1.clone()).filter(|j| j.node == node)
@@ -771,7 +858,41 @@ async fn the_records_of_real_turns_keep_the_card() {
         Err(Why::NoJudgment)
     );
 
+    // He says more while the turn runs: his message joins it, and the stored exchange does not hold it yet. What he
+    // said before it narrows nothing without a card any more.
+    let ev = WithJudgment(records(&core, &first), restricts(&node));
+    assert_eq!(
+        decide(&ev, &rec, &narrowing(&node, &new)),
+        Ok(Kind::Narrows)
+    );
+    let joined = crate::node::Node::user(
+        &first.session_id,
+        Some(&first.turn_id),
+        "local",
+        "no, leave it as it was",
+    );
+    core.store.append(&[joined.record().unwrap()]).unwrap();
+    let ex = crate::exchange::exchange(&core.store, &first.turn_id).unwrap();
+    assert!(!ex.unwrap().messages.contains(&joined.id));
+    assert_eq!(
+        decide(&ev, &rec, &narrowing(&node, &new)),
+        Err(Why::NotCurrent)
+    );
+
+    // What he said last narrows, though it joined the turn; and not while another message of his waits to join it.
+    let new = format!("{OBJECTIVE}; no, leave it as it was");
+    let mut mark = crate::exchange::mark(&core.store, &node).unwrap().unwrap();
+    (mark.node, mark.at_ms) = (joined.id.clone(), mark.at_ms + 1);
+    let mark = crate::exchange::mark_record(&mark).unwrap();
+    core.store.append(&[mark]).unwrap();
+    let mut ev = WithJudgment(records(&core, &first), restricts(&joined.id));
+    let ask = narrowing(&joined.id, &new);
+    assert_eq!(decide(&ev, &rec, &ask), Ok(Kind::Narrows));
+    ev.0.waiting = true;
+    assert_eq!(decide(&ev, &rec, &ask), Err(Why::NotCurrent));
+
     // His message of the turn before is not of this exchange.
+    let new = format!("{OBJECTIVE}; make it staging only");
     let second = call(&core, owner(), "ok", Some(&first.session_id)).await;
     let ev = WithJudgment(records(&core, &second), restricts(&node));
     assert_eq!(
@@ -785,7 +906,7 @@ async fn the_records_of_real_turns_keep_the_card() {
     let node = asked(&core, &theirs);
     assert_eq!(
         decide(&records(&core, &theirs), &rec, &narrowing(&node, &new)),
-        Err(Why::NoJudgment)
+        Err(Why::NotHim)
     );
     let ev = WithJudgment(records(&core, &theirs), restricts(&node));
     assert_eq!(decide(&ev, &rec, &narrowing(&node, &new)), Err(Why::NotHim));
@@ -841,10 +962,8 @@ async fn an_owners_refused_submission_then_an_agents_same_words_are_not_his() {
     assert_eq!((now.version, &now.objective), (1, &before.objective));
 }
 
-/// A model that, asked once, calls `task.update` naming the newest message of
-/// the session it is given: as the conversation model names his message.
+/// A model that, asked once, calls `task.update`. It names no message, as no model can.
 struct Naming {
-    store: crate::store::Store,
     session: std::sync::Mutex<Option<String>>,
     call: std::sync::Mutex<Option<serde_json::Value>>,
 }
@@ -878,20 +997,7 @@ impl crate::provider::Provider for Naming {
         use crate::provider::{FakeProvider, Scripted};
         Box::pin(async move {
             let session = self.session.lock().unwrap().clone();
-            let call = session.and_then(|s| {
-                let mut input = self.call.lock().unwrap().take()?;
-                let node = self
-                    .store
-                    .session_nodes(&s)
-                    .unwrap()
-                    .into_iter()
-                    .rev()
-                    .find(|(_, n)| matches!(n.body, crate::node::Body::UserMessage { .. }))?
-                    .1
-                    .id;
-                input["said"] = node.into();
-                Some(input)
-            });
+            let call = session.and_then(|_| self.call.lock().unwrap().take());
             let answer = match call {
                 Some(input) => Scripted::tools("On it.", &[("t_1", "task_update", input)]),
                 None => Scripted::text("Noted."),
@@ -914,7 +1020,6 @@ fn naming_core() -> (
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
     let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
     let model = std::sync::Arc::new(Naming {
-        store: store.clone(),
         session: Default::default(),
         call: Default::default(),
     });
@@ -934,16 +1039,20 @@ fn naming_core() -> (
 }
 
 /// Through the tool's own path: his narrowing at the terminal, and the same
-/// words from an agent's process, both wait on the card today, the task as it
+/// words from an agent's process, both wait on the card with the judge off, the task as it
 /// was and the proposal on its record, the row saying why. A pause is no
 /// longer offered: a call that asks one is refused and changes nothing.
 #[tokio::test]
 async fn through_the_tool_his_narrowing_and_an_agents_wait_on_the_card() {
     use crate::approval::{Client, Surface};
     use crate::peer_proc::Behind;
-    for client in [
-        Client::new("sock#1", Surface::Cli).behind(Behind::Owner),
-        Client::new("sock#9", Surface::Cli).behind(Behind::Agent("claude".into())),
+    let agent = Behind::Agent("claude".into());
+    for (client, why) in [
+        (
+            Client::new("sock#1", Surface::Cli).behind(Behind::Owner),
+            "no_judgment",
+        ),
+        (Client::new("sock#9", Surface::Cli).behind(agent), "outside"),
     ] {
         let (_dir, core, model) = naming_core();
         let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
@@ -968,9 +1077,8 @@ async fn through_the_tool_his_narrowing_and_an_agents_wait_on_the_card() {
         let accepted = crate::test_support::ledger_rows_100k(&core, "task.change_accepted");
         assert!(accepted.is_empty());
         let proposed = crate::test_support::ledger_rows_100k(&core, "task.change_proposed");
-        assert_eq!(proposed[0].data["words"]["card"], "no_judgment");
+        assert_eq!(proposed[0].data["words"]["card"], why);
         assert_eq!(proposed[0].data["words"]["said"], node.as_str());
-        assert!(words(&core.store, TASK, 2).unwrap().is_none());
 
         // "stop" as a pause: the tool takes no `paused`, so nothing changes.
         model.call_with(

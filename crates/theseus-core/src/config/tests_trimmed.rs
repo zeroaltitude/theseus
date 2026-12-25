@@ -45,7 +45,7 @@ fn an_old_settings_file_with_the_judges_retired_keys_loads() {
     // A retired pack's table is never asked: nothing wires it.
     assert!(crate::judge::WIRED
         .iter()
-        .all(|(p, _)| *p != "continue.v1" && *p != "role.v1"));
+        .all(|p| *p != "continue.v1" && *p != "role.v1"));
 }
 
 /// The template and an empty file set none of them.
@@ -147,7 +147,7 @@ fn a_settings_table_for_route_v11_loads_and_is_named_retired() {
         lines[0]
     );
     assert_eq!(cfg.judge.retired(), ["judge.packs.\"route.v11\""]);
-    assert!(crate::judge::WIRED.iter().all(|(p, _)| *p != "route.v11"));
+    assert!(crate::judge::WIRED.iter().all(|p| *p != "route.v11"));
 }
 
 /// The same for classify.v4, retired by classify.v5 (issue 46).

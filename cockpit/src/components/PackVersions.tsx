@@ -1,6 +1,6 @@
 // A pack's versions (M5 25f; design §2.17): each lineage with a version the learning loop wrote, every version's
 // mode and source (compiled in, or learned from your labels), the diff between any two, and promote and reject. A
-// promotion is `pack.promote` (a learned version may also go to `shadow`, in its root's place); a reject is
+// promotion is `pack.promote`; a reject is
 // `pack.rollback { off: true }`, a `pack.mode` row to `off`, your act, judged by the core as any surface's. Each press
 // is confirmed first. The pair compared is in the address (`va`, `vb`), so the view deep-links.
 import { useState } from 'react'
@@ -31,12 +31,12 @@ export function PackVersions({ readOnly }: { readOnly: boolean }) {
     } catch (x: any) { window.alert(x?.message ?? String(x)) } finally { setBusy(false) }
   }
   const promote = (pack: string) => {
-    const typed = window.prompt(`Promote ${pack}: "shadow" (in its root's place), a canary share (0 to 1), or "live".`, 'shadow')
+    const typed = window.prompt(`Promote ${pack}, in its root's place: a canary share (0 to 1), or "live".`, '0.2')
     if (!typed) return
     const t = typed.trim()
-    const to = t === 'live' || t === 'shadow' ? t : 'canary'
+    const to = t === 'live' ? 'live' : 'canary'
     const s = to === 'canary' ? share(t) : null
-    if (to === 'canary' && s == null) { window.alert('"shadow", "live", or a share above 0 and at most 1'); return }
+    if (to === 'canary' && s == null) { window.alert('a share is above 0 and at most 1, or "live"'); return }
     act('pack.promote', { pack, to, share: s }, `Promote ${pack} to ${modeWords(to, s)}?`)
   }
   const pick = (k: 'va' | 'vb', v: string) => {
@@ -56,7 +56,7 @@ export function PackVersions({ readOnly }: { readOnly: boolean }) {
           {l.versions.map((v) => (
             <div key={v.pack} className="flex items-baseline gap-2">
               <span className={cn('num', v.standing ? 'text-ink' : 'text-ink-faint')}>{v.pack}</span>
-              <Pill tone={v.acts === 'live' || v.acts === 'canary' ? 'live' : v.acts === 'off' ? 'idle' : 'think'}>{modeWords(v.mode, v.share)}</Pill>
+              <Pill tone={v.acts === 'off' ? 'idle' : 'live'}>{modeWords(v.mode, v.share)}</Pill>
               <span className="text-[10.5px] text-ink-faint">{v.source}{v.parent ? ` from ${v.parent}` : ''}{v.standing ? ' · stands at its point' : ''}</span>
               <span className="min-w-0 flex-1 truncate text-[10.5px] text-ink-faint" title={v.why}>{v.why}</span>
               <button onClick={() => pick('va', v.pack)} className={cn('rounded px-1 text-[10.5px] ring-1 ring-line', a?.pack === v.pack ? 'text-live' : 'text-ink-faint')}>A</button>

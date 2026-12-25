@@ -3,8 +3,8 @@
 //!
 //! - `review_schedule`: when a project's weekly review runs, where one is asked for (`weekly`) and its creator
 //!   names none, in a routine's schedule words (`mon 08:00`: Monday morning).
-//! - `review_run_usd` / `review_month_usd`: a review run's budget, and the
-//!   review routine's month.
+//! - `review_run_usd` / `review_month_usd`: what a review run and its month could spend. Nothing spends them: a review is
+//!   written from the records and runs nothing (issue 157).
 //! - `overdue_after_minutes`: how long after a milestone's date, still open,
 //!   it becomes an overdue notice (one Interrupt, no sound): a day.
 //! - `max_milestones`: the most milestones one `task_create` makes.

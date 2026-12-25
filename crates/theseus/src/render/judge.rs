@@ -19,7 +19,7 @@ pub(super) fn push_health(o: &mut Vec<Line>, h: Option<&JudgeHealth>) {
 }
 
 /// A notified call's score, after its notice's two lines: `  ! notified:
-/// proc.run · risk 12% (shadow)`. The notice's line gains it as the
+/// proc.run · risk 12% (canary)`. The notice's line gains it as the
 /// judgment lands; a stream can only follow it.
 pub fn scored_line(j: &JudgeScored) -> String {
     format!("  ! notified: {} · {}", j.tool, j.line())
@@ -42,19 +42,14 @@ fn usd(v: f64) -> String {
     format!("${v:.6}")
 }
 
-/// `judge: off`, or `judge: loop.v1: shadow · breaker closed · 3 calls
+/// `judge: off`, or `judge: loop.v1: live · breaker closed · 3 calls
 /// today (1 failed, 2 skipped) · $0.000267 of $1.00 today`, with `paused
 /// until midnight` at the day's limit.
 pub fn judge_line(h: &JudgeHealth) -> String {
     if !h.enabled {
         return "judge: off".into();
     }
-    let mut s = format!(
-        "judge: {} · max {} · breaker {}",
-        h.packs.join(", "),
-        h.max_mode,
-        h.breaker
-    );
+    let mut s = format!("judge: {} · breaker {}", h.packs.join(", "), h.breaker);
     // A breaker of its own (32d), `rerank: closed`: `rerank breaker closed`.
     for b in &h.breakers {
         match b.split_once(": ") {
@@ -74,10 +69,10 @@ pub fn judge_line(h: &JudgeHealth) -> String {
         h.failed_today,
         h.skipped_today,
         usd(h.spend_today_usd),
-        h.shadow_limit_usd
+        h.limit_usd
     ));
     if h.paused {
-        s.push_str(" · shadow paused (past 70% of the day's limit) until midnight");
+        s.push_str(" · paused until midnight: the day's budget is spent");
     }
     if h.shed > 0 {
         s.push_str(&format!(" · {} shed", h.shed));
@@ -96,7 +91,7 @@ pub(super) fn is_mark(s: &Span) -> bool {
     s.name == "judge" && s.kind == "mark"
 }
 
-/// A judgment's mark, as `ask --trace` shows it: `  loop.v1 shadow at
+/// A judgment's mark, as `ask --trace` shows it: `  loop.v1 live at
 /// loop_end · reply · jdg_… (theseus judge show jdg_…)`, its id whole.
 pub(super) fn mark_note(s: &Span) -> String {
     let a = |k: &str| s.attrs[k].as_str().unwrap_or("?");
@@ -428,10 +423,10 @@ mod tests {
     /// A notified call's score follows its notice on the CLI's stream, as
     /// `ask` and `watch` render it (M5 step 24).
     #[test]
-    fn a_notices_score_follows_it_as_risk_n_percent_in_shadow() {
+    fn a_notices_score_follows_it_as_risk_n_percent() {
         let j = JudgeScored {
             tool: "proc.run".into(),
-            mode: "shadow".into(),
+            mode: "canary".into(),
             risky: 0.123,
             percent: theseus_protocol::judge::percent(0.123),
             ..Default::default()
@@ -441,7 +436,7 @@ mod tests {
             crate::render::Show::default(),
         );
         let text: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
-        assert_eq!(text, ["  ! notified: proc.run · risk 12% (shadow)"]);
+        assert_eq!(text, ["  ! notified: proc.run · risk 12% (canary)"]);
     }
 
     /// Issue 72: a call's labels show beside its score on the stream, and a
@@ -478,20 +473,19 @@ mod tests {
         assert_eq!(judge_line(&JudgeHealth::default()), "judge: off");
         let h = JudgeHealth {
             enabled: true,
-            max_mode: "live".into(),
-            packs: vec!["loop.v1: shadow".into()],
+            packs: vec!["loop.v1: live".into()],
             breaker: "closed".into(),
             breakers: vec!["rerank: open (42s left)".into()],
             calls_today: 3,
             failed_today: 1,
             skipped_today: 2,
             spend_today_usd: 0.000267,
-            shadow_limit_usd: 1.0,
+            limit_usd: 1.0,
             ..JudgeHealth::default()
         };
         assert_eq!(
             judge_line(&h),
-            "judge: loop.v1: shadow · max live · breaker closed · rerank breaker open (42s left) · 3 calls today (1 failed, 2 skipped) · $0.000267 of $1.00 today"
+            "judge: loop.v1: live · breaker closed · rerank breaker open (42s left) · 3 calls today (1 failed, 2 skipped) · $0.000267 of $1.00 today"
         );
     }
 
@@ -506,19 +500,19 @@ mod tests {
             data,
         };
         let answered = row(
-            json!({"pack": "loop.v1", "mode": "shadow", "outcome": {"outcome": "answered"},
+            json!({"pack": "loop.v1", "mode": "live", "outcome": {"outcome": "answered"},
             "answers": [
                 {"question": "work_state", "answer": {"type": "choice", "choice": "complete", "confidence": 0.95}, "band": {"band": "act"}},
                 {"question": "announced_unfinished", "answer": {"type": "noul", "noul": 0.04}, "band": {"band": "act"}}
             ], "cost_micros": 89, "timing": {"total_ms": 412}}),
         );
-        let failed = row(json!({"pack": "loop.v1", "mode": "shadow",
+        let failed = row(json!({"pack": "loop.v1", "mode": "live",
             "outcome": {"outcome": "failed", "class": "timeout"}, "timing": {"total_ms": 1000}}));
         assert_eq!(
             judge_log_lines(&[answered, failed]),
             [
-                "18:02:03.000 loop.v1 (shadow) ses_a · work_state=complete 0.95 act · announced_unfinished=no 0.04 act · $0.000089 · 412 ms",
-                "18:02:03.000 loop.v1 (shadow) ses_a · failed: timeout · no cost · 1000 ms",
+                "18:02:03.000 loop.v1 (live) ses_a · work_state=complete 0.95 act · announced_unfinished=no 0.04 act · $0.000089 · 412 ms",
+                "18:02:03.000 loop.v1 (live) ses_a · failed: timeout · no cost · 1000 ms",
             ]
         );
     }
@@ -532,7 +526,7 @@ mod tests {
                 kind: "judge.call".into(),
                 session_id: Some("ses_a".into()),
                 turn_id: Some("turn_a".into()),
-                data: json!({"id": "jdg_a", "pack": "loop.v1", "version": 1, "mode": "shadow",
+                data: json!({"id": "jdg_a", "pack": "loop.v1", "version": 1, "mode": "live",
                 "point": "loop_end", "model": "jev-1.13.0", "outcome": {"outcome": "answered"},
                 "timing": {"total_ms": 412, "queued_ms": 0, "http_ms": 400}, "cost_micros": 89,
                 "disagrees": false, "context": {"class": "reply", "decision": "no_tool_calls"},
@@ -552,7 +546,7 @@ mod tests {
         assert_eq!(
             judge_show_lines(&r),
             [
-                "jdg_a · loop.v1 v1 (shadow) at loop_end · 18:02:03.000",
+                "jdg_a · loop.v1 v1 (live) at loop_end · 18:02:03.000",
                 "session ses_a · turn turn_a · class reply · baseline no_tool_calls",
                 "answered · model jev-1.13.0 · 412 ms (queued 0, http 400) · $0.000089 · agrees with the baseline",
                 "state: 120 bytes, ~30 tokens (cap 4000), loop v1, sha256 ab12",
@@ -576,14 +570,14 @@ mod tests {
             kind: "mark".into(),
             start_us: 9,
             end_us: Some(9),
-            attrs: json!({"pack": "loop.v1", "point": "loop_end", "mode": "shadow",
+            attrs: json!({"pack": "loop.v1", "point": "loop_end", "mode": "live",
                 "judgment": "jdg_0123456789abcdef0123456789abcdef", "class": "reply", "loop": 0}),
             children: vec![],
         };
         assert!(is_mark(&s));
         assert_eq!(
             mark_note(&s),
-            "  loop.v1 shadow at loop_end · reply · jdg_0123456789abcdef0123456789abcdef (theseus judge show jdg_0123456789abcdef0123456789abcdef)"
+            "  loop.v1 live at loop_end · reply · jdg_0123456789abcdef0123456789abcdef (theseus judge show jdg_0123456789abcdef0123456789abcdef)"
         );
     }
 
@@ -597,7 +591,7 @@ mod tests {
             kind: "judge.call".into(),
             session_id: Some("ses_b".into()),
             turn_id: Some("turn_b".into()),
-            data: json!({"pack": "rerank.v1", "mode": "shadow", "outcome": outcome,
+            data: json!({"pack": "rerank.v1", "mode": "live", "outcome": outcome,
                 "cost_micros": 120, "timing": {"total_ms": ms}, "context": {"rerank": rerank}}),
         };
         let answered = json!({"outcome": "answered"});
@@ -622,9 +616,9 @@ mod tests {
         assert_eq!(
             judge_log_lines(&[changed, kept, fell]),
             [
-                "18:02:03.000 rerank.v1 (shadow) ses_b · recall rcl_a1 · 3 notes · changed what would be admitted (+1 −1) · $0.000120 · 341 ms of 600",
-                "18:02:03.000 rerank.v1 (shadow) ses_b · recall rcl_a2 · 20 notes · kept what would be admitted · $0.000120 · 298 ms of 600",
-                "18:02:03.000 rerank.v1 (shadow) ses_b · recall rcl_a3 · 2 notes · fell back to the fused order (timeout) · $0.000120 · 601 ms of 600",
+                "18:02:03.000 rerank.v1 (live) ses_b · recall rcl_a1 · 3 notes · changed what would be admitted (+1 −1) · $0.000120 · 341 ms of 600",
+                "18:02:03.000 rerank.v1 (live) ses_b · recall rcl_a2 · 20 notes · kept what would be admitted · $0.000120 · 298 ms of 600",
+                "18:02:03.000 rerank.v1 (live) ses_b · recall rcl_a3 · 2 notes · fell back to the fused order (timeout) · $0.000120 · 601 ms of 600",
             ]
         );
     }

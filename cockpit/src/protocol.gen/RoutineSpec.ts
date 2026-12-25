@@ -3,6 +3,7 @@ import type { Carry } from "./Carry";
 import type { CatchUp } from "./CatchUp";
 import type { RoutineStop } from "./RoutineStop";
 import type { Speak } from "./Speak";
+import type { WrittenRun } from "./WrittenRun";
 
 /**
  * A routine's record: what the owner (or the model, behind a card) asked for,
@@ -75,6 +76,10 @@ month_told?: boolean,
  * Runs opened so far, and the last one's execution.
  */
 runs: number, last_task?: string, 
+/**
+ * When a project's weekly review was written, which opens no task, the newest last.
+ */
+written?: Array<WrittenRun>, 
 /**
  * Deleted at this time: kept as a record, listed no more.
  */

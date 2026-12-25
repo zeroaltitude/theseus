@@ -39,7 +39,7 @@
 //! can only leave an already-stricter decision alone.
 //!
 //! **FAIL OPEN.** No verdict means the ordinary order, for every reason there
-//! can be none: the judge off, the pack in shadow, the credential
+//! can be none: the judge off, the pack off, the credential
 //! unresolved, the breaker open, the call shed, the 300 ms wait missed, or an
 //! answer under the question's confirm bar. The reason is the pack's: this
 //! classifier is a net addition to a gate that still has every guard it had

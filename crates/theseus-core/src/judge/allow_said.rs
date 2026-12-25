@@ -37,7 +37,7 @@ impl JudgeService {
         input: AllowSaidInput,
     ) -> Option<Judgment> {
         // The version standing in allow_said.v1's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
@@ -54,20 +54,19 @@ impl JudgeService {
         let input = Input::AllowSaid(input);
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, "judge: the allow check's state blob was not written"))
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack.clone(), &state, mode, context);
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built

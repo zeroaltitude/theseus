@@ -72,7 +72,7 @@ enum Cmd {
         /// The scratch config every daemon's is written from: its profiles,
         /// providers and secrets. `[memory]` mode and arm are set, and
         /// Discord, the web UI and the MCP server turned off, and routing
-        /// off (`[routing] enabled = false`, `rung = "shadow"`, task
+        /// off (`[routing] enabled = false`, task
         /// checkpoints off), so the named profile answers every cell.
         #[arg(long)]
         base_config: PathBuf,

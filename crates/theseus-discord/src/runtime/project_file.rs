@@ -151,7 +151,9 @@ impl Shared {
                     )
                     .await
                     .map(|r| r.projects.into_iter().map(|p| (p.title, p.id)).collect()),
-                "task" | "ended" | "to" => self.plan_choices(name).await,
+                "task" | "ended" | "to" | "in" | "before" | "after" | "waits_for" => {
+                    self.plan_choices(name).await
+                }
                 _ => (self.attachments(None).await).map(|l| l.iter().map(choice).collect()),
             };
             match all {

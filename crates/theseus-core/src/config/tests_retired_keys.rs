@@ -114,7 +114,12 @@ const EVERY: &str = "[model]\n\
                      start_on_edit = true\n\
                      heavy = true\n\
                      [lsp.servers.mine.settings.mine]\n\
-                     check = false\n";
+                     check = false\n\
+                     [ontology]\n\
+                     not_topics = [\"lunch\"]\n\
+                     [route_bench]\n\
+                     replay_day_usd = 5.0\n\
+                     whole_label_bar = 0.9\n";
 
 fn parse(text: &str) -> anyhow::Result<(Config, Vec<String>)> {
     Config::parse(&format!("{BASE}{text}"))

@@ -9,6 +9,12 @@ run, or sent to Jev._
 
 **Status: sections 1 to 6 in order; the last line marks the document complete.**
 
+_**Since issue 176 (2026-12-24, the owner: nothing runs whose answer nobody uses)** there is no shadow rung. A
+judgment is on, and its answer decides something, or it is off, and it is not asked; a canary is on for its share of
+sessions and off in the rest; a rolled-back pack is off. The day's budget is one line, `[judge] limit_usd_per_day`.
+What is written below about shadow is how this was built, not how it runs. What went is in
+[retired-judge-questions.md](retired-judge-questions.md)._
+
 ### The key question, answered in brief
 
 - **Shadow to live** is one ladder per pack: `off → shadow → canary(share) → live`, with `rolled_back` as a
@@ -441,7 +447,7 @@ _As built (25c, 2026-10-04; Part III Item 129):_
 
 **As built (25d, 2026-10-04; Part III Item 144).** `theseus judge replay <candidate>` asks a candidate (an embedded version the build does not wire, or `--pack-file`, parsed with every loader rule; a name means one text) the incumbent's questions over a report's frozen holdout (its frozen labels), its train split, the incumbent's labeled errors (`--errors`), or ids. A state goes as it was sent when the candidate's builder, version and cap equal the judgment's, else it is rebuilt from the record (today `loop.v1`'s, from the turn's `turn.ended` row and its nodes, through the live point's own input function), else it is left out with the reason; a thresholds-only candidate makes no call and re-bands the stored answers. Its calls are `judge.call` rows scoped `judge.replay:<pack id>`, which the report never reads, and the run a `judge.replay` row; both sides are the report's numbers on the same judgments and labels, with each judgment the candidate fixed or broke and each class whose precision or recall fell, and a security candidate's planted-injection set beside the incumbent's. Its estimate is checked first against `[judge] replay_limit_usd` ($0.50 a run). `theseus judge audit <pack> --sample <n> --profile <p>` sends one request per state, outside any session, with Jev's instructions and criteria, and writes each answer inside its options as an audit label (weight 0.5, keyed by judgment, question and run), stopping before `[judge] audit_limit_usd`. `theseus judge backfill <pack> --since <date>` rebuilds the pack's judged points from the record at each event's time, judges each once in shadow (keyed by its event) with the live point's context and `event_at_ms`, which the holdout's split reads, and runs only under `[judge] backfill_consent = true`, a line of the owner's note, whose digest each run records. Each run is the owner's, from a private place, on a thread at nice 19. _(Since 2026-10-06, theseus-m5az and theseus-bgg5; Part III Item 203: replay counts a yes-or-no answer right by its lean, the rule the learning loop always used, now one `report::right` beside `graded` (which still gives the calibration pair, for a yes-or-no answer the label's truth); the audit's requests run on the runtime and are waited for on the low thread, so no thread they start inherits its nice 19.)_ The memory pass's two builders, like CONTINUE's, inbound's, categorize's, security's and rerank's, are not rebuilt yet, and an audit's labels are whole-question.
 
-**The prove** (P7), as `theseus judge prove`: for JUDGE_STOP on tasks, canary against control, at equal total
+_(Gone since issue 176: a control session is not asked any more.)_ **The prove** (P7), as `theseus judge prove`: for JUDGE_STOP on tasks, canary against control, at equal total
 budget (each arm's spend includes its judge calls; the report gives rates per task and per dollar):
 - task success: no near-duplicate task within 24 h, no operator "wrong" label, the audit says done;
 - false completion: the baseline or Jev said complete, and a re-ask, a near-duplicate task, or the audit
@@ -529,6 +535,8 @@ task.create {
 - _As built (28a, 2026-10-04; Part III Item 132): `check_of` resolves only among the tasks the calling conversation started, by session or execution id or by the 39a record id (`tsk_…`), and a task with no report is refused, saying why. `profile` is a check's alone (any other task naming one is refused); a check without one runs on its parent's model. The checked task's objective and acceptance pieces stand for the check's own, so a check needs no arrangement, and the fidelity check does not apply. The claim lives on the check's `Arrangement` node (`claim`: the task, its report node and time, and the report's text up to 16,000 characters), with a `derived_from` edge via `claim`. The exclusion walks `derived_from` edges back from each piece of the check's own (at most 20,000 nodes), so a parent's paraphrase with no edge is caught only by the overlap flag. The flag compares the brief and the check's own pieces with every node of the checked session but its report, brief and arrangement, a 30c `Summary` included; a word is a run of letters and digits, lowercased. The basis is `TaskOf.check` and a `task.check_opened` row (a refusal is `task.check_refused`), shown in one wording on `task.list`, `theseus tasks`, the report's post, Discord's `/tasks`, the report node the parent reads, and the cockpit's task view. By the call made at the owner's 10:45 "Take all of these excellent recommendations" (theseus-w8ys), a check's task-graph view shows the checked task by title and state only (Item 146)._
 
 ### 2.12 `categorize.v1`, and the parked-task invariant (step 28)
+
+_(`categorize.v1` retired in issue 176, 2026-12-24: `retired-judge-questions.md`.)_
 
 - `categorize.v1` needs M4's kinds table with topics (step 21, theseus-8kk). In shadow, it proposes topic
   memberships. The Observatory lists them, and the operator accepts one (M4's `operator`-origin membership) or

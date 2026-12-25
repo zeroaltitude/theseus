@@ -95,6 +95,35 @@ pub struct Pull {
     pub closed: String,
     /// The commit it was merged as.
     pub merged: Option<String>,
+    /// Its text.
+    pub text: String,
+}
+
+/// The entries of one page, and the most pages of one list that are read.
+const PAGE: usize = 100;
+const PAGES: usize = 10;
+
+/// What a comment under a pull request is called.
+pub const COMMENT: &str = "a comment";
+
+/// Something that was written on a pull request, or a check of it that failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Word {
+    /// It and what it says: another once it was edited.
+    pub key: String,
+    pub what: &'static str,
+    pub id: u64,
+    pub by: String,
+    /// What the writer is to the repository, in GitHub's own word.
+    pub standing: String,
+    pub text: String,
+}
+
+impl Word {
+    /// Written by one of the people who keep the repository.
+    pub fn of_the_root(&self) -> bool {
+        matches!(self.standing.as_str(), "OWNER" | "MEMBER" | "COLLABORATOR")
+    }
 }
 
 /// GitHub with the person's key.
@@ -286,6 +315,118 @@ impl GitHub {
         pull_of(&v).ok_or_else(|| before("GitHub's answer names no pull request".into()))
     }
 
+    /// The list at `path`, whole, `pages` pages of it at most.
+    async fn list(&self, path: &str, pages: usize) -> Result<Vec<Value>, Failed> {
+        let mut all = vec![];
+        for page in 1..=pages {
+            let sep = if path.contains('?') { '&' } else { '?' };
+            let path = format!("{path}{sep}per_page={PAGE}&page={page}");
+            let (_, v) = self.call(Method::GET, &path, None).await?;
+            // The checks come in an object.
+            let got = v.as_array().or(v["check_runs"].as_array());
+            let got = got.ok_or_else(|| before("GitHub's list could not be read".into()))?;
+            all.extend(got.iter().cloned());
+            if got.len() < PAGE {
+                break;
+            }
+        }
+        Ok(all)
+    }
+
+    /// Everything that was written on the pull request `number` of `root`, oldest first of its kind.
+    pub async fn words(&self, root: &str, number: u64) -> Result<Vec<Word>, Failed> {
+        let mut all = vec![];
+        for (what, path) in [
+            ("a review", format!("/repos/{root}/pulls/{number}/reviews")),
+            (COMMENT, format!("/repos/{root}/issues/{number}/comments")),
+            (
+                "a comment on a line",
+                format!("/repos/{root}/pulls/{number}/comments"),
+            ),
+        ] {
+            let list = self.list(&path, PAGES).await?;
+            all.extend(list.iter().filter_map(|v| word_of(what, v)));
+        }
+        Ok(all)
+    }
+
+    /// The checks of `commit` that failed, by their names: what each says of it, and its id.
+    pub async fn failing(&self, root: &str, commit: &str) -> Result<Vec<Word>, Failed> {
+        let path = format!("/repos/{root}/commits/{commit}/check-runs?filter=latest");
+        let failed = |v: &&Value| {
+            matches!(
+                v["conclusion"].as_str(),
+                Some("failure" | "timed_out" | "startup_failure")
+            )
+        };
+        let of = |v: &Value| {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            let name = text(&v["name"]);
+            Word {
+                key: format!("check:{}@{commit}", v["id"]),
+                what: "a check that failed",
+                id: v["id"].as_u64().unwrap_or_default(),
+                standing: String::new(),
+                text: format!(
+                    "{name}\n{}\n{}",
+                    text(&v["output"]["title"]),
+                    text(&v["output"]["summary"])
+                ),
+                by: name,
+            }
+        };
+        let list = self.list(&path, PAGES).await?;
+        Ok(list.iter().filter(failed).map(of).collect())
+    }
+
+    /// What the check `id` noted at places in the files.
+    pub async fn notes_of(&self, root: &str, id: u64) -> Result<String, Failed> {
+        let path = format!("/repos/{root}/check-runs/{id}/annotations");
+        let list = self.list(&path, 1).await?;
+        let line = |v: &Value| {
+            format!(
+                "{}: {}\n",
+                v["path"].as_str().unwrap_or_default(),
+                v["message"].as_str().unwrap_or_default()
+            )
+        };
+        Ok(list.iter().map(line).collect())
+    }
+
+    /// Write `text` under the pull request `number`: the comment's id.
+    pub async fn comment(&self, root: &str, number: u64, text: &str) -> Result<u64, Failed> {
+        let path = format!("/repos/{root}/issues/{number}/comments");
+        let (_, v) = self
+            .call(Method::POST, &path, Some(json!({"body": text})))
+            .await?;
+        v["id"].as_u64().ok_or_else(|| Failed {
+            unknown: true,
+            ..before("GitHub's answer names no comment".into())
+        })
+    }
+
+    /// The pull requests of `root` that are open, then `closed` of those closed unmerged, the last touched first: each with its title
+    /// and its text.
+    pub async fn offered(
+        &self,
+        root: &str,
+        closed: usize,
+    ) -> Result<Vec<(Pull, String, String)>, Failed> {
+        let open = format!("/repos/{root}/pulls?state=open");
+        let over = format!("/repos/{root}/pulls?state=closed&sort=updated&direction=desc");
+        let of = |v: &Value| {
+            let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+            Some((pull_of(v)?, text(&v["title"]), text(&v["body"])))
+        };
+        let mut all: Vec<_> = (self.list(&open, PAGES).await?.iter())
+            .filter_map(of)
+            .collect();
+        let over = self.list(&over, 1).await?;
+        let over = over.iter().filter_map(of);
+        all.extend(over.filter(|(p, ..)| p.merged.is_none()).take(closed));
+        Ok(all)
+    }
+
     /// Open an issue on `root`: its number and address.
     pub async fn open_issue(
         &self,
@@ -341,6 +482,37 @@ fn pull_of(v: &Value) -> Option<Pull> {
             true => Some(text(&v["merge_commit_sha"])?),
             false => None,
         },
+        text: text(&v["body"]).unwrap_or_default(),
+    })
+}
+
+/// `v`, an entry of one of a pull request's lists; none for one that says nothing, or that nobody but its writer sees.
+fn word_of(what: &'static str, v: &Value) -> Option<Word> {
+    use sha2::{Digest as _, Sha256};
+    let text = |v: &Value| v.as_str().unwrap_or_default().trim().to_string();
+    let (id, said) = (v["id"].as_u64()?, text(&v["body"]));
+    let verdict = match v["state"].as_str() {
+        Some("PENDING") => return None,
+        Some("CHANGES_REQUESTED") => "(asks for changes) ",
+        Some("APPROVED") => "(approves it) ",
+        _ => "",
+    };
+    if verdict.is_empty() && said.is_empty() {
+        return None;
+    }
+    let at = match v["path"].as_str() {
+        Some(p) => format!("({p}, line {}) ", v["line"].as_u64().unwrap_or_default()),
+        None => String::new(),
+    };
+    let digest = hex::encode(Sha256::digest(said.as_bytes()));
+    Some(Word {
+        // plain cut: a digest's first digits
+        key: format!("{what}:{id}:{}", &digest[..12]),
+        what,
+        id,
+        by: text(&v["user"]["login"]),
+        standing: text(&v["author_association"]),
+        text: format!("{verdict}{at}{said}"),
     })
 }
 

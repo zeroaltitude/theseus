@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use theseus_judge::band::{Band, Top};
 use theseus_judge::builders::{CallKindInput, Input};
-use theseus_judge::{Answer, Ask, DecisionPoint, Judge, Mode, Outcome, Urgency};
+use theseus_judge::{Answer, Ask, DecisionPoint, Judge, Outcome, Urgency};
 
 use super::{spend, JudgeService, ScrubWith};
 use crate::config::PackMode;
@@ -100,9 +100,9 @@ impl Said {
         self.groupable() == Some(kind) && self.same.get(id).copied().unwrap_or(false)
     }
 
-    /// The reading of a judgment. `None` when nothing may be read of it: not answered, in shadow, or not this pack's.
+    /// The reading of a judgment. `None` when nothing may be read of it: not answered, or not this pack's.
     pub fn of(j: &theseus_judge::Judgment) -> Option<Said> {
-        if !j.actionable() || j.mode == Mode::Shadow {
+        if !j.actionable() {
             return None;
         }
         let mut s = Said {
@@ -143,7 +143,7 @@ impl JudgeService {
         input: CallKindInput,
     ) -> Option<Said> {
         // The version standing in call_kind.v1's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
@@ -160,22 +160,21 @@ impl JudgeService {
         let input = Input::CallKind(input);
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(
                 |e| tracing::warn!(error = %e, "judge: a call kind's state blob was not written"),
             )
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob, "on_path_ms": 0, "point": "gate",
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack.clone(), &state, mode, context);
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built

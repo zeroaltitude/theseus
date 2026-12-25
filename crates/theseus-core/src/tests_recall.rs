@@ -1,4 +1,4 @@
-//! Recall in shadow through the whole core (M6 step 30a; §3.2's tests): a
+//! Recall through the whole core (M6 step 30a; §3.2's tests): a
 //! turn's recall is recorded with what it would admit and why it dropped the
 //! rest (every place, since 2026-11-22: anything goes); a stalled
 //! index never holds the turn; and shadow writes no frame and changes no byte

@@ -97,6 +97,7 @@ pub fn builder_identity(pack: &Pack) -> (&'static str, u32) {
         Builder::Compare => ("compare", COMPARE_VERSION),
         Builder::Heard => ("heard", HEARD_VERSION),
         Builder::TaskWords => ("task_words", crate::builders::TASK_WORDS_VERSION),
+        Builder::Filing => ("filing", crate::builders::FILING_VERSION),
         Builder::Stuck => ("stuck", crate::builders::STUCK_VERSION),
         Builder::SameThing => ("same_thing", SAME_THING_VERSION),
         Builder::TwoThings => ("two_things", TWO_THINGS_VERSION),
@@ -439,7 +440,7 @@ pub fn onto_asks(
             m.extend(c.iter().map(|(k, v)| (k.clone(), v.clone())));
         }
         out.push(OntoAsk {
-            ask: Ask::new(pack.clone(), &prepared, Mode::Shadow, ctx),
+            ask: Ask::new(pack.clone(), &prepared, Mode::Measured, ctx),
             session: case.session.clone(),
             picked_from,
         });
@@ -504,7 +505,7 @@ pub async fn replay_onto<J: Judge>(
     let judgments = judge
         .judge(DecisionPoint {
             asks: asked.iter().map(|a| a.ask.clone()).collect(),
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     Ok(onto_scored(cases, &asked, &judgments))

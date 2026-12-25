@@ -26,6 +26,13 @@ pub struct Reads<'a> {
     /// What a conversation is called; empty where it has no name.
     pub name: &'a dyn Fn(&str) -> String,
     pub doing: &'a dyn Fn(&str) -> Option<Doing>,
+    /// When a task may begin, where that was said (`more.rs`).
+    pub start: &'a dyn Fn(&str) -> Option<u64>,
+    /// Whether a project that has Theseus take its next task by itself has still money for one; none for one that does not
+    /// (`takes.rs`).
+    pub pot: &'a dyn Fn(&str) -> Option<bool>,
+    /// Whether he has said yes to a task as it is now, in the place it is (`kept::has_yes`).
+    pub has_yes: &'a dyn Fn(&TaskRecord, &str) -> bool,
 }
 
 /// The records by id, and the runs right under each.
@@ -182,10 +189,42 @@ impl Reads<'_> {
         Some((Waits { title, dead: None }, id))
     }
 
+    /// When `t` begins, where a time holds it: its start; without one, its date.
+    fn date(&self, t: &TaskRecord) -> Option<u64> {
+        (self.start)(&t.id).or(t.due_at_ms)
+    }
+
+    /// What holds `t` by the clock, in words, and whether that has passed: its start, until it has come; then, and without one,
+    /// its date. Once a start has come a date to come holds nothing: it is when it should be done.
+    fn when(&self, t: &TaskRecord) -> Option<(String, bool)> {
+        let start = (self.start)(&t.id);
+        let to_come = |ms: &u64| *ms > self.now_ms;
+        let ms = match start.filter(to_come) {
+            Some(s) => Some(s),
+            None => t.due_at_ms.filter(|d| start.is_none() || !to_come(d)),
+        };
+        ms.map(|ms| (at(ms, self.now_ms), !to_come(&ms)))
+    }
+
+    /// The project whose next task `t` may be, by its title, and whether that has money for it: one that has Theseus take its
+    /// tasks by itself, where nobody said whose this one is, and he has said yes to it as it is now.
+    fn turn(&self, tree: &Tree<'_>, t: &TaskRecord) -> Option<(String, bool)> {
+        let plain = t.kind == TaskKind::Item && t.session.is_none();
+        if !plain || ToDo::of(&t.owner) != ToDo::Unsaid {
+            return None;
+        }
+        let get = |id: &str| tree.by.get(id).copied();
+        let place = super::next::place_of(t, &get);
+        let left = (self.pot)(&place)?;
+        let p = get(&place).filter(|p| !p.state.is_closed())?;
+        (self.has_yes)(t, &place).then(|| (p.title.clone(), left))
+    }
+
     /// Why `t` stands as it does; `doing` is what is kept of it, or what an act would keep.
     pub fn why(&self, tree: &Tree<'_>, t: &TaskRecord, doing: Option<&Doing>) -> Why {
         let get = |id: &str| tree.by.get(id).copied();
         let whose = ToDo::of(&t.owner);
+        let turn = self.turn(tree, t);
         let runs = tree.runs.get(t.id.as_str()).into_iter().flatten();
         let mut run: Vec<RunAt> = (runs.filter_map(|r| self.exec_of(r)))
             .filter_map(|e| self.run_at(&e))
@@ -213,7 +252,7 @@ impl Reads<'_> {
             run => run,
         };
         let first = doing.filter(|_| theseus && !bound).and_then(|d| {
-            d.asks_first(self.now_ms, t.due_at_ms, self.auto, &|ms| {
+            d.asks_first(self.now_ms, self.date(t), self.auto, &|ms| {
                 day(ms, self.now_ms)
             })
         });
@@ -224,7 +263,9 @@ impl Reads<'_> {
             change_waits: t.proposal.is_some(),
             run,
             held: (t.claim_at(self.now_ms)).map(|c| (self.name)(&c.session)),
-            waits: self.waits(tree, t, whose).map(|(w, _)| w),
+            // What Theseus takes in its turn waits as what is Theseus's does: for its open parts too.
+            waits: (self.waits(tree, t, turn.as_ref().map_or(whose, |_| ToDo::Theseus)))
+                .map(|(w, _)| w),
             left: doing.and_then(|d| d.left.clone()),
             whose,
             first: match (theseus, doing) {
@@ -236,7 +277,8 @@ impl Reads<'_> {
                 let left = self.now_ms.saturating_sub(t.updated_at_ms) > LEFT_MS;
                 ((self.name)(&t.origin.session), left)
             }),
-            due: (t.due_at_ms).map(|ms| (at(ms, self.now_ms), ms <= self.now_ms)),
+            due: self.when(t),
+            turn,
         })
     }
 
@@ -263,7 +305,8 @@ impl Reads<'_> {
         }
         // The one it was asked about, and only where that is what is asked.
         if matches!(why, Why::DeadWait(..)) {
-            v.without = self.waits(tree, t, ToDo::of(&t.owner)).map(|(_, id)| id);
+            let whose = (self.turn(tree, t)).map_or(ToDo::of(&t.owner), |_| ToDo::Theseus);
+            v.without = self.waits(tree, t, whose).map(|(_, id)| id);
         }
         v
     }

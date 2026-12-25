@@ -1,19 +1,17 @@
-//! The classifications tool's writes (issue 118, lines Update, Create, Remove and the owner's press;
+//! The classifications tool's writes (issue 118, lines Update, Remove and the owner's press;
 //! `docs/design/judge-rubrics.md`, section 5). Each runs on the owner's own turn in a private place (the look's
 //! wall), on the blocking pool, and writes one frame.
 //!
 //! - **`update`**: a new version of a classification, its whole TOML. For one the build has, it is a drafted
 //!   version: a `pack.version` row as a learned version is (its parent the version in place, its root the build's),
 //!   standing nowhere until a move places it, and its `rubric.version` record (source `drafted`) in the same frame.
-//!   The old versions stay stored and replayable. For a created classification it is that classification's next
-//!   version, asked from the next message on.
-//! - **`create`**: a new classification at a stage where a point can ask it ([`created::ASKED_AT`]): asked in shadow
-//!   and recorded, and nothing acts on its answers until code is written to.
-//! - **`remove`**: a created classification is retired (a `rubric.live` row, `retired`): no longer asked, its past
-//!   judgments kept. A version the build has is turned off on the ladder instead, since code still names it.
-//! - **`place`**: a version moved on the ladder. Making one act, and turning off or loosening one that acts, is the
-//!   owner's press: a card in his DM (`Core::tool_move`), which no tool answers. A draft and a shadow run in the place
-//!   of a version that does not act take none.
+//!   The old versions stay stored and replayable.
+//! - **`remove`**: a version is turned off on the ladder, since code still names its classification.
+//! - **`place`**: a version moved on the ladder: live, a canary, or off. Making one act, and turning off or loosening
+//!   one that acts, is the owner's press: a card in his DM (`Core::tool_move`), which no tool answers.
+//!
+//! **No classification is created here** (issue 176): one that no code reads would be asked and decide nothing. What was
+//! created before stays stored, and `show` and `search` read it.
 //!
 //! **What the tool refuses**, with the reason: a version whose text does not load under this build's rules, a version
 //! number that is not the classification's next, a version asked at another point or on another state than its
@@ -27,18 +25,15 @@ use std::sync::PoisonError;
 
 use anyhow::{bail, Result};
 use serde_json::json;
-use theseus_judge::pack::{self, Action, Pack};
+use theseus_judge::pack::{self, Pack};
 use theseus_protocol::LedgerKind;
 
 use super::classifications::Ask;
 use crate::judge::ladder::Rung;
 use crate::judge::lineage::{self, Learned};
-use crate::judge::{created, rubrics};
+use crate::judge::rubrics;
 use crate::rpc::packs::{Moved, ToolMove};
 use crate::Core;
-
-/// The longest name a created classification may have.
-const ID_MOST: usize = 32;
 
 /// The classifications a draft may be written for: those whose point asks the version standing in its root's place
 /// (`JudgeService::placed`), so a placed draft is the one asked (review r1 of bundle 245). Since bundle 246 that is
@@ -78,11 +73,6 @@ fn drops_what_code_reads(root: &Pack, new: &Pack) -> Option<String> {
         }
     }
     None
-}
-
-/// A created classification's next version: one past the highest stored.
-fn next_created(stored: &rubrics::Stored) -> u32 {
-    stored.rubrics.iter().map(|r| r.version).max().unwrap_or(0) + 1
 }
 
 /// A drafted version's number: in the learned versions' range, one past the highest learned or drafted (review r1:
@@ -156,15 +146,8 @@ fn root_of(classification: &str) -> Option<std::sync::Arc<Pack>> {
     family.sort_by_key(|p| p.version);
     let wired = family
         .iter()
-        .find(|p| crate::judge::WIRED.iter().any(|(n, _)| *n == p.name()));
+        .find(|p| crate::judge::WIRED.contains(&p.name().as_str()));
     wired.or(family.last()).map(|p| (*p).clone())
-}
-
-/// Whether `classification` was created at run time.
-fn is_created(core: &Core, classification: &str) -> Result<bool> {
-    Ok(created::read(&core.store)?
-        .iter()
-        .any(|c| c.classification == classification))
 }
 
 /// The record `text` already has in `stored`, if any: a repeated call writes nothing.
@@ -193,23 +176,6 @@ fn record_of(stored: &rubrics::Stored, p: &Pack, text: &str, source: &str) -> ru
     }
 }
 
-/// The live row that says what a created classification asks: its newest version, in shadow, or retired.
-fn live_record(
-    stored: &rubrics::Stored,
-    classification: &str,
-    rubric: Option<&rubrics::Rubric>,
-) -> Result<theseus_store::NewRecord> {
-    let ln = stored.newest_live().map_or(0, |l| l.n) + 1;
-    let lid = rubrics::live_id_of(classification, ln);
-    let data = match rubric {
-        Some(r) => {
-            json!({"id": lid, "classification": classification, "n": ln, "rubric": r.id, "name": r.name, "mode": "shadow"})
-        }
-        None => json!({"id": lid, "classification": classification, "n": ln, "mode": "retired"}),
-    };
-    rubrics::record(LedgerKind::RubricLive, &lid, classification, data)
-}
-
 /// `update`: a new version of a classification.
 pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
     let Some(class) = ask.classification.as_deref().map(id_of) else {
@@ -232,23 +198,13 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
             p.name()
         ));
     }
-    let created_here = is_created(core, class)?;
-    let next = match created_here {
-        true => next_created(&stored),
-        false => next_drafted(core, class, &stored),
+    let Some(root) = root_of(class) else {
+        bail!("no classification {class} that this build asks: `stages` lists them, and a new one takes code that reads it");
     };
+    let next = next_drafted(core, class, &stored);
     if p.version != next {
         bail!("{class}'s next version is {next}: write `version = {next}`");
     }
-    if p.action != Action::None && created_here {
-        bail!("a created classification's `action` stays \"none\": nothing acts on its answers until code is written to");
-    }
-    if created_here {
-        return update_created(core, class, &p, &text, &stored);
-    }
-    let Some(root) = root_of(class) else {
-        bail!("no classification {class} that this build asks: `stages` lists them, and `create` makes a new one");
-    };
     let root_name = root.name();
     if !draftable().contains(&root_name.as_str()) {
         bail!(
@@ -301,143 +257,18 @@ pub fn update(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
         tracing::warn!(error = %format!("{e:#}"), "judge: the drafted version's file was not written; its row holds it");
     }
     Ok(format!(
-        "Drafted {} ({}), from {parent}. It stands nowhere: nothing asks it until it is placed. `place` it in shadow \
-         to run it in {parent}'s place; where {parent} acts, that is the owner's press, and so is making it act.",
+        "Drafted {} ({}), from {parent}. It stands nowhere: nothing asks it until the owner's press puts it in {parent}'s \
+         place (`place`, live or as a canary).",
         r.name, r.id
     ))
 }
 
-/// `update` of a classification created here: its next version, asked from the next message on.
-fn update_created(
-    core: &Core,
-    class: &str,
-    p: &Pack,
-    text: &str,
-    stored: &rubrics::Stored,
-) -> Result<String> {
-    let first = stored.rubrics.iter().find(|r| r.source == created::CREATED);
-    let kept = first
-        .and_then(rubrics::Rubric::pack)
-        .map(|f| (f.point, f.builder));
-    if kept.is_some_and(|k| k != (p.point, p.builder)) {
-        bail!("{class} keeps the point and state it was created at: a new version names them as its first did");
-    }
-    if !created::can_ask(p.point, p.builder) {
-        bail!("no point asks a created classification on that point and state");
-    }
-    let stage = p.point.stage();
-    let r = record_of(stored, p, text, created::CREATED);
-    let records = vec![
-        rubrics::record(LedgerKind::RubricVersion, &r.id, class, r.data())?,
-        live_record(stored, class, Some(&r))?,
-    ];
-    core.store.append(&records)?;
-    core.runner.judge.created().read(&core.store);
-    Ok(format!(
-        "Wrote {} ({}), {class}'s version asked {stage} from the next message on, in shadow. The versions before it \
-         stay stored, with their judgments.",
-        r.name, r.id
-    ))
-}
-
-/// Whether `id` is a name a created classification may take: lower-case letters, digits and `_`, from a letter.
-fn good_id(id: &str) -> bool {
-    id.len() <= ID_MOST
-        && id.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && id
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-/// `create`: a new classification at a stage a point can ask it.
-pub fn create(core: &Core, ask: &Ask) -> Result<String> {
-    let Some(stage) = ask.stage.as_deref() else {
-        bail!("create names the `stage` it is asked at");
-    };
-    if !created::stages().contains(&stage) {
-        bail!(
-            "{stage:?} is no stage: a classification can be created at {}",
-            created::stages().join(", ")
-        );
-    }
-    let (text, p) = parsed(ask)?;
-    if !good_id(&p.id) {
-        bail!("{:?} is not a name a classification can take: lower-case letters, digits and _, from a letter, at most {ID_MOST}", p.id);
-    }
-    if pack::readable_ids().contains(&p.id) {
-        bail!(
-            "{} is the build's own classification: `update` writes a new version of it",
-            p.id
-        );
-    }
-    let _one = rubrics::WRITER
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if is_created(core, &p.id)? {
-        let stored = rubrics::read(&core.store, &p.id)?;
-        if let Some(id) = already(&stored, &p) {
-            return Ok(format!(
-                "{} is already created with this text, as {id}: nothing was written.",
-                p.name()
-            ));
-        }
-        bail!(
-            "{} was created already: `update` writes its next version",
-            p.id
-        );
-    }
-    if p.version != 1 {
-        bail!("a new classification begins at `version = 1`");
-    }
-    if p.point.stage() != stage || !created::can_ask(p.point, p.builder) {
-        bail!(
-            "a classification created {stage} is asked where the build asks one there, on the state that point builds: \
-             name one of {}",
-            created::offered(stage).join("; ")
-        );
-    }
-    if p.action != Action::None {
-        bail!("a created classification's `action` is \"none\": it is asked and recorded, and nothing acts on its answers until code is written to");
-    }
-    let stored = rubrics::Stored::default();
-    let r = record_of(&stored, &p, &text, created::CREATED);
-    let records = vec![
-        created::record(&p.id, stage)?,
-        rubrics::record(LedgerKind::RubricVersion, &r.id, &p.id, r.data())?,
-        live_record(&stored, &p.id, Some(&r))?,
-    ];
-    core.store.append(&records)?;
-    core.runner.judge.created().read(&core.store);
-    Ok(format!(
-        "Created {} ({}) {stage}: from the next time that point asks, it is asked in shadow beside the classification \
-         the build asks there, on the same state, at the sample its text sets, and each answer is recorded and \
-         searchable here. Nothing acts on its answers until code is written to. `remove` retires it.",
-        r.name, r.id
-    ))
-}
-
-/// `remove`: a created classification retired, or a version the build has turned off.
+/// `remove`: a version turned off.
 pub fn remove(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
     let Some(name) = ask.classification.as_deref() else {
         bail!("remove names the `classification` (or a version) it removes");
     };
     let class = id_of(name);
-    {
-        let _one = rubrics::WRITER
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if is_created(core, class)? {
-            let stored = rubrics::read(&core.store, class)?;
-            if created::retired(&stored) {
-                return Ok(format!("{class} is retired already: nothing was written."));
-            }
-            core.store.append(&[live_record(&stored, class, None)?])?;
-            core.runner.judge.created().read(&core.store);
-            return Ok(format!(
-                "Retired {class}: it is asked no more. Its versions and its past judgments stay stored, searchable here."
-            ));
-        }
-    }
     // A version the build has, or one drafted from it: off on the ladder, since code still names its classification.
     let version = match name.contains(".v") {
         true => name.to_string(),
@@ -469,11 +300,11 @@ pub fn place(core: &Core, ask: &Ask, turn: &str) -> Result<String> {
         bail!("place names the `version` it moves (split.v2)");
     };
     let Some(to) = ask.move_to.as_deref() else {
-        bail!("place says where it goes: `move_to` shadow, canary, live or off");
+        bail!("place says where it goes: `move_to` canary, live or off");
     };
     let rung = match to {
-        "shadow" | "canary" | "live" | "off" => Rung::parse(to).expect("a rung"),
-        other => bail!("`move_to` is shadow, canary, live or off, not {other:?}"),
+        "canary" | "live" | "off" => Rung::parse(to).expect("a rung"),
+        other => bail!("`move_to` is canary, live or off, not {other:?}: a judgment decides, or it is not asked"),
     };
     place_with(
         core,
@@ -493,13 +324,6 @@ fn place_with(
     why: &str,
     turn: &str,
 ) -> Result<String> {
-    let class = id_of(version);
-    if is_created(core, class)? {
-        bail!(
-            "{class} was created here: it is asked in shadow, and nothing reads its answers, so it cannot act until code \
-             is written to. `remove` retires it"
-        );
-    }
     match core.tool_move(&ToolMove {
         pack: version,
         to,

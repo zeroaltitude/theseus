@@ -61,9 +61,10 @@ fn personas(c: &mut crate::Config, act: bool) {
         );
     }
     c.context.default_persona = Some("alder".into());
-    if act {
-        c.threads.persona_engage = PersonaEngage::Act;
-    }
+    c.threads.persona_engage = match act {
+        true => PersonaEngage::Act,
+        false => PersonaEngage::Off,
+    };
 }
 
 fn persona(jev: &FakeJev, option: &str, confidence: f64) {
@@ -96,8 +97,8 @@ fn tail(req: &crate::provider::ProviderRequest) -> Vec<String> {
     }
 }
 
-/// An address names the persona at once, at confidence 1, whatever Jev
-/// says and with Jev not even waited on for it.
+/// An address names the persona at once, at confidence 1, and Jev is not
+/// asked which one is meant (issue 176).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_explicit_address_engages_at_one_and_the_tail_says_so() {
     let jev = FakeJev::start().unwrap();
@@ -123,10 +124,17 @@ async fn an_explicit_address_engages_at_one_and_the_tail_says_so() {
     );
     let p = res.route.unwrap().persona.unwrap();
     assert_eq!((p.name.as_str(), p.how.as_str()), ("Birch", "explicit"));
+    let asked = |q: &str| {
+        jev.seen()
+            .iter()
+            .any(|s| s.body["questions"].get(format!("route.v24/{q}")).is_some())
+    };
+    assert!(asked("model") && !asked("persona"));
 }
 
 /// Jev's pick at the act bar engages silently; between confirm and act with a
-/// visible why; below confirm, or in shadow, the prior stands.
+/// visible why; below confirm the prior stands, and with the switch off it is
+/// not asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn jevs_pick_engages_by_its_bands() {
     for (p, act, want_how, want_name, shown) in [
@@ -158,9 +166,9 @@ async fn jevs_pick_engages_by_its_bands() {
                 shown_p.why
             );
         }
-        if want_how == "prior" && p > 0.9 {
-            assert_eq!(rows[0]["jev"], "birch", "Jev's pick is kept for the label");
-        }
+        let asked =
+            (jev.seen().iter()).any(|s| s.body["questions"].get("route.v24/persona").is_some());
+        assert_eq!(asked, act, "{p}");
     }
 }
 

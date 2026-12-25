@@ -5,7 +5,7 @@
 // At an import's size (theseus-anh3: well over a hundred topics, tens of thousands of memberships) it reads the tree
 // alone, each category with its count of sessions, and past `FOLD_AT` categories the tree starts folded at its roots.
 // People (theseus-wy7y) are listed beside the tree, searchable by handle, each with a page of their sessions and a merge;
-// Jev's proposals for topics and people sit beside them, with select-all accept (`components/People.tsx`).
+// The people Jev proposes sit beside them, with select-all accept (`components/People.tsx`).
 import { Fragment, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChevronDown, ChevronRight, Compass, ListTree, Pencil, Plus, Shapes } from 'lucide-react'

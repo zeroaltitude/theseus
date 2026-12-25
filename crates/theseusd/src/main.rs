@@ -1495,7 +1495,7 @@ fn own_file_first_start(core: &Core) {
 /// begun, then the serving rows. The ladder (M5 26a): each pack's mode, read
 /// once the socket answers, and the adoptions it lacks written then, never on
 /// the start path. Begun first, on the blocking pool: until it has read, every
-/// pack that would act judges in shadow, so the steps after it that write (the
+/// pack is off, so the steps after it that write (the
 /// own file's first start passes the store's barrier) would hold a fresh
 /// daemon's first message out of routing.
 fn serving_begins(core: &Arc<Core>, serving: u64) {
@@ -1553,7 +1553,6 @@ async fn after_serving(
     // minutes of this start, and nothing with the judge off.
     core.learn_after_serving();
     core.dream_after_serving();
-    core.route_replay_after_serving();
     // The self backlog's nightly read, an hour after consolidation, only with `[self] mode = "act"`.
     core.backlog_after_serving();
     // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.

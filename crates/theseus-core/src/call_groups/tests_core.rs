@@ -110,7 +110,7 @@ fn rig(script: Vec<Scripted>, undo: &str, acts: bool, tweak: impl FnOnce(&mut Co
     for p in crate::judge::inbound::PACKS {
         cfg.judge.packs.insert(p.into(), crate::tests_judge::off());
     }
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         if *p != crate::judge::undo::PACK_NAME && *p != crate::judge::call_kind::PACK {
             cfg.judge
                 .packs

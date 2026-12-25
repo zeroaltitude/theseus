@@ -168,6 +168,8 @@ a third request beside the batch, which the turn never waits on. Either way the 
 
 ### 4.2 What `categorize.v1` becomes
 
+_(It retired in issue 176, 2026-12-24, with its topic proposals.)_
+
 `categorize.v1` keeps running at the exchange end in shadow for one more release, as the comparison arm: the same
 sessions judged two ways. Once row 8's numbers show `onto.v1` at or above it on the labelled set, `categorize.v1`
 retires. Its proposals surface and its labels are reused.

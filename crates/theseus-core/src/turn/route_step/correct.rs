@@ -203,20 +203,19 @@ impl TurnRunner {
 
     /// The inbound point's part: a correction waiting for this session's
     /// next turn (`route.correct`) steers it. A persona's steer needs no
-    /// route verdict to apply; a profile's waits for a turn that asked the
-    /// route pack (`asked`).
-    pub(in crate::turn) fn correction_point(&self, t: &mut Turn<'_>, asked: bool) {
+    /// route to apply; a profile's waits for a turn the route is asked for
+    /// (`routes`), and goes where he has chosen the model since, his later
+    /// word. Read before anything is asked, so nothing is asked that
+    /// the owner has answered (issue 176).
+    pub(in crate::turn) fn correction_point(&self, t: &mut Turn<'_>, routes: bool) {
         let sid = t.tc.session_id;
         let corrections = &self.judge.corrections;
-        if let Some(s) = corrections.take_pending_if(sid, |s| matches!(s.steer, Steer::Persona(_)))
-        {
+        let due = |s: &Steering| routes || matches!(s.steer, Steer::Persona(_));
+        while let Some(s) = corrections.take_pending_if(sid, due) {
             Self::set_steer(t, s);
         }
-        if !asked {
-            return;
-        }
-        if let Some(s) = corrections.take_pending(sid) {
-            Self::set_steer(t, s);
+        if t.target.chosen.is_some() {
+            corrections.forget(sid);
         }
     }
 
@@ -248,7 +247,6 @@ impl TurnRunner {
             persona: None,
             model: None,
             work: None,
-            split: None,
         };
         let a = routing::Ask {
             verdict: &v,
@@ -287,7 +285,7 @@ impl TurnRunner {
             session: t.tc.session_id.to_string(),
             turn: t.tc.turn_id.to_string(),
             judgment: own.map(|v| v.judgment.clone()),
-            pack: self.judge.placed_draft(ROUTE_PACK, t.tc.session_id),
+            pack: self.judge.placed(ROUTE_PACK, t.tc.session_id),
             mode: own.map(|v| v.mode.clone()).filter(|m| !m.is_empty()),
             from: t.target.profile.clone(),
             profile: decision.map_or_else(|| t.target.profile.clone(), |d| d.profile.clone()),

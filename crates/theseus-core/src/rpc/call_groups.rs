@@ -123,8 +123,9 @@ impl Core {
                     }),
             );
         }
-        // The standing yes to contributing (issue 160), which holds until it is ended.
-        if let Ok(Some(a)) = crate::rsi::join::contribute::book::Always::read(&self.store) {
+        // The standing yeses to contributing (issue 160), which hold until they are ended.
+        let always = crate::rsi::join::contribute::book::Always::all(&self.store);
+        for a in always.unwrap_or_default() {
             grants.push(StandingGrant {
                 id: a.id.clone(),
                 session_id: String::new(),

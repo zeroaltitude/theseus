@@ -55,6 +55,12 @@ impl ToolRuntime {
         self.run_batch(tc, assistant_node, calls, false).await
     }
 
+    fn in_his_words(&self, tc: &TurnCtx<'_>, c: &Call<'_>) -> Option<ToolUse> {
+        let tool = self.tool_by_wire(&c.call.name)?;
+        let update = tool.name() == crate::task_graph::tools::UPDATE && c.invalid.is_none();
+        update.then(|| crate::task_graph::tools::in_his_words(tc, c.call))?
+    }
+
     /// `run_calls`, for the rest of a batch an earlier call of which was
     /// `declined` (theseus-6i0): then a call whose posture is approve is not
     /// asked but answered not run (`not_asked`), and the gating goes on, so
@@ -66,6 +72,16 @@ impl ToolRuntime {
         calls: &[Call<'_>],
         declined: bool,
     ) -> Result<Batch> {
+        // A task's narrowing in the owner's own words: the harness writes the text (issue 176).
+        let written: Vec<Option<ToolUse>> =
+            calls.iter().map(|c| self.in_his_words(tc, c)).collect();
+        let calls: Vec<Call<'_>> = (calls.iter().zip(&written))
+            .map(|(c, w)| Call {
+                call: w.as_ref().unwrap_or(c.call),
+                invalid: c.invalid,
+            })
+            .collect();
+        let calls = &calls[..];
         let mut ran = Vec::new();
         let mut runnable = Vec::new();
         let mut ask = None;

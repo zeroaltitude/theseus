@@ -450,7 +450,7 @@ pub(crate) fn judged_by(c: &mut crate::Config, jev: &theseus_judge::fake::FakeJe
     c.judge.api_base = jev.base();
     c.judge.connect_secs = 5;
     c.judge.total_secs = 30;
-    for (p, _) in crate::judge::WIRED {
+    for p in crate::judge::WIRED {
         if ![crate::judge::LOOP_PACK, crate::judge::stuck::PACK].contains(p) {
             c.judge.packs.insert((*p).into(), crate::tests_judge::off());
         }

@@ -54,6 +54,8 @@ pub struct TurnCtx<'a> {
     /// requests' commitments block shows (theseus-lherl), set by the turn's
     /// read of its wakes and by each wake tool's frame.
     pub commitments: &'a crate::commitments::Pending,
+    /// What waits for a running turn, by session: a message he has sent that the turn has not read yet.
+    pub steers: &'a crate::toolrun::waits::steer::Steers,
     /// The runtime's scrubber: where a cut of text may fall.
     pub scrubber: &'a crate::scrub::Scrubber,
 }

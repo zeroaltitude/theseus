@@ -9,7 +9,7 @@ import type { RecallOutcomes } from "./RecallOutcomes";
  */
 export type MemoryHealth = { 
 /**
- * `off`, `shadow`, `canary`, or `live`.
+ * `off` or `live`.
  */
 mode: string, 
 /**

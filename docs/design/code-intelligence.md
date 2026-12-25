@@ -150,6 +150,22 @@ and each module's own.
   - A `code.read` hands the file over, so it notes it for the stale guard (`fs_stale::noted`, a
     window), as `fs.read` does. So does `lsp.definition`'s body. The runtime binds the read board for
     the `code` and `lsp` families now, as for `fs`.
+- **By the name alone** (issue 162, `lsp/names.rs`; tests `tests_code_by_name`). Theseus's own builds asked the code
+  tools next to nothing: 6 calls beside 195 of `fs.grep` and `fs.read` in nine builds. What they asked `fs.grep` was
+  several things at once (3.6 on average), over the tree, half the time a definition: what a tool that wants one name
+  and its file cannot be asked. So `code.read {symbols: ["Ledger::total", "parse"]}` reads up to 8 at once, and
+  `lsp.references`, `lsp.calls`, `lsp.implementations`, `lsp.definition` and `lsp.hover` take `{symbol}` with no file
+  and line.
+  - The checkout's own code files that hold the word are found by a text walk (git's ignores, the session's read rule),
+    and those files' outlines (`documentSymbol`) say which define it: at most 40, those with a line that declares it
+    first; an answer that did not look at all of them says how many it did. No question about the whole project is asked:
+    `workspace/symbol` got no answer in 90 s on a server that had rested, so `lsp.symbols {query}` goes the same way, for a
+    part of a name too, and asks it only in a session with no project.
+  - A name path is by its type, or by its file or folder (`ledger::total` in `ledger.rs`). A name that up to three symbols
+    have reads them all; more are listed with their files. Fields, variants and variables beside a function or a type of
+    that name are only counted. `path` narrows it to a folder or a file.
+  - The place is the git checkout of the session's directory; a lane's changed and new files are as the lane has them.
+  - After one symbol, the result says on how many more lines its word is and names the `lsp.references` call.
 - **`lsp.symbols`' outline** gives each symbol's whole span (`— lines 40-88`, or `— line 7`), so the
   outline doubles as a size map.
 - **`lsp.definition`** returns, for each location (at most ten), the enclosing symbol's body, widened,
@@ -326,6 +342,11 @@ tool would have given, with the numbers of that very call:
   {"path": "/w/src/ledger.rs", "symbol": "Ledger::total"}]`, the example being the file's largest function or method
   whose name path reads it alone.
 
+A session that works on code is connected to its checkout's configured servers when the code tools are loaded for it
+(`Board::near`, from `defer_step`; never the hub's, which would start one): before, nothing connected to them until the
+first code question or edit, so after each restart of Theseus a build found its way with no symbols on its greps' rows
+and no pointer at all. A server that is not there then is asked for again by the first question.
+
 What holds them:
 
 - Never a connection and never a wait: `Board::ready_for` only. No server ready, nothing is asked or said.
@@ -343,8 +364,8 @@ What holds them:
 
 The code tools' descriptions say in their first sentence what they do better than `fs_read` or `fs_grep` (exact,
 smaller, following types), because that sentence is what the menu's gloss and Jev's `tools.v1` options show. The
-self builder's rules (`rsi/backlog/brief.rs`, rule 7) name `lsp_references`, `code_read` and `lsp_rename_plan` then
-`lsp_rename`.
+self builder's rules (`rsi/backlog/brief.rs`, rule 7) say what to hand `code_read`, `lsp_references` and
+`lsp_symbols`.
 
 ## Tests, by item
 

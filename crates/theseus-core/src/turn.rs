@@ -1410,6 +1410,7 @@ impl TurnRunner {
         };
         drop(lock);
         self.tools.drive.poke();
+        self.tools.filing.push(&task_session);
         let closed = closing.end();
         // A cancel that landed while the turn ran left the calls it was making
         // unanswered, and wrote nothing into this turn's transcript: this turn
@@ -1763,6 +1764,7 @@ impl TurnRunner {
             },
             dir: dir.as_deref(),
             commitments: &frames.commitments,
+            steers: &self.tools.job_waits.steers,
             scrubber: &self.tools.scrubber,
         };
         if self.narrator.on() && self.narrator.first_sight(&sid) && session.turns > 0 {

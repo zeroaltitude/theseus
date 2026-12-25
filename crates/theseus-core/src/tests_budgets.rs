@@ -145,7 +145,7 @@ async fn budget_list_after_a_carve_a_reset_and_a_place_limit_agrees_with_each_re
     assert_eq!(r.totals.reserved_usd, 5.0);
     assert_eq!(r.config_limit_usd, 100.0);
     let j = r.judge.as_ref().unwrap();
-    assert_eq!(j.limit_usd, core.cfg.judge.shadow_limit_usd_per_day);
+    assert_eq!(j.limit_usd, core.cfg.judge.limit_usd_per_day);
 
     // A question, and its reset approved.
     let q = core.kernel.ask_budget(&g, usd_to_micros(1.0)).unwrap();

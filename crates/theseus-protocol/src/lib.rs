@@ -81,6 +81,7 @@ pub mod modes;
 pub mod money;
 mod names;
 pub mod narrative_watch;
+pub mod next;
 mod nodes;
 pub mod notice;
 pub mod notices;
@@ -97,6 +98,7 @@ pub mod persona_import;
 pub mod persona_write;
 mod places;
 pub mod plan;
+pub mod plan_more;
 pub mod planning;
 pub mod projects;
 mod push;
@@ -991,7 +993,7 @@ pub struct TurnSubmitResult {
     /// The turn ran without new input (a continuation: late results, a confirm answer, a restart).
     #[serde(default)]
     pub continuation: bool,
-    /// The notes recall put in front of the model this turn (M6 30b: canary and live; never shadow).
+    /// The notes recall put in front of the model this turn (M6 30b).
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub recalled: u32,
     /// How routing placed the turn (M5 25e); absent when it was not asked.

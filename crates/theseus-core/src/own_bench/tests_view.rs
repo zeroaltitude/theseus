@@ -140,7 +140,6 @@ async fn a_view_turn_is_replayed_with_its_own_request() {
         profile: "haiku".into(),
         effort: None,
         scope: None,
-        compare: Some(false),
     };
     let r = rig.core.turn_replay(p, "cli").await.unwrap();
     assert_eq!(r.original.text, ORIGINAL);

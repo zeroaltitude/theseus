@@ -430,6 +430,7 @@ mod tests {
                 start: first,
                 end,
                 at: first,
+                col: 0,
                 from: 0,
                 to: None,
             },

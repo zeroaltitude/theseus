@@ -682,8 +682,7 @@ fn the_learning_loop_never_rewords_the_defcon_pack() {
         crate::judge::wired_mode(pack),
         crate::config::PackMode::Live
     );
-    assert!(crate::judge::lineage::LEFT_ALONE.contains(&pack));
-    assert!(!crate::learning::propose::roots().contains(&pack));
+    assert!(!crate::judge::lineage::REWRITTEN.contains(&pack));
 }
 
 /// A hard signal holds until the owner acknowledges it, however long that is: past the 30-day window it stays open,

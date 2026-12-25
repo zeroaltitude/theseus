@@ -177,10 +177,10 @@ pub struct NeverArgs {
     /// Proposals (their judgment ids, `theseus ontology proposals`) never to propose again.
     #[arg(conflicts_with_all = ["list", "undo"])]
     pub judgments: Vec<String>,
-    /// The nevers in force, and the config's `not_topics` and `not_people`.
+    /// The nevers in force, and the config's `not_people`.
     #[arg(long, conflicts_with = "undo")]
     pub list: bool,
-    /// Take a never back, by its key from --list (`topic:harbor`, `person:sable thorn`).
+    /// Take a never back, by its key from --list (`person:sable thorn`).
     #[arg(long, value_name = "KEY")]
     pub undo: Option<String>,
     #[arg(long)]
@@ -217,9 +217,6 @@ pub async fn never(conn: &mut Conn, json: bool, a: NeverArgs) -> Result<()> {
             }
             if r.nevers.is_empty() {
                 println!("No nevers kept in the store.");
-            }
-            for t in &r.config_topics {
-                println!("config not_topics: {t}");
             }
             for t in &r.config_people {
                 println!("config not_people: {t}");

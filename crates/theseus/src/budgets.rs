@@ -1,7 +1,7 @@
 //! `theseus budgets` (step 42a, theseus-ext.7): where the money is, from
 //! `budget.list`. A table of the open executions, each task under its
 //! parent with its carve, then the questions waiting, the totals, and the
-//! judge's shadow day budget, and the daemon's day ceiling (theseus-kp20).
+//! judge's day budget, and the daemon's day ceiling (theseus-kp20).
 
 use anyhow::Result;
 use serde_json::Value;
@@ -65,7 +65,7 @@ pub fn table(r: &BudgetListResult) -> String {
     if let Some(j) = &r.judge {
         out.push_str(&match j.enabled {
             true => format!(
-                "judge: shadow budget ${:.4} of ${:.2} on {}{}\n",
+                "judge: day budget ${:.4} of ${:.2} on {}{}\n",
                 j.spent_usd,
                 j.limit_usd,
                 j.day,
@@ -75,7 +75,7 @@ pub fn table(r: &BudgetListResult) -> String {
                     ""
                 }
             ),
-            false => "judge: off, so no shadow budget is spent\n".into(),
+            false => "judge: off, so its budget is not spent\n".into(),
         });
     }
     if let Some(d) = &r.day_ceiling {

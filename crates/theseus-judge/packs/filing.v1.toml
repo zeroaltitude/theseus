@@ -1,0 +1,31 @@
+# filing.v1 (issue 157): in which of the owner's open projects one new task belongs, if in any.
+#
+# Asked once for each task that a turn of his left in his Inbox, after the turn, off its path. At the act band the task is
+# moved into that project and he is told in one line with Undo; under it, it stays in the Inbox, which is where a task with no
+# project is anyway. So a wrong "none" costs him one press, and a wrong project costs him the same press and a line he has to
+# read: the bar is on the side of leaving it.
+#
+# The state is the task as it stands and the open projects by name and goal. Nothing of the conversation is in it: what the
+# task says is all that he will see of it later, too.
+id = "filing"
+version = 1
+jev_model = "jev-1.13.0"
+point = "exchange_end"
+state = "filing"
+state_cap_tokens = 3000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "FILING: in which of the owner's open projects a new task belongs."
+
+[questions.project]
+type = "choice"
+instructions = "`task` is one new item on a person's to-do list, with what it is for where that was said. Each option is one of their open projects, by its name and its goal. A project is the right one only when doing this task is work toward that project's goal. Sharing a word, a place, a person or a topic with a project is not enough, and an errand or a chore of everyday life belongs to none unless a project is about it. Which project is this task part of?"
+act = 0.85
+confirm = 0.60
+options_from = "projects"
+only_when = "projects"
+no_match = "none"
+options = [
+  { id = "none", means = "The task is not part of any of these projects, or it cannot be told from its words which one it is part of." },
+]

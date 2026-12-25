@@ -142,7 +142,7 @@ fn sample(i: usize) -> Node {
                 check: CitationCheck::Unchecked {
                     why: "the judge is off".into(),
                 },
-                stage: Stage::Shadow,
+                stage: Stage::Unchecked,
                 cluster: "ff".into(),
                 profile: "glm".into(),
                 model: "glm".into(),

@@ -175,7 +175,7 @@ fn synthesis_of(core: &Core, of: &str) -> String {
         text: "The Kestrel relay listens on port 7714 [1].".into(),
         sources: vec![of.into()],
         check: crate::consolidate::CitationCheck::Unchecked { why: "test".into() },
-        stage: crate::consolidate::Stage::Shadow,
+        stage: crate::consolidate::Stage::Unchecked,
         cluster: "0123456789abcdef".into(),
         profile: "test".into(),
         model: "test".into(),

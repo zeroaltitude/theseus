@@ -2005,7 +2005,7 @@ impl Fact for TurnBooked<'_> {
         if let Some(p) = &result.planned {
             row["planning"] = json!(p.loops);
         }
-        // The stop nudge (theseus-fh0u): the prove counts it from here.
+        // The stop nudge (theseus-fh0u): every surface's line about it is read from here.
         if let Some(n) = &result.nudged {
             row["nudged"] = json!(n);
         }

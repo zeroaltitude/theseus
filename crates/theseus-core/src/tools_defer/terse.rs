@@ -94,7 +94,7 @@ pub const SHORTS: &[(&str, &str)] = &[
     ),
     (
         "judge.backfill",
-        "Judge the owner's recorded history with a classification, in shadow.",
+        "Judge the owner's recorded history with a classification.",
     ),
     (
         "lsp.references",

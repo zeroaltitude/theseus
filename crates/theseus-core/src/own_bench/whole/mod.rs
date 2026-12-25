@@ -1,6 +1,6 @@
 //! `turn.replay {scope: "whole_turn"}` (own-benchmark part (c), theseus-pw1q.20):
-//! the whole turn run again on another profile, tools and all, and judged by
-//! what it did.
+//! the whole turn run again on another profile, tools and all, with what it
+//! did beside what the original did.
 //!
 //! The turn is rebuilt as `first_loop` rebuilds it (`rebuild.rs`: the same
 //! bytes or a refusal), then:
@@ -19,19 +19,14 @@
 //! - `runloop.rs`: the loop, under `[route_bench] whole_loops|whole_seconds|
 //!   whole_usd`, each call reserved and held on the day ceiling as a
 //!   first-loop replay's is.
-//! - `compare.rs`: the words (`compare.v1` on the final replies) and the
-//!   facts (the same last test run, the same paths changed, the same exit
-//!   codes), both in the row.
-//! - `label.rs`: a judged match at `[route_bench] whole_label_bar` that the facts
-//!   do not contradict becomes a machine label on the turn's route judgment,
-//!   source `replay`, train split only (`learning::without_machine`).
+//! - `compare.rs`: the facts (the same last test run, the same paths changed,
+//!   the same exit codes), in the row.
 //!
-//! Only the owner's `turn.replay` runs it today; the nightly sampler still
-//! replays first requests.
+//! The owner's `turn.replay` runs it, and a minted flow's A/B replay
+//! (`rsi::mint`).
 
 pub mod compare;
 pub mod hands;
-pub mod label;
 pub mod runloop;
 pub mod scratch;
 pub mod undo;

@@ -1,6 +1,6 @@
 // What the More controls tab says and sends, worked out apart from the page (issue 17, step 5): the words each act asks in,
 // and the params each form builds. Pure, so `npm test` runs it (`test/simple-config-controls.test.ts`).
-import type { ImportTagInfo, McpServerStatus, OntologyProposal, PersonaInfo, PersonaSetParams } from '../../../protocol.gen/index.ts'
+import type { ImportTagInfo, McpServerStatus, PersonaInfo, PersonaSetParams } from '../../../protocol.gen/index.ts'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
 
@@ -21,7 +21,7 @@ export function projectParams(title: string, objective: string, acceptance: stri
 }
 
 export const projectWords = (title: string, acceptance: number): string =>
-  `Theseus records a project called “${title.trim()}” with ${plural(acceptance, 'line')} saying what done looks like. It also sets up the project’s weekly review: a routine that runs a model on the schedule and within the budgets the configuration file sets for project reviews, so it costs money each week. The review can be paused or deleted on the Operations timeline.`
+  `Theseus records a project called “${title.trim()}” with ${plural(acceptance, 'line')} saying what done looks like. It also sets up the project’s weekly review: once a week Theseus writes from its records what moved, what did not and what comes next, and posts it to you. No model is asked, so it costs nothing. The review can be paused or deleted on the Operations timeline.`
 
 /** The standing rule's kind and scope, in words a person chooses between. */
 export const KINDS = [['order', 'An order: always do, or never do'], ['preference', 'A preference: how I like things'], ['fact', 'A fact: something true that matters']] as const
@@ -51,7 +51,7 @@ export function eraseWords(t: Pick<ImportTagInfo, 'tag' | 'sessions' | 'erased'>
   return `Theseus erases everything the import “${t.tag}” still holds: ${plural(heldOf(t), 'conversation')} and the memory entries in them. Each is marked erased and dropped from search, and the topics and people that import made, which nothing else uses, are removed with them. This cannot be undone from here; to get them back the original files would have to be imported again.`
 }
 
-export const learnWords = (pack: string): string => `Theseus runs the learning loop for “${pack}” now, instead of waiting for tonight: a writing model reads the answers you labelled wrong and writes a new version of the pack, which costs money, within the daily limit the configuration file sets for it; then the new version is tested on events kept apart. Depending on how it scores, Theseus may put it in place itself (live, as a canary beside the one in use, or in shadow), by the same step as the Judging tab’s promote, which asks you first where that step asks; otherwise it is held, and says why. The Judging tab shows where it went and rolls it back.`
+export const learnWords = (pack: string): string => `Theseus runs the learning loop for “${pack}” now, instead of waiting for tonight: a writing model reads the answers you labelled wrong and writes a new version of the pack, which costs money, within the daily limit the configuration file sets for it; then the new version is tested on events kept apart. Depending on how it scores, Theseus may put it in place itself (live, or as a canary beside the one in use), by the same step as the Judging tab’s promote, which asks you first where that step asks; otherwise it is held, and says why. The Judging tab shows where it went and rolls it back.`
 
 export const backfillWords = (pack: string, since: string): string => `Theseus judges events since ${since} again with “${pack}”, for the ones the model missed. This calls a model and costs money, up to the limit set in the configuration file, and it refuses unless the configuration file says you consent. It records which configuration it ran under.`
 
@@ -72,12 +72,6 @@ export function personaChanges(p: Pick<PersonaInfo, 'name' | 'emoji' | 'card' | 
 }
 
 export const retireKindWords = (name: string): string => `Theseus takes the kind “${name}” away. This works only for a kind that nothing holds: if a category or a conversation still uses it, Theseus refuses and says which. Bringing it back means adding it again.`
-
-/** A proposal row's name, and whether it can be accepted as it stands (a new topic with no name needs one typed). */
-export const proposalName = (p: OntologyProposal): string => p.topic_name ?? p.topic ?? (p.new_topic ? 'a new topic' : 'a topic with no name')
-export const needsName = (p: OntologyProposal): boolean => p.new_topic && !(p.topic_name ?? p.topic)
-
-export const acceptWords = (p: OntologyProposal, name: string): string => `Accept “${name}” for ${p.session_title ?? p.session_id}: the topic is filed and the conversation is put in it.`
 
 export const PAUSE_WORDS = 'No new self-improvement build starts until you let them start again. Builds already running finish, and reviews and joins go on. A restart of Theseus clears the pause.'
 

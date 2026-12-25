@@ -453,5 +453,5 @@ async fn v1_judgments_already_stored_still_read() {
     assert_eq!(got.judgment.data["answers"][0]["band"]["value"], 0.25);
     // Embedded for replay, wired nowhere.
     assert!(theseus_judge::pack::retired("security.v1").is_some());
-    assert!(crate::judge::WIRED.iter().all(|(p, _)| *p != "security.v1"));
+    assert!(crate::judge::WIRED.iter().all(|p| *p != "security.v1"));
 }

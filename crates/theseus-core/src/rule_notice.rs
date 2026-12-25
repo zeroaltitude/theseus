@@ -23,7 +23,7 @@ pub enum Rule {
     /// The hard multiple of a session's limit.
     #[default]
     A4,
-    /// Jev's shadow day budget.
+    /// Jev's day budget.
     D1,
     /// Self-improvement, per branch.
     D2,
@@ -52,14 +52,12 @@ pub enum Rule {
     D13,
     /// Routines' run and month.
     D14,
-    /// Project reviews' run and month.
-    D15,
     /// The owner card job, per day (an estimate).
     D16,
     /// Thread import, per day: the importer is gone (2026-11-21), the row stays
     /// in the spending table (`EXEMPT`).
     D17,
-    /// Route-bench replay, per day and whole.
+    /// One replay of a whole past turn.
     D18,
     /// The AWS month.
     F1,
@@ -109,9 +107,9 @@ pub const RULES: &[Spec] = &[
     s(
         Rule::D1,
         "D1",
-        "Theseus stopped its practice judgments for today",
+        "Theseus stopped its small judgments for today",
         TOMORROW,
-        "[judge] shadow_limit_usd_per_day",
+        "[judge] limit_usd_per_day",
     ),
     s(
         Rule::D2,
@@ -205,13 +203,6 @@ pub const RULES: &[Spec] = &[
         "theseus routine update <id> --month <usd>",
     ),
     s(
-        Rule::D15,
-        "D15",
-        "{} did not run: too little of its month's money is left",
-        "It runs again when the month turns. To have it run sooner, give reviews more a month.",
-        "[projects] review_run_usd / review_month_usd",
-    ),
-    s(
         Rule::D16,
         "D16",
         "Theseus stopped updating what it knows of you for today",
@@ -228,9 +219,9 @@ pub const RULES: &[Spec] = &[
     s(
         Rule::D18,
         "D18",
-        "Theseus stopped trying cheaper models on past work for today",
-        TOMORROW,
-        "[route_bench] replay_day_usd",
+        "A replay of a past turn stopped at what one replay may cost",
+        "The others are not affected. A higher limit lets one go further.",
+        "[route_bench] whole_usd",
     ),
     s(
         Rule::F1,
@@ -281,7 +272,6 @@ impl Rule {
                 | Rule::D9
                 | Rule::D10
                 | Rule::D14
-                | Rule::D15
                 | Rule::D18
         )
     }
@@ -290,8 +280,8 @@ impl Rule {
     fn period(self) -> &'static str {
         match self {
             Rule::D1 | Rule::D3 | Rule::D6 | Rule::D7 | Rule::D8 | Rule::D9 => " a day",
-            Rule::D10 | Rule::D16 | Rule::D17 | Rule::D18 => " a day",
-            Rule::D14 | Rule::D15 | Rule::F1 => " a month",
+            Rule::D10 | Rule::D16 | Rule::D17 => " a day",
+            Rule::D14 | Rule::F1 => " a month",
             _ => "",
         }
     }
@@ -483,7 +473,7 @@ mod tests {
         });
         let last = t.lines().last().unwrap();
         assert!(last.contains("rule D1"), "{t}");
-        assert!(last.contains("shadow_limit_usd_per_day"), "{t}");
+        assert!(last.contains("limit_usd_per_day"), "{t}");
         assert!(
             t.contains("$1.90 of $2.00 a day is spent; the next step could have cost up to $0.41."),
             "{t}"
@@ -547,7 +537,7 @@ mod tests {
                 assert!(crate::outbox::announces(&body), "{}", sp.id);
             }
         }
-        // The owner's example, the stop of the replays, goes to the notify channel.
+        // A replay's stop goes to the notify channel.
         let d18 = text(&Notice {
             rule: Rule::D18,
             limit_usd: 3.0,
@@ -556,7 +546,7 @@ mod tests {
         });
         assert!(
             d18.starts_with(
-                "ℹ️ FYI · Theseus stopped trying cheaper models on past work for today\n"
+                "ℹ️ FYI · A replay of a past turn stopped at what one replay may cost\n"
             ),
             "{d18}"
         );
@@ -649,14 +639,14 @@ mod tests {
     /// leaves this test green (the compiler says only `dead_code`); a planted
     /// revert like that was caught by the behaviour test alone. Two rules
     /// have a behaviour test that reads the staged post and asserts its text:
-    /// F1 (`aws::month_warn::tests`) and A4 (`tests_money`); D14 and D15
-    /// are read by `tests_routines::a_skipped_run_names_d14_for_a_routine_and_d15_for_a_review`.
+    /// F1 (`aws::month_warn::tests`) and A4 (`tests_money`); D14
+    /// is read by `tests_routines::a_skipped_run_names_its_rule`.
     /// The other rules rest on this census alone.
     #[test]
     fn every_rule_is_routed() {
         assert_eq!(
             RULES.len(),
-            20,
+            19,
             "the table has every id of the spending table"
         );
         let mut seen = BTreeSet::new();
@@ -713,7 +703,7 @@ mod tests {
             }
         }
         assert_eq!(
-            pairs, 9,
+            pairs, 8,
             "D1 begins D10 to D18, and no other rule begins another"
         );
     }

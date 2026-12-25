@@ -10,7 +10,7 @@ use theseus_judge::fake::{FakeJev, FakeMode};
 use super::tests::{
     answer, billed, import, people_on, propose, rows, script, script_extractions, until_rows,
 };
-use crate::tests_categorize::rig;
+use crate::tests_exchange_end::rig;
 
 /// Jev is down for the first call of each of the first session's two
 /// candidates and back before the second: both are asked again, answered,

@@ -15,7 +15,7 @@ use super::did::{self, Outcome};
 use super::tests::{exchange_at, Fake};
 use super::{Day, DayPurse, Purse, Reserved, DAY_KEY, FOLD_STEP, WINDOW_FLOOR};
 use crate::config::Config;
-use crate::judge::categorize::ExchangeEnd;
+use crate::judge::exchange_end::ExchangeEnd;
 use crate::provider::{FakeProvider, Scripted};
 use crate::rpc::Core;
 use crate::session::SessionRecord;

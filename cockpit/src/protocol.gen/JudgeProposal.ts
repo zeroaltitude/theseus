@@ -45,7 +45,7 @@ train: number, holdout: number, replay: string | null,
  */
 fixed: number, broken: number, sufficient: boolean, parent_holdout: Array<LearnQuestion>, candidate_holdout: Array<LearnQuestion>, thresholds: Array<LearnThreshold>, 
 /**
- * `live`, `canary`, `shadow`, `card`, `held`, `none` (too few errors),
+ * `live`, `canary`, `card`, `held`, `none` (too few errors),
  * `skipped` (a budget, an open proposal), or `refused` (the writer's
  * file).
  */

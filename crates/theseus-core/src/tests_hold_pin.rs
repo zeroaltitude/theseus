@@ -675,18 +675,12 @@ async fn a_hold_after_a_routed_turn_is_no_ladder_event_where_a_pin_is() {
     assert_eq!(ladder_pins(&r.core), 1, "the pin's, and none for the hold");
 }
 
-/// A judgment of the route pack, `pinned` or routed live, in `session`, at `at_ms`, its model answer `opus`.
-fn route_seen(id: &str, session: &str, at_ms: u64, chosen: Option<&str>) -> crate::learning::Seen {
+/// A judgment of the route pack, live, in `session`, at `at_ms`, its model answer `opus`.
+fn route_seen(id: &str, session: &str, at_ms: u64) -> crate::learning::Seen {
     use crate::tests_learning::{choice, judgment};
-    let mut context = json!({"session": session, "pinned": chosen.is_some()});
-    if let Some(c) = chosen {
-        context["chosen"] = json!(c);
-    }
     let answers = vec![choice("model", "opus", 0.95, &["haiku", "sonnet", "opus"])];
-    let mut j = judgment(id, "route.v24", answers, context, 300);
-    if chosen.is_none() {
-        j.mode = theseus_judge::Mode::Live;
-    }
+    let mut j = judgment(id, "route.v24", answers, json!({"session": session}), 300);
+    j.mode = theseus_judge::Mode::Live;
     crate::learning::Seen {
         position: at_ms,
         at_ms,
@@ -703,18 +697,22 @@ async fn a_hold_after_a_routed_turn_labels_nothing_where_a_pin_does() {
     let r = rig(None, 0, |_| {});
     let now = theseus_protocol::now_unix_ms();
     let mut scope = crate::learning::Scope::default();
-    for seen in [
-        route_seen("jdg_routed_a", "ses_held", now - 60_000, None),
-        route_seen("jdg_held", "ses_held", now - 30_000, Some("held to haiku")),
-        route_seen("jdg_routed_b", "ses_pinned", now - 60_000, None),
-        route_seen(
-            "jdg_pinned",
-            "ses_pinned",
-            now - 30_000,
-            Some("profile haiku"),
-        ),
+    // The owner's choice for the next message is in its route row: Jev is not asked there (issue 176).
+    for (session, id, chose) in [
+        ("ses_held", "jdg_routed_a", "held to haiku"),
+        ("ses_pinned", "jdg_routed_b", "-P haiku"),
     ] {
-        scope.judgments.insert(seen.judgment.id.clone(), vec![seen]);
+        let seen = route_seen(id, session, now - 60_000);
+        scope.judgments.insert(id.into(), vec![seen]);
+        let mut row = crate::ledger::LedgerRow::new(
+            theseus_protocol::LedgerKind::RouteDecided,
+            Some(session),
+            Some("trn_next"),
+            json!({"reason": "pinned", "detail": chose}),
+        );
+        row.at_unix_ms = now - 30_000;
+        let rec = theseus_store::NewRecord::json(theseus_store::kinds::LEDGER, None, &row);
+        r.core.store.append(&[rec.unwrap()]).unwrap();
     }
     let got = r.core.system_labels("route", &scope, now);
     let labels: Vec<(&str, &str, &Value)> = got

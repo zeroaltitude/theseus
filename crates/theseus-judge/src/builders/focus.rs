@@ -2,7 +2,7 @@
 //! conversation is ... maintaining focus ... switching to a new historical topic"). Where a person's new message
 //! puts the conversation's focus: still on this place's conversation (`maintain`), back on an earlier topic
 //! (`resume`), on something new (`new`), or `unclear`; and, for a resume, which of the recent topics it returns to.
-//! Asked in SHADOW: recorded, never read (`docs/design/judge-focus.md`, section 6).
+//! Read by the route pack, which marks what is in focus (`docs/design/judge-focus.md`, section 8).
 //!
 //! The state is the message, HERE and EVERYWHERE as the route slice carries them (the same fields, the same caps
 //! and the same trim order: `here`'s module), and `topics`: the recent topics the exchanges in those two blocks were

@@ -43,8 +43,8 @@ export function RunList({ runs, now }: { runs: readonly RunRow[]; now: number })
         <thead className="text-[10px] uppercase tracking-wider text-ink-faint"><tr><th className="py-0.5 text-left">run</th><th className="text-left">started</th><th className="text-left">outcome</th><th className="text-right">took</th><th className="text-right">cost</th><th className="pl-3 text-left">report</th></tr></thead>
         <tbody>
           {shown.map((r) => (
-            <tr key={r.task} className="border-t border-line/40 hover:bg-white/[0.02]">
-              <td className="num py-0.5"><button onClick={() => nav(`/session/${r.task}`)} className="hover:text-live" title={`open the run's session ${r.task}`}>#{r.run}</button></td>
+            <tr key={`${r.task}${r.started_ms}`} className="border-t border-line/40 hover:bg-white/[0.02]">
+              <td className="num py-0.5">{r.task ? <button onClick={() => nav(`/session/${r.task}`)} className="hover:text-live" title={`open the run's session ${r.task}`}>#{r.run}</button> : `#${r.run}`}</td>
               <td className="num text-ink-dim" title={clock(r.started_ms)}>{ago(r.started_ms, now)}</td>
               <td><Outcome outcome={r.blocked ? 'blocked' : outcomeOf(r) === 'ok' ? 'ok' : r.state} /></td>
               <td className="num text-right text-ink-dim">{ms(r.duration_ms)}</td>
