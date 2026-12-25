@@ -508,13 +508,13 @@ fn a_reminder_set_apart_is_not_promised_away() {
     let n = Noted {
         task: Some("tsk_rope".into()),
         help: Help {
-            apart: true,
+            apart: Some(NOW + 9_000),
             ..Help::default()
         },
         ..Noted::default()
     };
     r.noted("7", &[n]);
-    assert!(of(&r, "rope").unwrap().apart);
+    assert!(of(&r, "rope").unwrap().apart.is_some());
     let no = r.no(help("rope", "keep", None), &his());
     assert!(no.contains("cancel it where your reminders are"), "{no}");
     // One of its own beside it, and that taken off again: what the conversation set is there all the while (review 9).
@@ -530,12 +530,12 @@ fn a_reminder_set_apart_is_not_promised_away() {
         said.contains("with no reminder but what a conversation had set"),
         "{said}"
     );
-    assert!(of(&r, "rope").unwrap().apart);
+    assert!(of(&r, "rope").unwrap().apart.is_some());
     r.act(help("rope", "look", None), &his());
     r.act(help("rope", "keep", None), &his());
     let h = of(&r, "rope").unwrap();
     assert!(
-        h.apart && h.keeps(),
+        h.apart.is_some() && h.keeps(),
         "the look goes, and that it is set stays"
     );
 }
@@ -559,19 +559,32 @@ fn a_reminder_set_apart_is_no_second_one() {
         let apart = Noted {
             task: Some(id.clone()),
             help: Help {
-                apart: true,
+                apart: Some(comes),
                 ..Help::default()
             },
-            apart_at: Some(comes),
             ..Noted::default()
         };
-        let c = r.noted("8", &[apart]).told().unwrap().clone();
+        let c = r
+            .noted("8", std::slice::from_ref(&apart))
+            .told()
+            .unwrap()
+            .clone();
         let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
-        assert_eq!((h.apart, h.remind.is_some()), (true, stays), "{by:?}");
+        assert_eq!((h.apart, h.remind.is_some()), (Some(comes), stays));
         // An Undo of that alone cannot take the conversation's reminder back: it says so, and brings no second one (review 14).
         let no = r.no(undo(Some(c.undo())), &his());
         assert!(no.contains("the reminder is a conversation's"), "{no}");
         assert_eq!(of(&r, id.trim_start_matches("tsk_")).unwrap(), h);
+        if stays {
+            // A second one, at the very time he gave the task: that goes, and an Undo does not bring it back (review 15).
+            let mut second = apart;
+            second.help.apart = Some(NOW + 9_000);
+            let c = r.noted("9", &[second]).told().unwrap().clone();
+            let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
+            assert_eq!((h.apart, h.remind), (Some(NOW + 9_000), None));
+            r.no(undo(Some(c.undo())), &his());
+            assert_eq!(of(&r, id.trim_start_matches("tsk_")).unwrap(), h);
+        }
     }
 }
 

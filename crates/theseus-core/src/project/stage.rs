@@ -48,7 +48,7 @@ impl Helping {
                 }
                 Some(_) => {}
                 // Its reminder is a conversation's, and is listed there.
-                None if h.apart => {}
+                None if h.apart.is_some() => {}
                 None if h.keeps()
                     && ToDo::of(&t.owner) != ToDo::Theseus
                     && self.looks.is_none()
