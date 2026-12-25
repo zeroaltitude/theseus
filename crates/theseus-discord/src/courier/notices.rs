@@ -78,6 +78,15 @@ impl State {
     }
 }
 
+/// What the record of a post keeps beside its message: the place, and the words it said, unless the post is his alone
+/// (the day, from his calendar: issue 167).
+pub(super) fn kept(body: &Value, place: impl serde::Serialize, said: &str) -> Value {
+    match body[theseus_core::outbox::PRIVATE_KEY].as_bool() {
+        Some(true) => json!({"place": place}),
+        _ => json!({"place": place, "text": said}),
+    }
+}
+
 impl Lane {
     /// `plan`, but of what was told again, or taken back, while it waited: that is not sent, and what follows it says it.
     pub(super) async fn planned(&mut self, a: &Action) -> Result<Plan, SendErr> {
