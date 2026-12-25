@@ -24,6 +24,7 @@
 
 use anyhow::Result;
 use theseus_kernel::{wake_id, Kernel, NewWake, Purpose, WakeRun};
+use theseus_protocol::help::Apart;
 use theseus_protocol::notices::{MILESTONE_MARK, OVERDUE_MARK};
 use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
@@ -212,6 +213,20 @@ pub fn sync_milestone(
         }
     }
     Ok(done)
+}
+
+/// When the reminder `id` comes, where it is still to come.
+pub fn pending(kernel: &Kernel, id: &str) -> Option<u64> {
+    let all = kernel.pending_wakes().ok()?;
+    all.into_iter()
+        .find(|(_, w)| w.id == id)
+        .map(|(_, w)| w.due_at_ms)
+}
+
+/// A conversation's reminder as it stands now; none where it has come, or was cancelled.
+pub fn still(a: Apart, pending: &dyn Fn(&str) -> Option<u64>) -> Option<Apart> {
+    let at_ms = pending(&a.wake)?;
+    Some(Apart { at_ms, ..a })
 }
 
 /// Make a plain task's wake match its record. A date that came while nobody could set the wake (a stop between the act and

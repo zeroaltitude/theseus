@@ -358,6 +358,7 @@ fn what_theseus_does_is_said_in_a_few_words() {
         also: None,
         taken: false,
         silent: false,
+        apart: false,
     };
     let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), &about(due));
     let at = |t: &TaskRecord, on: On| does(t, &stage(Stage::Scheduled, false, false), &about(on));
@@ -390,6 +391,86 @@ fn what_theseus_does_is_said_in_a_few_words() {
     assert_eq!(say(&his, Stage::Paused, false), "paused");
     // What it asks or waits for is said whole.
     assert_eq!(say(&its, Stage::Blocked, false), "line of Blocked");
+}
+
+/// A reminder that a conversation set for a task is on that task's line, whatever he chose for the task, and is no second line
+/// beside it; one that is paused is promised nowhere, and of a task that is paused it is a line of its own.
+#[test]
+fn a_conversations_reminder_is_on_the_line_of_its_task() {
+    use theseus_protocol::help::{Apart, RemindAt};
+    use theseus_protocol::plan_more::PlanMore;
+    let with = |helps: &str| {
+        let mut s = stage(Stage::WithYou, false, false);
+        s.helps = Some(helps.into());
+        Some(s)
+    };
+    let mut w = World::new(vec![
+        // Kept but for it; it at its date; with one of its own on the same day; late, and it is today.
+        (
+            task("call", Some(MON + 15 * HOUR)),
+            with("Theseus reminds you Mon, 15:00"),
+        ),
+        (
+            task("rope", None),
+            with("Theseus reminds you Mon, 11:00 and Mon, 14:00"),
+        ),
+        (
+            task("old", Some(MON - DAY)),
+            with("Theseus reminds you Mon, 10:00 and Mon, 16:00"),
+        ),
+        (
+            task("quiet", Some(MON + 12 * HOUR)),
+            with("Kept: nothing is said of it"),
+        ),
+        (
+            task("held", Some(MON + 13 * HOUR)),
+            Some(stage(Stage::Paused, false, false)),
+        ),
+    ]);
+    for (id, own, at) in [
+        ("call", None, 15),
+        ("rope", Some(11), 14),
+        ("old", Some(16), 10),
+        ("quiet", None, 9),
+        ("held", None, 8),
+    ] {
+        let wake = format!("wak_{id}");
+        w.wakes
+            .push(reminder(&wake, &format!("say {id}"), MON + at * HOUR));
+        let help = Help {
+            remind: own.map(|h| RemindAt::At(MON + h * HOUR)),
+            apart: Some(Apart {
+                wake,
+                at_ms: MON + at * HOUR,
+            }),
+            ..Default::default()
+        };
+        let more = PlanMore {
+            help: Some(help),
+            ..Default::default()
+        };
+        w.list.more.insert(id.into(), more);
+    }
+    w.wakes[3].paused = true;
+    let t = w.days(MON + HOUR, 1);
+    assert_eq!(
+        t.days[0].lines(),
+        [
+            "08:00 say held: Theseus reminds you",
+            "10:00 OLD: Theseus reminds you, and at 16:00",
+            "11:00 ROPE: Theseus reminds you, and at 14:00",
+            "12:00 QUIET: yours",
+            "13:00 HELD: paused",
+            "15:00 CALL: Theseus reminds you Mon, 15:00",
+        ]
+    );
+    let reminds = |id: &str| {
+        let i = t.days[0].items.iter().find(|i| i.id == id).unwrap();
+        i.reminds.clone()
+    };
+    assert_eq!(reminds("call").as_deref(), Some("15:00"));
+    assert_eq!(reminds("rope").as_deref(), Some("11:00 and 14:00"));
+    assert_eq!(reminds("quiet"), None);
 }
 
 /// What he answered about a task is what its line says, and the day he is reminded is a day of it: one he only keeps is never

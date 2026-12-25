@@ -82,6 +82,15 @@ pub enum HelpBy {
     Assumed,
 }
 
+/// A reminder that a conversation set: which, and when it comes. It is the conversation's, and is cancelled where reminders
+/// are listed.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Apart {
+    pub wake: String,
+    pub at_ms: u64,
+}
+
 /// What Theseus does about a task: with neither of the two it is kept.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,11 +102,10 @@ pub struct Help {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub says: Option<String>,
-    /// When a reminder of it comes that was set in a conversation and does more than remind, unix ms: the task itself says
-    /// nothing then.
+    /// A reminder of it that was set in a conversation and does more than remind: the task itself says nothing then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
-    pub apart: Option<u64>,
+    pub apart: Option<Apart>,
     /// Theseus looks into it, or has.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub look: bool,

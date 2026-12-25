@@ -199,8 +199,10 @@ impl Core {
         let stage = |all: &[TaskRecord], t: &TaskRecord, d: Option<&Doing>| {
             Some(self.with_reads(|r| r.why(&Tree::of(all), t, d).stage()))
         };
+        let pending = |id: &str| crate::project::remind::pending(kc, id);
         f(&World {
             store: &self.store,
+            pending: &pending,
             reached: &reached,
             stage: &stage,
             now_ms: kc.now_ms(),
@@ -244,19 +246,23 @@ impl Core {
             crate::project::kept::has_yes(&self.store, t, place).unwrap_or(false)
         };
         let looks = crate::project::look::all(&self.store).unwrap_or_default();
-        // The reminders that he has paused by themselves: read once, and only where one is promised.
-        let paused = std::cell::OnceCell::<std::collections::HashSet<String>>::new();
-        let silent = |task: &str| {
+        // Asked of every task that is listed: read once. One that he has paused by itself is not promised.
+        type Set = std::collections::HashMap<String, (u64, bool)>;
+        let set = std::cell::OnceCell::<Set>::new();
+        let wake = |id: &str| {
             let read = || {
                 let all = self.kernel.pending_wakes().unwrap_or_default();
-                let held = all.into_iter().filter(|(_, w)| w.paused_at_ms.is_some());
-                held.map(|(_, w)| w.id).collect()
+                let of = |w: theseus_kernel::PendingWake| {
+                    (w.id, (w.due_at_ms, w.paused_at_ms.is_some()))
+                };
+                all.into_iter().map(|(_, w)| of(w)).collect()
             };
-            let id = crate::project::remind::due_id(task);
-            paused.get_or_init(read).contains(&id)
+            set.get_or_init(read).get(id).copied()
         };
+        let pending = |id: &str| wake(id).filter(|w| !w.1).map(|w| w.0);
+        let silent = |task: &str| wake(&crate::project::remind::due_id(task)).is_some_and(|w| w.1);
         let help = |task: &str| {
-            let mut h = crate::project::look::helping(&self.store, &looks, task);
+            let mut h = crate::project::look::helping(&self.store, &looks, &pending, task);
             h.silent = h.more.as_ref().is_some_and(|m| m.remind.is_some()) && silent(task);
             h
         };

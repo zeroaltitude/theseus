@@ -4,7 +4,7 @@
 use super::super::help::{noted, Noted};
 use super::*;
 use crate::project::look;
-use theseus_protocol::help::{Help, HelpBy, HelpChoice, HelpHow, RemindAt, Slot};
+use theseus_protocol::help::{Apart, Help, HelpBy, HelpChoice, HelpHow, RemindAt, Slot};
 
 fn help(id: &str, how: &str, when: Option<&str>) -> A {
     A::Edit {
@@ -138,6 +138,7 @@ impl Rig {
             now_ms: NOW + self.n.get(),
             when: &when,
             alive: &|_| false,
+            pending: &|w| Some(NOW + w.strip_prefix('w')?.parse::<u64>().ok()?),
             stage: &|_, _, _| None,
             budget_micros: 5_000_000,
             look_micros: 500_000,
@@ -500,6 +501,14 @@ fn an_old_button_does_not_move_a_reminder_back() {
     assert_eq!(h.remind, Some(RemindAt::At(NOW + 9_000)));
 }
 
+/// A conversation's reminder that comes `ms` from now.
+fn apart_at(ms: u64) -> Option<Apart> {
+    Some(Apart {
+        wake: format!("w{ms}"),
+        at_ms: NOW + ms,
+    })
+}
+
 /// KEY (review 8): a reminder that a conversation set beside the task is not silenced by "Just keep it", and no silence is
 /// promised.
 #[test]
@@ -508,7 +517,7 @@ fn a_reminder_set_apart_is_not_promised_away() {
     let n = Noted {
         task: Some("tsk_rope".into()),
         help: Help {
-            apart: Some(NOW + 9_000),
+            apart: apart_at(9_000),
             ..Help::default()
         },
         ..Noted::default()
@@ -546,9 +555,9 @@ fn a_reminder_set_apart_is_not_promised_away() {
 fn a_reminder_set_apart_is_no_second_one() {
     use HelpBy::{Assumed, Owner};
     for (by, comes, stays) in [
-        (Assumed, NOW + 9_000, false),
-        (Owner, NOW + 9_000, false),
-        (Owner, NOW + 5_000, true),
+        (Assumed, 9_000, false),
+        (Owner, 9_000, false),
+        (Owner, 5_000, true),
     ] {
         let mut r = rig();
         let mut n = mentioned("The dentist");
@@ -559,7 +568,7 @@ fn a_reminder_set_apart_is_no_second_one() {
         let apart = Noted {
             task: Some(id.clone()),
             help: Help {
-                apart: Some(comes),
+                apart: apart_at(comes),
                 ..Help::default()
             },
             ..Noted::default()
@@ -570,7 +579,10 @@ fn a_reminder_set_apart_is_no_second_one() {
             .unwrap()
             .clone();
         let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
-        assert_eq!((h.apart, h.remind.is_some()), (Some(comes), stays));
+        assert_eq!(
+            (h.apart.clone(), h.remind.is_some()),
+            (apart_at(comes), stays)
+        );
         // An Undo of that alone cannot take the conversation's reminder back: it says so, and brings no second one (review 14).
         let no = r.no(undo(Some(c.undo())), &his());
         assert!(no.contains("the reminder is a conversation's"), "{no}");
@@ -578,10 +590,10 @@ fn a_reminder_set_apart_is_no_second_one() {
         if stays {
             // A second one, at the very time he gave the task: that goes, and an Undo does not bring it back (review 15).
             let mut second = apart;
-            second.help.apart = Some(NOW + 9_000);
+            second.help.apart = apart_at(9_000);
             let c = r.noted("9", &[second]).told().unwrap().clone();
             let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
-            assert_eq!((h.apart, h.remind), (Some(NOW + 9_000), None));
+            assert_eq!((h.apart.clone(), h.remind), (apart_at(9_000), None));
             r.no(undo(Some(c.undo())), &his());
             assert_eq!(of(&r, id.trim_start_matches("tsk_")).unwrap(), h);
         }

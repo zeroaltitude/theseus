@@ -126,11 +126,20 @@ impl crate::turn::TurnRunner {
     }
 }
 
-/// What `task`'s page and lines say of it.
-pub fn helping(store: &Store, looks: &Looks, task: &str) -> super::stage::Helping {
+/// What `task`'s page and lines say of it; `pending`: when a reminder comes, by its id, where it is still to come.
+pub fn helping(
+    store: &Store,
+    looks: &Looks,
+    pending: &dyn Fn(&str) -> Option<u64>,
+    task: &str,
+) -> super::stage::Helping {
     let m = super::more::get(store, task).unwrap_or_default();
+    let more = m.help.map(|mut h| {
+        h.apart = h.apart.and_then(|a| super::remind::still(a, pending));
+        h
+    });
     super::stage::Helping {
-        more: m.help,
+        more,
         found: m.found.is_some_and(|f| !f.failed),
         looks: looks.get(task).map(|l| l.run.clone()),
         silent: false,

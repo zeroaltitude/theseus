@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use crate::provider::one_tool::{one_tool, Forcing};
 use crate::provider::ProviderRequest;
 use crate::scrub::safe;
+use theseus_protocol::help::Apart;
+use theseus_protocol::tasks::TaskRecord;
 
 pub const TOOL: &str = "note_things";
 /// The answer's most tokens: six things of a line or two, and room for a model that thinks anyway.
@@ -35,10 +37,25 @@ pub struct There {
     pub words: String,
     /// It ended, or was taken back: it is there, and is not made again.
     pub over: bool,
-    /// The task's date, or when the reminder comes.
+    /// The task's date.
     pub due: Option<u64>,
+    /// The reminder that the turn set, where it is one.
+    pub comes: Option<Apart>,
     /// A reminder that the turn set, where a task may take it over: said once, at a time.
     pub wake: Option<Wake>,
+}
+
+impl There {
+    pub fn task(t: &TaskRecord, words: String, over: bool) -> Self {
+        There {
+            task: Some(t.id.clone()),
+            words,
+            over,
+            due: t.due_at_ms,
+            comes: None,
+            wake: None,
+        }
+    }
 }
 
 /// A pending reminder: whose execution's, which, and when.
@@ -344,6 +361,7 @@ mod tests {
             words: words.into(),
             over,
             due: None,
+            comes: None,
             wake: None,
         };
         let told = Told {

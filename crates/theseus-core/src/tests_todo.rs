@@ -657,6 +657,59 @@ async fn what_he_has_scheduled_is_on_his_list_with_the_reminder_the_turn_set() {
     }
 }
 
+/// KEY (review 16): the turn set a reminder of its own at the appointment itself: the task shows it, "at its date" adds no
+/// second one; and once he has cancelled that, the task has its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversations_reminder_is_on_the_task_and_is_not_set_twice() {
+    let l = crate::wake::local(theseus_protocol::now_unix_ms() + 4 * 86_400_000);
+    let due = format!("{}-{:02}-{:02} 15:00", l.year, l.month, l.day);
+    let zone = theseus_kernel::KernelConfig::default().zone;
+    let ms = theseus_kernel::when::parse_calendar(&due, 0, &zone)
+        .unwrap()
+        .unwrap();
+    let at = crate::aws::hands::start::utc(ms);
+    let j = jev();
+    j.script("same", Jev::Noul(0.95));
+    let one = json!({"piece": "a call", "title": "a call", "when": due, "remind": "", "there": "D1", "kind": "calls"});
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if asks_for_the_form(req) {
+                let things = json!({"things": [one]});
+                return Scripted::tools("", &[("t_form", heard::words::TOOL, things)]);
+            }
+            if answers_a_call(req) {
+                return Scripted::text("Done.");
+            }
+            let wake = json!({"at": at, "note": "Your call.", "for": "owner"});
+            Scripted::tools("", &[("t_wake", "wake_at", wake)])
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I have a call that day at three. Remind me then.").await;
+    until(&r, "it is on his list", || planned(&r).len() == 1).await;
+    let t = planned(&r).remove(0);
+    let line = || {
+        let more = |id: &str| {
+            let pending = |w: &str| crate::project::remind::pending(&r.core.kernel, w);
+            crate::project::look::helping(&r.core.store, &Default::default(), &pending, id).more
+        };
+        more(&t.id).unwrap().apart
+    };
+    assert_eq!(line().map(|a| a.at_ms), t.due_at_ms);
+    let at_its_date =
+        json!({"do": "edit", "id": t.id, "patch": {"help": "remind", "remind": "due"}});
+    let no = act(&r, at_its_date.clone()).await.unwrap_err();
+    assert!(no.contains("a conversation has set it"), "{no}");
+    assert_eq!(reminders(&r), ["Your call."]);
+    let (e, w) = r.core.kernel.pending_wakes().unwrap().remove(0);
+    r.core.kernel.cancel_wake(&e.id, &w.id, "operator").unwrap();
+    assert_eq!(line(), None);
+    his(&r, at_its_date).await;
+    assert_eq!(reminders(&r), ["⚑ A call"]);
+}
+
 /// KEY (review 7): the dentist stands on his list, and the turn set his reminder for it: it is there once, and he is reminded
 /// once, whichever of the two the call names; and one that is to take a turn stays, with no second one at the date.
 #[tokio::test(flavor = "multi_thread")]

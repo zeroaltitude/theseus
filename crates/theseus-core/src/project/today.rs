@@ -8,7 +8,7 @@
 //! - **His alone**: only what `task.list` counts as his (`TaskListResult::stages`), and the milestones of his projects.
 //! - **The order** is the clock's, then the daemon's one order of tasks (`TaskListResult::next`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use theseus_protocol::calendar::{CalendarEvent, CalendarStatus, CalendarWindow};
 use theseus_protocol::help::Help;
@@ -94,6 +94,8 @@ pub struct About<'a> {
     pub taken: bool,
     /// He has paused its reminder by itself (Ops, Wakes): none goes until he lets it go on.
     pub silent: bool,
+    /// A reminder of it that a conversation set is still to come: of one that he only keeps too, its line says so.
+    pub apart: bool,
 }
 
 /// What Theseus does about a task, by how it stands and what the line is about: `Theseus is on it`, `Theseus reminds you`,
@@ -101,7 +103,7 @@ pub struct About<'a> {
 /// is promised until it has gone, also of one whose start is past, which is his to do by then.
 pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
     let on = a.on;
-    let keeps = his_help(t, a.help).is_some_and(Help::keeps);
+    let keeps = his_help(t, a.help).is_some_and(Help::keeps) && !a.apart;
     let its = ToDo::of(&t.owner) == ToDo::Theseus;
     let then = remind::of(a.help, t).filter(|ms| on != On::Start && *ms > a.now && !a.silent);
     let reminded = then.is_some() && then == t.due_at_ms;
@@ -110,7 +112,7 @@ pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
         // What it asks, or what it waits for, is its line.
         (Stage::Blocked | Stage::Failed, _) => s.line.clone(),
         (Stage::Paused, _) => return "paused".into(),
-        (_, On::Remind) => return "Theseus reminds you".into(),
+        (_, On::Remind) => REMINDS.into(),
         (Stage::InProgress, _) if s.run.is_some() => "Theseus is on it".into(),
         (Stage::InProgress, _) => s.line.clone(),
         (Stage::Ready, _) => "Theseus starts on it".into(),
@@ -120,22 +122,22 @@ pub fn does(t: &TaskRecord, s: &TaskStage, a: &About<'_>) -> String {
         }
         (Stage::Scheduled, _) if its && dated => "Theseus starts on it".into(),
         (Stage::Scheduled, _) if a.taken && dated => "Theseus takes it in its turn".into(),
-        (Stage::Scheduled | Stage::WithYou, _) if reminded && dated => {
-            return "Theseus reminds you".into()
-        }
+        (Stage::Scheduled | Stage::WithYou, _) if reminded && dated => REMINDS.into(),
         // His, and what is done about it beside that, its reminder too.
-        (Stage::Scheduled, _) if a.silent && dated => return SILENT.into(),
-        (Stage::WithYou, _) if a.silent => return SILENT.into(),
+        (Stage::Scheduled, _) if a.silent && dated => SILENT.into(),
+        (Stage::WithYou, _) if a.silent => SILENT.into(),
         (Stage::Scheduled, _) if dated => return yours(s, keeps),
         (Stage::WithYou, _) => return yours(s, keeps),
         _ => s.line.clone(),
     };
     match &a.also {
+        Some(at) if does == REMINDS => format!("{does}, and at {at}"),
         Some(at) => format!("{does}. Theseus reminds you at {at}"),
         None => does,
     }
 }
 
+const REMINDS: &str = "Theseus reminds you";
 const SILENT: &str = "yours, its reminder paused";
 
 fn yours(s: &TaskStage, keeps: bool) -> String {
@@ -190,13 +192,25 @@ impl<'a> Lines<'a> {
         self.r.wakes.iter().any(|w| w.paused && w.wake_id == id)
     }
 
+    /// The reminder that a conversation set for it, as it stands now: one that has come, was cancelled or is paused is none.
+    /// Of a task that is paused it is none of the task's: it goes all the same, and is a line of its own.
+    fn apart(&self, t: &TaskRecord) -> Option<&'a WakeInfo> {
+        let paused = self.r.list.stages.get(&t.id);
+        if t.state == TaskState::Suspended || paused.is_some_and(|s| s.stage == Stage::Paused) {
+            return None;
+        }
+        let id = &self.help(t)?.apart.as_ref()?.wake;
+        let mut wakes = self.r.wakes.iter();
+        wakes.find(|w| w.wake_id == *id && !w.paused && w.due_at_ms > self.now)
+    }
+
     /// Theseus looks into it now: one that he holds waits.
     fn looks(&self, t: &TaskRecord) -> bool {
         (self.r.looks)(&t.id) && t.state != TaskState::Suspended
     }
 
-    /// `also`: when he is reminded on that day, where that is not `at`.
-    fn of(&self, t: &TaskRecord, at: Option<u64>, on: On, also: Option<u64>) -> DayItem {
+    /// `also`: when he is reminded on that day, in order.
+    fn of(&self, t: &TaskRecord, at: Option<u64>, on: On, also: &[u64]) -> DayItem {
         let r = self.r;
         let stage = r.list.stages.get(&t.id).cloned().map(|mut s| {
             s.line = (r.mask)(&s.line);
@@ -205,13 +219,18 @@ impl<'a> Lines<'a> {
         let get = |id: &str| self.by.get(id).copied();
         let mut place = PlanPlace::of(&get, t, r.list.shelves.get(&t.id).copied());
         place.words = (r.mask)(&place.words);
+        let times = |all: &mut dyn Iterator<Item = &u64>| {
+            let all: Vec<String> = all.map(|ms| (r.hm)(*ms)).collect();
+            (!all.is_empty()).then(|| all.join(" and "))
+        };
         let about = About {
             on,
             help: self.help(t),
             now: self.now,
-            also: also.filter(|ms| Some(*ms) != at).map(r.hm),
+            also: times(&mut also.iter().filter(|ms| Some(**ms) != at)),
             taken: (r.taken)(&t.id),
             silent: self.silent(t),
+            apart: self.apart(t).is_some(),
         };
         let what = |s: &TaskStage| does(t, s, &about);
         DayItem {
@@ -232,7 +251,7 @@ impl<'a> Lines<'a> {
                 .unwrap_or_default(),
             stage,
             late_days: None,
-            reminds: also.or(at.filter(|_| on == On::Remind)).map(r.hm),
+            reminds: times(&mut also.iter()),
         }
     }
 }
@@ -251,6 +270,8 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         r: &r,
     };
     let mut on: Vec<Vec<DayItem>> = vec![Vec::new(); spans.len()];
+    // The reminders that stand on the lines of the tasks they are of.
+    let mut told: BTreeSet<&str> = BTreeSet::new();
     let day = |ms: Option<u64>| ms.and_then(|ms| spans.iter().position(|s| s.holds(ms)));
     for t in lines.his() {
         // On the day it starts, and on the day it is due.
@@ -263,20 +284,32 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         // As its wake goes (`remind.rs`): none of one that he holds, and one that has gone is said.
         let reminds = remind::of(help, t).filter(|ms| help.is_some() && *ms > now);
         let reminds = reminds.filter(|_| t.state != TaskState::Suspended && !lines.silent(t));
-        let reminds = day(reminds).zip(reminds);
-        let also = |on: usize| reminds.filter(|(d, _)| *d == on).map(|(_, ms)| ms);
+        // One that a conversation set for it is a reminder of it all the same, and is no line of its own beside it.
+        let apart = lines.apart(t);
+        let mut reminds: Vec<(usize, u64)> = (reminds.into_iter())
+            .chain(apart.map(|w| w.due_at_ms))
+            .filter_map(|ms| Some((day(Some(ms))?, ms)))
+            .collect();
+        reminds.sort_unstable();
+        reminds.dedup();
+        let also = |on: usize| -> Vec<u64> {
+            (reminds.iter().filter(|(d, _)| *d == on))
+                .map(|(_, ms)| *ms)
+                .collect()
+        };
         // Of one that he only keeps it is not said that it is late.
         let past = t.due_at_ms.filter(|ms| *ms < start);
         if past.is_some() && keeps {
             continue;
         }
-        if let Some(ms) = past.filter(|_| reminds.is_none()) {
+        told.extend(apart.map(|w| w.wake_id.as_str()));
+        if let Some(ms) = past.filter(|_| reminds.is_empty()) {
             // From midnight to midnight, to the nearest day: one on which the clock is changed is a day too.
             let days = (start - (r.midnight)(ms) + 43_200_000) / 86_400_000;
             out.late.push(DayItem {
                 at: None,
                 late_days: Some(days.max(1) as u32),
-                ..lines.of(t, Some(ms), On::Due { begun }, None)
+                ..lines.of(t, Some(ms), On::Due { begun }, &[])
             });
             continue;
         }
@@ -286,19 +319,22 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         let ahead = begins.is_some_and(|ms| ms > now);
         if let Some(d) = first.filter(|_| !one || ahead) {
             let kind = if one { On::Both } else { On::Start };
-            on[d].push(lines.of(t, begins, kind, also(d)));
+            on[d].push(lines.of(t, begins, kind, &also(d)));
         }
         if let Some(d) = last.filter(|_| !one || !ahead) {
-            on[d].push(lines.of(t, t.due_at_ms, On::Due { begun }, also(d)));
+            on[d].push(lines.of(t, t.due_at_ms, On::Due { begun }, &also(d)));
         }
         // The day he is reminded, where it is on that day for nothing else, and until it has been said.
-        let reminded = reminds.filter(|(d, _)| Some(*d) != first && Some(*d) != last);
-        if let Some((d, ms)) = reminded {
-            on[d].push(lines.of(t, Some(ms), On::Remind, None));
+        let mut reminded: Vec<usize> = reminds.iter().map(|(d, _)| *d).collect();
+        reminded.dedup();
+        reminded.retain(|d| Some(*d) != first && Some(*d) != last);
+        for d in &reminded {
+            let all = also(*d);
+            on[*d].push(lines.of(t, all.first().copied(), On::Remind, &all));
         }
         // Its days are after these, or it has none: it is told here only for what goes on now.
-        if first.or(last).or(reminded.map(|(d, _)| d)).is_none() {
-            let i = lines.of(t, None, On::None, None);
+        if first.or(last).is_none() && reminded.is_empty() {
+            let i = lines.of(t, None, On::None, &[]);
             let stage = i.stage.as_ref().map(|s| s.stage.family());
             if i.asks() {
                 out.asks.push(i);
@@ -307,7 +343,8 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
             }
         }
     }
-    for w in r.wakes.iter().filter(|w| his_reminder(w)) {
+    let own = |w: &&WakeInfo| his_reminder(w) && !told.contains(w.wake_id.as_str());
+    for w in r.wakes.iter().filter(own) {
         if let Some(d) = day(Some(w.due_at_ms)) {
             on[d].push(DayItem {
                 id: w.wake_id.clone(),

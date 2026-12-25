@@ -66,7 +66,8 @@ impl MorningDay {
         }
         let said = |i: &&DayItem| {
             let paused = i.stage.as_ref().is_some_and(|s| s.stage == Stage::Paused);
-            !paused && !kept(&i.id)
+            // Of one that he only keeps, a reminder that a conversation set is said all the same: it goes.
+            !paused && (!kept(&i.id) || i.reminds.is_some())
         };
         for i in day.items.iter().filter(said).filter(once) {
             let gone = i.kind == DayKind::Reminder && i.at_ms.is_some_and(|at| at <= now);
@@ -373,6 +374,9 @@ mod tests {
                 item("kept", Some(4_000), Stage::Scheduled, false),
             ],
         );
+        let mut kept = item("kept", Some(4_000), Stage::WithYou, false);
+        kept.reminds = Some("t4000".into());
+        assert!(of(&day(vec![], vec![kept])).brings);
         assert_eq!(
             of(&t),
             MorningDay {
