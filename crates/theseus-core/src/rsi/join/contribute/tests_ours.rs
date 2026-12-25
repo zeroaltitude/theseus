@@ -647,27 +647,27 @@ async fn a_replacement_that_he_closed_is_not_replaced_again() {
     assert_eq!((p.r.upstream_main(), p.hub.st().pulls.len()), (main, 2));
 }
 
-/// A setting of git's that leads the address on to another would send a fix there: it is said, and nothing goes.
+/// A setting of git's that leads the address on to another would send a fix there: it is said, and nothing goes. The alias
+/// itself is no trouble; that what it stands for is led on is, here to a folder with a space in its name.
 #[tokio::test]
 async fn an_address_that_git_leads_on_to_another_sends_nothing() {
     let p = own(|_| {}).await;
     let repo = p.r.f.place.repo.clone();
     let url = git(&repo, &["remote", "get-url", "origin"]);
-    let other = p.r.f.upstream.parent().unwrap().join("other.git");
-    git(
-        &repo,
-        &[
-            "config",
-            &format!("url.{}.pushInsteadOf", other.display()),
-            &url,
-        ],
-    );
+    let other = p.r.f.upstream.parent().unwrap().join("other place.git");
+    git(&repo, &["config", &format!("url.{url}.insteadOf"), "yard:"]);
+    git(&repo, &["remote", "set-url", "origin", "yard:"]);
     p.r.seed("trim-the-sails", PROVED, SONNET);
     p.pass().await;
-    assert!(p.cards().is_empty());
+    assert_eq!(p.cards().len(), 1, "an alias is one place");
+    let on = format!("url.{}.insteadOf", other.display());
+    git(&repo, &["config", &on, &url]);
+    p.answer("send", true);
+    p.pass().await;
     let stops = p.r.rows("self.join.stopped");
     let said = |s: &&Value| s["why"].as_str().unwrap().contains("is not one place");
     assert_eq!(stops.iter().filter(said).count(), 1, "{stops:?}");
+    assert_eq!((p.heads().as_str(), other.exists()), ("main", false));
 }
 
 /// A change that changed back what it changed has nothing to send: it goes back to its builder, and the next one goes on.
@@ -1028,6 +1028,48 @@ async fn a_revert_goes_the_same_road_and_waits_for_github() {
         .await
         .unwrap();
     assert!(!again.changed && again.revert == now);
+}
+
+/// His word lifts one closing of an undo's pull request. GitHub is silent then; meanwhile he opens it himself on the page and
+/// closes it again: that stands, and main keeps the change.
+#[tokio::test]
+async fn an_undo_that_he_closed_since_his_word_is_not_opened_again() {
+    let dir = crate::scratch::tempdir();
+    let red = dir.path().join("red");
+    let gate = format!(
+        "#!/bin/bash\nif [ -e {} ]; then echo 'gate: FAILED in clippy'; exit 1; fi\necho 'gate: ok'\n",
+        red.display()
+    );
+    let p = own_on(fixture_with(&gate), |_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.pass().await;
+    let merge = p.r.upstream_main();
+    let what = SelfRevertParams {
+        merge: merge.clone(),
+        ..Default::default()
+    };
+    let core = p.r.core.clone();
+    std::fs::write(&red, "").unwrap();
+    let seams = undo_seams(&p);
+    core.self_revert(&what, &owner(), &seams).await.unwrap_err();
+    std::fs::remove_file(&red).unwrap();
+    assert_eq!(p.hub.st().pulls[1]["state"], "closed");
+    p.hub.st().down = true;
+    core.self_revert(&what, &owner(), &seams).await.unwrap_err();
+    {
+        let mut st = p.hub.st();
+        st.down = false;
+        st.pulls[1]["closed_at"] = json!("since his word");
+    }
+    let mut known = crate::rsi::revert::known::Known::new();
+    let pass = core
+        .self_revert_pass(&undo_seams(&p), &mut known)
+        .await
+        .unwrap();
+    assert!(pass.reverted.is_empty(), "{pass:?}");
+    assert_eq!(p.r.upstream_main(), merge);
+    assert_eq!(p.hub.st().pulls[1]["state"], "closed");
 }
 
 /// He merges the undo's pull request himself while its gate runs, squashed: it is taken back, once. Nothing is claimed of a

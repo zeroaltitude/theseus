@@ -66,16 +66,10 @@ impl Road {
             None => remote_slug(&url)?,
         };
         // Git writes an address anew by its settings each time it is given one: this one is given it as it is here.
-        let rules = p.git(
-            &p.repo,
-            &["config", "--get-regexp", r"^url\..*\.(push)?insteadof$"],
-        )?;
-        let rules = String::from_utf8_lossy(&rules.stdout).into_owned();
-        let anew = |l: &str| {
-            l.split_once(' ')
-                .is_some_and(|(_, from)| url.starts_with(from))
-        };
-        if rules.lines().any(anew) {
+        if rewrites(p)?
+            .iter()
+            .any(|from| url.starts_with(from.as_str()))
+        {
             anyhow::bail!(
                 "git's settings (url … insteadOf) lead the address main is pushed to on to another, so where a fix would \
                  go is not one place: give the clone's remote {remote} the address it is to have in the end"
@@ -121,7 +115,22 @@ pub struct Way {
     pub hub: Option<GitHub>,
 }
 
-/// The address `url` without who goes there: the name and the key before its host, and nothing of its path.
+/// What git's settings write anew at the head of an address (`url.<base>.insteadOf` and `pushInsteadOf`).
+fn rewrites(p: &Place) -> Result<Vec<String>> {
+    let rule = r"^url\..*\.(push)?insteadof$";
+    let o = p.git(&p.repo, &["config", "-z", "--get-regexp", rule])?;
+    match o.status.code() {
+        Some(0) => Ok((String::from_utf8_lossy(&o.stdout).split('\0'))
+            .filter_map(|r| r.split_once('\n').map(|(_, from)| from.to_string()))
+            .collect()),
+        // None of them.
+        Some(1) => Ok(vec![]),
+        _ => anyhow::bail!("git's settings for addresses could not be read"),
+    }
+}
+
+/// The address `url` as a card may show it: no password and no key, and nothing of its path left out. Whose account it is
+/// stays where a path is read from that account's own folder.
 fn place_of(url: &str) -> String {
     // `scheme://who@host/path`, `who@host:path`, or a folder, which has nobody in it.
     let (scheme, rest, ends) = match url.split_once("://") {
@@ -130,8 +139,14 @@ fn place_of(url: &str) -> String {
         None => (String::new(), url, ':'),
     };
     let end = rest.find(ends).unwrap_or(rest.len());
-    let host = rest[..end].rfind('@').map_or(0, |at| at + 1);
-    format!("{scheme}{}", &rest[host..])
+    let Some(at) = rest[..end].rfind('@') else {
+        return url.to_string();
+    };
+    let who = rest[..at].split(':').next().unwrap_or_default();
+    match scheme.starts_with("http") {
+        true => format!("{scheme}{}", &rest[at + 1..]),
+        false => format!("{scheme}{who}{}", &rest[at..]),
+    }
 }
 
 /// Why nothing can be sent just now, in words that hold nothing of a key.
@@ -244,9 +259,13 @@ mod tests {
             ),
             (
                 "git@example.org:@team/yard.git",
-                "example.org:@team/yard.git",
+                "git@example.org:@team/yard.git",
             ),
             ("/srv/@team/yard.git", "/srv/@team/yard.git"),
+            (
+                "ssh://me:key@example.org/~/yard.git",
+                "ssh://me@example.org/~/yard.git",
+            ),
         ] {
             assert_eq!(place_of(url), place);
         }

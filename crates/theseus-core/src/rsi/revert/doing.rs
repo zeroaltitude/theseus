@@ -25,7 +25,7 @@ use super::{Cause, Seams};
 use crate::fact::rsi_join::{SelfJoinReopened, SelfJoinStopped};
 use crate::fact::rsi_revert::{SelfReverted, SelfVetoed};
 use crate::rpc::Core;
-use crate::rsi::join::contribute::book::{Book, Change, Opened, Step, Tried};
+use crate::rsi::join::contribute::book::{Book, Change, Opened, PullState, Step, Tried};
 use crate::rsi::join::contribute::card::Ask;
 use crate::rsi::join::contribute::offer::{self, End, Up};
 use crate::rsi::join::contribute::ours::{Installs, Joins, Put, Undoing};
@@ -202,11 +202,15 @@ impl Core {
                     return Ok(held);
                 }
             }
-            // A hand may have merged or closed it while nobody looked.
-            if let Ok((_, Some(now))) =
-                offer::stands(&put.l, &put.w, &put.s, put.c.pull.as_ref()).await
-            {
-                put.c.pull = Some(now);
+            // A hand may have merged it while nobody looked. That it was closed is for the lookup before it goes up, which
+            // knows the one closing that his word lifted.
+            if let Some(Ask::Send { sending: s, .. }) = &put.c.agreed {
+                let was = put.c.pull.as_ref();
+                if let Ok((None, Some(now))) = offer::stands(&put.l, &put.w, s, was).await {
+                    if matches!(now.state, PullState::Accepted(_)) {
+                        put.c.pull = Some(now);
+                    }
+                }
             }
             let undo = {
                 let (p, r, jj, put) = (place.clone(), remote.to_string(), j.clone(), put.clone());
