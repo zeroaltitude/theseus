@@ -771,23 +771,23 @@ impl Desk<'_> {
     }
 
     /// The date of `id` was changed: a reminder that was to come so long before it goes with it; where that is over by now, it
-    /// comes at the date.
+    /// comes at the date. The words that a conversation gave it may name the old time, and go.
     pub(super) fn goes_with_date(
         &mut self,
         id: &str,
         p: &theseus_protocol::plan::PlanPatch,
     ) -> Result<(), No> {
-        let mut m = self.beside(id)?;
-        let slot = m.help.as_ref().and_then(|h| match h.remind {
-            Some(RemindAt::Before { slot, .. }) => Some(slot),
-            _ => None,
-        });
-        let due = self.get(id)?.due_at_ms.filter(|_| p.due.is_some());
-        if let (Some(h), Some(slot), Some(due)) = (&mut m.help, slot, due) {
+        let (due, mut m) = (self.get(id)?.due_at_ms, self.beside(id)?);
+        let was = by_id(&self.was, id).and_then(|t| t.due_at_ms);
+        let Some(h) = m.help.as_mut().filter(|_| p.due.is_some() && was != due) else {
+            return Ok(());
+        };
+        h.says = None;
+        if let (Some(RemindAt::Before { slot, .. }), Some(due)) = (h.remind, due) {
             let ms = before(slot, due, self.w.when).filter(|ms| *ms > self.w.now_ms);
             h.remind = Some(kept_as(slot, ms.unwrap_or(due)));
-            self.more.insert(id.into(), m);
         }
+        self.more.insert(id.into(), m);
         Ok(())
     }
 
