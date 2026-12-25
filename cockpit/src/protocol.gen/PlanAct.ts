@@ -32,7 +32,16 @@ notes?: string,
 /**
  * Its links, replacing the list.
  */
-links?: Array<PlanLink>, } | { "do": "edit", id: string, patch: PlanPatch, } | { "do": "done", ids: Array<string>, 
+links?: Array<PlanLink>, 
+/**
+ * What Theseus does about it: `keep` (nothing, and lets go of the others), `remind`, `look`; or `none` of a project. That
+ * it does it is `start`.
+ */
+help?: string, 
+/**
+ * When he is reminded, in `wake.at`'s words, or `due` for its own date; it says `remind` by itself.
+ */
+remind?: string, } | { "do": "edit", id: string, patch: PlanPatch, } | { "do": "done", ids: Array<string>, 
 /**
  * What shows it, in a line.
  */
@@ -68,7 +77,27 @@ open?: OpenGoes, reason?: string,
 /**
  * The `seen` of the list that was shown (`PlanEnds`): a close over another list is refused.
  */
-seen?: string, } | { "do": "seen", changes: { [key in string]: number }, } | { "do": "undo", 
+seen?: string, } | { "do": "seen", changes: { [key in string]: number }, } | { "do": "answer", 
+/**
+ * The change that asked, `und_…`.
+ */
+id: string, task: string, 
+/**
+ * Which of its choices, from 0; none where he says it in his own words, with `how` and `when`.
+ */
+choice?: number, 
+/**
+ * `keep`, `remind`, `look` or `do`.
+ */
+how?: string, 
+/**
+ * When he is to be reminded, in `wake.at`'s words.
+ */
+when?: string, } | { "do": "habit", kind: string, how: string, 
+/**
+ * For a reminder: the kind of time (`this_evening`, `weekend`, `hour_before`…).
+ */
+slot?: string, } | { "do": "undo", 
 /**
  * `und_…`; with `:3` after it, as he was told of it with three acts: more by now refuses it.
  */

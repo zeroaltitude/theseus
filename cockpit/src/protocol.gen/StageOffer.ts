@@ -4,4 +4,4 @@
  * What he can answer where a task stands, in the order it is offered; what is always there (its words, its place) is not
  * in it.
  */
-export type StageOffer = "start" | "mine" | "done" | "pause" | "resume" | "drop";
+export type StageOffer = "start" | "look" | "mine" | "remind" | "done" | "pause" | "resume" | "drop";

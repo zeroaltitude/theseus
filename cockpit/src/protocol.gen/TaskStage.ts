@@ -27,6 +27,10 @@ run?: string,
  */
 without?: string, 
 /**
+ * What Theseus does about it beside that: reminds him, looks into it, or only keeps it.
+ */
+helps?: string, 
+/**
  * The first buttons; none where no press of his would hold.
  */
 offers: Array<StageOffer>, };
