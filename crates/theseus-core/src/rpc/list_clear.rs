@@ -29,9 +29,10 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use theseus_kernel::{ExecState, Execution, SessionKind, Wake};
 use theseus_protocol::list_clear::{
-    ClearMark, ListClearParams, ListClearResult, ListRefusal, ListRow, ListUnclearResult,
-    CLEARED_PREFIX,
+    ClearMark, ListClearParams, ListClearResult, ListKeepParams, ListKeptParams, ListKeptResult,
+    ListRefusal, ListRow, ListUnclearResult, CLEARED_PREFIX, KEPT,
 };
+use theseus_protocol::work::shelf::Shelf;
 use theseus_protocol::{error_code, method, LedgerKind};
 use theseus_store::{kinds, NewRecord};
 
@@ -60,8 +61,66 @@ impl Core {
         let who = |p: &ListClearParams| conn.answerer(None, p.discord.clone());
         match m {
             method::LIST_CLEAR => route(params, |p| self.clear_rows(&p, &who(&p)).map_err(failure)),
+            method::LIST_KEPT => route(params, |p: ListKeptParams| {
+                self.drawers_of(&conn.answerer(None, p.discord))
+            }),
+            method::LIST_KEEP => route(params, |p: ListKeepParams| {
+                let who = conn.answerer(None, p.discord.clone());
+                self.keep_drawer(&p, &who).map_err(failure)
+            }),
             _ => route(params, |p| self.unclear_rows(&p, &who(&p)).map_err(failure)),
         }
+    }
+
+    /// The drawers he keeps open, in the drawers' order; one that is no drawer (an older build's) is none.
+    pub(crate) fn kept_drawers(&self) -> anyhow::Result<Vec<Shelf>> {
+        let kept: Vec<Shelf> = self.store.get_meta(KEPT)?.unwrap_or_default();
+        let drawer = |s: &Shelf| !s.is_now() && kept.contains(s);
+        Ok(Shelf::ALL.into_iter().filter(drawer).collect())
+    }
+
+    /// `list.kept`: for him, in a private place.
+    fn drawers_of(&self, who: &Answerer) -> Result<ListKeptResult, RpcFailure> {
+        crate::places::owner_in_private(who, &self.runner.place_rule, &self.cfg).map_err(
+            |why| {
+                RpcFailure::new(
+                    error_code::REFUSED,
+                    format!("which drawers are kept open is told to the owner alone: {why}"),
+                )
+            },
+        )?;
+        Ok(ListKeptResult {
+            kept: self.kept_drawers()?,
+        })
+    }
+
+    /// `list.keep`: one drawer more, or one less, under a lock of its own, so that of two at once neither is lost.
+    fn keep_drawer(&self, p: &ListKeepParams, who: &Answerer) -> anyhow::Result<ListKeptResult> {
+        let what = format!("Which drawers are kept open ({})", p.drawer.name());
+        self.judge_act(
+            who,
+            Act::Session {
+                method: method::LIST_KEEP,
+                what: &what,
+            },
+        )?;
+        anyhow::ensure!(
+            !p.drawer.is_now(),
+            "{} is always shown: it is no drawer",
+            p.drawer.name()
+        );
+        let _held = self.store.lock_task(KEPT);
+        let mut kept = self.kept_drawers()?;
+        if kept.contains(&p.drawer) != p.keep {
+            kept.retain(|d| *d != p.drawer);
+            if p.keep {
+                kept.push(p.drawer);
+            }
+            self.store.put_meta(KEPT, &kept)?;
+        }
+        Ok(ListKeptResult {
+            kept: self.kept_drawers()?,
+        })
     }
 
     /// The owner clears the rows `p` names from the list: those that may be,

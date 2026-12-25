@@ -116,7 +116,9 @@ impl Core {
         self.fire_notices();
         self.watch_tick();
         // The day's morning note, when the persona's initiative lets one (theseus-slvl.9).
-        self.post_morning_if_due();
+        if self.is_morning() {
+            self.post_morning_if_due();
+        }
         // The 08:00 and 18:00 digest, when something happened (theseus-ss36w).
         self.post_digest_if_due();
     }

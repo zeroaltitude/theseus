@@ -25,6 +25,7 @@
 pub mod digest;
 pub mod lines;
 pub mod morning;
+mod morning_day;
 mod morning_google;
 pub mod rate;
 pub mod speak;

@@ -1,0 +1,318 @@
+//! A day made from given facts, at a given time: no test here asks what time it is.
+
+use super::*;
+use theseus_protocol::calendar::CalendarStatus;
+use theseus_protocol::plan::INBOX;
+use theseus_protocol::tasks::TaskState;
+
+const HOUR: u64 = 3_600_000;
+const DAY: u64 = 24 * HOUR;
+/// A midnight of a clock with no zone.
+const MON: u64 = 20_000 * DAY;
+
+fn midnight(ms: u64) -> u64 {
+    ms / DAY * DAY
+}
+
+fn task(id: &str, due: Option<u64>) -> TaskRecord {
+    TaskRecord {
+        id: id.into(),
+        title: id.to_uppercase(),
+        parent: Some(INBOX.into()),
+        owner: "owner".into(),
+        due_at_ms: due,
+        ..Default::default()
+    }
+}
+
+fn stage(stage: Stage, asks: bool, run: bool) -> TaskStage {
+    TaskStage {
+        stage,
+        line: format!("line of {}", stage.word()),
+        asks,
+        unsaid: false,
+        run: run.then(|| "ses_run".to_string()),
+        without: None,
+        offers: vec![],
+    }
+}
+
+fn event(key: &str, from: u64, to: u64) -> CalendarEvent {
+    CalendarEvent {
+        key: key.into(),
+        title: Some(key.into()),
+        start_ms: from,
+        end_ms: to,
+        ..Default::default()
+    }
+}
+
+fn reminder(id: &str, note: &str, at: u64) -> WakeInfo {
+    serde_json::from_value(serde_json::json!({
+        "wake_id": id, "short": id, "session_id": "ses_home", "execution_id": "exe_home", "due_at_ms": at,
+        "due_local": "", "note": note, "set_at_ms": 0, "state": "waiting", "purpose": "remind", "title": note}))
+    .unwrap()
+}
+
+struct World {
+    list: TaskListResult,
+    wakes: Vec<WakeInfo>,
+    calendars: Vec<CalendarWindow>,
+}
+
+impl World {
+    fn new(tasks: Vec<(TaskRecord, Option<TaskStage>)>) -> Self {
+        let mut list = TaskListResult::default();
+        for (t, s) in tasks {
+            if let Some(s) = s {
+                list.stages.insert(t.id.clone(), s);
+            }
+            list.records.push(t);
+        }
+        World {
+            list,
+            wakes: vec![],
+            calendars: vec![],
+        }
+    }
+
+    fn calendar(mut self, label: &str, events: Vec<CalendarEvent>) -> Self {
+        self.calendars.push(CalendarWindow {
+            id: label.into(),
+            label: label.into(),
+            status: CalendarStatus::Ok,
+            events,
+            ..Default::default()
+        });
+        self
+    }
+
+    fn days(&self, now: u64, n: u32) -> TodayResult {
+        let hm = |ms: u64| format!("{:02}:{:02}", ms % DAY / HOUR, ms % HOUR / 60_000);
+        let day = |ms: u64| (format!("day-{}", ms / DAY), format!("Day {}", ms / DAY));
+        today(
+            now,
+            &spans(now, n, &midnight),
+            Reads {
+                list: &self.list,
+                wakes: &self.wakes,
+                calendars: self.calendars.clone(),
+                hm: &hm,
+                day: &day,
+                does: &|_, _| None,
+                mask: &|s| s.replace("hush", "[redacted]"),
+            },
+        )
+    }
+}
+
+fn ids(v: &[DayItem]) -> Vec<&str> {
+    v.iter().map(|i| i.id.as_str()).collect()
+}
+
+/// Each task is in one place: on its day, late, asking, or worked on; one with no date that nobody works on is on no day.
+#[test]
+fn each_task_is_told_once_where_it_belongs() {
+    let yours = || Some(stage(Stage::WithYou, false, false));
+    let w = World::new(vec![
+        (task("noon", Some(MON + 12 * HOUR)), yours()),
+        (
+            task("early", Some(MON + 9 * HOUR)),
+            Some(stage(Stage::Blocked, true, false)),
+        ),
+        (task("tomorrow", Some(MON + DAY + HOUR)), yours()),
+        (task("far", Some(MON + 9 * DAY)), yours()),
+        (
+            task("farasks", Some(MON + 9 * DAY)),
+            Some(stage(Stage::Blocked, true, false)),
+        ),
+        (task("late", Some(MON - HOUR)), yours()),
+        (task("later", Some(MON - 30 * HOUR)), yours()),
+        (
+            task("run", None),
+            Some(stage(Stage::InProgress, false, true)),
+        ),
+        (task("asks", None), Some(stage(Stage::Blocked, true, false))),
+        (task("idle", None), yours()),
+        // What the daemon does not count as his has no stage.
+        (task("agents", Some(MON + 9 * HOUR)), None),
+        (
+            TaskRecord {
+                state: TaskState::Done,
+                ..task("done", Some(MON + 9 * HOUR))
+            },
+            Some(stage(Stage::Done, false, false)),
+        ),
+    ]);
+    let t = w.days(MON + 10 * HOUR, 2);
+    assert_eq!(ids(&t.days[0].items), ["early", "noon"]);
+    assert_eq!(ids(&t.days[1].items), ["tomorrow"]);
+    assert_eq!(ids(&t.late), ["late", "later"]);
+    let late: Vec<_> = t.late.iter().map(|i| i.late_days).collect();
+    assert_eq!(late, [Some(1), Some(2)]);
+    assert_eq!(ids(&t.working), ["run"]);
+    assert_eq!(ids(&t.asks), ["farasks", "asks"]);
+    assert_eq!(t.days[0].day, format!("day-{}", MON / DAY));
+}
+
+/// A milestone of an open project is on its day; one of a project that is closed is on none.
+#[test]
+fn a_milestone_is_on_its_day_while_its_project_is_open() {
+    let project = |id: &str, state| TaskRecord {
+        kind: TaskKind::Project,
+        parent: None,
+        state,
+        ..task(id, None)
+    };
+    let stone = |id: &str, of: &str| TaskRecord {
+        kind: TaskKind::Milestone,
+        parent: Some(of.into()),
+        ..task(id, Some(MON + 9 * HOUR))
+    };
+    let w = World::new(vec![
+        (project("open", TaskState::Accepted), None),
+        (project("closed", TaskState::Done), None),
+        (stone("m1", "open"), None),
+        (stone("m2", "closed"), None),
+    ]);
+    let t = w.days(MON, 1);
+    assert_eq!(ids(&t.days[0].items), ["m1"]);
+    assert_eq!(t.days[0].items[0].kind, DayKind::Milestone);
+}
+
+/// A task's own reminder is the task; a reminder of its own is a line, and one that repeats is none.
+#[test]
+fn a_reminder_is_a_line_unless_it_is_a_tasks_or_repeats() {
+    let mut w = World::new(vec![]);
+    let mut daily = reminder("wak_daily", "Water the plants", MON + 8 * HOUR);
+    daily.every = Some("1d".into());
+    let mut run = reminder("wak_run", "a routine", MON + 8 * HOUR);
+    run.purpose = Some("routine".into());
+    w.wakes = vec![
+        reminder("wak_own", "Take the bread out", MON + 7 * HOUR),
+        reminder("wak_task", "⚑ Ring the dentist", MON + 8 * HOUR),
+        daily,
+        run,
+        reminder("wak_next", "Bins", MON + 2 * DAY),
+    ];
+    let t = w.days(MON, 2);
+    assert_eq!(ids(&t.days[0].items), ["wak_own"]);
+    assert_eq!(
+        t.days[0].items[0].line(80),
+        "07:00 Take the bread out: Theseus reminds you"
+    );
+    assert!(t.days[1].items.is_empty());
+}
+
+/// Events: the all-day ones first, then by the clock; one over midnight is on both days with what is of each; two at one
+/// time are marked, one that begins as the other ends is not; a declined one is left out, and one in two calendars is one.
+#[test]
+fn a_days_events_are_in_order_and_say_what_is_of_this_day() {
+    let mut declined = event("no", MON + 9 * HOUR, MON + 10 * HOUR);
+    declined.self_response = Some("declined".into());
+    let mut all_day = event("holiday", MON, MON + DAY);
+    all_day.all_day = true;
+    let w = World::new(vec![])
+        .calendar(
+            "Home",
+            vec![
+                event("late", MON + 23 * HOUR, MON + 26 * HOUR),
+                event("b", MON + 9 * HOUR + 30 * 60_000, MON + 11 * HOUR),
+                event("a", MON + 9 * HOUR, MON + 10 * HOUR),
+                event("c", MON + 11 * HOUR, MON + 12 * HOUR),
+                declined,
+                all_day,
+                event("point", MON + 13 * HOUR, MON + 13 * HOUR),
+            ],
+        )
+        .calendar("Boat", vec![event("a", MON + 9 * HOUR, MON + 10 * HOUR)]);
+    let t = w.days(MON + 5 * HOUR, 2);
+    let said = |d: usize| -> Vec<(String, bool)> {
+        (t.days[d].events.iter())
+            .map(|e| (format!("{} {}", e.at, e.event.key), e.clash))
+            .collect()
+    };
+    let on = |s: &str, c| (s.to_string(), c);
+    assert_eq!(
+        said(0),
+        [
+            on("all day holiday", false),
+            on("09:00–10:00 a", true),
+            on("09:30–11:00 b", true),
+            on("11:00–12:00 c", false),
+            on("13:00 point", false),
+            on("from 23:00 late", false),
+        ]
+    );
+    assert_eq!(said(1), [on("until 02:00 late", false)]);
+    assert!(
+        t.calendars.iter().all(|c| c.events.is_empty()),
+        "they are told by day"
+    );
+    assert_eq!(t.days[0].events[1].calendar, 0);
+}
+
+/// A day on which the clock is changed is as long as it is, and the next begins where it ends.
+#[test]
+fn days_follow_the_clock_over_a_change() {
+    // The second day has 23 hours, the third 25.
+    let edges = [0, DAY, 2 * DAY - HOUR, 3 * DAY, 4 * DAY].map(|d| MON + d);
+    let midnight = |ms: u64| *edges.iter().rev().find(|e| **e <= ms).unwrap();
+    let s = spans(MON + 20 * HOUR, 4, &midnight);
+    let got: Vec<(u64, u64)> = s.iter().map(|s| (s.from_ms, s.to_ms)).collect();
+    let want: Vec<(u64, u64)> = edges.windows(2).map(|w| (w[0], w[1])).collect();
+    assert_eq!(got, want);
+}
+
+/// What Theseus does about it, by how it stands and whose it is.
+#[test]
+fn what_theseus_does_is_said_in_a_few_words() {
+    let hm = |_: u64| "15:00".to_string();
+    let his = task("a", Some(MON));
+    let its = TaskRecord {
+        owner: "theseus".into(),
+        ..task("a", Some(MON))
+    };
+    let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), &hm);
+    assert_eq!(
+        say(&his, Stage::Scheduled, false),
+        "Theseus reminds you at 15:00"
+    );
+    assert_eq!(
+        say(&its, Stage::Scheduled, false),
+        "Theseus starts on it at 15:00"
+    );
+    assert_eq!(say(&its, Stage::InProgress, true), "Theseus is on it");
+    assert_eq!(say(&its, Stage::Ready, false), "Theseus starts on it");
+    assert_eq!(say(&his, Stage::WithYou, false), "yours");
+    assert_eq!(say(&his, Stage::Paused, false), "paused");
+    // What it asks or waits for is said whole.
+    assert_eq!(say(&its, Stage::Blocked, false), "line of Blocked");
+}
+
+/// A calendar that could not be read gives no events, also not those it knew before; a busy block clashes with nothing; and a
+/// known secret is masked in a title.
+#[test]
+fn what_is_not_known_now_is_not_said_and_what_is_secret_is_masked() {
+    let mut busy = event("busy", MON + 9 * HOUR, MON + 10 * HOUR);
+    (busy.busy, busy.title) = (true, None);
+    let mut w = World::new(vec![(
+        task("hush now", Some(MON + 9 * HOUR)),
+        Some(stage(Stage::WithYou, false, false)),
+    )])
+    .calendar(
+        "Home",
+        vec![event("a hush", MON + 9 * HOUR, MON + 10 * HOUR), busy],
+    )
+    .calendar(
+        "Boat",
+        vec![event("stale", MON + 9 * HOUR, MON + 10 * HOUR)],
+    );
+    w.list.records[0].title = "hush now".into();
+    w.calendars[1].status = CalendarStatus::Unreachable;
+    let t = w.days(MON, 1);
+    let said: Vec<String> = t.days[0].events.iter().map(|e| e.line(80)).collect();
+    assert_eq!(said, ["09:00–10:00 a [redacted]", "09:00–10:00 Busy"]);
+    assert_eq!(t.days[0].items[0].title, "[redacted] now");
+    assert_eq!(t.unread(), ["The calendar Boat could not be read"]);
+}

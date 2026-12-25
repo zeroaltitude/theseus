@@ -23,7 +23,7 @@ use crate::project::acts::Asked;
 use crate::project::{self, remind};
 
 /// The projects' methods, routed by `rpc_prefixed`.
-pub(super) const OWN: [&str; 11] = [
+pub(super) const OWN: [&str; 12] = [
     method::PROJECT_CREATE,
     method::PROJECT_LIST,
     method::PROJECT_SHOW,
@@ -35,6 +35,7 @@ pub(super) const OWN: [&str; 11] = [
     method::PROJECT_CLOSE,
     method::PROJECT_ACT,
     method::PROJECT_CHANGES,
+    method::PROJECT_TODAY,
 ];
 
 fn invalid(e: impl std::fmt::Display) -> RpcFailure {
@@ -93,6 +94,10 @@ impl Core {
             method::PROJECT_ITEM_LIST => route(params, |p| self.project_item_list(&p)),
             method::PROJECT_ATTACHMENTS => route(params, |p| self.project_attachments(&p)),
             method::PROJECT_CHANGES => route(params, |p| self.project_changes(&p)),
+            method::PROJECT_TODAY => {
+                let p = super::server::parse(params)?;
+                super::server::reply(self.project_today(p, conn).await?)
+            }
             method::PROJECT_ACT => {
                 let p: PlanActParams = super::server::parse(params)?;
                 let who = conn.answerer(p.author.clone(), p.discord.clone());

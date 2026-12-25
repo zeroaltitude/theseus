@@ -38,11 +38,13 @@ use crate::session::{SessionRecord, TaskOf};
 /// `list_clear.rs`), the owner's other tidy of what needs no one, routed on
 /// from here so the dispatch stays within its size. A panel's own read and a
 /// task's budget (issues 156 and 40) are routed on from here for the same reason.
-pub(super) const OWN: [&str; 6] = [
+pub(super) const OWN: [&str; 8] = [
     method::EXECUTION_DISMISS,
     method::TASK_RETRY,
     method::LIST_CLEAR,
     method::LIST_UNCLEAR,
+    method::LIST_KEPT,
+    method::LIST_KEEP,
     method::PANEL_SHOW,
     method::TASK_BUDGET,
 ];
@@ -56,7 +58,9 @@ impl Core {
     ) -> Result<Value, RpcFailure> {
         match m {
             method::EXECUTION_DISMISS => route(params, |p| self.execution_dismiss(p, conn)),
-            method::LIST_CLEAR | method::LIST_UNCLEAR => self.rpc_list_clear(m, params, conn),
+            method::LIST_CLEAR | method::LIST_UNCLEAR | method::LIST_KEPT | method::LIST_KEEP => {
+                self.rpc_list_clear(m, params, conn)
+            }
             method::PANEL_SHOW => route(params, |p| self.panel_show(&p)),
             method::TASK_BUDGET => self.rpc_task_budget(params, conn),
             _ => route(params, |p| self.task_retry(p, conn)),

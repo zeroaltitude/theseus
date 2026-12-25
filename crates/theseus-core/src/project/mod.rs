@@ -21,6 +21,7 @@
 //!   counts them.
 //! - **Create** (`create.rs`): the project and its milestones as records.
 //! - **Items** (`items.rs`): the project's own list, by its steps' names.
+//! - **The day** (`today.rs`, issues 157 and 167): what is on, the calendar's events beside his tasks.
 //! - **Acts** (`acts.rs`, issue 157): how all of what is planned (`planned.rs`) changes, whoever does it. What was not
 //!   done by the owner's own hand he is told, and can take back (`kept.rs`). `asked.rs` is the model's tools' way there,
 //!   `rpc/plan.rs` his surfaces'.
@@ -40,6 +41,7 @@ pub mod remind;
 pub mod review;
 pub mod slice;
 pub mod stage;
+pub mod today;
 
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 

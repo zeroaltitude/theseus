@@ -1,8 +1,8 @@
-//! The morning note's day (theseus-batvg.6), against the loopback fake: today's
-//! meetings (with a conflict mark), the unread mail that matters and the drafts
-//! waiting, each read through `Google::call` with its `google.called` row; the
-//! note's model call made private, so a restricted-origin model never sees it;
-//! and, with no `[google]`, the note it always was.
+//! The morning note (theseus-batvg.6; issues 157 and 167), against the loopback
+//! fake: the unread mail that matters and the drafts waiting, which a model
+//! words; and the day (his meetings, his tasks, what Theseus does about each),
+//! which the daemon says itself, to his direct messages alone. Each test asks at
+//! a time it names.
 
 use std::sync::Arc;
 
@@ -101,9 +101,41 @@ async fn rig_as(
     }
 }
 
+/// The morning every test asks at: the events below are later that day.
+fn morning() -> u64 {
+    crate::wake::parse_at("2026-10-22T15:55:00Z").unwrap()
+}
+
+/// The notes that were posted, as their bodies.
+fn posted(core: &Core) -> Vec<Value> {
+    (core.kernel.outbox_actions().unwrap().into_iter())
+        .filter(|a| crate::outbox::kind_of(a) == "initiative")
+        .map(|a| crate::outbox::body_of(&a).clone())
+        .collect()
+}
+
+/// The one note's text.
+fn text(core: &Core) -> String {
+    let all = posted(core);
+    assert_eq!(all.len(), 1, "{all:?}");
+    all[0]["text"].as_str().unwrap().to_string()
+}
+
+/// Wait for the day's mark, which is written with the note, or alone.
+async fn done(core: &Core) {
+    until("the day's mark", 20, || {
+        matches!(
+            core.store
+                .get_meta::<String>(crate::initiative::morning::MARK),
+            Ok(Some(_))
+        )
+    })
+    .await;
+}
+
 /// Ask for the note and wait for it: the facts the model was given.
 async fn note(m: &Morning, who: &Arc<FakeProvider>) -> String {
-    assert!(m.core.post_morning_if_due(), "the day is claimed");
+    assert!(m.core.post_morning_at(morning()), "the day is claimed");
     until("the morning note", 20, || {
         !rows(&m.core, "initiative.spoke").is_empty()
     })
@@ -153,38 +185,47 @@ fn local_hm(date: &str, utc_hm: &str) -> String {
     format!("{:02}:{:02}", into_day / 3600, into_day % 3600 / 60)
 }
 
+/// A day of meetings alone: the note says them itself, by the clock, and no model is asked; it goes to his direct messages
+/// wherever his notices go, and no ledger row and no other record of it holds a title.
 #[tokio::test(flavor = "multi_thread")]
-async fn morning_note_lists_todays_events() {
+async fn a_day_with_meetings_is_said_without_a_model() {
     let m = rig(true, said(), |_| {}).await;
     m.fake.json(
         "GET",
         EVENTS_PATH,
         json!({"items": [
-            event("e1", "2026-10-22T16:00:00Z", "2026-10-22T16:30:00Z", "Design review", 3, true),
             event("e2", "2026-10-22T16:15:00Z", "2026-10-22T16:45:00Z", "Budget call", 0, false),
-            event("e3", "2026-10-22T18:00:00Z", "2026-10-22T18:30:00Z", "Focus time", 1, false)]}),
+            event("e1", "2026-10-22T16:00:00Z", "2026-10-22T16:30:00Z", "Design review", 3, true),
+            event("e3", "2026-10-22T18:00:00Z", "2026-10-22T18:30:00Z", "Focus time", 1, false),
+            event("e0", "2026-10-22T15:00:00Z", "2026-10-22T15:30:00Z", "Over by now", 1, false)]}),
     );
-    let brief = note(&m, &m.model).await;
-    // In the daemon's zone, one line each. The zone is read the way the note
-    // reads it, at the event's own instant, so the test holds under any TZ
-    // (it once spelled Phoenix's hours and failed on a UTC host).
-    assert!(
-        brief.contains(&format!("{} · Design review · 3 attendees · call: https://meet.example.test/abc-defg · conflict", span("16:00", "16:30"))),
-        "{brief}"
-    );
-    assert!(
-        brief.contains(&format!(
-            "{} · Budget call · conflict",
+    assert!(m.core.post_morning_at(morning()));
+    done(&m.core).await;
+    let said = text(&m.core);
+    let lines = [
+        format!(
+            "{} Design review (at the same time as another)",
+            span("16:00", "16:30")
+        ),
+        format!(
+            "{} Budget call (at the same time as another)",
             span("16:15", "16:45")
-        )),
-        "{brief}"
-    );
-    let focus = format!("{} · Focus time · 1 attendees", span("18:00", "18:30"));
+        ),
+        format!("{} Focus time", span("18:00", "18:30")),
+    ];
+    assert!(said.contains(&lines.join("\n")), "{said}");
     assert!(
-        brief.contains(&focus) && !brief.contains(&format!("{focus} · conflict")),
-        "{brief}"
+        said.contains("**Today, ") && !said.contains("Over by now"),
+        "{said}"
     );
-    // A day with meetings is a day something happened, and the calls are rows.
+    assert!(m.model.requests().is_empty(), "no model is asked for a day");
+    let body = &posted(&m.core)[0];
+    assert_eq!(
+        (&body["announce"], &body["private"]),
+        (&json!(false), &json!(true))
+    );
+    let spoke = rows(&m.core, "initiative.spoke");
+    assert!(spoke[0].get("text").is_none(), "{spoke:?}");
     let called = ledgered(&m.core, "google.called");
     assert!(
         called.iter().any(|c| c["method"] == "calendar.events.list"),
@@ -193,6 +234,93 @@ async fn morning_note_lists_todays_events() {
     assert!(called
         .iter()
         .all(|c| c["class"] == "read" && !c.to_string().contains("Design")));
+    assert!(!m.core.post_morning_at(morning()), "once a day");
+}
+
+/// What the night did is the model's to word; the day is not in what it is given, not even that there is one.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_model_that_words_the_night_is_told_nothing_of_the_day() {
+    let m = rig(true, said(), |_| {}).await;
+    m.fake.json(
+        "GET",
+        EVENTS_PATH,
+        json!({"items": [event("e1", "2026-10-22T16:00:00Z", "2026-10-22T16:30:00Z", "Design review", 3, true)]}),
+    );
+    let mb = m.fake.mail();
+    mb.thread(
+        "t1",
+        vec![unread("m1", "Dana <dana@example.test>", "Contract")],
+    );
+    let brief = note(&m, &m.model).await;
+    assert!(brief.contains("Contract"), "{brief}");
+    assert!(
+        !brief.contains("Design") && !brief.contains("calendar"),
+        "{brief}"
+    );
+    let said = text(&m.core);
+    let at = |s: &str| said.find(s).unwrap_or_else(|| panic!("no {s}: {said}"));
+    assert!(at(SAID) < at("**Today, ") && at("**Today, ") < at("Design review"));
+}
+
+/// His tasks beside his meetings, each with what Theseus does about it; what asks him apart; and a day with neither has no
+/// note, whatever else is open.
+#[tokio::test(flavor = "multi_thread")]
+async fn his_tasks_of_the_day_are_said_with_what_theseus_does_about_each() {
+    let act = |a: serde_json::Value| -> theseus_protocol::plan::PlanActParams {
+        serde_json::from_value(json!({"act": a})).unwrap()
+    };
+    let who = crate::approval::Answerer::cli();
+    let add = |core: Arc<Core>, a: serde_json::Value| {
+        let (p, who) = (act(a), who.clone());
+        async move {
+            core.project_act(&p, who)
+                .await
+                .map_err(|e| e.message)
+                .unwrap()
+        }
+    };
+    let quiet = rig(false, said(), |_| {}).await;
+    add(
+        quiet.core.clone(),
+        json!({"do": "add", "to": "inbox", "title": "Buy milk", "owner": "owner"}),
+    )
+    .await;
+    assert!(quiet.core.post_morning_at(morning()));
+    done(&quiet.core).await;
+    assert!(posted(&quiet.core).is_empty(), "nothing is on");
+
+    let m = rig(false, said(), |_| {}).await;
+    // The kernel's clock is the machine's: the day asked about is its own.
+    let now = m.core.kernel.now_ms();
+    let later = crate::google::calendar::day_start(now, &crate::recall::stamp::system) + 86_399_000;
+    let due = crate::wake::local(later);
+    let due = format!("{:04}-{:02}-{:02} 23:59", due.year, due.month, due.day);
+    for (title, more) in [
+        ("Ring the dentist", json!({"owner": "owner", "due": due})),
+        ("Buy milk", json!({"owner": "owner"})),
+        ("A fence nobody was named for", json!({})),
+    ] {
+        let mut a = json!({"do": "add", "to": "inbox", "title": title});
+        for (k, v) in more.as_object().unwrap() {
+            a[k] = v.clone();
+        }
+        add(m.core.clone(), a).await;
+    }
+    assert!(m.core.post_morning_at(now));
+    done(&m.core).await;
+    let said = text(&m.core);
+    assert!(
+        said.contains("23:59 Ring the dentist: Theseus reminds you at 23:59"),
+        "{said}"
+    );
+    assert!(!said.contains("Buy milk"), "it is on no day: {said}");
+    assert!(
+        said.contains(
+            "**Theseus needs from you**\nA fence nobody was named for: Yours to do, or Theseus's?"
+        ),
+        "{said}"
+    );
+    assert!(m.model.requests().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -249,8 +377,7 @@ async fn morning_note_counts_unread_and_drafts_waiting() {
     );
     assert!(brief.contains("Drafts waiting for a send: 2"), "{brief}");
     assert!(
-        !brief.contains("Nothing is waiting on the owner.")
-            && brief.contains("2 drafts wait for the owner to send"),
+        brief.contains("2 drafts wait for the owner to send"),
         "{brief}"
     );
     // The template, when no model speaks, no longer says nothing needs the owner.
@@ -281,7 +408,10 @@ async fn a_failed_google_read_is_said_and_never_blocks_the_note() {
     );
     let brief = note(&m, &m.model).await;
     assert!(brief.contains("mail unreachable"), "{brief}");
-    assert!(!brief.contains("calendar unreachable"), "{brief}");
+    assert!(
+        text(&m.core).contains("Standup"),
+        "the day is said all the same"
+    );
 }
 
 /// With no `[google]` section nothing here reads or adds anything: the note's
@@ -302,11 +432,9 @@ async fn without_google_the_morning_note_is_what_it_was() {
     m.core.store.put_session(&rec.session_id, &rec).unwrap();
     crate::test_support::turn_in(&m.core, Some(&rec.session_id), "hello").await;
     assert_eq!(ledgered(&m.core, "promise.unkept").len(), 1);
-    let brief = note(&m, &m.model).await;
-    assert!(
-        brief.contains("Nothing is waiting on the owner."),
-        "{brief}"
-    );
+    assert!(m.core.post_morning_if_due());
+    done(&m.core).await;
+    let brief = serde_json::to_string(&m.model.requests().last().unwrap().body()).unwrap();
     assert!(
         !brief.contains("Today") && !brief.contains("unreachable"),
         "{brief}"
@@ -361,88 +489,48 @@ mod calendars {
     }
 
     async fn spoken(m: &Morning) {
-        assert!(m.core.post_morning_if_due(), "the day is claimed");
-        until("the morning note", 20, || {
-            !rows(&m.core, "initiative.spoke").is_empty()
-        })
-        .await;
+        assert!(m.core.post_morning_at(morning()), "the day is claimed");
+        done(&m.core).await;
     }
 
+    /// Every calendar is in the day, one that is sensitive too: its words reach his direct messages and no ledger row. Two that
+    /// overlap say so.
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_brief_labels_each_line_by_calendar() {
-        let (m, _cals) = rigged(said(), |_| {}).await;
-        let brief = note(&m, &m.model).await;
-        assert!(
-            brief.contains(&format!(
-                "- [Personal] {} · Dentist",
-                span("16:00", "16:30")
-            )),
-            "{brief}"
-        );
-        assert!(
-            brief.contains(&format!("- [Work] {} · Board prep", span("16:15", "16:45"))),
-            "{brief}"
-        );
-        // A meeting on one calendar that overlaps one on the other is a conflict.
-        assert_eq!(brief.matches("· conflict").count(), 2, "{brief}");
-        assert!(!brief.contains("unreachable"), "{brief}");
-    }
-
-    /// With the one default calendar the note is what it was: no label.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn one_calendar_is_told_as_it_always_was() {
-        let m = rig(true, said(), |_| {}).await;
-        m.fake.json(
-            "GET",
-            EVENTS_PATH,
-            json!({"items": [event("e1", "2026-10-22T16:00:00Z", "2026-10-22T16:30:00Z", "Standup", 0, false)]}),
-        );
-        let brief = note(&m, &m.model).await;
-        assert!(
-            brief.contains(&format!("- {} · Standup", span("16:00", "16:30"))),
-            "{brief}"
-        );
-        assert!(
-            !brief.contains("[primary]") && !brief.contains("unreachable"),
-            "{brief}"
-        );
-    }
-
-    /// A sensitive calendar in the brief: the model writes the note, and the
-    /// note's ledger row holds no text.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_sensitive_calendars_brief_keeps_its_words_out_of_the_ledger() {
-        // The US model is asked, and its words reach the DM and no ledger row.
-        let titled = vec![Scripted::text("Board prep at nine, then the Dentist."); 4];
-        let (m, _) = rigged(titled, |_| {}).await;
+    async fn every_calendar_is_in_the_day_and_in_no_row() {
+        let (m, _) = rigged(said(), |_| {}).await;
         spoken(&m).await;
-        assert!(
-            !m.model.requests().is_empty(),
-            "the US model wrote the note"
-        );
-        let spoke = rows(&m.core, "initiative.spoke");
-        assert_eq!(spoke.len(), 1);
-        assert!(spoke[0].get("text").is_none(), "{spoke:?}");
+        let text = text(&m.core);
+        for (at, title) in [
+            (span("16:00", "16:30"), "Dentist"),
+            (span("16:15", "16:45"), "Board prep"),
+        ] {
+            assert!(
+                text.contains(&format!("{at} {title} (at the same time as another)")),
+                "{text}"
+            );
+        }
         assert!(!serde_json::to_string(&all_rows(&m.core))
             .unwrap()
             .contains("Board prep"));
     }
 
-    /// A calendar that cannot be read says so by label and leaves its lines
-    /// out; the others and the note go on, and with no sensitive calendar read
-    /// the note's row keeps its text.
+    /// A calendar that cannot be read leaves its events out, also those it knew before, and stops nothing; it brings no note
+    /// by itself.
     #[tokio::test(flavor = "multi_thread")]
-    async fn an_unreachable_calendar_is_said_and_blocks_nothing() {
+    async fn a_calendar_that_cannot_be_read_blocks_nothing() {
         let (m, cals) = rigged(said(), |_| {}).await;
         cals.work.lock().unwrap().mode = Mode::NotFound;
-        let brief = note(&m, &m.model).await;
-        assert!(brief.contains("Work unreachable"), "{brief}");
+        spoken(&m).await;
+        let text = text(&m.core);
         assert!(
-            brief.contains(&format!("[Personal] {} · Dentist", span("16:00", "16:30")))
-                && !brief.contains("Board prep"),
-            "{brief}"
+            text.contains("Dentist") && !text.contains("Board prep"),
+            "{text}"
         );
-        assert_eq!(rows(&m.core, "initiative.spoke")[0]["text"], SAID);
+        let (m, cals) = rigged(said(), |_| {}).await;
+        cals.work.lock().unwrap().mode = Mode::NotFound;
+        cals.personal.lock().unwrap().mode = Mode::NotFound;
+        spoken(&m).await;
+        assert!(posted(&m.core).is_empty());
     }
 
     /// Both calendars read through the page's method, the tool and the brief:

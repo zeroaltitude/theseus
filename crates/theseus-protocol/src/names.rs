@@ -44,6 +44,8 @@ pub mod method {
         EXECUTION_STOP = "execution.stop", EXECUTION_DISMISS = "execution.dismiss", TASK_RETRY = "task.retry",
         /// The owner clears rows from the terminal UI's list, and brings them back (issue 139, `list_clear`).
         LIST_CLEAR = "list.clear", LIST_UNCLEAR = "list.unclear",
+        /// The drawers he keeps open, on every surface (issue 166): read, and one of them changed. The owner's, in a private place.
+        LIST_KEPT = "list.kept", LIST_KEEP = "list.keep",
         ACTION_LIST = "action.list",
         ACTION_CONFIRM = "action.confirm",
         /// Every question waiting for the operator, across sessions.
@@ -141,6 +143,8 @@ pub mod method {
         PROJECT_CLOSE = "project.close",
         /// What he plans, changed (issue 157, `plan.rs`): one act, done when it is his in person, else kept as proposed; and what waits for his Keep or No.
         PROJECT_ACT = "project.act", PROJECT_CHANGES = "project.changes",
+        /// What is on, day by day (issues 157 and 167, `today.rs`): the calendar beside his tasks. The owner in person. A read.
+        PROJECT_TODAY = "project.today",
         /// The owner's own instruction file (`own_file.rs`): what is accepted and what is on disk, with the change (a
         /// read), and the accept of what is on disk, by the digest the owner was shown. The accept is the owner's, at
         /// their own terminal alone.

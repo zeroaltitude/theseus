@@ -1812,7 +1812,10 @@ impl Lane {
                 mentions: vec![],
                 ping: self.pings(Event::Jev),
             }],
-            extra: json!({"place": place, "text": content}),
+            extra: match body[theseus_core::outbox::PRIVATE_KEY].as_bool() {
+                Some(true) => json!({"place": place}),
+                _ => json!({"place": place, "text": content}),
+            },
         })
     }
 

@@ -130,6 +130,7 @@ pub mod thread_route;
 pub mod threads;
 mod tighten;
 pub mod time;
+pub mod today;
 mod toolinfo;
 #[cfg(test)]
 mod ts;

@@ -271,21 +271,23 @@ impl Core {
     /// Send a message to the owner's DM and write its `initiative.spoke` row
     /// in the same frame. The owner's alone: nothing reaches a shared place.
     pub fn initiative_post(&self, kind: &'static str, s: &Spoken) -> Result<()> {
-        self.initiative_post_as(kind, s, false)
+        self.initiative_post_with(kind, s, Post::default())
     }
 
-    /// [`Core::initiative_post`], its row holding no text when `text_held`: a
-    /// note drawn from a sensitive calendar reaches the owner's DM and no
-    /// ledger row (theseus-jid7t.1).
-    pub fn initiative_post_as(
+    /// [`Core::initiative_post`], as `p` says.
+    pub(crate) fn initiative_post_with(
         &self,
         kind: &'static str,
         s: &Spoken,
-        text_held: bool,
+        p: Post,
     ) -> Result<()> {
         let persona = self.personas().persona_for(None, None);
-        let body =
+        let mut body =
             json!({"kind": "initiative", "what": kind, "id": s.id, "text": headed(kind, &s.text)});
+        if p.private {
+            body[crate::outbox::ANNOUNCE_KEY] = json!(false);
+            body[crate::outbox::PRIVATE_KEY] = json!(true);
+        }
         let (a, mut frame) = self.outbox.stage_to_operator(None, body)?;
         frame.push(crate::fact::row(
             &InitiativeSpoke {
@@ -294,16 +296,42 @@ impl Core {
                 persona: &persona.name,
                 cost_usd: Some(s.cost_usd),
                 model: s.model.as_deref(),
-                text: (!text_held).then_some(s.text.as_str()),
+                text: (!p.private).then_some(s.text.as_str()),
                 stop_reason: s.stop_reason.as_deref(),
                 output_tokens: s.output_tokens,
             },
             None,
             None,
         )?);
+        frame.extend(p.more);
         self.store.append(&frame)?;
         self.outbox.posted(&a);
         Ok(())
+    }
+}
+
+/// How a message is posted.
+#[derive(Default)]
+pub(crate) struct Post {
+    /// It holds his events or his tasks: it goes to his direct messages wherever his notices go, and its text is in no
+    /// ledger row and no receipt.
+    pub private: bool,
+    /// Written in its frame.
+    pub more: Vec<theseus_store::NewRecord>,
+}
+
+impl Spoken {
+    /// Nothing said, by nobody, for nothing: what a message is whose words are all the daemon's own.
+    pub(crate) fn none() -> Self {
+        Self {
+            id: crate::new_id("ini"),
+            text: String::new(),
+            voiced: false,
+            cost_usd: 0.0,
+            model: None,
+            stop_reason: None,
+            output_tokens: None,
+        }
     }
 }
 
@@ -311,7 +339,7 @@ impl Core {
 /// persona's; the head says what kind of note it is and what brought it.
 pub fn headed(kind: &str, text: &str) -> String {
     let (title, trigger) = match kind {
-        "morning" => ("Morning note", "What happened in the last day."),
+        "morning" => ("Morning note", "The last day, and what is on."),
         _ => ("A note from Theseus", "You did not ask for this one."),
     };
     crate::owner_note::note(crate::owner_note::Kind::Fyi, title, trigger, text)

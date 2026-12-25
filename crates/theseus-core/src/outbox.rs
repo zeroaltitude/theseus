@@ -170,6 +170,9 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
 ///   kind the head (the Discord binding's `notices::informs`).
 pub const ANNOUNCE_KEY: &str = "announce";
 
+/// Set true on a post whose words are his plans or his calendar's: its receipt says where it went and not what it said.
+pub const PRIVATE_KEY: &str = "private";
+
 /// Whether a post staged to [`OPERATOR_TARGET`] is an announcement rather
 /// than something that needs the owner: [`ANNOUNCE_KEY`] set true on the body,
 /// or a kind of [`ANNOUNCEMENT_KINDS`] whose body does not set it false.

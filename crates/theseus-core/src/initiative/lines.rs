@@ -22,13 +22,13 @@ pub enum Line {
 const TABLE: &[(Line, &str, &str)] = &[
     (
         Line::Morning,
-        "{who}: one thing happened since yesterday. Nothing needs you.",
-        "{who}: {n} things happened since yesterday. Nothing needs you.",
+        "{who}: one thing happened since yesterday.",
+        "{who}: {n} things happened since yesterday.",
     ),
     (
         Line::MorningWaiting,
-        "{who}: one thing today, and a draft waits for your send.",
-        "{who}: {n} things today, and drafts wait for your send.",
+        "{who}: one thing since yesterday, and a draft waits for your send.",
+        "{who}: {n} things since yesterday, and drafts wait for your send.",
     ),
 ];
 
@@ -79,11 +79,11 @@ mod tests {
     fn a_persona_without_an_emoji_is_its_name_alone() {
         assert_eq!(
             say(Line::Morning, 3, &persona("Marlow", None)),
-            "Marlow: 3 things happened since yesterday. Nothing needs you."
+            "Marlow: 3 things happened since yesterday."
         );
         assert_eq!(
             say(Line::MorningWaiting, 1, &PersonaView::built_in()),
-            "Theseus: one thing today, and a draft waits for your send."
+            "Theseus: one thing since yesterday, and a draft waits for your send."
         );
     }
 }

@@ -93,6 +93,38 @@ pub struct ListUnclearResult {
     pub not_cleared: Vec<String>,
 }
 
+/// META of the drawers he keeps open: a list of [`Shelf`](crate::work::shelf::Shelf)s, each a drawer's.
+pub const KEPT: &str = "list.kept";
+
+/// `list.kept`: which drawers he keeps open (issue 166), the same on every surface. It is told to him alone: which they are
+/// is his choice, and a place that others read is drawn without it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListKeptParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub discord: Option<crate::DiscordOrigin>,
+}
+
+/// `list.keep`: one drawer kept open from now on, or not any more. One at a time, so that two pages that are open at once
+/// do not take back what the other did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListKeepParams {
+    pub drawer: crate::work::shelf::Shelf,
+    pub keep: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub discord: Option<crate::DiscordOrigin>,
+}
+
+/// The drawers kept open, in the order the drawers are drawn.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct ListKeptResult {
+    pub kept: Vec<crate::work::shelf::Shelf>,
+}
+
 /// The stored mark (META `list.cleared:<execution id>`): when the owner cleared
 /// the row, and the WAL position of the execution's record it covered. A
 /// later record of the execution is new activity, and the mark no longer

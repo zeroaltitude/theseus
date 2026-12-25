@@ -4,9 +4,14 @@
 //! driver's tick asks `post_morning_if_due` every half second, and the answer
 //! is one lock and a comparison until the day's first ask after the hour; the
 //! work (four ledger pages and a short model call) is a task of the runtime,
-//! never the tick's. The day is claimed before the work starts and marked in
-//! META after it, so a restart does not write a second note and a failed one
-//! waits for tomorrow, as the self digest's does.
+//! never the tick's. The day is claimed before the work starts; its mark in META
+//! is in the post's own frame (or alone, on a day with no note), so a restart
+//! writes no second note and a failed one waits for tomorrow.
+//!
+//! **It says the day** (issues 157 and 167; `morning_day.rs`): what is on, what
+//! Theseus does about each and what it needs from him, from the records word for
+//! word. No model is told of it. Where the day is all there is to say, none is
+//! asked.
 
 use std::sync::{Arc, Mutex};
 
@@ -15,14 +20,17 @@ use theseus_protocol::{LedgerKind, Proactive};
 use theseus_store::{kinds, NewRecord};
 
 use super::lines::Line;
+use super::morning_day::{fitted, MorningDay};
 use super::morning_google::Day;
-use super::speak::Facts;
+use super::speak::{headed, Facts, Post, Spoken};
 use crate::rpc::Core;
 use crate::wake::local;
 
 /// The META key of the last day a note was considered.
 pub const MARK: &str = "initiative.morning";
 const DAY_MS: u64 = 86_400_000;
+/// How long after `morning_hour` a note may still go: a machine that slept wakes to one, an evening does not.
+const HOURS: u32 = 6;
 
 /// What the tick remembers.
 #[derive(Default)]
@@ -33,9 +41,19 @@ pub struct State {
 }
 
 impl Core {
+    /// Whether it is morning still, by the hour he set.
+    pub fn is_morning(&self) -> bool {
+        let first = self.cfg.initiative.morning_hour;
+        (first..first + HOURS).contains(&local(theseus_protocol::now_unix_ms()).hour)
+    }
+
     /// The tick: claim today's note when it is due. Whether the work began.
     pub fn post_morning_if_due(self: &Arc<Self>) -> bool {
-        let now = theseus_protocol::now_unix_ms();
+        self.post_morning_at(theseus_protocol::now_unix_ms())
+    }
+
+    /// [`Core::post_morning_if_due`], asked at `now`.
+    pub(crate) fn post_morning_at(self: &Arc<Self>, now: u64) -> bool {
         let here = local(now);
         let day = format!("{:04}-{:02}-{:02}", here.year, here.month, here.day);
         // The tick's answer on all but a day's first ask is this comparison.
@@ -72,17 +90,16 @@ impl Core {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             // A restart reads its mark once.
-            if last.is_none()
-                && self
-                    .store
-                    .get_meta::<String>(MARK)
-                    .ok()
-                    .flatten()
-                    .as_deref()
-                    == Some(day.as_str())
-            {
-                *last = Some(day);
-                return false;
+            if last.is_none() {
+                match self.store.get_meta::<String>(MARK) {
+                    Ok(Some(d)) if d == day => {
+                        *last = Some(day);
+                        return false;
+                    }
+                    Ok(_) => {}
+                    // Whether one went today is not known: none goes.
+                    Err(_) => return false,
+                }
             }
             if !self.runner.place_rule.owner_dm_bound() {
                 return false;
@@ -105,8 +122,8 @@ impl Core {
     }
 
     /// What happened in the last day, as the note's facts: none, nothing to say.
-    /// With `[google]`, the day's meetings and mail join them (`google`), and
-    /// what waits on the owner says so. `ontology` is how many writes the
+    /// With `[google]`, the mail joins them (`google`), and the drafts that wait
+    /// say so. `ontology` is how many writes the
     /// night's sweep and dream made, and `folded` how many self-improvement
     /// starts the caller read (once) and will list and take off.
     pub(crate) fn morning_facts(
@@ -155,10 +172,10 @@ impl Core {
             false => format!("In the last day:\n{brief}\n"),
         };
         if let Some(g) = google.filter(|g| !g.lines.is_empty()) {
-            text.push_str(&format!("Today and waiting:\n{}\n", g.lines.join("\n")));
+            text.push_str(&format!("Waiting:\n{}\n", g.lines.join("\n")));
         }
         text.push_str(&match google.map_or(0, |g| g.drafts) {
-            0 => "Nothing is waiting on the owner.".to_string(),
+            0 => String::new(),
             1 => "1 draft waits for the owner to send.".to_string(),
             n => format!("{n} drafts wait for the owner to send."),
         });
@@ -166,51 +183,72 @@ impl Core {
     }
 
     async fn morning_note(self: &Arc<Self>, day: &str, now: u64) {
-        let google = self.morning_google(now).await;
+        let asked = std::time::Instant::now();
+        let google = self.morning_google().await;
         // The ontology's writes go in verbatim after the voiced words: the
         // model never rewords an undo id (theseus-0umqz).
         let ontology = self.onto_night_lines(now);
         // The builds the self pipeline started since the last note go in the
         // same way: told here or in the night's note, whichever goes first.
         let folded = self.folded_read();
-        if let Some((brief, n)) = self.morning_facts(
+        let facts = self.morning_facts(
             now,
             google.as_ref(),
             ontology.len() as u64,
             folded.count() as u64,
-        ) {
-            let waiting = google.as_ref().is_some_and(|g| g.drafts > 0);
-            let mut spoken = self
-                .initiative_speak(&Facts {
+        );
+        let mut spoken = match &facts {
+            Some((brief, n)) => {
+                let waiting = google.as_ref().is_some_and(|g| g.drafts > 0);
+                self.initiative_speak(&Facts {
                     kind: "morning",
-                    brief: &brief,
+                    brief,
                     line: if waiting {
                         Line::MorningWaiting
                     } else {
                         Line::Morning
                     },
-                    n,
+                    n: *n,
                 })
-                .await;
-            if !ontology.is_empty() {
-                spoken.text = format!("{}\n\n{}", spoken.text, ontology.join("\n"));
+                .await
             }
-            if !folded.is_empty() {
-                spoken.text = format!("{}\n\n{}", spoken.text, folded.lines().join("\n"));
+            // The day says itself: no model is asked for it.
+            None => Spoken::none(),
+        };
+        // The day as it stands now that the model has spoken.
+        let now = now + asked.elapsed().as_millis() as u64;
+        let today = match self.today_read(now, 1).await {
+            Ok(t) => MorningDay::of(&t, now, &|_| false),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the morning note's day was not read");
+                MorningDay::default()
             }
-            // A sensitive calendar's events reach the DM and no ledger row.
-            let held = google.as_ref().is_some_and(|g| g.sensitive);
-            match self.initiative_post_as("morning", &spoken, held) {
-                Ok(()) => self.folded_told(&folded),
-                Err(e) => {
-                    tracing::warn!(error = %format!("{e:#}"), "the morning note was not written");
-                }
+        };
+        let mark = NewRecord::json(kinds::META, Some(MARK), &json!(day));
+        let written = mark.and_then(|mark| {
+            if facts.is_none() && !today.brings {
+                return self.store.append(&[mark]).map(drop);
             }
-        }
-        let mark = NewRecord::json(kinds::META, Some(MARK), &json!(day))
-            .and_then(|r| self.store.append(&[r]).map(drop));
-        if let Err(e) = mark {
-            tracing::warn!(error = %format!("{e:#}"), "the morning note's mark was not written");
+            let mut before = vec![std::mem::take(&mut spoken.text)];
+            before.extend([ontology.join("\n"), folded.lines().join("\n")]);
+            before.retain(|p| !p.is_empty());
+            let head = headed("morning", "").encode_utf16().count() + 1;
+            spoken.text = fitted(&before.join("\n\n"), &today, head);
+            // His events and his tasks reach his direct messages, and no other place and no ledger row.
+            let private = today != MorningDay::default();
+            self.initiative_post_with(
+                "morning",
+                &spoken,
+                Post {
+                    private,
+                    more: vec![mark],
+                },
+            )?;
+            self.folded_told(&folded);
+            Ok(())
+        });
+        if let Err(e) = written {
+            tracing::warn!(error = %format!("{e:#}"), "the morning note was not written");
         }
     }
 }

@@ -80,7 +80,7 @@ pub(super) fn instant(s: &str, zone: ZoneAt<'_>) -> Result<u64, String> {
 }
 
 /// The first moment of `ms`'s day in `zone`.
-pub(super) fn day_start(ms: u64, zone: ZoneAt<'_>) -> u64 {
+pub(crate) fn day_start(ms: u64, zone: ZoneAt<'_>) -> u64 {
     let off = zone(ms).offset_secs;
     let local = (ms / 1000) as i64 + off;
     let start = local - local.rem_euclid(86_400) - off;
@@ -169,51 +169,6 @@ pub(super) fn call_link(e: &Value) -> Option<String> {
             .and_then(|p| text(p, &["uri"]))
             .map(str::to_string)
     })
-}
-
-/// An event as the morning note reads it (`initiative/morning_google.rs`).
-pub(crate) struct Brief {
-    /// The start and end (unix ms), none for an all-day event.
-    pub start_ms: Option<u64>,
-    pub end_ms: Option<u64>,
-    /// The event's time as people read it (`when`).
-    pub when: String,
-    pub title: String,
-    pub attendees: usize,
-    pub call: Option<String>,
-    /// The calendar's label, when the note reads more than one.
-    pub label: String,
-}
-
-/// The request for today's events on the calendar `on` names (`primary` with
-/// none): from the local midnight to the next.
-pub(crate) fn today(now: u64, on: Option<&str>) -> Result<Request, String> {
-    let from = day_start(now, &stamp::system);
-    // Noon of the next day is on that day, whatever daylight saving did.
-    let to = day_start(from + DAY_MS + DAY_MS / 2, &stamp::system);
-    let input = json!({"from": rfc3339(from), "to": rfc3339(to), "max": MAX_MOST});
-    listing_on(&input, now, &stamp::system, on).map(|l| l.request)
-}
-
-/// The events a listing's answer holds (a cancelled one left out), as briefs.
-pub(crate) fn briefs(reply: &Value) -> Vec<Brief> {
-    let at =
-        |e: &Value, k: &str| text(e, &[k, "dateTime"]).and_then(|t| crate::wake::parse_at(t).ok());
-    reply["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|e| e["status"] != "cancelled")
-        .map(|e| Brief {
-            start_ms: at(e, "start"),
-            end_ms: at(e, "end"),
-            when: when(e, &stamp::system),
-            title: text(e, &["summary"]).map_or("(no title)".into(), one_line),
-            attendees: e["attendees"].as_array().map_or(0, Vec::len),
-            call: call_link(e),
-            label: String::new(),
-        })
-        .collect()
 }
 
 /// An event in the lines the model reads.

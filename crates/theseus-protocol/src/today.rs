@@ -78,8 +78,8 @@ impl DayItem {
         self.stage.as_ref().is_some_and(|s| s.asks)
     }
 
-    /// `15:00 Ring the dentist: Theseus reminds you at 15:00`.
-    pub fn line(&self) -> String {
+    /// `15:00 Ring the dentist: Theseus reminds you at 15:00`, at most `title` characters of its title.
+    pub fn line(&self, title: usize) -> String {
         let at = self.at.as_deref().map(|a| format!("{a} "));
         let late = self.late_days.map(|n| match n {
             1 => ", a day late".to_string(),
@@ -92,7 +92,7 @@ impl DayItem {
         format!(
             "{}{}{does}{}",
             at.unwrap_or_default(),
-            one_line(&self.title),
+            one_line(&self.title, title),
             late.unwrap_or_default()
         )
     }
@@ -112,10 +112,10 @@ pub struct DayEvent {
 }
 
 impl DayEvent {
-    /// `09:00–09:30 Harbour committee`.
-    pub fn line(&self) -> String {
+    /// `09:00–09:30 Harbour committee`, at most `title` characters of its title.
+    pub fn line(&self, title: usize) -> String {
         let name = match (&self.event.title, self.event.busy) {
-            (Some(t), _) if !t.trim().is_empty() => one_line(t),
+            (Some(t), _) if !t.trim().is_empty() => one_line(t, title),
             (_, true) => "Busy".to_string(),
             _ => "(no title)".to_string(),
         };
@@ -171,8 +171,7 @@ pub struct TodayLines {
 }
 
 impl TodayResult {
-    /// Whether anything is on today that is no more than a list of what is open: an event, a date, something late, or work
-    /// that asks him or goes on.
+    /// Whether there is nothing at all to say of today.
     pub fn is_empty_today(&self) -> bool {
         self.days
             .first()
@@ -180,12 +179,6 @@ impl TodayResult {
             && self.late.is_empty()
             && self.working.is_empty()
             && self.asks.is_empty()
-    }
-
-    /// Whether a calendar marked sensitive has an event in it.
-    pub fn sensitive(&self) -> bool {
-        let of = |e: &DayEvent| self.calendars.get(e.calendar as usize);
-        (self.days.iter().flat_map(|d| &d.events)).any(|e| of(e).is_some_and(|c| c.sensitive))
     }
 
     /// The calendars that could not be read, a line each.
@@ -211,14 +204,14 @@ impl TodayResult {
         let mut timed: Vec<(bool, u64, String)> = Vec::new();
         let day = self.days.first();
         for e in day.iter().flat_map(|d| &d.events) {
-            timed.push((!e.event.all_day, e.event.start_ms, e.line()));
+            timed.push((!e.event.all_day, e.event.start_ms, e.line(WHOLE)));
         }
         let on = day.iter().flat_map(|d| &d.items);
         for i in on.chain(&self.late).chain(&self.working).chain(&self.asks) {
             match (i.asks(), i.at_ms.filter(|_| i.late_days.is_none())) {
-                (true, _) => out.needs.push(i.line()),
-                (false, Some(at)) => timed.push((true, at, i.line())),
-                (false, None) => timed.push((true, u64::MAX, i.line())),
+                (true, _) => out.needs.push(i.line(WHOLE)),
+                (false, Some(at)) => timed.push((true, at, i.line(WHOLE))),
+                (false, None) => timed.push((true, u64::MAX, i.line(WHOLE))),
             }
         }
         // Stable: what has no time keeps the order it came in.
@@ -238,8 +231,19 @@ pub fn at_most(mut v: Vec<String>, most: usize) -> Vec<String> {
     v
 }
 
-fn one_line(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
+/// The longest a title is (`plan`'s own limit): where a line stands by itself, it is said whole.
+const WHOLE: usize = 200;
+
+/// `s` on one line, `most` characters of it at the most.
+fn one_line(s: &str, most: usize) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    match s.char_indices().nth(most) {
+        Some(_) => {
+            let cut: String = s.chars().take(most.saturating_sub(1)).collect();
+            format!("{}\u{2026}", cut.trim_end())
+        }
+        None => s,
+    }
 }
 
 #[cfg(test)]

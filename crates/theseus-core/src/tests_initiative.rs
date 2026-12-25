@@ -433,7 +433,7 @@ async fn past_the_days_line_a_note_is_its_template_in_the_personas_name() {
         let spoke = rows(&r.core, "initiative.spoke");
         assert_eq!(
             spoke[0]["text"],
-            "🌊 Ondine: one thing happened since yesterday. Nothing needs you."
+            "🌊 Ondine: one thing happened since yesterday."
         );
         assert!(
             r.model.requests.lock().unwrap().is_empty(),
