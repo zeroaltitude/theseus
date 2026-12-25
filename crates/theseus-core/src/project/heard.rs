@@ -465,6 +465,7 @@ impl Core {
                 task: Some(t.id.clone()),
                 words: said_of(t, self.kernel.now_ms()),
                 over: t.state.is_closed(),
+                due: t.due_at_ms,
                 wake: None,
             });
             let free = !t.state.is_closed() && ToDo::of(&t.owner) != ToDo::Theseus;
@@ -482,6 +483,7 @@ impl Core {
                     task: Some(t.id.clone()),
                     words: t.title.clone(),
                     over: t.state.is_closed(),
+                    due: t.due_at_ms,
                     wake: None,
                 });
             }
@@ -498,6 +500,7 @@ impl Core {
                         w.note
                     ),
                     over: false,
+                    due: None,
                     // One that takes a turn of its own does more than remind, and stays what it is.
                     wake: (w.run == WakeRun::Notice && w.repeat.is_none()).then(|| Wake {
                         execution: e.id.clone(),
@@ -518,6 +521,7 @@ impl Core {
                 task: Some(t.id.clone()),
                 words: said_of(t, self.kernel.now_ms()),
                 over: false,
+                due: t.due_at_ms,
                 wake: None,
             })
             .collect();
@@ -662,7 +666,7 @@ impl Core {
             // Where the call named the reminder that the turn set, the task may stand there all the same.
             let mut near = match there.filter(|x| x.task.is_some()) {
                 Some(_) => vec![],
-                None => near(&t.title, read),
+                None => near(&t.title, due, read),
             };
             near.extend(
                 set.iter()
@@ -800,7 +804,12 @@ impl Core {
                     HelpHow::Remind => {
                         let slot = a.slot.unwrap_or(Slot::Then);
                         let ms = offer::time_of(slot, now, due, &kc.zone)?;
-                        Some(help(Some(RemindAt::At(ms)), false, HelpBy::Assumed))
+                        // At its time is at its date, whatever that is by then.
+                        let r = match slot {
+                            Slot::Then => RemindAt::Due,
+                            _ => RemindAt::At(ms),
+                        };
+                        Some(help(Some(r), false, HelpBy::Assumed))
                     }
                     HelpHow::Do => None,
                 });
@@ -954,13 +963,17 @@ fn is_his(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
 }
 
 /// What stands on his list, or was done in the turn, that a thing the call found nowhere may be: all that the turn did, and
-/// the few of his open tasks that share most words with it. The judge says which is the same.
-fn near(title: &str, read: &Read) -> Vec<There> {
-    let mut open: Vec<(usize, &There)> = (read.open.iter())
-        .map(|x| (words::shared(title, &x.words), x))
-        .filter(|(n, _)| *n > 0)
+/// the few of his open tasks that are for the same time or share most words with it. The judge says which is the same.
+fn near(title: &str, due: Option<(u64, bool)>, read: &Read) -> Vec<There> {
+    let of = |x: &There| {
+        let then = due.is_some_and(|(ms, _)| x.due == Some(ms));
+        (words::shared(title, &x.words), then)
+    };
+    let mut open: Vec<((usize, bool), &There)> = (read.open.iter())
+        .map(|x| (of(x), x))
+        .filter(|((n, then), _)| *n > 0 || *then)
         .collect();
-    open.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    open.sort_by_key(|((n, then), _)| std::cmp::Reverse(n + usize::from(*then)));
     let open = open.into_iter().take(NEAR).map(|(_, x)| x);
     let mut did: Vec<&There> = read.did.iter().collect();
     did.sort_by_key(|x| std::cmp::Reverse(words::shared(title, &x.words)));

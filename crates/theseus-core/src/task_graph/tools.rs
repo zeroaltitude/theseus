@@ -111,7 +111,7 @@ pub(crate) struct Patch {
 }
 
 /// A link as a call says it: an address, and after a space what it is called; or the two by name.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(untagged)]
 pub(crate) enum LinkIn {
     Words(String),
@@ -326,7 +326,7 @@ pub(crate) fn update_in(input: &Value) -> Result<UpdateIn, String> {
     let i: UpdateIn = parse(input)?;
     if i.patch.is_empty() && i.kind == Some(super::words::Kind::Narrows) {
         return Err(
-            "nothing was added: no task has that id here, or this turn read no message of the operator's, or one more \
+            "nothing was added: no task has that id here, or this turn read no words of the operator's, or one more \
              of theirs waits. Name the task by its whole id, or give the new `objective`, which waits for their yes"
                 .into(),
         );

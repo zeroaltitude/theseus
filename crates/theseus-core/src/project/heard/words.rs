@@ -35,6 +35,8 @@ pub struct There {
     pub words: String,
     /// It ended, or was taken back: it is there, and is not made again.
     pub over: bool,
+    /// The task's date.
+    pub due: Option<u64>,
     /// A reminder that the turn set, where a task may take it over: said once, at a time.
     pub wake: Option<Wake>,
 }
@@ -144,15 +146,21 @@ pub fn request(
     }
 }
 
-/// How many words of three letters or more two things share: which of a long list are worth asking the judge about. It
-/// decides nothing.
+/// How many words of three letters or more two things share, and of all where one has only shorter ones (`PT`): which of a
+/// long list are worth asking the judge about. It decides nothing.
 pub fn shared(a: &str, b: &str) -> usize {
-    let long = |s: &str| -> BTreeSet<String> {
-        (words(s).into_iter())
+    let long = |all: &BTreeSet<String>| -> BTreeSet<String> {
+        (all.iter())
             .filter(|w| w.chars().count() >= 3)
+            .cloned()
             .collect()
     };
-    long(a).intersection(&long(b)).count()
+    let (a, b) = (words(a), words(b));
+    let (la, lb) = (long(&a), long(&b));
+    if la.is_empty() || lb.is_empty() {
+        return a.intersection(&b).count();
+    }
+    la.intersection(&lb).count()
 }
 
 /// The words of `s`, small, without what stands around them.
@@ -335,6 +343,7 @@ mod tests {
             task: None,
             words: words.into(),
             over,
+            due: None,
             wake: None,
         };
         let told = Told {

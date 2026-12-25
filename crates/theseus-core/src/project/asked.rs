@@ -692,6 +692,15 @@ pub fn act<'a>(
     Ok(done)
 }
 
+/// Whose hand a change's row names: Theseus's, and the owner's message where his own words made it (issue 176).
+fn hand_of(tc: &TurnCtx<'_>, seen: &Asked) -> Value {
+    let mut who = json!({"by": THESEUS, "session": tc.session_id});
+    if let Some((_, said)) = &seen.narrows {
+        who["words"] = json!({"said": said, "kind": "narrows"});
+    }
+    who
+}
+
 /// The weekly review a new project is made with, in one frame with it: where he asks for it.
 fn with_review(
     tc: &TurnCtx<'_>,
@@ -716,15 +725,6 @@ fn with_review(
         spec.schedule
     ));
     Ok(())
-}
-
-/// Whose hand a change's row names: Theseus's, and the owner's message where his own words made it (issue 176).
-fn hand_of(tc: &TurnCtx<'_>, seen: &Asked) -> Value {
-    let mut who = json!({"by": THESEUS, "session": tc.session_id});
-    if let Some((_, said)) = &seen.narrows {
-        who["words"] = json!({"said": said, "kind": "narrows"});
-    }
-    who
 }
 
 /// The message that says what was changed, with its Undo.

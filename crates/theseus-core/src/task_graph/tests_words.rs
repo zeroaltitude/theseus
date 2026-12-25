@@ -621,12 +621,16 @@ fn each_check_alone_falls_to_the_card() {
 
 /// The harness writes a narrowing's text only where the task may be named: in a place that others read, a call about a
 /// task he plans is told that nothing was added, and no record of it holds what the task is for. Alone with him, his
-/// message stands behind it.
+/// message stands behind it; a message with no words (a picture alone) adds nothing.
 #[tokio::test]
 async fn a_place_others_read_is_told_nothing_of_a_planned_task() {
     use crate::tests_task_graph::{results, rig, session, turn};
-    let said = "only the north side";
-    for shared in [true, false] {
+    let words = "only the north side";
+    for (shared, said, adds) in [
+        (true, words, false),
+        (false, words, true),
+        (false, " ", false),
+    ] {
         let r = rig();
         let c = &r.core;
         let s = match shared {
@@ -652,16 +656,16 @@ async fn a_place_others_read_is_told_nothing_of_a_planned_task() {
         turn(c, &s, said).await;
         let (status, told) = results(c, &s, "task.update").pop().unwrap();
         let nodes = format!("{:?}", c.store.session_nodes(&s).unwrap());
-        assert_eq!(nodes.contains(OBJECTIVE), !shared, "{nodes}");
+        assert_eq!(nodes.contains(OBJECTIVE), adds, "{nodes}");
         assert_eq!(
             told.contains("nothing was added"),
-            shared,
+            !adds,
             "{status:?} {told}"
         );
         let now = r.task(TASK).objective;
-        match shared {
-            true => assert_eq!(now, OBJECTIVE),
-            false => assert_eq!(now, format!("{OBJECTIVE}; {said}")),
+        match adds {
+            false => assert_eq!(now, OBJECTIVE),
+            true => assert_eq!(now, format!("{OBJECTIVE}; {said}")),
         }
     }
 }
