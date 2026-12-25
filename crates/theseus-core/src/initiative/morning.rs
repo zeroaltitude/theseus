@@ -250,16 +250,18 @@ impl Core {
             })
             .collect();
         let today = MorningDay::of(&read, now, &|_| false, &owed);
-        let marks = || -> anyhow::Result<Vec<NewRecord>> {
+        // The day's marks, with the first `said` words of what was owed told by `post`.
+        let marks = |said: usize, post: &str| -> anyhow::Result<Vec<NewRecord>> {
             let mut m = vec![NewRecord::json(kinds::META, Some(MARK), &json!(day))?];
             if looked {
                 m.push(NewRecord::json(kinds::META, Some(LOOKED), &json!(day))?);
+                m.push(self.plan_words_said(&owed[..said], post)?);
             }
             Ok(m)
         };
-        let written = marks().and_then(|mut marks| {
+        let written = (|| {
             if facts.is_none() && !today.brings {
-                return self.store.append(&marks).map(drop);
+                return self.store.append(&marks(0, "")?).map(drop);
             }
             let mut before = vec![std::mem::take(&mut spoken.text)];
             let started = folded.lines().join("\n");
@@ -272,17 +274,12 @@ impl Core {
             let private = !today.is_empty();
             // Said only where the whole of it is in the note: else it is in the next.
             let told = spoken.text.contains(&started);
-            self.initiative_post_with("morning", &spoken, private, |post| {
-                if said > 0 {
-                    marks.push(self.plan_words_said(&owed[..said], post)?);
-                }
-                Ok(marks)
-            })?;
+            self.initiative_post_with("morning", &spoken, private, |post| marks(said, post))?;
             if !folded.is_empty() && told {
                 self.folded_told(&folded);
             }
-            Ok(())
-        });
+            anyhow::Ok(())
+        })();
         if let Err(e) = written {
             tracing::warn!(error = %format!("{e:#}"), "the morning note was not written");
         }

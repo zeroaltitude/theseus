@@ -35,7 +35,7 @@ export function usePlan() {
   const [busy, setBusy] = useState(false)
   const say = usePlanSaid((s) => s.say)
   /** One act. `seen` are the records as the page shows them; the answer is null where it was refused, which is said. */
-  const act = useCallback(async (a: PlanAct, seen: readonly TaskRecord[] = [], key?: string): Promise<PlanActResult | null> => {
+  const act = useCallback(async (a: PlanAct, seen: readonly Pick<TaskRecord, 'id' | 'version'>[] = [], key?: string): Promise<PlanActResult | null> => {
     setBusy(true)
     try {
       const r = await call<PlanActResult>('project.act', actCall(a, seen, key))

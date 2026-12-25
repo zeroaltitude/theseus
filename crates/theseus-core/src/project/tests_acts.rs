@@ -1220,7 +1220,7 @@ fn his_order_is_kept_and_given_back() {
     let u = r.act(before("paint", "depths"), &his());
     assert_eq!(
         u.said,
-        "“paint” is right before “depths” in your order now."
+        "“paint” is in “harbour › chart” now. “paint” is right before “depths” in your order now."
     );
     // It went where that one is, and what stood above stays above.
     assert_eq!(r.next(), ["chart", "paint", "depths"]);
@@ -1238,14 +1238,19 @@ fn his_order_is_kept_and_given_back() {
     );
     r.act(undo(first.undo), &his());
     assert_eq!(r.more("paint").priority, None);
-    r.act(undo(u.undo.clone()), &his());
-    assert_eq!(
-        (r.next(), paint(&r).0),
-        (
-            vec!["chart".into(), "depths".into(), "paint".to_string()],
-            "tsk_harbour".into()
-        )
+    // One act back: the older one is behind a change now, and stays.
+    let no = r.no(undo(u.undo), &his());
+    assert!(no.contains("Your order was changed since"), "{no}");
+    let mut r = rig();
+    let u = r.act(before("paint", "depths"), &his()).undo;
+    let back = r.act(undo(u), &his());
+    assert!(
+        back.said.ends_with("Your order is as before."),
+        "{}",
+        back.said
     );
+    assert_eq!(r.next(), ["chart", "depths", "paint"]);
+    assert_eq!(paint(&r).0, "tsk_harbour");
     // Put again, and put back by his own hand: the old undo leaves the order as he has it.
     let again = r.act(before("depths", "chart"), &his()).undo;
     assert!(r.no(before("paint", "paint"), &his()).contains("itself"));
@@ -1361,4 +1366,116 @@ fn a_projects_budget_is_his_to_give_and_does_not_come_back_by_itself() {
     r2.act(undo(u), &his());
     assert!(r2.more("harbour").takes.is_none());
     assert!(!yes(&r2, "chart"));
+}
+
+/// KEY (review 1): a yes is said where he puts a task somewhere, and never by a move that moves nothing, to what is under it,
+/// or by taking an act back.
+#[test]
+fn a_yes_is_said_by_what_he_does_and_by_no_undo() {
+    let mut r = rig();
+    let yes = |r: &Rig, id: &str| {
+        let t = r
+            .tasks
+            .iter()
+            .find(|t| t.id == format!("tsk_{id}"))
+            .unwrap();
+        crate::project::kept::has_yes(&r.store, t, "tsk_harbour").unwrap()
+    };
+    r.act(to(&["paint"], "harbour"), &his());
+    assert!(!yes(&r, "paint"), "it is there already");
+    r.act(before("paint", "chart"), &his());
+    assert!(!yes(&r, "paint"), "nor does its order say it");
+    r.act(to(&["chart"], "inbox"), &his());
+    r.act(to(&["chart"], "harbour"), &his());
+    assert_eq!((yes(&r, "chart"), yes(&r, "depths")), (true, false));
+    let mine = A::Mine {
+        ids: ids(&["chart"]),
+    };
+    let u = r.act(mine, &his()).undo;
+    r.act(undo(u), &his());
+    assert!(
+        !yes(&r, "chart"),
+        "nothing starts because something was taken back"
+    );
+}
+
+/// KEY (review 1): a budget that was taken away is not given again by an undo, nor by the same confirmation that comes again;
+/// and a new one is a yes to what was shown with it and to nothing else.
+#[test]
+fn a_budget_is_given_once() {
+    let mut r = rig();
+    let take = |usd: Option<f64>, shown: &[&str]| A::Take {
+        id: "tsk_harbour".into(),
+        budget_usd: usd,
+        at_once: None,
+        tasks: usd.map(|_| ids(shown)),
+    };
+    let first = take(Some(5.0), &["chart", "paint"]);
+    let n = r.n.get();
+    r.act(first.clone(), &his());
+    let given = r.more("harbour").takes.unwrap();
+    let off = r.act(take(None, &[]), &his());
+    let back = r.act(undo(off.undo), &his());
+    assert!(
+        back.said.contains("that takes a new budget"),
+        "{}",
+        back.said
+    );
+    assert!(r.more("harbour").takes.is_none());
+    // The press of the first card, once more.
+    let now = r.n.get();
+    r.n.set(n);
+    assert_eq!(
+        r.act(first, &his()).said,
+        "It is so already: nothing changed."
+    );
+    assert!(r.more("harbour").takes.is_none());
+    r.n.set(now);
+    r.act(take(Some(5.0), &["paint"]), &his());
+    assert_ne!(r.more("harbour").takes.unwrap().id, given.id);
+    let yes = |id: &str| {
+        let t = r
+            .tasks
+            .iter()
+            .find(|t| t.id == format!("tsk_{id}"))
+            .unwrap();
+        crate::project::kept::has_yes(&r.store, t, "tsk_harbour").unwrap()
+    };
+    assert_eq!((yes("paint"), yes("chart")), (true, false));
+}
+
+/// What is Theseus's to do already is asked about again where another hand gives it another start or another place.
+#[test]
+fn another_hands_start_or_move_is_asked_about() {
+    let mut r = rig();
+    let start = |v: &[&str]| A::Start {
+        ids: ids(v),
+        budget_usd: None,
+        say: None,
+        without: None,
+    };
+    let first = |r: &Rig, id: &str| {
+        let d = doing::get(&r.store, &format!("tsk_{id}")).unwrap().unwrap();
+        d.first
+    };
+    let sooner = MorePatch {
+        start: Some("fri".into()),
+        ..Default::default()
+    };
+    for (id, act) in [
+        ("paint", more("paint", sooner)),
+        ("rope", to(&["rope"], "harbour")),
+    ] {
+        r.act(start(&[id]), &his());
+        assert_eq!(first(&r, id), None);
+        r.act(act, &alone("7"));
+        assert_eq!(first(&r, id).as_deref(), Some(doing::CHANGED), "{id}");
+    }
+    r.act(start(&["paint"]), &his());
+    r.act(priority("paint", "later"), &alone("8"));
+    assert_eq!(
+        first(&r, "paint"),
+        None,
+        "how soon it goes is no part of the word"
+    );
 }

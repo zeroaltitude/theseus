@@ -58,7 +58,7 @@ impl Core {
             why,
             Why::His | Why::DatePassed(_) | Why::Unsaid | Why::Turn(_) | Why::AsksFirst(_)
         );
-        free && !open_parts && (ToDo::of(&t.owner) != ToDo::Theseus || why.asks())
+        free && !open_parts && ToDo::of(&t.owner) != ToDo::Theseus
     }
 
     /// The task that comes next in `project`: the first of its order that can be begun now.
@@ -115,6 +115,7 @@ impl Core {
             place: PlanPlace::of(&get, t, shelves.get(&t.id).copied()),
             stage,
             priority: beside.of(&t.id).and_then(|m| m.priority),
+            version: t.version,
             due_at_ms: t.due_at_ms,
             due: t.due_at_ms.map(|d| crate::project::stage::at(d, now)),
             late: next::late(t, now),

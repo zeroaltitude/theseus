@@ -288,7 +288,8 @@ pub async fn next(conn: &mut Conn, json: bool, ask: NextAsk, of: crate::project:
             println!("  {} {}", crate::project::short(&row.id), row.line());
         }
         if r.more > 0 {
-            println!("  and {} more (`--all`)", r.more);
+            let how = if of.all { "" } else { " (`--all`)" };
+            println!("  and {} more{how}", r.more);
         }
         Ok(())
     })
@@ -343,7 +344,9 @@ pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Resul
         t.off || budget_usd.is_some() || at_once.is_some(),
         "say `--budget 20` (in all, in dollars), or `--off`"
     );
-    let mut tasks = None;
+    // So many at once as is said here, and none that was said another time.
+    let at_once = at_once.or(budget_usd.map(|_| 1));
+    let (mut tasks, mut versions) = (None, std::collections::BTreeMap::new());
     if let Some(b) = budget_usd.filter(|_| !t.yes) {
         anyhow::ensure!(
             !json && std::io::stdin().is_terminal(),
@@ -359,6 +362,9 @@ pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Resul
         for row in &nobodys {
             println!("  {}", row.line());
         }
+        if r.more > 0 {
+            println!("  and {} more in it, which are not in this yes", r.more);
+        }
         let said = ask(&format!(
             "Theseus takes {}, and what you add yourself, one after another, {} at a time, for up to ${b:.2} in all, until you \
              say `--off`. What needs your yes still asks. Go on? [y/N] ",
@@ -369,23 +375,22 @@ pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Resul
             },
             at_once.unwrap_or(1)
         ))?;
+        // What is shown is what he says yes to: one that changes before the answer is refused.
         tasks = Some(nobodys.iter().map(|r| r.id.clone()).collect());
+        versions = nobodys.iter().map(|r| (r.id.clone(), r.version)).collect();
         if !said_yes(&said) {
             println!("left as it is");
             return Ok(());
         }
     }
-    act(
-        conn,
-        json,
-        PlanAct::Take {
-            id,
-            budget_usd,
-            at_once,
-            tasks,
-        },
-    )
-    .await
+    let mut p = PlanActParams::of(PlanAct::Take {
+        id,
+        budget_usd,
+        at_once,
+        tasks,
+    });
+    p.versions = versions;
+    said_of(conn, json, p).await
 }
 
 /// "Have Theseus do it": what the run is told and its budget, then the question, then exactly that budget.

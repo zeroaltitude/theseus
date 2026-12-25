@@ -338,7 +338,7 @@ mod tests {
             id: id.into(),
             title: id.to_uppercase(),
             what: "it was due Fri 18 Dec".into(),
-            of: "1".into(),
+            keys: vec![],
         }
     }
 

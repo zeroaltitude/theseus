@@ -172,6 +172,7 @@ impl Core {
         Ok(RoutineEditResult {
             routine: routine::info_of(&env, spec)?,
             task,
+            said: None,
         })
     }
 
@@ -354,7 +355,7 @@ impl Core {
         )?;
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
-        let written = self.review_written(&spec);
+        let written = self.review_written(&spec).map_err(RpcFailure::invalid)?;
         let mut updated = None;
         let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self
@@ -369,7 +370,9 @@ impl Core {
         let task = fired.task.as_ref().map(|t| t.session_id.clone());
         let after = updated.unwrap_or_else(|| (*spec).clone());
         self.routine_opened(&fired.task, &target, &after);
-        self.routine_edited(&after, task)
+        let said = self.review_said(&fired);
+        let done = self.routine_edited(&after, task)?;
+        Ok(RoutineEditResult { said, ..done })
     }
 
     /// `routine.try`: "Try it now" (theseus-52tut), occurrence 0 at once, run 0
@@ -389,14 +392,14 @@ impl Core {
         )?;
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
-        let written = self.review_written(&spec);
+        let written = self.review_written(&spec).map_err(RpcFailure::invalid)?;
         let mut updated = None;
         let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
         let fired = self
             .kernel
             .run_routine_now(&spec.execution_id, &spec.wake_id, |_, due| {
                 let (plan, next) = match &written {
-                    Some(text) => routine::plan_written(&env, &spec, due, text)?,
+                    Some(text) => routine::plan_written(&env, &spec, due, (text, true))?,
                     None => routine::plan_trial(&env, &spec, due)?,
                 };
                 updated = Some(next);
@@ -407,7 +410,9 @@ impl Core {
         let task = fired.task.as_ref().map(|t| t.session_id.clone());
         let after = updated.unwrap_or_else(|| (*spec).clone());
         self.routine_opened(&fired.task, &target, &after);
-        self.routine_edited(&after, task)
+        let said = self.review_said(&fired);
+        let done = self.routine_edited(&after, task)?;
+        Ok(RoutineEditResult { said, ..done })
     }
 
     /// The routine's grant once `p` has changed it, and whether it did: the
@@ -640,13 +645,15 @@ impl Core {
         n
     }
 
-    /// The week of the project whose weekly review `spec` is, as it is posted; none for any other routine. It is read before the
-    /// plan's lock is taken, and a project that is closed by then has none (`project::review::over`).
-    fn review_written(&self, spec: &RoutineSpec) -> Option<String> {
-        let id = crate::project::review::project_of(&self.store, &spec.session_id);
-        let id = id.ok().flatten()?;
+    /// The week of the project whose weekly review `spec` is, as it is posted; none for any other routine, and an error where that
+    /// cannot be told: then nothing runs. It is read before the plan's lock is taken, and a project that is closed by then has
+    /// none (`project::review::over`).
+    fn review_written(&self, spec: &RoutineSpec) -> Result<Option<String>> {
+        let Some(id) = crate::project::review::project_of(&self.store, &spec.session_id)? else {
+            return Ok(None);
+        };
         let week = self.project_week(&theseus_protocol::next::WeekParams { id, days: None });
-        Some(match week {
+        Ok(Some(match week {
             Ok(w) => w.text,
             Err(e) => {
                 tracing::warn!(error = %e.message, "a weekly review could not be written");
@@ -655,6 +662,18 @@ impl Core {
                     spec.title, e.message
                 )
             }
+        }))
+    }
+
+    /// What is said of a review that was asked for by hand, once its frame is written; and its post goes out.
+    fn review_said(&self, fired: &theseus_kernel::RoutineFired) -> Option<String> {
+        if let Some(a) = &fired.post {
+            self.outbox.posted(a);
+        }
+        (fired.skipped == Some(routine::WRITTEN)).then(|| match fired.post {
+            Some(_) => "its week is written from the records and posted; no task was opened".into(),
+            None => "its week is written, and it is told nowhere: `theseus project week` shows it"
+                .into(),
         })
     }
 
@@ -665,7 +684,7 @@ impl Core {
         };
         let target = self.routine_target(&spec);
         let env = self.routine_env(target.clone());
-        let written = self.review_written(&spec);
+        let written = self.review_written(&spec)?;
         let mut updated: Vec<RoutineSpec> = Vec::new();
         // From the read of its project to the run's frame, no close comes between (`project::review::over`).
         let plan_lock = self.store.lock_task(crate::project::acts::LOCK);
@@ -716,7 +735,7 @@ fn planned(
     written: Option<&str>,
 ) -> Result<(theseus_kernel::RoutinePlan, RoutineSpec)> {
     match written {
-        Some(text) => routine::plan_written(env, spec, due, text),
+        Some(text) => routine::plan_written(env, spec, due, (text, false)),
         None => routine::plan(env, spec, due),
     }
 }

@@ -972,6 +972,13 @@ pub fn plan_trial(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue) -> Result
 }
 
 fn plan_as(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, trial: bool) -> Result<Planned> {
+    // A project's weekly review opens no run, whoever asks and whatever its record of before says: it is written.
+    if crate::project::review::of_a_project(env.store, &spec.session_id)? {
+        bail!(
+            "{} is a project's weekly review, which is written and not run",
+            spec.title
+        );
+    }
     // The stop is a fact the daemon keeps, not a memory: once it is used up
     // the series runs nothing, whether or not anything is awake to notice
     // (theseus-97b8c). The occurrence that finds it spent records the time and
@@ -984,10 +991,6 @@ fn plan_as(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, trial: bool) -> 
             next.stopped_ms = Some(next.stopped_ms.unwrap_or(due.now_ms));
             return skipped("stopped", None, next);
         }
-    }
-    // The weekly review of a project that has ended (issue 157): the project's record decides.
-    if crate::project::review::over(env.store, &spec.session_id)? {
-        return skipped("stopped", None, spec.clone());
     }
     let month = month_key(&env.kernel.config().zone, due.now_ms);
     let reset = spec.month != month;
@@ -1003,9 +1006,9 @@ pub fn plan_written(
     env: &Env<'_>,
     spec: &RoutineSpec,
     due: &RoutineDue,
-    text: &str,
+    (text, trial): (&str, bool),
 ) -> Result<Planned> {
-    let stop = spec.stop.as_ref().filter(|_| !due.manual);
+    let stop = spec.stop.as_ref().filter(|_| !due.manual && !trial);
     let spent = stop.is_some_and(|s| stop_spent(s, spec.runs, due.now_ms));
     if spent || crate::project::review::over(env.store, &spec.session_id)? {
         let mut next = spec.clone();
@@ -1017,7 +1020,8 @@ pub fn plan_written(
         return skipped("catch_up", None, spec.clone());
     }
     let mut next = spec.clone();
-    next.runs += 1;
+    // A trial is none of the series' runs.
+    next.runs += u32::from(!trial);
     let post = env.target.clone().map(|target| Post {
         session_id: spec.session_id.clone(),
         execution_id: spec.execution_id.clone(),

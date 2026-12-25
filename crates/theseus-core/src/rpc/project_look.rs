@@ -86,15 +86,35 @@ impl Core {
         });
         let more = rows.len().saturating_sub(limit);
         rows.truncate(limit);
+        Ok((self.planned_rows_of(&records, &beside, rows)?, more))
+    }
+
+    /// The tasks `ids`, in that order, as `planned_rows` gives them.
+    pub fn planned_of(&self, ids: &[String]) -> Result<Vec<PlannedRow>, RpcFailure> {
+        let _plan = self.store.lock_task(project::acts::LOCK);
+        let records = crate::task_graph::all_shown(&self.store, &self.kernel)?;
+        let beside = project::more::Beside::read(&self.store)?;
+        let of = |id: &String| records.iter().find(|t| t.id == *id);
+        let rows = ids.iter().filter_map(of).collect();
+        self.planned_rows_of(&records, &beside, rows)
+    }
+
+    /// `rows` of `records`, each with whose words its title is, where it is and what it has beside its record.
+    fn planned_rows_of(
+        &self,
+        records: &[TaskRecord],
+        beside: &project::more::Beside,
+        rows: Vec<&TaskRecord>,
+    ) -> Result<Vec<PlannedRow>, RpcFailure> {
         let hands = crate::task_graph::title_hands(&self.store, &rows)?;
         let rows = rows.into_iter().zip(hands).map(|(t, title)| PlannedRow {
             late: project::next::late(t, self.kernel.now_ms()),
             more: beside.of(&t.id).cloned().unwrap_or_default(),
             task: t.clone(),
             title,
-            project: project::project_of(&records, t).map(|p| p.id.clone()),
+            project: project::project_of(records, t).map(|p| p.id.clone()),
         });
-        Ok((rows.collect(), more))
+        Ok(rows.collect())
     }
 
     /// `project.show` for `look.work`: the project named by `id` (its id or the end of it), at most `items`

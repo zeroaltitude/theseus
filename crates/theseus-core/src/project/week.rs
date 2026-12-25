@@ -26,7 +26,9 @@ pub struct Read<'a> {
     pub now_ms: u64,
     pub days: u32,
     pub stage: &'a dyn Fn(&str) -> Option<TaskStage>,
-    /// The runs involved in the project, and what each has spent.
+    /// Whether what was spent could be read.
+    pub cost_known: bool,
+    /// The runs involved in the project, and what each has spent in these days.
     pub runs: &'a [(ProjectTask, u64)],
     pub next: &'a NextResult,
 }
@@ -101,8 +103,8 @@ pub fn week(all: &[TaskRecord], p: &TaskRecord, r: &Read<'_>) -> WeekResult {
     // What is late first, the rest as it stands in the project.
     still.sort_by_key(|(is_late, _)| !is_late);
     out.still = still.into_iter().map(|(_, r)| r).collect();
-    let at_work = |t: &&(ProjectTask, u64)| t.0.ended_at_ms.is_none_or(|e| e >= since);
-    for (_, spent) in r.runs.iter().filter(at_work) {
+    out.cost_unknown = !r.cost_known;
+    for (_, spent) in r.runs.iter().filter(|(_, spent)| *spent > 0) {
         out.runs += 1;
         out.cost_micros += spent;
     }
@@ -143,6 +145,7 @@ fn text(w: &WeekResult, now_ms: u64) -> String {
         list(&mut out, "Did not move", &w.still);
     }
     out.push_str(&match w.runs {
+        _ if w.cost_unknown => "\n\nWhat it cost cannot be read just now.".to_string(),
         0 => "\n\nIt cost nothing: Theseus did not work on it.".to_string(),
         n => format!(
             "\n\nIt cost {}: {n} {} of Theseus's {} at work in it.",
@@ -214,13 +217,14 @@ mod tests {
         };
         let runs = [
             (of("ses_run", Some(1)), 1_200_000),
-            (of("ses_old", Some(20)), 9_000_000),
+            (of("ses_old", Some(20)), 0),
         ];
         let next = NextResult {
             ask: NextAsk::Next,
             rows: vec![NextRow {
                 id: "tsk_quiet".into(),
                 title: "quiet".into(),
+                version: 1,
                 place: PlanPlace::default(),
                 stage: Why::His.view(),
                 priority: None,
@@ -237,6 +241,7 @@ mod tests {
             &Read {
                 now_ms: NOW,
                 days: 7,
+                cost_known: true,
                 stage: &|_| Some(Why::His.view()),
                 runs: &runs,
                 next: &next,
@@ -283,6 +288,7 @@ mod tests {
         let r = Read {
             now_ms: NOW,
             days: 7,
+            cost_known: true,
             stage: &|_| None,
             runs: &[],
             next: &next,
