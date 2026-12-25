@@ -21,6 +21,7 @@ use theseus_store::NewRecord;
 
 use super::kept::meta;
 use super::stage::day;
+use crate::node::{Body, Node};
 use crate::rpc::Core;
 use crate::store::Store;
 use crate::task_graph as graph;
@@ -28,6 +29,9 @@ use crate::task_graph as graph;
 const KEY: &str = "plan.looks";
 /// The most one look costs, in micros of a dollar.
 pub const BUDGET: Micros = 500_000;
+/// The most output one call of a look may ask for: what a call reserves is its worst case, and with a model's own cap a single
+/// call would be more than the whole budget, so none would be made.
+const OUTPUT_TOKENS: u32 = 8_000;
 /// The longest what it found is, in characters: what is over goes by whole lines.
 const FOUND_CHARS: usize = 1_500;
 
@@ -104,6 +108,21 @@ pub fn over(store: &Store, session: &str, spent: Micros) -> bool {
     mine.is_some_and(|l| spent > l.budget_micros)
 }
 
+impl crate::turn::TurnRunner {
+    /// What the run in `session` runs against, held to a look's output where it is one.
+    pub(crate) fn look_target(
+        &self,
+        session: &str,
+        mut t: crate::turn::Target,
+    ) -> crate::turn::Target {
+        let looks = all(&self.store).unwrap_or_default();
+        if looks.values().any(|l| l.run.as_deref() == Some(session)) {
+            t.max_tokens = t.max_tokens.min(OUTPUT_TOKENS);
+        }
+        t
+    }
+}
+
 /// What `task`'s page and lines say of it.
 pub fn helping(store: &Store, looks: &Looks, task: &str) -> super::stage::Helping {
     let m = super::more::get(store, task).unwrap_or_default();
@@ -149,6 +168,22 @@ pub fn brief(t: &TaskRecord, more: &PlanMore, now_ms: u64) -> String {
          link it comes from; the line that helps him most comes first. If you could not find out, say in one line why.",
     );
     out
+}
+
+/// What a run said last, where nothing came after it: with a call behind it, it was no end.
+fn last_word<'n>(nodes: impl DoubleEndedIterator<Item = &'n Node>) -> Option<String> {
+    let last = nodes.rev().find(|n| {
+        matches!(
+            n.body,
+            Body::AssistantMessage { .. } | Body::ToolCall { .. } | Body::ToolResult { .. }
+        )
+    })?;
+    match &last.body {
+        Body::AssistantMessage { blocks, .. } => {
+            Some(crate::provider::text_of(blocks)).filter(|t| !t.trim().is_empty())
+        }
+        _ => None,
+    }
 }
 
 /// What a run said at its end, as it stands on the task: whole lines, so many characters.
@@ -255,37 +290,29 @@ impl Core {
             return Ok(None);
         }
         let nodes = self.store.session_nodes(session)?;
-        let said = crate::task::last_message(nodes.iter().map(|(_, n)| n)).map(|(_, t)| t);
-        let done = e
-            .as_ref()
-            .is_some_and(|e| e.state == theseus_kernel::ExecState::Complete);
-        eprintln!(
-            "DBG {:?} {:?} nodes {:?}",
-            e.as_ref().map(|e| e.state),
-            said,
-            nodes
-                .iter()
-                .map(|(_, n)| format!("{:?}", n.body)
-                    .chars()
-                    .take(300)
-                    .collect::<String>())
-                .collect::<Vec<_>>()
+        let done = (e.as_ref()).is_some_and(|e| e.state == theseus_kernel::ExecState::Complete);
+        let said = last_word(nodes.iter().map(|(_, n)| n)).filter(|_| done);
+        let failed = said.is_none();
+        let text = said.map_or_else(
+            || {
+                let why = match e {
+                    // What it had in hand is no finding: it had not come to its end.
+                    Some(e) if done => format!(
+                        "its budget of {} was used up before it had an answer",
+                        theseus_kernel::usd(e.budget.limit_micros)
+                    ),
+                    e => (e.and_then(|e| e.ended_reason))
+                        .unwrap_or_else(|| "its run was stopped".into()),
+                };
+                format!("Looking into it came to nothing: {why}")
+            },
+            |t| lines(&t),
         );
-        let text = match (&said, done) {
-            (Some(t), true) => lines(t),
-            _ => {
-                let why = e.and_then(|e| e.ended_reason);
-                format!(
-                    "Looking into it came to nothing: {}",
-                    why.unwrap_or_else(|| "its run was stopped".into())
-                )
-            }
-        };
         Ok(Some(Found {
             text,
             at_ms: self.kernel.now_ms(),
             run: session.to_string(),
-            failed: !(done && said.is_some()),
+            failed,
         }))
     }
 

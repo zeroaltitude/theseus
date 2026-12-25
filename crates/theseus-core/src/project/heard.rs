@@ -607,7 +607,11 @@ impl Core {
             None => i.due.filter(|_| j.dated),
         };
         // What the turn wrote down for him with a date reminds him then, and he was told so: nothing is left to ask.
-        if i.task.is_some() && j.said.is_none() && due.is_some_and(|(ms, _)| ms > now) {
+        if i.task.is_some()
+            && j.said.is_none()
+            && !j.reminded
+            && due.is_some_and(|(ms, _)| ms > now)
+        {
             return None;
         }
         let kc = self.kernel.config();
@@ -643,7 +647,9 @@ impl Core {
         };
         let ask = |first| (help(None, false, HelpBy::Nobody), asks(first));
         let mut assumes = None;
-        let (h, choices) = match j.said {
+        // A time he names to be reminded at says that he wants to be.
+        let said = j.said.or(j.reminded.then_some(HelpHow::Remind));
+        let (h, choices) = match said {
             Some(HelpHow::Keep) => (help(None, false, HelpBy::Owner), vec![]),
             Some(HelpHow::Remind) => match (i.remind, due) {
                 (Some((ms, _)), _) if j.reminded && ms > now => {

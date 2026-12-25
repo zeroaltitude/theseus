@@ -111,7 +111,7 @@ pub(crate) struct Patch {
 }
 
 /// A link as a call says it: an address, and after a space what it is called; or the two by name.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub(crate) enum LinkIn {
     Words(String),

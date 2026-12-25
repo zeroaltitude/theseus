@@ -232,7 +232,8 @@ were worded and the other asked once at the end. Of 30 held-out messages with so
 he will come, and a task inside a game. The second look is there for these: of 10 held-out things that were not his it let one
 through (a sentence he only wanted translated), and of 13 that were his it kept 12. Its first held-out half had gone worse for
 what was his (9 of 14), its words were changed for that, and the numbers here are from a second set, written after. Dates are
-the weak side: of 7 that were right it was sure of 4, and a task goes without its date where it is not sure.
+the weak side: of 7 that were right it was sure of 4, and a task goes without its date where it is not sure. A time that he
+asks to be reminded at was told from every other date in all six held-out messages about that.
 
 ## Not here
 
