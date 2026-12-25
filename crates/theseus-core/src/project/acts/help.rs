@@ -21,7 +21,7 @@ use crate::project::heard::words::Wake;
 use crate::project::kept::{changes, Side, UndoOne, Undoing};
 use crate::project::look::{self, Ended, Looking, Looks};
 use crate::project::planned::by_id;
-use crate::project::remind::still;
+use crate::project::remind::{due_id, still};
 use crate::project::stage::at;
 
 /// What of the help this act has changed so far, beside `PlanMore`.
@@ -566,17 +566,8 @@ impl Desk<'_> {
                         }),
                         due,
                     );
-                    if let Some(a) = h.apart.as_ref().filter(|a| Some(a.at_ms) == then) {
-                        let held = if a.held {
-                            ", and it is paused: resume it where your reminders are listed"
-                        } else {
-                            ""
-                        };
-                        return no(format!(
-                            "{} has a reminder on {} already: a conversation has set it{held}",
-                            named(self.get(id)?),
-                            at(a.at_ms, self.w.now_ms)
-                        ));
+                    if let Some(there) = self.is_there(id, &h, then)? {
+                        return no(there);
                     }
                 }
                 match how {
@@ -628,6 +619,24 @@ impl Desk<'_> {
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())
+    }
+
+    /// That a reminder of `id` at `then` is there already, where it is a conversation's, or one that he has paused.
+    fn is_there(&self, id: &str, h: &Help, then: Option<u64>) -> Result<Option<String>, No> {
+        let own = (self.w.pending)(&due_id(id)).filter(|(ms, held)| *held && Some(*ms) == then);
+        let apart = h.apart.as_ref().filter(|a| Some(a.at_ms) == then);
+        let Some((ms, held)) = apart.map(|a| (a.at_ms, a.held)).or(own) else {
+            return Ok(None);
+        };
+        let by = apart.map_or("", |_| ": a conversation has set it");
+        let held = match held {
+            true => ". It is paused: resume it where your reminders are listed",
+            false => "",
+        };
+        let (what, on) = (named(self.get(id)?), at(ms, self.w.now_ms));
+        Ok(Some(format!(
+            "{what} has a reminder on {on} already{by}{held}"
+        )))
     }
 
     /// `id` reminds him no more, by his word; nothing else of it changes.

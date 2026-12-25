@@ -23,6 +23,8 @@ pub struct Helping {
     pub found: bool,
     /// He asked for a look that has not ended; its run, once there is one.
     pub looks: Option<Option<String>>,
+    /// When its own reminder would come, where he has paused that.
+    pub paused: Option<u64>,
 }
 
 impl Helping {
@@ -36,20 +38,22 @@ impl Helping {
         let mut out: Vec<String> = Vec::new();
         let open = !t.state.is_closed();
         let held = t.state == TaskState::Suspended;
+        let apart = self.more.as_ref().and_then(|h| h.apart.as_ref());
+        let paused = [apart.filter(|a| a.held).map(|a| a.at_ms), self.paused];
+        for ms in paused.into_iter().flatten().filter(|_| open && !held) {
+            out.push(format!("Its reminder on {} is paused", at(ms, now_ms)));
+        }
         if let Some(h) = self.more.as_ref().filter(|_| open && !held) {
             let own = super::remind::of(Some(h), t);
             // One that a conversation set is a reminder of it all the same.
-            let apart = h.apart.as_ref();
-            let both = [apart.filter(|a| !a.held).map(|a| a.at_ms), own];
+            let runs = own.filter(|_| self.paused.is_none());
+            let both = [apart.filter(|a| !a.held).map(|a| a.at_ms), runs];
             let mut ahead: Vec<u64> = (both.into_iter().flatten())
                 .filter(|ms| *ms > now_ms)
                 .collect();
             ahead.sort_unstable();
             ahead.dedup();
             let ahead: Vec<String> = ahead.into_iter().map(|ms| at(ms, now_ms)).collect();
-            if let Some(a) = apart.filter(|a| a.held) {
-                out.push(format!("Its reminder on {} is paused", at(a.at_ms, now_ms)));
-            }
             match own {
                 _ if !ahead.is_empty() => {
                     out.push(format!("Theseus reminds you {}", ahead.join(" and ")))

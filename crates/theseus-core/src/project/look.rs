@@ -138,8 +138,10 @@ pub fn helping(
         h.apart = h.apart.and_then(|a| super::remind::still(a, pending));
         h
     });
+    let own = pending(&super::remind::due_id(task));
     super::stage::Helping {
         more,
+        paused: own.filter(|(_, held)| *held).map(|(ms, _)| ms),
         found: m.found.is_some_and(|f| !f.failed),
         looks: looks.get(task).map(|l| l.run.clone()),
     }
