@@ -109,6 +109,20 @@ pub fn answered(all: &mut Vec<Habit>, kind: &str, title: &str, a: HabitAnswer, n
     // Nor is a time that he named himself, which is gone by the next day.
     let holds = a.how != HelpHow::Do && (a.how != HelpHow::Remind || a.slot.is_some());
     h.assumed = (agree && holds).then_some(a);
+    looked_at(all);
+}
+
+/// No more is assumed than the judge is shown ([`offered`]): of what was learned, he is asked again about the kind he was
+/// asked about longest ago.
+fn looked_at(all: &mut [Habit]) {
+    while all.iter().filter(|h| h.assumed.is_some()).count() > HELP_KINDS {
+        let learned = all.iter_mut().filter(|h| h.assumed.is_some() && !h.set);
+        let Some(h) = learned.min_by_key(|h| h.at_ms) else {
+            return;
+        };
+        h.assumed = None;
+        h.answers.clear();
+    }
 }
 
 /// He took back something that was assumed for `kind`: he is asked again. False where nothing was assumed out of his answers
@@ -147,6 +161,7 @@ pub fn set(all: &mut [Habit], kind: &str, to: Option<HabitAnswer>) -> Result<(),
     if to.is_none() {
         h.answers.clear();
     }
+    looked_at(all);
     Ok(())
 }
 
@@ -304,5 +319,12 @@ mod tests {
         set(&mut all, "kind 1", None).unwrap();
         set(&mut all, &next, Some(KEEP)).unwrap();
         assert!(offered(&all).1.contains(&next));
+        // What was learned makes room for what he sets, and is asked about again; so it is where all the places are taken.
+        for t in ["a", "b", "c"] {
+            answered(&mut all, "late", t, KEEP, 99);
+        }
+        assert_eq!(assumed(&all, "late"), None);
+        let active = all.iter().filter(|h| h.assumed.is_some());
+        assert_eq!(active.count(), HELP_KINDS);
     }
 }

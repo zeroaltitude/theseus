@@ -327,7 +327,7 @@ impl Core {
             let near = i.near.iter().zip(same).filter(|(_, j)| j.same);
             let named = i.there.iter().filter(|_| j.same);
             // A reminder that the turn set for this very thing is not set again. A thing with a date of its own is on his list
-            // all the same, and that reminder is its own from then on.
+            // all the same, and that reminder is its own from then on; so it is of a task that stands there.
             let mut all: Vec<&There> = Vec::new();
             for x in named.chain(near.map(|(x, _)| x)) {
                 // Named by the call and found beside it: it is one.
@@ -338,7 +338,7 @@ impl Core {
             let (set, same): (Vec<&There>, Vec<&There>) =
                 all.into_iter().partition(|x| x.task.is_none());
             let takes = match &set[..] {
-                [one] if i.due.is_some() && j.dated => one.wake.clone(),
+                [one] if (i.due.is_some() && j.dated) || same.len() == 1 => one.wake.clone(),
                 _ => None,
             };
             if !set.is_empty() && takes.is_none() {
@@ -348,11 +348,11 @@ impl Core {
                     .task
                     .clone()
                     .or_else(|| same.first().and_then(|x| x.task.clone()));
-                if let Some((due, _)) = dated.filter(|_| j.his && same.len() <= 1) {
+                if j.his && same.len() <= 1 && (dated.is_some() || task.is_some()) {
                     noted.push(Noted {
                         task,
                         title: i.title.clone(),
-                        due_at_ms: Some(due),
+                        due_at_ms: dated.map(|(ms, _)| ms),
                         help: Help {
                             apart: true,
                             by: HelpBy::Owner,
