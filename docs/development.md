@@ -631,9 +631,9 @@ build.
 Since v1, Theseus improves itself in one loop, run by its own daemon. The model does not change; the harness around it
 does. The design is [`design/rsi-plan.md`](design/rsi-plan.md); the rules are summarised here.
 
-**A new version of a judgment pack goes live on landing**, unless the owner asks for a side-by-side run (the owner,
+**A new version of a judgment pack goes live on landing** (the owner,
 2026-11-14 13:56 MST: "ship it as a new version, but put it into action
-immediately; only very rarely do we want live a/b tests"). The new version is named in `judge::WIRED` as `Live` and in
+immediately; only very rarely do we want live a/b tests"). The new version is named in `judge::WIRED` and in
 its root's constant (`capture::PACK` for `directive.v3`, `CLASSIFY_PACK`); the old one stays embedded, its judgments
 under its own text; there is no trial period and no ladder wait: a judgment decides, or is not asked (issue 176). A family whose rule counts events by the day (labels,
 notices, pins) keeps those events per pack id, and a version with no row of its own counts all of the day's, its

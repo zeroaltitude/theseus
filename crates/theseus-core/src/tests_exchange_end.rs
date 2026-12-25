@@ -196,6 +196,7 @@ pub(crate) fn rig(jev: Option<&FakeJev>, turns: usize, tweak: impl FnOnce(&mut C
     let mut p = Parts::for_tests(cfg, fake.clone(), store);
     p.secrets = board();
     let core = Core::build(p).unwrap();
+    crate::tests_judge::warm(&core);
     core.bind_places(vec![
         BoundPlace {
             target: format!("discord:dm:{OWNER}"),

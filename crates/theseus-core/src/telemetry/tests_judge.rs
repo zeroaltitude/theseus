@@ -40,7 +40,9 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
     );
     jev.script("announced_unfinished", Jev::Noul(0.97));
     let dir = tempfile::tempdir().unwrap();
-    let cfg = config(dir.path(), Some(&jev));
+    let mut cfg = config(dir.path(), Some(&jev));
+    // No nudge: each turn stops once, judged once.
+    cfg.judge.stop_nudge = false;
     cfg.validate().unwrap();
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = std::sync::Arc::new(crate::provider::FakeProvider::scripted(texts(2)));

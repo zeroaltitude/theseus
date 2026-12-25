@@ -54,6 +54,8 @@ async fn a_judgment_on_the_daemons_path_is_counted() {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = config(dir.path(), Some(&jev));
     cfg.telemetry.otlp_endpoint = Some(rx.endpoint());
+    // No nudge: each turn stops once, judged once.
+    cfg.judge.stop_nudge = false;
     cfg.validate().unwrap();
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = Arc::new(crate::provider::FakeProvider::scripted(texts(1)));

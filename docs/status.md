@@ -789,6 +789,14 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
 
 ## Recently landed
 
+- **2026-12: every judgment decides, or is gone** (issue 176; the owner: nothing runs whose answer nobody uses). Gone,
+  with no switch left: the nightly replay with its report and setting; the topic, the model and the effort on a turn whose
+  model the owner chose; topic suggestions; how a turn ended, asked after it; classifications made at run time; the
+  persona, for a message that names one; two leftovers of memory's trial mode. Decides now: whether work splits, wherever
+  it is asked; and whether the owner's own words narrow a task, which then changes with no card, told and with Undo. A
+  judgment is on or off, and off is not asked: a file that says `shadow` loads and is told what it means now.
+  `[judge] limit_usd_per_day` is the budget's name (`shadow_limit_usd_per_day` loads as it). Until the ladder is read
+  after a start, nothing is asked. What went: `docs/design/retired-judge-questions.md`. No store format change.
 - **2026-12: `theseus init`, a guided first setup** (issue 121; `docs/setup.md`). It asks for the bot's token as a
   reference (`env:`, `file:` or `op://`; a pasted token goes to a mode-600 file), your name once and your model key,
   then binds you as the owner by a one-time code you send the bot in a direct message: only whoever holds the code
@@ -1068,7 +1076,7 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
   yes warns the owner by DM (since
   2026-10-21, with the reply held in a shared place: see the entry above). The template now shows the China-origin
   coding guidance (`cn_draft` and `final` on `routine_coding` and `deep_coding`, commented, with why), and
-  `theseus model bench` reports each draft and its review's cost and the turns whose class drafts that did not
+  `theseus model bench` (gone since issue 176) reports each draft and its review's cost and the turns whose class drafts that did not
   (theseus-a1wvq.12).
 - **2026-10-21: China-origin follow-ups** (theseus-gmyoy, theseus-5u16e, theseus-mhqlm, theseus-qul8y, theseus-y8k3u,
   theseus-z1ros, theseus-350xc, theseus-1v7fl):

@@ -18,8 +18,8 @@ names which pack each root asks and how live it is.
   `docs/design/retired-judge-questions.md`.
 - **A new version goes live on landing** (the owner, 2026-11-14). The core names it in `judge::WIRED` and in its root's
   constant (`inbound::ROUTE_PACK`, `inbound::CLASSIFY_PACK`, a root's `PACK`), and adopts it in
-  `judge::ladder::adopt::ADOPTED` so a day-counted rule starts its own count. A side-by-side run happens only when the
-  owner asks for one.
+  `judge::ladder::adopt::ADOPTED` so a day-counted rule starts its own count. Nothing is asked beside it to
+  compare (issue 176): a version is measured before it lands, on labelled cases and by a replay.
 - **Every place that names the old version** must name the new one: `git grep -n '<id>.v<N>'` lists them (a route
   version touches about forty files: the core's tests, the bench config, the cockpit's explainers, the config template).
   The commit that brought `route.v15` (issue 101) is a worked example.

@@ -548,14 +548,12 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
         (2, new.as_str()),
         "applied once"
     );
-    let accepted = crate::test_support::ledger_rows_100k(&core, "task.change_accepted");
-    assert_eq!(accepted.len(), 1);
-    assert_eq!(accepted[0].data["words"]["kind"], "narrows");
-    let node = accepted[0].data["words"]["said"]
-        .as_str()
+    // His words are kept behind the version they made.
+    let behind = crate::task_graph::words::words(&core.store, TASK, 2)
         .unwrap()
-        .to_string();
-    let r = receipt(&core.store, &node)
+        .expect("his words, by reference");
+    assert_eq!((behind.kind, behind.carded), (Kind::Narrows, false));
+    let r = receipt(&core.store, &behind.node)
         .unwrap()
         .expect("the receipt is spent");
     assert_eq!((r.base_version, r.acting), (1, true));
