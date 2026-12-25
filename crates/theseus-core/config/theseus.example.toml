@@ -1391,9 +1391,10 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # server and project root (docs/lsp-service.md, deploy/lsp). It is connected to
 # at the first need of a file it serves, and kept; a restart of Theseus connects
 # again to the same warm server. One that is not there fails the call
-# with one line, and is not asked again until Theseus restarts. theseus health's
-# lsp line says of each: ready or loading, its memory, absent since when, or not
-# asked yet.
+# with one line, and is asked again at a call a minute or more later, so a
+# service started late needs no restart of Theseus. theseus health's lsp line
+# says of each: ready or loading, its memory, absent since when, or not asked
+# yet.
 # A file is served by the entry whose root holds it, or one of whose mirrors
 # does, or, with no config at all, whose served checkout's repository the
 # file's git working tree is (a lane, a worktree, a self build's tree: git

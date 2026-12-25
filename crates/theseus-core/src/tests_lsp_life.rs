@@ -1,6 +1,6 @@
 //! A connection's life (issue 143), against theseus-lsp's fake served in this process behind the board's dial: a
-//! server that is not there fails the call once and is remembered; one that drops is connected to once more; a timeout
-//! cancels the request and leaves the server alone; a loading server's answers say so, and the first edit's errors
+//! server that is not there fails the call once and is remembered for a minute; one that drops is connected to once more;
+//! a timeout cancels the request and leaves the server alone; a loading server's answers say so, and the first edit's errors
 //! come late rather than never; three code tools at once on a server answering "content modified" (issue 140).
 
 use std::path::PathBuf;
@@ -303,8 +303,9 @@ async fn an_edits_block_shows_what_changed_since_the_last() {
     assert!(!third.text.contains("first block"), "{}", third.text);
 }
 
-/// Nothing at the address: the call fails with one line that names the server and the address, and that answer is kept,
-/// with no second try, even once the service is there; health says absent, and since when.
+/// Nothing at the address: the call fails with one line that names the server and the address, and that answer is kept
+/// for a minute, with no second try within it, even once the service is there (`tests_lsp_again.rs` has the try after
+/// it); health says absent, and since when.
 #[tokio::test]
 async fn a_server_that_is_not_there_fails_the_call_and_is_not_asked_again() {
     let r = rig(FakeConfig::default(), "");
@@ -351,7 +352,7 @@ async fn a_server_that_is_not_there_fails_the_call_and_is_not_asked_again() {
 }
 
 /// A connection that drops (the service restarted): the next call connects once more, waiting a moment for the socket
-/// to be back; when it is not, the server is absent, and is not asked again.
+/// to be back; when it is not, the server is absent (`conn`).
 #[tokio::test]
 async fn a_dropped_connection_is_made_again_once() {
     let r = rig(

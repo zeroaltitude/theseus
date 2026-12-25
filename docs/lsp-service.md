@@ -112,8 +112,10 @@ journalctl --user -u theseus-lsp-hub -n 50            # the hub's own words
 ```
 
 - **"off. Code questions about ... would be better with language servers"**: nobody has set any up, and there is code here they know.
-- **Absent**: Theseus asked, and nothing answered. It does not ask again until it restarts. Start the service, then
-  restart Theseus.
+- **Absent**: Theseus asked, and nothing answered. Start the service: a call a minute or more after the last try asks
+  again, with no restart of Theseus.
+- **Not used until Theseus restarts**: the socket's directory was not there and could not be made, so Theseus could not
+  hide it from the jobs it runs. The line says why. Put that right, then restart Theseus.
 - **Resting**: it was idle and the machine short of memory, so it was started again small (below). It answers; the next answer
   is slow.
 - **Still loading**: it answers, and its answers say that they may be partial.

@@ -11,8 +11,8 @@
 //!   `tsconfig.json`, and a function's uses are in all of them, issue 154); for those two, with none of these, the file's
 //!   git checkout, else its own folder; for a language a person added (issue 161), by the root files its entry names. Never
 //!   above the home folder.
-//! - **A refusal is kept**, as an absence is (`conn`): "not a folder this hub serves" is said once, and every later call
-//!   about that root gets the same line until Theseus restarts, or the hub has read its settings again ([`said_since`]). A broker the hub stopped for idling is asked for again
+//! - **A refusal is kept** (an absence, only for a minute: `conn`): "not a folder this hub serves" is said once, and
+//!   every later call about that root gets the same line until Theseus restarts, or the hub has read its settings again ([`said_since`]). A broker the hub stopped for idling is asked for again
 //!   at the next call, which the hub starts again.
 //! - **A broker that did not start is that workspace's failure, not the hub's** (issue 145): the hub says so at once,
 //!   with how it ended ([`HubNo::Failed`]); the call gets those words, health shows the workspace `failed` and the hub
@@ -33,7 +33,7 @@ pub(super) const FAILED_AGAIN: Duration = Duration::from_secs(120);
 /// Why the hub gave no broker's socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum HubNo {
-    /// The hub cannot be reached: kept until a restart, and the hub itself shown absent.
+    /// The hub cannot be reached: asked again after the connection's bound (`conn`), and the hub itself shown absent.
     Absent(String),
     /// It did not answer within its bound: asked again at the next call.
     Slow(String),

@@ -503,6 +503,8 @@ mod tests_limits_notify;
 #[cfg(test)]
 mod tests_lsp;
 #[cfg(test)]
+mod tests_lsp_again;
+#[cfg(test)]
 mod tests_lsp_deps;
 #[cfg(test)]
 mod tests_lsp_edits;
