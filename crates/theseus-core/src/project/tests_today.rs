@@ -348,8 +348,17 @@ fn what_theseus_does_is_said_in_a_few_words() {
         ..task("a", Some(MON))
     };
     let due = On::Due { begun: false };
-    let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), due, None);
-    let at = |t: &TaskRecord, on: On| does(t, &stage(Stage::Scheduled, false, false), on, None);
+    let say =
+        |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), due, None, MON - HOUR);
+    let at = |t: &TaskRecord, on: On| {
+        does(
+            t,
+            &stage(Stage::Scheduled, false, false),
+            on,
+            None,
+            MON - HOUR,
+        )
+    };
     assert_eq!(at(&his, On::Start), "yours");
     assert_eq!(at(&his, On::Both), "Theseus reminds you");
     assert_eq!(at(&its, On::Start), "Theseus starts on it");
@@ -361,7 +370,19 @@ fn what_theseus_does_is_said_in_a_few_words() {
     assert_eq!(say(&its, Stage::Scheduled, false), "Theseus starts on it");
     assert_eq!(say(&its, Stage::InProgress, true), "Theseus is on it");
     assert_eq!(say(&its, Stage::Ready, false), "Theseus starts on it");
-    assert_eq!(say(&his, Stage::WithYou, false), "yours");
+    // Its start is past, so it is his to do already; its reminder is still to come, until it has gone.
+    assert_eq!(say(&his, Stage::WithYou, false), "Theseus reminds you");
+    let gone = does(&his, &stage(Stage::WithYou, false, false), due, None, MON);
+    assert_eq!(gone, "yours");
+    let kept = Help::default();
+    let kept = does(
+        &his,
+        &stage(Stage::WithYou, false, false),
+        due,
+        Some(&kept),
+        0,
+    );
+    assert_eq!(kept, "yours");
     assert_eq!(say(&his, Stage::Paused, false), "paused");
     // What it asks or waits for is said whole.
     assert_eq!(say(&its, Stage::Blocked, false), "line of Blocked");

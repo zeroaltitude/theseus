@@ -80,15 +80,16 @@ pub enum On {
 }
 
 /// What Theseus does about a task, by how it stands and what the line is about: `Theseus is on it`, `Theseus reminds you`,
-/// `yours`. Its reminder goes when `help` has it go: at its date where nothing else was said, never of one he only keeps.
-pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>) -> String {
+/// `yours`. Its reminder goes when `help` has it go: at its date where nothing else was said, never of one he only keeps; and it
+/// is promised until it has gone, also of one whose start is past, which is his to do by then.
+pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>, now: u64) -> String {
     let its = ToDo::of(&t.owner) == ToDo::Theseus;
     // His, and what is done about it beside that; at the very time he is reminded, that is said without it.
     let yours = || {
         let said = s.helps.clone().filter(|_| !help.is_some_and(Help::keeps));
         said.unwrap_or_else(|| "yours".into())
     };
-    let then = help::reminds_at(help, t.due_at_ms).filter(|_| on != On::Start);
+    let then = help::reminds_at(help, t.due_at_ms).filter(|ms| on != On::Start && *ms > now);
     let reminded = on == On::Remind || then.is_some() && then == t.due_at_ms;
     match (s.stage, on) {
         // What it asks, or what it waits for, is its line.
@@ -105,7 +106,9 @@ pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>) -> Strin
         }
         (Stage::Paused, _) => "paused".into(),
         (Stage::Scheduled | Stage::WithYou, On::Remind) => "Theseus reminds you".into(),
-        (Stage::Scheduled, On::Due { .. } | On::Both) if reminded => "Theseus reminds you".into(),
+        (Stage::Scheduled | Stage::WithYou, On::Due { .. } | On::Both) if reminded => {
+            "Theseus reminds you".into()
+        }
         (Stage::Scheduled, On::Start | On::Due { .. } | On::Both) => yours(),
         (Stage::WithYou, _) => yours(),
         _ => s.line.clone(),
@@ -123,6 +126,7 @@ pub fn his_help<'a>(t: &TaskRecord, more: Option<&'a PlanMore>) -> Option<&'a He
 
 /// What a line of a day is made from.
 struct Lines<'a> {
+    now: u64,
     by: BTreeMap<&'a str, &'a TaskRecord>,
     r: &'a Reads<'a>,
 }
@@ -169,7 +173,7 @@ impl<'a> Lines<'a> {
         let get = |id: &str| self.by.get(id).copied();
         let mut place = PlanPlace::of(&get, t, r.list.shelves.get(&t.id).copied());
         place.words = (r.mask)(&place.words);
-        let what = |s: &TaskStage| does(t, s, about, self.help(t));
+        let what = |s: &TaskStage| does(t, s, about, self.help(t), self.now);
         DayItem {
             id: t.id.clone(),
             title: (r.mask)(&t.title),
@@ -201,6 +205,7 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
     };
     let events = events_of(&mut out.calendars, r.mask);
     let lines = Lines {
+        now,
         by: r.list.records.iter().map(|t| (t.id.as_str(), t)).collect(),
         r: &r,
     };

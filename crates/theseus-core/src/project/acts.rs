@@ -1384,8 +1384,12 @@ impl Desk<'_> {
         self.take_up(to)?;
         for id in ids {
             self.take_up(id)?;
+            let was = self.get(id)?.parent.clone();
             self.goes_to(id, Some(to.to_string()))?;
-            self.comes_into(id)?;
+            // One of several that is there already comes into nothing.
+            if self.get(id)?.parent != was {
+                self.comes_into(id)?;
+            }
         }
         Ok(())
     }

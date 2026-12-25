@@ -357,8 +357,8 @@ export const datesOf = (projects: readonly ProjectInfo[]): Array<{ id: string; t
 const textOf = (e: Entry): string => [
   e.title, e.record?.title, e.record?.objective, ...(e.record?.acceptance ?? []), ...(e.record?.evidence.map((x) => x.note ?? '') ?? []), e.line,
   e.view?.card?.asked ?? e.task?.card?.asked, e.view?.card?.outcome ?? e.task?.card?.outcome, e.view?.card?.left ?? e.task?.card?.left, e.id, e.record?.id,
-  // How soon, late, and what it links to are words he can look for too.
-  e.more?.priority && `priority ${e.more.priority}`, e.late && 'late', e.more?.notes, ...(e.more?.links ?? []).flatMap((l) => [l.title, l.url]),
+  // How soon, late, what Theseus does about it and what it links to are words he can look for too.
+  e.stage?.helps, e.more?.priority && `priority ${e.more.priority}`, e.late && 'late', e.more?.notes, ...(e.more?.links ?? []).flatMap((l) => [l.title, l.url]),
 ].filter(Boolean).join('\n').toLowerCase()
 
 /** Every entry whose words hold all of `q`'s, open first, then the last touched: over everything the page read, in the
