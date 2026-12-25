@@ -280,7 +280,8 @@ alias carries it to the new name, so rename it.
   `asks_again` (asked only while a pursuit carries his yes, `only_when = "agreed"`) and `open_doubt`. They took over
   from the lists of phrases the turn read (issue 174, `tasking.md`). `[judge] stop_nudge = false` turns the nudge off,
   and no longer lowers the pack. v2's `nudge_loop` rule is gone: one nudged turn that said the same twice took the
-  whole judgment into shadow, for every turn after it. Now ten answers he labels wrong in one day do. `work_state` is v2's, word for word.
+  whole judgment into shadow, for every turn after it. Now ten `wrong` labels of his in one day do, until he promotes it
+  again. `work_state` is v2's, word for word.
 - **`undo.v2`** is `undo.v1` with its advice for overwriting a file corrected (finding 08-judge-13): the
   `write_then_rename` shape said to write beside the target and rename into place, which keeps no copy once the
   rename is done; undo.v2 says to keep the original under a kept name first, in that shape's sentence and in the
