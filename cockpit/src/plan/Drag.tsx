@@ -11,7 +11,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { create } from 'zustand'
 import { FolderKanban, GripVertical, Inbox, Milestone } from 'lucide-react'
 import type { PlanAct, TaskRecord } from '@protocol'
-import { canTake, dropOn, heldWords, offered, partOf, stepAct, type Step, type Drop, type His, type Offered, type Spot } from './drag'
+import { canTake, dropOn, heldWords, offered, partOf, sameWay, stepAct, type Step, type Drop, type His, type Offered, type Spot } from './drag'
 import { usePlan } from './usePlan'
 
 /** A mouse is moving a line, not pressing it, from here on. */
@@ -258,10 +258,11 @@ function keysOn(el: HTMLElement, k: { open?: string; beside?: string }): string 
 
 /** The marks of a task's line: it can be taken, and dropped on. Not where the line was drawn from another reading of the task
  *  than the one a drop is decided by: a moment later the two agree again. */
-export function useLine(r: TaskRecord | undefined): { 'data-line'?: string; 'data-held'?: '' } {
+export function useLine(r: TaskRecord | undefined, /** the records it was drawn from, where they are not the page's own */ drawn?: ReadonlyMap<string, TaskRecord>): { 'data-line'?: string; 'data-held'?: '' } {
   const held = useHeld((s) => !!r && s.ids.has(r.id))
-  const known = useContext(Known)?.get(r?.id ?? '')
-  const same = !known || known.version === r?.version
+  const known = useContext(Known)
+  // Itself, and all it is drawn under: a drop is into these.
+  const same = !r || !known || sameWay(r, drawn ?? known, known) && (known.get(r.id)?.version ?? r.version) === r.version
   return useMemo(() => (r && !r.session && same ? { 'data-line': r.id, ...(held ? { 'data-held': '' as const } : {}) } : {}), [r, held, same])
 }
 

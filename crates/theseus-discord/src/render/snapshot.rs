@@ -251,15 +251,17 @@ fn build(show: Show, p: &Parts<'_>, caps: [usize; 3], now_ms: u64) -> Vec<Value>
     let stored = show.stored() || !kept.is_empty();
     let want = |s: Show| show.wants(s);
     let at = |v: &WorkView| place_words(p.places, v);
-    let (needs, working, done) = (
+    let (needs, working) = (
         if want(Show::NeedsYou) { p.needs } else { &[] },
         if want(Show::Working) { p.working } else { &[] },
-        if matches!(show, Show::Open | Show::All) && !stored {
-            p.done
-        } else {
-            &[]
-        },
     );
+    // What has just finished stands with what is now, but for what a drawer that is kept open lists anyway.
+    let listed =
+        |v: &WorkView| stored && (kept.is_empty() || kept.has(v.shelf.unwrap_or(Shelf::Done)));
+    let done: Vec<&WorkView> = match show {
+        Show::Open | Show::All => p.done.iter().filter(|v| !listed(v)).collect(),
+        _ => vec![],
+    };
     let finished = if stored { p.history.len() } else { 0 };
     let (running, scheduled) = running_and_scheduled(working);
     let mut head = headline(
@@ -371,12 +373,9 @@ pub fn render(show: Show, p: &Parts<'_>, now_ms: u64) -> Vec<Value> {
         let shown = [
             p.needs.len().min(caps[0]),
             (p.working.len() + p.panels.len()).min(caps[1]),
-            if stored {
-                p.history.len()
-            } else {
-                p.done.len()
-            }
-            .min(caps[2]),
+            if stored { p.history.len() } else { 0 }
+                .max(p.done.len())
+                .min(caps[2]),
         ];
         match (0..3).max_by_key(|&i| shown[i]).filter(|&i| shown[i] > 0) {
             Some(i) => caps[i] -= 1,
@@ -726,6 +725,22 @@ mod tests {
             "{t}"
         );
         assert!(custom_ids(&c).contains(&format!("{KEEP}none")));
+        // What has just finished stays in sight, unless a drawer that is kept open lists it.
+        let mut fresh = view(4, WorkState::Complete, "Buy salt");
+        fresh.shelf = Some(Shelf::Done);
+        let fresh = [fresh];
+        let shows = |kept: &str| {
+            let p = Parts {
+                done: &fresh,
+                ..of(kept)
+            };
+            let t = texts(&render(Show::Open, &p, now)).join("\n");
+            t.contains("Buy salt")
+        };
+        assert_eq!(
+            (shows("none"), shows("failed"), shows("done")),
+            (true, true, false)
+        );
         let c = render(Show::parse("failed").unwrap(), &of("none"), now);
         assert!(custom_ids(&c).contains(&format!("{KEEP}failed")));
         let c = render(Show::parse("failed").unwrap(), &of("failed"), now);

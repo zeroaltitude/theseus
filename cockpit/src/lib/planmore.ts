@@ -5,6 +5,10 @@ import { dateField, isEnded } from './plans.ts'
 
 /** The three steps, in the order they are drawn, as he reads them. */
 export const PRIORITY_WORD: Readonly<Record<Priority, string>> = { first: 'First', normal: 'Normal', later: 'Later' }
+/** What "Start on…" and "Remind me…" change: of what is Theseus's to do and has a start beside its date, the start; else the date,
+ *  which is when it reminds him, or when Theseus starts. */
+export const whenOf = (r: Pick<TaskRecord, 'owner'>, more: PlanMore | undefined): 'start' | 'due' => (r.owner === 'theseus' && more?.start_at_ms != null ? 'start' : 'due')
+
 export const PRIORITIES = Object.keys(PRIORITY_WORD) as Priority[]
 
 export interface MoreDraft { priority: Priority | ''; start: string; notes: string; /** a line each: a name, then the address */ links: string; waits: readonly string[] }

@@ -290,11 +290,8 @@ fn events_on(s: &Span, all: &[(u32, CalendarEvent)], hm: &dyn Fn(u64) -> String)
     let mut out: Vec<DayEvent> = Vec::new();
     for (calendar, e) in &on {
         let same = |x: &DayEvent| {
-            e.title.is_some()
-                && x.calendar != *calendar
-                && (&x.event.title, &x.event.call, &x.event.location)
-                    == (&e.title, &e.call, &e.location)
-                && (x.event.start_ms, x.event.end_ms) == (e.start_ms, e.end_ms)
+            let at = (x.event.start_ms, x.event.end_ms) == (e.start_ms, e.end_ms);
+            x.calendar != *calendar && at && e.same.is_some() && x.event.same == e.same
         };
         if out.iter().any(same) {
             continue;

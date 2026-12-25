@@ -140,7 +140,7 @@ async fn history(conn: &mut Conn, json: bool, a: &TasksArgs) -> Result<()> {
         } else {
             &a.show[..]
         };
-        for l in planned_lines(&r, on, now, find) {
+        for l in planned_lines(&r, on, now, find, usize::MAX) {
             println!("{l}");
         }
     }
@@ -160,19 +160,31 @@ fn drawer_tasks(all: Vec<TaskInfo>, show: &[Shelf], most: usize) -> Vec<TaskInfo
     first
 }
 
-/// The planned records on `show`, the newest first, a line each: its title, what it is, how it stands, its day and its id.
-fn planned_lines(r: &TaskListResult, show: &[Shelf], now: u64, find: bool) -> Vec<String> {
+/// The planned records on `show`, the newest `most` first, a line each: its title, what it is, how it stands, its day and its
+/// id. What needs him comes before them, where it is asked for with the rest.
+fn planned_lines(
+    r: &TaskListResult,
+    show: &[Shelf],
+    now: u64,
+    find: bool,
+    most: usize,
+) -> Vec<String> {
     use theseus_protocol::tasks::{TaskKind, TaskRecord};
     let mut on: Vec<(&TaskRecord, Shelf)> = (r.records.iter())
         .filter_map(|t| Some((t, *r.shelves.get(&t.id)?)))
-        .filter(|(_, s)| *s == Shelf::NeedsYou || show.contains(s))
+        .filter(|(_, s)| (*s == Shelf::NeedsYou && most == usize::MAX) || show.contains(s))
         .collect();
     on.sort_by_key(|(t, s)| (*s != Shelf::NeedsYou, std::cmp::Reverse(t.updated_at_ms)));
     let mut out = Vec::new();
     if !on.is_empty() {
-        out.push(format!("── {} tasks with no run of their own", on.len()));
+        let newest = match on.len() > most {
+            true => format!(", the newest {most}"),
+            false => String::new(),
+        };
+        let n = on.len();
+        out.push(format!("── {n} tasks with no run of their own{newest}"));
     }
-    out.extend(on.into_iter().map(|(t, s)| {
+    out.extend(on.into_iter().take(most).map(|(t, s)| {
         let kind = match t.kind {
             TaskKind::Item => "task",
             k => k.as_str(),
@@ -377,7 +389,7 @@ async fn keep(conn: &mut Conn, json: bool, want: &[Option<Shelf>]) -> Result<()>
     Ok(())
 }
 
-/// The finished tasks of the drawers he keeps open, under what is now: the newest few of each.
+/// The drawers he keeps open, under what is now: of each the newest few that ran, and the newest few that did not.
 async fn kept_lines(conn: &mut Conn, now: u64, width: usize) -> Vec<String> {
     use theseus_protocol::list_clear::{ListKeptParams, ListKeptResult};
     const EACH: usize = 5;
@@ -403,7 +415,13 @@ async fn kept_lines(conn: &mut Conn, now: u64, width: usize) -> Vec<String> {
             .sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
         let n = here.tasks.len();
         here.tasks.truncate(EACH);
+        let planned = planned_lines(&all, &[d], now, false, EACH);
+        if n == 0 && planned.is_empty() {
+            continue;
+        }
         if n == 0 {
+            out.push(format!("── {}", d.name()));
+            out.extend(planned);
             continue;
         }
         let more = match n > EACH {
@@ -411,7 +429,9 @@ async fn kept_lines(conn: &mut Conn, now: u64, width: usize) -> Vec<String> {
             false => String::new(),
         };
         let what = format!("tasks in {}{more}", d.name());
+        out.push(format!("── {what}"));
         out.extend(task_history::lines(&here, now, width, &what, false));
+        out.extend(planned);
     }
     out
 }
@@ -477,7 +497,7 @@ mod tests {
             "shelves": {"tsk_aaaaaa": "done", "tsk_bbbbbb": "done", "tsk_cccccc": "open", "tsk_dddddd": "needs_you"}}))
         .unwrap();
         assert_eq!(
-            planned_lines(&r, &[Shelf::Done], 9 * day, false),
+            planned_lines(&r, &[Shelf::Done], 9 * day, false, usize::MAX),
             [
                 "── 3 tasks with no run of their own",
                 "  Matt or gloss? · task · needs you · 8 days ago · dddddd",
@@ -485,7 +505,15 @@ mod tests {
                 "  Paint the buoy · task · done · 2 days ago · bbbbbb",
             ]
         );
-        let found = planned_lines(&r, &Shelf::ALL, 9 * day, true).join("\n");
+        // Under what is now, a drawer that is kept open shows its newest few, and not again what needs him.
+        assert_eq!(
+            planned_lines(&r, &[Shelf::Done], 9 * day, false, 1),
+            [
+                "── 2 tasks with no run of their own, the newest 1",
+                "  Buy a chart · task · done · today · aaaaaa",
+            ]
+        );
+        let found = planned_lines(&r, &Shelf::ALL, 9 * day, true, usize::MAX).join("\n");
         assert!(found.contains("Buy a chart · task · done · in Done · today"));
         assert_eq!(
             found.matches(" · in ").count(),

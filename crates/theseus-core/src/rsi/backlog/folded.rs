@@ -129,6 +129,22 @@ impl Folded {
             .collect()
     }
 
+    /// What the first `n` of [`Folded::lines`] say, for a note that has no room for all: that much is told, and no more.
+    pub(crate) fn first(&self, n: usize) -> Folded {
+        let started = self.started.len().min(n);
+        let counted = usize::from(self.more > 0);
+        let whole = n >= self.started.len() + counted;
+        Folded {
+            started: self.started[..started].to_vec(),
+            more: if whole { self.more } else { 0 },
+            hidden: if whole { self.hidden.clone() } else { vec![] },
+            ended: (self.ended.iter())
+                .take(n.saturating_sub(self.started.len() + counted))
+                .cloned()
+                .collect(),
+        }
+    }
+
     /// The lines the morning note appends, a line a start, in the night's
     /// words for one (`night_text`) but for the counts, which it has no task
     /// to read.

@@ -218,6 +218,14 @@ async fn a_note_takes_off_what_it_counted_and_a_re_added_start_counts_once() {
     }
     let snapshot = r.core.folded_read();
     assert_eq!((snapshot.started.len(), snapshot.more), (10, 2));
+    // A note with room for some of its lines has told those, and not what they do not say.
+    let some = snapshot.first(3);
+    assert_eq!(
+        (some.started.len(), some.more, some.hidden.len()),
+        (3, 0, 0)
+    );
+    assert_eq!(snapshot.first(snapshot.lines().len()), snapshot);
+    assert!(snapshot.first(0).is_empty());
     add("late");
     r.core.folded_told(&snapshot);
     let left = r.core.folded_read();

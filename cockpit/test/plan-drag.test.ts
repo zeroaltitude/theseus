@@ -4,7 +4,8 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import type { PlanActParams, TaskRecord } from '../src/protocol.gen/index.ts'
-import { besides, canTake, DEEPEST, dropOn, offered, partOf, stepAct, type Spot } from '../src/plan/drag.ts'
+import { besides, canTake, DEEPEST, dropOn, offered, partOf, sameWay, stepAct, tasksToGoUnder, type Spot } from '../src/plan/drag.ts'
+import { whenOf } from '../src/lib/planmore.ts'
 import { keepPlaces } from '../src/lib/plans.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
@@ -57,6 +58,27 @@ test('several go in one act, a part with its whole and not twice', () => {
   const d = drop(['chart', 'ink', 'milk'], 'into', 'harbour')
   assert.deepEqual('act' in d && d.act, { do: 'move', ids: ['chart', 'milk'], to: 'harbour' })
   assert.deepEqual('act' in d && d.seen.map((r) => r.id), ['chart', 'milk', 'ink', 'harbour'], 'the part too: where it has gone elsewhere since, nothing moves')
+})
+
+test('a line is taken only where all it is drawn under is as the page knows it now', () => {
+  assert.ok(sameWay(by.get('ink')!, by, by))
+  const moved = new Map([...by, ['chart', rec('chart', 'harbour', { version: 4 })] as const])
+  assert.ok(!sameWay(by.get('ink')!, by, moved), 'what it hangs under has gone elsewhere since')
+  assert.ok(sameWay(by.get('milk')!, by, moved))
+  assert.ok(sameWay(rec('new'), by, by), 'one the page does not know yet is judged by the daemon')
+})
+
+test('“Move to…” finds his tasks by their words, those a drop could go under and no other', () => {
+  const found = (id: string, words: string) => tasksToGoUnder(get(id), all, his, words).map((t) => [t.id, t.of])
+  assert.deepEqual(found('milk', 'r'), [['rope', 'harbour'], ['chart', 'harbour › drawings']])
+  assert.deepEqual(found('chart', 'ink'), [], 'it hangs under what he moves')
+  assert.deepEqual(found('ink', 'chart'), [], 'it is there already')
+})
+
+test('when it starts is its start where it has one beside its date; else its date is what is set', () => {
+  assert.equal(whenOf({ owner: 'theseus' }, { start_at_ms: 1 }), 'start')
+  assert.equal(whenOf({ owner: 'theseus' }, undefined), 'due')
+  assert.equal(whenOf({ owner: 'owner' }, { start_at_ms: 1 }), 'due')
 })
 
 test('no deeper than the daemon lets tasks hang, counting what hangs under it', () => {

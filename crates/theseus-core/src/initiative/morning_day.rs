@@ -137,10 +137,10 @@ fn owed_line(w: &Word, on: Option<&DayItem>) -> String {
     match w.kind {
         Kind::Late => format!("\u{201c}{title}\u{201d} is late: {what}"),
         Kind::Stuck => {
-            let at = on.filter(|i| !i.starts).and_then(|i| i.at.as_deref());
-            let due = at.map(|a| format!(", and is due today, {a}"));
-            let due = due.unwrap_or_default();
-            format!("\u{201c}{title}\u{201d} has stood for two days or more{due}: {what}")
+            let on = on.and_then(DayItem::when);
+            let on = on.map(|w| format!(", and is on today ({w})"));
+            let on = on.unwrap_or_default();
+            format!("\u{201c}{title}\u{201d} has stood for two days or more{on}: {what}")
         }
         Kind::UsedUp | Kind::Stood => format!("\u{201c}{title}\u{201d}: {what}"),
     }
@@ -151,33 +151,79 @@ fn long(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// The note's text: what the persona said and the night's own lines (`before`), then the day, as many of its lines as fit
-/// under a head of `head` characters; and how many of what is to be said once are in it. What stands before it is cut, by
-/// whole lines, only where it leaves no room by itself.
-pub(crate) fn fitted(before: &str, day: &MorningDay, head: usize) -> (String, usize) {
+/// What stands over the day in the note.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Before<'a> {
+    /// What the persona said.
+    pub said: &'a str,
+    /// The night's own lines, each with its Undo: they are of this day alone, and come before all else that has to fit.
+    pub night: &'a str,
+    /// The starts and the ends of builds: what is not in this note is in the next.
+    pub builds: &'a [String],
+}
+
+/// The note as it goes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Fitted {
+    pub text: String,
+    /// How many of what is to be said once are in it, from the first on.
+    pub owed: usize,
+    /// How many of the builds' lines, from the first on.
+    pub builds: usize,
+}
+
+/// The note's text under a head of `head` characters: [`Before`], then the day, as many of its lines as fit. The night's lines
+/// go first, then what the persona said; the day has [`DAYS`] of what is left, or all of it; and the builds' lines the rest.
+pub(crate) fn fitted(before: &Before<'_>, day: &MorningDay, head: usize) -> Fitted {
     let room = ROOM.saturating_sub(head);
+    let joined = |parts: &[&str]| -> String {
+        let parts: Vec<&str> = parts.iter().copied().filter(|p| !p.is_empty()).collect();
+        parts.join("\n\n")
+    };
+    let night = whole_lines(before.night.trim(), room);
+    let said = whole_lines(before.said.trim(), room.saturating_sub(long(&night) + 2));
+    let first = joined(&[&said, &night]);
+    let left = room.saturating_sub(long(&first) + 2);
+    let days = match day.is_empty() {
+        true => 0,
+        false => DAYS.min(left),
+    };
+    let builds = |n: usize| -> String {
+        let mut l = before.builds[..n].to_vec();
+        if n > 0 && n < before.builds.len() {
+            l.push(format!(
+                "- {} more, in the next note",
+                before.builds.len() - n
+            ));
+        }
+        l.join("\n")
+    };
+    let fits = |n: &usize| long(&builds(*n)) + 2 + days <= left;
+    let n = (0..=before.builds.len()).rev().find(fits).unwrap_or(0);
+    let first = joined(&[&first, &builds(n)]);
+    let mut out = Fitted {
+        text: first.clone(),
+        owed: 0,
+        builds: n,
+    };
     if day.is_empty() {
-        return (whole_lines(before.trim_end(), room), 0);
+        return out;
     }
-    let before = whole_lines(before.trim_end(), room.saturating_sub(DAYS));
     let mut most = (
         day.on.len().min(ON),
         day.owed.len().min(OWED),
         day.needs.len().min(NEEDS),
     );
     loop {
-        let text = day.text(most);
-        let gap = if before.is_empty() { 0 } else { 2 };
-        if long(&before) + gap + long(&text) <= room {
-            let whole = match before.is_empty() {
-                true => text,
-                false => format!("{before}\n\n{text}"),
-            };
-            return (whole, most.1);
+        let text = joined(&[&first, &day.text(most)]);
+        if long(&text) <= room {
+            out.text = text;
+            out.owed = most.1;
+            return out;
         }
         // What is on goes first from its end; what is said once goes last.
         match &mut most {
-            (0, 0, 0) => return (before, 0),
+            (0, 0, 0) => return out,
             (on @ 1.., ..) => *on -= 1,
             (_, _, needs @ 1..) => *needs -= 1,
             (_, owed, _) => *owed -= 1,
@@ -342,12 +388,16 @@ mod tests {
         let m = of(&t);
         assert_eq!(m.on, ["t2000 dentist: yours", "3000–3500 Tide"]);
         assert_eq!(m.needs, ["t5000 rope: yours"]);
+        let good = Before {
+            said: "Good morning.",
+            ..Default::default()
+        };
         assert_eq!(
-            fitted("Good morning.", &m, 40).0,
+            fitted(&good, &m, 40).text,
             "Good morning.\n\n**Today, Fri 25 Dec**\nt2000 dentist: yours\n3000–3500 Tide\n\
              **Theseus needs from you**\nt5000 rope: yours"
         );
-        assert!(!fitted("", &m, 40).0.starts_with('\n'));
+        assert!(!fitted(&Before::default(), &m, 40).text.starts_with('\n'));
     }
 
     fn word(kind: Kind, id: &str) -> Word {
@@ -376,7 +426,7 @@ mod tests {
         let m = MorningDay::of(&t, NOW, &|_| false, &owed);
         assert!(m.brings && m.needs.is_empty());
         assert_eq!(m.on, ["1 task is late"], "the one that was said before");
-        let (text, n) = fitted("", &m, 40);
+        let Fitted { text, owed: n, .. } = fitted(&Before::default(), &m, 40);
         assert_eq!(n, 2);
         assert!(
             text.contains("“NEW” is late: it was due Fri 18 Dec\n“STUCK” has stood"),
@@ -388,13 +438,22 @@ mod tests {
         assert!(m.on.is_empty() && m.needs.is_empty());
         assert_eq!(
             m.owed,
-            ["“STUCK” has stood for two days or more, and is due today, t4000: it was due Fri 18 Dec"]
+            ["“STUCK” has stood for two days or more, and is on today (t4000): it was due Fri 18 Dec"]
+        );
+        let mut both = item("stuck", Some(4_000), Stage::Blocked, false);
+        (both.starts, both.due) = (true, Some("t8000".into()));
+        let m = MorningDay::of(&day(vec![], vec![both]), NOW, &|_| false, &owed[1..]);
+        assert!(
+            m.owed[0].contains("on today (from t4000, due t8000):"),
+            "{:?}",
+            m.owed
         );
         let many: Vec<Word> = (0..9).map(|i| word(Kind::Late, &format!("t{i}"))).collect();
         let m = MorningDay::of(&day(vec![], vec![]), NOW, &|_| false, &many);
-        let (text, n) = fitted("", &m, 40);
+        let Fitted { text, owed: n, .. } = fitted(&Before::default(), &m, 40);
         assert_eq!((n, text.contains("and 3 more")), (6, true), "{text}");
-        assert_eq!(fitted("", &m, 1_900).1, 0, "what does not fit is not said");
+        let none = fitted(&Before::default(), &m, 1_900);
+        assert_eq!(none.owed, 0, "what does not fit is not said");
     }
 
     /// Whatever the titles, the night's lines and the head come to, it is one message that Discord takes, and what is left
@@ -410,26 +469,56 @@ mod tests {
             owed: vec![],
             brings: true,
         };
-        let (text, _) = fitted("Good morning.", &m, 60);
-        assert!(long(&text) + 60 <= 2_000, "{}", long(&text));
-        assert!(text.contains("more, on Work"), "{text}");
-        let night = (0..200)
-            .map(|i| format!("a change of the night {i}"))
+        let text = |b: Before<'_>, m: &MorningDay| {
+            let f = fitted(&b, m, 60);
+            assert!(long(&f.text) + 60 <= 2_000, "{}", long(&f.text));
+            f
+        };
+        let good = Before {
+            said: "Good morning.",
+            ..Default::default()
+        };
+        let f = text(good, &m);
+        assert!(f.text.contains("more, on Work"), "{}", f.text);
+        // The builds' lines give way to the day, whole lines, and those that are left out are counted: the next note has them.
+        let builds: Vec<String> = (0..60)
+            .map(|i| format!("- started work on: thing {i}"))
+            .collect();
+        let long_night = Before {
+            builds: &builds,
+            ..good
+        };
+        let f = text(long_night, &m);
+        assert!(f.builds > 5 && f.builds < 60, "{}", f.builds);
+        let left = format!("- {} more, in the next note\n\n**Today, ", 60 - f.builds);
+        assert!(f.text.contains(&left) && f.text.contains(&builds[f.builds - 1]));
+        assert!(!f.text.contains(&builds[f.builds]));
+        let alone = text(long_night, &MorningDay::default());
+        assert!(alone.builds > f.builds);
+        // The night's own, each with its Undo, are whole as long as they fit at all: the day takes what they leave.
+        let undo = (0..22)
+            .map(|i| {
+                format!("a change of the night {i}, and how to take it back: `theseus undo {i}`")
+            })
             .collect::<Vec<_>>()
             .join("\n");
-        let (text, _) = fitted(&night, &m, 60);
-        assert!(long(&text) + 60 <= 2_000);
-        assert!(
-            text.contains(" more lines\n\n**Today, ") && text.contains("more, on Work"),
-            "{text}"
+        let f = text(
+            Before {
+                night: &undo,
+                ..long_night
+            },
+            &m,
         );
-        let (alone, _) = fitted(&night, &MorningDay::default(), 60);
-        assert!(long(&alone) + 60 <= 2_000 && alone.ends_with(" more lines"));
-        // A little room left shows less of the day, never half a line.
-        let (text, _) = fitted(&"x".repeat(1_200), &m, 60);
-        assert!(
-            long(&text) + 60 <= 2_000 && text.contains(" more, on Work"),
-            "{text}"
+        assert!(f.text.contains(&undo), "{}", f.text);
+        assert_eq!(f.builds, 0);
+        let more = undo.repeat(3);
+        let f = text(
+            Before {
+                night: &more,
+                ..good
+            },
+            &m,
         );
+        assert!(f.text.ends_with(" more lines"), "{}", f.text);
     }
 }

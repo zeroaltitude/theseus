@@ -55,9 +55,10 @@ export function Horizon({ project, now, onPick }: { project: string; now: number
 }
 
 /** A step can be taken and dropped on; a milestone takes a task. */
-function Step({ r, children }: { r?: TaskRecord; children: ReactNode }) {
-  const line = useLine(r?.kind ? undefined : r)
-  return <li className="flex items-baseline gap-2" {...line} data-into={r?.kind === 'milestone' ? r.id : undefined} data-stone="">{children}{r && !r.kind && <Grip />}</li>
+function Step({ r, byId, children }: { r?: TaskRecord; byId: ReadonlyMap<string, TaskRecord>; children: ReactNode }) {
+  const line = useLine(r, byId)
+  const same = 'data-line' in line
+  return <li className="flex items-baseline gap-2" {...(r?.kind ? {} : line)} data-into={same && r?.kind === 'milestone' ? r.id : undefined} data-stone="">{children}{same && !r?.kind && <Grip />}</li>
 }
 
 function Group({ title, empty, byId, steps, now, onPick, close, busy }: {
@@ -70,7 +71,7 @@ function Group({ title, empty, byId, steps, now, onPick, close, busy }: {
       {steps.length === 0 ? <p className="text-[12px] text-ink-faint">{empty}</p> : (
         <ul className="flex flex-col gap-0.5 text-[12px]">
           {steps.map((s) => (
-            <Step key={s.id} r={byId.get(s.id)}>
+            <Step key={s.id} r={byId.get(s.id)} byId={byId}>
               {onPick ? <button type="button" onClick={() => onPick(s.id)} className={cn('min-w-0 flex-1 truncate text-left hover:underline', s.state === 'done' ? 'text-ink-faint' : 'text-ink')}>{s.title}</button> : <span className="min-w-0 flex-1 truncate text-ink">{s.title}</span>}
               <span className={cn('num shrink-0 text-[11px]', s.overdue ? 'text-wait' : 'text-ink-faint')}>{s.due != null ? `${s.overdue ? 'was due ' : 'due '}${when(s.due, now)} · ` : ''}{s.word}</span>
               {close && s.item && s.state !== 'proposed' && <button type="button" className="pl-link" disabled={busy} aria-label={`Mark “${s.title}” done`} onClick={() => close(s)}>Done</button>}

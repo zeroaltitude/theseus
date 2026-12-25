@@ -40,6 +40,7 @@ fn stage(stage: Stage, asks: bool, run: bool) -> TaskStage {
 fn event(key: &str, from: u64, to: u64) -> CalendarEvent {
     CalendarEvent {
         key: key.into(),
+        same: Some(key.into()),
         title: Some(key.into()),
         start_ms: from,
         end_ms: to,
@@ -265,7 +266,7 @@ fn a_reminder_is_a_line_unless_it_is_a_tasks_or_repeats() {
 
 /// Events: the all-day ones first, then by the clock; one over midnight is on both days with what is of each; two at one
 /// time are marked, one that begins as the other ends is not; a declined one is left out, one in two calendars is one, and
-/// two of one calendar are two, whatever they are called.
+/// two that are not the same are two, whatever they are called and wherever they are.
 #[test]
 fn a_days_events_are_in_order_and_say_what_is_of_this_day() {
     let mut declined = event("no", MON + 9 * HOUR, MON + 10 * HOUR);
@@ -296,10 +297,13 @@ fn a_days_events_are_in_order_and_say_what_is_of_this_day() {
         title: Some("Review".into()),
         ..event(key, MON, MON + HOUR)
     };
-    let two = World::new(vec![]).calendar("Home", vec![review("r1"), review("r2")]);
-    let two = two.days(MON, 1);
-    assert_eq!(two.days[0].events.len(), 2);
-    assert!(two.days[0].events.iter().all(|e| e.clash));
+    let one = World::new(vec![]).calendar("Home", vec![review("r1"), review("r2")]);
+    let two = World::new(vec![]).calendar("Home", vec![review("r1")]);
+    for w in [one, two.calendar("Boat", vec![review("r2")])] {
+        let t = w.days(MON, 1);
+        assert_eq!(t.days[0].events.len(), 2);
+        assert!(t.days[0].events.iter().all(|e| e.clash));
+    }
     let on = |s: &str, c| (s.to_string(), c);
     assert_eq!(
         said(0),

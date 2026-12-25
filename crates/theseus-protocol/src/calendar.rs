@@ -44,6 +44,10 @@ pub enum CalendarStatus {
 pub struct CalendarEvent {
     /// Stable across reads and opaque: it names nothing.
     pub key: String,
+    /// The same for one event in whichever of his calendars it is read, and as opaque; none where that is not known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub same: Option<String>,
     pub start_ms: u64,
     pub end_ms: u64,
     pub all_day: bool,

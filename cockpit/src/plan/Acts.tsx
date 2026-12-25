@@ -3,13 +3,14 @@
 // Only a drop that takes parts with it, and a close, show their list first.
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { BellRing, Ban, Check, ChevronDown, CirclePause, CirclePlay, FolderInput, Hand, Inbox, Pencil, PencilLine, Plus, RotateCcw, Sailboat, Undo2, X, type LucideIcon } from 'lucide-react'
-import type { ChangesResult, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TaskRecord, TaskStage } from '@protocol'
+import type { ChangesResult, PlanActResult, PlanChange, PlanMore, ProjectInfo, StageOffer, TaskListResult, TaskRecord, TaskStage } from '@protocol'
 import { cn } from '@/lib/format'
 import { call, useRpc } from '@/lib/rpc'
 import { KindTile } from '@/components/KindTile'
-import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft } from '@/lib/plans'
-import { badLink, moreDraftOf, morePatchOf, type MoreDraft } from '@/lib/planmore'
+import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft, type Target } from '@/lib/plans'
+import { badLink, moreDraftOf, morePatchOf, whenOf, type MoreDraft } from '@/lib/planmore'
 import { CloseProject } from './Close'
+import { tasksToGoUnder } from './drag'
 import { MoreFields, TakeNext, useMore, Week } from './More'
 import { usePlan, usePlanSaid } from './usePlan'
 import { wordsOf } from '@/ops/refusal'
@@ -64,7 +65,7 @@ function Start({ of, asks, busy, onStart, onClose }: { of: readonly TaskRecord[]
 }
 
 /** When to be reminded: one press for the usual times, or his own. The task's date is its reminder. */
-export function Remind({ r, busy, onPick }: { r: TaskRecord; busy: boolean; onPick: (due: string) => void }) {
+export function Remind({ r, busy, starts, onPick }: { r: TaskRecord; busy: boolean; /** it is its start that is set: its date stays */ starts?: boolean; onPick: (at: string) => void }) {
   const [own, setOwn] = useState('')
   return (
     <form className="pl-sheet" onSubmit={(e) => { e.preventDefault(); if (own) onPick(own.replace('T', ' ')) }}>
@@ -72,7 +73,7 @@ export function Remind({ r, busy, onPick }: { r: TaskRecord; busy: boolean; onPi
         {remindTimes(Date.now()).map((t) => <button key={t.label} type="button" className="pl-btn" disabled={busy} onClick={() => onPick(t.at)}>{t.label}</button>)}
         <input type="datetime-local" className="pl-field" aria-label="Another time" value={own} onChange={(e) => setOwn(e.target.value)} />
         <button type="submit" className="pl-btn" data-lead="" disabled={busy || !own}>Set it</button>
-        {r.due_at_ms != null && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>No date</button>}
+        {(starts || r.due_at_ms != null) && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>{starts ? 'Any time' : 'No date'}</button>}
       </div>
     </form>
   )
@@ -135,7 +136,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
       {open === 'start' && <Start of={[r]} asks={without?.line} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without?.id), seen) }} />}
-      {open === 'remind' && <Remind r={r} busy={busy} onPick={(due) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: { due } }, [r]) }} />}
+      {open === 'remind' && <Remind r={r} busy={busy} starts={whenOf(r, more) === 'start'} onPick={(at) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: { [whenOf(r, more)]: at } }, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} more={more} records={records} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
       {open === 'add' && <div className="pl-sheet"><AddLine to={r.id} label={r.kind === 'milestone' ? 'A new task' : 'A new subtask'} onDone={shut} auto /></div>}
@@ -161,7 +162,10 @@ export function Targets({ of, projects, records, busy, onPick }: { of: readonly 
   const [q, setQ] = useState('')
   const all = targetsOf(of, projects, records)
   const words = q.trim().toLowerCase()
-  const list = words ? all.filter((t) => `${t.title} ${t.of ?? ''}`.toLowerCase().includes(words)) : all
+  const { data } = useRpc<TaskListResult>('task.list', {}, 0)
+  // His tasks are found by their words: what is moved hangs under the one he picks.
+  const under = words ? tasksToGoUnder(of, records, data?.stages ?? {}, words) : []
+  const list: readonly Target[] = words ? [...all.filter((t) => `${t.title} ${t.of ?? ''}`.toLowerCase().includes(words)), ...under] : all
   const walk = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
     const b = [...e.currentTarget.querySelectorAll<HTMLElement>('input, button:not(:disabled)')]
@@ -171,14 +175,14 @@ export function Targets({ of, projects, records, busy, onPick }: { of: readonly 
   }
   return (
     <div className="pl-sheet pl-targets" role="group" aria-label="Move to" onKeyDown={walk}>
-      {all.length > 7 && <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a project" aria-label="Find a project" className="pl-field" />}
+      <input autoFocus={all.length > 7} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a project or a task" aria-label="Find a project or a task" className="pl-field" />
       <div className="pl-list">
         {list.map((t) => (
           <button key={t.id} type="button" disabled={busy || t.here} data-kind-of={t.kind} onClick={() => onPick(t.id === INBOX ? 'inbox' : t.id)}>
             {t.kind === 'inbox' ? <Inbox size={14} aria-hidden /> : <KindTile kind={t.kind} size="s" />}<span>{t.title}</span>{t.here && <em>it is here</em>}
           </button>
         ))}
-        {!list.length && <p className="pl-none">No open project has those words.</p>}
+        {!list.length && <p className="pl-none">No open project or task has those words.</p>}
       </div>
     </div>
   )

@@ -85,13 +85,19 @@ impl DayItem {
         self.stage.as_ref().is_some_and(|s| s.asks)
     }
 
+    /// When it is on its day: `17:00`, `from 09:00`, `from 09:00, due 17:00`.
+    pub fn when(&self) -> Option<String> {
+        let at = self.at.as_deref()?;
+        Some(match (self.starts, &self.due) {
+            (true, Some(due)) => format!("from {at}, due {due}"),
+            (true, None) => format!("from {at}"),
+            _ => at.to_string(),
+        })
+    }
+
     /// `15:00 Ring the dentist: Theseus reminds you`, at most `title` characters of its title.
     pub fn line(&self, title: usize) -> String {
-        let at = self.at.as_deref().map(|a| match (self.starts, &self.due) {
-            (true, Some(due)) => format!("from {a}, due {due} "),
-            (true, None) => format!("from {a} "),
-            _ => format!("{a} "),
-        });
+        let at = self.when().map(|w| format!("{w} "));
         let late = self.late_days.map(|n| match n {
             1 => ", a day late".to_string(),
             n => format!(", {n} days late"),

@@ -21,7 +21,7 @@ use theseus_protocol::{LedgerKind, Proactive};
 use theseus_store::{kinds, NewRecord};
 
 use super::lines::Line;
-use super::morning_day::{fitted, MorningDay};
+use super::morning_day::{fitted, Before, MorningDay};
 use super::morning_google::Day;
 use super::speak::{headed, Facts, Spoken};
 use crate::project::told::{Word, LOOKED};
@@ -263,20 +263,21 @@ impl Core {
             if facts.is_none() && !today.brings {
                 return self.store.append(&marks(0, "")?).map(drop);
             }
-            let mut before = vec![std::mem::take(&mut spoken.text)];
-            let started = folded.lines().join("\n");
-            before.extend([ontology.join("\n"), started.clone()]);
-            before.retain(|p| !p.is_empty());
             let head = headed("morning", "").encode_utf16().count() + 1;
-            let (text, said) = fitted(&before.join("\n\n"), &today, head);
-            spoken.text = text;
+            let before = Before {
+                said: &spoken.text,
+                night: &ontology.join("\n"),
+                builds: &folded.lines(),
+            };
+            let note = fitted(&before, &today, head);
+            spoken.text = note.text;
             // His events and his tasks reach his direct messages, and no other place and no ledger row.
             let private = !today.is_empty();
-            // Said only where the whole of it is in the note: else it is in the next.
-            let told = spoken.text.contains(&started);
-            self.initiative_post_with("morning", &spoken, private, |post| marks(said, post))?;
-            if !folded.is_empty() && told {
-                self.folded_told(&folded);
+            self.initiative_post_with("morning", &spoken, private, |post| marks(note.owed, post))?;
+            // What had no room is in the next note.
+            let told = folded.first(note.builds);
+            if !told.is_empty() {
+                self.folded_told(&told);
             }
             anyhow::Ok(())
         })();

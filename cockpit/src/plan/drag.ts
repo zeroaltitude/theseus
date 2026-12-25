@@ -2,7 +2,7 @@
 // sends. A drop is the act a button sends: a move, or a place in his own order. Pure: test/plan-drag.test.ts; the
 // hand itself is `Drag.tsx`.
 import type { PlanAct, TaskRecord } from '../protocol.gen/index.ts'
-import { INBOX, isEnded, offersOf, placeOf, tops } from '../lib/plans.ts'
+import { INBOX, isEnded, offersOf, placeOf, tops, type Target } from '../lib/plans.ts'
 
 /** Where the pointer is, as the page marks it: onto a place or a task, or between two lines. */
 export interface Spot { kind: 'into' | 'before' | 'after'; id: string }
@@ -37,6 +37,12 @@ export function above(id: string, by: Records): TaskRecord[] {
   const out: TaskRecord[] = []
   for (let at = by.get(id); at && out.length < 64 && !out.includes(at); at = at.parent ? by.get(at.parent) : undefined) out.push(at)
   return out
+}
+
+/** Whether `r`, and all that it is drawn under in `drawn`, is as `known` has it now: what a drop there says is then what it does. */
+export function sameWay(r: TaskRecord, drawn: Records, known: Records): boolean {
+  const way = above(r.id, drawn)
+  return !known.has(r.id) || (way.length ? way : [r]).every((x) => known.get(x.id)?.version === x.version)
 }
 
 /** How many tasks stand over what hangs under `id`: none in a project, under a milestone and in the Inbox. */
@@ -120,6 +126,15 @@ export function offered(held: readonly TaskRecord[], projects: readonly { id: st
     if (p.id === looked) for (const m of [...by.values()].filter((x) => x.kind === 'milestone' && x.parent === p.id && !isEnded(x)).sort((a, b) => (a.due_at_ms ?? Infinity) - (b.due_at_ms ?? Infinity))) out.push({ id: m.id, title: m.title, kind: 'milestone' })
   }
   return out.filter((o) => 'act' in dropOn(held, { kind: 'into', id: o.id }, by, his))
+}
+
+/** The tasks that have these words and that `moved` can hang under, by the rule of a drop: the few best, those that begin so first. */
+export function tasksToGoUnder(moved: readonly TaskRecord[], records: readonly TaskRecord[], his: His, words: string, most = 6): Target[] {
+  const by = new Map(records.map((r) => [r.id, r]))
+  const found = records.filter((r) => canTake(r, his) && r.title.toLowerCase().includes(words))
+  found.sort((a, b) => Number(b.title.toLowerCase().startsWith(words)) - Number(a.title.toLowerCase().startsWith(words)))
+  const goes = found.filter((r) => 'act' in dropOn(moved, { kind: 'into', id: r.id }, by, his))
+  return goes.slice(0, most).map((r) => ({ id: r.id, title: r.title, kind: 'task', of: placeOf(overOf(r, by), by).words, here: false }))
 }
 
 export const heldWords = called

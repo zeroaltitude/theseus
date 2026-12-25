@@ -139,7 +139,7 @@ export function tops(chosen: readonly TaskRecord[], records: readonly TaskRecord
   return chosen.filter((r) => { for (let at = r.parent, i = 0; at && i < 64; at = by.get(at)?.parent, i++) if (ids.has(at)) return false; return true })
 }
 
-export interface Target { id: string; title: string; kind: 'inbox' | 'project' | 'milestone'; /** its project, for a milestone */ of?: string; here: boolean }
+export interface Target { id: string; title: string; kind: 'inbox' | 'project' | 'milestone' | 'task'; /** its project, for a milestone; what it is in, for a task */ of?: string; here: boolean }
 /** Where tasks can go: the Inbox, then each open project with its open milestones in the order of their dates. */
 export function targetsOf(moved: readonly TaskRecord[], projects: readonly Pick<ProjectInfo, 'id' | 'title' | 'state'>[], records: readonly TaskRecord[]): Target[] {
   const here = (id: string) => moved.length > 0 && moved.every((r) => r.parent === id)

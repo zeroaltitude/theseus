@@ -1125,6 +1125,7 @@ fn project(e: &Value, judge: &Judge<'_>, calendar: &str) -> Option<Stored> {
         stamp: h.finish(),
         event: CalendarEvent {
             key: key(calendar, id, start_ms),
+            same: Some(mirror::key_of(id)),
             start_ms,
             end_ms,
             all_day,

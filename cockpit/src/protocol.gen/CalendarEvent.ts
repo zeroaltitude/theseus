@@ -7,7 +7,11 @@ export type CalendarEvent = {
 /**
  * Stable across reads and opaque: it names nothing.
  */
-key: string, start_ms: number, end_ms: number, all_day: boolean, title?: string, location?: string, call?: string, 
+key: string, 
+/**
+ * The same for one event in whichever of his calendars it is read, and as opaque; none where that is not known.
+ */
+same?: string, start_ms: number, end_ms: number, all_day: boolean, title?: string, location?: string, call?: string, 
 /**
  * How many attendees, never who.
  */
