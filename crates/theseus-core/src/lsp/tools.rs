@@ -52,13 +52,15 @@ pub(super) fn all(board: &Arc<Board>) -> Vec<Arc<dyn Tool>> {
     ]
 }
 
-/// Where a symbol is: the tools' addressing.
+/// How a call names a symbol: its name, and, to tell two of one name apart, its file, and its line in it.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct At {
-    pub path: String,
-    pub line: u32,
+pub(super) struct By {
     pub symbol: String,
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub line: Option<u32>,
     #[serde(default)]
     pub occurrence: Option<u32>,
     /// `lsp.references`: count the declaration as one.
@@ -66,8 +68,68 @@ pub(super) struct At {
     pub include_declaration: bool,
 }
 
+impl By {
+    /// `what` of it, planned: a read of the file it gives, or of the place it is looked for in (`names`).
+    pub fn plan(&self, board: &Board, ctx: &ToolCtx, what: &str) -> Result<Plan, String> {
+        let said = format!("{what} `{}`", self.symbol);
+        match (&self.path, self.line) {
+            (Some(p), Some(line)) => {
+                let path = ctx.resolve(p);
+                let summary = format!("{said} at {}:{line}", path.display());
+                plan_read(board, path, summary)
+            }
+            (None, Some(_)) => Err(
+                "invalid input: a line is one of a file: give its path too, or the symbol alone"
+                    .into(),
+            ),
+            (path, None) => super::names::plan(board, ctx, path.as_deref(), said),
+        }
+    }
+}
+
+/// Where a symbol is: a file, a 1-based line, and its text on it.
+#[derive(Debug, Clone)]
+pub(super) struct At {
+    pub path: String,
+    pub line: u32,
+    pub symbol: String,
+    pub occurrence: Option<u32>,
+    pub include_declaration: bool,
+    /// What an answer says first when the symbol was found by its name: where it is.
+    pub found: Option<String>,
+    /// Its file's lines as they were when it was found by its name: a file changed since is not asked about.
+    pub lines: Option<Arc<Vec<String>>>,
+}
+
+impl At {
+    pub fn said(&self, text: String) -> String {
+        match &self.found {
+            Some(head) => format!("{head}\n{text}"),
+            None => text,
+        }
+    }
+}
+
 fn yes() -> bool {
     true
+}
+
+/// The addressing of the tools that find a symbol by its name ([`By`]).
+pub(super) fn by_schema(extra: Value) -> Value {
+    let mut s = json!({
+        "type": "object",
+        "properties": {
+            "symbol": {"type": "string", "description": "The symbol's name, or its name path: total, Ledger::total."},
+            "path": {"type": "string", "description": "Only to tell two of one name apart: a file, or a folder, it is in."},
+            "line": {"type": "integer", "minimum": 1, "description": "With a file: the 1-based line the symbol's text is on (a use of it will do)."},
+            "occurrence": {"type": "integer", "minimum": 1, "description": "With a line: which match on it, from 1."}
+        },
+        "required": ["symbol"]
+    });
+    if let (Some(p), Value::Object(e)) = (s["properties"].as_object_mut(), extra) {
+        p.extend(e);
+    }
+    s
 }
 
 pub(super) fn at_schema(extra: Value) -> Value {
@@ -114,9 +176,22 @@ pub(super) async fn locate(
 ) -> Result<(Asked, theseus_lsp::types::Position), ToolFailure> {
     let path = ctx.resolve(&a.path);
     let known = board.known(&path).await?;
-    let text = tokio::fs::read_to_string(&path)
-        .await
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = match &a.lines {
+        None => tokio::fs::read_to_string(&path)
+            .await
+            .map_err(|e| format!("{}: {e}", path.display()))?,
+        Some(was) => match board.readable(ctx).lines(&path).await {
+            Some(now) if now == **was => now.join("\n"),
+            _ => {
+                let said = format!(
+                    "{} changed since `{}` was found in it: ask again",
+                    path.display(),
+                    a.symbol
+                );
+                return Err(said.into());
+            }
+        },
+    };
     let pos = theseus_lsp::locate(&text, a.line, &a.symbol, a.occurrence)
         .map_err(|e| format!("{}: {e}", path.display()))?;
     let asked = board.reached(known).await?;
@@ -170,37 +245,31 @@ impl Tool for Nav {
             Kind::Definition => {
                 "Where a symbol is defined, exactly, with its body: the file's language server \
                  follows types and imports, where fs_grep matches look-alikes. Each location comes \
-                 with the body of the symbol it is in (capped). Name the symbol by its file, its \
-                 1-based line, and its text on that line."
+                 with the body of the symbol it is in (capped). For a name in one place of a file: \
+                 give path and line with it; code_read reads a symbol by its name alone."
             }
             Kind::References => {
                 "Every true use of a symbol, from the file's language server: exact, where \
                  fs_grep also matches comments, strings and look-alikes. Each with its line, \
                  grouped as code, tests, and text mentions (whole-word lexical hits the server \
-                 does not count: comments, strings, docs), with exact counts, in pages. Name the \
-                 symbol by its file, its 1-based line, and its text on that line."
+                 does not count: comments, strings, docs), with exact counts, in pages. The \
+                 symbol's name is enough: {symbol: \"Ledger::total\"}."
             }
             Kind::Hover => {
                 "A symbol's type, signature, and documentation from the file's language server, \
-                 in one answer where fs_read would need its definition and imports. Name the \
-                 symbol by its file, its 1-based line, and its text on that line."
+                 in one answer where fs_read would need its definition and imports. For a name in \
+                 one place of a file: give path and line with it."
             }
         }
     }
 
     fn input_schema(&self) -> Value {
         match self.kind {
-            Kind::References => at_schema(json!({
+            Kind::References => by_schema(json!({
                 "include_declaration": {"type": "boolean", "description": "Count the declaration as a reference (default true)."},
                 "page": {"type": "integer", "minimum": 1, "description": "Which page of rows (60 each), from 1; the result names the next."}
             })),
-            _ => {
-                let mut s = at_schema(json!({}));
-                s["properties"]
-                    .as_object_mut()
-                    .map(|p| p.remove("include_declaration"));
-                s
-            }
+            _ => by_schema(json!({})),
         }
     }
 
@@ -223,7 +292,7 @@ impl Tool for Nav {
     fn plan(&self, input: &Value, ctx: &ToolCtx) -> Result<Plan, String> {
         let (input, _) = super::refs_group::take_page(input, self.kind == Kind::References)?;
         let input = &input;
-        let a: At = parse(input)?;
+        let by: By = parse(input)?;
         if self.kind != Kind::References && input.get("include_declaration").is_some() {
             return Err("invalid input: include_declaration is lsp.references' alone".into());
         }
@@ -232,9 +301,7 @@ impl Tool for Nav {
             Kind::References => "references to",
             Kind::Hover => "hover on",
         };
-        let path = ctx.resolve(&a.path);
-        let summary = format!("{verb} `{}` at {}:{}", a.symbol, path.display(), a.line);
-        plan_read(&self.board, path, summary)
+        by.plan(&self.board, ctx, verb)
     }
 
     fn run_async(&self, input: &Value, ctx: &ToolCtx) -> AsyncRun {
@@ -242,7 +309,8 @@ impl Tool for Nav {
         Box::pin(async move {
             let (input, page) = super::refs_group::take_page(&input, kind == Kind::References)
                 .map_err(ToolFailure::new)?;
-            let a: At = parse(&input).map_err(ToolFailure::new)?;
+            let by: By = parse(&input).map_err(ToolFailure::new)?;
+            let a = board.located(&ctx, &by).await?;
             let (at, pos) = locate(&board, &ctx, &a).await?;
             let (c, reader) = (&at.live.client, board.readable(&ctx));
             let server = at.live.server();
@@ -287,7 +355,7 @@ impl Tool for Nav {
                     .unwrap_or_else(|| format!("{server} says nothing of `{}` there.", a.symbol)),
             };
             at.view.marked(&mut meta);
-            let text = at.answer(text).await?;
+            let text = at.answer(a.said(text)).await?;
             Ok((ToolOutput { text, meta }, None))
         })
     }
@@ -316,16 +384,15 @@ impl Tool for Symbols {
         "A file's outline or the workspace's symbols by name, from a language server: smaller \
          than fs_read of the whole file, and exact where fs_grep guesses. Give {path} for a \
          file's outline (each symbol, its kind, and its line, nested as it is), or {query} for \
-         the workspace's symbols whose names match (with a path, in that file's project; \
-         without, on the server up)."
+         where the symbols of that name are (with a path, a folder or a file's project)."
     }
 
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "A file: its outline, or, with query, the project to search."},
-                "query": {"type": "string", "description": "Search the workspace's symbols by name."}
+                "path": {"type": "string", "description": "A file: its outline; with query, where to search."},
+                "query": {"type": "string", "description": "A symbol's name, or its name path; part of a name finds those that have it."}
             }
         })
     }
@@ -350,18 +417,31 @@ impl Tool for Symbols {
         let a: SymbolsArgs = parse(input)?;
         match (&a.path, &a.query) {
             (None, None) => Err("invalid input: give a path (an outline) or a query".into()),
-            (Some(p), q) => {
+            (Some(p), None) => {
                 let path = ctx.resolve(p);
-                let summary = match q {
-                    None => format!("outline of {}", path.display()),
-                    Some(q) => format!("symbols matching `{q}` in {}'s project", path.display()),
-                };
+                let summary = format!("outline of {}", path.display());
                 plan_read(&self.0, path, summary)
             }
-            (None, Some(q)) => Ok(Plan {
-                summary: format!("workspace symbols matching `{q}`"),
-                ..Default::default()
-            }),
+            (p, Some(q)) => {
+                let what = format!("symbols matching `{q}`");
+                // A file stands for its project, which is what is looked through.
+                let of = p
+                    .as_deref()
+                    .map(|p| match super::names::folder(ctx, Some(p)) {
+                        true => p.to_string(),
+                        false => super::names::project_of(&ctx.resolve(p))
+                            .display()
+                            .to_string(),
+                    });
+                match super::names::plan(&self.0, ctx, of.as_deref(), what.clone()) {
+                    // No project here: the server that is up is asked, as it always was.
+                    Err(_) if p.is_none() => Ok(Plan {
+                        summary: what,
+                        ..Default::default()
+                    }),
+                    r => r,
+                }
+            }
         }
     }
 
@@ -370,48 +450,33 @@ impl Tool for Symbols {
         Box::pin(async move {
             let a: SymbolsArgs = parse(&input).map_err(ToolFailure::new)?;
             let reader = board.readable(&ctx);
-            let at = match &a.path {
-                Some(p) => {
+            let (path, query) = (a.path.as_deref(), a.query.as_deref());
+            match (path, query) {
+                (Some(p), None) => {
                     let at = board.asked(&ctx.resolve(p)).await?;
-                    if a.query.is_none() {
-                        return outline(&board, &at).await;
-                    }
-                    Some(at)
+                    return outline(&board, &at).await;
                 }
-                None => None,
-            };
-            let live = match &at {
-                Some(at) => at.live.clone(),
-                None => board
-                    .up()
-                    .into_iter()
-                    .max_by_key(|l| *super::lock(&l.last_used))
-                    .ok_or(
-                        "no language server is connected yet: give a path in the project to search",
-                    )?,
-            };
-            // With no file of a checkout to lay over, the search is main's: what is laid over is put back first.
-            let _main = match &at {
-                Some(_) => None,
-                None => Some(board.hold(&live, &Default::default()).await?),
-            };
+                (path, Some(q)) => {
+                    if let Some(found) = by_name(&board, &ctx, path, q).await? {
+                        return Ok((found, None));
+                    }
+                }
+                (None, None) => {}
+            }
+            let live = board
+                .up()
+                .into_iter()
+                .max_by_key(|l| *super::lock(&l.last_used))
+                .ok_or(
+                    "no language server is connected yet: give a path in the project to search",
+                )?;
+            // The search is main's: what is laid over the server is put back first.
+            let _main = board.hold(&live, &Default::default()).await?;
             let q = a.query.unwrap_or_default();
-            let mut found = board
+            let found = board
                 .call(&live, "workspace/symbol", live.client.workspace_symbols(&q))
                 .await?;
             let mut meta = json!({"server": live.server(), "root": live.root()});
-            let mut root = live.root();
-            if let Some(at) = &at {
-                let paths = found.iter().map(|s| path_of(&s.location.uri)).collect();
-                let mut here = at.view.paths(paths, &reader).await.into_iter();
-                found.retain_mut(|s| {
-                    let p = here.next().flatten();
-                    let uri = p.and_then(|p| theseus_lsp::uri::from_path(&p));
-                    uri.map(|u| s.location.uri = u).is_some()
-                });
-                at.view.marked(&mut meta);
-                root = at.view.root(&at.live);
-            }
             // The server names any file it likes: one this session may not read is not named, nor its symbols.
             let (found, left) = readable_symbols(found, &reader).await;
             meta["left_out"] = json!(left);
@@ -419,7 +484,7 @@ impl Tool for Symbols {
             let mut out = vec![format!(
                 "{} matching `{q}` in {} ({}):",
                 crate::narrative::count(found.len() as u64, "symbol", "symbols"),
-                root.display(),
+                live.root().display(),
                 live.server()
             )];
             for s in found.iter().take(MAX_SYMBOLS) {
@@ -449,13 +514,66 @@ impl Tool for Symbols {
             if left > 0 {
                 out.push(super::readable::left_out(left));
             }
-            let mut text = out.join("\n");
-            if let Some(at) = &at {
-                text = at.answer(text).await?;
-            }
+            let text = out.join("\n");
             Ok((ToolOutput { text, meta }, None))
         })
     }
+}
+
+/// `lsp.symbols` with a query: where the symbols of that name are, or, when none is, those with it in their names, by
+/// `names`, which asks no server for its whole project (issue 162). None when the call names no project and the session is in
+/// none: the server that is up is asked then.
+async fn by_name(
+    board: &Arc<Board>,
+    ctx: &ToolCtx,
+    path: Option<&str>,
+    q: &str,
+) -> Result<Option<ToolOutput>, ToolFailure> {
+    let root = match path.filter(|_| !super::names::folder(ctx, path)) {
+        // A file stands for its project.
+        Some(p) => super::names::project_of(&ctx.resolve(p)),
+        None => match super::names::place(board, ctx, path) {
+            Ok(root) => root,
+            Err(_) => return Ok(None),
+        },
+    };
+    let q = [q.to_string()];
+    let mut hunt = board.hunt(ctx, root.clone(), &q, false).await?;
+    let whole = !hunt.names[0].defs.is_empty();
+    if !whole {
+        hunt = board.hunt(ctx, root, &q, true).await?;
+    }
+    let named = &hunt.names[0];
+    if named.defs.is_empty() {
+        return Err(ToolFailure::new(hunt.none(named)));
+    }
+    let mut out = vec![format!(
+        "{} {} `{}` under {}:",
+        crate::narrative::count(named.defs.len() as u64, "symbol", "symbols"),
+        if whole { "named" } else { "matching" },
+        q[0],
+        hunt.root.display()
+    )];
+    out.extend(
+        named
+            .defs
+            .iter()
+            .take(MAX_SYMBOLS)
+            .map(super::names::Def::said),
+    );
+    if named.defs.len() > MAX_SYMBOLS {
+        out.push(format!(
+            "…[{} more not shown: a longer query narrows them]",
+            named.defs.len() - MAX_SYMBOLS
+        ));
+    }
+    out.extend(named.left());
+    out.extend(hunt.from.iter().cloned());
+    let d = &named.defs[0];
+    Ok(Some(ToolOutput {
+        text: out.join("\n"),
+        meta: json!({"server": d.server, "root": d.root, "count": named.defs.len()}),
+    }))
 }
 
 /// The symbols in files this session may read (`readable`), and how many were left out. Off the runtime's workers.
