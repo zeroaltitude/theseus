@@ -661,13 +661,18 @@ async fn what_he_has_scheduled_is_on_his_list_with_the_reminder_the_turn_set() {
 /// once, whichever of the two the call names; and one that is to take a turn stays, with no second one at the date.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
-    for (there, only_says, name) in [
-        ("D1", true, "Dentist"),
-        ("T1", true, "Dentist"),
-        ("D1", false, "Dentist"),
+    for (there, only_says, name, says_the_date) in [
+        ("D1", true, "Dentist", true),
+        ("T1", true, "Dentist", true),
+        ("D1", false, "Dentist", true),
         // A title with no long word in it is the same thing all the same (review 8).
-        ("D1", true, "PT"),
-        ("T1", true, "PT"),
+        ("D1", true, "PT", true),
+        ("T1", true, "PT", true),
+        // Nor does he have to say its date again (review 12).
+        ("D1", true, "Dentist", false),
+        ("T1", true, "Dentist", false),
+        ("D1", false, "Dentist", false),
+        ("T1", false, "Dentist", false),
     ] {
         let day = |n: u64| {
             let l = crate::wake::local(theseus_protocol::now_unix_ms() + n * 86_400_000);
@@ -676,8 +681,12 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
         let j = jev();
         j.script("same", Jev::Noul(0.95));
         j.script("reminded", Jev::Noul(0.95));
-        let one = json!({"piece": name, "title": name, "when": format!("{} 23:00", day(4)),
-                         "remind": "", "there": there, "kind": "appointments"});
+        let (when, remind) = match says_the_date {
+            true => (format!("{} 23:00", day(4)), String::new()),
+            false => (String::new(), format!("{} 10:00", day(3))),
+        };
+        let one = json!({"piece": name, "title": name, "when": when,
+                         "remind": remind, "there": there, "kind": "appointments"});
         let r = rig_judged(
             &j,
             move |req| {
@@ -706,7 +715,11 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
             false => "Dentist at three.".into(),
         };
         until(&r, "one reminder", || reminders(&r) == [wants.as_str()]).await;
-        assert_eq!(planned(&r).len(), 1, "{there} {only_says} {name}");
+        let all = planned(&r);
+        assert_eq!(all.len(), 1, "{there} {only_says} {name}");
+        // What stays the conversation's is known on the task, which promises no silence then.
+        let help = crate::project::more::get(&r.core.store, &all[0].id).unwrap();
+        assert_eq!(help.help.unwrap().apart, !only_says);
     }
 }
 
