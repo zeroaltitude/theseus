@@ -918,16 +918,19 @@ step 8, after the card.
   session; the whole id; the newest version, and his message not older than it; nothing the turn admitted from
   outside or from another person; his mark, in person, of the current exchange of this session; his message's
   one-use receipt not spent; and the owner alone. A narrowing keeps the objective word for word and adds his whole
-  message beside it, never a part the model chose; his words are kept by reference (`task.words.<id>.<version>`).
+  message beside it, never a part the model chose; the change's `task.updated` row names his message.
+  Which message asks is the harness's to say, not the model's, which sees no message's id: the newest the turn has
+  read. The harness writes the text too, for a call that says `narrows` with an empty patch: a model is not always
+  shown the whole objective. (Both found on a scratch daemon with a real model: before, none was ever judged.)
   The kind the model declares is only its label: the judgment is `task_words.v1`'s, asked at the gate of a
-  `task.update` that names his message, only when `addressed_task` names exactly one task and the message is his
+  `task.update` that says it narrows, only when `addressed_task` names exactly one task and the message is his
   in person; it reads his message alone and the task, nothing of the proposal, and answers `restricts`, `pauses`,
   `resumes` or `other` (kept as `task.judged.<node>`). Outside text is judged from the current exchange's nodes and
   the turn's view, failing closed; one message spends one receipt (`task.receipt.<node>`), under a lock keyed by
   the message. A clean narrowing applies with no card,
   made as every change of a task is: the owner is told, and it has Undo. Anything else keeps its card, and the
   `task.change_proposed` row says why (`words.card`: `no_judgment`, `misjudged`, `outside`, `spent`, `off`, …; one
-  that names his message but no kind is `no_words`). `[judge.packs."task_words.v1"] rung = "off"`, or its rollback,
+  with no message of his is `no_words`). `[judge.packs."task_words.v1"] rung = "off"`, or its rollback,
   puts every change back on a card. **Only narrowing can act**: a pause still goes to the card (the judge records
   `pauses`, but the durable cardless pause path is not built), and a resume keeps its card in every state: it
   starts work again.

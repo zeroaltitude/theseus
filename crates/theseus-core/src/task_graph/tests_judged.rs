@@ -19,7 +19,7 @@ use crate::approval::{Client, Surface};
 use crate::exchange::{Exchange, Opener, OwnerMark, Peer, OWNER};
 use crate::judge::task_words::PACK;
 use crate::peer_proc::Behind;
-use crate::task_graph::words::{applies, Ask, Evidence, Operation, Why, Words};
+use crate::task_graph::words::{applies, Ask, Evidence, Operation, Why};
 use crate::task_graph::{NewTask, TaskOrigin, TaskRecord, TaskState};
 use crate::view_gate::{present, Input, OwnerMarks};
 
@@ -178,9 +178,6 @@ impl Evidence for Clean {
     fn outside(&self) -> bool {
         self.outside
     }
-    fn words(&self, _: &str, _: u64) -> anyhow::Result<Option<Words>> {
-        Ok(None)
-    }
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         Some(JudgedChange {
             node: node.into(),
@@ -295,8 +292,7 @@ fn every_trap_and_every_pause_or_resume_through_update_keeps_the_card() {
 
 // ---- through the tool's own path, over real turns ---------------------------
 
-/// A model that, asked once, calls `task.update` with each of `calls`,
-/// naming the newest message of the session; before it answers, the judge's
+/// A model that, asked once, calls `task.update` with each of `calls`; before it answers, the judge's
 /// answer for that message is kept (as the gate's ask keeps it).
 struct Judging {
     store: crate::store::Store,
@@ -308,6 +304,20 @@ struct Judging {
     latch: Mutex<bool>,
     /// The messages of the last request it was sent, as JSON.
     last: Mutex<String>,
+    /// Where it waits, before its calls, for Jev to have said which task the message addresses (a model takes longer).
+    heard: Mutex<Option<Arc<crate::rpc::Core>>>,
+}
+
+/// Wait for `there`, which comes: half a minute without it is a fault, said as `what`.
+async fn comes(what: &str, there: impl Fn() -> bool) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while !there() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "it never came: {what}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
 }
 
 impl Judging {
@@ -366,16 +376,21 @@ impl crate::provider::Provider for Judging {
             *self.last.lock().unwrap() = serde_json::to_string(&req.messages).unwrap_or_default();
             let session = self.session.lock().unwrap().take();
             let calls = std::mem::take(&mut *self.calls.lock().unwrap());
-            let node = session.and_then(|s| self.prepare(&s));
+            let node = session.as_ref().and_then(|s| self.prepare(s));
+            let heard = self.heard.lock().unwrap().take();
+            if let (Some(core), Some(s), Some(n)) = (heard, &session, &node) {
+                let judge = &core.runner.judge;
+                comes("which task he means", || {
+                    judge.addressed_task(s, n).is_some()
+                })
+                .await;
+            }
             let answer = match node {
-                Some(node) if !calls.is_empty() => {
+                Some(_) if !calls.is_empty() => {
                     let named: Vec<(String, Value)> = calls
                         .into_iter()
                         .enumerate()
-                        .map(|(i, mut c)| {
-                            c["said"] = node.clone().into();
-                            (format!("t_{i}"), c)
-                        })
+                        .map(|(i, c)| (format!("t_{i}"), c))
                         .collect();
                     let refs: Vec<(&str, &str, Value)> = named
                         .iter()
@@ -431,6 +446,13 @@ fn judging_core() -> (tempfile::TempDir, Arc<crate::rpc::Core>, Arc<Judging>) {
 fn judging_core_with(
     tweak: impl FnOnce(&mut crate::Config),
 ) -> (tempfile::TempDir, Arc<crate::rpc::Core>, Arc<Judging>) {
+    judging_core_on(tweak, |_| {})
+}
+
+fn judging_core_on(
+    tweak: impl FnOnce(&mut crate::Config),
+    parts: impl FnOnce(&mut crate::rpc::Parts),
+) -> (tempfile::TempDir, Arc<crate::rpc::Core>, Arc<Judging>) {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = crate::Config::example();
     tweak(&mut cfg);
@@ -443,9 +465,11 @@ fn judging_core_with(
         judged: Default::default(),
         latch: Default::default(),
         last: Default::default(),
+        heard: Default::default(),
     });
-    let core =
-        crate::rpc::Core::build(crate::rpc::Parts::for_tests(cfg, model.clone(), store)).unwrap();
+    let mut p = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
+    parts(&mut p);
+    let core = crate::rpc::Core::build(p).unwrap();
     tokio::spawn(crate::harness::drive(core.clone()));
     core.store
         .append(&[NewRecord::bytes(
@@ -564,12 +588,12 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
         (2, new.as_str()),
         "applied once"
     );
-    // His words are kept behind the version they made.
-    let behind = crate::task_graph::words::words(&core.store, TASK, 2)
-        .unwrap()
-        .expect("his words, by reference");
-    assert_eq!((behind.kind, behind.carded), (Kind::Narrows, false));
-    let r = receipt(&core.store, &behind.node)
+    // The change's row names his message, and its receipt is spent.
+    let changed = crate::test_support::ledger_rows_100k(&core, "task.updated");
+    let named = changed
+        .iter()
+        .find_map(|r| r.data["words"]["said"].as_str());
+    let r = receipt(&core.store, named.expect("his message, by reference"))
         .unwrap()
         .expect("the receipt is spent");
     assert_eq!((r.base_version, r.acting), (1, true));
@@ -1130,6 +1154,126 @@ async fn a_rollback_between_the_gate_and_the_lock_is_honoured() {
         receipt(&core.store, &node).unwrap().is_none(),
         "nothing spent"
     );
+}
+
+/// A message of his that comes between the gate and the lock, which the turn has not read, may take the first one back:
+/// the run finds it waiting, and nothing changes and nothing is spent (issue 176).
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_message_of_his_that_waits_keeps_the_task_as_it_was() {
+    let (_dir, core, model) = judging_core();
+    let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
+    let first = submit(&core, owner(), "hello", None).await;
+    let said = "make it the north side only";
+    let new = format!("{}; {said}", before.objective);
+    model.next(
+        &first.session_id,
+        vec![narrow(&new)],
+        Some((Operation::Restricts, true)),
+    );
+    let held = core.store.lock_task(TASK);
+    let send = |text: &'static str| {
+        let (c, sid) = (core.clone(), first.session_id.clone());
+        tokio::spawn(async move { submit(&c, owner(), text, Some(&sid)).await })
+    };
+    let turn = send(said);
+    comes("the run at the task's lock", || {
+        core.store.task_writers_waiting() > 0
+    })
+    .await;
+    let second = send("no, leave it as it was");
+    let steers = &core.runner.tools.job_waits.steers;
+    comes("his second message", || {
+        (steers.get(&first.session_id)).is_some_and(|s| s.pending())
+    })
+    .await;
+    drop(held);
+    turn.await.unwrap();
+    second.await.unwrap();
+    let now = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
+    assert_eq!((now.version, &now.objective), (1, &before.objective));
+    assert!(proposed(&core).is_empty(), "the gate had let it run");
+    for (_, n) in core.store.session_nodes(&first.session_id).unwrap() {
+        assert!(receipt(&core.store, &n.id).unwrap().is_none());
+    }
+}
+
+/// From the model's call to the change, with nothing planted (issue 176): he speaks of a run he started, Jev names the
+/// run, the call says `narrows` and no more, the harness writes the text, and Jev is asked of his words once. Where he
+/// says they narrow, the change applies with no card. Where he does not, the card shows that text, and his yes makes it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_own_words_change_his_run_from_the_call_to_the_change() {
+    use theseus_judge::fake::{FakeJev, Scripted as Jev};
+    for (says, carded) in [("restricts", false), ("other", true)] {
+        let jev = FakeJev::start().unwrap();
+        let base = jev.base();
+        let (_dir, core, model) = judging_core_on(
+            |c| {
+                c.memory.mode = crate::config::MemoryMode::Off;
+                c.judge.enabled = true;
+                c.judge.api_base = base;
+            },
+            |p| p.secrets = crate::tests_judge::board(),
+        );
+        crate::tests_judge::warm(&core);
+        let first = submit(&core, owner(), "hello", None).await;
+        let start = theseus_protocol::task_start::TaskStartParams {
+            brief: "Write down the state of the moorings on both quays".into(),
+            home: Some(first.session_id.clone()),
+            start_after_ms: Some(7_200_000),
+            ..Default::default()
+        };
+        let who = crate::approval::Answerer {
+            label: "the CLI".into(),
+            surface: Surface::Cli,
+            discord: None,
+            agent: None,
+        };
+        let run = core.task_start(&start, who).unwrap();
+        let id = crate::task_graph::of_session(&run.session_id);
+        let task = || crate::task_graph::get(&core.store, &id).unwrap().unwrap();
+        let before = task();
+        // His message must be newer than the run's record, which are both told in milliseconds.
+        comes("the next millisecond", || {
+            theseus_protocol::now_unix_ms() > before.updated_at_ms
+        })
+        .await;
+        let choice = |option: &str| Jev::Choice {
+            option: option.into(),
+            confidence: 0.98,
+        };
+        jev.script("addressed_task", choice(&id));
+        jev.script(crate::judge::task_words::CHANGE, choice(says));
+        let said = "make it the north quay only";
+        let new = format!("{}; {said}", before.objective);
+        let call = json!({"id": id, "version": before.version, "patch": {}, "kind": "narrows"});
+        model.next(&first.session_id, vec![call], None);
+        *model.heard.lock().unwrap() = Some(core.clone());
+        let res = submit(&core, owner(), said, Some(&first.session_id)).await;
+        assert_eq!(res.awaiting_confirm.is_some(), carded, "{says}");
+        if let Some(card) = &res.awaiting_confirm {
+            assert_eq!(proposed(&core)[0]["card"], "misjudged");
+            let shown = task().proposal.and_then(|p| p.objective);
+            assert_eq!(shown.as_deref(), Some(new.as_str()));
+            assert_eq!(task().objective, before.objective, "not yet");
+            core.confirm_action(card, true, None, "test").unwrap();
+            comes("the change he said yes to", || task().objective == new).await;
+        }
+        let now = task();
+        assert_eq!((now.objective, now.proposal.is_some()), (new, false));
+        let asked = |s: &&theseus_judge::fake::Seen| {
+            let q = s.body["questions"].as_object().unwrap();
+            q.keys().any(|q| q.starts_with(PACK))
+        };
+        assert_eq!(jev.seen().iter().filter(asked).count(), 1);
+    }
+}
+
+/// A card raised before the harness took his message itself has `said` in its call, and his yes still runs it.
+#[test]
+fn a_call_from_before_that_names_a_message_is_still_read() {
+    let mut call = narrow("less");
+    call["said"] = json!("msg_1");
+    assert!(crate::task_graph::tools::update_in(&call).is_ok());
 }
 
 /// Review 2, item 2, through a real view-mode turn: the place's earlier

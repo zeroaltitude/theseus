@@ -922,7 +922,8 @@ impl JudgeService {
             .ok()
     }
 
-    /// The session's live tasks, oldest first: each one's id, its brief's
+    /// The session's live tasks, oldest first: each one's id in the task graph (what `addressed_task` answers is
+    /// looked up there), its brief's
     /// first line, and its state. A task whose brief cannot be read shows
     /// its title.
     fn live_tasks(&self, kernel: &Kernel, execution_id: &str) -> Vec<TaskInput> {
@@ -945,7 +946,7 @@ impl JudgeService {
                     .and_then(|ns| ns.into_iter().find_map(|(_, n)| brief_of(&n)))
                     .unwrap_or_default();
                 TaskInput {
-                    id: crate::task::short(&e.session_id),
+                    id: crate::task_graph::of_session(&e.session_id),
                     brief,
                     state: e.state.as_str().into(),
                 }

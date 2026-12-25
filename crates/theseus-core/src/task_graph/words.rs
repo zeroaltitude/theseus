@@ -8,8 +8,9 @@
 //!
 //! **What only narrows a task, in his own words, needs no card** (issue 176):
 //! the change is made, he is told, and it has Undo as every change of a task
-//! has (`project::acts`). The conversation model proposes through `task.update`, naming his message
-//! (`said`) and the change's kind (`kind`), but the kind is the proposing
+//! has (`project::acts`). The conversation model proposes through `task.update` with the change's
+//! kind (`kind`) and an empty patch; which message asks it is the harness's to say, his newest
+//! ([`Records::said`]), and so is the text (`tools::in_his_words`). The kind is the proposing
 //! model's own label ("Also deploy to production" appended under `narrows`
 //! widens it). So the first check is an independent typed judgment of this
 //! exact message, `task_words.v1`'s, asked at the call's gate and kept for
@@ -37,30 +38,21 @@
 //!   ride an "ok" of his, and a part of his words cannot be taken out of what
 //!   he said ("delete the old charts" from "don't delete the old charts").
 //!
-//! The words are kept by reference, never by text, in a small META record,
-//! `task.words.<id>.<version>`; a proposal that named his words and fell to
-//! the card says why in its `task.change_proposed` row (`words`), so the cards
-//! are counted. No stored
-//! record gains a field. A pause is not offered by `task.update`: the
+//! The change's `task.updated` row names his message, never its text; a
+//! proposal that said its kind and fell to the card says why in its
+//! `task.change_proposed` row (`words`), so the cards are counted. A pause is not offered by `task.update`: the
 //! owner's own `task.pause` is the durable one.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use theseus_memory::gate::Present;
-use theseus_store::{kinds, NewRecord};
 
-use super::{TaskRecord, TaskState};
+use super::TaskRecord;
 use crate::exchange::{Exchange, OwnerMark, OWNER};
 use crate::toolrun::TurnCtx;
 
-/// The words behind a change: `task.words.<id>.<version>`.
-pub const WORDS_PREFIX: &str = "task.words.";
 /// The shortest message a narrowing adds, in characters.
 pub const QUOTE_MIN: usize = 3;
-
-pub fn words_key(task: &str, version: u64) -> String {
-    format!("{WORDS_PREFIX}{task}.{version}")
-}
 
 /// What a proposed change does to the owner's task, as the model declares it.
 /// `pauses` and `resumes` are read, never offered: the tool's schema names
@@ -86,36 +78,6 @@ impl Kind {
             Kind::Replaces => "replaces",
         }
     }
-}
-
-/// The words behind one version of a task: by reference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Words {
-    pub task: String,
-    /// The version the change made, and the one it was based on.
-    pub version: u64,
-    pub from: u64,
-    /// His message, and the exchange it was of.
-    pub node: String,
-    pub turn: String,
-    /// The session whose model proposed it.
-    pub session: String,
-    pub kind: Kind,
-    /// It went by the card (his yes), not by his words alone.
-    pub carded: bool,
-    /// For a pause: the state it paused. Read only: no pause is offered now.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub before: Option<TaskState>,
-    pub at_ms: u64,
-}
-
-pub fn words_record(w: &Words) -> Result<NewRecord> {
-    NewRecord::json(kinds::META, Some(&words_key(&w.task, w.version)), w)
-}
-
-/// The words behind `version` of `task`, when any were kept.
-pub fn words(store: &crate::store::Store, task: &str, version: u64) -> Result<Option<Words>> {
-    store.get_meta::<Words>(&words_key(task, version))
 }
 
 /// What an independent judge said one message of the owner's asks of one
@@ -161,7 +123,7 @@ pub fn judged_change(store: &crate::store::Store, node: &str) -> Option<JudgedCh
 /// Why a change falls to the card.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {
-    /// The call names no message of his, or no kind.
+    /// The turn read no message of his (or one waits that it has not read), or the call says no kind.
     NoWords,
     /// No independent judgment is recorded for his message.
     NoJudgment,
@@ -257,8 +219,6 @@ pub trait Evidence {
     fn text(&self, node: &str) -> Result<Option<String>>;
     /// Text from outside was read since his last message.
     fn outside(&self) -> bool;
-    /// The words kept for a version of a task.
-    fn words(&self, task: &str, version: u64) -> Result<Option<Words>>;
     /// The independent judgment recorded for the message `node`.
     fn judged(&self, node: &str) -> Option<JudgedChange>;
     /// The message `node` has authorised a change already, or its receipt
@@ -501,6 +461,11 @@ impl<'a> Records<'a> {
             waiting: (tc.steers.get(tc.session_id)).is_some_and(|s| s.pending()),
         }
     }
+
+    /// The message a change of this turn is asked in: [`Evidence::newest`], none where it cannot be read.
+    pub fn said(&self) -> Option<String> {
+        self.newest().ok().flatten()
+    }
 }
 
 impl Evidence for Records<'_> {
@@ -563,10 +528,6 @@ impl Evidence for Records<'_> {
 
     fn outside(&self) -> bool {
         self.outside
-    }
-
-    fn words(&self, task: &str, version: u64) -> Result<Option<Words>> {
-        words(self.store, task, version)
     }
 
     fn judged(&self, node: &str) -> Option<JudgedChange> {
