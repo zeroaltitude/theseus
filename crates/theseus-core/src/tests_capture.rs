@@ -623,12 +623,11 @@ async fn the_notice_and_the_ask_reach_the_sessions_watchers() {
 }
 
 /// The inbound batch's cost is split between its packs by question count, at
-/// unequal weights: `classify.v4` and `directive.v3` ride one call (since
-/// `role.v1` left the batch, issue 44, they are its two packs), each row
-/// names that call, and the two costs are the call's, split as
-/// `batch::shares` splits it.
+/// unequal weights: `classify.v6`, `directive.v3` and `todo.v1` (issue 167)
+/// ride one call, each row names that call, and their costs are the call's,
+/// split as `batch::shares` splits it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_batchs_two_packs_split_its_cost_by_question_count() {
+async fn the_batchs_packs_split_its_cost_by_question_count() {
     let jev = FakeJev::start().unwrap();
     hears(&jev, "none", 0.9, ("session", 0.9));
     let r = rig_capture(&jev, 1);
@@ -638,23 +637,23 @@ async fn the_batchs_two_packs_split_its_cost_by_question_count() {
             .into_iter()
             .find(|d| d["pack"] == pack)
     };
-    until("both rows", || {
-        of("classify.v6").is_some() && of("directive.v3").is_some()
-    })
-    .await;
-    let (c, d) = (of("classify.v6").unwrap(), of("directive.v3").unwrap());
-    assert_eq!(c["call"]["id"], d["call"]["id"], "one call");
-    assert_eq!(c["call"]["packs"], 2, "{c}");
-    let (qc, qd) = (
-        c["questions"].as_u64().unwrap() as usize,
-        d["questions"].as_u64().unwrap() as usize,
+    const PACKS: [&str; 3] = ["classify.v6", "directive.v3", "todo.v1"];
+    until("a row each", || PACKS.iter().all(|p| of(p).is_some())).await;
+    let all = PACKS.map(|p| of(p).unwrap());
+    let n = |d: &Value, k: &str| d[k].as_u64().unwrap();
+    for d in &all {
+        assert_eq!(d["call"]["id"], all[0]["call"]["id"], "one call");
+        assert_eq!(d["call"]["packs"], 3, "{d}");
+        assert!(n(d, "questions") > 0 && n(d, "cost_micros") > 0, "{d}");
+    }
+    let asked = all.each_ref().map(|d| n(d, "questions") as usize);
+    let costs = all.each_ref().map(|d| n(d, "cost_micros"));
+    assert!(
+        asked[0] > asked[1] && costs[0] > costs[1],
+        "{asked:?} {costs:?}"
     );
-    assert!(qc > qd && qd > 0, "{qc} {qd}");
-    assert_eq!(c["call"]["questions"].as_u64(), Some((qc + qd) as u64));
-    let (cc, cd) = (
-        c["cost_micros"].as_u64().unwrap(),
-        d["cost_micros"].as_u64().unwrap(),
-    );
-    assert!(cc > cd && cd > 0, "{cc} {cd}");
-    assert_eq!(theseus_judge::batch::shares(cc + cd, &[qc, qd]), [cc, cd]);
+    let whole: usize = asked.iter().sum();
+    assert_eq!(all[0]["call"]["questions"].as_u64(), Some(whole as u64));
+    let shares = theseus_judge::batch::shares(costs.iter().sum(), &asked);
+    assert_eq!(shares, costs);
 }

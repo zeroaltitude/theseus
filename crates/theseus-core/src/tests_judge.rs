@@ -302,6 +302,9 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once() {
             "allow_said.v1: live",
             "task_words.v1: live",
             "stuck.v1: live",
+            "filing.v1: live",
+            "todo.v1: live",
+            "help.v1: live",
         ]
     );
     assert_eq!((h.calls_today, h.failed_today), (1, 0));
@@ -525,6 +528,9 @@ async fn an_off_judge_or_pack_calls_nothing() {
             "allow_said.v1: live",
             "task_words.v1: live",
             "stuck.v1: live",
+            "filing.v1: live",
+            "todo.v1: live",
+            "help.v1: live",
         ]
     );
 }

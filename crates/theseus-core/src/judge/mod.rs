@@ -144,6 +144,8 @@ pub const WIRED: &[&str] = &[
     task_words::PACK,
     // Whether a turn whose checks keep failing is getting anywhere (issue 174).
     stuck::PACK,
+    // Which of his projects a task that a turn left in the Inbox is part of (issue 157).
+    filing::PACK,
     // What he mentions as his own to do, and what may be done about each thing (issue 167).
     help::TODO_PACK,
     help::PACK,

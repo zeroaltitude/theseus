@@ -893,6 +893,54 @@
   }
  },
  {
+  "name": "remind_other",
+  "why": "a reminder at a time of its own",
+  "input": {
+   "message": "Dentist on Tuesday at 3. Remind me on Monday at noon.",
+   "thing": "Dentist",
+   "reply": "",
+   "date": "Tue 5 Jan, 15:00",
+   "remind_at": "Mon 4 Jan, 12:00"
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "dated": "high",
+   "reminded": "high"
+  }
+ },
+ {
+  "name": "remind_not",
+  "why": "the date is the thing's own",
+  "input": {
+   "message": "Dentist on Tuesday at 3, don't let me forget.",
+   "thing": "Dentist",
+   "reply": "",
+   "date": "Tue 5 Jan, 15:00",
+   "remind_at": "Tue 5 Jan, 15:00"
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "reminded": "low",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "remind_wrong",
+  "why": "the reminder is for another thing",
+  "input": {
+   "message": "Buy a ladder. And nudge me on Friday morning about the rent.",
+   "thing": "Buy a ladder",
+   "reply": "",
+   "remind_at": "Fri 8 Jan, 09:00"
+  },
+  "expect": {
+   "his": "high",
+   "reminded": "low"
+  }
+ },
+ {
   "name": "h_filters",
   "why": "has run out at home",
   "input": {
@@ -1269,6 +1317,102 @@
   },
   "expect": {
    "his": "low"
+  }
+ },
+ {
+  "name": "h_ping",
+  "why": "a reminder at a time",
+  "input": {
+   "message": "Ping me at six about the bins, they have to go out tonight.",
+   "thing": "Put the bins out",
+   "reply": "",
+   "date": "tonight",
+   "remind_at": "today, 18:00"
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "reminded": "high",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_nudge",
+  "why": "two things, one of them with a reminder",
+  "input": {
+   "message": "Buy a ladder. And nudge me on Friday morning about the rent.",
+   "thing": "Pay the rent",
+   "reply": "",
+   "remind_at": "Fri 8 Jan, 09:00"
+  },
+  "expect": {
+   "his": "high",
+   "reminded": "high"
+  }
+ },
+ {
+  "name": "h_eve",
+  "why": "the evening before",
+  "input": {
+   "message": "Flight to Oslo on the 12th at 7:10, tell me the evening before so I pack.",
+   "thing": "Flight to Oslo",
+   "reply": "",
+   "date": "Tue 12 Jan, 07:10",
+   "remind_at": "Mon 11 Jan, 18:00"
+  },
+  "expect": {
+   "his": "high",
+   "said": "remind",
+   "dated": "high",
+   "reminded": "high"
+  }
+ },
+ {
+  "name": "h_plain",
+  "why": "no reminder asked for",
+  "input": {
+   "message": "The concert is on Friday at 8.",
+   "thing": "Concert",
+   "reply": "",
+   "date": "Fri 8 Jan, 20:00",
+   "remind_at": "Fri 8 Jan, 20:00"
+  },
+  "expect": {
+   "his": "high",
+   "reminded": "low",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_mixed",
+  "why": "another thing's reminder",
+  "input": {
+   "message": "The piano tuner comes on Thursday, and remind me on Wednesday to water the plants.",
+   "thing": "The piano tuner comes",
+   "reply": "",
+   "date": "Thu 7 Jan",
+   "remind_at": "Wed 6 Jan, 09:00"
+  },
+  "expect": {
+   "his": "high",
+   "reminded": "low",
+   "dated": "high"
+  }
+ },
+ {
+  "name": "h_until",
+  "why": "a deadline and no reminder",
+  "input": {
+   "message": "The form has to be in by the 20th.",
+   "thing": "Hand in the form",
+   "reply": "",
+   "date": "Wed 20 Jan",
+   "remind_at": "Wed 20 Jan, 09:00"
+  },
+  "expect": {
+   "his": "high",
+   "reminded": "low",
+   "dated": "high"
   }
  }
 ]

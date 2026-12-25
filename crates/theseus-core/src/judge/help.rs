@@ -131,7 +131,8 @@ impl JudgeService {
         if !self.reserve(&today, need) {
             return none(n);
         }
-        let urgency = Urgency::live(std::time::Duration::from_secs(self.cfg.total_secs));
+        let total = std::time::Duration::from_secs(self.cfg.total_secs);
+        let urgency = Urgency::live(total);
         let judged = built.judge.judge(DecisionPoint { asks, urgency }).await;
         let (mut spent, mut called, mut failed) = (0, false, false);
         for j in &judged {

@@ -259,6 +259,18 @@ impl Core {
         let done = e
             .as_ref()
             .is_some_and(|e| e.state == theseus_kernel::ExecState::Complete);
+        eprintln!(
+            "DBG {:?} {:?} nodes {:?}",
+            e.as_ref().map(|e| e.state),
+            said,
+            nodes
+                .iter()
+                .map(|(_, n)| format!("{:?}", n.body)
+                    .chars()
+                    .take(300)
+                    .collect::<String>())
+                .collect::<Vec<_>>()
+        );
         let text = match (&said, done) {
             (Some(t), true) => lines(t),
             _ => {
