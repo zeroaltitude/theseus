@@ -540,6 +540,37 @@ fn a_reminder_set_apart_is_not_promised_away() {
     );
 }
 
+/// KEY (review 13): what he asks for in a conversation takes the place of a reminder that was assumed, and is no second one at
+/// the same time; another time that he gave the task himself stays.
+#[test]
+fn a_reminder_set_apart_is_no_second_one() {
+    use HelpBy::{Assumed, Owner};
+    for (by, comes, stays) in [
+        (Assumed, NOW + 9_000, false),
+        (Owner, NOW + 9_000, false),
+        (Owner, NOW + 5_000, true),
+    ] {
+        let mut r = rig();
+        let mut n = mentioned("The dentist");
+        n.choices = vec![];
+        (n.help.by, n.help.remind) = (by, Some(RemindAt::At(NOW + 9_000)));
+        let c = r.noted("7", &[n]).told().unwrap().clone();
+        let id = c.lines[0].ids[0].clone();
+        let apart = Noted {
+            task: Some(id.clone()),
+            help: Help {
+                apart: true,
+                ..Help::default()
+            },
+            apart_at: Some(comes),
+            ..Noted::default()
+        };
+        r.noted("8", &[apart]);
+        let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
+        assert_eq!((h.apart, h.remind.is_some()), (true, stays), "{by:?}");
+    }
+}
+
 /// KEY (review 8): the button "At its time" is at its date from then on; a time that he says himself is that time.
 #[test]
 fn a_reminder_at_its_time_is_at_its_date() {
