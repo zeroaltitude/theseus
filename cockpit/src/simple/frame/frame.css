@@ -132,7 +132,8 @@ html.simple:root .op-pane[data-marked] > .panel { border-color: color-mix(in srg
 /* a row of work: its kind, its name, how it stands */
 .op-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .op-sub { display: flex; align-items: baseline; gap: 8px; margin-top: 1px; min-width: 0; }
-.op-sub > .wk-st { flex: none; align-self: center; }
+.op-sub > .wk-st { flex: none; align-self: center; max-width: 100%; white-space: normal; align-items: start; }
+.op-sub > .wk-st > .wk-mark { margin-top: 2px; flex: none; }
 .op-sub > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .op-head { display: block; overflow: hidden; text-overflow: ellipsis; }
 .op-head > b { margin-right: 4px; font-weight: 500; color: var(--color-ink-faint); }

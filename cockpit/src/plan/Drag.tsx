@@ -224,10 +224,11 @@ export function DragPlan({ records, his, next, projects, looked, open, chosen, o
 
 /** What he holds, beside the pointer (over the finger, which would cover it), and what letting go here does. */
 function Hand({ x, y, touch, title, drop }: Shown) {
+  const narrow = touch || innerWidth < 560
   const right = x > innerWidth - 260
   const words = !drop ? 'Hold it over a place' : 'act' in drop ? drop.words : drop.no
   return (
-    <div className="pl-hand" data-ok={drop && 'act' in drop ? '' : undefined} data-touch={touch ? '' : undefined} style={{ left: x, top: y, translate: `${right ? 'calc(-100% - 14px)' : '14px'} ${touch ? 'calc(-100% - 26px)' : '12px'}` }}>
+    <div className="pl-hand" data-ok={drop && 'act' in drop ? '' : undefined} data-touch={touch ? '' : undefined} style={{ left: narrow ? Math.max(133, Math.min(x, innerWidth - 133)) : x, top: y, translate: `${narrow ? '-50%' : right ? 'calc(-100% - 14px)' : '14px'} ${touch ? 'calc(-100% - 26px)' : '12px'}` }}>
       <b>{title}</b>
       {words && <span role="status">{words}</span>}
     </div>

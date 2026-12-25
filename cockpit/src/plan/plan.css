@@ -125,6 +125,7 @@ textarea.pl-field { resize: vertical; }
 /* A finger takes the grip; the line under it scrolls as ever. */
 .pl-grip { display: none; }
 @media (pointer: coarse) { .pl-grip { position: absolute; z-index: 2; right: 0; top: 0; bottom: 0; display: grid; place-items: center; width: 40px; color: var(--color-ink-faint); touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; } [data-line]:has(> .pl-grip) > button:first-of-type { padding-right: 42px; } }
+html[data-holding] .pl-quick { opacity: 0; }
 html[data-holding], html[data-holding] * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
 [data-line][data-held] { opacity: 0.45; }
 [data-into] { transition: background-color 90ms, box-shadow 90ms; }
