@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_judge::builders::HelpInput;
 use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
+use theseus_kernel::WakeRun;
 use theseus_protocol::help::{Help, HelpBy, HelpHow, RemindAt, Slot};
 use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
@@ -45,7 +46,7 @@ use crate::places::PlaceClass;
 use crate::rpc::Core;
 use crate::store::Store;
 use crate::task_graph as graph;
-use words::{There, Thing, Told};
+use words::{There, Thing, Told, Wake};
 
 const KEY: &str = "todo.heard";
 /// The lock its record is read and written under; taken with none held but the plan's.
@@ -345,15 +346,30 @@ impl Core {
         for mut i in things {
             let mut j = judged.next().ok_or(Not::Now("no_judgment"))?;
             let same = judged.by_ref().take(i.near.len()).collect::<Vec<_>>();
-            let same = i.near.iter().zip(same).filter(|(_, j)| j.same);
-            // A reminder that the turn set for this very thing is not set again.
+            let near = i.near.iter().zip(same).filter(|(_, j)| j.same);
+            let named = i.there.iter().filter(|_| j.same);
+            // A reminder that the turn set for this very thing is not set again. A thing with a date of its own is on his list
+            // all the same, and that reminder is its own from then on.
+            let mut all: Vec<&There> = Vec::new();
+            for x in named.chain(near.map(|(x, _)| x)) {
+                // Named by the call and found beside it: it is one.
+                if !all.contains(&x) {
+                    all.push(x);
+                }
+            }
             let (set, same): (Vec<&There>, Vec<&There>) =
-                same.map(|(x, _)| x).partition(|x| x.task.is_none());
-            if !set.is_empty() {
+                all.into_iter().partition(|x| x.task.is_none());
+            let takes = match &set[..] {
+                [one] if i.due.is_some() && j.dated => one.wake.clone(),
+                _ => None,
+            };
+            if !set.is_empty() && takes.is_none() {
                 continue;
             }
-            let named = i.there.as_ref().filter(|_| j.same);
-            let same: Vec<&There> = named.into_iter().chain(same).collect();
+            let same: Vec<There> = same.into_iter().cloned().collect();
+            if let Some(w) = &takes {
+                (i.remind, i.names_a_time, j.reminded) = (Some((w.at_ms, true)), true, true);
+            }
             if !same.is_empty() {
                 let at = i.remind.filter(|(ms, _)| j.reminded && j.his && *ms > now);
                 let on_list: Vec<&String> = (same.iter().filter_map(|x| x.task.as_ref()))
@@ -367,6 +383,7 @@ impl Core {
                             task: Some((*id).clone()),
                             title: i.title.clone(),
                             reminds: Some(ms),
+                            takes,
                             ..Noted::default()
                         });
                     }
@@ -383,7 +400,11 @@ impl Core {
                 (i.names_a_time, i.remind) = (true, at.filter(|_| one));
                 j.reminded = i.remind.is_some();
             }
-            noted.extend(self.noted(&i, &j, (read, &known, &kinds), now));
+            let one = self.noted(&i, &j, (read, &known, &kinds), now);
+            noted.extend(one.map(|n| Noted {
+                takes: takes.filter(|w| n.help.remind == Some(RemindAt::At(w.at_ms))),
+                ..n
+            }));
         }
         theseus_store::blocking(|| self.heard_written(h, read, worded, &noted))
             .map_err(unread)?
@@ -425,6 +446,7 @@ impl Core {
                 task: Some(t.id.clone()),
                 words: said_of(t, self.kernel.now_ms()),
                 over: t.state.is_closed(),
+                wake: None,
             });
             let free = !t.state.is_closed() && ToDo::of(&t.owner) != ToDo::Theseus;
             let unsaid = super::more::get(&self.store, &t.id)?.help.is_none();
@@ -441,6 +463,7 @@ impl Core {
                     task: Some(t.id.clone()),
                     words: t.title.clone(),
                     over: t.state.is_closed(),
+                    wake: None,
                 });
             }
         }
@@ -456,6 +479,13 @@ impl Core {
                         w.note
                     ),
                     over: false,
+                    // One that takes a turn of its own does more than remind, and stays what it is.
+                    wake: (w.run == WakeRun::Notice && w.repeat.is_none()).then(|| Wake {
+                        execution: e.id.clone(),
+                        id: w.id.clone(),
+                        at_ms: w.due_at_ms,
+                        note: w.note.clone(),
+                    }),
                 });
             }
         }
@@ -469,9 +499,11 @@ impl Core {
                 task: Some(t.id.clone()),
                 words: said_of(t, self.kernel.now_ms()),
                 over: false,
+                wake: None,
             })
             .collect();
-        let changed = did_of.iter().filter(|d| !d.new && !d.reminds);
+        // One whose change he has taken back is left as he has it now.
+        let changed = (did_of.iter()).filter(|d| !d.new && !d.reminds && d.as_left);
         let changed = changed.filter(|d| get(&d.id).is_some_and(|t| !t.state.is_closed()));
         let before = (open.iter().filter_map(|x| x.task.clone()))
             .chain(changed.map(|d| d.id.clone()))
@@ -695,6 +727,7 @@ impl Core {
         );
         let help = |remind: Option<RemindAt>, look: bool, by: HelpBy| Help {
             remind,
+            says: None,
             look,
             looks: u32::from(look),
             by,
@@ -760,6 +793,7 @@ impl Core {
             due_at_ms: due.map(|(ms, _)| ms),
             help: h,
             reminds: None,
+            takes: None,
             assumes,
             choices,
         })
@@ -803,6 +837,7 @@ impl Core {
         let mut post = None;
         let mut changes = vec![];
         let mut done = vec![];
+        let mut taken = vec![];
         let mut asked = 0;
         if !noted.is_empty() {
             let mut out = self
@@ -833,6 +868,7 @@ impl Core {
             let (more, said) = out.frame(&self.session_rec(session), session, &who)?;
             records.extend(more);
             changes = said;
+            taken = std::mem::take(&mut out.taken);
             done = out.changed;
         }
         records.push(worded.row(h, (noted.len(), asked), None)?);
@@ -841,6 +877,12 @@ impl Core {
         drop(plan);
         if let Some(a) = &post {
             self.outbox.posted(a);
+        }
+        for w in &taken {
+            // Its task reminds him then: once.
+            if let Err(e) = self.kernel.cancel_wake(&w.execution, &w.id, "Theseus") {
+                tracing::warn!(error = %format!("{e:#}"), wake = w.id, "a reminder that its task took over stands beside it");
+            }
         }
         let session = if read.shared { &home } else { &h.session };
         self.engine_wrote(session, &changes);

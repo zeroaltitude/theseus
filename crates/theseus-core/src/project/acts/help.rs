@@ -17,6 +17,7 @@ use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::{broken, named, no, Asked, Desk, Hand, No, World, Written};
 use crate::project::habits;
+use crate::project::heard::words::Wake;
 use crate::project::kept::{changes, Side, Undoing};
 use crate::project::look::{self, Ended, Looking, Looks};
 use crate::project::planned::by_id;
@@ -49,6 +50,8 @@ pub struct Noted {
     pub help: Help,
     /// Only this, of a task that stood on his list before: when he asks to be reminded of it.
     pub reminds: Option<u64>,
+    /// The reminder that the turn set for it, by its execution and id: it is the task's own from now on, and that one goes.
+    pub takes: Option<Wake>,
     /// What `help` goes by where it is assumed: it holds only while this still is.
     pub assumes: Option<HabitAnswer>,
     /// What he is asked about it, where nothing is assumed; none where nothing is asked.
@@ -65,12 +68,17 @@ pub fn noted(
     let mut d = Desk::new(w, tasks, hand, &Asked::default());
     d.helping.notes = true;
     let mut asks: Vec<PlanAsk> = Vec::new();
+    let mut taken: Vec<Wake> = Vec::new();
     for n in things {
         if let (Some(id), Some(ms)) = (&n.task, n.reminds) {
             let open = by_id(&d.now, id).is_some_and(|t| !t.state.is_closed());
             if open && hand.is_his_word() {
-                // One that he holds stays silent, and is not promised.
-                d.help_to(id, HelpHow::Remind, Some(RemindAt::At(ms))).ok();
+                // One that he holds stays silent, and is not promised: then the reminder of the turn's stands.
+                if d.help_to(id, HelpHow::Remind, Some(RemindAt::At(ms)))
+                    .is_ok()
+                {
+                    taken.extend(d.takes_wake(id, n.takes.as_ref())?);
+                }
             }
             continue;
         }
@@ -128,11 +136,13 @@ pub fn noted(
                 answered: None,
             });
         }
-        d.more.insert(id, m);
+        d.more.insert(id.clone(), m);
+        taken.extend(d.takes_wake(&id, n.takes.as_ref())?);
     }
     d.check()?;
     let mut out = d.done(None, &[])?;
     out.act = "note";
+    out.taken = taken;
     out.asks(asks);
     Ok(out)
 }
@@ -243,7 +253,7 @@ pub(super) fn beside_new(help: Option<&Help>, due: Option<u64>, now_ms: u64) -> 
 pub(in crate::project) fn became(
     was: &PlanMore,
     now: &PlanMore,
-    due: Option<u64>,
+    (due, theseus): (Option<u64>, bool),
 ) -> Option<String> {
     if was.help == now.help {
         return None;
@@ -269,7 +279,7 @@ pub(in crate::project) fn became(
     }
     let had = was.help.as_ref().is_some_and(|w| w.remind.is_some())
         || (was.help.is_none() && due.is_some());
-    if h.keeps() {
+    if h.keeps() && !theseus {
         out.push("only kept now, with nothing said of it".into());
     } else if had && h.remind.is_none() {
         out.push("without a reminder now".into());
@@ -296,6 +306,17 @@ impl Desk<'_> {
             ..Help::default()
         };
         Ok((kept, &n.choices))
+    }
+
+    /// The reminder `w`, that a turn set, is the one of `id` now, and says what it said.
+    fn takes_wake(&mut self, id: &str, w: Option<&Wake>) -> Result<Option<Wake>, No> {
+        let Some(w) = w else { return Ok(None) };
+        let mut m = self.beside(id)?;
+        if let Some(h) = &mut m.help {
+            h.says = Some(w.note.clone()).filter(|n| !n.trim().is_empty());
+        }
+        self.more.insert(id.into(), m);
+        Ok(Some(w.clone()))
     }
 
     fn looks(&self) -> Result<Looks, No> {
@@ -460,7 +481,7 @@ impl Desk<'_> {
                         h.looks += 1;
                     }
                     _ => {
-                        (h.remind, h.look) = (None, false);
+                        (h.remind, h.says, h.look) = (None, None, false);
                         let mut looks = self.looks()?;
                         if looks.get(id).is_some_and(|l| l.run.is_none()) {
                             looks.remove(id);
@@ -488,9 +509,12 @@ impl Desk<'_> {
             ));
         }
         self.open(id)?;
+        if self.get(id)?.kind != TaskKind::Item {
+            return no("a milestone reminds by its date, and a project's tasks by theirs");
+        }
         let mut m = self.beside(id)?;
         let mut h = m.help.unwrap_or_default();
-        (h.remind, h.by) = (None, HelpBy::Owner);
+        (h.remind, h.says, h.by) = (None, None, HelpBy::Owner);
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())
@@ -564,6 +588,7 @@ impl Desk<'_> {
             }
             m.help = Some(Help {
                 remind,
+                says: None,
                 look,
                 looks: u32::from(look),
                 by: HelpBy::Project,

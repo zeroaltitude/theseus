@@ -38,7 +38,7 @@ use theseus_kernel::{
 };
 use theseus_protocol::routines::{
     Carry, CatchUp, RoutineBlocked, RoutineInfo, RoutineSpec, RoutineStop, RunMark, RunRow, Speak,
-    BLOCKED_PREFIX, KEY_PREFIX, NOTHING_NEW, RUN_PREFIX,
+    WrittenRun, BLOCKED_PREFIX, KEY_PREFIX, NOTHING_NEW, RUN_PREFIX,
 };
 use theseus_protocol::LedgerKind;
 use theseus_store::{kinds, NewRecord, Store as _};
@@ -1024,13 +1024,14 @@ pub fn plan_written(
         return skipped("catch_up", None, spec.clone());
     }
     let mut next = spec.clone();
-    // A trial is none of the series' runs.
-    if !trial {
-        next.runs += 1;
-        next.written_ms.push(due.now_ms);
-        let old = next.written_ms.len().saturating_sub(WRITTEN_KEPT);
-        next.written_ms.drain(..old);
-    }
+    // A trial is none of the series' runs: it is run 0, as another routine's is.
+    next.runs += u32::from(!trial);
+    next.written.push(WrittenRun {
+        run: if trial { 0 } else { next.runs },
+        at_ms: due.now_ms,
+    });
+    let old = next.written.len().saturating_sub(WRITTEN_KEPT);
+    next.written.drain(..old);
     let post = env.target.clone().map(|target| Post {
         session_id: spec.session_id.clone(),
         execution_id: spec.execution_id.clone(),
@@ -1050,19 +1051,19 @@ pub const WRITTEN: &str = "written";
 pub const WRITTEN_SAYS: &str = "its week is written from the records";
 
 /// The most of them that a routine's record keeps.
-const WRITTEN_KEPT: usize = 60;
+const WRITTEN_KEPT: usize = 120;
 
 /// The weeks that were written, as rows beside the runs', the newest first.
 pub fn written_rows(env: &Env<'_>, spec: &RoutineSpec) -> Vec<RunRow> {
     let zone = &env.kernel.config().zone;
-    (spec.written_ms.iter().rev().zip(0..))
-        .map(|(at, before)| RunRow {
+    (spec.written.iter().rev())
+        .map(|w| RunRow {
             task: String::new(),
             short: String::new(),
-            run: spec.runs.saturating_sub(before),
+            run: w.run,
             state: "complete".into(),
-            started_ms: *at,
-            started_local: local(zone, *at, "%Y-%m-%d %H:%M:%S"),
+            started_ms: w.at_ms,
+            started_local: local(zone, w.at_ms, "%Y-%m-%d %H:%M:%S"),
             duration_ms: 0,
             cost_usd: 0.0,
             report: Some(WRITTEN_SAYS.into()),

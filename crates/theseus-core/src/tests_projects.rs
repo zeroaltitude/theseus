@@ -481,6 +481,21 @@ async fn the_review_is_written_from_the_records_and_costs_nothing() {
     let tried = rpc(&r.core, "routine.try", json!({"id": review}))
         .await
         .unwrap();
+    // One that was tried is run 0, and none of the series'.
+    let runs = rpc(&r.core, "routine.runs", json!({"id": review}))
+        .await
+        .unwrap();
+    let mut of: Vec<_> = runs["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["run"].clone())
+        .collect();
+    of.sort_by_key(|n| n.as_u64());
+    assert_eq!(
+        (of, runs["routine"]["runs"].clone()),
+        (vec![json!(0), json!(1)], json!(1))
+    );
     assert!(
         tried["task"].is_null() && tried["said"].is_string(),
         "{tried}"

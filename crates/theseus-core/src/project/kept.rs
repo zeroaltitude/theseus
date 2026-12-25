@@ -62,9 +62,9 @@ impl Side {
         }
     }
 
-    /// When it reminds him, as its date and what is done about it say.
-    fn reminder(&self) -> Option<u64> {
-        theseus_protocol::help::reminds_at(self.more.help.as_ref(), self.due_at_ms)
+    /// What was said of when it reminds him; that a date moves its reminder along is no such word.
+    fn reminder(&self) -> Option<theseus_protocol::help::RemindAt> {
+        self.more.help.as_ref()?.remind
     }
 
     /// `t` as the store has it, with its marks.
@@ -186,7 +186,7 @@ impl Side {
         out.extend(super::acts::help::became(
             &self.more,
             &now.more,
-            now.due_at_ms,
+            (now.due_at_ms, now.whose() == Some(THESEUS_DOES)),
         ));
         let others: Vec<&str> = [
             ("what it is for", self.objective != now.objective),
