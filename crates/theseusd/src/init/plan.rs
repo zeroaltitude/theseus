@@ -394,11 +394,10 @@ pub(super) fn run(args: &InitArgs, flags: &Named<'_>, ask: &mut dyn Ask) -> Resu
         service::write_unit(&unit, &named)?;
         service::start(cfg)?;
         ask.say(&format!("Theseus runs, with {}.", at.config.display()));
-        // An answer that does not come takes nothing from what the person has to hear: it runs all the same.
-        let answered = service::answers(cfg, ask);
+        // Before the question, which may take minutes or fail: it runs all the same, and this has to be heard.
         ask.say(&talk(cfg));
         ask.say(&tell::said(cfg, &at.config, &at.dir));
-        answered?;
+        service::answers(cfg, ask)?;
     }
     // What is left is looked at again: a start may have settled it, or not.
     let left = look(args, &at, &named, &Unit::installed()?)?.plan();

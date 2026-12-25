@@ -38,7 +38,8 @@ scripts/setup.sh --wait         # waits for its end, and says how it ended and w
 
 Tell your person how long the build takes when you give them the line with sudo, and that you will come back to them after it.
 Give `--wait` the longest time limit your tool has. It comes back after nine minutes, with 4, when the build is not over:
-give it again. Being cut off stops nothing but the waiting. The log has a line a minute, and long silences are normal.
+give it again. Being cut off stops nothing but the waiting. The log has a line a minute, and long silences are normal. `theseus init --apply` may
+take five minutes: that one works while you wait, so give it a limit that is long enough.
 
 `theseus init --keys` asks your person for their Anthropic API key, whether a task may start by itself, and for their
 Discord bot's token if they want Discord (Enter goes on without). For Discord it shows a code, which they send to their
@@ -52,7 +53,7 @@ requirement. Do not write the settings yourself, and do not write a service file
 
 `theseus init --apply` starts Theseus as a service, asks it one question and shows the answer. After that
 `theseus init --plan` has nothing `to do`. Then tell your person, in a few words: that it runs, and how to talk to it, by
-terminal, browser and their bot; **everything under "Tell your person"**, which `--apply` prints at its end and is true of this very
+terminal, browser and their bot; **everything under "Tell your person"**, which `--apply` prints and is true of this very
 machine (whether commands run in a sandbox, whether tasks ask first, what is off, what it does without asking); and what is still
 theirs, if anything is. Promise nothing about its safety that does not stand there.
 

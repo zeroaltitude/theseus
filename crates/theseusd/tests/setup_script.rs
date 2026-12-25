@@ -816,13 +816,18 @@ fn an_update_of_a_service_with_a_state_dir_is_the_plan_that_was_shown() {
         &r.at("bin/systemctl"),
         &STANDIN.replace(
             "systemctl) ",
-            "systemctl) [[ $* == *ExecStart* ]] && echo '{ path=/x/theseusd ; argv[]=/x/theseusd --state-dir /srv/t ; }'; ",
+            "systemctl) [[ $* == *ExecStart* ]] && echo '{ path=/x/theseusd ; argv[]=/x/theseusd --state-dir /srv/t --socket /srv/t.sock ; }'; ",
         ),
     );
     let ask = |a: &[&str]| r.agent(&[&["--no-build"], a].concat(), "/usr/bin:/bin");
     let id = ask(&["--plan", "--json"]).2.unwrap().id;
     let (code, out, _) = ask(&["--apply", &id, "--wait"]);
     assert!(code == 3 && r.at("prefix/theseusd").is_file(), "{out}");
+    let log = std::fs::read_to_string(r.at("home/.cache/theseus/setup/log")).unwrap();
+    assert!(
+        log.contains("  state dir: /srv/t\n") && log.contains("  socket:    /srv/t.sock\n"),
+        "{log}"
+    );
 }
 
 /// One setup at a time: while one works, a plan says so and a second is refused, and one that was cut off is said to be.

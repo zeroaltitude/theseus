@@ -278,12 +278,13 @@ On Linux with systemd (WSL2 included), with an Anthropic API key.
 It follows [docs/agent-setup.md](docs/agent-setup.md): it does the steps and asks you for two things in your own terminal,
 your password once, for a compiler, and your keys. It is told that a key works, never the key.
 
-**Yourself**, it is two commands from a checkout:
+**Yourself**, it is a few commands from a checkout:
 
 ```bash
 git clone https://github.com/zeroaltitude/theseus && cd theseus
 scripts/setup.sh --plan           # what this machine lacks, and what it would do; it changes nothing
-scripts/setup.sh --apply ID       # Rust and Node for you alone, the build (about 20 minutes on ten cores), the programs
+scripts/setup.sh --apply ID       # Rust and Node for you alone, the build, the programs: 20 to 30 minutes, in the background
+scripts/setup.sh --wait           # wait for its end, and hear how it ended
 ~/.local/bin/theseus init         # your key, Discord if you want it, and the start
 ```
 

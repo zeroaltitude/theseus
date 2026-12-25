@@ -194,7 +194,7 @@ including in a commit message, because it is stale by the next departure.
   (`gh issue list --json …`) as episodes of source `beads` and `github-issues`. It runs nothing and reaches no network:
   the caller hands it the JSON, so it can create, change or close nothing. `--include-retired` is off by default.
 - `setup.sh`: from a checkout to a running daemon: preflight, build, install, config, `theseusd check`, then `user-service.sh
-  install`. `setup-plan.sh` is its `--plan` and what `--apply` gets; `exec-flag.sh` reads the installed unit's command. The how-to is `docs/setup.md`; see "setup.sh" below.
+  install`. `setup-plan.sh` is its `--plan` and what `--apply` gets; `setup-run.sh` its work in the background and `--wait`; `exec-flag.sh` reads the installed unit's command. The how-to is `docs/setup.md`; see "setup.sh" below.
 
 `gate.sh` is a shared file: it changes only at a join, one change at a time.
 
@@ -635,7 +635,8 @@ it, takes the pin; the gate no longer relies on a start window to keep it from t
   and `theseus health` goes through `mask`.
 - **`--plan` and `--apply ID`** (issue 168; `setup-plan.sh`): the steps are `theseus_protocol::setup::SETUPS`'s, held by
   `setup_script.rs`; a new step goes there first. `--apply` asks nothing, and does nothing under another ID or while a step
-  of the person's comes first. With no config, no `--config` and no token file, a run ends after step 3: `theseus init`.
+  of the person's comes first. It then starts itself once more, apart from the shell and with the environment as it was given
+  (`BEFORE`): what the first process read off the service would else be taken for the person's. With no config, no `--config` and no token file, a run ends after step 3: `theseus init`.
 - **An installed service is read first** (`unit_flag`): an update goes on with its config, state dir, socket and token
   file, and leaves the service of a root-owned program, or of settings that are a note in 1Password, as it is (`KEPT`).
 - **Idempotent.** Binaries are compared with `cmp` and only a differing one is copied and renamed; a build whose stamp

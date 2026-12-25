@@ -3,7 +3,7 @@
 # no closed terminal and no agent's time limit ends a build, and comes back at once. `--wait` waits for its end and says how it
 # ended. One at a time for a person: two would build into one folder. Reading this file does nothing; setup.sh calls what is in it.
 
-# In it: began; pid, with when that process began; of, the checkout and the options; log; and at the end `ended`, the exit status and
+# In it: began; pid and work, the outer process and the work itself, each with when that process began; of, the checkout and the options; log; and at the end `ended`, the exit status and
 # the seconds taken.
 RUN_DIR=$HOME/.cache/theseus/setup
 WAIT="scripts/setup.sh --wait"
@@ -19,19 +19,23 @@ run_took() { echo $(($(date +%s) - $(cat "$RUN_DIR/began" 2>/dev/null || date +%
 began_at() { sed -n 's/^.*) [^ZX] //p' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f19; }
 # Whether one is under way. Its number may be another process's by now, which began at another moment.
 runs_now() {
-  local pid at
-  read -r pid at 2>/dev/null <"$RUN_DIR/pid" && [ -n "$at" ] && [ "$(began_at "$pid")" = "$at" ]
+  local f pid at
+  for f in pid work; do
+    read -r pid at 2>/dev/null <"$RUN_DIR/$f" && [ -n "$at" ] && [ "$(began_at "$pid")" = "$at" ] && return 0
+  done
+  return 1
 }
+work_is_mine() { echo "$$ $(began_at $$)" >"$RUN_DIR/work"; }
 
 run_start() { # run_start ARGS...: this script again with them, in a session of its own
   mkdir -p "$RUN_DIR" || stop_here 1 "Not started: $RUN_DIR could not be made."
   exec 8>"$RUN_DIR/lock"
   flock 8
   ! runs_now || run_is_on
-  rm -f "$RUN_DIR/ended"
+  rm -f "$RUN_DIR/ended" "$RUN_DIR/work"
   date +%s >"$RUN_DIR/began"
   printf '%s' "$ROOT$GIVEN" >"$RUN_DIR/of"
-  THESEUS_SETUP_PHASE=1 setsid "$BASH" "$ROOT/scripts/setup.sh" "$@" </dev/null >"$RUN_DIR/log" 2>&1 3>&- 8>&- &
+  env "${BEFORE[@]}" THESEUS_SETUP_PHASE=1 setsid "$BASH" "$ROOT/scripts/setup.sh" "$@" </dev/null >"$RUN_DIR/log" 2>&1 3>&- 8>&- &
   echo "$! $(began_at $!)" >"$RUN_DIR/pid"
   exec 8>&-
 }
@@ -45,7 +49,7 @@ run_whole() { # run_whole ARGS...
     while sleep 60 & wait $! && [ -d /proc/$$ ]; do echo "-- $(minutes "$(run_took)") so far"; done
   ) &
   ticks=$!
-  THESEUS_SETUP_PHASE=2 "$BASH" "$ROOT/scripts/setup.sh" "$@"
+  env "${BEFORE[@]}" THESEUS_SETUP_PHASE=2 "$BASH" "$ROOT/scripts/setup.sh" "$@"
   code=$?
   kill $ticks 2>/dev/null
   echo "-- it ended after $(minutes "$(run_took)"), exit status $code"
@@ -71,7 +75,7 @@ run_wait() {
   say "It ended on $(date -r "$RUN_DIR/ended" '+%-d %b at %H:%M'), after $(minutes "$took")."
   case $code in
   # Its last words, which say what there is now and what comes next.
-  0 | 3) grep '^  WARN ' "$RUN_DIR/log"; say; grep -v '^-- ' "$RUN_DIR/log" | awk -v RS= '{ last = $0 } END { print last }' ;;
+  0 | 3) grep -a '^  WARN ' "$RUN_DIR/log"; say; grep -av '^-- ' "$RUN_DIR/log" | awk -v RS= '{ last = $0 } END { print last }' ;;
   *) say "It did not work. The end of its log, $RUN_DIR/log:"; tail -n 25 "$RUN_DIR/log" ;;
   esac
   exit "$code"

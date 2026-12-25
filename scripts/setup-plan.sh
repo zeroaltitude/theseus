@@ -109,7 +109,7 @@ machine_lacks() {
 MODEL_LACKS=0 MODEL_DIR=""
 BUILD_TAKES="20 to 30 minutes"
 [ "$(nproc)" -ge 8 ] || BUILD_TAKES="longer than half an hour on $(nproc) cores"
-[ ! -e "$TARGET/theseusd" ] || BUILD_TAKES="a few minutes to half an hour, by how much has changed"
+[ ! -e "$TARGET/theseusd" ] || BUILD_TAKES="as long as a first one or much less, by how much has changed ($BUILD_TAKES)"
 
 NAMES=() STATES=() DOES=() SAYS=() RUNS=() CHECKS=()
 BLOCKED=0 # 1: something of the person's own comes before anything can be done
@@ -194,7 +194,7 @@ make_plan() {
   fi
   # Named by all it was made from: the steps, the tree, the options, the settings, and the service's state.
   PLAN_ID=$({
-    printf '%s\n' "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "${STATE_DIR:-${THESEUS_STATE_DIR:-}}" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
+    printf '%s\n' "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "$STATE_DIR" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
     "$ROOT/scripts/tree-stamp.sh" 2>/dev/null
     cat "$CONFIG" "$UNIT_FILE" 2>/dev/null
   } | sha256sum | cut -c1-12)

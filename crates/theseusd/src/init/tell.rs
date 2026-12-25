@@ -1,4 +1,4 @@
-//! What the person has to hear of a Theseus that was just started (issue 168): printed at the end of `theseus init --apply`, for the
+//! What the person has to hear of a Theseus that was just started (issue 168): printed by `theseus init --apply`, for the
 //! agent to pass on. Each line is read off these settings and this machine, so that nobody is promised a guard that is not there.
 
 use std::path::Path;
@@ -21,7 +21,7 @@ pub(super) fn judged(cfg: &Config) -> bool {
 pub(super) fn how_to_judge(config: &Path, dir: &Path) -> String {
     let file = dir.join("secrets/jev-api-key");
     format!(
-        "save it alone in {0}, a file only you can read (`chmod 600 {0}`), put `jev_api_key = \"file:{0}\"` under [secrets] in {1}, \
+        "save it alone in {0} (make the folder where there is none), a file only you can read (`chmod 600 {0}`), put `jev_api_key = \"file:{0}\"` under [secrets] in {1}, \
          and start Theseus again: `systemctl --user restart theseusd`",
         file.display(),
         config.display()
@@ -85,7 +85,7 @@ pub(super) fn lines(
     out
 }
 
-/// [`lines`], as `--apply` ends.
+/// [`lines`], as `--apply` prints them.
 pub(super) fn said(cfg: &Config, config: &Path, dir: &Path) -> String {
     let l1 = theseus_core::sandbox::new_install::l1_here();
     let why = (!l1.ok).then(|| l1.why.unwrap_or_else(|| "no reason given".into()));

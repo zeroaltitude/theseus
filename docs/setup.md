@@ -19,7 +19,7 @@ shown. When something has changed since, it does nothing and says so. The build 
 one). Its log is `~/.cache/theseus/setup/log`, with a line a minute, and
 `--wait` ends with the status the work ended with. While one works, `--plan` says so and a second `--apply` is refused.
 
-Run it again whenever you like: a step whose work is done says so and changes nothing, so after a `git pull` the same two
+Run it again whenever you like: a step whose work is done says so and changes nothing, so after a `git pull` the same three
 lines build what changed, install it, and restart the service.
 
 ## What you need
@@ -169,7 +169,8 @@ knows a new table before you add the table: the loader refuses a key it does not
 | Option | What it does |
 |---|---|
 | `--plan`, `--plan --json` | Prints the plan, for a person or for a program, and changes nothing. |
-| `--apply ID` | Does the plan of that ID and asks nothing. Another plan by now, or something of yours that comes first: nothing is done. |
+| `--apply ID` | Does the plan of that ID in the background, and asks nothing. Another plan by now, or something of yours that comes first: nothing is done. |
+| `--wait` | Waits for the end of what `--apply` began, says how it ended, and ends with its exit status. Off a terminal it comes back after nine minutes. Also beside `--apply ID`. |
 | `--dry-run` | Prints every step and every command that would change something, and runs none of them. The preflight's reads run; nothing else does. |
 | `--op-token-file FILE` | The service account's token file (default `$THESEUS_OP_TOKEN_FILE`). The check resolves the config's references with it, and the unit names it. |
 | `--prefix DIR` | Where the binaries go (default `~/.local/bin`). |
@@ -178,8 +179,9 @@ knows a new table before you add the table: the loader refuses a key it does not
 | `--state-dir DIR`, `--socket PATH` | The daemon's state dir and socket, written into its unit. |
 | `--no-build` | Installs what the target dir's `release` build holds, without building. |
 
-Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a plan that is another one by now; 3 stopped for
-you to act, as its last lines say.
+Exit status: 0 done, or nothing to do; 1 a step failed; 2 a usage error, or a plan that is another one by now, or a setup under way;
+3 stopped for you to act, as its last lines say; 4 `--wait` came back before the end. `--apply` alone ends with 0 once the work
+has begun.
 
 ## A second daemon beside yours
 

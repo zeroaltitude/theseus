@@ -69,6 +69,11 @@ SELF=$0
 ME=$(id -un)
 MY_GROUP=$(id -gn)
 : "${HOME:?HOME is not set}"
+# What this script changes of its surroundings, as it was: the work in the background begins with that, so that it finds what this
+# run found and says what this run would (scripts/setup-run.sh).
+BEFORE=()
+for v in THESEUS_CONFIG THESEUS_STATE_DIR THESEUS_SOCKET; do [ -n "${!v+x}" ] || BEFORE+=(-u "$v"); done
+for v in THESEUS_CONFIG THESEUS_STATE_DIR THESEUS_SOCKET PATH; do [ -z "${!v+x}" ] || BEFORE+=("$v=${!v}"); done
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 case ${XDG_CONFIG_HOME:-} in
 /*) CONFIG_HOME=$XDG_CONFIG_HOME ;;
@@ -344,6 +349,7 @@ export PATH="$PREFIX:$PATH"
 [ "$PHASE" != 1 ] || run_whole "${ARGS[@]}"
 [ "$WAITS" = 0 ] || [ -n "$APPLY" ] || run_wait
 # One at a time, however it was started: two would build into one folder.
+[ "$PHASE" != 2 ] || work_is_mine
 [ "$PHASE" = 2 ] || [ $((PLAN + DRY)) != 0 ] || ! runs_now || run_is_on
 use_node
 if [ "$PLAN" = 1 ] || [ -n "$APPLY" ]; then
