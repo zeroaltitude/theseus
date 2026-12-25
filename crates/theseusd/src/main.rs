@@ -1513,10 +1513,6 @@ fn nightly_after_serving(core: &Arc<Core>) {
     core.dream_after_serving();
     // The self backlog's nightly read, an hour after consolidation, only with `[self] mode = "act"`.
     core.backlog_after_serving();
-    // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.
-    // The self-improvement tenders: the join's, the revert watch's, and the
-    // pipeline's (theseus-pw1q.16), each idle unless `[self] mode` acts.
-    core.self_after_serving();
     // People's nightly sweep (theseus-j8qb), at the same hour.
     core.people_sweep_after_serving();
     // The ontology's nightly sweep (theseus-63tfk), at the learning hour, and once
@@ -1571,6 +1567,10 @@ async fn after_serving(
     if core.cfg.lacks.is_none() {
         nightly_after_serving(&core);
     }
+    // The self-join (theseus-pw1q.9): the install's notice, then a pass every 15 minutes, only with `[self] mode = "act"`.
+    // The self-improvement tenders: the join's, the revert watch's, and the
+    // pipeline's (theseus-pw1q.16), each idle unless `[self] mode` acts.
+    core.self_after_serving();
     if let Some(text) = keep {
         keep_copy(&core, &text);
     }
