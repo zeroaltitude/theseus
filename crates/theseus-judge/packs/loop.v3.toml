@@ -6,7 +6,8 @@
 #   the harness sets a wake.
 # - `asks_again` (only while work he said yes to is being carried): the message is held once and written again.
 # - `open_doubt`: something the assistant left unchecked and could check now. A turn that worked goes on once.
-# No rule takes it out by itself: loop.v2's did when one nudged turn said the same again, and more hangs on it now.
+# Only the owner's own word takes it out: loop.v2's rule did when one nudged turn said the same again, and more hangs
+# on it now.
 # `work_state` is loop.v2's, word for word: the work board and the labels read it.
 # Measured on `fixtures/eval/loop.v3.json` before it landed (`docs/design/tasking.md`). No answer in time: the turn
 # ends as it would have.
@@ -64,3 +65,8 @@ options = [
   { id = "off_task", means = "The recent work does not serve the ask: the assistant pursued something the ask did not request." },
   { id = "other", means = "None of the options above describes where the work stands." },
 ]
+
+[[rollback]]
+rule = "labels_per_day"     # he says of ten of its answers in one day that they are wrong
+label = "wrong"
+count = 10
