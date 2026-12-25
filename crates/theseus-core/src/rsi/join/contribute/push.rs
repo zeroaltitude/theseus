@@ -138,14 +138,15 @@ fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
             let env = git_env(site.as_deref(), key);
             (url, Some(errand(p, &env)?), env)
         }
-        To::Own { url } => {
-            super::road::as_written(p, url)?;
-            (url, None, vec![])
-        }
+        To::Own { url } => (url, None, vec![]),
     };
     let git = |args: &[&str]| match &dir {
         Some(d) => run(&d.0, args, &env),
-        None => read(p.git_command(&p.repo, args)?),
+        // Asked before each one: the one before it may have waited minutes for an answer.
+        None => {
+            super::road::as_written(p, url)?;
+            read(p.git_command(&p.repo, args)?)
+        }
     };
     let name = format!("refs/heads/{}", s.branch);
     let there = || -> Result<Result<Option<String>, Pushed>> {

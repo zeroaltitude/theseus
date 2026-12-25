@@ -695,8 +695,60 @@ async fn an_address_led_on_while_the_gate_ran_moves_no_main() {
     let main = p.r.upstream_main();
     let pass = p.pass_with(&seams).await;
     assert!(pass.joined.is_empty(), "{pass:?}");
+    let stops = p.r.rows("self.join.stopped");
+    let why = stops.last().unwrap()["why"].as_str().unwrap();
+    assert!(why.contains("is not one place"), "{why}");
     assert_eq!(p.r.upstream_main(), main);
     assert_eq!(git(&other, &["rev-parse", "main"]), main, "nor there");
+}
+
+/// The clone was led to another place since a change was joined, and that place holds the change too: taking it back asks
+/// nobody, so it waits, and neither place is touched.
+#[tokio::test]
+async fn an_undo_goes_where_the_change_went_or_waits() {
+    let p = own(|_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.pass().await;
+    let merge = p.r.upstream_main();
+    let repo = p.r.f.place.repo.clone();
+    let url = git(&repo, &["remote", "get-url", "origin"]);
+    let other = p.r.f.upstream.parent().unwrap().join("other.git");
+    let up = p.r.f.upstream.to_str().unwrap();
+    git(
+        repo.parent().unwrap(),
+        &["clone", "-q", "--bare", up, other.to_str().unwrap()],
+    );
+    let heads = git(
+        &other,
+        &["for-each-ref", "--format=%(refname) %(objectname)"],
+    );
+    git(
+        &repo,
+        &["remote", "set-url", "origin", other.to_str().unwrap()],
+    );
+    let what = SelfRevertParams {
+        merge: merge.clone(),
+        ..Default::default()
+    };
+    let core = p.r.core.clone();
+    let seams = undo_seams(&p);
+    let said = core.self_revert(&what, &owner(), &seams).await.unwrap_err();
+    assert!(
+        format!("{said:#}").contains("joined to another place"),
+        "{said:#}"
+    );
+    assert_eq!(p.r.upstream_main(), merge);
+    let now = git(
+        &other,
+        &["for-each-ref", "--format=%(refname) %(objectname)"],
+    );
+    assert_eq!(now, heads);
+    assert_eq!(p.hub.st().pulls.len(), 1);
+    // Led back, it goes on.
+    git(&repo, &["remote", "set-url", "origin", &url]);
+    core.self_revert(&what, &owner(), &seams).await.unwrap();
+    assert!(!p.main_has("fix.txt"));
 }
 
 /// A change that changed back what it changed has nothing to send: it goes back to its builder, and the next one goes on.

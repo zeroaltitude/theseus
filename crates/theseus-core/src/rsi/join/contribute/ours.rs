@@ -196,6 +196,12 @@ impl Run<'_> {
         // His no holds the head; one that is here again was lifted by his own retry, and is asked anew.
         if let Step::Asked(q) = &c.send {
             if self.core.contribute_stands(q)? == Stands::No {
+                // Said since this pass began, it holds the head now.
+                let now = crate::rsi::join::seen_in(&self.core.store)?;
+                let is = |h: &crate::rsi::join::Held| h.is(&c.branch, &c.head);
+                if now.is_some_and(|s| s.held.iter().any(is)) {
+                    return Ok(false);
+                }
                 c.send = Step::Open;
             }
         }
