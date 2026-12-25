@@ -221,8 +221,9 @@ async fn the_read_tools_answer_and_a_server_is_connected_to_at_its_first_call() 
             && h.iter().all(|s| s.state == "ready"),
         "{h:?}"
     );
-    // The definition's body asks for its file's symbols too (issue 136).
-    assert_eq!(h[0].requests, 9, "{h:?}");
+    // The definition's body asks for its file's symbols too (issue 136), and a part of a name the outline of each file
+    // that holds it (issue 162).
+    assert_eq!(h[0].requests, 10, "{h:?}");
     assert_eq!(r.kinds(), ["lsp.connected", "lsp.connected"]);
     // A file no server serves is refused at its plan, with what is served.
     let e = r

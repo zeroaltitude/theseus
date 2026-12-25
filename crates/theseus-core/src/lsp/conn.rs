@@ -15,7 +15,7 @@
 //!   asked again for [`BUSY_WITHIN`], and only then is it an answer.
 
 use std::future::Future;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -205,12 +205,75 @@ impl Board {
         *lock(&self.dial) = d;
     }
 
+    /// A test's: `name`'s server is not to be used in this daemon's life, as one whose directory could not be covered.
+    #[cfg(test)]
+    pub(crate) fn put_off(&self, name: &str, why: &str) {
+        self.server(name).unwrap().refuse(why.into());
+    }
+
     fn server(&self, name: &str) -> Option<Arc<Server>> {
         self.servers
             .iter()
             .find(|s| s.entry.name == name)
             .cloned()
             .or_else(|| self.hubbed().into_iter().find(|s| s.entry.name == name))
+    }
+
+    /// Connect, in the background, to the configured servers that serve the project `dir` is in: a session that works on
+    /// code does so before its first question, so that a grep's rows say which function they are in from the first one on
+    /// (`grep_symbols`, `pointers`, which connect to nothing). Never the hub's, which would start a server for it.
+    pub(crate) fn near(self: &Arc<Self>, dir: PathBuf) {
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
+        let me = self.clone();
+        rt.spawn(async move { me.connected(dir).await });
+    }
+
+    /// [`Board::near`]'s work, for one that waits for it.
+    pub(crate) async fn connected(self: &Arc<Self>, dir: PathBuf) {
+        let me = self.clone();
+        let found = tokio::task::spawn_blocking(move || me.serving(&dir)).await;
+        for entry in found.unwrap_or_default() {
+            let Some(s) = self.server(&entry.name) else {
+                continue;
+            };
+            // One already asked for stays as it is: one that must not be used in this daemon's life among them.
+            if !matches!(*lock(&s.state), State::NotAsked) {
+                continue;
+            }
+            // One that is not there yet is asked for again by the first question, as if this had not been.
+            if self.live(&entry).await.is_err() {
+                let mut now = lock(&s.state);
+                if matches!(*now, State::Absent(..)) {
+                    *now = State::NotAsked;
+                }
+            }
+        }
+    }
+
+    /// The configured servers of the project `dir` is in. Blocking, a few milliseconds.
+    pub(super) fn serving(&self, dir: &Path) -> Vec<Arc<Entry>> {
+        let dir = theseus_tools::paths::canonical_best_effort(dir);
+        let wt = theseus_tools::worktree::checkout_of(&dir);
+        self.servers
+            .iter()
+            .filter(|s| {
+                let part = wt.as_ref().zip(self.served(&s.entry));
+                let part = part.map(|(wt, served)| super::overlay::part(wt, &served.prefix));
+                s.entry.extensions.iter().take(1).any(|e| {
+                    let file = |d: &Path| d.join("any").with_extension(e);
+                    [Some(dir.clone()), part.clone()]
+                        .into_iter()
+                        .flatten()
+                        .any(|d| {
+                            self.serves(&file(&d))
+                                .is_ok_and(|x| x.entry.name == s.entry.name)
+                        })
+                })
+            })
+            .map(|s| s.entry.clone())
+            .collect()
     }
 
     /// The connection to `entry`'s server, made when there is none yet, or the line that says it is not there.

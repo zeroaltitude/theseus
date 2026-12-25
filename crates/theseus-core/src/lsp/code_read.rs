@@ -1,8 +1,8 @@
 //! `code.read` (issue 136, history #2): one symbol's body by its name path or by a line inside
 //! it, with its kind, its span (`lines 40-88`) and a short content hash, its rows numbered as
 //! `fs.read` numbers them so a later `fs.read {offset, limit}`, `fs.edit` or `code.replace`
-//! composes. And `lsp.definition`'s answer: each definition's enclosing symbol, capped, instead
-//! of a fixed window.
+//! composes. With no file it finds the symbols by their names alone, several at once (`names`, issue 162). And
+//! `lsp.definition`'s answer: each definition's enclosing symbol, capped, instead of a fixed window.
 //!
 //! A read through either hands the file over, so it notes the file for the stale guard
 //! (`fs_stale::noted`, a window), as `fs.read` does: a later `fs.edit` or `code.replace` of a
@@ -24,6 +24,67 @@ use super::{Asked, Board};
 
 /// The most lines a definition's body shows; past them, where to read on.
 pub(super) const MAX_BODY_LINES: usize = 80;
+
+/// What a call of `code.read` asks: symbols by name, wherever they are; or one by its file.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadArgs {
+    #[serde(default)]
+    symbols: Vec<String>,
+    #[serde(default)]
+    path: Option<String>,
+    #[serde(default)]
+    symbol: Option<String>,
+    #[serde(default)]
+    line: Option<u32>,
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+/// What a call of `code.read` comes to.
+enum Read {
+    One(Named),
+    /// These names, in this folder or, with none, in the checkout.
+    Names(Vec<String>, Option<String>),
+}
+
+impl ReadArgs {
+    fn read(self, ctx: &ToolCtx) -> Result<Read, String> {
+        let mut names = self.symbols;
+        if let (None, false, Some(path)) = (
+            &names.first(),
+            super::names::folder(ctx, self.path.as_deref()),
+            &self.path,
+        ) {
+            let one = Named {
+                path: path.clone(),
+                symbol: self.symbol,
+                line: self.line,
+                kind: self.kind,
+            };
+            one.check()?;
+            return Ok(Read::One(one));
+        }
+        if self.line.is_some() || self.kind.is_some() {
+            return Err(
+                "invalid input: line and kind are of one file's symbol: give its path and symbol"
+                    .into(),
+            );
+        }
+        names.extend(self.symbol);
+        names.retain(|n| !n.trim().is_empty());
+        let mut seen = std::collections::BTreeSet::new();
+        names.retain(|n| seen.insert(n.clone()));
+        match names.len() {
+            0 => Err("invalid input: give symbols, the names to read (Ledger::total)".into()),
+            n if n > super::names::MAX_NAMES => Err(format!(
+                "invalid input: at most {} symbols a call, and this names {n}",
+                super::names::MAX_NAMES
+            )),
+            _ => Ok(Read::Names(names, self.path)),
+        }
+    }
+}
 
 /// A symbol named by a call: a name path, or a line inside it, or both.
 #[derive(Debug, Clone, Deserialize)]
@@ -206,15 +267,21 @@ impl Tool for CodeRead {
     }
 
     fn description(&self) -> &'static str {
-        "Read one symbol by name, not the whole file: a function, method, struct or class, by \
-         its name or name path (Ledger::total) or a line inside it. It comes from the file's \
-         language server, its body with line numbers as fs_read gives them, its kind, its lines \
-         (lines 40-88), and a hash code_replace can check. Its docs and attributes are included. \
-         A name that fits several symbols lists them."
+        "Read functions, types and other symbols by name, wherever they are: {symbols: \
+         [\"Ledger::total\", \"parse\"]}, up to 8 at once, with no file or line to find first. Each \
+         comes whole, its docs and attributes too, with its file, its line numbers as fs_read \
+         gives them, and a hash code_replace can check. A name that several symbols have lists \
+         them: name one by its path (Ledger::total), or give path, its file or a folder. {path, \
+         line} reads the symbol around a line."
     }
 
     fn input_schema(&self) -> Value {
-        named_schema(json!({}))
+        let mut s = named_schema(json!({
+            "symbols": {"type": "array", "items": {"type": "string"}, "maxItems": super::names::MAX_NAMES, "description": "The symbols to read, by name or name path: [\"Ledger::total\", \"parse\"]."},
+            "path": {"type": "string", "description": "Only to tell two of one name apart, or with line: the file, or a folder, it is in."}
+        }));
+        s["required"] = json!([]);
+        s
     }
 
     fn class(&self) -> ToolClass {
@@ -234,18 +301,30 @@ impl Tool for CodeRead {
     }
 
     fn plan(&self, input: &Value, ctx: &ToolCtx) -> Result<Plan, String> {
-        let n: Named = parse(input)?;
-        n.check()?;
-        let path = ctx.resolve(&n.path);
-        let summary = format!("read {} in {}", n.said(), path.display());
-        plan_read(&self.0, path, summary)
+        match parse::<ReadArgs>(input)?.read(ctx)? {
+            Read::One(n) => {
+                let path = ctx.resolve(&n.path);
+                let summary = format!("read {} in {}", n.said(), path.display());
+                plan_read(&self.0, path, summary)
+            }
+            Read::Names(names, path) => {
+                let what = format!("read `{}`", names.join("`, `"));
+                super::names::plan(&self.0, ctx, path.as_deref(), what)
+            }
+        }
     }
 
     fn run_async(&self, input: &Value, ctx: &ToolCtx) -> AsyncRun {
         let (board, input, ctx) = (self.0.clone(), input.clone(), ctx.clone());
         Box::pin(async move {
-            let n: Named = parse(&input).map_err(ToolFailure::new)?;
-            n.check().map_err(ToolFailure::new)?;
+            let args: ReadArgs = parse(&input).map_err(ToolFailure::new)?;
+            let n = match args.read(&ctx).map_err(ToolFailure::new)? {
+                Read::One(n) => n,
+                Read::Names(names, path) => {
+                    let out = by_names(&board, &ctx, &names, path.as_deref()).await?;
+                    return Ok((out, None));
+                }
+            };
             // A bare line inside no symbol (a comment, an import, a blank between two
             // functions) is not a failure: it gets the lines around it, as a definition in no
             // symbol does, and says where the symbols are.
@@ -259,13 +338,15 @@ impl Tool for CodeRead {
                         (at, out)
                     } else {
                         let (at, found) = Board::locate_in(at, &syms, &n).await?;
-                        let out = read_located(&at, &found, &ctx);
+                        let out =
+                            read_located(&at.path, at.live.server(), at.live.root(), &found, &ctx);
                         (at, out)
                     }
                 }
                 Some(_) => {
                     let (at, found) = board.locate_named(&ctx, &n).await?;
-                    let out = read_located(&at, &found, &ctx);
+                    let out =
+                        read_located(&at.path, at.live.server(), at.live.root(), &found, &ctx);
                     (at, out)
                 }
             };
@@ -333,9 +414,95 @@ fn gap(
     Ok(ToolOutput { text, meta })
 }
 
+/// The most symbols of one name that are read when several have it; more are listed.
+const SAME_NAME: usize = 3;
+
+/// `code.read` of `names` alone (issue 162): each found by `names`, and read. One that a few symbols have reads them all,
+/// since they are what was asked for; more are listed. What no symbol has is said, and is an error only when it is all.
+async fn by_names(
+    board: &Arc<Board>,
+    ctx: &ToolCtx,
+    names: &[String],
+    path: Option<&str>,
+) -> Result<ToolOutput, ToolFailure> {
+    let hunt = board
+        .hunt(ctx, super::names::place(board, ctx, path)?, names, false)
+        .await?;
+    let reader = board.readable(ctx);
+    let (mut out, mut read) = (Vec::new(), Vec::new());
+    for n in &hunt.names {
+        if n.defs.is_empty() {
+            out.push(hunt.none(n));
+            continue;
+        }
+        if n.defs.len() > SAME_NAME {
+            out.push(super::names::several(n));
+            read.push(json!({"symbol": n.name, "places": n.defs.len()}));
+            continue;
+        }
+        for d in &n.defs {
+            // The outline is of the text it was made from: a file changed since is said to be, and never shown by its lines.
+            let lines = reader.lines(&d.path).await.unwrap_or_default();
+            if lines != *d.lines || d.sym.end >= lines.len() {
+                let (said, server) = (d.said(), &d.server);
+                out.push(format!(
+                    "{said}: changed while {server} answered: ask again"
+                ));
+                continue;
+            }
+            let first = symbol::widen(&lines, d.sym.start, &d.path);
+            let at = Located {
+                sym: d.sym.clone(),
+                first,
+                lines,
+            };
+            let one = read_located(&d.path, &d.server, &d.root, &at, ctx);
+            out.push(one.text.trim_end().to_string());
+            read.push(one.meta);
+        }
+        out.extend(n.left());
+        if let [d] = &n.defs[..] {
+            out.extend(used_elsewhere(n, d, path.is_some()));
+        }
+    }
+    if read.is_empty() {
+        return Err(ToolFailure::new(out.join("\n")));
+    }
+    out.extend(hunt.from.iter().cloned());
+    let meta = match &read[..] {
+        [one] => one.clone(),
+        many => json!({"symbols": many, "server": many[0]["server"], "root": many[0]["root"]}),
+    };
+    Ok(ToolOutput {
+        text: format!("{}\n", out.join("\n\n")),
+        meta,
+    })
+}
+
+/// Who may use a symbol just read: on how many lines its word is, which the search counted anyway, and the call that has its
+/// true uses. Read in a file or a folder that was given (`within`), it is named by its place: elsewhere others may have the
+/// name.
+fn used_elsewhere(n: &super::names::Named, d: &super::names::Def, within: bool) -> Option<String> {
+    use crate::narrative::count;
+    let mut call = match within {
+        true => json!({"path": d.path, "line": d.sym.at + 1, "symbol": d.word}),
+        false => json!({"symbol": n.name}),
+    };
+    if let Some(which) = d.occurrence().filter(|_| within) {
+        call["occurrence"] = json!(which);
+    }
+    (n.lines > 1).then(|| {
+        format!(
+            "[`{}` is on {} in {}, its definition among them; lsp_references {call} has its true uses]",
+            d.word,
+            count(n.lines as u64, "line", "lines"),
+            count(n.files as u64, "file", "files"),
+        )
+    })
+}
+
 /// The answer for a symbol found: its body, span, hash, and what a replace would refuse.
-fn read_located(asked: &Asked, at: &Located, ctx: &ToolCtx) -> ToolOutput {
-    let (path, live) = (&asked.path, &asked.live);
+fn read_located(path: &Path, server: &str, root: &Path, at: &Located, ctx: &ToolCtx) -> ToolOutput {
     let (body, last) = rows(&at.lines, at.first, at.sym.end, ctx);
     theseus_tools::fs_stale::noted(ctx, path, theseus_tools::reads::Whole::No);
     let name = symbol::path_of(&at.sym, symbol::sep_for(path));
@@ -369,7 +536,7 @@ fn read_located(asked: &Asked, at: &Located, ctx: &ToolCtx) -> ToolOutput {
     let meta = json!({
         "path": path, "symbol": name, "kind": at.sym.kind.name(),
         "from": at.first + 1, "to": at.sym.end + 1, "hash": hash,
-        "lines_total": at.lines.len(), "server": live.server(), "root": live.root(),
+        "lines_total": at.lines.len(), "server": server, "root": root,
         "shared_line": shared.map(|n| n + 1),
     });
     ToolOutput { text, meta }

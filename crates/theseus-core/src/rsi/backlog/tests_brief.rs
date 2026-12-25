@@ -62,11 +62,20 @@ fn the_rules_name_no_internal_part() {
 fn the_rules_name_the_code_tools_a_builder_calls() {
     let text = rules(3);
     for want in [
-        "7. To find your way in code, start with the code tools",
-        "Before you change a function, a type or a trait: lsp_references",
-        "To read a function or a type: code_read with its name",
+        "7. Your code tools take names, with no file or line to find first",
+        "code_read with {symbols: [\"Sail::hoist\", \"parse\"]}",
+        "who uses one, before you change it: lsp_references with {symbol: \"Sail::hoist\"}",
         "After an edit its result says what the language server found in that file",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }
+}
+
+/// The tests are to be run as the gate runs them, each in a process of its own (issue 162): in four of nine builds a plain
+/// `cargo test` failed or stood still on tests that pass in the gate, and each build went to find out whose they were.
+#[test]
+fn the_rules_name_the_gates_own_way_to_run_tests() {
+    let text = rules(3);
+    assert!(text.contains("`scripts/routine-test.sh -p <crate> -E 'test(<module>)'`"));
+    assert!(!text.contains("`cargo test"));
 }
