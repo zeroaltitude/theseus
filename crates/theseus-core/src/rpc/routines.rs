@@ -257,6 +257,9 @@ impl Core {
                 runs.push(r);
             }
         }
+        runs.extend(routine::written_rows(&env, &spec));
+        runs.sort_by_key(|r| std::cmp::Reverse(r.started_ms));
+        runs.truncate(n);
         Ok(RoutineRunsResult {
             routine: routine::info_of(&env, &spec)?,
             runs,

@@ -113,7 +113,7 @@ export function ranBars(views: readonly WorkView[], runs: Readonly<Record<string
   for (const [id, rs] of Object.entries(runs)) {
     for (const r of rs) {
       const o = outcomeOf(r)
-      spans.push({ key: `ran:${id}:${r.task}`, from: r.started_ms, to: o === 'running' ? now : r.started_ms + r.duration_ms, tone: RAN_TONE[o], line: `run ${r.run} · ${o}` })
+      spans.push({ key: `ran:${id}:${r.task || r.started_ms}`, from: r.started_ms, to: o === 'running' ? now : r.started_ms + r.duration_ms, tone: RAN_TONE[o], line: `run ${r.run} · ${o}` })
     }
   }
   for (const v of views) {

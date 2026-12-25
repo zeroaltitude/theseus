@@ -554,6 +554,59 @@ async fn a_reminder_moved_in_the_list_is_moved_on_the_task() {
     assert!(wake().is_none());
 }
 
+/// KEY (review 5): the turn wrote on a task that stood on his list, set a timer for something else, and he asked to be
+/// reminded of the task: he is, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_the_turn_only_wrote_on_gets_the_reminder_he_asked_for() {
+    let j = jev();
+    let id = Arc::new(Mutex::new(String::new()));
+    let of = id.clone();
+    let day = crate::wake::local(theseus_protocol::now_unix_ms() + 3 * 86_400_000);
+    let at = format!("{}-{:02}-{:02} 12:00", day.year, day.month, day.day);
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if asks_for_the_form(req) {
+                let one = json!({"piece": "the dentist", "title": "the dentist", "when": "", "remind": at,
+                                 "there": "", "kind": "appointments"});
+                return Scripted::tools(
+                    "",
+                    &[("t_form", heard::words::TOOL, json!({"things": [one]}))],
+                );
+            }
+            if answers_a_call(req) {
+                return Scripted::text("Done.");
+            }
+            let edit = json!({"id": *of.lock().unwrap(), "version": 1, "patch": {"notes": "Bring the card."}});
+            let wake = json!({"after": "10m", "note": "check the oven"});
+            Scripted::tools(
+                "",
+                &[("t_edit", "task_update", edit), ("t_wake", "wake_at", wake)],
+            )
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    let made = his(
+        &r,
+        json!({"do": "add", "to": "inbox", "title": "Dentist", "owner": "owner"}),
+    )
+    .await;
+    let task = made.changed[0].clone();
+    *id.lock().unwrap() = task.id.clone();
+    // The oven's timer is none of it.
+    j.script("reminded", Jev::Noul(0.95));
+    let dentist = "\"there_already\":\"Dentist";
+    j.script_when(dentist, None, "same", Jev::Noul(0.95));
+    he_says(&r, &s, "Remind me in ten minutes of the oven. Write the card on the dentist, and remind me of the dentist then")
+        .await;
+    until(&r, "it was looked at", || worked_through(&r)).await;
+    let t = graph::get(&r.core.store, &task.id).unwrap().unwrap();
+    let at = crate::project::remind::reminds_at(&r.core.store, &t).unwrap();
+    assert!(at.is_some(), "{t:#?}");
+    assert_eq!(planned(&r).len(), 1);
+}
+
 /// KEY (review 4): what the answer gave him already is not looked into again, though he always had such things looked into.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_was_given_is_not_looked_into_by_habit() {

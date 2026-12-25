@@ -15,8 +15,8 @@ export function Quick({ r, stage, more }: { r: TaskRecord | undefined; stage?: T
   const known = useKnown(), all = useAllMore()
   if (!r || past || !stage || !offersOf(r).includes('done')) return null
   // Theseus begins at that hour: its own, or one its project gives it by itself.
-  const begins = r.owner === 'theseus' || (r.owner === 'agent' && takenBy(r, all, [...(known?.values() ?? [])]))
-  const at = begins ? 'When Theseus starts' : 'Remind me'
+  const taken = r.owner === 'agent' && takenBy(r, all, [...(known?.values() ?? [])])
+  const at = r.owner === 'theseus' ? 'When Theseus starts' : taken ? (more?.start_at_ms != null ? 'Not before' : 'Its date') : 'Remind me'
   const soon = (to: 'first' | 'later') => void act({ do: 'edit', id: r.id, patch: { priority: more?.priority === to ? 'none' : to } }, [r])
   return (
     <>
@@ -27,7 +27,7 @@ export function Quick({ r, stage, more }: { r: TaskRecord | undefined; stage?: T
         {answersOf(r, stage).includes('look') && <button type="button" className="pl-btn" aria-label="Look into it: Theseus only reads" title="Look into it: Theseus only reads" disabled={busy} onClick={() => void act(helpAct(r.id, 'look'), [r])}><Telescope size={14} aria-hidden /></button>}
         {answersOf(r, stage).includes('done') && <button type="button" className="pl-btn" aria-label={`Mark “${r.title}” done`} disabled={busy} onClick={() => void act({ do: 'done', ids: [r.id] }, [r])}><Check size={13} aria-hidden /> Done</button>}
       </span>
-      {when && <div className="pl-under" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setWhen(false) } }}><WhenSheet r={r} begins={begins} more={more} busy={busy} send={(a) => { setWhen(false); void act(a, [r]) }} /></div>}
+      {when && <div className="pl-under" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setWhen(false) } }}><WhenSheet r={r} taken={taken} more={more} busy={busy} send={(a) => { setWhen(false); void act(a, [r]) }} /></div>}
     </>
   )
 }

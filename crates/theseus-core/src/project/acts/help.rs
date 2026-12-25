@@ -267,8 +267,12 @@ pub(in crate::project) fn became(
         0 => out.push("looked into by Theseus now".into()),
         _ => out.push("looked into by Theseus once more now".into()),
     }
+    let had = was.help.as_ref().is_some_and(|w| w.remind.is_some())
+        || (was.help.is_none() && due.is_some());
     if h.keeps() {
         out.push("only kept now, with nothing said of it".into());
+    } else if had && h.remind.is_none() {
+        out.push("without a reminder now".into());
     }
     let mut said = (!out.is_empty()).then(|| out.join(" and "))?;
     if let (HelpBy::Assumed, Some(k)) = (h.by, &h.kind) {
@@ -350,6 +354,8 @@ impl Desk<'_> {
         );
         let how = match (how, when) {
             (None, None) => return Ok(()),
+            // The reminder alone goes: whose the task is, and a look, stay.
+            (None | Some("remind"), Some("none")) => return self.no_reminder(id),
             (None, Some(_)) => HelpHow::Remind,
             (Some("none"), _) if super::super::is_project(self.get(id)?) => {
                 let mut m = self.beside(id)?;
@@ -469,6 +475,22 @@ impl Desk<'_> {
                 }
             }
         }
+        m.help = Some(h);
+        self.more.insert(id.into(), m);
+        Ok(())
+    }
+
+    /// `id` reminds him no more, by his word; nothing else of it changes.
+    fn no_reminder(&mut self, id: &str) -> Result<(), No> {
+        if !self.hand.is_his_word() {
+            return Err(No::NotHis(
+                "What Theseus does about a task is the owner's to say, in his own words. Nothing changed.".into(),
+            ));
+        }
+        self.open(id)?;
+        let mut m = self.beside(id)?;
+        let mut h = m.help.unwrap_or_default();
+        (h.remind, h.by) = (None, HelpBy::Owner);
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())

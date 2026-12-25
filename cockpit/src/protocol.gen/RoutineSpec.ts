@@ -76,6 +76,10 @@ month_told?: boolean,
  */
 runs: number, last_task?: string, 
 /**
+ * When a project's weekly review was written, which opens no task, the newest last.
+ */
+written_ms?: Array<number>, 
+/**
  * Deleted at this time: kept as a record, listed no more.
  */
 deleted_ms?: number, };

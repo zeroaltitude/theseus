@@ -16,8 +16,8 @@ let s: StandIn
 before(async () => { if (!skip) { b = await Browser.open(); await b.calm() } })
 after(async () => { await b?.close() })
 
-async function on(path: string, ready: string, run: (sent: () => PlanActParams['act'][]) => Promise<void>, size: [number, number, boolean] = [1440, 900, false]) {
-  s = await standIn(DIST, answersOf(made(Date.now())))
+async function on(path: string, ready: string, run: (sent: () => PlanActParams['act'][]) => Promise<void>, size: [number, number, boolean] = [1440, 900, false], w = made(Date.now())) {
+  s = await standIn(DIST, answersOf(w))
   try {
     await b.size(...size)
     await b.go(`http://127.0.0.1:${s.port}${path}`, ready)
@@ -80,6 +80,29 @@ test('Theseus takes a project’s next task by itself: the sum and the tasks by 
   await b.until(`document.querySelector('${ACTS} .pl-said')?.innerText.includes('no more tasks by itself')`)
   assert.deepEqual(sent()[1], { do: 'take', id: 'tsk_tide' })
 }))
+
+test('a budget’s sheet that is opened again shows the project as it is now, not as it was', { skip }, () => {
+  const w = made(Date.now())
+  const tide = w.records.find((r) => r.id === 'tsk_tide')!
+  return on('/work?p=tsk_tide&sel=tsk_tide', `${ACTS} .pl-btn`, async (sent) => {
+    const names = () => b.eval<string[]>(`[...document.querySelectorAll('[data-testid="take-next"] .pl-names li')].map((x) => x.innerText)`)
+    await press(ACTS, 'Have Theseus take the next…')
+    await b.until(`document.querySelector('[data-testid="take-next"] .pl-names li')`)
+    const was = await names()
+    await press('[data-testid="take-next"]', 'Leave it')
+    // Meanwhile one of them is done, elsewhere, and the project is another version.
+    const gone = w.records.find((r) => r.title === was[0])!
+    gone.owner = 'owner'
+    tide.version += 1
+    await press(ACTS, 'Have Theseus take the next…')
+    await b.until(`document.querySelectorAll('[data-testid="take-next"] .pl-names li').length === ${was.length - 1} || (${was.length} === 1 && document.querySelector('[data-testid="take-next"] button[data-lead]:not([disabled])'))`)
+    await press('[data-testid="take-next"]', 'Go ahead, $20.00')
+    await b.until(`document.querySelector('${ACTS} .pl-said')`)
+    const [act] = sent()
+    assert.ok(act.do === 'take')
+    assert.equal(act.tasks?.length, was.length - 1)
+  }, undefined, w)
+})
 
 test('a project’s week is read from its records: what moved, what did not, what it cost, what comes next', { skip }, () => on('/work?p=tsk_tide&sel=tsk_tide', `${ACTS} .pl-btn`, async (sent) => {
   await press(ACTS, 'Its week')

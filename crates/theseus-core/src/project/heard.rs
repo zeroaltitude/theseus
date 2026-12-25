@@ -148,6 +148,8 @@ struct Read {
     did: Vec<There>,
     /// What is open on his list, those changed last first.
     open: Vec<There>,
+    /// The open ones that were there before the turn, and whose reminder the turn has not set itself.
+    before: BTreeSet<String>,
     /// Which tasks were his then, each as it was: what is written goes by this list or not at all.
     list: List,
     /// The tasks the turn made for him itself, which nobody has said anything about; and whether each is as the turn left it.
@@ -340,24 +342,27 @@ impl Core {
         let mut noted = Vec::new();
         // The times he asks to be reminded at of what the turn wrote down, where the call did not see that it is that.
         let mut times: Vec<(String, Option<(u64, bool)>)> = Vec::new();
-        // A reminder that is set in the turn already is not set again.
-        let set = read.did.iter().any(|x| x.task.is_none());
         for mut i in things {
             let mut j = judged.next().ok_or(Not::Now("no_judgment"))?;
             let same = judged.by_ref().take(i.near.len()).collect::<Vec<_>>();
             let same = i.near.iter().zip(same).filter(|(_, j)| j.same);
-            let same: Vec<&There> = same.map(|(x, _)| x).collect();
+            // A reminder that the turn set for this very thing is not set again.
+            let (set, same): (Vec<&There>, Vec<&There>) =
+                same.map(|(x, _)| x).partition(|x| x.task.is_none());
+            if !set.is_empty() {
+                continue;
+            }
             let named = i.there.as_ref().filter(|_| j.same);
             let same: Vec<&There> = named.into_iter().chain(same).collect();
             if !same.is_empty() {
                 let at = i.remind.filter(|(ms, _)| j.reminded && j.his && *ms > now);
-                let on_list: Vec<&String> = (same.iter().filter(|x| read.open.contains(x)))
-                    .filter_map(|x| x.task.as_ref())
+                let on_list: Vec<&String> = (same.iter().filter_map(|x| x.task.as_ref()))
+                    .filter(|id| read.before.contains(*id))
                     .collect();
                 let of = same.iter().find_map(|x| x.task.clone());
                 match (&on_list[..], at) {
                     // It stood on his list before, and now he says when to remind him of it.
-                    ([id], Some((ms, _))) if same.len() == 1 && !set => {
+                    ([id], Some((ms, _))) if same.len() == 1 => {
                         noted.push(Noted {
                             task: Some((*id).clone()),
                             title: i.title.clone(),
@@ -440,7 +445,9 @@ impl Core {
             }
         }
         for (e, w) in self.kernel.pending_wakes()? {
-            if e.session_id == h.session && w.set_at_ms >= start {
+            // A task's own reminder is the task's, which is there already.
+            let of_a_task = super::remind::is_milestones(&w);
+            if e.session_id == h.session && w.set_at_ms >= start && !of_a_task {
                 did.push(There {
                     task: None,
                     words: format!(
@@ -457,14 +464,20 @@ impl Core {
             .filter(|t| !did.iter().any(|d| d.task.as_deref() == Some(&t.id)))
             .collect();
         open.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
-        let open = (open.into_iter())
+        let open: Vec<There> = (open.into_iter())
             .map(|t| There {
                 task: Some(t.id.clone()),
                 words: said_of(t, self.kernel.now_ms()),
                 over: false,
             })
             .collect();
+        let changed = did_of.iter().filter(|d| !d.new && !d.reminds);
+        let changed = changed.filter(|d| get(&d.id).is_some_and(|t| !t.state.is_closed()));
+        let before = (open.iter().filter_map(|x| x.task.clone()))
+            .chain(changed.map(|d| d.id.clone()))
+            .collect();
         Ok(Some(Read {
+            before,
             message,
             reply: reply.map(|(_, t)| t).unwrap_or_default(),
             said_ms,
@@ -578,6 +591,10 @@ impl Core {
             let w = w.as_deref()?;
             words::date(w, read.said_ms, &kc.zone, kc.wakes.max_ahead_ms)
         };
+        // The reminders that the turn set: one of them may be this thing's.
+        let set: Vec<There> = (read.did.iter().filter(|x| x.task.is_none()))
+            .cloned()
+            .collect();
         let mut out: Vec<Item> = Vec::new();
         for t in things {
             let there = t
@@ -592,7 +609,7 @@ impl Core {
             }
             let due = date(&t.when);
             let near = match there {
-                Some(_) => vec![],
+                Some(_) => set.clone(),
                 None => near(&t.title, read),
             };
             out.push(Item {
@@ -617,7 +634,7 @@ impl Core {
             // A date's hour is not kept beside the task: nine o'clock is a day alone.
             let due = (m.due_at_ms).map(|ms| (ms, crate::wake::local(ms).hm() != "09:00"));
             out.push(Item {
-                near: vec![],
+                near: set.clone(),
                 as_left: *as_left,
                 task: Some(m.id.clone()),
                 title: m.title.clone(),
@@ -802,7 +819,7 @@ impl Core {
             let here = self.outbox.target(&h.session);
             let dm = read.shared || here.is_some();
             if let Some(told) = out.told().filter(|c| dm && !c.lines.is_empty()) {
-                let from = Some(h.session.as_str()).filter(|_| !read.shared);
+                let from = (!read.shared).then_some(h.session.as_str());
                 let from = super::asked::own_place(&self.outbox, from);
                 let body = super::asked::undo_body(told);
                 let (a, more) = self.outbox.stage_to_operator(from, body)?;

@@ -12,6 +12,7 @@
 
 use serde_json::{json, Value};
 use theseus_kernel::{NewWake, Purpose, WakeRun};
+use theseus_protocol::tasks::TaskState;
 use theseus_protocol::{
     error_code, method, WakeCreateParams, WakeDoneResult, WakeEditResult, WakeNameParams,
     WakePauseParams, WakeSnoozeParams,
@@ -166,12 +167,25 @@ impl Core {
                 crate::task::short(&p.wake)
             )));
         };
+        // A task that he holds, or that has ended, reminds of nothing: no time is promised for it.
+        let task = crate::project::remind::task_of(&self.store, &id)?;
+        if let Some(t) = task.filter(|t| t.state.is_closed() || t.state == TaskState::Suspended) {
+            let how = if t.state.is_closed() {
+                "over"
+            } else {
+                "paused"
+            };
+            return Err(invalid(format!(
+                "“{}” is {how}, so nothing reminds you of it: open it again or resume it first",
+                t.title
+            )));
+        }
         let moved = self
             .kernel
             .snooze_wake(&execution_id, &id, due, p.fired, &by)
             .map_err(invalid_of)?
             .ok_or_else(|| not_found(format!("wake {} is neither pending nor fired", p.wake)))?;
-        self.reminder_moved(&id, Some(due), &by);
+        self.reminder_moved(&id, Some(moved.wake.due_at_ms), &by);
         self.edited(&execution_id, &moved.wake, false)
     }
 
@@ -195,7 +209,7 @@ impl Core {
             .map_err(invalid_of)?
             .ok_or_else(|| not_found(format!("wake {} is no longer pending", p.wake)))?;
         if until.is_some() {
-            self.reminder_moved(&id, until, &by);
+            self.reminder_moved(&id, Some(moved.wake.due_at_ms), &by);
         }
         self.edited(&execution_id, &moved.wake, false)
     }

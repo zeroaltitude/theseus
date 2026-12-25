@@ -481,6 +481,34 @@ fn a_look_and_a_reminder_go_together_and_a_paused_task_promises_nothing() {
     }
 }
 
+/// KEY (review 5): the reminder alone goes, and whose the task is stays.
+#[test]
+fn a_reminder_alone_is_let_go() {
+    let mut r = rig();
+    let start = A::Start {
+        ids: ids(&["rope"]),
+        budget_usd: None,
+        say: None,
+        without: None,
+    };
+    r.act(start, &his());
+    let remind = |when: &str| A::Edit {
+        id: "tsk_rope".into(),
+        patch: PlanPatch {
+            more: MorePatch {
+                remind: Some(when.into()),
+                ..MorePatch::default()
+            },
+            ..PlanPatch::default()
+        },
+    };
+    r.act(remind("fri"), &his());
+    assert!(of(&r, "rope").unwrap().remind.is_some());
+    r.act(remind("none"), &his());
+    assert_eq!(of(&r, "rope").unwrap().remind, None);
+    assert_eq!(r.get("rope").owner, stage::THESEUS);
+}
+
 /// KEY (review 4): what he asks to be reminded of may stand on his list already; and what is Theseus's to do has no reminder at
 /// a date that is Theseus's.
 #[test]
