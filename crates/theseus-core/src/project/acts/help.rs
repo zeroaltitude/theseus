@@ -293,7 +293,12 @@ pub(in crate::project) fn became(
     let Some(h) = &now.help else {
         return Some("without a word on what Theseus does about it".into());
     };
-    if h.by == HelpBy::Nobody {
+    // Nor is it one that the words of its reminder went with its old date.
+    let words = |w: &Help| Help {
+        says: h.says.clone(),
+        ..w.clone()
+    };
+    if h.by == HelpBy::Nobody || was.help.as_ref().map(words).as_ref() == Some(h) {
         return None;
     }
     let on = |ms: u64| at(ms, theseus_protocol::now_unix_ms());
