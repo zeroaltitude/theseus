@@ -642,7 +642,11 @@ async fn a_promise_backed_by_a_task_of_the_plan_is_kept() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_promise_still_unbacked_gets_a_wake_whose_turn_quotes_it() {
     let _clock = ClockPin;
-    let r = rig(true, |_| {});
+    let r = rig(true, |c| {
+        // The share judged in shadow is no share of what acts.
+        let own = c.judge.packs.entry(crate::judge::LOOP_PACK.into());
+        own.or_default().sample = Some(0.0);
+    });
     let sid = r.owners();
     let t0 = r.core.kernel.now_ms();
     let (res, calls) = r.turn(&sid, "repeat", "PLEASE DO repeat").await;

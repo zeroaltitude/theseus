@@ -772,6 +772,13 @@ impl JudgeService {
         if stop_reason != "no_tool_calls" {
             return None;
         }
+        let (d, share) = self.loop_dispatch(session_id)?;
+        sampled(turn_id, share).then_some(d)
+    }
+
+    /// The loop pack's dispatch in `session_id` as its mode stands, and the share of turns it judges in shadow, which
+    /// says nothing of one that acts.
+    fn loop_dispatch(&self, session_id: &str) -> Option<(Dispatch, f64)> {
         // The version standing in loop.v1's place (25f).
         let name = self.placed(LOOP_PACK, session_id);
         let given = self.mode_for(&name, session_id);
@@ -779,8 +786,8 @@ impl JudgeService {
             return None;
         }
         let pack = self.pack(&name)?;
-        sampled(turn_id, self.cfg.sample_of(LOOP_PACK, pack.sample))
-            .then(|| Dispatch::new(&name, "loop_end", given.judge_mode()))
+        let d = Dispatch::new(&name, "loop_end", given.judge_mode());
+        Some((d, self.cfg.sample_of(LOOP_PACK, pack.sample)))
     }
 
     /// Mark the turn's trace with `loop.v1`'s dispatch, when it judges the

@@ -75,8 +75,8 @@ impl JudgeService {
     /// `loop.v1`'s dispatch at this stop when it acts here (live, or a
     /// canary's arm), its id minted now; `None`: it judges in shadow after
     /// the turn, or not at all.
-    pub fn plan_stop(&self, turn_id: &str, session_id: &str) -> Option<Dispatch> {
-        let mut d = self.plan_loop_end("no_tool_calls", turn_id, session_id)?;
+    pub fn plan_stop(&self, session_id: &str) -> Option<Dispatch> {
+        let (mut d, _) = self.loop_dispatch(session_id)?;
         if d.mode == Mode::Shadow {
             return None;
         }

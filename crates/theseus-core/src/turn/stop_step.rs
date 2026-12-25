@@ -76,7 +76,7 @@ impl TurnRunner {
         if said.is_empty() {
             return Ok(());
         }
-        let Some(d) = self.judge.plan_stop(turn_id, sid) else {
+        let Some(d) = self.judge.plan_stop(sid) else {
             return Ok(());
         };
         t.reask.pursuit = self.yes_carried(t)?;
