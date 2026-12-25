@@ -33,6 +33,7 @@ fn stage(stage: Stage, asks: bool, run: bool) -> TaskStage {
         unsaid: false,
         run: run.then(|| "ses_run".to_string()),
         without: None,
+        helps: None,
         offers: vec![],
     }
 }

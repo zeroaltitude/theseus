@@ -272,6 +272,7 @@ mod tests {
                 unsaid: false,
                 run: None,
                 without: None,
+                helps: None,
                 offers: vec![],
             }),
             does: "yours".into(),
