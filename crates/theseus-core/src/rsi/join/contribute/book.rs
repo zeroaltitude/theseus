@@ -14,6 +14,8 @@ const BOOK: &str = "self.contribute.book";
 const ANSWER: &str = "self.contribute.answer.";
 /// The META record of the person's standing yes ([`Always`]).
 const ALWAYS: &str = "self.contribute.always";
+/// The same, for the answers on the pull requests.
+const ALWAYS_ANSWERS: &str = "self.contribute.always.answers";
 
 /// One of a change's two questions: send it, use it here.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +107,38 @@ pub struct Change {
     /// Nothing of it is left on GitHub but its pull request: that was told how it ended, and its branch is gone.
     #[serde(default)]
     pub gone: bool,
+    /// What was said on its pull request, as far as it was read (`talk`).
+    #[serde(default)]
+    pub talk: Talk,
+}
+
+/// What the root's people said on a pull request, and what became of it. It goes along to the change that takes the pull
+/// request over.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Talk {
+    /// What was read and is done with (`github::Word::key`).
+    pub read: Vec<String>,
+    /// Theseus's own comments.
+    pub own: Vec<u64>,
+    /// The answer that is on its way, and the question that asks for it. It is about words that are not in `read` yet.
+    pub answer: Option<(Step, Ask)>,
+    /// What was asked of the change, and when, while its item is with its builder for it.
+    pub asked: Option<(String, u64)>,
+    /// How often it went back so.
+    pub back: u32,
+    /// A working copy is being made for that: one that is there after a stop is ours to take away.
+    #[serde(default)]
+    pub making: bool,
+    /// What was said on a change of our own that keeps its merge until he says that it goes on.
+    #[serde(default)]
+    pub hold: Option<String>,
+}
+
+impl Talk {
+    /// Nothing more becomes of the version that is up until this is settled.
+    pub fn waits(&self) -> bool {
+        self.answer.is_some() || self.asked.is_some() || self.hold.is_some()
+    }
 }
 
 /// A merge made, gated and signed, as its row will say it.
@@ -179,7 +213,30 @@ impl Change {
                 ..
             })
         );
-        proposes && self.send == Step::Done && self.pull.is_none()
+        proposes && self.send == Step::Done && self.pull.is_none() && !self.gone
+    }
+
+    /// Theseus merges it itself.
+    pub fn joins(&self) -> bool {
+        matches!(&self.agreed, Some(Ask::Send { joins: Some(_), .. }))
+    }
+
+    /// What was sent of it.
+    pub fn sent(&self) -> Option<&super::sending::Sending> {
+        match &self.agreed {
+            Some(Ask::Send { sending, .. }) => Some(sending),
+            _ => None,
+        }
+    }
+
+    /// Its pull request, while that is open.
+    pub fn open_pull(&self) -> Option<&Opened> {
+        (self.pull.as_ref()).filter(|p| p.state == PullState::Open && !self.gone)
+    }
+
+    /// Something that was said on its pull request, while that is open, comes before whatever else becomes of it.
+    pub fn talks(&self) -> bool {
+        self.open_pull().is_some() && self.talk.waits()
     }
 
     /// The commit that is his to press for: the one sent, where its card named protected things.
@@ -221,12 +278,22 @@ impl Book {
 
     /// Change the book as it stands now.
     pub fn update<T>(store: &Store, change: impl FnOnce(&mut Self) -> T) -> Result<T> {
+        Self::update_with(store, vec![], change)
+    }
+
+    /// The same, with `more` in the one frame.
+    pub fn update_with<T>(
+        store: &Store,
+        mut more: Vec<NewRecord>,
+        change: impl FnOnce(&mut Self) -> T,
+    ) -> Result<T> {
         let _one = WRITES
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut b = Self::read(store)?;
         let out = change(&mut b);
-        store.put_meta(BOOK, &b)?;
+        more.push(NewRecord::json(kinds::META, Some(BOOK), &b)?);
+        store.append(&more)?;
         Ok(out)
     }
 
@@ -241,8 +308,57 @@ impl Book {
         self.changes.iter_mut().find(|c| c.head == head)
     }
 
+    /// The change of `item` whose pull request its next version, `head`, goes on: the one it was asked for there, whatever became
+    /// of that since (a closed one takes nothing more, and no other is opened for it), or a contributor's that is open.
+    /// One that is open comes first. Any other of a root of one's own is replaced (`offer::REPLACED`).
+    pub fn goes_on(&self, item: &str, head: &str) -> Option<&Change> {
+        let is = |c: &&Change| {
+            let on = c.talk.asked.is_some()
+                || (c.open_pull().is_some() && (!c.joins() || c.talk.waits()));
+            c.item == item && c.head != head && c.undo.is_none() && on
+        };
+        let all = self.changes.iter().filter(|_| !item.is_empty());
+        all.filter(is).min_by_key(|c| c.open_pull().is_none())
+    }
+
+    /// `head` has the place of every version of the same item before it.
+    pub fn replaces(&mut self, head: &str) {
+        let is = |c: &Change| c.head == head && !c.item.is_empty();
+        let Some(at) = self.changes.iter().position(is) else {
+            return;
+        };
+        let (before, from) = self.changes.split_at_mut(at);
+        for c in before.iter_mut().filter(|c| c.item == from[0].item) {
+            c.out = true;
+        }
+    }
+
     /// Write what a pass knows of `c`. What others write meanwhile (that it ran, that it was let go) is theirs and stays.
     pub fn pass(&mut self, c: &Change) {
+        self.passed(c);
+        // It is on the pull request of the version before it: that one has it no more, and what was said there goes along.
+        let Some(number) = c
+            .open_pull()
+            .map(|p| p.number)
+            .filter(|_| c.sent().is_some_and(|s| s.after.is_some()))
+        else {
+            return;
+        };
+        let has =
+            |o: &&mut Change| o.head != c.head && o.open_pull().is_some_and(|p| p.number == number);
+        let Some(old) = self.changes.iter_mut().find(has) else {
+            return;
+        };
+        old.pull = None;
+        old.gone = true;
+        let mut talk = std::mem::take(&mut old.talk);
+        (talk.asked, talk.answer, talk.hold) = (None, None, None);
+        if let Some(new) = self.of(&c.head) {
+            new.talk = talk;
+        }
+    }
+
+    fn passed(&mut self, c: &Change) {
         let same = |o: &&mut Change| o.branch == c.branch && o.head == c.head;
         let Some(o) = self.changes.iter_mut().find(same) else {
             self.changes.push(c.clone());
@@ -253,6 +369,7 @@ impl Book {
         o.used = theirs.used;
         o.kept = theirs.kept;
         o.out = theirs.out;
+        o.talk = theirs.talk;
         if o.used.is_some() {
             o.here = Step::Done;
         }
@@ -260,9 +377,8 @@ impl Book {
 
     /// A contributor's pull requests that are open; those of a root of its own are the join's.
     pub fn open_pulls(&self) -> usize {
-        let theirs = |c: &&Change| !matches!(&c.agreed, Some(Ask::Send { joins: Some(_), .. }));
-        let open = |c: &&Change| (c.pull.as_ref()).is_some_and(|p| p.state == PullState::Open);
-        self.changes.iter().filter(theirs).filter(open).count()
+        let theirs = |c: &&Change| !c.joins() && c.open_pull().is_some();
+        self.changes.iter().filter(theirs).count()
     }
 }
 
@@ -292,16 +408,36 @@ pub struct Always {
     pub root: String,
     pub fork: String,
     pub propose: bool,
+    /// It is for the answers on the pull requests, and for nothing else: a record of its own.
+    #[serde(default)]
+    pub answers: bool,
 }
 
 impl Always {
+    /// The one for sending changes.
     pub fn read(store: &Store) -> Result<Option<Self>> {
-        let a = store.get_meta::<Self>(ALWAYS)?;
-        Ok(a.filter(|a| !a.id.is_empty()))
+        Ok(Self::all(store)?.into_iter().find(|a| !a.answers))
+    }
+
+    /// Both: for sending changes, and for answering.
+    pub fn all(store: &Store) -> Result<Vec<Self>> {
+        let mut all = vec![];
+        for key in [ALWAYS, ALWAYS_ANSWERS] {
+            all.extend(store.get_meta::<Self>(key)?.filter(|a| !a.id.is_empty()));
+        }
+        Ok(all)
     }
 
     pub fn row(&self) -> Result<NewRecord> {
-        NewRecord::json(kinds::META, Some(ALWAYS), self)
+        let key = if self.answers { ALWAYS_ANSWERS } else { ALWAYS };
+        NewRecord::json(kinds::META, Some(key), self)
+    }
+
+    /// Whether it covers an answer on a pull request to `root`, as `login`.
+    pub fn answers_on(&self, login: &str, root: &str) -> bool {
+        self.answers
+            && self.login.eq_ignore_ascii_case(login)
+            && self.root.eq_ignore_ascii_case(root)
     }
 
     /// Whether it covers sending as `login` from `fork` to `root`, with a pull request when `propose`.
@@ -313,6 +449,12 @@ impl Always {
     }
 
     pub fn words(&self) -> String {
+        if self.answers {
+            return format!(
+                "answer on your pull requests to {}, with no card",
+                self.root
+            );
+        }
         match self.propose {
             true => format!(
                 "send every accepted fix of Theseus to {} and propose it to {}, with no card",

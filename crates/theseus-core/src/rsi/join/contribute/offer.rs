@@ -55,9 +55,11 @@ pub async fn put_up(
     let from = (l.owner(), s.branch.as_str());
     let mut found = None;
     if let Some((hub, root)) = hub {
-        // With a closing to be lifted another may have taken its place already: the newest of the branch is the one.
-        let there = match (known, again) {
+        // With a closing to be lifted another may have taken its place already: the newest of the branch is the one. What goes
+        // on a pull request goes on that one alone.
+        let there = match (known, again.filter(|_| s.after.is_none())) {
             (Some(n), None) => hub.pull(root, n).await.map(Some),
+            (None, None) if s.after.is_some() => Ok(None),
             _ => hub.pull_from(root, from.0, from.1).await,
         };
         found = match there {
@@ -66,15 +68,30 @@ pub async fn put_up(
         };
         match &found {
             Some(p) if !p.is_of(l, s) => return Ok(Up::Another(p.clone())),
-            Some(p) if p.merged.is_some() => return Ok(Up::There(found)),
-            Some(p) if !p.open && again != Some(p.closed.as_str()) => {
+            Some(p) if p.merged.is_some() && p.head == s.commit => return Ok(Up::There(found)),
+            Some(p) if !p.open && (s.after.is_some() || again != Some(p.closed.as_str())) => {
                 return Ok(Up::Closed(p.clone()))
+            }
+            // None is opened in its place, and no other is taken for it.
+            None if s.after.is_some() => {
+                return Ok(Up::Unknown(Failed {
+                    message: "GitHub does not know the pull request it goes on".into(),
+                    status: None,
+                    unknown: false,
+                }))
             }
             _ => {}
         }
     }
     let (pc, sc, to) = (p.clone(), s.clone(), w.to.clone());
-    match blocking(move || push::push(&pc, &sc, &to)).await? {
+    let put = blocking(move || {
+        let put = push::push(&pc, &sc, &to)?;
+        if put == Pushed::Done {
+            push::keep(&pc, &sc)?;
+        }
+        Ok(put)
+    });
+    match put.await? {
         Pushed::Done => {}
         why => return Ok(Up::Branch(why)),
     }
@@ -134,10 +151,10 @@ pub async fn stands(
 }
 
 impl Pull {
-    /// Whether it asks for `s` and nothing else to come into main.
+    /// Whether it asks for `s`, or what `s` goes on, and nothing else to come into main.
     fn is_of(&self, l: &Road, s: &Sending) -> bool {
         let (owner, branch) = self.from.split_once(':').unwrap_or_default();
-        self.head == s.commit
+        (self.head == s.commit || Some(&self.head) == s.after.as_ref())
             && self.base == "main"
             && owner.eq_ignore_ascii_case(l.owner())
             && branch == s.branch
@@ -216,6 +233,10 @@ pub const ASKED_AGAIN: &str = "what it would do changed, and the maintainer is a
 /// What became of `c`, as the ledger and the book say; none while it is on its way.
 fn end_of(seen: &Seen, book: &Book, c: &Change) -> Option<End> {
     let joins = matches!(&c.agreed, Some(Ask::Send { joins: Some(_), .. }));
+    // Its pull request is open for what comes next on it.
+    if joins && c.talks() {
+        return None;
+    }
     if !joins {
         // The people who keep the root said how it ended, on the pull request itself.
         return match &c.pull.as_ref()?.state {
@@ -330,7 +351,12 @@ impl Core {
                 );
             }
             if let Some(now) = now {
-                let text = format!("{body}\n\n---\n\n{}", end.line());
+                // The text of one that this only went on is somebody's by now.
+                let body = if s.after.is_some() { &now.text } else { body };
+                let text = match body.ends_with(&end.line()) {
+                    true => body.clone(),
+                    false => format!("{body}\n\n---\n\n{}", end.line()),
+                };
                 let told = match end {
                     // GitHub shows it merged a little after main moved. A branch that goes before that would close it.
                     End::In(_) | End::Hand if now.open => return Ok(false),
@@ -349,9 +375,16 @@ impl Core {
             }
         }
         let (pc, sc, to) = (p.clone(), s.clone(), w.to.clone());
-        let gone = blocking(move || push::take_away(&pc, &sc, &to)).await?;
-        // One that holds something else by now is somebody's, and stays.
-        let gone = matches!(gone, Pushed::Done | Pushed::Taken);
+        let gone = blocking(move || {
+            // One that holds something else by now is somebody's, and stays.
+            let gone = push::take_away(&pc, &sc, &to)?;
+            let gone = matches!(gone, Pushed::Done | Pushed::Taken);
+            if gone {
+                push::let_go(&pc, &sc)?;
+            }
+            Ok(gone)
+        })
+        .await?;
         Book::update(&self.store, |b| {
             if let Some(o) = b.of(&c.head) {
                 o.pull = pull;

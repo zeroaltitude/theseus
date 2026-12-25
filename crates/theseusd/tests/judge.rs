@@ -186,6 +186,8 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
             "call_kind.v1: live",
             "stuck.v1: live",
+            "filing.v1: live",
+            "same_fault.v1: live",
         ])
     );
     assert_eq!(rig.rows("pack.mode").len(), 4, "one adoption row each");

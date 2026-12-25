@@ -73,6 +73,8 @@ pub const ASKED_AT: &[(Point, Builder)] = &[
     (Point::Consolidation, Builder::TwoThings),
     (Point::Consolidation, Builder::SameKind),
     (Point::Consolidation, Builder::NameIt),
+    // Whether the root mended a fault already, before a self build (issue 160).
+    (Point::Consolidation, Builder::Rerank),
     (Point::Replay, Builder::Compare),
     // watch: a voice call's transcript, a delayed piece of work, DEFCON.
     (Point::Voice, Builder::Heard),
