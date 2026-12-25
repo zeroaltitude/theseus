@@ -604,12 +604,20 @@ fn a_reminder_set_apart_is_no_second_one() {
 /// KEY (review 8): the button "At its time" is at its date from then on; a time that he says himself is that time.
 #[test]
 fn a_reminder_at_its_time_is_at_its_date() {
-    for (pressed, wants) in [(true, RemindAt::Due), (false, RemindAt::At(NOW + 5))] {
+    let before = RemindAt::Before {
+        slot: Slot::HourBefore,
+        at_ms: NOW + 5,
+    };
+    for (pressed, slot, wants) in [
+        (true, Slot::Then, RemindAt::Due),
+        (true, Slot::HourBefore, before),
+        (false, Slot::Then, RemindAt::At(NOW + 5)),
+    ] {
         let mut r = rig();
         let mut n = mentioned("The dentist");
         n.due_at_ms = Some(NOW + 5);
         n.choices[0].at_ms = n.due_at_ms;
-        n.choices[0].slot = Some(theseus_protocol::help::Slot::Then);
+        n.choices[0].slot = Some(slot);
         let c = r.noted("7", &[n]).told().unwrap().clone();
         let task = c.asks[0].task.clone();
         let id = task.trim_start_matches("tsk_").to_string();

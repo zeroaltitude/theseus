@@ -74,7 +74,7 @@ pub fn reminds_at(store: &crate::store::Store, t: &TaskRecord) -> Result<Option<
 /// that he named holds, whoever does the task.
 pub fn of(help: Option<&theseus_protocol::help::Help>, t: &TaskRecord) -> Option<u64> {
     use theseus_protocol::help::RemindAt;
-    let named = help.is_some_and(|h| matches!(h.remind, Some(RemindAt::At(_))));
+    let named = help.is_some_and(|h| h.remind.and_then(RemindAt::at_ms).is_some());
     let his = ToDo::of(&t.owner) != ToDo::Theseus;
     theseus_protocol::help::reminds_at(help, t.due_at_ms).filter(|_| his || named)
 }

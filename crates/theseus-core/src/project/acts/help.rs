@@ -17,6 +17,7 @@ use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::{broken, named, no, Asked, Desk, Hand, No, World, Written};
 use crate::project::habits;
+use crate::project::heard::offer::{before, kept_as};
 use crate::project::heard::words::Wake;
 use crate::project::kept::{changes, Side, UndoOne, Undoing};
 use crate::project::look::{self, Ended, Looking, Looks};
@@ -283,7 +284,10 @@ pub(in crate::project) fn became(
     }
     let on = |ms: u64| at(ms, theseus_protocol::now_unix_ms());
     let mut out = Vec::new();
-    if let Some(ms) = h.reminds_at(due) {
+    // A look leaves the reminder as it was, which may be paused where reminders are listed: nothing is said of it.
+    let looks = h.looks > was.help.as_ref().map_or(0, |w| w.looks);
+    let as_it_was = looks && help::reminds_at(was.help.as_ref(), due) == h.reminds_at(due);
+    if let Some(ms) = h.reminds_at(due).filter(|_| !as_it_was) {
         let beside = h.apart.as_ref().map_or(String::new(), |a| {
             format!(", beside what a conversation had set for {}", on(a.at_ms))
         });
@@ -400,10 +404,7 @@ impl Desk<'_> {
         let t = by_id(&self.now, id).filter(|t| !t.state.is_closed());
         let mut m = self.beside(id)?;
         let mut h = m.help.unwrap_or_default();
-        let at_ms = h.remind.and_then(|r| match r {
-            RemindAt::At(ms) => Some(ms),
-            RemindAt::Due => None,
-        });
+        let at_ms = h.remind.and_then(RemindAt::at_ms);
         let named = h.by == HelpBy::Owner && at_ms.is_some() && at_ms != comes.map(|a| a.at_ms);
         if t.is_none() || !self.hand.is_his_word() {
             return Ok(());
@@ -542,7 +543,7 @@ impl Desk<'_> {
             }
             // What comes into it starts so.
             TaskKind::Project => {
-                if matches!(remind, Some(RemindAt::At(_))) {
+                if remind.and_then(RemindAt::at_ms).is_some() {
                     return no("a project's tasks are reminded of at their own dates");
                 }
                 h.remind = (how == HelpHow::Remind).then_some(RemindAt::Due);
@@ -669,7 +670,7 @@ impl Desk<'_> {
                 ))
             }
             RemindAt::Due => t.due_at_ms,
-            RemindAt::At(ms) => Some(ms),
+            r => r.at_ms(),
         };
         match at_ms {
             None => no(format!("say when to remind him of {}", named(t))),
@@ -737,6 +738,27 @@ impl Desk<'_> {
             if ToDo::of(&self.get(id)?.owner) == ToDo::Unsaid {
                 self.at(id)?.owner = stage::HIS.into();
             }
+        }
+        Ok(())
+    }
+
+    /// The date of `id` was changed: a reminder that was to come so long before it goes with it; where that is over by now, it
+    /// comes at the date.
+    pub(super) fn goes_with_date(
+        &mut self,
+        id: &str,
+        p: &theseus_protocol::plan::PlanPatch,
+    ) -> Result<(), No> {
+        let mut m = self.beside(id)?;
+        let slot = m.help.as_ref().and_then(|h| match h.remind {
+            Some(RemindAt::Before { slot, .. }) => Some(slot),
+            _ => None,
+        });
+        let due = self.get(id)?.due_at_ms.filter(|_| p.due.is_some());
+        if let (Some(h), Some(slot), Some(due)) = (&mut m.help, slot, due) {
+            let ms = before(slot, due, self.w.when).filter(|ms| *ms > self.w.now_ms);
+            h.remind = Some(ms.map_or(RemindAt::Due, |ms| kept_as(slot, ms)));
+            self.more.insert(id.into(), m);
         }
         Ok(())
     }
@@ -854,10 +876,12 @@ impl Desk<'_> {
                 )?;
             }
             how => {
-                // The button “At its time” is at its date, whatever that is by then; a time that he says is that time.
-                let due = picked.slot == Some(Slot::Then) && t.due_at_ms == picked.at_ms;
-                let at = picked.at_ms.map(RemindAt::At);
-                self.help_to(task, how, at.map(|at| if due { RemindAt::Due } else { at }))?
+                // A button that stands for a time by its date goes with the date; a time that he says is that time.
+                let kept = |ms| match picked.slot {
+                    Some(s) => kept_as(s, ms),
+                    None => RemindAt::At(ms),
+                };
+                self.help_to(task, how, picked.at_ms.map(kept))?
             }
         }
         self.answered(task, change, (picked.how, picked.at_ms, slot))
