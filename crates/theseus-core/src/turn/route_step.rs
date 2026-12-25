@@ -885,16 +885,14 @@ impl TurnRunner {
         };
         let read = (verdict.as_ref(), decision.as_ref(), reason);
         self.routed(t, read, timed, steering.as_ref());
-        self.fan_out_cue(t, spec, split.as_ref());
+        let ran = decision.as_ref().map_or(&base, |d| &d.profile);
+        self.fan_out_cue(t, spec, split.as_ref(), ran);
         // Who answers, the coding hint and the fan-out cue, now decided, in the harness's block beside the
         // message: a block that changed is laid again, and the first compile is not the call's.
         let relaid = self.now_relaid(t, spec)?;
         if routes {
             // A routed turn: the owner's pin of another profile within 10
             // minutes after it counts on route.v1's ladder (26a).
-            let ran = decision
-                .as_ref()
-                .map_or(base.as_str(), |d| d.profile.as_str());
             self.judge.set_routed(t.tc.session_id, ran);
         } else if live {
             // His correction answered the routed turn before it.

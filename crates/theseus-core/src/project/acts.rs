@@ -339,6 +339,15 @@ struct Desk<'w> {
     ends: Option<PlanEnds>,
 }
 
+/// What an undo gives back (`same`, each with what it was; none for one it takes away), what stays as it is since its project
+/// has ended, or since something open is in it, and whether his orders go back; none where they were not changed.
+struct GivenBack<'u> {
+    same: BTreeMap<&'u str, Option<&'u Side>>,
+    shut: BTreeSet<String>,
+    stays: BTreeSet<String>,
+    ordered: Option<bool>,
+}
+
 /// **The rule.** `acts` (one, or a split's several) by `hand`, on the records as `tasks` has them.
 pub fn write(
     w: &World<'_>,
@@ -1394,16 +1403,8 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// What `id` changed, given back task by task: one that somebody changed since stays as it is, and is named. A task
-    /// that was taken up stays his, in the Inbox: what has been put under it since is his too, and would show in the
-    /// list of the conversation it came from.
-    fn undo(&mut self, name: &str) -> Result<String, No> {
-        if !self.hand.his {
-            return Err(No::NotHis(
-                "Only the owner takes an act back, by his own hand. Nothing changed.".into(),
-            ));
-        }
-        self.undoes = true;
+    /// The act that `name` names, where it can be taken back.
+    fn undoable(&self, name: &str) -> Result<Undoing, No> {
         let (id, seen) = undo_name(name);
         let u = (undoing(self.w.store, id).map_err(broken)?)
             .ok_or_else(|| No::Words("there is no such act to undo".into()))?;
@@ -1415,22 +1416,67 @@ impl Desk<'_> {
                 "More was changed in that turn since. Nothing was undone: look again.".into(),
             ));
         }
+        Ok(u)
+    }
+
+    /// What an undo of `u` gives back. His order goes back with all of it, or stays; and what this put into it, or took out,
+    /// stays with it.
+    fn given_back<'u>(&self, u: &'u Undoing) -> Result<GivenBack<'u>, No> {
+        let mut with_order = BTreeSet::new();
+        let mut at_work = false;
+        for e in &u.entries {
+            at_work |=
+                self.kept(&e.id)?.at_work().is_some() && self.get(&e.id)?.owner == stage::THESEUS;
+        }
+        loop {
+            let mut same = self.as_left(u, &with_order)?;
+            let shut = self.under_an_end(&mut same);
+            let stays = self.still_holds(&same);
+            let all = same.len() == u.entries.len() && stays.is_empty() && shut.is_empty();
+            let ordered = self.orders_same(u, all && !at_work)?;
+            let had = with_order.len();
+            if ordered == Some(false) {
+                let there = (same.iter()).filter(|(id, b)| b.is_some() && self.in_orders(u, id));
+                with_order.extend(there.map(|(id, _)| id.to_string()));
+            }
+            if with_order.len() == had {
+                return Ok(GivenBack {
+                    same,
+                    shut,
+                    stays,
+                    ordered,
+                });
+            }
+        }
+    }
+
+    /// What `id` changed, given back task by task: one that somebody changed since stays as it is, and is named. A task
+    /// that was taken up stays his, in the Inbox: what has been put under it since is his too, and would show in the
+    /// list of the conversation it came from.
+    fn undo(&mut self, name: &str) -> Result<String, No> {
+        if !self.hand.his {
+            return Err(No::NotHis(
+                "Only the owner takes an act back, by his own hand. Nothing changed.".into(),
+            ));
+        }
+        self.undoes = true;
+        let u = self.undoable(name)?;
         let asks_again = self.assumed_back(&u)?;
         let entry = self.note("undone", None);
         let (mut back, mut gone, mut left, mut ids) = (vec![], vec![], vec![], vec![]);
         let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
         let mut review = false;
-        let Goes {
+        let GivenBack {
             same,
             shut,
             stays,
             ordered,
-        } = self.what_goes(&u)?;
+        } = self.given_back(&u)?;
         for e in &u.entries {
             let kept = match e.id.as_str() {
                 id if stays.contains(id) => Some(&mut holds),
                 id if shut.contains(id) => Some(&mut over),
-                id if !same.contains(id) => Some(&mut left),
+                id if !same.contains_key(id) => Some(&mut left),
                 // Theseus's run works on it: that comes first, and is worked in.
                 id if self.kept(id)?.at_work().is_some()
                     && self.get(id)?.owner == stage::THESEUS =>
@@ -1444,7 +1490,7 @@ impl Desk<'_> {
                 kept.push(self.get(&e.id)?.title.clone());
                 continue;
             }
-            let (became, ended) = self.given_back(e, &entry)?;
+            let (became, ended) = self.give_one_back(e, &entry)?;
             let title = self.get(&e.id)?.title.clone();
             match became {
                 Given::Back => back.push(title),
@@ -1480,59 +1526,33 @@ impl Desk<'_> {
             ("In the Inbox, since what it was in has ended", fell),
         ];
         let mut said = undone("Undone.", now.into_iter().chain(kept));
-        match ordered {
-            Some(true) => said.push_str(" Your order is as before."),
-            Some(false) => said.push_str(" Your order stays as it is now."),
-            None => {}
-        }
-        if self.takes_no_more(&u) {
-            said.push_str(" Theseus takes no task of it by itself: that takes a new budget.");
-        }
+        said.push_str(&self.beside_undone(&u, ordered, review));
         if let Some(again) = asks_again {
             said.push_str(&format!(" {again}"));
-        }
-        if review {
-            said.push_str(" Its weekly review has stopped and does not come back.");
         }
         Ok(said)
     }
 
-    /// Which tasks of `u` go back. His order goes back with all of it, or stays; and what this put into it, or took out, stays
-    /// with it.
-    fn what_goes(&self, u: &Undoing) -> Result<Goes, No> {
-        let mut with_order = BTreeSet::new();
-        loop {
-            let mut same = self.as_left(u, &with_order)?;
-            let shut = self.under_an_end(&mut same);
-            let stays = self.still_holds(&same);
-            let mut at_work = false;
-            for e in &u.entries {
-                at_work |= self.kept(&e.id)?.at_work().is_some()
-                    && self.get(&e.id)?.owner == stage::THESEUS;
-            }
-            let all = same.len() == u.entries.len() && stays.is_empty() && shut.is_empty();
-            let whole = all && !at_work;
-            let ordered = self.orders_same(u, whole)?;
-            let had = with_order.len();
-            if ordered == Some(false) {
-                let there = same
-                    .iter()
-                    .filter(|(id, b)| b.is_some() && self.in_orders(u, id));
-                with_order.extend(there.map(|(id, _)| id.to_string()));
-            }
-            if with_order.len() == had {
-                return Ok(Goes {
-                    same: same.keys().map(|id| id.to_string()).collect(),
-                    shut,
-                    stays,
-                    ordered,
-                });
-            }
-        }
+    /// What an undo says of his order, of a budget that does not come back, and of a review that has stopped.
+    fn beside_undone(&self, u: &Undoing, ordered: Option<bool>, review: bool) -> String {
+        let order = match ordered {
+            Some(true) => " Your order is as before.",
+            Some(false) => " Your order stays as it is now.",
+            None => "",
+        };
+        let takes = match self.takes_no_more(u) {
+            true => " Theseus takes no task of it by itself: that takes a new budget.",
+            false => "",
+        };
+        let review = match review {
+            true => " Its weekly review has stopped and does not come back.",
+            false => "",
+        };
+        [order, takes, review].concat()
     }
 
     /// One task of an undo as it was before; and whether its project's review ended for good.
-    fn given_back(&mut self, e: &UndoOne, entry: &TaskEvidence) -> Result<(Given, bool), No> {
+    fn give_one_back(&mut self, e: &UndoOne, entry: &TaskEvidence) -> Result<(Given, bool), No> {
         // Taken up by it: it hung in no plan before, and does now.
         let hung = |s: &Side| (s.parent.as_deref()).is_some_and(|p| planned_under(&self.now, p));
         let loose = e.kind == TaskKind::Item
@@ -2303,15 +2323,6 @@ impl Desk<'_> {
         out.changes = Some(all);
         Ok(whole)
     }
-}
-
-/// Which tasks an undo finds as its acts left them; which stay, since their project has ended or something in them is open;
-/// and whether his order goes back, stays, or was none of it.
-struct Goes {
-    same: BTreeSet<String>,
-    shut: BTreeSet<String>,
-    stays: BTreeSet<String>,
-    ordered: Option<bool>,
 }
 
 /// What an undo made of a task: as before, as before but in the Inbox, or not there any more.

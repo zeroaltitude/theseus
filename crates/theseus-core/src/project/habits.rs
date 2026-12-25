@@ -106,7 +106,9 @@ pub fn answered(all: &mut Vec<Habit>, kind: &str, title: &str, a: HabitAnswer, n
     let last = h.answers.iter().rev().take(AGREED);
     let agree = h.answers.len() >= AGREED && last.clone().all(|x| *x == a);
     // One other answer, and he is asked again.
-    h.assumed = Some(a).filter(|a| agree && a.how != HelpHow::Do);
+    // Nor is a time that he named himself, which is gone by the next day.
+    let holds = a.how != HelpHow::Do && (a.how != HelpHow::Remind || a.slot.is_some());
+    h.assumed = Some(a).filter(|_| agree && holds);
 }
 
 /// He took back something that was assumed for `kind`: he is asked again. False where nothing was assumed out of his answers
@@ -201,6 +203,28 @@ mod tests {
             answered(&mut all, "tables", "Sort it", does, 1);
         }
         assert_eq!(assumed(&all, "tables"), None);
+    }
+
+    /// KEY (review 3): a reminder at a time of his own is another answer: it breaks the row, and is assumed by itself never.
+    #[test]
+    fn a_time_of_his_own_is_an_answer_and_no_habit() {
+        let mut all = vec![];
+        let look = HabitAnswer {
+            how: HelpHow::Look,
+            slot: None,
+        };
+        let own = HabitAnswer {
+            how: HelpHow::Remind,
+            slot: None,
+        };
+        for a in [look, look, own, look] {
+            answered(&mut all, "courses", "t", a, 1);
+        }
+        assert_eq!(assumed(&all, "courses"), None);
+        for _ in 0..4 {
+            answered(&mut all, "calls", "t", own, 1);
+        }
+        assert_eq!(assumed(&all, "calls"), None);
     }
 
     /// Taken back, he is asked until he has answered three times anew.

@@ -28,6 +28,8 @@ pub struct Judged {
     pub dated: bool,
     /// The time that was read as the one to be reminded at is the time he asks for.
     pub reminded: bool,
+    /// The answer he got holds already what he asked to be found out or done for it.
+    pub given: bool,
     /// The task that is there already is this one.
     pub same: bool,
     /// What his words ask for, where they do.
@@ -67,14 +69,19 @@ impl Judged {
         let yes = |q: &str| j.answer(q).is_some_and(|a| a.band.acts_true());
         let (fits, _) = ranked(j, "fits");
         let (when, _) = ranked(j, "when");
+        let given = yes("given");
+        // What he has been given is neither asked for any more nor offered.
+        let open = |h: &HelpHow| !given || !matches!(h, HelpHow::Look | HelpHow::Do);
+        let named = |f: &String| HelpHow::named(f).filter(|h| open(h));
         Some(Self {
             judgment: j.id.clone(),
             his: yes("his"),
             dated: yes("dated"),
             reminded: yes("reminded"),
+            given,
             same: yes("same"),
-            said: ranked(j, "said").1.and_then(|s| HelpHow::named(&s)),
-            fits: fits.iter().filter_map(|f| HelpHow::named(f)).collect(),
+            said: ranked(j, "said").1.as_ref().and_then(named),
+            fits: fits.iter().filter_map(named).collect(),
             when: when.iter().filter_map(|w| Slot::named(w)).collect(),
             kind: ranked(j, "kind").1.filter(|k| k != "none"),
         })

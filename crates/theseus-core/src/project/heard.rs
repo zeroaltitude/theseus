@@ -150,8 +150,8 @@ struct Read {
     open: Vec<There>,
     /// Which tasks were his then, each as it was: what is written goes by this list or not at all.
     list: List,
-    /// The tasks the turn made for him itself, which nobody has said anything about.
-    made: Vec<TaskRecord>,
+    /// The tasks the turn made for him itself, which nobody has said anything about; and whether each is as the turn left it.
+    made: Vec<(TaskRecord, bool)>,
 }
 
 type List = BTreeSet<(String, u64)>;
@@ -325,7 +325,7 @@ impl Core {
             };
             // What the call did not find on his list may stand there all the same.
             let near = i.near.iter().map(|there| HelpInput {
-                there: Some(there.clone()),
+                there: Some(there.words.clone()),
                 times: vec![],
                 kinds: vec![],
                 ..one.clone()
@@ -338,17 +338,29 @@ impl Core {
         let judged: Option<Vec<Judged>> = judged.into_iter().collect();
         let mut judged = judged.ok_or(Not::Now("no_judgment"))?.into_iter();
         let mut noted = Vec::new();
-        for i in &things {
-            let j = judged.next().ok_or(Not::Now("no_judgment"))?;
-            let there = judged
-                .by_ref()
-                .take(i.near.len())
-                .filter(|j| j.same)
-                .count()
-                > 0;
-            if !there {
-                noted.extend(self.noted(i, &j, (read, &known, &kinds), now));
+        // The times he asks to be reminded at of what the turn wrote down, where the call did not see that it is that.
+        let mut times: Vec<(String, Option<(u64, bool)>)> = Vec::new();
+        for mut i in things {
+            let mut j = judged.next().ok_or(Not::Now("no_judgment"))?;
+            let same = judged.by_ref().take(i.near.len()).collect::<Vec<_>>();
+            let same = i.near.iter().zip(same).filter(|(_, j)| j.same);
+            let same: Vec<&There> = same.map(|(x, _)| x).collect();
+            if !same.is_empty() {
+                let of = same.iter().find_map(|x| x.task.clone());
+                if let Some(id) = of.filter(|_| i.names_a_time) {
+                    times.push((id, i.remind.filter(|_| j.reminded)));
+                }
+                continue;
             }
+            let mine = times.iter().filter(|(id, _)| Some(id) == i.task.as_ref());
+            let mine: Vec<Option<(u64, bool)>> = mine.map(|(_, at)| *at).collect();
+            if let (Some(at), false) = (mine.first(), i.names_a_time) {
+                // Two times for one thing: which it is, is asked.
+                let one = mine.iter().all(|x| x == at);
+                (i.names_a_time, i.remind) = (true, at.filter(|_| one));
+                j.reminded = i.remind.is_some();
+            }
+            noted.extend(self.noted(&i, &j, (read, &known, &kinds), now));
         }
         theseus_store::blocking(|| self.heard_written(h, read, worded, &noted))
             .map_err(unread)?
@@ -383,9 +395,9 @@ impl Core {
         let get = |id: &str| tasks.iter().find(|t| t.id == id);
         let did_of = super::kept::did(&self.store, &h.turn)?;
         let mut did: Vec<There> = Vec::new();
-        let mut made: Vec<TaskRecord> = Vec::new();
-        for (id, new) in &did_of {
-            let Some(t) = get(id) else { continue };
+        let mut made: Vec<(TaskRecord, bool)> = Vec::new();
+        for d in &did_of {
+            let Some(t) = get(&d.id) else { continue };
             did.push(There {
                 task: Some(t.id.clone()),
                 words: said_of(t, self.kernel.now_ms()),
@@ -393,8 +405,8 @@ impl Core {
             });
             let free = !t.state.is_closed() && ToDo::of(&t.owner) != ToDo::Theseus;
             let unsaid = super::more::get(&self.store, &t.id)?.help.is_none();
-            if *new && free && unsaid && t.kind == TaskKind::Item && planned(&tasks, t) {
-                made.push(t.clone());
+            if d.new && free && unsaid && t.kind == TaskKind::Item && planned(&tasks, t) {
+                made.push((t.clone(), d.as_left));
             }
         }
         // What the turn noted for itself, and the reminders and checks it set.
@@ -555,7 +567,7 @@ impl Core {
                 .and_then(|n| (read.did.iter().chain(&read.open)).nth(n));
             let made = there
                 .and_then(|x| x.task.as_ref())
-                .is_some_and(|id| read.made.iter().any(|m| m.id == *id));
+                .is_some_and(|id| read.made.iter().any(|(m, _)| m.id == *id));
             if made {
                 // It is asked about as the turn wrote it down, below.
                 continue;
@@ -567,6 +579,7 @@ impl Core {
             };
             out.push(Item {
                 near,
+                as_left: true,
                 task: None,
                 title: t.title.clone(),
                 due,
@@ -577,7 +590,7 @@ impl Core {
                 times: offer::times(now, due, &kc.zone),
             });
         }
-        for m in &read.made {
+        for (m, as_left) in &read.made {
             let id = |t: &&Thing| {
                 let there = t.there.and_then(|n| read.did.get(n));
                 there.and_then(|x| x.task.as_deref()) == Some(m.id.as_str())
@@ -587,6 +600,7 @@ impl Core {
             let due = (m.due_at_ms).map(|ms| (ms, crate::wake::local(ms).hm() != "09:00"));
             out.push(Item {
                 near: vec![],
+                as_left: *as_left,
                 task: Some(m.id.clone()),
                 title: m.title.clone(),
                 due,
@@ -641,7 +655,7 @@ impl Core {
         // A run may begin out of his words, or of what is assumed, only where nothing of others stands between.
         let may_look = super::look::Looking::may_begin(
             false,
-            !read.outside && !read.shared,
+            !read.outside && !read.shared && i.as_left,
             self.cfg.tasks.auto(),
         );
         let help = |remind: Option<RemindAt>, look: bool, by: HelpBy| Help {
@@ -661,6 +675,9 @@ impl Core {
         let said = j.said.or(j.reminded.then_some(HelpHow::Remind));
         let requested = i.remind.map(|(ms, _)| ms);
         let requested = requested.filter(|ms| j.reminded && *ms > now);
+        // What the turn wrote down with a date reminds him then, and he was told so.
+        let told = i.task.is_some() && due.is_some_and(|(ms, _)| ms > now);
+        let beside = (requested.map(RemindAt::At)).or(told.then_some(RemindAt::Due));
         let (h, choices) = match said {
             Some(HelpHow::Keep) => (help(None, false, HelpBy::Owner), vec![]),
             Some(HelpHow::Remind) => match (requested, due) {
@@ -671,15 +688,12 @@ impl Core {
                 // He wants to be reminded, and when is not sure, or over: which time is the question.
                 _ => ask(Some(HelpHow::Remind)),
             },
-            Some(HelpHow::Look) if may_look => (
-                help(requested.map(RemindAt::At), true, HelpBy::Owner),
-                vec![],
-            ),
-            // The reminder he asked for beside it holds, whatever he answers about the rest.
-            Some(how) => match requested {
-                Some(ms) => (
-                    help(Some(RemindAt::At(ms)), false, HelpBy::Owner),
-                    offer::beside_reminder(asks(Some(how)), ms),
+            Some(HelpHow::Look) if may_look => (help(beside, true, HelpBy::Owner), vec![]),
+            // The reminder beside it holds, whatever he answers about the rest.
+            Some(how) => match beside {
+                Some(r) => (
+                    help(Some(r), false, HelpBy::Owner),
+                    offer::beside_reminder(asks(Some(how)), r),
                 ),
                 None => ask(Some(how)),
             },
@@ -835,7 +849,7 @@ fn is_his(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
 
 /// What stands on his list, or was done in the turn, that a thing the call found nowhere may be: all that the turn did, and
 /// the few of his open tasks that share most words with it. The judge says which is the same.
-fn near(title: &str, read: &Read) -> Vec<String> {
+fn near(title: &str, read: &Read) -> Vec<There> {
     let mut open: Vec<(usize, &There)> = (read.open.iter())
         .map(|x| (words::shared(title, &x.words), x))
         .filter(|(n, _)| *n > 0)
@@ -845,7 +859,7 @@ fn near(title: &str, read: &Read) -> Vec<String> {
     let mut did: Vec<&There> = read.did.iter().collect();
     did.sort_by_key(|x| std::cmp::Reverse(words::shared(title, &x.words)));
     let did = did.into_iter().take(words::THINGS);
-    did.chain(open).map(|x| x.words.clone()).collect()
+    did.chain(open).cloned().collect()
 }
 
 /// A thing to be judged.
@@ -859,7 +873,9 @@ struct Item {
     names_a_time: bool,
     /// What is there already, in words, as the call named it; else what may be.
     there: Option<String>,
-    near: Vec<String>,
+    near: Vec<There>,
+    /// Nothing was changed in it since the turn wrote it down: what his message asks of it begins by itself only then.
+    as_left: bool,
     kind: String,
     times: Vec<(Slot, u64)>,
 }

@@ -66,18 +66,23 @@ pub fn is_milestones(w: &theseus_kernel::PendingWake) -> bool {
 /// When `t` reminds him: the one answer that setting, moving, delivering and promising a reminder go by.
 pub fn reminds_at(store: &crate::store::Store, t: &TaskRecord) -> Result<Option<u64>> {
     let more = super::more::get(store, &t.id)?;
-    Ok(theseus_protocol::help::reminds_at(
-        more.help.as_ref(),
-        t.due_at_ms,
-    ))
+    Ok(of(more.help.as_ref(), t))
 }
 
-/// What a dated task's reminder says; none where it has none: it ended, he holds it, or its date is when Theseus starts.
-fn task_note(t: &TaskRecord) -> Option<String> {
+/// The same, with what is done about it at hand. The date of a task of Theseus's is when it starts, and no reminder; a time
+/// that he named holds, whoever does the task.
+pub fn of(help: Option<&theseus_protocol::help::Help>, t: &TaskRecord) -> Option<u64> {
+    use theseus_protocol::help::RemindAt;
+    let named = help.is_some_and(|h| matches!(h.remind, Some(RemindAt::At(_))));
     let his = ToDo::of(&t.owner) != ToDo::Theseus;
+    theseus_protocol::help::reminds_at(help, t.due_at_ms).filter(|_| his || named)
+}
+
+/// What a task's reminder says; none where it has none: it ended, or he holds it.
+fn task_note(t: &TaskRecord) -> Option<String> {
     let open = !t.state.is_closed() && t.state != TaskState::Suspended;
     let text = format!("{MILESTONE_MARK} {}", t.title);
-    (his && open && t.kind == TaskKind::Item).then(|| {
+    (open && t.kind == TaskKind::Item).then(|| {
         crate::scrub::safe::head(&text, MAX_NOTE_CHARS)
             .0
             .to_string()

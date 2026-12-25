@@ -35,14 +35,18 @@ impl Helping {
     fn line(&self, t: &TaskRecord, now_ms: u64) -> Option<String> {
         let mut out: Vec<String> = Vec::new();
         let open = !t.state.is_closed();
-        let his = ToDo::of(&t.owner) != ToDo::Theseus;
-        if let Some(h) = self.more.as_ref().filter(|_| open && his) {
-            match h.reminds_at(t.due_at_ms) {
+        let held = t.state == TaskState::Suspended;
+        if let Some(h) = self.more.as_ref().filter(|_| open && !held) {
+            match super::remind::of(Some(h), t) {
                 Some(ms) if ms > now_ms => {
                     out.push(format!("Theseus reminds you {}", at(ms, now_ms)))
                 }
                 Some(_) => {}
-                None if h.keeps() && self.looks.is_none() && !self.found => {
+                None if h.keeps()
+                    && ToDo::of(&t.owner) != ToDo::Theseus
+                    && self.looks.is_none()
+                    && !self.found =>
+                {
                     out.push("Kept: nothing is said of it".into());
                 }
                 None => {}

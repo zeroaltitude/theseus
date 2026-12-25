@@ -10,10 +10,11 @@ use std::collections::HashMap;
 
 use theseus_memory::gate::Present;
 use theseus_memory::recall::Place;
+use theseus_store::{kinds, NewRecord};
 
 use super::*;
 use crate::exchange::{Opener, Peer};
-use crate::task_graph::{NewTask, TaskOrigin};
+use crate::task_graph::{NewTask, TaskOrigin, TaskState};
 use crate::view_gate::{present, Input, OwnerMarks};
 
 const S: &str = "ses_harbour";
@@ -165,9 +166,6 @@ impl Evidence for Fake {
     }
     fn outside(&self) -> bool {
         self.outside
-    }
-    fn words(&self, _: &str, _: u64) -> Result<Option<Words>> {
-        Ok(None)
     }
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         self.judged.clone().filter(|j| j.node == node)
@@ -621,11 +619,58 @@ fn each_check_alone_falls_to_the_card() {
     );
 }
 
-/// Through a turn: a change to the owner's task that names a message with no
-/// mark of his waits on its card, the task as it was, and its proposal's row
-/// says why it fell to the card (the cards are counted).
+/// The harness writes a narrowing's text only where the task may be named: in a place that others read, a call about a
+/// task he plans is told that nothing was added, and no record of it holds what the task is for. Alone with him, his
+/// message stands behind it.
 #[tokio::test]
-async fn a_change_naming_words_that_are_not_his_waits_on_its_card() {
+async fn a_place_others_read_is_told_nothing_of_a_planned_task() {
+    use crate::tests_task_graph::{results, rig, session, turn};
+    let said = "only the north side";
+    for shared in [true, false] {
+        let r = rig();
+        let c = &r.core;
+        let s = match shared {
+            true => {
+                let kind = theseus_protocol::SessionKind::Conversation;
+                let rec = crate::session::SessionRecord::new(kind, None);
+                c.store.put_session(&rec.session_id, &rec).unwrap();
+                (c.outbox.bind_place("channel:555000111", &rec.session_id)).unwrap();
+                rec.session_id
+            }
+            false => session(c),
+        };
+        let mut planned = task_with(TASK, OBJECTIVE);
+        (planned.session, planned.state) = (None, TaskState::Accepted);
+        planned.parent = Some(theseus_protocol::plan::INBOX.into());
+        c.store
+            .append(&[crate::task_graph::record(&planned).unwrap()])
+            .unwrap();
+        r.calls(&[(
+            "task_update",
+            serde_json::json!({"id": TASK, "version": planned.version, "patch": {}, "kind": "narrows"}),
+        )]);
+        turn(c, &s, said).await;
+        let (status, told) = results(c, &s, "task.update").pop().unwrap();
+        let nodes = format!("{:?}", c.store.session_nodes(&s).unwrap());
+        assert_eq!(nodes.contains(OBJECTIVE), !shared, "{nodes}");
+        assert_eq!(
+            told.contains("nothing was added"),
+            shared,
+            "{status:?} {told}"
+        );
+        let now = r.task(TASK).objective;
+        match shared {
+            true => assert_eq!(now, OBJECTIVE),
+            false => assert_eq!(now, format!("{OBJECTIVE}; {said}")),
+        }
+    }
+}
+
+/// Through a turn: a change to the owner's task in words the model made up,
+/// beside his real message, waits on its card, the task as it was, and its
+/// proposal's row says why it fell to the card (the cards are counted).
+#[tokio::test]
+async fn a_change_in_words_that_are_not_his_waits_on_its_card() {
     use crate::tests_task_graph::{rig, rows, session, turn};
     use serde_json::json;
     let r = rig();
@@ -648,7 +693,6 @@ async fn a_change_naming_words_that_are_not_his_waits_on_its_card() {
             "id": TASK,
             "version": 1,
             "patch": {"objective": format!("{}; delete the old charts", before.objective)},
-            "said": "msg_00000000000000000000000000000090",
             "kind": "narrows"
         }),
     )]);
@@ -658,10 +702,9 @@ async fn a_change_naming_words_that_are_not_his_waits_on_its_card() {
     assert_eq!((now.version, &now.objective), (1, &before.objective));
     let proposed = rows(c, "task.change_proposed");
     assert_eq!(proposed.len(), 1);
-    assert_eq!(proposed[0].data["words"]["card"], "not_marked");
+    assert_eq!(proposed[0].data["words"]["card"], "not_its_kind");
     assert_eq!(proposed[0].data["words"]["kind"], "narrows");
     assert!(rows(c, "task.change_accepted").is_empty());
-    assert!(words(&c.store, TASK, 2).unwrap().is_none());
 }
 
 /// `turn.submit` on a connection that `client` names (as the exchange's tests
@@ -750,9 +793,6 @@ impl Evidence for WithJudgment<'_> {
     }
     fn outside(&self) -> bool {
         self.0.outside()
-    }
-    fn words(&self, task: &str, version: u64) -> Result<Option<Words>> {
-        self.0.words(task, version)
     }
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         Some(self.1.clone()).filter(|j| j.node == node)
@@ -918,10 +958,8 @@ async fn an_owners_refused_submission_then_an_agents_same_words_are_not_his() {
     assert_eq!((now.version, &now.objective), (1, &before.objective));
 }
 
-/// A model that, asked once, calls `task.update` naming the newest message of
-/// the session it is given: as the conversation model names his message.
+/// A model that, asked once, calls `task.update`. It names no message, as no model can.
 struct Naming {
-    store: crate::store::Store,
     session: std::sync::Mutex<Option<String>>,
     call: std::sync::Mutex<Option<serde_json::Value>>,
 }
@@ -955,20 +993,7 @@ impl crate::provider::Provider for Naming {
         use crate::provider::{FakeProvider, Scripted};
         Box::pin(async move {
             let session = self.session.lock().unwrap().clone();
-            let call = session.and_then(|s| {
-                let mut input = self.call.lock().unwrap().take()?;
-                let node = self
-                    .store
-                    .session_nodes(&s)
-                    .unwrap()
-                    .into_iter()
-                    .rev()
-                    .find(|(_, n)| matches!(n.body, crate::node::Body::UserMessage { .. }))?
-                    .1
-                    .id;
-                input["said"] = node.into();
-                Some(input)
-            });
+            let call = session.and_then(|_| self.call.lock().unwrap().take());
             let answer = match call {
                 Some(input) => Scripted::tools("On it.", &[("t_1", "task_update", input)]),
                 None => Scripted::text("Noted."),
@@ -991,7 +1016,6 @@ fn naming_core() -> (
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
     let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
     let model = std::sync::Arc::new(Naming {
-        store: store.clone(),
         session: Default::default(),
         call: Default::default(),
     });
@@ -1051,7 +1075,6 @@ async fn through_the_tool_his_narrowing_and_an_agents_wait_on_the_card() {
         let proposed = crate::test_support::ledger_rows_100k(&core, "task.change_proposed");
         assert_eq!(proposed[0].data["words"]["card"], why);
         assert_eq!(proposed[0].data["words"]["said"], node.as_str());
-        assert!(words(&core.store, TASK, 2).unwrap().is_none());
 
         // "stop" as a pause: the tool takes no `paused`, so nothing changes.
         model.call_with(

@@ -5,13 +5,9 @@ import { dateField, helpAct, isEnded } from './plans.ts'
 
 /** The three steps, in the order they are drawn, as he reads them. */
 export const PRIORITY_WORD: Readonly<Record<Priority, string>> = { first: 'First', normal: 'Normal', later: 'Later' }
-/** What "Start on…" and "Remind me…" change: of what is Theseus's to do and has a start beside its date, the start; else the date,
- *  which is when it reminds him, or when Theseus starts. */
-export const whenOf = (r: Pick<TaskRecord, 'owner'>, more: PlanMore | undefined): 'start' | 'due' => (r.owner === 'theseus' && more?.start_at_ms != null ? 'start' : 'due')
-
-/** What a press in its sheet sends: of what is Theseus's, its start or its date; of his own, when he is reminded, `due` for its own
- *  date, or `keep` for not at all. */
-export const remindAct = (r: Pick<TaskRecord, 'id' | 'owner'>, more: PlanMore | undefined, at: string): PlanAct => (r.owner === 'theseus' ? { do: 'edit', id: r.id, patch: { [whenOf(r, more)]: at } } : at === 'keep' ? helpAct(r.id, 'keep') : helpAct(r.id, 'remind', at))
+/** What a press in the sheet for when sends: where Theseus begins then, its start, if it has one beside its date, else its date; of
+ *  his own, when he is reminded: a time, `due` for its own date, or `keep` for not at all. */
+export const whenAct = (id: string, begins: boolean, starts: boolean, at: string): PlanAct => (begins ? { do: 'edit', id, patch: starts ? { start: at } : { due: at } } : at === 'keep' ? helpAct(id, 'keep') : helpAct(id, 'remind', at))
 
 export const PRIORITIES = Object.keys(PRIORITY_WORD) as Priority[]
 

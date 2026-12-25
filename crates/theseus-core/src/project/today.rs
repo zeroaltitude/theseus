@@ -11,13 +11,14 @@
 use std::collections::BTreeMap;
 
 use theseus_protocol::calendar::{CalendarEvent, CalendarStatus, CalendarWindow};
-use theseus_protocol::help::{self, Help};
+use theseus_protocol::help::Help;
 use theseus_protocol::plan::PlanPlace;
-use theseus_protocol::plan_more::PlanMore;
 use theseus_protocol::stage::{Family, Stage, TaskStage, ToDo};
 use theseus_protocol::tasks::{TaskKind, TaskListResult, TaskRecord, TaskState};
 use theseus_protocol::today::{Day, DayEvent, DayItem, DayKind, TodayResult};
 use theseus_protocol::WakeInfo;
+
+use super::remind;
 
 /// One day on the daemon's clock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,17 +84,19 @@ pub enum On {
 /// `yours`. Its reminder goes when `help` has it go: at its date where nothing else was said, never of one he only keeps; and it
 /// is promised until it has gone, also of one whose start is past, which is his to do by then.
 pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>, now: u64) -> String {
+    let keeps = his_help(t, help).is_some_and(Help::keeps);
     let its = ToDo::of(&t.owner) == ToDo::Theseus;
     // His, and what is done about it beside that; at the very time he is reminded, that is said without it.
     let yours = || {
-        let said = s.helps.clone().filter(|_| !help.is_some_and(Help::keeps));
+        let said = s.helps.clone().filter(|_| !keeps);
         said.unwrap_or_else(|| "yours".into())
     };
-    let then = help::reminds_at(help, t.due_at_ms).filter(|ms| on != On::Start && *ms > now);
-    let reminded = on == On::Remind || then.is_some() && then == t.due_at_ms;
+    let then = remind::of(help, t).filter(|ms| on != On::Start && *ms > now);
+    let reminded = then.is_some() && then == t.due_at_ms;
     match (s.stage, on) {
         // What it asks, or what it waits for, is its line.
         (Stage::Blocked | Stage::Failed, _) => s.line.clone(),
+        (_, On::Remind) => "Theseus reminds you".into(),
         (Stage::InProgress, _) if s.run.is_some() => "Theseus is on it".into(),
         (Stage::InProgress, _) => s.line.clone(),
         (Stage::Ready, _) => "Theseus starts on it".into(),
@@ -105,7 +108,6 @@ pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>, now: u64
             "Theseus starts on it".into()
         }
         (Stage::Paused, _) => "paused".into(),
-        (Stage::Scheduled | Stage::WithYou, On::Remind) => "Theseus reminds you".into(),
         (Stage::Scheduled | Stage::WithYou, On::Due { .. } | On::Both) if reminded => {
             "Theseus reminds you".into()
         }
@@ -115,13 +117,10 @@ pub fn does(t: &TaskRecord, s: &TaskStage, on: On, help: Option<&Help>, now: u64
     }
 }
 
-/// What is done about a task of his beside its being there. What is Theseus's to do has none: what was said of it before is over,
-/// as its reminder is (`remind.rs`).
-pub fn his_help<'a>(t: &TaskRecord, more: Option<&'a PlanMore>) -> Option<&'a Help> {
-    more?
-        .help
-        .as_ref()
-        .filter(|_| ToDo::of(&t.owner) != ToDo::Theseus)
+/// What he said is done about a task of his beside its being there. One that is Theseus's to do is not only kept, whatever was
+/// said of it before.
+pub fn his_help<'a>(t: &TaskRecord, help: Option<&'a Help>) -> Option<&'a Help> {
+    help.filter(|_| ToDo::of(&t.owner) != ToDo::Theseus)
 }
 
 /// What a line of a day is made from.
@@ -154,9 +153,9 @@ impl<'a> Lines<'a> {
         his
     }
 
-    /// What he said Theseus does about it.
+    /// What was said that Theseus does about it.
     fn help(&self, t: &TaskRecord) -> Option<&'a Help> {
-        his_help(t, self.r.list.more.get(&t.id))
+        self.r.list.more.get(&t.id)?.help.as_ref()
     }
 
     /// Theseus looks into it now: one that he holds waits.
@@ -218,11 +217,14 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         let begun = begins.is_some();
         let begins = begins.filter(|ms| *ms >= start);
         let help = lines.help(t);
-        let reminds = help::reminds_at(help, t.due_at_ms).filter(|ms| help.is_some() && *ms > now);
+        let keeps = his_help(t, help).is_some_and(Help::keeps);
+        // As its wake goes (`remind.rs`): none of one that he holds, and one that has gone is said.
+        let reminds = remind::of(help, t).filter(|ms| help.is_some() && *ms > now);
+        let reminds = reminds.filter(|_| t.state != TaskState::Suspended);
         let reminds = day(reminds).zip(reminds);
         // Of one that he only keeps it is not said that it is late.
         let past = t.due_at_ms.filter(|ms| *ms < start);
-        if past.is_some() && help.is_some_and(Help::keeps) {
+        if past.is_some() && keeps {
             continue;
         }
         if let Some(ms) = past.filter(|_| reminds.is_none()) {

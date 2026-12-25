@@ -303,6 +303,7 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once() {
             "task_words.v1: live",
             "stuck.v1: live",
             "filing.v1: live",
+            "same_fault.v1: live",
             "todo.v1: off",
             "help.v1: live",
         ]
@@ -529,6 +530,7 @@ async fn an_off_judge_or_pack_calls_nothing() {
             "task_words.v1: live",
             "stuck.v1: live",
             "filing.v1: live",
+            "same_fault.v1: live",
             "todo.v1: off",
             "help.v1: live",
         ]

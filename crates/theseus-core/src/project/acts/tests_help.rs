@@ -446,6 +446,41 @@ fn what_he_sets_on_the_task_answers_the_question() {
     assert_eq!(learnt(&r), 1);
 }
 
+/// KEY (review 3): a second look that is taken back before it began does not begin, though the first one stands.
+#[test]
+fn a_second_look_taken_back_does_not_begin() {
+    let mut r = rig();
+    r.act(help("rope", "look", None), &his());
+    r.found("tsk_rope", "The chandler has it.");
+    let two = r.act(help("rope", "look", None), &his()).undo;
+    assert_eq!(look::all(&r.store).unwrap().len(), 1);
+    r.act(undo(two), &his());
+    assert!(look::all(&r.store).unwrap().is_empty());
+    assert_eq!(of(&r, "rope").unwrap().looks, 1);
+}
+
+/// KEY (review 3): a look and a reminder said together are both done; and nothing is promised of what he holds.
+#[test]
+fn a_look_and_a_reminder_go_together_and_a_paused_task_promises_nothing() {
+    let mut r = rig();
+    r.act(help("rope", "look", Some("fri")), &his());
+    let h = of(&r, "rope").unwrap();
+    assert_eq!((h.look, h.remind), (true, Some(RemindAt::At(NOW + 5))));
+    let mut r = rig();
+    r.act(
+        A::Pause {
+            ids: ids(&["rope"]),
+        },
+        &his(),
+    );
+    for no in [
+        help("rope", "remind", Some("fri")),
+        help("rope", "look", None),
+    ] {
+        assert!(r.no(no, &his()).contains("resume it first"));
+    }
+}
+
 /// A time that is over is no time to be reminded at.
 #[test]
 fn a_reminder_in_the_past_is_refused() {

@@ -22,6 +22,10 @@ pub struct Sending {
     pub commit: String,
     /// Where the change left the root's main.
     pub base: String,
+    /// The commit its branch holds already, which it goes on: what is sent is another version of a change that is on a pull
+    /// request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
     /// The branch it goes to.
     pub branch: String,
     pub title: String,
@@ -58,7 +62,7 @@ pub fn title_of(why: &str, item: &str) -> String {
 }
 
 /// How everything Theseus writes on GitHub ends.
-const BY: &str = "*— written by Theseus*";
+pub const BY: &str = "*— written by Theseus*";
 
 /// The pull request's text: what was wrong and what changed, how it was checked, whose yes it had, who wrote it.
 fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> String {
@@ -83,8 +87,12 @@ fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> Stri
     )
 }
 
-/// The pull request's whole text: `s`'s, with who read it, once somebody has.
+/// The pull request's whole text: `s`'s, with who read it, once somebody has. What goes on a pull request leaves its text as
+/// it is.
 pub fn with_review(s: &Sending, review: &str) -> String {
+    if s.after.is_some() {
+        return s.text.clone();
+    }
     let text = s.text.strip_suffix(BY).unwrap_or(&s.text);
     format!("{text}{review}\n\n{BY}")
 }
@@ -162,6 +170,8 @@ pub struct Of<'a> {
     pub by: By<'a>,
     /// This Theseus merges it itself: the branch is in the root, and its text says so.
     pub ours: bool,
+    /// What was sent of the change before, and is on its pull request.
+    pub on: Option<&'a Sending>,
 }
 
 /// The commit made for sending `of`, against the root's `main`.
@@ -195,10 +205,22 @@ pub fn make(p: &Place, main: &str, of: &Of<'_>) -> Result<Sending> {
     let text = text_of(&said.unwrap_or_default(), files, &size, short, of.ours);
     // The change's own time, in no zone: a clock would make each asking another commit.
     let at = p.git_ok(&p.repo, &["show", "-s", "--format=%ct", head])?;
-    let commit = commit_of(p, (&tree, &base), (&title, &text), by, &at)?;
+    let mut parents = vec![];
+    if let Some(on) = of.on {
+        parents.push(on.commit.as_str());
+    }
+    // The root's main it stands on, unless what it goes on holds that already.
+    if of
+        .on
+        .map_or(Ok(true), |on| git::holds(p, &on.commit, &base).map(|h| !h))?
+    {
+        parents.push(&base);
+    }
+    let commit = commit_of(p, (&tree, &parents), (&title, &text), by, &at)?;
     Ok(Sending {
-        branch: branch_of(&commit, of.ours),
+        branch: (of.on).map_or_else(|| branch_of(&commit, of.ours), |on| on.branch.clone()),
         commit,
+        after: of.on.map(|on| on.commit.clone()),
         base,
         title,
         text,
@@ -217,10 +239,10 @@ fn branch_of(c: &str, ours: bool) -> String {
     }
 }
 
-/// One commit of `tree` on `parent`, by `by` at `at` (unix seconds), unsigned: a signature holds the time it was made.
+/// One commit of `tree` on `parents`, by `by` at `at` (unix seconds), unsigned: a signature holds the time it was made.
 fn commit_of(
     p: &Place,
-    (tree, parent): (&str, &str),
+    (tree, parents): (&str, &[&str]),
     (title, text): (&str, &str),
     by: By<'_>,
     at: &str,
@@ -235,18 +257,9 @@ fn commit_of(
             place.env.push((format!("GIT_{who}_{k}").into(), v.into()));
         }
     }
-    let a = [
-        "-c",
-        "commit.gpgsign=false",
-        "commit-tree",
-        tree,
-        "-p",
-        parent,
-        "-m",
-        title,
-        "-m",
-        text,
-    ];
+    let mut a = vec!["-c", "commit.gpgsign=false", "commit-tree", tree];
+    a.extend(parents.iter().flat_map(|parent| ["-p", parent]));
+    a.extend(["-m", title, "-m", text]);
     place
         .git_ok(&p.repo, &a)
         .context("the commit made for sending")
@@ -262,10 +275,11 @@ pub fn undoing(
 ) -> Result<Sending> {
     let at = p.git_ok(&p.repo, &["show", "-s", "--format=%ct", base])?;
     let text = format!("{text}\n\n{BY}");
-    let commit = commit_of(p, (tree, base), (title, &text), by, &at)?;
+    let commit = commit_of(p, (tree, &[base]), (title, &text), by, &at)?;
     Ok(Sending {
         branch: branch_of(&commit, true),
         commit,
+        after: None,
         base: base.to_string(),
         title: title.to_string(),
         text,
@@ -400,6 +414,7 @@ mod tests {
         );
         let s = Sending {
             commit: "c".into(),
+            after: None,
             base: "b".into(),
             branch: "self/c".into(),
             title: "t".into(),

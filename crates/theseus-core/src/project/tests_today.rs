@@ -481,7 +481,9 @@ fn a_task_is_on_the_day_he_is_reminded_and_says_what_he_chose() {
         w.list.records[i].owner = "theseus".into();
     }
     let t = w.days(MON + HOUR, 2);
-    assert!(!ids(&t.days[0].items).contains(&"dentist"));
+    // But a time that he named holds, whoever does the task.
+    let named = t.days[0].items.iter().find(|i| i.id == "dentist").unwrap();
+    assert_eq!(named.line(80), "18:00 DENTIST: Theseus reminds you");
     assert_eq!(ids(&t.late), ["kept"]);
 }
 

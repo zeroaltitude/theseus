@@ -297,6 +297,7 @@ impl Desk<'_> {
                 pressed: self.hand.his,
                 his_word,
                 mark: String::new(),
+                nth: 0,
                 budget_micros: self.w.look_micros,
                 run: None,
             },
@@ -335,12 +336,17 @@ impl Desk<'_> {
                 }
             },
         };
-        let at_ms = match when {
-            None | Some("" | "due") => None,
-            Some(w) => Some((self.w.when)(w)?),
+        let remind = match when {
+            None => None,
+            Some("" | "due") => Some(RemindAt::Due),
+            Some(w) => Some(RemindAt::At((self.w.when)(w)?)),
+        };
+        let at_ms = match remind {
+            Some(RemindAt::At(ms)) => Some(ms),
+            _ => None,
         };
         let Some((change, ask)) = self.asked_in(id)? else {
-            return self.help_to(id, how, at_ms);
+            return self.help_to(id, how, remind);
         };
         // A question about it that is open is answered by this, where it still is the question he was asked; by his own press
         // it is as good as the button there. Else it is over, and says nothing of the next thing of its kind.
@@ -348,7 +354,7 @@ impl Desk<'_> {
         if fresh && self.hand.his {
             self.helping.folds = Some(change.clone());
         }
-        self.help_to(id, how, at_ms)?;
+        self.help_to(id, how, remind)?;
         if fresh {
             let same = |c: &&HelpChoice| c.how == how && c.at_ms == at_ms;
             let slot = ask.choices.iter().find(same).and_then(|c| c.slot);
@@ -359,8 +365,8 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// `id` is kept, reminded of or looked into from now on, by his word.
-    fn help_to(&mut self, id: &str, how: HelpHow, at_ms: Option<u64>) -> Result<(), No> {
+    /// `id` is kept, reminded of or looked into from now on, by his word; `remind`: when, which may be said beside a look too.
+    fn help_to(&mut self, id: &str, how: HelpHow, remind: Option<RemindAt>) -> Result<(), No> {
         if !self.hand.is_his_word() {
             return Err(No::NotHis(
                 "What Theseus does about a task is the owner's to say, in his own words. Nothing changed.".into(),
@@ -376,7 +382,7 @@ impl Desk<'_> {
             }
             // What comes into it starts so.
             TaskKind::Project => {
-                if at_ms.is_some() {
+                if matches!(remind, Some(RemindAt::At(_))) {
                     return no("a project's tasks are reminded of at their own dates");
                 }
                 h.remind = (how == HelpHow::Remind).then_some(RemindAt::Due);
@@ -385,20 +391,18 @@ impl Desk<'_> {
             TaskKind::Item => {
                 let whose = ToDo::of(&self.get(id)?.owner);
                 let due = self.get(id)?.due_at_ms;
+                let remind = match how {
+                    HelpHow::Remind => Some(remind.unwrap_or(RemindAt::Due)),
+                    _ => remind,
+                };
+                if let Some(r) = remind {
+                    self.may_remind(id, r)?;
+                }
                 match how {
-                    HelpHow::Remind if at_ms.or(due).is_none() => {
-                        return no(format!(
-                            "say when to remind him of {}",
-                            named(self.get(id)?)
-                        ))
+                    HelpHow::Keep if remind.is_some() => {
+                        return no("what is only kept has no reminder: say one or the other")
                     }
-                    HelpHow::Remind if at_ms.or(due).is_some_and(|ms| ms <= self.w.now_ms) => {
-                        return no(format!(
-                            "that time is over: say another to remind him of {}",
-                            named(self.get(id)?)
-                        ))
-                    }
-                    HelpHow::Remind => h.remind = Some(at_ms.map_or(RemindAt::Due, RemindAt::At)),
+                    HelpHow::Remind => h.remind = remind,
                     HelpHow::Look if whose == ToDo::Theseus => {
                         return no(format!(
                             "{} is Theseus's to do: it finds out what it needs",
@@ -406,11 +410,11 @@ impl Desk<'_> {
                         ))
                     }
                     HelpHow::Look => {
+                        self.not_held(id)?;
                         self.look_into(id)?;
                         // One that nobody said a word about reminds at its date, and goes on doing so.
-                        if m.help.is_none() && due.is_some() {
-                            h.remind = Some(RemindAt::Due);
-                        }
+                        let had = (m.help.is_none() && due.is_some()).then_some(RemindAt::Due);
+                        h.remind = remind.or(had).or(h.remind);
                         h.look = true;
                         h.looks += 1;
                     }
@@ -433,6 +437,35 @@ impl Desk<'_> {
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())
+    }
+
+    /// That `id` can remind him then: the time is ahead, and he does not hold the task.
+    fn may_remind(&self, id: &str, r: RemindAt) -> Result<(), No> {
+        let t = self.get(id)?;
+        let at_ms = match r {
+            RemindAt::Due => t.due_at_ms,
+            RemindAt::At(ms) => Some(ms),
+        };
+        match at_ms {
+            None => no(format!("say when to remind him of {}", named(t))),
+            Some(ms) if ms <= self.w.now_ms => no(format!(
+                "that time is over: say another to remind him of {}",
+                named(t)
+            )),
+            Some(_) => self.not_held(id),
+        }
+    }
+
+    /// Nothing is said of a task that he holds, and nothing begins: so nothing of the kind is promised either.
+    fn not_held(&self, id: &str) -> Result<(), No> {
+        let t = self.get(id)?;
+        match t.state {
+            TaskState::Suspended => no(format!(
+                "{} is paused, and nothing is done about it until it goes on: resume it first",
+                named(t)
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// What comes into a project that says what is done about its tasks starts so, where nobody said it of the task: by his
@@ -593,7 +626,7 @@ impl Desk<'_> {
                     },
                 )?;
             }
-            how => self.help_to(task, how, picked.at_ms)?,
+            how => self.help_to(task, how, picked.at_ms.map(RemindAt::At))?,
         }
         self.answered(task, change, (picked.how, picked.at_ms, slot))
     }
@@ -607,13 +640,10 @@ impl Desk<'_> {
     ) -> Result<(), No> {
         let words = answer_words(how, at_ms, self.w.now_ms);
         self.helping.answers.push((change.into(), id.into(), words));
-        // A time of his own is no kind of time: it says nothing of the next one.
-        let counts = how != HelpHow::Remind || slot.is_some();
-        let kind = self
-            .beside(id)?
-            .help
-            .and_then(|h| h.kind)
-            .filter(|_| counts);
+        // At its own date is a kind of time; any other that he names himself is not, and is never assumed (`habits.rs`).
+        let at_its_date = (how == HelpHow::Remind && at_ms.is_none()).then_some(Slot::Then);
+        let slot = slot.or(at_its_date);
+        let kind = self.beside(id)?.help.and_then(|h| h.kind);
         if let Some(kind) = kind {
             let mut all = self.habits()?;
             let title = self.get(id)?.title.clone();
@@ -691,8 +721,11 @@ impl Desk<'_> {
                 continue;
             };
             let m = self.beside(id)?;
-            let wanted = m.help.as_ref().is_some_and(|h| h.look);
-            if !wanted || t.state.is_closed() || ToDo::of(&t.owner) == ToDo::Theseus {
+            let asked = m.help.as_ref().filter(|h| h.look).map_or(0, |h| h.looks);
+            if l.nth == 0 {
+                l.nth = asked;
+            }
+            if asked < l.nth.max(1) || t.state.is_closed() || ToDo::of(&t.owner) == ToDo::Theseus {
                 gone.push(id.clone());
             } else if l.mark.is_empty() || self.goes_on(id, &l.mark)? {
                 l.mark = look::mark(t, &m);

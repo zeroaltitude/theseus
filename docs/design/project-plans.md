@@ -203,7 +203,7 @@ so a review costs nothing and has no budget.
 - **Told and asked once**, in the turn's one message with its one Undo (`PlanChange::asks`): "“Buy milk” is added to the
   Inbox, and yours to do. Shall I remind you?" with a few answers, what fits best first. Several new things are one message with
   a menu each. **No answer is "just keep it"**: nothing waits, nothing is asked again, and nothing is said of it at its date.
-  Where his own words say what he wants done, he is not asked.
+  Where his own words say what he wants done, he is not asked; and what the answer has given him already is not offered again.
 - **An answer** (`PlanAct::Answer`) is one act, whether he presses it or says it (`chat.task_help`, a tool that is there only
   while such a question of the last day is open). It is taken once, and only while the task reads as it did when he was asked.
 
@@ -230,10 +230,10 @@ Measured on 2026-12-24 with invented messages (`fixtures/eval/{todo,help}.v1.jso
 were worded and the other asked once at the end. Of 30 held-out messages with something of his, 28 were heard; of 30 without,
 26 were left alone. The four were a reminder he asked for, a "suppose I needed to be in Rome", a mail to be drafted that says
 he will come, and a task inside a game. The second look is there for these: of 10 held-out things that were not his it let one
-through (a sentence he only wanted translated), and of 13 that were his it kept 12. Its first held-out half had gone worse for
-what was his (9 of 14), its words were changed for that, and the numbers here are from a second set, written after. Dates are
-the weak side: of 7 that were right it was sure of 4, and a task goes without its date where it is not sure. A time that he
-asks to be reminded at was told from every other date in all six held-out messages about that.
+through (a sentence he only wanted translated), and of 22 that were his it kept 18. Its first held-out half had gone worse for
+what was his (9 of 14); its words were changed for that, and the numbers here are from cases written after. Dates are the weak
+side: of 12 that were right it was sure of 8, and a task goes without its date where it is not sure. A time that he asks to be
+reminded at was told from every other date in all 6 cases about that, and what the answer had given him already in all 3.
 
 ## Not here
 

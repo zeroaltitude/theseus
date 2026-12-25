@@ -3,7 +3,7 @@
 
 use theseus_judge::builders::HelpOption;
 use theseus_kernel::TimeZone;
-use theseus_protocol::help::{HelpChoice, HelpHow, Slot};
+use theseus_protocol::help::{HelpChoice, HelpHow, RemindAt, Slot};
 
 use crate::judge::help::Judged;
 use crate::project::stage::{at, day};
@@ -93,6 +93,8 @@ pub fn choices(
 ) -> Vec<HelpChoice> {
     let mut fits: Vec<HelpHow> = first.into_iter().chain(j.fits.iter().copied()).collect();
     fits.extend([HelpHow::Remind, HelpHow::Look]);
+    // What the answer gave him already is not offered.
+    fits.retain(|h| !(j.given && matches!(h, HelpHow::Look | HelpHow::Do)));
     let mut ranked = times.to_vec();
     ranked.sort_by_key(|(s, _)| j.when.iter().position(|w| w == s).unwrap_or(usize::MAX));
     let best = fits[0];
@@ -139,14 +141,18 @@ pub fn choices(
     out
 }
 
-/// The choices beside a reminder that he has asked for already, at `ms`: what fits best, or that reminder alone.
-pub fn beside_reminder(choices: Vec<HelpChoice>, ms: u64) -> Vec<HelpChoice> {
+/// The choices beside a reminder that stands already: what fits best, or that reminder alone.
+pub fn beside_reminder(choices: Vec<HelpChoice>, at: RemindAt) -> Vec<HelpChoice> {
     let first = choices.into_iter().next();
+    let (at_ms, slot) = match at {
+        RemindAt::At(ms) => (Some(ms), None),
+        RemindAt::Due => (None, Some(Slot::Then)),
+    };
     let only = HelpChoice {
         label: "Only remind me".into(),
         how: HelpHow::Remind,
-        at_ms: Some(ms),
-        slot: None,
+        at_ms,
+        slot,
     };
     first.into_iter().chain([only]).collect()
 }

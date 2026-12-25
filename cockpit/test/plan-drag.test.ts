@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import type { PlanActParams, TaskRecord } from '../src/protocol.gen/index.ts'
 import { besides, canTake, DEEPEST, dropOn, offered, partOf, sameWay, stepAct, tasksToGoUnder, type Spot } from '../src/plan/drag.ts'
-import { whenOf } from '../src/lib/planmore.ts'
+import { whenAct } from '../src/lib/planmore.ts'
 import { keepPlaces } from '../src/lib/plans.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
@@ -75,10 +75,12 @@ test('“Move to…” finds his tasks by their words, those a drop could go und
   assert.deepEqual(found('ink', 'chart'), [], 'it is there already')
 })
 
-test('when it starts is its start where it has one beside its date; else its date is what is set', () => {
-  assert.equal(whenOf({ owner: 'theseus' }, { start_at_ms: 1 }), 'start')
-  assert.equal(whenOf({ owner: 'theseus' }, undefined), 'due')
-  assert.equal(whenOf({ owner: 'owner' }, { start_at_ms: 1 }), 'due')
+test('where Theseus begins then, a time is its start or its date; of his own it is when he is reminded', () => {
+  const sent = (begins: boolean, starts: boolean, at: string) => { const a = whenAct('rope', begins, starts, at); return a.do === 'edit' && a.patch }
+  assert.deepEqual(sent(true, true, 'fri 09:00'), { start: 'fri 09:00' })
+  assert.deepEqual(sent(true, false, 'none'), { due: 'none' })
+  assert.deepEqual(sent(false, false, 'due'), { help: 'remind', remind: 'due' })
+  assert.deepEqual(sent(false, false, 'keep'), { help: 'keep' })
 })
 
 test('no deeper than the daemon lets tasks hang, counting what hangs under it', () => {

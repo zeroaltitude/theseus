@@ -213,17 +213,11 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: RoutineCmd) -> Result<()> {
         RoutineCmd::Run { id } => {
             let v = conn.request(method::ROUTINE_RUN_NOW, named(id)).await?;
             output(json, v, |r: RoutineEditResult| {
-                if let Some(said) = &r.said {
-                    println!("routine {}: {said}", r.routine.short);
-                    return Ok(());
-                }
-                let task = r
-                    .task
-                    .as_deref()
-                    .map_or("-", |t| &t[t.len().saturating_sub(6)..]);
                 println!(
-                    "routine {} runs now as task {task}; the series is as it was",
-                    r.routine.short
+                    "{}",
+                    begun(&r, |task| {
+                        format!("runs now as task {task}; the series is as it was")
+                    })
                 );
                 Ok(())
             })
@@ -231,18 +225,14 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: RoutineCmd) -> Result<()> {
         RoutineCmd::Try { id } => {
             let v = conn.request(method::ROUTINE_TRY, named(id)).await?;
             output(json, v, |r: RoutineEditResult| {
-                if let Some(said) = &r.said {
-                    println!("routine {}: {said}", r.routine.short);
-                    return Ok(());
-                }
-                let task = r
-                    .task
-                    .as_deref()
-                    .map_or("-", |t| &t[t.len().saturating_sub(6)..]);
                 println!(
-                    "routine {} tries now as run 0, task {task}; a call outside its grant asks \
-                     here (`theseus answer`, `theseus tasks`); the series is as it was",
-                    r.routine.short
+                    "{}",
+                    begun(&r, |task| {
+                        format!(
+                        "tries now as run 0, task {task}; a call outside its grant asks here (`theseus answer`, \
+                         `theseus tasks`); the series is as it was"
+                    )
+                    })
                 );
                 Ok(())
             })
@@ -255,6 +245,18 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: RoutineCmd) -> Result<()> {
             })
         }
     }
+}
+
+/// What came of a routine that was begun by hand: its task in `words`, or what is said of one that opens none.
+fn begun(r: &RoutineEditResult, words: impl Fn(&str) -> String) -> String {
+    let of = match (&r.said, &r.task) {
+        (Some(said), _) => said.clone(),
+        (None, task) => {
+            let task = task.as_deref();
+            words(task.map_or("-", |t| &t[t.len().saturating_sub(6)..]))
+        }
+    };
+    format!("routine {} {of}", r.routine.short)
 }
 
 fn print_all(lines: &[String]) {

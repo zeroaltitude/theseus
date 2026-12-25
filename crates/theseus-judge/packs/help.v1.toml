@@ -10,6 +10,7 @@
 #   asked for again (`project/habits.rs`).
 # - `dated`: whether the date that was read beside it is really its own: a date of something else reminds him of nothing.
 # - `reminded`: whether the time that was read as the one to be reminded at is the time he asks for, for this thing.
+# - `given`: whether the assistant's answer already holds what he asked it to find out or do for it: then neither is offered.
 # - `same`: whether the task that is there already is this very thing.
 # Measured once on `fixtures/eval/help.v1.json` (docs/design/project-plans.md).
 id = "help"
@@ -109,3 +110,12 @@ act = 0.60
 confirm = 0.55
 when_true = "The message asks to be reminded, told, nudged or not allowed to forget, names that time for it, and `thing` is what that is about."
 when_false = "The time is that of `thing` itself or of something else, the reminder is asked for another thing, or the message asks for no reminder at a time."
+
+[questions.given]
+type = "noul"
+only_when = "replied"
+instructions = "`reply` is what the assistant answered to `message`. Did the person ask the assistant to find something out about `thing`, or to do something for it, and does `reply` already give him that?"
+act = 0.60
+confirm = 0.55
+when_true = "He asked for it and `reply` holds it: the findings, the comparison, the draft, the answer to his question, or that it is done. What is left is his own part."
+when_false = "He asked for nothing about `thing`; or `reply` only says that it will be looked into or done, asks back, or speaks of something else."

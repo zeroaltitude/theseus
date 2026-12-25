@@ -253,7 +253,8 @@ impl Core {
         let kept = |id: &str| {
             let more = crate::project::more::get(&self.store, id).unwrap_or_default();
             let t = crate::task_graph::get(&self.store, id).ok().flatten();
-            let help = t.and_then(|t| crate::project::today::his_help(&t, Some(&more)).cloned());
+            let help =
+                t.and_then(|t| crate::project::today::his_help(&t, more.help.as_ref()).cloned());
             help.is_some_and(|h| h.keeps())
         };
         let today = MorningDay::of(&read, now, &kept, &owed);

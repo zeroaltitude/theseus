@@ -941,6 +941,60 @@
   }
  },
  {
+  "name": "looked",
+  "why": "asked for and found already",
+  "input": {
+   "message": "I also want a bread knife that lasts, look into which one first please.",
+   "thing": "Get a bread knife that lasts",
+   "reply": "Get the 26 cm one with the wavy edge, about $16: it is the top pick of two long tests and has a lifetime warranty.",
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "given": "high"
+  }
+ },
+ {
+  "name": "looked_2",
+  "why": "found already",
+  "input": {
+   "message": "Need new tyres before the snow. What size do I need, and who has them?",
+   "thing": "New tyres before the snow",
+   "reply": "205/55 R16. Two shops near you have them: Reifen Nord (four for 380) and the garage at the bridge (410).",
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "given": "high"
+  }
+ },
+ {
   "name": "h_filters",
   "why": "has run out at home",
   "input": {
@@ -1413,6 +1467,75 @@
    "his": "high",
    "reminded": "low",
    "dated": "high"
+  }
+ },
+ {
+  "name": "h_found",
+  "why": "asked for and found already",
+  "input": {
+   "message": "I should get a rain jacket for the kids, can you check which ones are any good?",
+   "thing": "Get a rain jacket for the kids",
+   "reply": "Three stand out in the tests: the green one from Norrby (45), the Pippin (39) and the Tarn (60). The Pippin is the best buy.",
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "given": "high"
+  }
+ },
+ {
+  "name": "h_not_found",
+  "why": "asked for, and still to do",
+  "input": {
+   "message": "I should get a rain jacket for the kids, can you check which ones are any good some time this week?",
+   "thing": "Get a rain jacket for the kids",
+   "reply": "I will look at the tests this week."
+  },
+  "expect": {
+   "his": "high",
+   "said": "look",
+   "fits": "look",
+   "given": "low"
+  }
+ },
+ {
+  "name": "h_written",
+  "why": "done already",
+  "input": {
+   "message": "I have to send the club its yearly report, write me a draft.",
+   "thing": "Send the club its yearly report",
+   "reply": "Here is a draft: Dear members, ...",
+   "times": [
+    {
+     "key": "this_evening",
+     "means": "This evening, 18:00"
+    },
+    {
+     "key": "tomorrow",
+     "means": "Tomorrow morning, Tue 09:00"
+    },
+    {
+     "key": "weekend",
+     "means": "Saturday morning, 09:00"
+    }
+   ]
+  },
+  "expect": {
+   "his": "high",
+   "given": "high"
   }
  }
 ]

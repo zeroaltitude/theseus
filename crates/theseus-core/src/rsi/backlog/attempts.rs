@@ -23,6 +23,8 @@
 
 use theseus_protocol::tasks::{TaskEvidence, TaskRecord};
 
+use crate::rsi::join::contribute::talk::ASKED;
+
 /// How many tries an item gets. A constant and not a `[self]` setting: the `[self]` config is a
 /// file the keel guards, so a setting would need the owner's yes for its edit, and the number
 /// is one line to change here.
@@ -61,7 +63,8 @@ pub fn last_retry<'a>(tasks: impl IntoIterator<Item = &'a TaskRecord>) -> u64 {
     tasks
         .into_iter()
         .flat_map(|t| &t.evidence)
-        .filter(|e| e.identity == RETRIED)
+        // What was asked on a pull request is new work, with tries of its own.
+        .filter(|e| e.identity == RETRIED || e.identity.starts_with(ASKED))
         .map(|e| e.at_ms)
         .max()
         .unwrap_or(0)

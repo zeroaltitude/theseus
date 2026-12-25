@@ -73,6 +73,7 @@
 //! written once: the META record `self.pipeline` keeps the keys of what was
 //! said, with the tick's task records and rows in one frame.
 
+pub(crate) mod at_root;
 pub(crate) mod chat_hold;
 pub(crate) mod held_long;
 pub(crate) mod installing;
@@ -86,6 +87,8 @@ mod tender;
 mod tests;
 #[cfg(test)]
 mod tests_aside;
+#[cfg(test)]
+mod tests_at_root;
 #[cfg(test)]
 mod tests_brief;
 #[cfg(test)]
@@ -156,7 +159,7 @@ pub struct Shared {
     /// The program the setup's card runs (`join::contribute`), when a test stands in for the daemon's own.
     pub(crate) setup_program: std::sync::Mutex<Option<std::path::PathBuf>>,
     /// One tick at a time.
-    tick: tokio::sync::Mutex<()>,
+    pub(crate) tick: tokio::sync::Mutex<()>,
     /// One self-join pass at a time, the pipeline's and the join tender's.
     pub(crate) joins: tokio::sync::Mutex<()>,
     /// The tender runs (mode act, after serving): the night starts nothing.
@@ -518,8 +521,11 @@ impl Core {
         for text in std::mem::take(&mut w.told) {
             self.stage_self_digest(&text);
         }
-        tick.join_due = !q.reviewing.is_empty() || !q.joining.is_empty();
-        let started = self.pipeline_starts(seams, &place, &q, &mut w, &mut tick);
+        tick.join_due =
+            !q.reviewing.is_empty() || !q.joining.is_empty() || self.contribute_answered()?;
+        let started = self
+            .pipeline_starts(seams, &place, &q, &mut w, &mut tick)
+            .await;
         // Every build the tick started, even when a later start was held or
         // failed, recorded for the next note (theseus-o1h3f.6).
         let told: Vec<(String, String)> = tick
@@ -821,7 +827,7 @@ impl Core {
     }
 
     /// Start the top ready items while there is room.
-    fn pipeline_starts(
+    async fn pipeline_starts(
         self: &Arc<Self>,
         seams: &Seams,
         place: &tree::Place,
@@ -830,6 +836,7 @@ impl Core {
         tick: &mut Tick,
     ) -> Result<()> {
         let mut building = q.building.len();
+        let mut root = None;
         for (i, e) in q.ready.iter().enumerate() {
             if gate(&self.self_ctx()) != Gate::Allowed {
                 break;
@@ -837,6 +844,14 @@ impl Core {
             let (room, hold) = self.pipeline_hold(seams, place, building, &q.ready[i..]);
             if let Some((name, why)) = hold {
                 return self.pipeline_held(w, tick, &name, why, json!(room));
+            }
+            // The root may have it already: then it is said, and no second one is built.
+            if self.pipeline_at_root(place, &e.item, &mut root).await? {
+                continue;
+            }
+            // Asking took its time: his halt may have come meanwhile.
+            if gate(&self.self_ctx()) != Gate::Allowed {
+                break;
             }
             let findings = (e.rejections > 0).then(|| e.why.clone()).flatten();
             let core = self.clone();

@@ -34,6 +34,7 @@ export function useStill<T>(v: T): T {
 
 /** The records a drop is decided by, by their id. */
 const Known = createContext<ReadonlyMap<string, TaskRecord> | null>(null)
+export const useKnown = (): ReadonlyMap<string, TaskRecord> | null => useContext(Known)
 
 interface Shown { x: number; y: number; touch: boolean; title: string; drop: Drop | null }
 

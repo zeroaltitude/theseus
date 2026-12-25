@@ -294,7 +294,8 @@ impl HabitAnswer {
             (HelpHow::Keep, _) => "kept, and nothing said".into(),
             (HelpHow::Look, _) => "Theseus looks into it".into(),
             (HelpHow::Do, _) => "Theseus does it".into(),
-            (HelpHow::Remind, None | Some(Slot::Then)) => "a reminder at its time".into(),
+            (HelpHow::Remind, None) => "a reminder at a time of your own".into(),
+            (HelpHow::Remind, Some(Slot::Then)) => "a reminder at its time".into(),
             (HelpHow::Remind, Some(s)) => format!("a reminder {}", s.said().to_lowercase()),
         }
     }

@@ -489,16 +489,33 @@ pub(super) fn undoing(store: &Store, id: &str) -> Result<Option<Undoing>> {
     store.get_meta(&format!("{UNDO}{id}"))
 }
 
-/// What `turn` did to the plan: each task it changed, and whether it made it; what he took back since too.
-pub fn did(store: &Store, turn: &str) -> Result<Vec<(String, bool)>> {
+/// A task that a turn changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Did {
+    pub id: String,
+    /// The turn made it.
+    pub new: bool,
+    /// It is as the turn left it.
+    pub as_left: bool,
+}
+
+/// What `turn` did to the plan; what he took back since too.
+pub fn did(store: &Store, turn: &str) -> Result<Vec<Did>> {
     let base = super::acts::undo_of(turn);
     let (mut id, mut n) = (base.clone(), 1);
-    let mut out: Vec<(String, bool)> = Vec::new();
+    let mut out: Vec<Did> = Vec::new();
     while let Some(u) = undoing(store, &id)? {
         for e in &u.entries {
-            if !out.iter().any(|(id, _)| *id == e.id) {
-                out.push((e.id.clone(), e.before.is_none()));
+            if out.iter().any(|d| d.id == e.id) {
+                continue;
             }
+            let t = crate::task_graph::get(store, &e.id)?;
+            let now = t.map(|t| Side::read(store, &t)).transpose()?;
+            out.push(Did {
+                id: e.id.clone(),
+                new: e.before.is_none(),
+                as_left: now.is_some_and(|now| e.after.alike(&now)),
+            });
         }
         n += 1;
         id = format!("{base}_{n}");

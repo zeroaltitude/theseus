@@ -199,6 +199,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "task_words.v1: live",
             "stuck.v1: live",
             "filing.v1: live",
+            "same_fault.v1: live",
             "todo.v1: live",
             "help.v1: live",
         ])
