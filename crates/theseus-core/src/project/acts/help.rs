@@ -52,6 +52,8 @@ pub struct Noted {
     pub reminds: Option<RemindAt>,
     /// He asked to be reminded of a task that stood on his list, and named no time: this holds where it has no reminder yet.
     pub if_none: bool,
+    /// When the reminder comes that `help.apart` tells of.
+    pub apart_at: Option<u64>,
     /// The reminder that the turn set for it, by its execution and id: it is the task's own from now on, and that one goes.
     pub takes: Option<Wake>,
     /// What `help` goes by where it is assumed: it holds only while this still is.
@@ -86,7 +88,7 @@ pub fn noted(
             continue;
         }
         if let (Some(id), true) = (&n.task, n.help.apart) {
-            d.reminded_apart(id)?;
+            d.reminded_apart(id, n.apart_at)?;
             continue;
         }
         let id = match &n.task {
@@ -351,13 +353,17 @@ impl Desk<'_> {
         Ok(Some(w.clone()))
     }
 
-    /// `id` has a reminder in a conversation: it says nothing itself, not at its date either. A time that he gave it stays
-    /// beside that.
-    fn reminded_apart(&mut self, id: &str) -> Result<(), No> {
+    /// `id` has a reminder in a conversation: it says nothing itself, not at its date either. A time that he gave it
+    /// himself stays beside that, where it is another.
+    fn reminded_apart(&mut self, id: &str, comes: Option<u64>) -> Result<(), No> {
         let t = by_id(&self.now, id).filter(|t| !t.state.is_closed());
         let mut m = self.beside(id)?;
         let mut h = m.help.unwrap_or_default();
-        let named = matches!(h.remind, Some(RemindAt::At(_)));
+        let at_ms = h.remind.and_then(|r| match r {
+            RemindAt::At(ms) => Some(ms),
+            RemindAt::Due => None,
+        });
+        let named = h.by == HelpBy::Owner && at_ms.is_some() && at_ms != comes;
         if t.is_none() || !self.hand.is_his_word() {
             return Ok(());
         }

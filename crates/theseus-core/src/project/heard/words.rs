@@ -35,7 +35,7 @@ pub struct There {
     pub words: String,
     /// It ended, or was taken back: it is there, and is not made again.
     pub over: bool,
-    /// The task's date.
+    /// The task's date, or when the reminder comes.
     pub due: Option<u64>,
     /// A reminder that the turn set, where a task may take it over: said once, at a time.
     pub wake: Option<Wake>,

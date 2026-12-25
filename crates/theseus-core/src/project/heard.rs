@@ -358,6 +358,7 @@ impl Core {
                             by: HelpBy::Owner,
                             ..Help::default()
                         },
+                        apart_at: set.first().and_then(|x| x.due),
                         ..Noted::default()
                     });
                 }
@@ -474,7 +475,7 @@ impl Core {
                         w.note
                     ),
                     over: false,
-                    due: None,
+                    due: Some(w.due_at_ms),
                     // One that takes a turn of its own does more than remind, and stays what it is.
                     wake: (w.run == WakeRun::Notice && w.repeat.is_none()).then(|| Wake {
                         execution: e.id.clone(),
@@ -799,6 +800,7 @@ impl Core {
             help: h,
             reminds: None,
             if_none: false,
+            apart_at: None,
             takes: None,
             assumes,
             choices,
