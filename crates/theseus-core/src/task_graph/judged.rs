@@ -3,7 +3,7 @@
 //! from the judge or from records, never from the acting model:
 //!
 //! 1. **The typed judgment** (`task_words.v1`): asked at the gate of a
-//!    `task.update` that names his message, only when the classify pack's
+//!    `task.update` that says it narrows, only when the classify pack's
 //!    `addressed_task` names exactly one task for that message and the
 //!    message carries the owner's mark, in person. The judge reads his
 //!    message alone and the task as it stands; nothing of the proposal. The
@@ -102,7 +102,7 @@ pub fn operation_of(answer: &theseus_judge::judge::AnswerRecord) -> Operation {
     }
 }
 
-/// A `task.update` that names his message, at its gate: ask `task_words.v1`
+/// A `task.update` that narrows in his newest message's words, at its gate: ask `task_words.v1`
 /// of that message, once, when `addressed_task` names exactly one task and
 /// the message is his, in person, and everything else about the change is as a
 /// narrowing without a card needs it; keep the answer. Anything missing asks
@@ -111,16 +111,14 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
     if tool != super::tools::UPDATE || tc.task.is_some() {
         return;
     }
-    let Some(node) = input.get("said").and_then(Value::as_str) else {
+    // Asked only where the answer can matter: every other check is made first.
+    let Some((named, node)) = super::tools::could_by_words(tc, input) else {
         return;
     };
+    let node = node.as_str();
     if !matches!(judged(tc.store, node), Ok(None)) {
         return;
     }
-    // Asked only where the answer can matter: every other check is made first.
-    let Some(named) = super::tools::could_by_words(tc, input) else {
-        return;
-    };
     let Some((message, task)) = asked_of(judge, tc, node).filter(|(_, t)| t.id == named) else {
         return;
     };

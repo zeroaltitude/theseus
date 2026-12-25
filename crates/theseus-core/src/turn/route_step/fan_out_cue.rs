@@ -6,9 +6,9 @@
 //!
 //! The cue was a class match (`deep_coding`, `review`, `sophisticated`) plus a list of open-ended words
 //! (`OPEN_WORDS`); both are deleted, and with them the cue's own test set of forty asks (it measured a word
-//! list; `split.v1.cases.toml` carries the same forty as the label's cases). Three things must hold now:
+//! list; `split.v1.cases.toml` carries the same forty as the label's cases). Four things must hold now:
 //! `split.v1` was answered for this message and said `splits_by_area` at the question's confirm bar; the turn is
-//! not a task's; and there is room for two helpers, which is what `task_fan_out` itself would ask for (a task
+//! not a task's; the profile it runs on is offered `task_fan_out`; and there is room for two helpers, which is what `task_fan_out` itself would ask for (a task
 //! turn's free admission slots, and a carve of half what the session may spend that affords two helpers at its
 //! floor). Those last two are limits of the machinery, not readings of the ask.
 //!
@@ -18,6 +18,7 @@
 
 use crate::compiler::RequestSpec;
 use crate::config::PackMode;
+use crate::correction::Steer;
 use crate::fact::fan_out::FanOutCue;
 use crate::routing::Pick;
 use crate::tools_defer::{family, fit::Fit, want};
@@ -34,6 +35,9 @@ quicker done yourself. ",
     crate::content::context_not_the_owners!(),
     " Do not mention it to them.");
 
+/// The tool the cue is about.
+const START: &str = crate::task::FAN_OUT;
+
 /// What the cue reads, and nothing else.
 #[derive(Clone, Copy)]
 pub struct Look {
@@ -41,6 +45,8 @@ pub struct Look {
     pub splits: bool,
     pub task: bool,
     pub room: bool,
+    /// The profile the turn runs on is offered the tool that starts them.
+    pub offered: bool,
 }
 
 /// Whether the split's answer is the cue: `splits_by_area`, at the bar.
@@ -48,9 +54,9 @@ pub fn splits(p: &Pick) -> bool {
     p.sure && p.choice == SPLITS
 }
 
-/// Whether all three conditions hold.
+/// Whether all four conditions hold.
 pub fn decide(look: &Look) -> bool {
-    look.splits && !look.task && look.room
+    look.splits && !look.task && look.room && look.offered
 }
 
 /// Room for two helpers: two task-class slots free beside this turn and none waiting, and a carve
@@ -90,25 +96,33 @@ impl TurnRunner {
         )
     }
 
-    /// Whether the turn is offered the tool that starts helpers: by its place, and by its own set where it stays on its
-    /// profile (`route` off).
+    /// Whether the turn is offered the tool that starts helpers: by its place, and by its own set where its
+    /// profile is known already: the one his correction names, or its own where nothing routes it.
     pub(in crate::turn) fn offers_helpers(&self, t: &Turn<'_>, route: PackMode) -> bool {
-        const START: &str = crate::task::FAN_OUT;
         let defs = self.tools.definitions_for(t.tc.place());
         let named = |d: &serde_json::Value| self.canonical_of(d.get("name")?.as_str()?);
         let placed = defs.iter().any(|d| named(d).as_deref() == Some(START));
-        let own = || self.allowed_for(t, &t.target.profile);
-        placed && (route == PackMode::Live || own().is_none_or(|a| a.has(START)))
+        let known = match t.route.steer.as_ref().map(|s| &s.steer) {
+            Some(Steer::Profile(p)) => Some(p),
+            _ => (route != PackMode::Live).then_some(&t.target.profile),
+        };
+        placed && known.is_none_or(|p| self.starts_helpers(t, p))
+    }
+
+    /// Whether the turn's own set, run on `profile`, holds the tool that starts helpers.
+    fn starts_helpers(&self, t: &Turn<'_>, profile: &str) -> bool {
+        (self.allowed_for(t, profile)).is_none_or(|a| a.has(START))
     }
 
     /// Look, write the row, and on a fire note it on the turn (the tail
-    /// line, `fan_out_line`) and admit the helpers family into the request's deferral. No answer
+    /// line, `fan_out_line`, for a turn that runs on `ran`) and admit the helpers family into the request's deferral. No answer
     /// (a failed or a late ask, the pack off) writes nothing.
     pub(in crate::turn) fn fan_out_cue(
         &self,
         t: &mut Turn<'_>,
         spec: &mut RequestSpec,
         split: Option<&Pick>,
+        ran: &str,
     ) {
         let Some(pick) = split else {
             return;
@@ -117,6 +131,7 @@ impl TurnRunner {
             splits: splits(pick),
             task: t.tc.task.is_some(),
             room: self.room_for_helpers(t),
+            offered: self.starts_helpers(t, ran),
         };
         let fired = decide(&look);
         t.route.fan_out = fired;
@@ -188,11 +203,12 @@ mod tests {
     }
 
     #[test]
-    fn the_three_conditions_each_hold_the_cue_back() {
+    fn the_four_conditions_each_hold_the_cue_back() {
         let base = Look {
             splits: true,
             task: false,
             room: true,
+            offered: true,
         };
         assert!(decide(&base));
         assert!(!decide(&Look {
@@ -204,6 +220,11 @@ mod tests {
         // And with no room for two helpers the label alone does not fire it.
         assert!(!decide(&Look {
             room: false,
+            ..base
+        }));
+        // Nor where the profile it runs on is not offered the tool the line names.
+        assert!(!decide(&Look {
+            offered: false,
             ..base
         }));
     }

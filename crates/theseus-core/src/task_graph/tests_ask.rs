@@ -36,7 +36,6 @@ pub(super) struct Model {
     requests: Mutex<Vec<ProviderRequest>>,
     calls: Mutex<VecDeque<Vec<(&'static str, Value)>>>,
     judge: Mutex<Option<(String, String)>>,
-    said: Mutex<Option<String>>,
     hook: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     /// How an ask is answered, when not with [`TESTIMONY`].
     pub(super) answer: Mutex<Option<Scripted>>,
@@ -55,7 +54,6 @@ impl Model {
             requests: Mutex::default(),
             calls: Mutex::default(),
             judge: Mutex::default(),
-            said: Mutex::default(),
             hook: Mutex::default(),
             answer: Mutex::default(),
             on_ask: Mutex::default(),
@@ -78,7 +76,7 @@ impl Model {
     }
 
     /// The newest message of `session`, with an acting judge's `restricts` of `task` kept for it.
-    fn judged(&self, (session, task): (String, String)) -> String {
+    fn judged(&self, (session, task): (String, String)) {
         let store = self.store.lock().unwrap().clone().expect("the store");
         let node = (store.session_nodes(&session).unwrap().into_iter().rev())
             .find(|(_, n)| matches!(n.body, Body::UserMessage { .. }))
@@ -100,7 +98,6 @@ impl Model {
         };
         let r = NewRecord::json(kinds::META, Some(&format!("{JUDGED_PREFIX}{node}")), &kept);
         store.append(&[r.unwrap()]).unwrap();
-        node
     }
 }
 
@@ -133,18 +130,14 @@ impl crate::provider::Provider for Model {
                         after.into_iter().for_each(|h| h());
                     }
                     if let Some(j) = self.judge.lock().unwrap().take() {
-                        *self.said.lock().unwrap() = Some(self.judged(j));
+                        self.judged(j);
                     }
-                    let said = self.said.lock().unwrap().clone();
                     let calls: Vec<(String, &str, Value)> =
                         (self.calls.lock().unwrap().pop_front())
                             .unwrap_or_default()
                             .into_iter()
                             .enumerate()
-                            .map(|(i, (name, mut input))| {
-                                if input.get("said").is_some() {
-                                    input["said"] = said.clone().into();
-                                }
+                            .map(|(i, (name, input))| {
                                 (
                                     format!("t_{}_{i}", self.requests.lock().unwrap().len()),
                                     name,
@@ -383,7 +376,7 @@ async fn a_narrowing_after_an_ask_in_the_same_exchange_keeps_its_card() {
         let new = format!("{}; {said}", before.objective);
         let narrow = (
             "task_update",
-            json!({"id": r.task, "version": 1, "patch": {"objective": new}, "kind": "narrows", "said": ""}),
+            json!({"id": r.task, "version": 1, "patch": {"objective": new}, "kind": "narrows"}),
         );
         let sets = match ask {
             true => vec![vec![ask_of(&r.task)], vec![narrow]],
@@ -616,7 +609,7 @@ async fn a_provider_errors_words_are_outside_text_and_keep_the_card() {
         let new = format!("{}; {said}", before.objective);
         let narrow = (
             "task_update",
-            json!({"id": r.task, "version": 1, "patch": {"objective": new}, "kind": "narrows", "said": ""}),
+            json!({"id": r.task, "version": 1, "patch": {"objective": new}, "kind": "narrows"}),
         );
         let sets = match ask {
             true => vec![vec![ask_of(&r.task)], vec![narrow]],

@@ -139,6 +139,35 @@ async fn a_corrected_turn_waits_for_its_split_and_the_split_decides() {
     assert_eq!(cue.data["split"], "splits_by_area");
 }
 
+/// A yes says nothing to a profile that is not offered the tool: the route picked it after the split was asked. Where
+/// his correction names it, the split is not asked at all.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_profile_that_cannot_start_helpers_is_not_told_to() {
+    let jev = FakeJev::start().unwrap();
+    crate::tests_route_open::says(&jev, "sonnet", "high", 0.95);
+    say(&jev, "splits_by_area", 0.95);
+    let o = crate::tests_route_open::open(&jev, 2, |c| {
+        c.set_profile_tools("sonnet", &["fs.read", "fs.list"]);
+    });
+    let first = turn(&o.r.core, None, OPEN, None).await;
+    assert_eq!(first.profile, "sonnet");
+    let cues = || kinds(&o.r.core.store, "fan_out.cue");
+    let fired: Vec<bool> = cues().iter().map(|c| c.data["fired"] == true).collect();
+    assert_eq!(fired, [false]);
+    let steer = crate::correction::Steering {
+        steer: crate::correction::Steer::Profile("sonnet".into()),
+        follows: "fable".into(),
+    };
+    let sid = &first.session_id;
+    o.r.core.runner.judge.corrections.set_pending(sid, steer);
+    let before = jev.seen().len();
+    turn(&o.r.core, Some(sid), OPEN, None).await;
+    let asked =
+        |q: &str| (jev.seen()[before..].iter()).any(|s| s.body["questions"].get(q).is_some());
+    assert!(!asked("split.v1/split"));
+    assert_eq!(cues().len(), 1);
+}
+
 /// Where no helper can be started (a place others read is not offered the tool), the split is not asked: a yes would
 /// have no use.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -165,12 +194,15 @@ async fn a_place_that_cannot_start_helpers_is_not_asked_its_split() {
 async fn a_pinned_profile_with_its_own_tools_is_asked_neither_tools_nor_split() {
     for (own, asks) in [(true, false), (false, true)] {
         let jev = FakeJev::start().unwrap();
-        let o = crate::tests_route_open::open(&jev, 1, |c| {
+        let set = |c: &mut crate::Config| {
             if own {
                 c.set_profile_tools("fable", &["fs.read", "fs.list"]);
             }
+        };
+        let r = crate::tests_route::rig_parts(Some(&jev), 1, set, |p| {
+            p.cfg.tools.defer.enabled = true;
         });
-        turn(&o.r.core, None, OPEN, Some("fable")).await;
+        turn(&r.core, None, OPEN, Some("fable")).await;
         let asked = |p: &str| {
             let of =
                 |s: &theseus_judge::fake::Seen| s.body["questions"].as_object().unwrap().clone();
