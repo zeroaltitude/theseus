@@ -565,9 +565,13 @@ fn a_reminder_set_apart_is_no_second_one() {
             apart_at: Some(comes),
             ..Noted::default()
         };
-        r.noted("8", &[apart]);
+        let c = r.noted("8", &[apart]).told().unwrap().clone();
         let h = of(&r, id.trim_start_matches("tsk_")).unwrap();
         assert_eq!((h.apart, h.remind.is_some()), (true, stays), "{by:?}");
+        // An Undo of that alone cannot take the conversation's reminder back: it says so, and brings no second one (review 14).
+        let no = r.no(undo(Some(c.undo())), &his());
+        assert!(no.contains("the reminder is a conversation's"), "{no}");
+        assert_eq!(of(&r, id.trim_start_matches("tsk_")).unwrap(), h);
     }
 }
 
