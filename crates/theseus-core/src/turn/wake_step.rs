@@ -7,7 +7,7 @@
 //!   pack (and the effort and the work beside it, as for a task's brief) judges that line in the mode the turn
 //!   gives it, its verdict waited for beside the first compile, and `decide_route` moves the turn as it moves a
 //!   message's (the data rule, the cache hold, route.v14's unsure rule, the warm-cache guard), with its
-//!   `route.decided` row. A hold or another pin of the owner's keeps the pack in shadow (`route_mode`), so a held
+//!   `route.decided` row. A hold or another pin of the owner's keeps the pack from being asked (`route_mode`), so a held
 //!   conversation's wake runs on the hold and says so. Not `classify`, the split or the other inbound packs: the
 //!   line is the harness's, no person's ask.
 //! - **It starts from what its note needs** ([`opening`]). Its first view holds slot G, the window and the

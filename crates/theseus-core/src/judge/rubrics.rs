@@ -8,7 +8,7 @@
 //!   classification, the pack's name and version, the sha256 of its text, the text whole, its source and its stage.
 //!   A record is never updated or deleted: a change is a new version, which is a new record.
 //! - **`rubric.live`**: keyed `lv_<classification>_<n>` (its own `n`), the record this build wires for the
-//!   classification and its mode (`live`, `shadow`, `off`), or `retired` when the build wires none any more. Written
+//!   classification and its mode (`live`, `off`), or `retired` when the build wires none any more. Written
 //!   only when that differs from the newest one stored.
 //! - **A judgment points at its record** by the `pack` and `pack_sha256` it has always carried ([`find`]); the one
 //!   archived pair of digests (`pack::SAME_TEXT`) counts as one text. No stored record gains a field, so the store's

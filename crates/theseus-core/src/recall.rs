@@ -712,8 +712,8 @@ pub struct Scene<'a> {
     /// The pack's items when not `[memory] recall_max_items`: a deep prompt's
     /// (theseus-d9je7). A `Begun`'s own page size wins.
     pub max_items: Option<usize>,
-    /// The turn's arm's science (`Memory::science_for`): `baseline` in
-    /// shadow, and for a search with no arm.
+    /// The turn's arm's science (`Memory::science_for`): `baseline`
+    /// for a search with no arm.
     pub science: Arc<dyn MemoryScience>,
     /// The engaged persona's part of the recall (theseus-a8n7); none when no
     /// persona is engaged.

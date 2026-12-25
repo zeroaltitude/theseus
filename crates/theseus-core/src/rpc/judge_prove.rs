@@ -180,7 +180,7 @@ impl Core {
 
 /// What the window's line adds for each learned version of loop.v1 that
 /// stood in its place as the window opened (theseus-clbx): its latest row at
-/// or before `since`, declined ones skipped, put it in shadow, a canary, or
+/// or before `since`, declined ones skipped, put it on (or, before issue 176, in shadow), a canary, or
 /// live. Its tasks there are left out as `learned_version` as a placement's
 /// inside the window are. Newest first; nothing with no `since`, since
 /// nothing stood before every task.

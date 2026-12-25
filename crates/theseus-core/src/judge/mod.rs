@@ -306,11 +306,6 @@ pub struct JudgeService {
     /// its config ([`Self::set_cache_ttls`]); a service built without one keeps
     /// the default TTL for every model.
     cache_ttls: std::sync::RwLock<route_facts::CacheTtls>,
-    /// Set by a test of a pinned turn's record: the turn waits for its verdict
-    /// as a live one does, so the verdict is in when the record is made, and
-    /// the test never rests on a verdict beating the compile (theseus-fpvn8).
-    /// Nothing but a test sets it.
-    pins_wait: std::sync::atomic::AtomicBool,
     /// `route.v1` verdicts that came after their turn's wait, by session:
     /// each applies from the session's next message (25e).
     late: Mutex<std::collections::HashMap<String, crate::routing::Verdict>>,
@@ -484,7 +479,6 @@ impl JudgeService {
             rerank_deadline: rerank::RerankDeadline::default(),
             #[cfg(test)]
             route_answers: Default::default(),
-            pins_wait: Default::default(),
             cache_ttls: std::sync::RwLock::new(route_facts::CacheTtls {
                 global_ms: crate::config::CacheTtl::default().ms(),
                 by_model: Default::default(),
@@ -774,8 +768,7 @@ impl JudgeService {
     /// Reserve `need` from the day's budget, writing what the reservation
     /// asks for (a new block, a crash's booked rest, the day's pause) first,
     /// at once: a gate's judgment, whose notice never waits for its turn's
-    /// end (theseus-xkbs). A judgment
-    /// no turn waits on reserves between turns instead ([`reserve_between`]).
+    /// end (theseus-xkbs).
     /// False: paused at the limit, or the frame was not written.
     fn reserve(&self, today: &str, need: theseus_judge::price::Micros) -> bool {
         let _blocks = self.blocks.lock().unwrap_or_else(|e| e.into_inner());
@@ -948,19 +941,6 @@ impl JudgeService {
         });
     }
 
-    /// Whether a turn that does not wait for its verdict (a pin) waits for it
-    /// anyway: never, but in a test that has called `pins_wait_for_verdicts`.
-    pub(crate) fn pins_wait(&self) -> bool {
-        self.pins_wait.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// A test's pins wait for their verdicts (theseus-fpvn8).
-    #[cfg(test)]
-    pub(crate) fn pins_wait_for_verdicts(&self) {
-        self.pins_wait
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
     /// Whether Jev is known unreachable now (theseus-otny): its last try,
     /// a call or a warm-up, failed to connect or timed out, and nothing has
     /// answered since. A turn does not wait for a verdict then.
@@ -1107,35 +1087,4 @@ impl Beside {
             }
         }))
     }
-}
-
-/// `JudgeService::reserve`, for a judgment that no turn waits on, in a task
-/// that is no turn's own (theseus-xkbs): when the reservation would write a
-/// frame (the first after a start, a new block, the day's pause), it waits
-/// for a moment between turns, as the sink's frames do, and writes it
-/// there, before the call. The sink's frames write the next block ahead
-/// (`DayBudget::ahead`), so most reservations write nothing. The service
-/// is held only for the write, never across the wait. False: paused at the
-/// limit, the frame was not written, or the service is gone.
-pub(crate) async fn reserve_between(
-    me: &Weak<JudgeService>,
-    today: &str,
-    need: theseus_judge::price::Micros,
-) -> bool {
-    let (turns, timing) = match me.upgrade() {
-        Some(s) if s.budget.needs_frame(today, need) => (s.between.get().cloned(), s.sink_timing()),
-        Some(_) => (None, Default::default()),
-        None => return false,
-    };
-    let _writing = match turns {
-        Some(t) => Some(t.between(tokio::time::Instant::now(), &timing).await),
-        None => None,
-    };
-    let Some(svc) = me.upgrade() else {
-        return false;
-    };
-    let today = today.to_string();
-    tokio::task::spawn_blocking(move || svc.reserve(&today, need))
-        .await
-        .unwrap_or(false)
 }

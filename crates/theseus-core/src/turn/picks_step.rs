@@ -71,7 +71,7 @@ impl TurnRunner {
     }
 
     /// Take the answer where the route's wait ends: if it is in by then, never waited for past it (`Take::Last`); a
-    /// turn whose route did not wait (`waited` false: a pin, a steer, a shadow) waits for it as long as the route
+    /// turn whose route did not wait (`waited` false: a pin, a steer, routing off) waits for it as long as the route
     /// would have, from the inbound point (`Take::Wait`).
     pub(super) async fn picks_after_route(&self, t: &mut Turn<'_>, waited: bool) {
         let take = match waited {

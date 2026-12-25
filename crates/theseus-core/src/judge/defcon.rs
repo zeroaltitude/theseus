@@ -1,6 +1,6 @@
 //! `defcon.v1` (issue 87, slice 4): the DEFCON tender asks Jev for a level over the open signals, off every turn's
 //! path, at most once a minute. Built as `delay.v1` is: the state built and its blob staged off the worker, the
-//! shadow budget's frame beside the call.
+//! day budget's frame beside the call.
 //!
 //! The verdict is two choices and **no text** (`theseus_judge::Answer` holds no sentence). The words the owner and
 //! the model read are composed by `defcon/words.rs` from the choices. A `None` means the judge did not answer, for
@@ -49,8 +49,8 @@ pub fn level_of(option: &str) -> Option<u8> {
 }
 
 impl DefconVerdict {
-    /// The verdict a judgment acts with: answered, by its pinned model, in a mode that acts. A shadow judgment, a
-    /// failed one and one with no `level` choice give none.
+    /// The verdict a judgment acts with: answered, by its pinned model, in a mode that acts. A failed
+    /// one and one with no `level` choice give none.
     pub fn of(j: &Judgment) -> Option<Self> {
         if !matches!(j.outcome, Outcome::Answered) || !j.actionable() {
             return None;

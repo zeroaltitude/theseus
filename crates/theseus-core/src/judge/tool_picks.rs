@@ -40,7 +40,7 @@ pub struct Picks {
     pub tools: Vec<ToolOption>,
 }
 
-/// The probabilities a judgment gives, in one that acts; none from a shadow, a failure or another answer.
+/// The probabilities a judgment gives, in one that acts; none from a failure or another answer.
 pub fn probs(j: &Judgment) -> Probs {
     if !j.actionable() {
         return Vec::new();

@@ -18,7 +18,7 @@
 //!   long conversation the request keeps the previous request's level unless
 //!   Jev's differs from it by two steps or more. The decision keeps both: `ran`
 //!   is the level Jev's answer came to, `sent` the one the request carries.
-//! - **The rest are recorded only**: a verdict in shadow, a pinned turn, and a
+//! - **The rest are recorded only**: a pinned turn, and a
 //!   late verdict (one asked for the session's last message, which carries its
 //!   model, never its effort): the profile's own effort stands.
 
@@ -67,7 +67,7 @@ pub enum EffortReason {
     /// A late verdict of the session's last message: its mode carries, its
     /// effort does not.
     Carried,
-    /// Recorded only: routing in shadow, or a turn the owner pinned.
+    /// Recorded only: a turn the owner pinned.
     Recorded,
     /// Jev's level (`ran`) differs from the previous request's by one step on
     /// a long conversation, and the model has no per-message effort: the

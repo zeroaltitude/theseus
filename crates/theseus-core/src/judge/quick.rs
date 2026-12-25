@@ -4,8 +4,8 @@
 //! small history budget and no tools, which is what lets a fast model with a small window take a quick reply from
 //! a long conversation.
 //!
-//! Only an answer that can act counts: a judgment that acts (not shadow), answered, each answer at its question's
-//! `confirm` bar or over it. Anything else (shadow, unsure, unanswered, an older route pack that asks neither) is no
+//! Only an answer that can act counts: a judgment that acts, answered, each answer at its question's
+//! `confirm` bar or over it. Anything else (unsure, unanswered, an older route pack that asks neither) is no
 //! shape, and the turn is compiled as it always was.
 
 use theseus_judge::band::Band;

@@ -47,7 +47,6 @@ pub fn compare(i: &CompareInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pack::by_name;
     use crate::state::NoScrub;
 
     fn input() -> CompareInput {

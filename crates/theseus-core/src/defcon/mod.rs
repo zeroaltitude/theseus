@@ -343,7 +343,7 @@ pub fn old(s: &Signal, now: u64) -> bool {
 }
 
 /// The judge's input for these open signals at `now`: kinds, minutes since, session and host aliases, closed-set
-/// label names and counts; nothing else of the rows (the tender's, and the shadow replay's in `theseus-sim`).
+/// label names and counts; nothing else of the rows (the tender's, and the replay's in `theseus-sim`).
 pub fn judge_input(open: &[&Signal], now: u64) -> crate::judge::defcon::DefconInput {
     tend::input_of(open, now)
 }

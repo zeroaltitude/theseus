@@ -468,7 +468,7 @@ pub fn input(
         }),
         last_calls: last_calls(nodes, &call.tool_use_id),
         recent_reads: Vec::new(),
-        // File provenance waits for the pack's shadow data (Item 95).
+        // File provenance: not built (Item 95).
         tainted_paths: Vec::new(),
     }
 }

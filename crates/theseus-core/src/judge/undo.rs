@@ -17,7 +17,7 @@
 //!
 //! **FAIL OPEN, DELIBERATELY**, as the pack's header says in those words.
 //! Every one of these leaves the call to the ordinary order: the judge off,
-//! the pack in shadow, the credential unresolved, the breaker open, the call
+//! the pack off, the credential unresolved, the breaker open, the call
 //! shed, the wait missed, and an answer **under the question's confirm bar**.
 //! [`UndoVerdict::of`] is where the last of those is read, and it is the
 //! pack's own rule quoted: "when the answer is under the question's confirm
@@ -30,7 +30,7 @@
 //! read in [`UndoVerdict::with_floor`], and it is ONE DIRECTION: it can turn a
 //! `reversible` answer into an ordinary hold and it can never lower one. It
 //! does not change the fail-open rule below — it acts only where the model
-//! ANSWERED the deciding question, so a judge that is off, in shadow, failed
+//! ANSWERED the deciding question, so a judge that is off, failed
 //! or late still leaves the call to the ordinary order.
 //!
 //! **WHAT IS NOT RESOLVED FOR v1, and why each is the safe direction.**
@@ -161,7 +161,7 @@ pub struct UndoVerdict {
 
 impl UndoVerdict {
     /// The verdict a judgment says. `None`: nothing to act on — the judgment
-    /// is in shadow, the pack may not be acted on, the deciding question was
+    /// may not be acted on, the deciding question was
     /// not answered, or its answer is under the question's confirm bar (the
     /// pack's fail-open rule). A `reversible` answer gives `Some`, because
     /// the row the gate keeps should say the pack was asked and said so.
@@ -213,7 +213,7 @@ impl UndoVerdict {
     ///
     /// **IT ACTS ONLY WHERE THE MODEL ANSWERED**, which is the whole of what
     /// "whatever the model answers" asks for. Every arm where the pack was not
-    /// acted on at all — the judge off, the pack in shadow, the judgment
+    /// acted on at all — the judge off, the pack off, the judgment
     /// failed or skipped, the 300 ms wait missed — still fails open, because
     /// failing closed there would make Jev a hard dependency of writing a
     /// file, which is the property this layer's header puts out of reach. An
@@ -352,9 +352,7 @@ fn shape_of(pack: &Pack, j: &Judgment) -> Option<String> {
 impl JudgeService {
     /// Whether the gate asks this pack at all: false with the judge off or
     /// the pack switched off, so the gate's path reads nothing more and
-    /// never builds a state. `[judge] reversibility = false` leaves it on
-    /// here and in shadow, which is the point of that switch: the judgment
-    /// is still made and recorded, and `UndoVerdict::of` returns `None`.
+    /// never builds a state (`[judge] reversibility = false` is one way).
     pub fn undo_on(&self, session: &str) -> bool {
         self.mode_for(&self.placed(PACK, session), session).on()
     }

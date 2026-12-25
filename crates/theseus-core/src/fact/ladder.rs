@@ -65,7 +65,7 @@ impl Fact for PackModeSet<'_> {
             )
         } else if r.mode == "rolled_back" {
             format!(
-                "{} rolled back{} ({}): {}. It records in shadow and acts on nothing.",
+                "{} rolled back{} ({}): {}. It is off, and asked no more.",
                 r.pack,
                 until_words(r.until_ms),
                 r.rule.as_deref().unwrap_or(r.who.as_str()),

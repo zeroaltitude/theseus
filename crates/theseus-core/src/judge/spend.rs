@@ -7,8 +7,7 @@
 //! in the sink's frames, beside their rows (the same META record,
 //! `judge.budget`), and so does the next block once the current one is
 //! half spent ([`DayBudget::ahead`], theseus-xkbs), so a judgment seldom
-//! needs a frame of its own; when one does, a judgment no turn waits on
-//! writes it between turns (`judge::reserve_between`). So after a crash,
+//! needs a frame of its own. So after a crash,
 //! today's reserved blocks past what was settled are booked as spent at the
 //! next judgment, never before serving: conservative, and never more than
 //! two blocks' rest (a block's, before blocks were written ahead).

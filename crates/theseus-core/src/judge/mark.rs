@@ -19,7 +19,7 @@ use crate::trace::Trace;
 
 /// The mark's name, and the kind a live judgment's span takes (26b).
 pub const SPAN: &str = "judge";
-/// A shadow dispatch's span kind: a mark.
+/// The span kind of a dispatch nobody waits for: a mark.
 pub const MARK: &str = "mark";
 
 /// A judgment decided at a dispatch: its pack, its point, its mode, and the

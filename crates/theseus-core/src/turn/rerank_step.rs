@@ -6,8 +6,8 @@
 //!   rerank's whether Jev orders it. This recall reaches the model (a
 //!   canary's treatment; every session under `live`): with `rerank.v1`
 //!   `live` the turn waits for Jev's order, at most `[memory]
-//!   rerank_wait_ms` from the rerank's start; `shadow` reranks it off the
-//!   turn's path, as 32c's shadow recalls are; `off` reranks none. The mode
+//!   rerank_wait_ms` from the rerank's start;
+//!   `off` reranks none. The mode
 //!   is read before the candidates are cloned.
 //! - **Bounded.** In time and answered, the node holds the pack again in
 //!   Jev's order (`Memory::refill`: the same filters, the owner's labels

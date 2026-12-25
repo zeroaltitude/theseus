@@ -835,8 +835,7 @@ impl JudgeService {
     /// Told once per session for a run of failures, not once per item or per
     /// batch: a Jev that stays down is one message in each session, and the next
     /// batch of that session that is judged re-arms it. A refusal (the day's
-    /// budget) or an unbuilt judge is not retried and is told at once. A `shadow` outcome is the pack's mode, not a failure, and
-    /// says nothing.
+    /// budget) or an unbuilt judge is not retried and is told at once.
     fn tell_unjudged(&self, session: &str, landings: &[Landing]) {
         // A reply's ask tells no one (`ItemKind::on_session`): its item keeps what became of it.
         let told = |l: &&Landing| l.item.kind.on_session();
@@ -1350,9 +1349,6 @@ fn landings_of(
                 if !j.actionable() {
                     l.unjudged = Some("failed");
                     continue;
-                }
-                if j.mode == Mode::Measured {
-                    l.unjudged = l.unjudged.or(Some("shadow"));
                 }
                 for flag in Flag::ALL {
                     let Some(a) = j.answer(flag.as_str()) else {

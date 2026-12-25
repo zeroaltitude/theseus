@@ -44,11 +44,7 @@ async fn a_labeled_note_never_reaches_jev(live: bool) {
             pack_mode(
                 c,
                 "rerank.v1",
-                if live {
-                    PackMode::Live
-                } else {
-                    PackMode::Shadow
-                },
+                if live { PackMode::Live } else { PackMode::Off },
             );
         });
         let c = &r.core;
@@ -488,7 +484,7 @@ async fn no_wait_when_the_breaker_is_open_the_budget_spent_the_judge_off_or_rera
         let r = if shadow {
             heron_rig(&jev, |c| {
                 wait(c);
-                pack_mode(c, "rerank.v1", PackMode::Shadow);
+                pack_mode(c, "rerank.v1", PackMode::Off);
             })
             .0
         } else {

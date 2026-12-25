@@ -50,7 +50,7 @@ pub struct Answer {
 pub struct Asked {
     pub pack: String,
     pub at_ms: u64,
-    /// `answered`, `shadow` (answered, in the pack's shadow mode: nothing raised), or why there is no answer:
+    /// `answered`, `shadow` (rows from before issue 176: answered, and nothing raised), or why there is no answer:
     /// `failed` (twice), `refused` (the day's budget, or a reply's share of it), `unbuilt` (no state or client),
     /// `truncated` (a reply the batch's piece bound left no piece for). An answer with `truncated` set below
     /// was read in part, and is never read as clean.

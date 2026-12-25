@@ -38,7 +38,7 @@
 //! choices, not text. Nothing here widens a record: an undo (`standing.revoke`)
 //! ends it and labels the judgment `wrong capture`, which rolls the pack back
 //! when it happens three times in a day. `[standing] capture = false`, or the
-//! ladder's rollback to shadow, stops all of it; the hand-made records stand.
+//! ladder's rollback, stops all of it; the hand-made records stand.
 //!
 //! Layout: `words` (the line and the overlap), `state` (what is kept between
 //! messages: one META record), this file (the pure decision), `act` (the

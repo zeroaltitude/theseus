@@ -44,7 +44,7 @@ async fn backfills_states_equal_the_live_builders_byte_for_byte() {
     turn(c, None, "Count the wrens.").await;
     let live = until_judged(&c.store, 3).await;
     let pack = theseus_judge::pack::by_name("loop.v3").unwrap();
-    let events = c.backfill_events(&pack, 0).unwrap();
+    let events = c.backfill_events(0).unwrap();
     assert_eq!(events.len(), 3);
     for (_, row) in &live {
         let turn = row.data["context"]["turn"].as_str().unwrap();

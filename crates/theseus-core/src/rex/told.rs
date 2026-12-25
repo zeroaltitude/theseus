@@ -24,7 +24,7 @@
 //! 2. the session holds outside text with no content verdict ([`unjudged`]): an item (a tool's
 //!    result, a page, a search, another person's message, a report: `content::item_text`, the owner's
 //!    own words left out), anywhere in the conversation, whose content ask failed, was refused, could
-//!    not be built, was read only in part, or ran in shadow; or that has no verdict at all, whatever
+//!    not be built, was or read only in part; or that has no verdict at all, whatever
 //!    newer items say: queued or being judged, a check a restart lost (the judge's queue is in memory,
 //!    and nothing asks again for an item it dropped), one that arrived while content judgment was off,
 //!    or one from before items kept their verdicts (issue 44). A newer verdict never speaks for an
@@ -81,7 +81,7 @@ pub fn floor(store: &Store, session: &str) -> Option<String> {
 
 /// What an item's record says of its content ask.
 enum Verdict {
-    /// Answered whole, and not in shadow.
+    /// Answered whole.
     Judged,
     /// Asked, and no whole answer came: why.
     Failed(String),

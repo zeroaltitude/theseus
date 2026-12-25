@@ -360,8 +360,8 @@ impl Fact for JudgeShed {
 
     fn narrate(&self, say: &mut Say<'_>) {
         let n = match self.shed {
-            1 => "1 shadow judgment".to_string(),
-            n => format!("{n} shadow judgments"),
+            1 => "1 judgment".to_string(),
+            n => format!("{n} judgments"),
         };
         say.line(
             NarrativePart::Session,

@@ -208,13 +208,9 @@ impl Core {
         rx.await.context("the backfill's thread ended")?.1
     }
 
-    /// The events `pack`'s live point would have judged since `since_ms`:
-    /// `loop.v1`'s turns the baseline ended with no tool calls.
-    pub(crate) fn backfill_events(
-        &self,
-        pack: &Pack,
-        since_ms: u64,
-    ) -> anyhow::Result<Vec<TurnEnd>> {
+    /// The events a loop pack's point would have judged since `since_ms`:
+    /// turns the baseline ended with no tool calls.
+    pub(crate) fn backfill_events(&self, since_ms: u64) -> anyhow::Result<Vec<TurnEnd>> {
         Ok(self
             .turn_ends(None, since_ms)?
             .into_iter()
@@ -245,7 +241,7 @@ impl Core {
         until_ms: u64,
     ) -> anyhow::Result<Planned> {
         let events: Vec<TurnEnd> = self
-            .backfill_events(pack, since_ms)?
+            .backfill_events(since_ms)?
             .into_iter()
             .filter(|e| e.at_ms <= until_ms)
             .collect();
@@ -315,7 +311,7 @@ impl Core {
             .until_ms
             .unwrap_or_else(theseus_protocol::now_unix_ms);
         let events = self
-            .backfill_events(pack, since_ms)?
+            .backfill_events(since_ms)?
             .into_iter()
             .filter(|e| e.at_ms <= until_ms)
             .filter(|e| {

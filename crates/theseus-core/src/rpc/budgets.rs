@@ -1,7 +1,7 @@
 //! `budget.list` (step 42a, theseus-ext.7): where the money is. Each open
 //! execution's budget as its record holds it, where its limit comes from,
 //! its session's lifetime cost, its last reset, and its waiting question,
-//! with its tasks under it; the totals; and the judge's shadow day budget.
+//! with its tasks under it; the totals; and the judge's day budget.
 //!
 //! FAST (§9): it reads records, never the history. The open executions come
 //! by their state terms (`Kernel::open_executions`), each session's record

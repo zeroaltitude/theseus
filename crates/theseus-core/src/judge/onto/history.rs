@@ -42,7 +42,7 @@
 //!   written before any touch of it. Only a run that carries the
 //!   declaration writes a declared answer's touches again from its row; the
 //!   undo (`undo_declared`, `history_undo.rs`) ends every touch they came to.
-//! - **Touches only.** The ask goes in shadow, so the sink writes its row
+//! - **Touches only.** The ask is `measured`, so the sink writes its row
 //!   and nothing else: no membership, no category minted, no card, no
 //!   `still_*` answer acted on. The job writes the touches itself, with the
 //!   live path's own writer (`names::topics::touches`) and no plan, so a
@@ -369,7 +369,7 @@ impl JudgeService {
         if old.declared {
             context["declared"] = json!(DECLARED);
         }
-        // The arm is recorded; the ask is shadow whatever it says, so the
+        // The arm is recorded; the ask is `measured` whatever it says, so the
         // sink files nothing of it.
         let _ = self.ask_mode(&pack.name(), &mut context);
         let mut ask = Ask::new(pack, &state, Mode::Measured, context);

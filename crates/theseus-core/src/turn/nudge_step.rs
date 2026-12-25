@@ -14,8 +14,8 @@
 //! backs what it said (issue 79; the promise rule's `behind`): a wake, watch,
 //! task or routine it set and still there, a wake it moved, a question of it
 //! waiting, a job of it still running. On 2026-12-05 a turn that had set its
-//! wake was nudged here and sent its reply twice. Its last stop is then
-//! judged after the turn, in shadow, as any stop not asked live is.
+//! wake was nudged here and sent its reply twice. Its last stop
+//! is not asked about.
 
 use theseus_judge::learn::CanaryEvent;
 use theseus_protocol::nudge::TurnNudge;
@@ -43,9 +43,6 @@ pub fn session_key(session_id: &str) -> String {
 /// What the turn holds of its stops' verdicts and its nudge.
 #[derive(Default)]
 pub(super) struct Nudge {
-    /// The last loop whose stop was judged live, so the turn's end does not
-    /// judge that one again.
-    asked: Option<u32>,
     /// The nudge sent: what the result says, the turn's tool calls before
     /// it, and the stopped answer's text.
     sent: Option<(TurnNudge, u32, String)>,
@@ -57,11 +54,6 @@ pub(super) struct Nudge {
 }
 
 impl Nudge {
-    /// Loop `i`'s stop was asked about.
-    pub(super) fn asked(&mut self, i: u32) {
-        self.asked = Some(i);
-    }
-
     /// What came back for loop `i`'s stop, which said `said`: none when no answer came in time.
     pub(super) fn seen(&mut self, i: u32, v: Option<StopVerdict>, said: String, calls: u32) {
         self.seen = v.map(|v| (i, v, said, calls));
@@ -72,12 +64,6 @@ impl Nudge {
         (self.seen.as_ref())
             .filter(|(_, _, said, by)| *by == calls && output.trim_end().ends_with(said.as_str()))
             .map(|(_, v, said, _)| (v, said.as_str()))
-    }
-
-    /// Whether loop `i`'s stop was judged live: the turn's end judges no
-    /// stop twice.
-    pub(super) fn judged(&self, i: u32) -> bool {
-        self.asked == Some(i)
     }
 
     /// The live verdict on loop `i`'s stop, if one came.

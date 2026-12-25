@@ -23,7 +23,7 @@ pub enum Rule {
     /// The hard multiple of a session's limit.
     #[default]
     A4,
-    /// Jev's shadow day budget.
+    /// Jev's day budget.
     D1,
     /// Self-improvement, per branch.
     D2,

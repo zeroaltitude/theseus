@@ -100,7 +100,7 @@ impl Said {
         self.groupable() == Some(kind) && self.same.get(id).copied().unwrap_or(false)
     }
 
-    /// The reading of a judgment. `None` when nothing may be read of it: not answered, in shadow, or not this pack's.
+    /// The reading of a judgment. `None` when nothing may be read of it: not answered, or not this pack's.
     pub fn of(j: &theseus_judge::Judgment) -> Option<Said> {
         if !j.actionable() {
             return None;

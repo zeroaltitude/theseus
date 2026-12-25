@@ -66,7 +66,7 @@ pub enum Seen<'v> {
     Late,
     /// Jev gave none, or could not be reached.
     Missing,
-    /// Routing decides nothing for the turn: off, pinned, shadow, a steer.
+    /// Routing decides nothing for the turn: off, pinned, a steer.
     Off,
 }
 
