@@ -284,9 +284,8 @@ impl Run<'_> {
         }
         let tried = tried(&m, &signed, (&run, &reran, &known), attempt);
         self.tried(&tried)?;
-        let (p, t, r, base, s) = (
+        let (p, r, base, s) = (
             self.place.clone(),
-            m.t.clone(),
             remote.to_string(),
             m.base.clone(),
             signed.clone(),
@@ -294,7 +293,7 @@ impl Run<'_> {
         let to = self.put.as_ref().and_then(|p| p.l.own.clone());
         let pushed = blocking(move || {
             let to = to.unwrap_or_else(|| r.clone());
-            git::push_main(&p, &t, (&r, &to), &base, &s)
+            git::push_main(&p, (&r, &to), &base, &s)
         });
         let pushed = pushed.await;
         close(self);

@@ -39,13 +39,14 @@ pub const TAKEN: Pushed = Pushed::Taken;
 
 /// The branch of `s` and its pull request with `body`, made where they are missing. What GitHub has is asked first, so
 /// that a change that ended there meanwhile gets no second branch: by the number of the one the book `known`s, else by
-/// the branch. One that was closed is opened again only when it is to be tried `again`: one change, one pull request.
+/// the branch. One that was closed is opened again only when that very closing is the one to be lifted (`again`): one change,
+/// one pull request, and nobody's later word undone.
 pub async fn put_up(
     l: &Road,
     w: &Way,
     p: &Place,
     (s, body): (&Sending, &str),
-    (known, again): (Option<u64>, bool),
+    (known, again): (Option<u64>, Option<&str>),
 ) -> Result<Up> {
     let hub = match (&w.hub, &l.root) {
         (Some(hub), Some(root)) if l.proposes() => Some((hub, root.as_str())),
@@ -54,9 +55,10 @@ pub async fn put_up(
     let from = (l.owner(), s.branch.as_str());
     let mut found = None;
     if let Some((hub, root)) = hub {
-        let there = match known {
-            Some(n) => hub.pull(root, n).await.map(Some),
-            None => hub.pull_from(root, from.0, from.1).await,
+        // With a closing to be lifted another may have taken its place already: the newest of the branch is the one.
+        let there = match (known, again) {
+            (Some(n), None) => hub.pull(root, n).await.map(Some),
+            _ => hub.pull_from(root, from.0, from.1).await,
         };
         found = match there {
             Ok(there) => there,
@@ -65,7 +67,9 @@ pub async fn put_up(
         match &found {
             Some(p) if !p.is_of(l, s) => return Ok(Up::Another(p.clone())),
             Some(p) if p.merged.is_some() => return Ok(Up::There(found)),
-            Some(p) if !p.open && !again => return Ok(Up::Closed(p.clone())),
+            Some(p) if !p.open && again != Some(p.closed.as_str()) => {
+                return Ok(Up::Closed(p.clone()))
+            }
             _ => {}
         }
     }
@@ -82,7 +86,13 @@ pub async fn put_up(
         Some(old) => match hub.set_pull(root, old.number, body, Some(true)).await {
             // It may not be opened any more: a new one takes its place, unless one did already.
             Err(e) if e.status == Some(422) => match hub.pull_from(root, from.0, from.1).await {
-                Ok(Some(p)) if p.open && p.is_of(l, s) => Ok(p),
+                Ok(Some(p)) if !p.is_of(l, s) => return Ok(Up::Another(p)),
+                Ok(Some(p)) if (p.number, &p.closed) != (old.number, &old.closed) => {
+                    match p.open || p.merged.is_some() {
+                        true => Ok(p),
+                        false => return Ok(Up::Closed(p)),
+                    }
+                }
                 Ok(_) => hub.open_pull(root, from, &s.title, body).await,
                 Err(e) => return Ok(Up::Unknown(e)),
             },
@@ -146,6 +156,7 @@ impl Opened {
                 (None, true) => PullState::Open,
                 (None, false) => PullState::Declined,
             },
+            closed: p.closed.clone(),
         }
     }
 }
@@ -216,7 +227,12 @@ fn end_of(seen: &Seen, book: &Book, c: &Change) -> Option<End> {
     // Its own end, and never that of a later try of the same branch.
     let (b, h) = (&c.branch, &c.head);
     if let Some(m) = seen.merges.iter().rev().find(|m| m.is(b, h)) {
-        return Some(End::In(m.merge.clone()));
+        // An undo that a hand merged is an undo; of the project's gate nothing is known.
+        let ours = c.undo.is_none() || c.merge.as_ref().is_some_and(|t| t.commit == m.merge);
+        return Some(match ours {
+            true => End::In(m.merge.clone()),
+            false => End::Hand,
+        });
     }
     if seen.by_hand.iter().any(|(ob, oh)| (ob, oh) == (b, h)) {
         return Some(End::Hand);

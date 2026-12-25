@@ -65,13 +65,11 @@ impl Road {
                 .map(|s| s.trim_matches('/').trim_end_matches(".git").to_string()),
             None => remote_slug(&url)?,
         };
+        // Git writes an address anew by its settings each time it is given one: this one is given it as it is here.
+        as_written(p, &url)?;
         Ok(Some(Self {
             // The place itself, without anybody's name or key in it: a yes is for it, and not for a remote's name.
-            home: match (&root, url.split_once('@')) {
-                (Some(root), _) => root.clone(),
-                (None, Some((_, at))) => at.to_string(),
-                (None, None) => url.clone(),
-            },
+            home: root.clone().unwrap_or_else(|| place_of(&url)),
             root,
             own: Some(url),
             keep: Choice::Ask,
@@ -107,6 +105,55 @@ pub struct Way {
     pub to: To,
     /// None where the root is not on GitHub.
     pub hub: Option<GitHub>,
+}
+
+/// `Err` when git would lead `url` on to another address by its settings of now. Asked when a yes is worked out and again
+/// before each push to a root of our own: which settings count can depend on the branch the clone is on.
+pub(in crate::rsi::join) fn as_written(p: &Place, url: &str) -> Result<()> {
+    if rewrites(p)?
+        .iter()
+        .any(|from| url.starts_with(from.as_str()))
+    {
+        anyhow::bail!(
+            "git's settings (url … insteadOf) lead the address main is pushed to on to another, so where a fix would go \
+             is not one place: give the clone's remote the address it is to have in the end"
+        );
+    }
+    Ok(())
+}
+
+/// What git's settings write anew at the head of an address (`url.<base>.insteadOf` and `pushInsteadOf`).
+fn rewrites(p: &Place) -> Result<Vec<String>> {
+    let rule = r"^url\..*\.(push)?insteadof$";
+    let o = p.git(&p.repo, &["config", "-z", "--get-regexp", rule])?;
+    match o.status.code() {
+        Some(0) => Ok((String::from_utf8_lossy(&o.stdout).split('\0'))
+            .filter_map(|r| r.split_once('\n').map(|(_, from)| from.to_string()))
+            .collect()),
+        // None of them.
+        Some(1) => Ok(vec![]),
+        _ => anyhow::bail!("git's settings for addresses could not be read"),
+    }
+}
+
+/// The address `url` as a card may show it: no password and no key, and nothing of its path left out. Whose account it is
+/// stays where a path is read from that account's own folder.
+fn place_of(url: &str) -> String {
+    // `scheme://who@host/path`, `who@host:path`, or a folder, which has nobody in it.
+    let (scheme, rest, ends) = match url.split_once("://") {
+        Some((s, rest)) => (format!("{s}://"), rest, '/'),
+        None if url.starts_with('/') => return url.to_string(),
+        None => (String::new(), url, ':'),
+    };
+    let end = rest.find(ends).unwrap_or(rest.len());
+    let Some(at) = rest[..end].rfind('@') else {
+        return url.to_string();
+    };
+    let who = rest[..at].split(':').next().unwrap_or_default();
+    match scheme.starts_with("http") {
+        true => format!("{scheme}{}", &rest[at + 1..]),
+        false => format!("{scheme}{who}{}", &rest[at..]),
+    }
 }
 
 /// Why nothing can be sent just now, in words that hold nothing of a key.
@@ -198,5 +245,36 @@ impl Core {
             _ => NoWay::passes(self.tools.scrubber.scrub(&e.message).0),
         })?;
         Ok((hub, key, who))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::place_of;
+
+    /// A yes names the whole place: the host, and a path that itself holds an `@`.
+    #[test]
+    fn a_place_is_its_host_and_its_whole_path() {
+        for (url, place) in [
+            (
+                "https://me:key@example.org/@team/yard.git",
+                "https://example.org/@team/yard.git",
+            ),
+            (
+                "https://example.org/@team/yard.git",
+                "https://example.org/@team/yard.git",
+            ),
+            (
+                "git@example.org:@team/yard.git",
+                "git@example.org:@team/yard.git",
+            ),
+            ("/srv/@team/yard.git", "/srv/@team/yard.git"),
+            (
+                "ssh://me:key@example.org/~/yard.git",
+                "ssh://me@example.org/~/yard.git",
+            ),
+        ] {
+            assert_eq!(place_of(url), place);
+        }
     }
 }

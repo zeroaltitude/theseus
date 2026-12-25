@@ -414,21 +414,16 @@ pub enum Pushed {
 /// The clone's own word that its remote's main is somebody else's: `never`.
 pub const NO_MAIN_KEY: &str = "theseus.pushmain";
 
-/// Push the signed `merge` to `remote`'s main, after checking that main is still `base`. An unsigned commit never goes.
+/// Push the signed `merge` to `remote`'s main, which must be `base` still. An unsigned commit never goes.
 ///
 /// Never forced: `merge` must hold `base`, so main only ever goes forward. The lease adds to that and takes nothing
-/// away: GitHub moves main only if it is `base` at that very moment, so nobody's push between the look and this one is
-/// built over unseen (issue 172).
+/// away: GitHub moves main only if it is `base` at that very moment, so nobody's push meanwhile is built over unseen
+/// (issue 172). Main is not looked at first: whoever calls this has just asked how the pull request stands, and nothing
+/// that takes time comes between the two.
 ///
 /// `remote` is where main is read, and `to` the address it is pushed to, as the owner's yes named it: a remote that is
 /// given another address meanwhile changes nothing of that.
-pub fn push_main(
-    p: &Place,
-    t: &Tree,
-    (remote, to): (&str, &str),
-    base: &str,
-    merge: &str,
-) -> Result<Pushed> {
+pub fn push_main(p: &Place, (remote, to): (&str, &str), base: &str, merge: &str) -> Result<Pushed> {
     // The clone `theseus self setup` made for contributing says so, and main is never pushed from it (issue 160).
     let told = p.git(&p.repo, &["config", "--get", NO_MAIN_KEY])?;
     if told.stdout.starts_with(b"never") {
@@ -436,11 +431,6 @@ pub fn push_main(
     }
     if !signed(p, merge)? {
         bail!("refused: {merge} is not signed, and an unsigned merge never reaches main");
-    }
-    fetch(p, remote)?;
-    let now = main_of(p, remote)?;
-    if now != base {
-        return Ok(Pushed::Moved(now));
     }
     let spec = format!("{merge}:refs/heads/main");
     // The one ref and nothing beside it, whatever `push.followTags` says.
@@ -457,7 +447,17 @@ pub fn push_main(
         to,
         &spec,
     ];
-    let o = p.git(&t.dir, &args)?;
+    // To the address as it was approved, or not at all.
+    super::contribute::road::as_written(p, to)?;
+    // With an end to it: a line that went dead would hold the join lock for good. What it writes in the clone is the
+    // daemon's, never a watched run's (issue 99).
+    let own = crate::rsi::watch::DaemonGit::before(&p.repo, &args);
+    // From the clone itself, as the branch goes: a merge's own tree may be given other settings than the clone.
+    let o = super::contribute::push::within(p.git_command(&p.repo, &args)?);
+    if let Some(own) = own {
+        own.done(o.as_ref().is_ok_and(|o| o.status.success()));
+    }
+    let o = o?;
     if o.status.success() {
         return Ok(Pushed::Done);
     }
@@ -477,6 +477,11 @@ pub fn push_main(
     }
     if now != base {
         return Ok(Pushed::Moved(now));
+    }
+    if o.status.code().is_none() {
+        return Ok(Pushed::Unknown(
+            "main did not take the merge in time, and is as it was".into(),
+        ));
     }
     bail!(
         "git refused the push of main: {}{}",

@@ -568,14 +568,18 @@ async fn a_retry_opens_it_again_once_and_not_against_a_later_no() {
     p.r.seed(&id, PROVED, SONNET);
     p.agreed().await;
     p.halted_at("lock").await;
-    let close = || p.hub.st().pulls[0]["state"] = json!("closed");
-    close();
+    let close = |when: &str| {
+        let mut st = p.hub.st();
+        st.pulls[0]["state"] = json!("closed");
+        st.pulls[0]["closed_at"] = json!(when);
+    };
+    close("the first time");
     p.pass().await;
     assert_eq!(p.heads(), "main", "held, and cleared away");
     retry(&p.r, &id, &owner(), None).unwrap();
     p.halted_at("lock").await;
     assert_eq!(p.pull()["state"], "open", "his retry opened it");
-    close();
+    close("the second time");
     let main = p.r.upstream_main();
     p.pass().await;
     assert_eq!((p.r.upstream_main(), p.heads()), (main, "main".into()));
@@ -583,6 +587,170 @@ async fn a_retry_opens_it_again_once_and_not_against_a_later_no() {
         (p.pull()["state"].clone(), p.requests("POST")),
         (json!("closed"), 1)
     );
+}
+
+/// GitHub opens it again at his retry, and the answer is lost; before Theseus asks again he closes it. That closing is
+/// another than the one he lifted, and stands.
+#[tokio::test]
+async fn a_lost_answer_does_not_open_what_he_closed_since() {
+    let p = own(|_| {}).await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    p.agreed().await;
+    p.halted_at("lock").await;
+    p.hub.st().pulls[0]["state"] = json!("closed");
+    p.hub.st().pulls[0]["closed_at"] = json!("the first time");
+    p.pass().await;
+    retry(&p.r, &id, &owner(), None).unwrap();
+    p.hub.st().lose_patch = true;
+    assert_eq!(
+        p.pass().await.parked.len(),
+        1,
+        "it is not known how it went"
+    );
+    assert_eq!(p.pull()["state"], "open", "it was opened");
+    p.hub.st().pulls[0]["state"] = json!("closed");
+    p.hub.st().pulls[0]["closed_at"] = json!("the second time");
+    let main = p.r.upstream_main();
+    p.pass().await;
+    assert_eq!((p.r.upstream_main(), p.heads()), (main, "main".into()));
+    assert_eq!(p.pull()["state"], "closed");
+}
+
+/// GitHub will not open it again, a new one takes its place, and that answer is lost. He closes the new one meanwhile: no
+/// third is opened, and nothing is merged.
+#[tokio::test]
+async fn a_replacement_that_he_closed_is_not_replaced_again() {
+    let p = own(|_| {}).await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    p.agreed().await;
+    p.halted_at("lock").await;
+    {
+        let mut st = p.hub.st();
+        st.pulls[0]["state"] = json!("closed");
+        st.pulls[0]["closed_at"] = json!("the first time");
+        st.pulls[0]["locked"] = json!(true);
+    }
+    p.pass().await;
+    retry(&p.r, &id, &owner(), None).unwrap();
+    p.hub.st().lose_post = true;
+    assert_eq!(p.pass().await.parked.len(), 1);
+    assert_eq!(p.hub.st().pulls.len(), 2, "a new one was opened");
+    {
+        let mut st = p.hub.st();
+        st.pulls[1]["state"] = json!("closed");
+        st.pulls[1]["closed_at"] = json!("the second time");
+    }
+    let main = p.r.upstream_main();
+    p.pass().await;
+    assert_eq!((p.r.upstream_main(), p.hub.st().pulls.len()), (main, 2));
+}
+
+/// A setting of git's that leads the address on to another would send a fix there: it is said, and nothing goes. The alias
+/// itself is no trouble; that what it stands for is led on is, here to a folder with a space in its name.
+#[tokio::test]
+async fn an_address_that_git_leads_on_to_another_sends_nothing() {
+    let p = own(|_| {}).await;
+    let repo = p.r.f.place.repo.clone();
+    let url = git(&repo, &["remote", "get-url", "origin"]);
+    let other = p.r.f.upstream.parent().unwrap().join("other place.git");
+    git(&repo, &["config", &format!("url.{url}.insteadOf"), "yard:"]);
+    git(&repo, &["remote", "set-url", "origin", "yard:"]);
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    assert_eq!(p.cards().len(), 1, "an alias is one place");
+    let on = format!("url.{}.insteadOf", other.display());
+    git(&repo, &["config", &on, &url]);
+    p.answer("send", true);
+    p.pass().await;
+    let stops = p.r.rows("self.join.stopped");
+    let said = |s: &&Value| s["why"].as_str().unwrap().contains("is not one place");
+    assert_eq!(stops.iter().filter(said).count(), 1, "{stops:?}");
+    assert_eq!((p.heads().as_str(), other.exists()), ("main", false));
+}
+
+/// The same when it comes to count only while the gate runs, as a setting for one branch of the clone does when that branch is
+/// taken out: main is not pushed anywhere.
+#[tokio::test]
+async fn an_address_led_on_while_the_gate_ran_moves_no_main() {
+    let p = own(|_| {}).await;
+    let repo = p.r.f.place.repo.clone();
+    let url = git(&repo, &["remote", "get-url", "origin"]);
+    let other = p.r.f.upstream.parent().unwrap().join("other.git");
+    let up = p.r.f.upstream.to_str().unwrap();
+    git(
+        repo.parent().unwrap(),
+        &["clone", "-q", "--bare", up, other.to_str().unwrap()],
+    );
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    let on = format!("url.file://{}.insteadOf", other.display());
+    let seams = Seams {
+        before_push: Some(Arc::new(move |_| {
+            git(&repo, &["config", &on, &url]);
+        })),
+        ..p.r.seams()
+    };
+    let main = p.r.upstream_main();
+    let pass = p.pass_with(&seams).await;
+    assert!(pass.joined.is_empty(), "{pass:?}");
+    assert_eq!(p.r.upstream_main(), main);
+    assert_eq!(git(&other, &["rev-parse", "main"]), main, "nor there");
+}
+
+/// A change that changed back what it changed has nothing to send: it goes back to its builder, and the next one goes on.
+#[tokio::test]
+async fn a_change_of_nothing_goes_back_and_holds_no_other_up() {
+    let p = own(|_| {}).await;
+    let id = item(&p.r);
+    // Two commits on its branch, the second taking the first back.
+    p.r.seed(&id, &[("README.md", "another word\n")], SONNET);
+    let repo = p.r.f.place.repo.clone();
+    let branch = format!("self/20261014-{id}");
+    let tree = git(&repo, &["rev-parse", "origin/main^{tree}"]);
+    let empty = git(
+        &repo,
+        &["commit-tree", &tree, "-p", &branch, "-m", "self: back"],
+    );
+    git(
+        &repo,
+        &["update-ref", &format!("refs/heads/{branch}"), &empty],
+    );
+    let last = p.r.rows("self.branch.built").pop().unwrap();
+    p.r.core
+        .rec(None)
+        .record(&crate::fact::rsi_pr::SelfBranchBuilt {
+            item: &id,
+            issue: "theseus-sail1",
+            branch: &branch,
+            head: Some(&empty),
+            gate: "green",
+            report: last["report"].as_str(),
+            cost_usd: 0.5,
+            stopped_at: None,
+            why: "Trim the sails before the wind.",
+            numbers: Value::Null,
+        });
+    p.r.seed(
+        "coil-the-ropes",
+        &[
+            ("coil.txt", "coiled\n"),
+            ("tests/coil.sh", "test -f coil.txt\n"),
+        ],
+        SONNET,
+    );
+    for _ in 0..3 {
+        p.pass().await;
+    }
+    let of_empty = |v: &Value| v["head"] == empty.as_str();
+    let verdicts = p.r.rows("self.review.verdict");
+    let said: Vec<&Value> = verdicts.iter().filter(|v| of_empty(v)).collect();
+    assert_eq!(said.len(), 1, "{verdicts:?}");
+    let reviewed = verdicts
+        .iter()
+        .any(|v| v["branch"] == "self/20261014-coil-the-ropes");
+    assert!(reviewed, "the next one is not held up: {verdicts:?}");
 }
 
 /// The clone's address names another repository after his yes, with a pull request of its own under the same number: that
@@ -889,6 +1057,117 @@ async fn a_revert_goes_the_same_road_and_waits_for_github() {
         .await
         .unwrap();
     assert!(!again.changed && again.revert == now);
+}
+
+/// His word lifts one closing of an undo's pull request. GitHub is silent then; meanwhile he opens it himself on the page and
+/// closes it again: that stands, and main keeps the change.
+#[tokio::test]
+async fn an_undo_that_he_closed_since_his_word_is_not_opened_again() {
+    let dir = crate::scratch::tempdir();
+    let red = dir.path().join("red");
+    let gate = format!(
+        "#!/bin/bash\nif [ -e {} ]; then echo 'gate: FAILED in clippy'; exit 1; fi\necho 'gate: ok'\n",
+        red.display()
+    );
+    let p = own_on(fixture_with(&gate), |_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.pass().await;
+    let merge = p.r.upstream_main();
+    let what = SelfRevertParams {
+        merge: merge.clone(),
+        ..Default::default()
+    };
+    let core = p.r.core.clone();
+    std::fs::write(&red, "").unwrap();
+    let seams = undo_seams(&p);
+    core.self_revert(&what, &owner(), &seams).await.unwrap_err();
+    std::fs::remove_file(&red).unwrap();
+    assert_eq!(p.hub.st().pulls[1]["state"], "closed");
+    p.hub.st().down = true;
+    core.self_revert(&what, &owner(), &seams).await.unwrap_err();
+    {
+        let mut st = p.hub.st();
+        st.down = false;
+        st.pulls[1]["closed_at"] = json!("since his word");
+    }
+    let mut known = crate::rsi::revert::known::Known::new();
+    let pass = core
+        .self_revert_pass(&undo_seams(&p), &mut known)
+        .await
+        .unwrap();
+    assert!(pass.reverted.is_empty(), "{pass:?}");
+    assert_eq!(p.r.upstream_main(), merge);
+    assert_eq!(p.hub.st().pulls[1]["state"], "closed");
+    // His word after that is about that closing.
+    let done = core.self_revert(&what, &owner(), &seams).await.unwrap();
+    assert_eq!(
+        (done.revert, p.main_has("fix.txt")),
+        (p.r.upstream_main(), false)
+    );
+    assert_eq!(p.hub.st().pulls.len(), 2);
+}
+
+/// He merges the undo's pull request himself while its gate runs, squashed: it is taken back, once. Nothing is claimed of a
+/// gate on it, and nothing is installed that none judged.
+#[tokio::test]
+async fn an_undo_merged_by_hand_is_done_and_claims_nothing() {
+    let p = own(|c| c.self_improve.install = SelfInstall::Auto).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.pass().await;
+    let merge = p.r.upstream_main();
+    let (hub, repo) = (p.hub.state.clone(), p.r.f.place.repo.clone());
+    let (up, once) = (
+        p.r.f.upstream.to_str().unwrap().to_string(),
+        AtomicBool::new(false),
+    );
+    let seams = crate::rsi::revert::Seams {
+        on_phase: Some(Arc::new(move |phase: &str| {
+            if phase != "push" || once.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let sha = hub.lock().unwrap().pulls[1]["head"]["sha"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let tree = git(&repo, &["rev-parse", &format!("{sha}^{{tree}}")]);
+            let squashed = git(
+                &repo,
+                &["commit-tree", &tree, "-p", "origin/main", "-m", "back"],
+            );
+            git(
+                &repo,
+                &["push", "-q", &up, &format!("{squashed}:refs/heads/main")],
+            );
+            let mut st = hub.lock().unwrap();
+            st.pulls[1]["state"] = json!("closed");
+            st.pulls[1]["merged"] = json!(true);
+            st.pulls[1]["merge_commit_sha"] = json!(squashed);
+        })),
+        ..undo_seams(&p)
+    };
+    let what = SelfRevertParams {
+        merge,
+        ..Default::default()
+    };
+    let _ = std::fs::remove_dir_all(p.r.f.place.targets());
+    let done = p.r.core.self_revert(&what, &owner(), &seams).await.unwrap();
+    assert_eq!(
+        done.revert,
+        p.r.upstream_main(),
+        "his commit, and no other after it"
+    );
+    assert!(!p.main_has("fix.txt"));
+    let built = std::fs::read_dir(p.r.f.place.targets()).map_or(0, |d| {
+        d.flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("install-"))
+            .count()
+    });
+    assert_eq!(built, 0, "nothing is installed");
+    let text = p.hub.st().pulls[1]["body"].as_str().unwrap().to_string();
+    assert!(!text.contains("gate accepted"), "{text}");
+    assert_eq!(p.heads(), "main");
 }
 
 /// An undo that was refused is his: its pull request is closed. His word again lifts that for good, opens the same one again,

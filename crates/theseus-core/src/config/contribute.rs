@@ -88,24 +88,31 @@ pub fn slug_of(url: &str) -> Option<String> {
 }
 
 /// `owner/name` of the GitHub repository a git remote's address names, in any of the ways git writes one; none for an
-/// address that is not GitHub's. One that is GitHub's and cannot be read is an error.
+/// address that is on another host, or a folder. One that is GitHub's and cannot be read is an error.
 pub fn remote_slug(url: &str) -> Result<Option<String>> {
     let url = url.trim();
-    let Some(at) = url.to_ascii_lowercase().find("github.com") else {
-        return Ok(None);
+    // `scheme://[who@]host[:port]/path`, or `[who@]host:path`.
+    let (at, path) = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').unwrap_or((rest, "")),
+        None => match url.split_once(':') {
+            Some((at, path)) if !at.contains('/') => (at, path),
+            _ => return Ok(None),
+        },
     };
-    let (before, path) = (&url[..at], &url[at + "github.com".len()..]);
-    let host = before.rsplit(['/', '@']).next() == Some("");
-    let slug = slug_of(&format!(
-        "https://github.com/{}",
-        path.trim_start_matches([':', '/'])
-    ));
-    match (host, slug) {
-        (true, Some(s)) => Ok(Some(s)),
-        (true, None) => bail!(
+    let host = at.rsplit('@').next().unwrap_or(at);
+    let host = host.split(':').next().unwrap_or(host);
+    if !["github.com", "www.github.com"]
+        .iter()
+        .any(|h| host.eq_ignore_ascii_case(h))
+    {
+        return Ok(None);
+    }
+    let path = path.trim_start_matches('/');
+    match slug_of(&format!("https://github.com/{path}")) {
+        Some(s) => Ok(Some(s)),
+        None => bail!(
             "the address main is pushed to is GitHub's, and names no repository that could be read"
         ),
-        (false, _) => Ok(None),
     }
 }
 
@@ -408,6 +415,8 @@ mod tests {
             "/srv/yard.git",
             "https://example.org/a/b",
             "https://notgithub.com/a/b",
+            "https://mirror.example.org/github.com/a/b.git",
+            "git@example.org:github.com/a/b.git",
         ] {
             assert_eq!(remote_slug(u).unwrap(), None, "{u}");
         }

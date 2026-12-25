@@ -104,8 +104,13 @@ impl Ask {
             Self::Send {
                 root, fork, joins, ..
             } => {
-                root.eq_ignore_ascii_case(l.root.as_deref().unwrap_or_default())
-                    && fork.eq_ignore_ascii_case(&l.home)
+                // GitHub's names are one in any case; another place's are not.
+                let one = |a: &str, b: &str| match l.root.is_some() {
+                    true => a.eq_ignore_ascii_case(b),
+                    false => a == b,
+                };
+                one(root, l.root.as_deref().unwrap_or_default())
+                    && one(fork, &l.home)
                     && joins.is_some() == l.ours()
             }
             _ => false,

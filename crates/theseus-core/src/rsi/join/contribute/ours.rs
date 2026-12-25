@@ -15,7 +15,7 @@ use super::card::{Ask, Stands};
 use super::offer::{self, End, Up};
 use super::push::Pushed;
 use super::road::{Road, Way};
-use super::sending::{self, Sending};
+use super::sending::{self, Sending, Unfit};
 use super::{Kept, PHASE};
 use crate::fact::rsi_join::SelfJoined;
 use crate::rpc::Core;
@@ -371,7 +371,7 @@ impl Run<'_> {
             return Ok(None);
         }
         let known = c.pull.as_ref().map(|p| p.number);
-        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, c.again)).await?;
+        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, c.again.as_deref())).await?;
         let root = l.root.clone().unwrap_or_default();
         let held = match up {
             Up::There(p) => {
@@ -566,11 +566,14 @@ impl Run<'_> {
             verdict: "reject",
             planted: "not-run",
             checked: None,
-            tests: Box::default(),
-            reasons: vec![format!(
-                "it is not sent, because this repository is public and {why}. Write it again in words of your own, about \
-                 the fault and nothing else"
-            )],
+            tests: vec![],
+            reasons: vec![match why == Unfit::Empty.to_string() {
+                true => why.to_string(),
+                false => format!(
+                    "it is not sent, because this repository is public and {why}. Write it again in words of your own, \
+                     about the fault and nothing else"
+                ),
+            }],
             cost_usd: 0.0,
         })
     }

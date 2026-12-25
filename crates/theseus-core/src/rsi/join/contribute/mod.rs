@@ -130,7 +130,7 @@ pub(super) enum Kept {
 
 impl Kept {
     fn of(e: &anyhow::Error) -> Self {
-        match e.is::<sending::NotText>() {
+        match e.is::<sending::Unfit>() {
             true => Self::Holds(format!("{e:#}")),
             false => Self::Unread(format!("{e:#}")),
         }
@@ -533,7 +533,7 @@ impl Run<'_> {
             let s = match sending::make(&p, &main, &of) {
                 Ok(s) => s,
                 // A git that failed says nothing of the change: the next pass asks again.
-                Err(e) if ours && !e.is::<sending::NotText>() => return Err(e),
+                Err(e) if ours && !e.is::<sending::Unfit>() => return Err(e),
                 Err(e) => return Ok(Err(Kept::of(&e))),
             };
             let who = (b.branch.as_str(), b.head.as_str(), b.item.as_str());
@@ -665,7 +665,7 @@ impl Run<'_> {
         if !self.phase("push") {
             return Ok(Went::Waits);
         }
-        let up = offer::put_up(l, w, &self.place, (&s, &body), (None, false)).await?;
+        let up = offer::put_up(l, w, &self.place, (&s, &body), (None, None)).await?;
         let root = l.root.clone().unwrap_or_default();
         match up {
             Up::There(None) => {
