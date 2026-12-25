@@ -11,7 +11,7 @@ Key modules: `lifecycle.rs`, `kernel_sim.rs`, `fake_discord.rs`, `discord_proof.
   - `crash-test` (the M1 exit test): a `worker` appends records and is SIGKILLed at random; each reopen must hold
     every record the worker reported durable, byte for byte. `--tear` also tears the WAL's tail; `--restarts`
     restarts within an iteration.
-  - `defcon-replay` (`src/defcon_replay.rs`, issue 87 slice 4, design §4.4): DEFCON's shadow replay over a store's
+  - `defcon-replay` (`src/defcon_replay.rs`, issue 87 slice 4, design §4.4): DEFCON's replay over a store's
     real ledger, its WAL read read-only: the classifier and the floor over windows of the last 30 days, printing only
     counts, levels and signal kinds (never a row's text, a session id, a host or a command; its test plants each and
     looks). `--set` writes the windows' scrubbed judge inputs as an unlabelled `jev-probe --eval` set for the owner

@@ -78,7 +78,7 @@ async fn arm_b_lists_the_minted_flow_and_runs_its_steps_on_the_copy() {
         .await
         .unwrap();
     *TEST_PROGRAMS.lock().unwrap() = None;
-    let whole = r.result.whole.expect("a whole replay");
+    let whole = r.whole.expect("a whole replay");
     let how: Vec<(&str, &str)> = whole
         .calls
         .iter()
@@ -144,7 +144,7 @@ async fn arm_a_lists_no_flow_and_refuses_a_call_to_one() {
         .await
         .unwrap();
     *TEST_PROGRAMS.lock().unwrap() = None;
-    let whole = r.result.whole.unwrap();
+    let whole = r.whole.unwrap();
     assert_eq!(whole.calls.len(), 1);
     assert_eq!(
         (whole.calls[0].tool.as_str(), whole.calls[0].how.as_str()),

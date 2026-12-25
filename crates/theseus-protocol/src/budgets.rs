@@ -18,7 +18,7 @@ pub struct BudgetListResult {
     /// `[kernel] spend_limit_usd`: an execution whose limit is `config`'s
     /// follows it.
     pub config_limit_usd: f64,
-    /// The judge's shadow budget for the local day (`[judge]`), a budget of
+    /// The judge's budget for the local day (`[judge]`), a budget of
     /// its own that no session's spends from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -152,7 +152,7 @@ pub struct BudgetTotals {
     pub questions: u32,
 }
 
-/// The judge's shadow day budget (`[judge] shadow_limit_usd_per_day`).
+/// The judge's day budget (`[judge] limit_usd_per_day`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct JudgeDayBudget {

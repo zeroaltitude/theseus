@@ -265,8 +265,6 @@ mod scratch;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
-mod tests_accept_batch;
-#[cfg(test)]
 mod tests_act_open;
 #[cfg(test)]
 mod tests_actor;
@@ -302,8 +300,6 @@ mod tests_call_ids;
 mod tests_cancel;
 #[cfg(test)]
 mod tests_capture;
-#[cfg(test)]
-mod tests_categorize;
 #[cfg(test)]
 mod tests_ceilings;
 #[cfg(test)]
@@ -396,6 +392,8 @@ mod tests_egress;
 mod tests_end_note;
 #[cfg(test)]
 mod tests_engage;
+#[cfg(test)]
+mod tests_exchange_end;
 #[cfg(test)]
 mod tests_explain;
 #[cfg(test)]
@@ -541,8 +539,6 @@ mod tests_names_label;
 #[cfg(test)]
 mod tests_native_hint;
 #[cfg(test)]
-mod tests_never;
-#[cfg(test)]
 mod tests_notice_book;
 #[cfg(test)]
 mod tests_notices;
@@ -609,8 +605,6 @@ mod tests_panels;
 #[cfg(test)]
 mod tests_payload;
 #[cfg(test)]
-mod tests_people_proposals;
-#[cfg(test)]
 mod tests_persona;
 #[cfg(test)]
 mod tests_persona_layer;
@@ -642,8 +636,6 @@ mod tests_project_tasks;
 mod tests_projects;
 #[cfg(test)]
 mod tests_promise_guard;
-#[cfg(test)]
-mod tests_prove;
 #[cfg(test)]
 mod tests_pursuit;
 #[cfg(test)]
@@ -777,13 +769,11 @@ mod tests_sink_busy;
 #[cfg(test)]
 mod tests_sink_flush;
 #[cfg(test)]
-mod tests_sink_off_turn;
-#[cfg(test)]
 mod tests_situation;
 #[cfg(test)]
 mod tests_spend_window;
 #[cfg(test)]
-mod tests_split_shadow;
+mod tests_split;
 #[cfg(test)]
 mod tests_stack;
 #[cfg(test)]

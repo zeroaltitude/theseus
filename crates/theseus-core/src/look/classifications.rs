@@ -6,9 +6,9 @@
 //!   the store holds. `stage` and `classification` narrow it.
 //! - **`show`**: one rubric whole, by its record id (`rb_route_14`) or its name (`route.v14`).
 //! - **`search`**: past judgments, newest first, by any keys together; one line each.
-//! - **`update`**, **`create`**, **`remove`**, **`place`**: the writes, in `classifications_change.rs`: a drafted
-//!   version, a new classification asked in shadow, a retirement, and a move on the ladder, where making a version
-//!   act, and turning off or loosening one that acts, is a card in the owner's DM that no tool answers.
+//! - **`update`**, **`remove`**, **`place`**: the writes, in `classifications_change.rs`: a drafted version, and a
+//!   move on the ladder, where making a version act, and turning off or loosening one that acts, is a card in the
+//!   owner's DM that no tool answers.
 //!
 //! **Who may see what.** The look's wall is the owner's own turn in a private place (`look::refusal`), as the raw
 //! history's is for a call's content (issue 110). The input sent to Jev is conversation content: it follows history's
@@ -46,7 +46,7 @@ pub fn schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "do": {"type": "string", "enum": ["stages", "show", "search", "update", "create", "remove", "place"]},
+            "do": {"type": "string", "enum": ["stages", "show", "search", "update", "remove", "place"]},
             "stage": s("one stage"),
             "classification": s("route, or one version: route.v14"),
             "rubric": s("a record id: rb_route_14"),
@@ -64,9 +64,9 @@ pub fn schema() -> Value {
             "show_input": {"type": "boolean"},
             "before": {"type": "integer", "description": "the position a page ended at"},
             "limit": {"type": "integer", "description": "default 20, at most 50"},
-            "toml": s("update, create: the new version's whole text"),
+            "toml": s("update: the new version's whole text"),
             "version": s("place: the version moved"),
-            "move_to": {"type": "string", "enum": ["shadow", "canary", "live", "off"]},
+            "move_to": {"type": "string", "enum": ["canary", "live", "off"]},
             "share": {"type": "number", "description": "a canary's share"},
             "why": s("a line for the record and the card")
         },
@@ -104,7 +104,7 @@ pub struct Ask {
 }
 
 /// The `do`s that write.
-pub const WRITES: [&str; 4] = ["update", "create", "remove", "place"];
+pub const WRITES: [&str; 3] = ["update", "remove", "place"];
 
 impl Ask {
     /// Whether this call writes.
@@ -125,7 +125,7 @@ pub fn ask_of(input: &Value) -> Result<Ask, String> {
     let what = s("do").unwrap_or_else(|| "stages".into());
     if !["stages", "show", "search"].contains(&what.as_str()) && !WRITES.contains(&what.as_str()) {
         return Err(format!(
-            "`do` is stages, show, search, update, create, remove or place, not {what:?}"
+            "`do` is stages, show, search, update, remove or place, not {what:?}"
         ));
     }
     let stage = s("stage");
@@ -204,10 +204,6 @@ impl Ask {
                 "write a new version of {}",
                 self.classification.as_deref().unwrap_or("a classification")
             ),
-            "create" => format!(
-                "create a classification {}",
-                self.stage.as_deref().unwrap_or("")
-            ),
             "remove" => format!("remove {}", self.classification.as_deref().unwrap_or("")),
             "place" => format!(
                 "move {} to {}",
@@ -236,7 +232,6 @@ pub fn words(core: &Core, ask: &Ask, asker: &str, turn: &str) -> Result<String, 
         "show" => show(core, ask),
         "search" => search(core, ask, asker),
         "update" => change::update(core, ask, turn),
-        "create" => change::create(core, ask),
         "remove" => change::remove(core, ask, turn),
         "place" => change::place(core, ask, turn),
         _ => stages(core, ask),
@@ -287,13 +282,12 @@ fn stages(core: &Core, ask: &Ask) -> anyhow::Result<String> {
         .collect();
     let stored = rubrics::read_all(&core.store)?;
     let learned = core.runner.judge.lineage().all(&core.store);
-    let created = crate::judge::created::read(&core.store)?;
     // The version in place per classification: the wired one, else the newest embedded.
     let mut in_place: BTreeMap<String, &std::sync::Arc<Pack>> = BTreeMap::new();
     for p in packs.iter() {
-        let wired = crate::judge::WIRED.iter().any(|(n, _)| *n == p.name());
+        let wired = crate::judge::WIRED.contains(&p.name().as_str());
         let e = in_place.entry(p.id.clone()).or_insert(p);
-        let e_wired = crate::judge::WIRED.iter().any(|(n, _)| *n == e.name());
+        let e_wired = crate::judge::WIRED.contains(&e.name().as_str());
         if (wired && !e_wired) || (wired == e_wired && p.version > e.version) {
             *e = p;
         }
@@ -310,7 +304,7 @@ fn stages(core: &Core, ask: &Ask) -> anyhow::Result<String> {
             .iter()
             .filter(|(id, p)| p.point.stage() == stage && want.is_none_or(|w| w == id.as_str()))
             .collect();
-        if here.is_empty() && !created.iter().any(|c| c.stage == stage) {
+        if here.is_empty() {
             continue;
         }
         out.push_str(&format!("\n## {stage}\n"));
@@ -353,54 +347,12 @@ fn stages(core: &Core, ask: &Ask) -> anyhow::Result<String> {
                 out.push_str(&format!("  - other versions: {}\n", others.join("; ")));
             }
         }
-        created_lines(&mut out, &created, &stored, stage, want);
     }
     out.push_str(
         "\nSearch keys for past judgments: from, to, channel, session, turn, call, classification (or a version), rubric, \
          question and answer, band, label, text (the input sent to Jev).\n",
     );
     Ok(out)
-}
-
-/// The classifications created here at `stage` (issue 118): asked in shadow, acted on by nothing.
-fn created_lines(
-    out: &mut String,
-    created: &[crate::judge::created::Creation],
-    stored: &BTreeMap<String, rubrics::Stored>,
-    stage: &str,
-    want: Option<&str>,
-) {
-    for c in created
-        .iter()
-        .filter(|c| c.stage == stage && want.is_none_or(|w| w == c.classification))
-    {
-        let s = stored.get(&c.classification);
-        let newest = s.and_then(|s| {
-            s.rubrics
-                .iter()
-                .rev()
-                .find(|r| r.source == crate::judge::created::CREATED)
-        });
-        let retired = s.is_some_and(crate::judge::created::retired);
-        out.push_str(&format!(
-            "- {} ({}; created here; {} stored versions): {}. Nothing acts on its answers.\n",
-            newest.map_or_else(|| c.classification.clone(), |r| r.name.clone()),
-            newest.map_or("no record", |r| r.id.as_str()),
-            s.map_or(0, |s| s.rubrics.len()),
-            if retired {
-                "retired: asked no more"
-            } else {
-                "shadow: asked and recorded"
-            },
-        ));
-        if !retired {
-            if let Some(p) = newest.and_then(rubrics::Rubric::pack) {
-                for q in &p.questions {
-                    out.push_str(&format!("  - {}\n", kind_words(q)));
-                }
-            }
-        }
-    }
 }
 
 fn show(core: &Core, ask: &Ask) -> anyhow::Result<String> {

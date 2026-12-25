@@ -8,7 +8,7 @@
 //!   classification, the pack's name and version, the sha256 of its text, the text whole, its source and its stage.
 //!   A record is never updated or deleted: a change is a new version, which is a new record.
 //! - **`rubric.live`**: keyed `lv_<classification>_<n>` (its own `n`), the record this build wires for the
-//!   classification and its mode (`live`, `shadow`, `off`), or `retired` when the build wires none any more. Written
+//!   classification and its mode (`live`, `off`), or `retired` when the build wires none any more. Written
 //!   only when that differs from the newest one stored.
 //! - **A judgment points at its record** by the `pack` and `pack_sha256` it has always carried ([`find`]); the one
 //!   archived pair of digests (`pack::SAME_TEXT`) counts as one text. No stored record gains a field, so the store's
@@ -174,15 +174,10 @@ pub fn read(store: &Store, classification: &str) -> Result<Stored> {
     Ok(out)
 }
 
-/// Every classification's stored records, by classification: the build's, and those created at run time.
+/// Every classification's stored records, by classification.
 pub fn read_all(store: &Store) -> Result<BTreeMap<String, Stored>> {
-    let mut ids = classifications();
-    ids.extend(
-        super::created::read(store)?
-            .into_iter()
-            .map(|c| c.classification),
-    );
-    ids.into_iter()
+    classifications()
+        .into_iter()
         .map(|c| Ok((c.clone(), read(store, &c)?)))
         .collect()
 }
@@ -261,7 +256,7 @@ fn wired_version(classification: &str) -> Option<(Arc<Pack>, PackMode)> {
     family.sort_by_key(|p| p.version);
     let listed = family
         .iter()
-        .find(|p| super::WIRED.iter().any(|(n, _)| *n == p.name()));
+        .find(|p| super::WIRED.contains(&p.name().as_str()));
     let p = listed.or(family.last())?;
     Some(((*p).clone(), super::wired_mode(&p.name())))
 }

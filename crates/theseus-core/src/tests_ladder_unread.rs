@@ -1,7 +1,7 @@
 //! The ladder's first read off every point's path (theseus-289c): before the
-//! warm read (`Core::warm_ladder`), a judged turn's points answer from the
-//! wired lines under the config, a pack that would act in shadow, and the
-//! roots, reading and writing nothing of the ladder or the lineage; after
+//! warm read (`Core::warm_ladder`), a turn's points find every
+//! pack off and ask nothing (issue 176: an answer could not count),
+//! reading and writing nothing of the ladder or the lineage; after
 //! it, a stored rollback applies; and a first ask after a local midnight
 //! reads nothing.
 
@@ -64,15 +64,13 @@ async fn until(what: &str, f: impl Fn() -> bool) {
     }
 }
 
-/// A store whose owner rolled `route.v1` back. Before the warm read, a
-/// turn judged at every point (the inbound point's three packs, the gate's
-/// two, and the loop's end, with the compile's on) leaves the ladder and the
-/// lineage unread, writes no `pack.mode` row, and writes the judge-off
-/// turn's frames; what would act judges in shadow. The warm read then
-/// reads once, and the rollback applies; a first ask after a local midnight
+/// A store whose owner rolled the route pack back. Before the warm read, a
+/// turn asks Jev nothing at any point, leaves the ladder and the lineage
+/// unread, writes no `pack.mode` row, and writes the judge-off turn's
+/// frames. The warm read then reads once, and the rollback applies; a first ask after a local midnight
 /// reads nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladder() {
+async fn before_the_warm_read_a_turn_asks_nothing_and_reads_nothing_of_the_ladder() {
     let jev = FakeJev::start().unwrap();
     jev.script("risky", Jev::Noul(0.02));
     let (dir, work) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -94,40 +92,19 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
 
     let res = turn(&c, None, "Say hi, then tell me.").await;
     assert_eq!(res.tool_calls, 1, "{res:?}");
-    // Every point judged: the inbound batch's two, the gate's one, and
-    // the loop's end.
-    let want = [
-        "classify.v6",
-        "route.v24",
-        crate::judge::gate::SECURITY_PACK,
-        "loop.v3",
-    ];
-    let judged = || -> Vec<String> {
-        crate::tests_judge::kinds(&c.store, "judge.call")
-            .iter()
-            .map(|r| r.data["pack"].as_str().unwrap_or_default().to_string())
-            .collect()
-    };
-    let t0 = Instant::now();
-    while !want.iter().all(|p| judged().iter().any(|q| q == p)) {
-        assert!(
-            t0.elapsed() < Duration::from_secs(20),
-            "judged so far: {:?}",
-            judged()
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    assert_eq!(jev.connections(), 0, "nothing asked");
+    assert!(crate::tests_judge::kinds(&c.store, "judge.call").is_empty());
     assert!(!j.ladder().is_loaded(), "the ladder is unread");
     assert!(!j.lineage().is_loaded(), "the lineage is unread");
     assert_eq!(j.ladder().reads(), 0, "nothing of the ladder was read");
     assert_eq!(pack_modes(&c), before, "no pack.mode row written");
-    // What would act judges in shadow until the read.
+    // What would act is off until the read.
     for p in ["route.v24", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
-        assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Shadow, "{p}");
+        assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Off, "{p}");
     }
     assert!(
         j.pack_lines()
-            .contains(&"rerank.v1: shadow (until the ladder is read; wired live)".to_string()),
+            .contains(&"rerank.v1: off (until the ladder is read; then live)".to_string()),
         "{:?}",
         j.pack_lines()
     );
@@ -145,7 +122,7 @@ async fn before_the_warm_read_a_judged_turn_reads_and_writes_nothing_of_the_ladd
     assert_eq!(j.ladder().standing("route.v24").rung, Rung::RolledBack);
     assert_eq!(
         j.mode_for("route.v24", &res.session_id).mode,
-        PackMode::Shadow,
+        PackMode::Off,
         "rolled back"
     );
     assert_eq!(

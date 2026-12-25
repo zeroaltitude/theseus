@@ -113,6 +113,7 @@ pub fn became(path: &[String]) -> Option<String> {
     };
     let gone = RETIRED.iter().find(|(old, _)| is(old));
     gone.map(|(_, why)| format!("was retired: {why}"))
+        .or_else(|| super::on_or_off::became(path))
         .or_else(|| {
             let (_, new) = RENAMED.iter().find(|(old, _)| is(old))?;
             Some(format!("was renamed to {}", show(new, false)))
@@ -169,7 +170,7 @@ mod tests {
             "`[judge.packs.*] mode` was renamed to `[judge.packs.*] rung`",
         ),
         (
-            "[route]\nreplay_day_usd = 2.0\n",
+            "[route]\nwhole_usd = 2.0\n",
             "`[route]` was renamed to `[route_bench]`",
         ),
         (
@@ -409,7 +410,7 @@ mod tests {
              [routing]\nmode = \"shadow\"\n[routing.modes.chat]\nprofiles = [\"sonnet\"]\n\
              [routing.data]\nprivate_topics = [\"Acme\"]\n\
              [judge.packs.\"loop.v3\"]\nmode = \"off\"\n\
-             [route]\nreplay_day_usd = 2.0\n\
+             [route]\nwhole_usd = 2.0\n\
              [persona]\nimport_files = [\"SOUL.md\"]\nown_boost = 1.5\n\
              [cache]\nkeep_warm_minutes = 50\n[threads]\nkeep_warm_hours = 2\n\
              [watches]\nmax_days = 10\n\
@@ -421,7 +422,7 @@ mod tests {
              [routing]\nrung = \"shadow\"\n[routing.classes.chat]\nprofiles = [\"sonnet\"]\n\
              [privacy]\nsensitive_names = [\"Acme\"]\n\
              [judge.packs.\"loop.v3\"]\nrung = \"off\"\n\
-             [route_bench]\nreplay_day_usd = 2.0\n\
+             [route_bench]\nwhole_usd = 2.0\n\
              [persona_import]\nimport_files = [\"SOUL.md\"]\nown_boost = 1.5\n\
              [cache]\nttl = \"1h\"\nkeep_warm_hours = 12\nkeep_warm_every_minutes = 50\n\
              threads_keep_warm_hours = 2\n\

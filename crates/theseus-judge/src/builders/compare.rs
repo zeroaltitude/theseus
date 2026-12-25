@@ -47,7 +47,6 @@ pub fn compare(i: &CompareInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pack::by_name;
     use crate::state::NoScrub;
 
     fn input() -> CompareInput {
@@ -68,7 +67,7 @@ mod tests {
     /// reply that asked for them, and the pack asks its one Choice.
     #[test]
     fn the_state_holds_the_request_and_both_replies() {
-        let p = by_name("compare.v1").unwrap();
+        let p = crate::pack::retired("compare.v1").unwrap();
         let prepared = prepare(&p, &Input::Compare(input()), &NoScrub).unwrap();
         let v = prepared.state.value();
         assert_eq!(v["request"], "Which port does the kestrel relay listen on?");
@@ -82,7 +81,7 @@ mod tests {
     /// A reply cut to its share says so, and a secret is scrubbed from it.
     #[test]
     fn a_long_reply_is_cut_and_the_cut_is_marked() {
-        let p = by_name("compare.v1").unwrap();
+        let p = crate::pack::retired("compare.v1").unwrap();
         let mut i = input();
         i.b.text = "word ".repeat(40_000);
         let prepared = prepare(&p, &Input::Compare(i), &NoScrub).unwrap();

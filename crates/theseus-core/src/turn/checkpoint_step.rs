@@ -39,7 +39,7 @@ use super::route_step::EffortAt;
 use super::*;
 use crate::config::Effort;
 use crate::config::PackMode;
-use crate::judge::inbound::{author_of, place_kind, Inbound, RouteWait};
+use crate::judge::inbound::{author_of, place_kind, Inbound, PersonaCtx, RouteWait};
 use crate::routing::checkpoint::{self as cp, LoopLine, Seen, Tally, Trigger};
 use crate::routing::effort::{self, EffortDecision};
 use crate::routing::{self, Ask, Decision, Hold, HoldNext, Verdict};
@@ -243,7 +243,7 @@ impl TurnRunner {
         let task = t.tc.task.is_some();
         if !cfg.task_checkpoints.enabled
             || !self.judge.config().enabled
-            || self.route_mode(t.target, sid) < PackMode::Canary
+            || self.route_mode(t.target, sid) == PackMode::Off
         {
             return None;
         }
@@ -440,10 +440,12 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
-                chosen: None,
+                helpers: false,
+                placed: false,
+                joined: false,
                 task: a.task,
                 own: false,
-                persona: self.persona_ctx(sid, class),
+                persona: PersonaCtx::default(),
                 capture: false,
                 data_names: self.cfg.privacy.data_names(),
                 attachments: Vec::new(),

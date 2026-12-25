@@ -4,12 +4,18 @@
 //! small history budget and no tools, which is what lets a fast model with a small window take a quick reply from
 //! a long conversation.
 //!
-//! Only an answer that can act counts: a judgment that acts (not shadow), answered, each answer at its question's
-//! `confirm` bar or over it. Anything else (shadow, unsure, unanswered, an older route pack that asks neither) is no
+//! Only an answer that can act counts: a judgment that acts, answered, each answer at its question's
+//! `confirm` bar or over it. Anything else (unsure, unanswered, an older route pack that asks neither) is no
 //! shape, and the turn is compiled as it always was.
 
 use theseus_judge::band::Band;
-use theseus_judge::{Answer, Judgment, Mode};
+use theseus_judge::{Answer, Ask, Judgment};
+
+/// The shape's two questions left out of `ask`: where nothing reads them.
+pub(super) fn unasked(ask: &mut Ask) {
+    ask.asked
+        .retain(|a| ![TOOLS, HISTORY].contains(&a.def.as_str()));
+}
 
 /// The tools question's id in the route pack, and its two options.
 pub const TOOLS: &str = "tools";
@@ -82,7 +88,7 @@ impl Shape {
 
 /// The shape a route judgment answered, or none: see the module comment for what counts.
 pub fn shape_of(j: &Judgment) -> Option<Shape> {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return None;
     }
     let sure = |q: &str| {

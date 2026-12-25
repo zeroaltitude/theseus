@@ -2,6 +2,6 @@
 
 /**
  * `ontology.never.list`: the nevers in force, newest first (the config's
- * `not_topics` and `not_people` are listed in `config`, not undoable here).
+ * `not_people` is listed in `config_people`, not undoable here).
  */
 export type OntologyNeverListParams = Record<symbol, never>;

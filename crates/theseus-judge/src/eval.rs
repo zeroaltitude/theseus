@@ -270,11 +270,11 @@ mod tests {
             for case in cases() {
                 script_for(&fake, &case, agree);
                 let p = prepare(&pack, &Input::Security2(case.input.clone()), &NoScrub).unwrap();
-                let ask = Ask::new(pack.clone(), &p, Mode::Shadow, json!({"case": case.name}));
+                let ask = Ask::new(pack.clone(), &p, Mode::Measured, json!({"case": case.name}));
                 let out = judge
                     .judge(DecisionPoint {
                         asks: vec![ask],
-                        urgency: Urgency::Shadow,
+                        urgency: Urgency::Background,
                     })
                     .await;
                 assert_eq!(out[0].outcome, Outcome::Answered, "{}", case.name);

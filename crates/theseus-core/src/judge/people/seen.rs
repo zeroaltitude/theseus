@@ -167,7 +167,7 @@ impl JudgeService {
         listed: Vec<(HeldPerson, String)>,
     ) -> Option<Judgment> {
         // The version standing in people_seen.v1's place (issue 118).
-        let name = self.placed_draft(SEEN_PACK, sid);
+        let name = self.placed(SEEN_PACK, sid);
         if self.mode_for(&name, sid).mode == PackMode::Off {
             return None;
         }
@@ -191,7 +191,6 @@ impl JudgeService {
         let input = Input::PeopleSeen(input);
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, sid, &theseus_judge::judge::new_id());
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, "judge: the gate's state blob was not written"))
             .ok()?;
@@ -199,23 +198,23 @@ impl JudgeService {
             .iter()
             .map(|(h, name)| json!({"id": h.id, "name": name}))
             .collect();
-        let mut context = json!({
+        let context = json!({
             "session": sid, "purpose": "live", "baseline": "no_membership",
             "decision": "no_membership", "blob": blob, "on_path_ms": 0, "listed": listed,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack.clone(), &state, mode, context);
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built
             .judge
             .judge(DecisionPoint {
                 asks,
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await
             .into_iter()

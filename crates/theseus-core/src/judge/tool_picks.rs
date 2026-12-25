@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::json;
 use theseus_judge::builders::{ToolOption, ToolsInput};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 
@@ -40,9 +40,9 @@ pub struct Picks {
     pub tools: Vec<ToolOption>,
 }
 
-/// The probabilities a judgment gives, in one that acts; none from a shadow, a failure or another answer.
+/// The probabilities a judgment gives, in one that acts; none from a failure or another answer.
 pub fn probs(j: &Judgment) -> Probs {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return Vec::new();
     }
     j.answer(QUESTION)
@@ -57,7 +57,7 @@ impl JudgeService {
     /// Start `tools.v1` about `p`'s tools and hand back where its probabilities land; none when there is nothing
     /// to ask, the pack is off, or Jev is known unreachable. The turn's trace gets the judgment's mark.
     pub fn tools_start(&self, trace: &mut Trace, p: Picks) -> Option<oneshot::Receiver<Probs>> {
-        let name = self.placed_draft(PACK, &p.session_id);
+        let name = self.placed(PACK, &p.session_id);
         if p.tools.is_empty() || self.mode_for(&name, &p.session_id).mode == PackMode::Off {
             return None;
         }
@@ -109,7 +109,14 @@ impl JudgeService {
                 );
                 return false;
             }
-            let Some((pack, p)) = me.upgrade().and_then(|s| s.warm_ask()) else {
+            // Before the ladder is read every pack is off: the warm-up reads it itself, on no turn's path.
+            let svc = me.upgrade();
+            let small = tokio::task::spawn_blocking(move || {
+                let svc = svc?;
+                svc.read_ladder();
+                svc.warm_ask()
+            });
+            let Some((pack, p)) = small.await.ok().flatten() else {
                 return false;
             };
             let t0 = std::time::Instant::now();
@@ -142,7 +149,7 @@ impl JudgeService {
     /// The warm-up's pack and its small question, read once the key is there; none with the pack off or Jev known
     /// unreachable.
     fn warm_ask(&self) -> Option<(Arc<Pack>, Picks)> {
-        let name = self.placed_draft(PACK, WARM_SESSION);
+        let name = self.placed(PACK, WARM_SESSION);
         if self.jev_unreachable() || self.mode_for(&name, WARM_SESSION).mode == PackMode::Off {
             return None;
         }
@@ -178,17 +185,16 @@ impl JudgeService {
         });
         let scrub = ScrubWith(self.scrubber.clone());
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, &p.session_id, &p.turn_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": p.session_id, "turn": p.turn_id,
             "purpose": "tools", "baseline": "none", "blob": blob, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         let need = built
@@ -196,7 +202,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((super::Prepared { built, ask, need }, beside))
     }
 }

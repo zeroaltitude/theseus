@@ -62,7 +62,6 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     // bar at 0.75).
     ("directive.v2", include_str!("../packs/directive.v2.toml")),
     ("directive.v3", include_str!("../packs/directive.v3.toml")),
-    ("categorize.v1", include_str!("../packs/categorize.v1.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
     // v22 since issue 131, part 3: route.v21 (the reply's shape, `tools` and `history`, beside `model`) with the
     // trivial and quick turns (a greeting, a thank-you, a remark that asks for nothing, a one-line answer, needing no
@@ -77,7 +76,6 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("effort.v2", include_str!("../packs/effort.v2.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
-    ("compare.v1", include_str!("../packs/compare.v1.toml")),
     ("heard.v1", include_str!("../packs/heard.v1.toml")),
     ("task_words.v1", include_str!("../packs/task_words.v1.toml")),
     // v2 since issue 117: `real` also says a place, a role word and a tool's printed code are not people.
@@ -105,8 +103,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("focus.v1", include_str!("../packs/focus.v1.toml")),
 ];
 
-/// The versions this build retired from [`EMBEDDED`] (issue 44): the shadows
-/// that never graduated (`role.v1`, `continue.v1`) and the versions the live
+/// The versions this build retired from [`EMBEDDED`] (issue 44): the ones
+/// that never decided anything (`role.v1`, `continue.v1`; `categorize.v1`, `compare.v1`) and the versions the live
 /// ones superseded. Each file is under `packs/retired/`; the daemon carries its
 /// text ([`RETIRED_TEXTS`]) and never runs it. A stored judgment of one still decodes and is still read (its
 /// family is among [`readable_ids`]), but it is not REPLAYED: a replay finds
@@ -191,6 +189,10 @@ pub const RETIRED: &[&str] = &[
     // Its `real` question named software and companies only, and a town, a role word, a git status letter and a code
     // guard's name were proposed as people: people.v2's words name them (issue 117).
     "people.v1",
+    // It suggested topics for a conversation, and nothing but the owner's yes acted on one (issue 176).
+    "categorize.v1",
+    // It judged the nightly replay's replies, for a report that nothing acted on (issue 176).
+    "compare.v1",
 ];
 
 /// A retired version's own rollback rules, as its file declares them: a stored adoption or mode row of a retired version is
@@ -328,6 +330,14 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("undo.v1", include_str!("../packs/retired/undo.v1.toml")),
     ("undo.v2", include_str!("../packs/retired/undo.v2.toml")),
     ("people.v1", include_str!("../packs/retired/people.v1.toml")),
+    (
+        "categorize.v1",
+        include_str!("../packs/retired/categorize.v1.toml"),
+    ),
+    (
+        "compare.v1",
+        include_str!("../packs/retired/compare.v1.toml"),
+    ),
 ];
 
 /// A retired version, parsed from its file under `packs/retired/`: for
@@ -758,6 +768,7 @@ pub struct Pack {
     pub point: Point,
     pub builder: Builder,
     pub state_cap_tokens: u64,
+    /// Kept in the files, and 1 in every one: a judgment is asked of each event it is for (issue 176).
     pub sample: f64,
     pub baseline: Baseline,
     pub action: Action,

@@ -23,9 +23,7 @@ use std::time::Duration;
 use serde_json::json;
 use theseus_judge::band::Band;
 use theseus_judge::builders::{job_input, JobInput, JobKind, RestrictedModels, RouteFacts};
-use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, Mode, Outcome, Pack, Urgency,
-};
+use theseus_judge::{Answer, Ask, DecisionPoint, Input, Judge, Judgment, Outcome, Pack, Urgency};
 use tokio::sync::oneshot;
 
 #[cfg(test)]
@@ -60,15 +58,12 @@ impl JudgeService {
 
     /// Ask which model `kind` should run on, and wait at most `wait` for the
     /// answer. `mode` is the route pack's mode (`[routing]` over the ladder):
-    /// nothing is asked below a canary.
+    /// nothing is asked where it is off.
     pub(crate) async fn job_ask(&self, kind: JobKind, mode: PackMode, wait: Duration) -> JobAnswer {
         let Some(pack) = self.route_pack() else {
             return JobAnswer::Unasked;
         };
-        if mode < PackMode::Canary
-            || !self.cfg.enabled
-            || self.jev_unreachable()
-            || !self.reachable()
+        if mode == PackMode::Off || !self.cfg.enabled || self.jev_unreachable() || !self.reachable()
         {
             return JobAnswer::Unasked;
         }
@@ -122,31 +117,30 @@ impl JudgeService {
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": "", "turn": id, "purpose": "job", "baseline": "live",
             "place_kind": "job", "blob": blob, "on_path_ms": 0, "class": "job",
         });
         // The mode of the version standing in the route pack's place (the root, or one placed there, issue
         // 118), by its name, as the turn's ask takes it.
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         // A job's pick reads the model alone: the reply's shape (route.v23, `judge::quick`) is not asked of it.
-        let shape = [super::quick::TOOLS, super::quick::HISTORY];
-        ask.asked.retain(|a| !shape.contains(&a.def.as_str()));
+        super::quick::unasked(&mut ask);
         let need = built
             .judge
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((super::Prepared { built, ask, need }, beside))
     }
 }
 
 /// The route pack's `model` answer from its judgment.
 fn picked(j: &Judgment) -> JobAnswer {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return JobAnswer::Unsure;
     }
     let Some(a) = j.answer("model") else {

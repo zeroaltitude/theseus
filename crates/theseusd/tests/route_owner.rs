@@ -138,9 +138,7 @@ fn script(jev: &FakeJev, mode: &str, effort: &str, confidence: f64) {
 //
 // The design's sixty cases are 58 replay cases (`crates/theseus-judge/packs/route.v10.cases.toml`)
 // and these two, because a pin is the operator's word and is never asked of Jev. They run on
-// today's acting pack, route.v8, whose `mode` verdict a pinned turn still records (it is
-// asked in shadow and never applied); once `decide()` reads route.v10's `model` answer
-// (row 3), the pinned turn asks no `model` question at all, and these two keep holding.
+// the acting route pack, which a pinned turn does not ask.
 // W40 is a `must` case of the design's fourteen: the pin wins over the Fable case.
 
 /// The ledger's `route.decided` rows, oldest turn first.

@@ -1,6 +1,6 @@
-//! The `+rerank` arm in shadow (M6 step 32c; design §3.2's 32c row), through
+//! The `+rerank` arm (M6 step 32c; design §3.2's 32c row), through
 //! whole cores against the fake Jev and a stand-in index: a fake Jev
-//! reorders what would be admitted; a timeout falls back to the fused
+//! reorders what is admitted; a timeout falls back to the fused
 //! order; the spend is the judge's, as `purpose: recall`; only candidates
 //! that passed the place filter reach Jev, over generated stores; a slow,
 //! failing, or rate-limited Jev changes no turn's request bytes, duration,
@@ -57,7 +57,6 @@ pub(crate) fn pack_mode(cfg: &mut Config, pack: &str, mode: PackMode) {
         pack.into(),
         JudgePackConfig {
             mode: Some(mode),
-            sample: None,
             notices: None,
         },
     );
@@ -65,8 +64,7 @@ pub(crate) fn pack_mode(cfg: &mut Config, pack: &str, mode: PackMode) {
 
 /// Memory live, admitting one item; the judge on against `jev` when
 /// given, with every other wired pack off (`loop.v3`, and the gate's,
-/// inbound's, compile's and categorize's points), so every judgment is the
-/// rerank's.
+/// inbound's and compile's points), so every judgment is the rerank's.
 pub(crate) fn rig(jev: Option<&FakeJev>, tweak: impl FnOnce(&mut Config)) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::example();
@@ -80,7 +78,7 @@ pub(crate) fn rig(jev: Option<&FakeJev>, tweak: impl FnOnce(&mut Config)) -> Rig
         cfg.judge.api_base = j.base();
         cfg.judge.connect_secs = 1;
         cfg.judge.total_secs = 5;
-        for (pack, _) in crate::judge::WIRED {
+        for pack in crate::judge::WIRED {
             if *pack != crate::judge::rerank::RERANK_PACK {
                 pack_mode(&mut cfg, pack, PackMode::Off);
             }
@@ -277,22 +275,18 @@ pub(crate) fn heron_rig(
     (r, here, order)
 }
 
-/// A fake Jev reorders: the baseline admits the fused order's first note,
-/// and `+rerank` the one Jev says helps. The row is keyed and scoped as
+/// A fake Jev reorders: the fused order's first note would have been
+/// admitted, and the one Jev says helps is. The row is keyed and scoped as
 /// every judgment's, names its recall, carries both orders' admitted keys,
 /// its latency against the deadline, and its cost, paid by the judge's day
 /// budget as `purpose: recall`; the turn's trace is marked with its id.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_fake_jev_reorders_what_would_be_admitted() {
+async fn a_fake_jev_reorders_what_is_admitted() {
     let jev = FakeJev::start().unwrap();
     jev.script("helps.1", Jev::Noul(0.10));
     jev.script("helps.2", Jev::Noul(0.30));
     jev.script("helps.3", Jev::Noul(0.97));
-    // The rerank in shadow: it orders what would be admitted and applies none of it. (Memory's own
-    // shadow mode, which made every rerank a shadow one, went with D8a.)
-    let (r, here, order) = heron_rig(&jev, |c| {
-        pack_mode(c, crate::judge::rerank::RERANK_PACK, PackMode::Shadow)
-    });
+    let (r, here, order) = heron_rig(&jev, |c| c.memory.rerank_wait_ms = 600);
     let c = &r.core;
     let res = turn(c, &here, "Where does the grey heron nest?").await;
     let rows = until_reranked(&c.store, 1).await;
@@ -303,7 +297,7 @@ async fn a_fake_jev_reorders_what_would_be_admitted() {
     assert_eq!(rows[0].turn_id.as_deref(), Some(res.turn_id.as_str()));
     assert_eq!(
         (d["pack"].as_str(), d["mode"].as_str(), d["budget"].as_str()),
-        (Some("rerank.v1"), Some("shadow"), Some("shadow"))
+        (Some("rerank.v1"), Some("live"), Some("judge"))
     );
     assert_eq!(d["point"], "recall");
     assert_eq!(d["outcome"]["outcome"], "answered", "{d}");
@@ -320,12 +314,10 @@ async fn a_fake_jev_reorders_what_would_be_admitted() {
         .iter()
         .map(|a| format!("{}#{}", a.node_id, a.chunk))
         .collect();
-    assert_eq!(fused, admitted, "the baseline's, as its recall row has it");
-    assert_eq!(
-        m.admitted[0].session_id, order[0],
-        "the fused order's first"
-    );
-    let heron_node = c.store.session_nodes(&order[2]).unwrap()[0].1.id.clone();
+    assert_eq!(reranked, admitted, "Jev's, as the recall row has it");
+    let node = |i: usize| c.store.session_nodes(&order[i]).unwrap()[0].1.id.clone();
+    assert_eq!(fused, [format!("{}#0", node(0))], "the fused order's first");
+    let heron_node = node(2);
     assert_eq!(reranked, [format!("{heron_node}#0")], "Jev's best");
     assert_eq!(rr["changed"], true);
     assert_eq!(rr["fallback"], Value::Null);
@@ -356,19 +348,17 @@ async fn a_fake_jev_reorders_what_would_be_admitted() {
     assert_eq!((h.calls_today, h.failed_today), (1, 0));
     assert_eq!(h.spend_today_usd, theseus_judge::price::micros_to_usd(cost));
     assert!(
-        h.packs.iter().any(|p| p.starts_with("rerank.v1: shadow")),
+        h.packs.iter().any(|p| p.starts_with("rerank.v1: live")),
         "{:?}",
         h.packs
     );
     let s: SessionRecord = c.store.get_session(&here).unwrap().unwrap();
     assert_eq!(Some(s.cost_usd), res.cost_usd);
-    // The turn's trace is marked at the dispatch, with the row's id.
     let mut found = Vec::new();
     marks(res.trace.as_ref().unwrap(), &mut found);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0]["pack"], "rerank.v1");
     assert_eq!(found[0]["point"], "recall");
-    assert_eq!(found[0]["mode"], "shadow");
+    assert_eq!(found[0]["mode"], "live");
     assert_eq!(found[0]["judgment"], d["id"]);
 }
 
@@ -401,7 +391,7 @@ async fn a_timeout_falls_back_to_the_fused_order() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_days_limit_skips_a_rerank() {
     let jev = FakeJev::start().unwrap();
-    let (r, here, _) = heron_rig(&jev, |c| c.judge.shadow_limit_usd_per_day = 0.0);
+    let (r, here, _) = heron_rig(&jev, |c| c.judge.limit_usd_per_day = 0.0);
     let c = &r.core;
     turn(c, &here, "Where does the grey heron nest?").await;
     // The skip is counted as the reservation answers, and its `judge.paused`
@@ -454,12 +444,10 @@ async fn mode_off_calls_nothing() {
     let mut found = Vec::new();
     marks(res.trace.as_ref().unwrap(), &mut found);
     assert!(found.is_empty(), "{found:?}");
-    assert!(c
-        .health()
-        .judge
-        .unwrap()
-        .packs
-        .contains(&"rerank.v1: off (the config's ceiling; on the ladder: live (owner: decision of 2026-10-04))".to_string()));
+    assert!(c.health().judge.unwrap().packs.contains(
+        &"rerank.v1: off (by the config; on the ladder: live (owner: decision of 2026-10-04))"
+            .to_string()
+    ));
 }
 
 /// The requests a core's model got, as bytes.

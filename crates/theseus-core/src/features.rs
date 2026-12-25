@@ -2,7 +2,7 @@
 //! are on, worded from the config and the judge's own health, in one place
 //! so health, `theseusd check` and the tests agree.
 //!
-//! Memory: recall's mode and arm. Jev: routing live or in shadow, or off
+//! Memory: recall's mode and arm. Jev: routing on or off, or off
 //! and why (no key). Outbound substitution: the vault's values replaced on what
 //! leaves, on unless `[privacy] redact_outbound = false`. Budgets: the daemon's daily
 //! ceiling, and what a session's limit does.
@@ -55,7 +55,7 @@ fn jev_words(cfg: &Config, key: Option<&str>) -> String {
     let routing = if routing_acts {
         "routing live"
     } else {
-        "routing shadow"
+        "routing off"
     };
     match key {
         Some(k) if k.starts_with("failed") => format!("Jev on, {routing}, key {k}"),
@@ -79,7 +79,7 @@ mod tests {
     const SET: &str = "jev_api_key = \"env:PATH\"";
 
     /// The line in each state: a fresh install with a key, one without,
-    /// `enabled = false`, memory off, routing in shadow by its pack, and a key that did
+    /// `enabled = false`, memory off, routing off by its pack, and a key that did
     /// not resolve.
     #[test]
     fn the_line_names_each_feature_in_each_state() {
@@ -98,7 +98,7 @@ mod tests {
         assert_eq!(none.jev, "Jev off (no jev_api_key entry under [secrets])");
         let off = of(&cfg(SET, "[judge]\nenabled = false"), None);
         assert_eq!(off.jev, "Jev off ([judge] enabled = false)");
-        // `[routing] rung` is retired (issue 44): it shadows nothing now.
+        // `[routing] rung` is retired (issue 44): it lowers nothing now.
         let retired = of(&cfg(SET, "[routing]\nrung = \"shadow\""), None);
         assert_eq!(retired.jev, "Jev on, routing live");
         let pack = crate::judge::inbound::ROUTE_PACK;
@@ -106,7 +106,7 @@ mod tests {
             &cfg(SET, &format!("[judge.packs.\"{pack}\"]\nrung = \"shadow\"")),
             None,
         );
-        assert_eq!(packed.jev, "Jev on, routing shadow");
+        assert_eq!(packed.jev, "Jev on, routing off");
         let mem = of(&cfg(SET, "[memory]\nmode = \"off\""), None);
         assert_eq!(mem.memory, "memory off");
         // The retired `canary` reads as `live`.

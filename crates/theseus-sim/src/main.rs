@@ -163,7 +163,7 @@ enum Cmd {
         #[arg(long, default_value_t = 0, requires = "categories")]
         memberships: u64,
     },
-    /// DEFCON's shadow replay (issue 87, slice 4; design §4.4): the classifier and the floor over a store's real
+    /// DEFCON's replay (issue 87, slice 4; design §4.4): the classifier and the floor over a store's real
     /// ledger windows, read-only, printing only counts, levels and signal kinds. `--set` writes the windows'
     /// scrubbed judge inputs as an unlabelled `jev-probe --eval` set for the owner to label (never commit it);
     /// `--probe` runs `defcon.v1` over it (the judge's credential in that program's own environment) and prints the levels.

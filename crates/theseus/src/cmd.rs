@@ -997,7 +997,7 @@ pub async fn index(conn: &mut Conn, json: bool, cmd: IndexCmd) -> Result<()> {
 }
 
 /// `theseus memory search` and `theseus memory recalled` (M6 step 30a):
-/// recall's pipeline for a query, and a session's recalls in shadow.
+/// recall's pipeline for a query, and a session's recalls.
 pub async fn memory(conn: &mut Conn, json: bool, cmd: MemoryCmd) -> Result<()> {
     use theseus_protocol::memory::{
         MemoryLabelParams, MemoryLabelResult, MemoryRecallsParams, MemoryRecallsResult,
@@ -1525,7 +1525,6 @@ pub async fn judge(conn: &mut Conn, json: bool, cmd: JudgeCmd) -> Result<()> {
         JudgeCmd::Audit(a) => crate::judge_runs::audit(conn, json, a).await,
         JudgeCmd::Backfill(a) => crate::judge_runs::backfill(conn, json, a).await,
         JudgeCmd::Learn(a) => crate::judge_runs::learn(conn, json, a).await,
-        JudgeCmd::Prove(a) => crate::judge_prove::prove(conn, json, a).await,
         JudgeCmd::Report { pack, date } => {
             use theseus_protocol::learning::{LearningReport, LearningReportParams};
             let v = conn

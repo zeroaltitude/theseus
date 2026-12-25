@@ -103,7 +103,7 @@ export function Budgets({ rows, past }: { rows: LedgerEntry[]; /** the time mach
                 <div className="ship-engraved mb-1 text-[9.5px]">Outside the executions · the judge’s day</div>
                 {data.judge
                   ? <div className="num text-[12px] text-ink-dim">
-                      {data.judge.enabled ? `${data.judge.day}: ${usd(data.judge.spent_usd)} of ${usd(data.judge.limit_usd)}` : 'the judge’s shadow is off'}
+                      {data.judge.enabled ? `${data.judge.day}: ${usd(data.judge.spent_usd)} of ${usd(data.judge.limit_usd)}` : 'the judge is off'}
                       {data.judge.paused && <span className="ml-2 text-wait">paused at its limit: today’s judgments are skipped</span>}
                     </div>
                   : <div className="text-[12px] text-ink-faint">this daemon reports no judge budget</div>}

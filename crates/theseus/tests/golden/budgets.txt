@@ -12,6 +12,6 @@ session        state     limit                      spent  reserved      held av
 …lens02 is a task of …q7f3k2: its parent holds $2.0000 of its $2.00 carve
 total: 2 executions and 2 tasks · spent $4.2500 of $140.00 · reserved $4.5000 · held $0.0000 · available $131.2500 · lifetime $9.0000 · 1 question waiting
 a task's spend is its parent's too, and its carve a reservation of its parent's: the totals add the top rows · the config's limit is $100.00
-judge: shadow budget $0.0125 of $1.00 on 2026-10-04
+judge: day budget $0.0125 of $1.00 on 2026-10-04
 --- stderr
 --- exit 0

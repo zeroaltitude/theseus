@@ -20,7 +20,7 @@ impl JudgeService {
         input: Input,
         within: Duration,
     ) -> Option<Judgment> {
-        let name = self.placed_draft(root, session);
+        let name = self.placed(root, session);
         if self.mode_for(&name, session).mode == PackMode::Off || self.jev_unreachable() {
             return None;
         }
@@ -29,20 +29,19 @@ impl JudgeService {
         let built = self.built().ok()?;
         let state =
             theseus_judge::prepare(&pack, &input, &ScrubWith(self.scrubber.clone())).ok()?;
-        self.created_beside(&pack, &input, session, node);
         let blob = theseus_store::blocking(|| self.store.blobs().put(state.state.json.as_bytes()))
             .map_err(|e| tracing::warn!(error = %e, pack = %name, "judge: a state's blob was not written"))
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "turn": node, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(theseus_judge::new_id());
         let asks = vec![ask];
         let need = built.judge.inner().reserve_micros(&asks).unwrap_or(0);
-        if !self.reserve(&today, need, spend::Class::of_asks(&asks)) {
+        if !self.reserve(&today, need) {
             return None;
         }
         let j = built
@@ -63,6 +62,6 @@ impl JudgeService {
         };
         let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
         self.budget.settle(&today, need, spent, called, failed);
-        (j.actionable() && j.mode != theseus_judge::Mode::Shadow).then_some(j)
+        j.actionable().then_some(j)
     }
 }

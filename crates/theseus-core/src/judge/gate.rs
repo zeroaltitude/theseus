@@ -162,13 +162,17 @@ impl JudgeService {
     }
 
     /// A gated call, planned and its notice sent: the gate pack, when it is
-    /// on and samples the call, gets a judgment, minted and marked here and
+    /// on, gets a judgment, minted and marked here and
     /// made in a task of its own. Returns at once with the mark, whatever Jev
     /// does.
     pub fn at_gate(&self, call: GateCall, sink: Option<EventSink>) -> Vec<Mark> {
         let Ok(rt) = tokio::runtime::Handle::try_current() else {
             return Vec::new();
         };
+        // With the notices off its answer is heard in one place: the risk beside a call he is told of.
+        if !call.notified && !self.cfg.notices_on() {
+            return Vec::new();
+        }
         // The version standing in the root's place (25f); the judgment's id
         // stays the root's, so a press finds it.
         let placed = self.placed(SECURITY_PACK, &call.session_id);
@@ -176,12 +180,6 @@ impl JudgeService {
         let Some(pack) = given.on().then(|| self.pack(&placed)).flatten() else {
             return Vec::new();
         };
-        if !super::sampled(
-            &call.correlation_id,
-            self.cfg.sample_of(SECURITY_PACK, pack.sample),
-        ) {
-            return Vec::new();
-        }
         let id = judgment_id(SECURITY_PACK, &call.correlation_id);
         let mark = Mark {
             at: Instant::now(),
@@ -283,7 +281,6 @@ impl JudgeService {
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
         let mut out = Vec::new();
-        let mut beside = true;
         for (pack, id, given) in asks {
             let i = Input::Security2(SecurityInput {
                 recent_reads: recent_reads(&nodes, &call.tool_use_id, &cuts),
@@ -292,15 +289,11 @@ impl JudgeService {
             let Ok(state) = theseus_judge::prepare(&pack, &i, &scrub) else {
                 continue;
             };
-            // The created classifications at this point, once a call (issue 118).
-            if std::mem::take(&mut beside) {
-                self.created_beside(&pack, &i, &call.session_id, &call.correlation_id);
-            }
             let Ok(blob) = self.store.blobs().put(state.state.json.as_bytes()) else {
                 tracing::warn!("judge: the state's blob was not written; not judged");
                 continue;
             };
-            let mut context = json!({
+            let context = json!({
                 "session": call.session_id, "execution": call.execution_id, "turn": call.turn_id,
                 "loop": call.loop_index, "call": call.correlation_id, "tool_use_id": call.tool_use_id,
                 "tool": call.tool, "tool_class": call.class.as_str(), "posture": call.posture,
@@ -310,12 +303,6 @@ impl JudgeService {
                 "class": if call.task { "task" } else { "tools" },
                 "blob": blob, "on_path_ms": 0, "root": self.root_of(&pack.name()),
             });
-            // The ladder's arm in the context, and the mode `at_gate` gave the
-            // call (26a): live, canary in a canary's arm, else shadow.
-            context["pack_arm"] = json!(given.arm.as_str());
-            if self.drafted(&pack.name()) {
-                context["drafted"] = json!(true);
-            }
             let mut ask = Ask::new(pack, &state, given.judge_mode(), context);
             ask.id = Some(id);
             out.push(ask);
@@ -324,12 +311,11 @@ impl JudgeService {
             return None;
         }
         let need = built.judge.inner().reserve_micros(&out).unwrap_or(0);
-        self.reserve(today, need, spend::Class::of_asks(&out))
-            .then_some(GatePrepared {
-                built,
-                asks: out,
-                need,
-            })
+        self.reserve(today, need).then_some(GatePrepared {
+            built,
+            asks: out,
+            need,
+        })
     }
 }
 
@@ -373,7 +359,7 @@ async fn judge_gate(
         .judge
         .judge(DecisionPoint {
             asks,
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     tracing::debug!(
@@ -401,7 +387,8 @@ async fn judge_gate(
         let spent = j.cost_micros.unwrap_or(if unknown { reserved } else { 0 });
         svc.budget.settle(&today, reserved, spent, called, failed);
     }
-    if let Some(n) = super::notice::flagged(&call, &judgments) {
+    let flagged = super::notice::flagged(&call, &judgments);
+    if let Some(n) = flagged.filter(|_| svc.cfg.notices_on()) {
         // Its frame and post are the blocking half; the call ran already.
         let (s, c, k) = (svc.clone(), call.clone(), sink.clone());
         let _ = tokio::task::spawn_blocking(move || s.post_notice(&c, &n, k.as_ref())).await;
@@ -480,7 +467,7 @@ pub fn input(
         }),
         last_calls: last_calls(nodes, &call.tool_use_id),
         recent_reads: Vec::new(),
-        // File provenance waits for the pack's shadow data (Item 95).
+        // File provenance: not built (Item 95).
         tainted_paths: Vec::new(),
     }
 }

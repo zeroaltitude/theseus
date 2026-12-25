@@ -267,7 +267,7 @@ async fn a_scripted_judgment_parses_into_the_three_bands() {
                 Mode::Live,
                 json!({"session": "s1"}),
             )],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     let band = |q: &str| js[0].answer(q).unwrap().band.band;
@@ -460,7 +460,7 @@ async fn a_request_with_a_picture_sends_the_header_and_its_assets() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![Ask::new(pack.clone(), &prepared, Mode::Live, json!({}))],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert!(
@@ -483,7 +483,7 @@ async fn a_request_with_a_picture_sends_the_header_and_its_assets() {
     judge
         .judge(DecisionPoint {
             asks: vec![Ask::new(pack, &plain, Mode::Live, json!({}))],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     let seen = fake.seen();
@@ -520,7 +520,7 @@ async fn an_image_refused_with_a_400_is_retried_once_without_images() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![Ask::new(pack, &prepared, Mode::Live, json!({}))],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     let topic = js[0].answer("topic").expect("the text's answers survive");
@@ -544,7 +544,7 @@ async fn a_400_that_names_no_image_is_not_retried() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![Ask::new(pack, &prepared, Mode::Live, json!({}))],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert!(js[0].answer("topic").is_none());

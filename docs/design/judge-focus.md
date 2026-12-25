@@ -296,10 +296,12 @@ Each arm asked Jev about all 207 (picks compared as Jev gave them):
 
 **Judge spend for this measurement: $0.312** of the $2.00 cap: 18 runs, 2,382 calls. The run-by-run table is kept outside the repository, beside the measurement's outputs.
 
-## 6. The focus judgment, built in shadow (issue 107)
+## 6. The focus judgment, as first built (issue 107)
 
-`focus.v1` is section 4's judgment, built **in shadow only**. It is asked and recorded, and nothing reads it:
-no turn, pack, state or word changes because of its answer.
+_Since bundle 246 the route waits for its answer (section 8), and since issue 176 it is asked only for that: not on a
+turn whose model the owner chose, nor when the route pack is off._
+
+`focus.v1` is section 4's judgment. As first built it was asked and recorded, and nothing read it.
 
 **The question.** At `inbound`, for a person's own message:
 
@@ -330,9 +332,8 @@ cap left out is no option.
 - The gate opens once the route lane's verdict has gone to the turn, or at once when the point asked no route
   pack. Only then is the state built (its own HERE and EVERYWHERE read, and the topics' touches) and the request
   sent.
-- The request is one of its own at `Urgency::Shadow`: it only tries for a permit and is shed when none is free.
+- The request is one of its own at `Urgency::Shadow` (as it was called): it only tried for a permit and is shed when none is free.
   So it neither delays the route verdict nor takes a permit a turn waits on.
-- The mode is shadow whatever the ladder says.
 - It is asked only for a person's own message at a point that asks every inbound pack. Never for a task, a
   brief, a wake, a checkpoint, Theseus's own message or a slash command, and not while
   `[judge.packs."focus.v1"]` is off.
@@ -472,7 +473,7 @@ still recorded. The focus call measured on the replay inputs below: p50 72 ms, p
 sequence from the workstation, state build included). Every focus row read by the route says how long the turn
 waited for it (`on_path_ms`, at most the bound) and whether it was late (`focus.late`); every route row says what it
 read (`context.focus`: `read`, `sure`, `marked`, `waited_ms`, `late`). A pinned turn, or a route pack that reads no
-marks, keeps section 6's shadow order (focus after the route lane).
+marks, asks no focus (issue 176).
 
 **The selection rule, written before any measurement** (kept outside the repository with its frozen hashes): live on
 landing only if (1) on the 79 old cases route.v16 keeps `must` 13 of 13, the focus cases 8 of 8 and the model within 1

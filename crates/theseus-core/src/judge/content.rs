@@ -39,9 +39,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use theseus_judge::builders::{ContentInput, DataNames, PIECE_CHARS};
-use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, Mode, Outcome, Pack, Urgency,
-};
+use theseus_judge::{Answer, Ask, DecisionPoint, Input, Judge, Judgment, Outcome, Pack, Urgency};
 
 use super::{spend, Beside, JudgeService, ScrubWith};
 use crate::content::{self, ContentFlags, Flag, ItemKind, Label};
@@ -469,7 +467,7 @@ impl JudgeService {
             return;
         }
         // The version standing in content.v4's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if !self.mode_for(&name, session).on() || self.pack(&name).is_none() {
             return;
         }
@@ -634,15 +632,14 @@ impl JudgeService {
                 let input = Input::Content(input);
                 let state =
                     theseus_judge::prepare(&pack, &input, &scrub).map_err(|_| Unasked::Nothing)?;
-                self.created_beside(&pack, &input, session, &item.node);
                 let blob = self.stage_blob(state.state.json.as_bytes());
-                let mut context = json!({
+                let context = json!({
                     "session": session, "purpose": "content", "node": item.node,
                     "kind": item.kind, "piece": [n, of], "batch": batch_id,
                     "batch_items": items.len(), "baseline": "none", "blob": blob,
                     "on_path_ms": 0, "dynamic": state.dynamic.recorded(&pack),
                 });
-                let mode = self.ask_mode(&pack.name(), &mut context);
+                let mode = self.ask_mode(&pack.name(), &context);
                 asks.push(((i, n, of), Ask::new(pack.clone(), &state, mode, context)));
             }
         }
@@ -657,13 +654,7 @@ impl JudgeService {
                 records: vec![],
                 said: vec![],
             },
-            false => self
-                .reserve_beside(
-                    today,
-                    need,
-                    spend::Class::of_asks(asks.iter().map(|(_, a)| a)),
-                )
-                .ok_or(Unasked::Refused)?,
+            false => self.reserve_beside(today, need).ok_or(Unasked::Refused)?,
         };
         Ok(Batch {
             built,
@@ -842,8 +833,7 @@ impl JudgeService {
     /// Told once per session for a run of failures, not once per item or per
     /// batch: a Jev that stays down is one message in each session, and the next
     /// batch of that session that is judged re-arms it. A refusal (the day's
-    /// budget) or an unbuilt judge is not retried and is told at once. A `shadow` outcome is the pack's mode, not a failure, and
-    /// says nothing.
+    /// budget) or an unbuilt judge is not retried and is told at once.
     fn tell_unjudged(&self, session: &str, landings: &[Landing]) {
         // A reply's ask tells no one (`ItemKind::on_session`): its item keeps what became of it.
         let told = |l: &&Landing| l.item.kind.on_session();
@@ -1196,7 +1186,7 @@ async fn ask_once(
 ) -> Option<Vec<Landing>> {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let svc = me.upgrade()?;
-    let pack = svc.pack(&svc.placed_draft(PACK, session))?;
+    let pack = svc.pack(&svc.placed(PACK, session))?;
     let total = Duration::from_secs(svc.cfg.total_secs);
     let urgency = urgency_of(&items, total);
     let (day, queued, sid) = (today.clone(), items.clone(), session.to_string());
@@ -1358,9 +1348,6 @@ fn landings_of(
                     l.unjudged = Some("failed");
                     continue;
                 }
-                if j.mode == Mode::Shadow {
-                    l.unjudged = l.unjudged.or(Some("shadow"));
-                }
                 for flag in Flag::ALL {
                     let Some(a) = j.answer(flag.as_str()) else {
                         continue;
@@ -1372,7 +1359,7 @@ fn landings_of(
                         continue;
                     };
                     let yes = choice == "yes";
-                    let raises = yes && flag.raised_by(a.band.band) && j.mode != Mode::Shadow;
+                    let raises = yes && flag.raised_by(a.band.band);
                     let row = AnswerRow {
                         question: flag.as_str(),
                         choice: choice.clone(),

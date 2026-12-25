@@ -167,7 +167,7 @@ The rules are his, as the question was put to him, and the code is `judge/undo/f
 
 **It does not change the fail-open rule above.** The floor acts only where the model ANSWERED the
 deciding question, which is the whole of what "whatever the model answers" asks for. The judge off,
-the pack in shadow, the credential unresolved, the breaker open, the call shed, the 300 ms wait
+the pack off, the credential unresolved, the breaker open, the call shed, the 300 ms wait
 missed: every one of those is still the ordinary order, because failing closed there would make Jev
 a hard dependency of writing a file. The one arm it does reach is the last item on that list — an
 answer **under the question's confirm bar** — because that is an answer and not a non-answer, and it

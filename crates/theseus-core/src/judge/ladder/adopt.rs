@@ -3,9 +3,8 @@
 //! the ladder's first read (the warm read's, written between turns, never on
 //! the start path or a turn's), each one this build wires live gets its row
 //! once: `live`, `who: owner`, `why:
-//! "decision of 2026-10-04"`. A pack the build lacks, or wires in shadow
-//! because its live action has not joined, is adopted at the first read of
-//! a build that has it.
+//! "decision of 2026-10-04"`. A pack the build lacks is adopted at the first
+//! read of a build that has it.
 //!
 //! Their rules come from this table, keyed by pack id so a later version
 //! keeps them, read beside each file's own (`rules::rules_of`); a rule a

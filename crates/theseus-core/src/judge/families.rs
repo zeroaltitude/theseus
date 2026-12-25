@@ -22,7 +22,7 @@ use serde_json::json;
 use theseus_judge::band::{Band, Top};
 use theseus_judge::builders::{FamiliesInput, FamilyItem};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 
@@ -46,7 +46,7 @@ pub struct Families {
 
 /// The families Jev said answering the message needs, with their Nouls.
 pub fn relevant(j: &Judgment) -> Relevant {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return Vec::new();
     }
     j.answers
@@ -69,7 +69,7 @@ impl JudgeService {
         f: Families,
     ) -> Option<oneshot::Receiver<Relevant>> {
         // The version standing in families.v1's place (issue 118).
-        let name = self.placed_draft(FAMILIES_PACK, &f.session_id);
+        let name = self.placed(FAMILIES_PACK, &f.session_id);
         if f.families.is_empty() || self.mode_for(&name, &f.session_id).mode == PackMode::Off {
             return None;
         }
@@ -104,17 +104,16 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Families(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, &f.session_id, &f.turn_id);
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": f.session_id, "turn": f.turn_id,
             "purpose": "families", "baseline": "none", "blob": blob, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         let need = built
@@ -122,7 +121,7 @@ impl JudgeService {
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((super::Prepared { built, ask, need }, beside))
     }
 }

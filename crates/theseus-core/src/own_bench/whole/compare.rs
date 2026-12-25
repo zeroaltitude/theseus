@@ -1,7 +1,6 @@
 //! The deterministic half of a whole-turn comparison (own-benchmark part (c)):
 //! what the two runs did, side by side, where the turn has something to
-//! compare. `compare.v1` reads the words; this reads the facts, and the row
-//! carries both.
+//! compare. The row carries it.
 //!
 //! - **tests**: the last program run that tests something, passed or failed
 //!   (exit 0 or not); `None` when neither side ran one. A run "tests

@@ -227,8 +227,6 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`model`**: models and what they cost, one group:
   - `model catalog`: the model catalog: context windows, output limits, prices per million tokens.
     `theseus model catalog`.
-  - `model bench`: your own benchmark: which model your own turns need, measured by replaying them one rung down
-    the routing table. `theseus model bench --week`.
   - `model replay`: a past turn: rebuild its first request byte for byte and send it to another profile.
     `theseus model replay SESSION TURN -P sonnet`.
 - **`judge`**: Jev's judgments: the recent ones with pack, session, answers and cost. `theseus judge log`;

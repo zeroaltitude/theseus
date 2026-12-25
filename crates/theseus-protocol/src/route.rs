@@ -17,7 +17,7 @@ pub struct TurnRoute {
     #[cfg_attr(test, ts(optional))]
     pub mode: Option<String>,
     /// `verdict`, `fallback`, `cache_hold`, `unsure`, `late`, `unreachable`,
-    /// `no_verdict`, `pinned`, `shadow`, `correction` or `data_gate` (a row from
+    /// `no_verdict`, `pinned`, `correction` or `data_gate` (a row from
     /// before route.v10 may also say `detour`, `capped`, `context_guard`,
     /// `step_down` or `switch_cap`).
     pub reason: String,
@@ -80,7 +80,7 @@ impl TurnRoute {
 
     /// The mode in words, for a surface that shows it beside the model
     /// (theseus-h66v4.3): on a pinned turn the model was not routed, so the
-    /// mode is only Jev's shadow read and says so (`Jev: quick`); on every
+    /// mode was only Jev's read and says so (`Jev: quick`; rows from before issue 176); on every
     /// other reason it is the bare mode, as each surface always worded it.
     /// Decided by `pin_footer` and nothing else.
     pub fn mode_words(&self, mode: &str) -> String {

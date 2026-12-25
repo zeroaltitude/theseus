@@ -14,7 +14,7 @@
 //!   (`purpose: replay`) scoped `judge.replay:<pack id>`, the run a
 //!   `judge.replay` row in the same frame, priced and reserved against
 //!   `[judge] replay_limit_usd` (refused with the numbers before any call),
-//!   never the shadow day budget. A run cut short by the limit grades the
+//!   never the judge's day budget. A run cut short by the limit grades the
 //!   cases it reached and leaves out every one after, each with the limit's
 //!   words.
 //! - **Spend and consent**: the cases are written, and a labelled message from

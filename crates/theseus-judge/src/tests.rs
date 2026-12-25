@@ -375,7 +375,7 @@ async fn up_answers_as_scripted_with_the_key_as_a_bearer() {
     );
     fake.script("needs_human", Scripted::Noul(0.08));
     let c = client_for(&fake, 2000, 8)
-        .call(&discovery_request(), Urgency::Shadow)
+        .call(&discovery_request(), Urgency::Background)
         .await;
     let r = c.result.as_ref().unwrap();
     assert!(
@@ -407,13 +407,13 @@ async fn each_fake_mode_maps_to_its_error_class() {
     let req = discovery_request();
 
     fake.set_mode(FakeMode::Down);
-    let c = client.call(&req, Urgency::Shadow).await;
+    let c = client.call(&req, Urgency::Background).await;
     let e = jev_err(&c);
     assert_eq!(e.class(), "network", "{e}");
     assert!(e.is_transient() && !e.usage_unknown());
 
     fake.set_mode(FakeMode::Slow(Duration::from_millis(1500)));
-    let c = client.call(&req, Urgency::Shadow).await;
+    let c = client.call(&req, Urgency::Background).await;
     let e = jev_err(&c);
     assert!(
         matches!(
@@ -433,7 +433,7 @@ async fn each_fake_mode_maps_to_its_error_class() {
     fake.set_mode(FakeMode::RateLimited {
         retry_after_secs: 7,
     });
-    let c = client.call(&req, Urgency::Shadow).await;
+    let c = client.call(&req, Urgency::Background).await;
     assert!(matches!(
         jev_err(&c),
         JevError::RateLimited {
@@ -449,14 +449,14 @@ async fn each_fake_mode_maps_to_its_error_class() {
     );
 
     fake.set_mode(FakeMode::Malformed);
-    let c = client.call(&req, Urgency::Shadow).await;
+    let c = client.call(&req, Urgency::Background).await;
     let e = jev_err(&c);
     assert_eq!(e.class(), "malformed");
     assert!(!e.usage_unknown(), "the body still said what it cost");
 
     for (status, class) in [(500, "server"), (400, "invalid_request"), (403, "auth")] {
         fake.set_mode(FakeMode::Status(status));
-        let c = client.call(&req, Urgency::Shadow).await;
+        let c = client.call(&req, Urgency::Background).await;
         assert_eq!(jev_err(&c).class(), class, "{status}");
     }
 }
@@ -466,7 +466,7 @@ async fn an_auth_error_never_echoes_the_key() {
     let fake = FakeJev::start().unwrap();
     fake.set_mode(FakeMode::EchoAuth);
     let c = client_for(&fake, 2000, 8)
-        .call(&discovery_request(), Urgency::Shadow)
+        .call(&discovery_request(), Urgency::Background)
         .await;
     let e = jev_err(&c);
     assert_eq!(e.class(), "auth");
@@ -486,7 +486,7 @@ async fn shadow_is_shed_with_no_free_permit_and_live_waits_to_its_deadline() {
     let client = Arc::new(client_for(&fake, 3000, 1));
     let req = Arc::new(discovery_request());
     let (c2, r2) = (client.clone(), req.clone());
-    let holder = tokio::spawn(async move { c2.call(&r2, Urgency::Shadow).await });
+    let holder = tokio::spawn(async move { c2.call(&r2, Urgency::Background).await });
     // Let the first call take the only permit.
     for _ in 0..200 {
         if client.in_flight() == 1 {
@@ -495,7 +495,7 @@ async fn shadow_is_shed_with_no_free_permit_and_live_waits_to_its_deadline() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert_eq!(client.in_flight(), 1);
-    let shed = client.call(&req, Urgency::Shadow).await;
+    let shed = client.call(&req, Urgency::Background).await;
     assert!(matches!(shed.result, Err(CallError::Shed)));
     assert!(shed.timing.total_ms < 100, "shedding is immediate");
     assert_eq!(client.shed_total(), 1);
@@ -546,7 +546,7 @@ async fn a_warm_up_opens_connections_and_a_warm_client_sends_none() {
     assert!(client.warm_up(2).await.is_none(), "warm: nothing sent");
     assert_eq!(fake.warmups(), 2);
     let cold = client_for(&fake, 2000, 8);
-    let c = cold.call(&discovery_request(), Urgency::Shadow).await;
+    let c = cold.call(&discovery_request(), Urgency::Background).await;
     assert!(c.result.is_ok(), "{:?}", c.result);
     assert!(cold.warm(), "a call's answer warms the client");
 }
@@ -600,10 +600,10 @@ async fn the_fakes_latency_is_by_the_packs_a_request_asks() {
     let (id, q) = two.questions[0].clone();
     two.questions.push((id.replacen("/", "-other/", 1), q));
     let t0 = std::time::Instant::now();
-    assert!(client.call(&one, Urgency::Shadow).await.result.is_ok());
+    assert!(client.call(&one, Urgency::Background).await.result.is_ok());
     assert!(t0.elapsed() < Duration::from_millis(400));
     let t0 = std::time::Instant::now();
-    let _ = client.call(&two, Urgency::Shadow).await;
+    let _ = client.call(&two, Urgency::Background).await;
     assert!(t0.elapsed() >= Duration::from_millis(400));
 }
 
@@ -626,7 +626,7 @@ async fn a_failed_connect_marks_jev_unreachable_until_it_answers() {
     let (_, warm) = client.warm_up(1).await.expect("sent");
     assert!(!warm);
     assert!(client.unreachable());
-    let c = client.call(&discovery_request(), Urgency::Shadow).await;
+    let c = client.call(&discovery_request(), Urgency::Background).await;
     assert!(c.result.is_err());
     assert!(client.unreachable(), "still");
 }
@@ -648,11 +648,13 @@ async fn no_key_and_an_oversized_state_send_nothing() {
         Arc::new(Unsettled),
     )
     .unwrap();
-    let c = client.call(&discovery_request(), Urgency::Shadow).await;
+    let c = client.call(&discovery_request(), Urgency::Background).await;
     assert!(matches!(c.result, Err(CallError::NoKey)));
     let mut big = discovery_request();
     big.state = serde_json::to_string(&json!({"log": "x".repeat(200_000)})).unwrap();
-    let c = client_for(&fake, 2000, 8).call(&big, Urgency::Shadow).await;
+    let c = client_for(&fake, 2000, 8)
+        .call(&big, Urgency::Background)
+        .await;
     assert!(matches!(
         jev_err(&c),
         JevError::OverState { limit: 32_000, .. }
@@ -673,7 +675,7 @@ fn judge_for(fake: &FakeJev) -> Recording<JevJudge, Arc<MemorySink>> {
 
 fn ask_with(pack: Arc<Pack>, input: ProbeInput) -> Ask {
     let p = prepare(&pack, &Input::Probe(input), &NoScrub).unwrap();
-    Ask::new(pack, &p, Mode::Shadow, json!({"session": "s1"}))
+    Ask::new(pack, &p, Mode::Measured, json!({"session": "s1"}))
 }
 
 /// The core mints a judgment's id at its dispatch, to mark a turn's trace
@@ -687,7 +689,7 @@ async fn a_judgment_takes_the_id_its_dispatch_minted() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![minted, ask_with(probe_pack(), probe_input())],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert_eq!(js[0].id, "jdg_0000minted");
@@ -715,7 +717,7 @@ async fn a_judgment_carries_the_id_minted_at_its_dispatch() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![named, unnamed],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert_eq!(js[0].id, minted);
@@ -742,7 +744,7 @@ async fn shared_states_ride_one_call_and_split_its_cost_by_question_count() {
             ask_with(versioned(2, "jev-1.13.0"), probe_input()),
             ask_with(versioned(3, "jev-1.13.0"), other),
         ],
-        urgency: Urgency::Shadow,
+        urgency: Urgency::Background,
     };
     let js = judge.judge(point).await;
     assert_eq!(fake.connections(), 2, "two states, two calls");
@@ -805,7 +807,7 @@ async fn an_answer_from_another_model_is_drift_and_never_actionable() {
     let js = judge_for(&fake)
         .judge(DecisionPoint {
             asks: vec![ask_with(probe_pack(), probe_input())],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert_eq!(js[0].outcome, Outcome::Answered);
@@ -824,7 +826,7 @@ async fn an_unpriced_model_is_never_called() {
     let js = judge
         .judge(DecisionPoint {
             asks,
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert_eq!(
@@ -853,7 +855,7 @@ async fn a_minted_id_is_the_judgments_and_none_mints_one() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![minted, unpriced, fresh],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert_eq!(js[0].id, "jdg_minted0001");
@@ -871,7 +873,7 @@ async fn an_outage_opens_the_breaker_and_then_costs_nothing() {
     let judge = judge_for(&fake);
     let one = || DecisionPoint {
         asks: vec![ask_with(probe_pack(), probe_input())],
-        urgency: Urgency::Shadow,
+        urgency: Urgency::Background,
     };
     let mut transitions = Vec::new();
     for _ in 0..5 {
@@ -965,7 +967,7 @@ async fn an_outage_of_a_learned_version_opens_its_own_breaker_alone() {
         let j = judge
             .judge(DecisionPoint {
                 asks: vec![ask_with(learned.clone(), probe_input())],
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await
             .remove(0);
@@ -1001,7 +1003,7 @@ async fn a_pack_with_nothing_to_ask_is_skipped_without_a_call() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![a],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert_eq!(
@@ -1026,7 +1028,7 @@ async fn a_minted_id_is_the_judgments_own() {
     let js = judge
         .judge(DecisionPoint {
             asks: vec![minted, plain],
-            urgency: Urgency::Shadow,
+            urgency: Urgency::Background,
         })
         .await;
     assert_eq!(js[0].id, "jdg_minted0001");
@@ -1068,7 +1070,7 @@ fn every_live_call_fits_inside_its_reservation() {
                 let pack = by_name(n).or_else(|| crate::pack::retired(n)).unwrap();
                 let i = Input::parse(pack.builder, &text).unwrap();
                 let prepared = prepare(&pack, &i, &NoScrub).unwrap();
-                Ask::new(pack, &prepared, Mode::Shadow, json!({}))
+                Ask::new(pack, &prepared, Mode::Measured, json!({}))
             })
             .collect();
         let reserved = judge.reserve_micros(&asks).unwrap();
@@ -1092,7 +1094,7 @@ fn every_live_call_fits_inside_its_reservation() {
 fn a_choice_reserves_input_for_its_options() {
     use crate::builders::{CategorizeInput, TopicInput};
     let p = price::JevPrice::jev_1_13_0();
-    let pack = by_name("categorize.v1").unwrap();
+    let pack = crate::pack::retired("categorize.v1").unwrap();
     let fixture = format!(
         "{}/fixtures/inputs/categorize.json",
         env!("CARGO_MANIFEST_DIR")
@@ -1113,7 +1115,7 @@ fn a_choice_reserves_input_for_its_options() {
             })
             .collect();
         let prepared = prepare(&pack, &Input::Categorize(i), &NoScrub).unwrap();
-        let ask = Ask::new(pack.clone(), &prepared, Mode::Shadow, json!({}));
+        let ask = Ask::new(pack.clone(), &prepared, Mode::Measured, json!({}));
         let batches = crate::batch::plan(vec![crate::judge::part(0, &ask)]);
         let req = &batches[0].request;
         let output = req

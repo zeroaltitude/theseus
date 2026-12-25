@@ -73,7 +73,7 @@ const ASKABLE: [&str; 14] = [
 struct Input {
     #[serde(default)]
     what: Option<Vec<String>>,
-    /// The `proposals` part: how many people (and topics) at most.
+    /// The `proposals` part: how many people at most.
     #[serde(default)]
     limit: Option<u32>,
     /// The `proposals` part: only those whose best proposal reaches this.
@@ -113,7 +113,7 @@ pub(super) struct Ask {
     matching: Option<String>,
 }
 
-/// The people and topics one call lists, unless it asks for fewer or more.
+/// The people one call lists, unless it asks for fewer or more.
 const PROPOSALS_PAGE: u32 = 25;
 /// The most one call lists: the answer is words in the model's context.
 const PROPOSALS_CEILING: u32 = 100;
@@ -373,7 +373,7 @@ const PROPOSALS_MAX: u32 = 10;
 /// **What it never gives**: a person's handles (their Discord ids, addresses and names in other
 /// places), a session's memberships (which conversation is in which category), a proposal's session
 /// or its title, and the guidance text. A category is its id, name, kind, depth and how many sessions it
-/// holds; a person is their id, name and how many; a proposal is the topic and Jev's confidence and band.
+/// holds; a person is their id, name and how many; a proposal is Jev's confidence and band.
 /// An id is the ontology's own slug of the name (`Ontology::mint_id`), never a handle.
 /// Every list is bounded and says what it left out.
 fn ontology(core: &Core, matching: Option<&str>) -> String {
@@ -465,13 +465,7 @@ fn ontology(core: &Core, matching: Option<&str>) -> String {
                 r.hidden
             );
             for p in &r.proposals {
-                let what = match (&p.person, &p.topic_name, p.new_topic) {
-                    (Some(_), _, _) => "a person".to_string(),
-                    (_, Some(t), _) => clean(t),
-                    (_, _, true) => "a new topic".to_string(),
-                    _ => "a topic".to_string(),
-                };
-                let _ = writeln!(out, "- {what} · {:.2} · {}", p.confidence, p.band);
+                let _ = writeln!(out, "- a person · {:.2} · {}", p.confidence, p.band);
             }
         }
     }
@@ -485,7 +479,7 @@ fn clean(s: &str) -> String {
 
 /// Jev's unanswered proposals, paged, for the owner and Theseus to go through together: a person once,
 /// however many sessions proposed them, with the bare first names listed inside their full name's row
-/// (`ontology.proposals` with `by_person`, as the cockpit lists them), and the topics' proposals beside.
+/// (`ontology.proposals` with `by_person`, as the cockpit lists them).
 fn proposals(core: &Core, ask: &Ask) -> String {
     use theseus_protocol::OntologyProposalsParams;
     match core.ontology_proposals(&OntologyProposalsParams {
@@ -503,7 +497,7 @@ fn proposals(core: &Core, ask: &Ask) -> String {
 /// Jev kept for a person; a person is their name, how many sessions, how sure Jev is, and its row's key,
 /// which is what an answer to the row names. Every list says what it left out.
 fn proposals_words(r: &theseus_protocol::OntologyProposalsResult, ask: &Ask) -> String {
-    if r.people.is_empty() && r.proposals.is_empty() {
+    if r.people.is_empty() {
         let hidden = if r.hidden > 0 {
             format!(
                 " ({} more are the owner's and his agents' names, never listed)",
@@ -516,12 +510,10 @@ fn proposals_words(r: &theseus_protocol::OntologyProposalsResult, ask: &Ask) -> 
     }
     let mut out = format!(
         "Proposals of Jev's that wait for the owner{}; only the owner answers them. People: {} shown, {} more. \
-         Topics: {} shown, {} more. {} hidden (the owner's and his agents' names, never listed).\n",
+         {} hidden (the owner's and his agents' names, never listed).\n",
         floor(ask),
         r.people.len(),
         r.people_more,
-        r.proposals.len(),
-        r.more,
         r.hidden
     );
     for g in &r.people {
@@ -571,14 +563,6 @@ fn proposals_words(r: &theseus_protocol::OntologyProposalsResult, ask: &Ask) -> 
         let _ = write!(line, " · key {}", clean(&g.key));
         out.push_str(&line);
         out.push('\n');
-    }
-    for p in &r.proposals {
-        let what = match (&p.topic_name, p.new_topic) {
-            (Some(t), _) => clean(t),
-            (_, true) => "a new topic".to_string(),
-            _ => "a topic".to_string(),
-        };
-        let _ = writeln!(out, "- topic: {what} · {:.2} · {}", p.confidence, p.band);
     }
     out
 }

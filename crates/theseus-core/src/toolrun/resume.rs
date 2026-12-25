@@ -42,8 +42,12 @@ impl ToolRuntime {
         // but once one of the batch is declined, none of them asks
         // (theseus-6i0): the model hears the decline before the next card.
         let (mut fresh, mut declined) = (Vec::new(), false);
-        for u in pending {
+        for mut u in pending {
             let node = calls.get(u.id.as_str()).copied();
+            // A gated call goes on as it was gated and shown to him: the harness may have written its text (issue 176).
+            if let Some(Body::ToolCall { input, .. }) = node.map(|n| &n.body) {
+                u.input = input.clone();
+            }
             let place = Self::where_is(tc, node)?;
             // A call no turn gated, to a tool outside the kept narrowed set (issue 132): answered, not run.
             if matches!(place, Pending::NeverPlanned) {

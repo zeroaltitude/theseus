@@ -285,7 +285,7 @@ build.
   harnesses on two properties the operator picks, and every run, newest first) and `src/views/BenchRun.tsx`
   (`/benchmarks/<report>`: a run's report whole, every figure with its table). The runs are `docs/benchmarks/` as the
   build embeds it (`src/lib/benchfiles.ts`, Vite's `import.meta.glob`: each report's files a chunk of their own, every
-  figure's SVG an asset); no protocol method reads them, and the view reads nothing from the daemon but one panel's: "Your work" (`src/components/YourWork.tsx` over `src/lib/yourwork.ts`, `test/yourwork.test.ts`: `route.report`, one row a model-and-effort cell, theseus-pw1q.12). Its pure half is
+  figure's SVG an asset); no protocol method reads them, and the view reads nothing from the daemon. Its pure half is
   `src/lib/bench.ts` (`test/bench.test.ts`, on the real reports): the index, a task set's per-trial table folded into
   points (a harness in one run), the properties and their better directions, the reports' intervals, and the frontier.
   **Only measured data**: a condition the data holds is computed; one only a report's words hold is a note carrying the
@@ -368,7 +368,7 @@ build.
   (the plank strip and the coin).
 - `src/lib/`: `rpc.ts` and `hooks.ts` (the connection and its queries), `derive.ts`, `summary.ts`, `format.ts`,
   `money.ts` (the catalog's rates and a call's split by token kind), `verdict.ts` (18a's verdicts in words), and
-  `calm.ts` (calm mode), `stir.ts` (the page's endless decorations run only while something changes), `scores.ts` (a notified call's `risk N% (shadow)`, M5 24), `fallback.ts` (a refusal's
+  `calm.ts` (calm mode), `stir.ts` (the page's endless decorations run only while something changes), `scores.ts` (a notified call's `risk N%`, M5 24), `fallback.ts` (a refusal's
   fallback in theseus-protocol's words, theseus-7gir.18), `sandboxwords.ts` (L1 in the CLI's words), `drafts.ts` (what was sent and not yet written), and `ontology.ts` (the category tree's
   order, and what a session's next compile would change).
 - The chart method (theseus-hnof.4): `src/lib/chart.ts` takes its look from `src/lib/viz.ts`; `src/lib/palette.ts`

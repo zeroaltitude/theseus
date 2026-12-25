@@ -482,7 +482,7 @@ fn disk(state: &str) -> serde_json::Value {
 
 /// Issue 100 (the owner, 2026-12-11: "the distinction should be 'async, timed, scheduled' vs
 /// conversational"). With the thread bound, what is async and asks nothing goes there: a
-/// background rule's stop (D18, his example), the disk running low, the loop's revert of its own
+/// background rule's stop (D18), the disk running low, the loop's revert of its own
 /// change, and a scheduled routine's dropped call. What can stop work or is born of his own turn or
 /// press stays in his DM: the AWS month's stop (F1), the disk below its floor, a vault key used in
 /// his turn and his veto done (`"announce": false`, whatever the kind and head say).
@@ -536,7 +536,7 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
     assert!(carries(
         &r,
         NOTIFY,
-        "Theseus stopped trying cheaper models on past work for today"
+        "A replay of a past turn stopped at what one replay may cost"
     ));
     assert_eq!(notes(&r, NOTIFY), moved.len());
     assert_eq!(notes(&r, ANA_DM), kept.len());

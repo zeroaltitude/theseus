@@ -50,7 +50,7 @@ export function scoresOf(rows: LedgerEntry[] | undefined, pushes: { method: stri
     const risky = answers?.find((a) => a.question === 'risky')?.band?.value
     if (typeof risky !== 'number') continue
     out.set(call, {
-      percent: Math.round(Math.min(1, Math.max(0, risky)) * 100), mode: String(d.mode ?? 'shadow'), judgment: String(d.id ?? ''),
+      percent: Math.round(Math.min(1, Math.max(0, risky)) * 100), mode: String(d.mode ?? 'live'), judgment: String(d.id ?? ''),
       labels: labelsOf(answers),
     })
   }

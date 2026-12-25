@@ -14,7 +14,7 @@ label_id: string,
  */
 label: string, 
 /**
- * The topic the session joined (accept).
+ * The person the session joined (accept), `person:<id>`.
  */
 topic?: string, 
 /**

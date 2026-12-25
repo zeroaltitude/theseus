@@ -1752,6 +1752,7 @@ impl TurnRunner {
             },
             dir: dir.as_deref(),
             commitments: &frames.commitments,
+            steers: &self.tools.job_waits.steers,
             scrubber: &self.tools.scrubber,
         };
         if self.narrator.on() && self.narrator.first_sight(&sid) && session.turns > 0 {

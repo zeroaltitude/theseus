@@ -359,7 +359,7 @@ pub struct ExchangeTopicsResult {
     /// Those opened by no person's message that can be read: a wake, a
     /// task's brief, Theseus's own turn among them.
     pub no_message: u64,
-    /// Those the ontology's judge would not act on now (off, or in shadow).
+    /// Those the ontology's judge would not act on now (off).
     pub not_acting: u64,
     /// Those left to ask, and their worst case together.
     pub to_ask: u64,

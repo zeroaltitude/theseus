@@ -1,5 +1,5 @@
 //! The Jev client (design §2.2): typed wire types, strict parsing, classified
-//! errors, two timeouts, and the in-flight semaphore that sheds shadow work.
+//! errors, two timeouts, and the in-flight semaphore that sheds what nobody waits for.
 //!
 //! One call is one `POST <api_base>/v1/systemone` with a bearer key, a state,
 //! a pinned model, and a map of typed questions (`refs/jev.md`, "API shape
@@ -856,8 +856,8 @@ impl Default for ClientConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "urgency", rename_all = "snake_case")]
 pub enum Urgency {
-    /// Only tries: with no permit free, the call is shed.
-    Shadow,
+    /// Nobody waits for it, so it only tries: with no permit free, the call is shed.
+    Background,
     /// Waits for a permit up to the deadline, which also bounds the call.
     Live { deadline_ms: u64 },
     /// [`Urgency::Live`], for a call **a turn may be blocked on**: it may take
@@ -894,10 +894,10 @@ impl Urgency {
         }
     }
 
-    /// How long this call may wait for a permit, and none for a shadow one.
+    /// How long this call may wait for a permit, and none for one nobody waits for.
     fn deadline(self) -> Option<Duration> {
         match self {
-            Urgency::Shadow => None,
+            Urgency::Background => None,
             Urgency::Live { deadline_ms } | Urgency::Awaited { deadline_ms } => {
                 Some(Duration::from_millis(deadline_ms))
             }
@@ -937,7 +937,7 @@ pub struct Timing {
 #[derive(Debug, Clone, PartialEq, thiserror::Error, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CallError {
-    /// No permit was free for a shadow call; it is counted, not sent.
+    /// No permit was free for a call nobody waits for; it is counted, not sent.
     #[error("shed: every in-flight permit is taken")]
     Shed,
     /// The key has not settled (or is empty); nothing was sent.
@@ -1163,7 +1163,7 @@ impl JevClient {
 
     async fn admit(&self, urgency: Urgency) -> Result<OwnedSemaphorePermit, CallError> {
         match urgency {
-            Urgency::Shadow => self.permits.clone().try_acquire_owned().map_err(|_| {
+            Urgency::Background => self.permits.clone().try_acquire_owned().map_err(|_| {
                 self.shed.total.fetch_add(1, Ordering::Relaxed);
                 self.shed.unreported.fetch_add(1, Ordering::Relaxed);
                 CallError::Shed
@@ -1455,7 +1455,7 @@ mod tests_permits {
 
     /// **A client told to keep none back leaves every permit to the ordinary
     /// pool** (review I-4): with `session_flags` off nothing takes a reserved
-    /// permit, so the share must not be held idle against `Live` and `Shadow`.
+    /// permit, so the share must not be held idle against `Live` and `Background`.
     /// `None` is still the default share, and a count is never all of them.
     #[test]
     fn a_client_told_to_keep_none_back_has_one_pool() {

@@ -1,10 +1,8 @@
-//! Recall (M6 step 30a; design §2.4), in shadow: on a turn's first loop, when
+//! Recall (M6 step 30a; design §2.4): on a turn's first loop, when
 //! the turn brings something new (its input, a wake, a task's report), ask the
 //! index what past nodes bear on it, filter and pack what it answers
-//! (`theseus_memory::recall`), and record what would
-//! have been admitted as a `recall.shadow` row (`fact::recall`). Nothing of it
-//! reaches the model, and it writes no frame: the row rides in the turn's
-//! next one.
+//! (`theseus_memory::recall`), and lay it in front of the model, recorded as a
+//! `recall.ran` row (`fact::recall`).
 //!
 //! - **Never in the turn's way.** The index is asked in a task of its own as
 //!   the loop's model call begins, under `[memory] recall_deadline_ms`, and the
@@ -714,8 +712,8 @@ pub struct Scene<'a> {
     /// The pack's items when not `[memory] recall_max_items`: a deep prompt's
     /// (theseus-d9je7). A `Begun`'s own page size wins.
     pub max_items: Option<usize>,
-    /// The turn's arm's science (`Memory::science_for`): `baseline` in
-    /// shadow, and for a search with no arm.
+    /// The turn's arm's science (`Memory::science_for`): `baseline`
+    /// for a search with no arm.
     pub science: Arc<dyn MemoryScience>,
     /// The engaged persona's part of the recall (theseus-a8n7); none when no
     /// persona is engaged.

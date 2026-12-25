@@ -66,7 +66,7 @@ fn walk(path: &mut Vec<String>, found: &mut Vec<(String, String)>) {
 }
 
 /// Whether `text` holds `theseus-` and a 4 or 5 character issue id (`theseus-x9swu`, `theseus-slvl.6`), or a
-/// milestone mark (`M6`, `M7 43a`). The binaries `theseus-tui` and `theseus-judge` are not ids.
+/// milestone mark (`M6`, `M7 43a`). The binary `theseus-tui` and the crate `theseus-judge` are not ids.
 fn internal_id(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     for (at, _) in text.match_indices("theseus-") {

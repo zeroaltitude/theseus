@@ -64,9 +64,8 @@ struct Ask {
     share: Option<f64>,
 }
 
-/// A promotion, its pack known (compiled in, or learned: 25f). A learned
-/// version may also go to `shadow`: in its root's place, recording.
-fn ask_of(p: &PackPromoteParams, known: bool, learned: bool) -> Result<Ask> {
+/// A promotion, its pack known (compiled in, or learned: 25f).
+fn ask_of(p: &PackPromoteParams, known: bool) -> Result<Ask> {
     if !known {
         bail!(
             "this build has no pack {} (packs are named as `loop.v1`)",
@@ -76,7 +75,6 @@ fn ask_of(p: &PackPromoteParams, known: bool, learned: bool) -> Result<Ask> {
     let to = match p.to.as_str() {
         "canary" => Rung::Canary,
         "live" => Rung::Live,
-        "shadow" if learned => Rung::Shadow,
         other => bail!("a promotion goes to `canary` or `live`, not {other:?}"),
     };
     let share = match (to, p.share) {
@@ -123,8 +121,7 @@ impl Core {
     /// The ladder's first read, after serving (never on the start path, nor
     /// on a turn's: theseus-289c), on the blocking pool: the ladder and the
     /// learned versions, and the learned versions' files from their rows.
-    /// Until it has read, every point answers from the wired lines and the
-    /// roots. The adoptions it finds missing are written between turns, as
+    /// Until it has read, no point asks anything (issue 176). The adoptions it finds missing are written between turns, as
     /// the memory pass writes (`memory_pass::turns`), so none lands inside
     /// a turn begun at once; so are the rubrics' records the store lacks
     /// (`judge::rubrics`, issue 118). Nothing with the judge off.
@@ -190,7 +187,10 @@ impl Core {
             let rows = l.rows_of(&pack);
             let rows = rows[rows.len().saturating_sub(LAST_ROWS)..].to_vec();
             PackInfo {
-                acts: cfg.mode_of(&pack, s.rung.acts_as()).as_str().into(),
+                acts: match cfg.mode_of(&pack, s.rung.acts_as()) {
+                    crate::config::PackMode::Live => s.rung.as_str().into(),
+                    crate::config::PackMode::Off => "off".into(),
+                },
                 mode: s.rung.as_str().into(),
                 share: s.share,
                 wired: wired.as_str().into(),
@@ -205,6 +205,7 @@ impl Core {
                 parent: None,
                 root: None,
                 standing: j.placed_read(&j.root_of(&pack), "") == pack,
+                learns: crate::judge::lineage::REWRITTEN.contains(&pack.as_str()),
                 text: theseus_judge::pack::EMBEDDED
                     .iter()
                     .find(|(n, _)| *n == pack)
@@ -221,7 +222,7 @@ impl Core {
         // Learned versions (25f): off until a row places them.
         for v in j.lineage().all(&self.store) {
             let mut p = info(v.name(), crate::config::PackMode::Off);
-            if l.rows_of(&p.pack).iter().all(|r| r.declined) {
+            if l.rows_of(&p.pack).iter().all(|r| r.declined) || !j.may_stand(&p.pack, &v.root) {
                 p.mode = "off".into();
                 p.acts = "off".into();
                 p.why = format!("learned; not placed ({})", v.proposal);
@@ -234,7 +235,6 @@ impl Core {
         }
         PackListResult {
             enabled: cfg.enabled,
-            max_mode: cfg.max_mode.as_str().into(),
             packs,
         }
     }
@@ -283,8 +283,16 @@ impl Core {
 
     fn ask_of(&self, p: &PackPromoteParams) -> Result<Ask> {
         let j = &self.runner.judge;
-        let learned = theseus_judge::pack::by_name(&p.pack).is_none();
-        ask_of(p, j.pack(&p.pack).is_some(), learned)
+        let ask = ask_of(p, j.pack(&p.pack).is_some())?;
+        let root = j.root_of(&ask.pack);
+        if root != ask.pack && !j.may_stand(&ask.pack, &root) {
+            bail!(
+                "{} was written by the learning loop, and nothing reads such a version in {root}'s place: \
+                 it would be asked and not heard",
+                ask.pack
+            );
+        }
+        Ok(ask)
     }
 
     /// A learned version's move (25f), the learning loop's: through the
@@ -662,17 +670,7 @@ fn forced_words(row: &PackModeRow) -> String {
     }
 }
 
-/// Where a version stands, in a sentence's words: `in shadow`, `live`, `a canary at 0.2`, `off`.
-fn where_words(mode: &str, share: Option<f64>) -> String {
-    match (mode, share) {
-        ("shadow", _) => "in shadow".into(),
-        ("canary", Some(s)) => format!("a canary at {s:?}"),
-        ("canary", None) => "a canary".into(),
-        (m, _) => crate::fact::ladder::mode_words(m, None),
-    }
-}
-
-/// A rung as a card names it: `off`, `shadow`, `live`, `a canary at 0.2`.
+/// A rung in a sentence's words: `off`, `live`, `a canary at 0.2`.
 fn rung_words(mode: &str, share: Option<f64>) -> String {
     match (mode, share) {
         ("canary", Some(s)) => format!("a canary at {s:?}"),
@@ -705,11 +703,8 @@ impl Core {
     /// - any move of a version the build has: code names it, and what reads it (a check behind an allowed call, the
     ///   focus the route reads) may act whatever its own mode says;
     /// - a learned or drafted version that acts now in any session (a canary or live), always;
-    /// - otherwise, any move that changes which version stands in its root's place (placing it in shadow, or taking
-    ///   a placed one off), since bundle 246 whatever the root's listed mode (review r1: a root listed in shadow may
-    ///   act through another's reading of it).
     ///
-    /// So only a draft that stands nowhere moves without one.
+    /// So only a draft that stands nowhere, turned off, moves without one.
     pub(crate) fn move_needs_press(&self, pack: &str, to: Rung) -> bool {
         if matches!(to, Rung::Canary | Rung::Live) || theseus_judge::pack::by_name(pack).is_some() {
             return true;
@@ -720,20 +715,7 @@ impl Core {
             true => Rung::Off,
             false => l.standing(name).rung,
         };
-        let now = rung_of(pack);
-        if matches!(now, Rung::Canary | Rung::Live) {
-            return true;
-        }
-        let placed = crate::judge::lineage::is_placed(now, now != Rung::Off);
-        let moves_the_place = match to {
-            Rung::Shadow => !placed,
-            _ => placed,
-        };
-        // Since bundle 246 (review r1) every move that changes which version stands in a root's place is the
-        // owner's card. A root's listed mode does not say whether its answers act: the route lane's effort, work and
-        // split, the focus the route reads, and the proposals categorize makes all act from a root listed in shadow,
-        // and putting a draft in its place takes the root out. So no card is skipped on that reading.
-        moves_the_place
+        rung_of(pack).acts()
     }
 
     /// A move from the classifications tool (issue 118): written at once when it takes no press, else asked on
@@ -799,7 +781,7 @@ impl Core {
         row.from = from.as_str().into();
         row.by = format!("the owner's turn {}", m.turn);
         row.via = "look.classifications".into();
-        let mode = where_words(&row.mode, row.share);
+        let mode = rung_words(&row.mode, row.share);
         if self.move_needs_press(m.pack, m.to) {
             let question = format!(
                 "Move {} from {} to {}?{} Making a version act, and turning off or loosening one that acts, \
@@ -824,7 +806,7 @@ impl Core {
         Ok(Moved::Written(format!(
             "{} is {mode}: written (it was {}), with no card, since nothing that acts moved.",
             row.pack,
-            where_words(&row.from, None)
+            rung_words(&row.from, None)
         )))
     }
 }

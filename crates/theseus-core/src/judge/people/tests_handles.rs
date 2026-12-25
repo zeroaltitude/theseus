@@ -17,7 +17,7 @@ use super::tests::until_rows;
 use super::tests_groups::{plant, Plant};
 use super::tests_sweep::shut_gate;
 use crate::ledger::LedgerRow;
-use crate::tests_categorize::{session, Rig};
+use crate::tests_exchange_end::{session, Rig};
 
 fn add(r: &Rig, name: &str, handles: &[&str]) {
     let p = OntologyCategoryAddParams {

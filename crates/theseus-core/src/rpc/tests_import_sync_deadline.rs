@@ -28,7 +28,7 @@ use crate::import::session_id_of;
 use crate::import::sync::{SyncState, STATE_KEY};
 use crate::import::tests_append::{sync as episode, TAG};
 use crate::judge::people::tests::{answer, people_on, script};
-use crate::tests_categorize::{rig, Rig};
+use crate::tests_exchange_end::{rig, Rig};
 
 /// The daemon's own cap, as `import.sync.record` passes it: the config's own
 /// default, read through the same function the method reads, so the two

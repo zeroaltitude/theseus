@@ -96,7 +96,6 @@ impl TurnRunner {
             return Ok(());
         };
         d.mark(&mut t.trace, json!({"loop": i, "class": class}));
-        t.nudge.asked(i);
         let t0 = t.trace.now_us();
         let wait = self.judge.stop_wait();
         let got = wait_for(rx, wait).await;

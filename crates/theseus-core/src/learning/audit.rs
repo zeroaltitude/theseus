@@ -55,7 +55,7 @@ pub fn pack_named(name: &str) -> anyhow::Result<Arc<Pack>> {
     } else {
         crate::judge::WIRED
             .iter()
-            .map(|(n, _)| *n)
+            .copied()
             .find(|n| n.split('.').next() == Some(name))
             .with_context(|| format!("this build wires no version of {name}"))?
             .to_string()

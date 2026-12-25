@@ -1,5 +1,5 @@
 //! Backfill (M5 25d; design §2.9): a pack's judged points rebuilt from the
-//! recorded history since a date, and judged in shadow, so the first holdout
+//! recorded history since a date, and measured, so the first holdout
 //! exists on day one.
 //!
 //! - **The owner's press, each run** (issue 125; it was a standing setting,
@@ -13,11 +13,11 @@
 //!   `terminal` or the call's id) and who pressed it.
 //! - **The events** are the points the live pack would have judged: for
 //!   `loop.v1`, each turn the baseline ended with no tool calls (its
-//!   `turn.ended` row), in the pack's shadow sample. Each input is rebuilt
+//!   `turn.ended` row). Each input is rebuilt
 //!   with the live point's own input function at the event's time as `now`
 //!   (`rebuild`); a pack whose input the store can't rebuild is refused with
 //!   the reason.
-//! - **Judged in shadow**, with the live point's context fields (session,
+//! - **Measured**, nothing acting on an answer, with the live point's context fields (session,
 //!   execution, turn, the baseline's decision, the class), so 25c's system
 //!   labels reach them, plus `purpose: backfill`, the run, and
 //!   `event_at_ms`, which the report's holdout split reads as the
@@ -208,20 +208,13 @@ impl Core {
         rx.await.context("the backfill's thread ended")?.1
     }
 
-    /// The events `pack`'s live point would have judged since `since_ms`:
-    /// `loop.v1`'s turns the baseline ended with no tool calls, in its shadow
-    /// sample.
-    pub(crate) fn backfill_events(
-        &self,
-        pack: &Pack,
-        since_ms: u64,
-    ) -> anyhow::Result<Vec<TurnEnd>> {
-        let share = self.cfg.judge.sample_of(&pack.name(), pack.sample);
+    /// The events a loop pack's point would have judged since `since_ms`:
+    /// turns the baseline ended with no tool calls.
+    pub(crate) fn backfill_events(&self, since_ms: u64) -> anyhow::Result<Vec<TurnEnd>> {
         Ok(self
             .turn_ends(None, since_ms)?
             .into_iter()
             .filter(|e| e.stop_reason == "no_tool_calls")
-            .filter(|e| crate::judge::sampled(&e.turn_id, share))
             .collect())
     }
 
@@ -248,7 +241,7 @@ impl Core {
         until_ms: u64,
     ) -> anyhow::Result<Planned> {
         let events: Vec<TurnEnd> = self
-            .backfill_events(pack, since_ms)?
+            .backfill_events(since_ms)?
             .into_iter()
             .filter(|e| e.at_ms <= until_ms)
             .collect();
@@ -290,7 +283,7 @@ impl Core {
             sessions.insert(e.session_id.clone());
             let context =
                 json!({"session": e.session_id, "turn": e.turn_id, "purpose": "backfill"});
-            let mut ask = Ask::new(pack.clone(), &prepared, Mode::Shadow, context);
+            let mut ask = Ask::new(pack.clone(), &prepared, Mode::Measured, context);
             ask.id = Some(key.clone());
             asks.push(ask);
             plan.keys.push(key);
@@ -318,7 +311,7 @@ impl Core {
             .until_ms
             .unwrap_or_else(theseus_protocol::now_unix_ms);
         let events = self
-            .backfill_events(pack, since_ms)?
+            .backfill_events(since_ms)?
             .into_iter()
             .filter(|e| e.at_ms <= until_ms)
             .filter(|e| {
@@ -393,7 +386,7 @@ impl Core {
                 "class": crate::judge::loop_end::class(task, e.tool_calls), "blob": blob,
                 "on_path_ms": 0, "purpose": "backfill", "run": id, "event_at_ms": e.at_ms,
             });
-            let mut ask = Ask::new(pack.clone(), &prepared, Mode::Shadow, context);
+            let mut ask = Ask::new(pack.clone(), &prepared, Mode::Measured, context);
             ask.id = Some(key);
             asks.push(ask);
         }

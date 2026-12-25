@@ -2,15 +2,14 @@
 //! a block written once and resolved by digest; a turn's first request
 //! rebuilt byte for byte (and refused, naming the part, when a blob is gone or
 //! the bytes differ); `turn.replay` writing a row and nothing else, to the
-//! profile it names, with the original's system, tools and messages;
-//! `compare.v1` through the fake Jev; and the place rule over a replay.
+//! profile it names, with the original's system, tools and messages; and the
+//! place rule over a replay.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use theseus_protocol::own_bench::TurnReplayParams;
 use theseus_protocol::LedgerKind;
 
@@ -39,59 +38,8 @@ pub(super) fn board() -> Arc<SecretBoard> {
     board
 }
 
-pub(super) fn rig(jev: Option<&FakeJev>) -> Rig {
-    let board = board();
-    let base = jev.map(FakeJev::base);
-    crate::tests_recall::rig_with_secrets(MemoryMode::Off, board, |c| {
-        if let Some(base) = base {
-            c.judge.enabled = true;
-            c.judge.api_base = base;
-            c.judge.connect_secs = 1;
-            c.judge.total_secs = 30;
-        }
-    })
-}
-
-/// [`rig`], with every wired pack but `compare.v1` off, as
-/// `tests_categorize::rig` does for its own pack: the only judgment on the
-/// client is then the replay's.
-///
-/// A test that counts judged replays needs this. The turns such a test asks
-/// first fire the other packs' judgments in the background, and the client's
-/// state is SHARED with the replay's own calls: the breaker (five transient
-/// failures in a row opens it for 60 s, `breaker.rs`) and the shadow permit
-/// pool (`max_in_flight` less the reserved share, six permits, taken with a
-/// non-blocking `try_acquire`, `client.rs`). On a starved host those
-/// background calls open the breaker or hold every permit, and the replay's
-/// `compare.v1` is skipped: `judged` falls below `replayed`, the row's
-/// `unjudged` reads `circuit_open` or `shed`, and the replay itself was
-/// fine. Measured 2 of 20 that way, as `(3, 0) … circuit_open`.
-///
-/// It is not the plain [`rig`] because the plain rig leaves the judge's packs
-/// at their build defaults, and a test that counts judged replays has to
-/// narrow the client to the one pack it counts: this rig is the plain rig plus
-/// that narrowing, built for `tests_sampler`, its one caller.
-pub(super) fn rig_compare_only(jev: &FakeJev) -> Rig {
-    let board = board();
-    let base = jev.base();
-    crate::tests_recall::rig_with_secrets(MemoryMode::Off, board, |c| {
-        c.judge.enabled = true;
-        c.judge.api_base = base;
-        c.judge.connect_secs = 1;
-        c.judge.total_secs = 30;
-        for (pack, _) in crate::judge::WIRED {
-            if *pack != crate::judge::compare::COMPARE_PACK {
-                c.judge.packs.insert(
-                    (*pack).into(),
-                    crate::config::JudgePackConfig {
-                        mode: Some(crate::config::PackMode::Off),
-                        sample: None,
-                        notices: None,
-                    },
-                );
-            }
-        }
-    })
+pub(super) fn rig() -> Rig {
+    crate::tests_recall::rig_with_secrets(MemoryMode::Off, board(), |_| {})
 }
 
 pub(super) fn script(rig: &Rig, answers: &[&str]) {
@@ -115,7 +63,6 @@ fn params(sid: &str, turn: &str, profile: &str) -> TurnReplayParams {
         profile: profile.into(),
         effort: None,
         scope: None,
-        compare: Some(false),
     }
 }
 
@@ -137,7 +84,7 @@ fn compilation_of(core: &Core, sid: &str) -> crate::compiler::Compilation {
 #[tokio::test]
 async fn a_block_is_written_once_per_distinct_text_and_resolves_by_digest() {
     use std::os::unix::fs::MetadataExt;
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL, ORIGINAL]);
     let digests = |c: &crate::compiler::Compilation| -> Vec<String> {
         c.manifest
@@ -188,7 +135,7 @@ async fn a_block_is_written_once_per_distinct_text_and_resolves_by_digest() {
 /// not end; once the writes land it ends, and every block reads back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_new_compilations_request_never_waits_on_its_blocks_syncs() {
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL]);
     let sid = session(&rig.core, None, &[]);
     let syncs = rig.core.store.blobs().syncs();
@@ -236,7 +183,7 @@ async fn a_new_compilations_request_never_waits_on_its_blocks_syncs() {
 /// blobs and the tools to the manifest's digest, whatever their text.
 #[tokio::test]
 async fn a_turns_first_request_is_rebuilt_byte_for_byte() {
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL]);
     let (sid, t) = asked(&rig).await;
     let got = rig.core.rebuild_first(&sid, &t).expect("rebuildable");
@@ -300,7 +247,7 @@ async fn a_turns_first_request_is_rebuilt_with_its_tools_deferred() {
 /// are not the text they are named for.
 #[tokio::test]
 async fn a_replay_is_refused_naming_the_part_it_cannot_rebuild() {
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL]);
     let (sid, t) = asked(&rig).await;
     let c = compilation_of(&rig.core, &sid);
@@ -353,7 +300,7 @@ async fn a_replay_is_refused_naming_the_part_it_cannot_rebuild() {
 /// A turn that is not there, or whose conversation changed, says so too.
 #[tokio::test]
 async fn a_turn_it_cannot_find_is_refused() {
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL]);
     let (sid, _) = asked(&rig).await;
     let e = rig.core.rebuild_first(&sid, "trn_nothing").err().unwrap();
@@ -371,7 +318,7 @@ async fn a_turn_it_cannot_find_is_refused() {
 /// `turn.replayed` row and nothing else: no node, no session.
 #[tokio::test]
 async fn a_replay_writes_a_row_and_nothing_else() {
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL, REPLAYED]);
     let (sid, t) = asked(&rig).await;
     let nodes = rig.core.store.session_nodes(&sid).unwrap().len();
@@ -389,7 +336,6 @@ async fn a_replay_writes_a_row_and_nothing_else() {
     assert_eq!(r.replay.text, REPLAYED);
     assert_eq!(r.original.text, ORIGINAL);
     assert_eq!(r.profile, "haiku");
-    assert!(r.unjudged.is_none() && r.verdict.is_none(), "not asked");
     assert!(r.cost_usd >= 0.0 && r.scope == "first_loop");
     let sent = rig.model.requests();
     assert_eq!(sent.len(), 2, "one call for the replay");
@@ -432,7 +378,7 @@ async fn a_replay_writes_a_row_and_nothing_else() {
 /// refused before a model is called.
 #[tokio::test]
 async fn a_replay_from_the_mcp_surface_is_refused_and_calls_no_model() {
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL, REPLAYED]);
     let (sid, t) = asked(&rig).await;
     let who = crate::approval::Answerer {
@@ -454,7 +400,7 @@ async fn a_replay_from_the_mcp_surface_is_refused_and_calls_no_model() {
 /// the act gate is the caller's (`judge_act`), never where the past turn was said.
 #[tokio::test]
 async fn the_owners_replay_of_a_shared_places_turn_is_sent() {
-    let rig = rig(None);
+    let rig = rig();
     script(&rig, &[ORIGINAL, REPLAYED]);
     let sid = session(
         &rig.core,
@@ -470,53 +416,6 @@ async fn the_owners_replay_of_a_shared_places_turn_is_sent() {
     assert_eq!(r.original.text, ORIGINAL);
     assert_eq!(r.replay.text, REPLAYED);
     assert_eq!(rig.model.requests().len(), 2, "the replay was sent");
-}
-
-/// `compare.v1` through the fake Jev: the replay is judged, the verdict is
-/// Jev's, the pack stands in shadow, and its state holds both replies.
-#[tokio::test]
-async fn compare_judges_the_two_replies_in_shadow() {
-    let jev = FakeJev::start().unwrap();
-    jev.script(
-        "compare.v1/verdict",
-        Jev::Choice {
-            option: "same".into(),
-            confidence: 0.92,
-        },
-    );
-    let rig = rig(Some(&jev));
-    script(&rig, &[ORIGINAL, REPLAYED]);
-    let (sid, t) = asked(&rig).await;
-    let mut p = params(&sid, &t, "haiku");
-    p.compare = None;
-    let r = rig.core.turn_replay(p, "cli").await.unwrap();
-    let v = r.verdict.expect("judged");
-    assert_eq!(v.verdict, "same");
-    assert!(v.p > 0.9 && v.same_or_better > 0.9, "{v:?}");
-    assert_eq!(v.mode, "shadow");
-    let seen = jev.seen();
-    let body = seen
-        .iter()
-        .map(|s| s.body.to_string())
-        .find(|b| b.contains("compare.v1/verdict"))
-        .expect("the comparison was asked");
-    assert!(
-        body.contains(ASK) && body.contains(ORIGINAL) && body.contains(REPLAYED),
-        "{body}"
-    );
-}
-
-/// compare.v1 is wired in shadow, and the pack has no action.
-#[test]
-fn compare_is_wired_in_shadow_with_no_action() {
-    assert_eq!(
-        crate::judge::wired_mode(crate::judge::compare::COMPARE_PACK),
-        crate::config::PackMode::Shadow
-    );
-    let p = theseus_judge::pack::by_name("compare.v1").unwrap();
-    assert_eq!(p.action, theseus_judge::pack::Action::None);
-    assert_eq!(p.point, theseus_judge::pack::Point::Replay);
-    assert_eq!(p.questions.len(), 1);
 }
 
 /// A replay sends the system the turn saw, from its blobs, not the one the

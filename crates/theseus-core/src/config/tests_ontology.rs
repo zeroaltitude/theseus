@@ -92,26 +92,18 @@ fn the_dreams_guidance_is_a_key_that_is_on_by_default() {
     assert!(section.contains("\n# dream_guidance = true "), "{section}");
 }
 
-/// `not_topics` (theseus-648f8) ships empty, is read, and the template's
-/// `[ontology]` names it; a bad key beside it is still refused.
+/// `not_topics` is retired with the topic suggestions it held back (issue 176): a settings file that sets it loads, and the
+/// load names it; a bad key beside it is still refused.
 #[test]
-fn not_topics_is_a_key_that_is_empty_by_default() {
-    let (cfg, _) = Config::parse(&doc("")).unwrap();
-    assert!(cfg.ontology.not_topics.is_empty());
-    let (cfg, _) = Config::parse(&doc(
-        "[ontology]\nnot_topics = [\"Small Talk\", \"status checks\"]\n",
-    ))
-    .unwrap();
-    assert_eq!(cfg.ontology.not_topics, ["Small Talk", "status checks"]);
-    assert!(!cfg.ontology.is_default());
+fn a_settings_file_with_not_topics_loads_and_is_named_retired() {
+    let (cfg, warned) = Config::parse(&doc("[ontology]\nnot_topics = [\"Small Talk\"]\n")).unwrap();
+    assert!(cfg.ontology.is_default());
+    assert!(
+        warned.iter().any(|w| w.contains("not_topics")),
+        "{warned:?}"
+    );
     let e = Config::parse(&doc("[ontology]\nnot_topic = []\n")).unwrap_err();
     assert!(format!("{e:#}").contains("not_topic"), "{e:#}");
-    let section = Config::EXAMPLE_TOML
-        .split("# [ontology]\n")
-        .nth(1)
-        .and_then(|s| s.split("\n\n").next())
-        .unwrap();
-    assert!(section.contains("\n# not_topics = [] "), "{section}");
 }
 
 /// `[ontology] private_mark` is retired with the private mark (issue 46): a settings file that sets it loads,

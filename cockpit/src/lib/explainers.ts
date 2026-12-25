@@ -82,13 +82,13 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Pick a persona to edit its name, emoji, voice and how much it speaks first; Save is on only when something changed. To bring an agent over, give the place its files are in and a name, and press Preview: it lists the files that would come in and changes nothing. Import asks first and works only after a preview.',
     'A persona is who Theseus is in a place. Previewing first shows exactly what an import would copy before anything is written. Adding, retiring and writing a persona’s character are on the Personality tab.'),
   'simple.config.kinds': e(
-    'Let you retire a kind of thing, and answer Theseus’s proposed topics one at a time.',
-    'Only a kind that someone added is listed, because the kinds Theseus was built with are never taken away. Retire asks first and works only for a kind nothing uses: otherwise Theseus refuses and says what still holds it. Each proposed topic shows the conversation it is for and how sure Theseus is; Accept takes two presses, and a new topic with no name needs one typed. Reject is one press.',
-    'Kinds and topics are how Theseus files what it remembers. Answering a proposal here is the same as on the Ontology tab, one proposal at a time, for when a bulk answer would be too blunt.'),
+    'Let you retire a kind of thing.',
+    'Only a kind that someone added is listed, because the kinds Theseus was built with are never taken away. Retire asks first and works only for a kind nothing uses: otherwise Theseus refuses and says what still holds it.',
+    'Kinds are how Theseus files what it remembers.'),
   'simple.config.judging': e(
-    'Let you run, check and fill in the small judging model’s learning.',
-    'Pick which part of the judging model to work on. Learn now runs its learning loop at once instead of tonight, which costs money and may put the new version in place, and asks first. Judge past events again goes back to a day you give and judges what the model missed; it spends money, asks first, and Theseus refuses unless its configuration file says you agree. Read the proof says whether the canary version beat the one in use, and changes nothing.',
-    'The judging model decides small things all through Theseus. Learning keeps it good, and the proof says whether a newer version has earned a bigger share. Moving a version up or back by hand is on the Judging tab.'),
+    'Let you run and fill in the small judging model’s learning.',
+    'Pick which part of the judging model to work on. Learn now runs its learning loop at once instead of tonight, which costs money and may put the new version in place, and asks first. Judge past events again goes back to a day you give and judges what the model missed; it spends money, asks first, and Theseus refuses unless its configuration file says you agree.',
+    'The judging model decides small things all through Theseus. Learning keeps it good. Moving a version up or back by hand is on the Judging tab.'),
   'simple.config.initiative': e(
     'Show how welcome it is when Theseus speaks first, and let you say so.',
     'The numbers are the last seven days: how often Theseus spoke first, how many you welcomed and how many not, and how many promised follow-ups it kept. The two buttons mark the latest message Theseus sent first as welcome or not. Each is one press.',
@@ -500,10 +500,6 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'A run near or over its line means a change made something slower. The gate refuses it, so this shows how close to the edge each promise runs.'),
 
   // ---- Benchmarks
-  'bench.yourwork': e(
-    'Say which model your own turns need, measured on your own past work.',
-    'One row per model and effort your turns ran at: how many turns and what they cost, the turns you checked (you corrected their routing), and, once the nightly sampler has replayed some one level down the routing table, how many a judge called the same or better, with the lowest match rate that holds at the stated confidence and the dollars moving the row down would have saved. The last line is the replays’ own cost against its day cap.',
-    'It is a yardstick, not a switch: nothing here moves routing. Read it before you cheapen a profile, and when a row is expensive and keeps matching one level down, ask whether that work needs the dearer model.'),
   'bench.frontier': e(
     'Show where Theseus sits among the harnesses it was measured against.',
     'Each point is a harness in one run on one task set, on the two properties you pick (each with its better direction). The points joined by the line are the frontier: none beats them on both. Dimmed points are beaten. Click a point for its report.',
@@ -532,8 +528,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
   // ---- Judgment
   'judgment.main': e(
     'Show how Jev, the judge inside the loop, is doing, check by check.',
-    'One row per check (a named, versioned judgment such as loop.v3 or classify.v6): its level (shadow = Jev answers but nothing acts on it; live = Theseus acts on the answer) and version, its calls and cost, and the 50th and 95th-percentile time per class of work. Under the ontology check’s row, one line counts its judgments, the ones that acted (filed a category or attached a project), the ones that only asked, and the writes you took back, with the undo rate over the acts.',
-    'A check in shadow is being tested before it can act. Slow or costly judgments are paid for on every turn they run in.'),
+    'One row per check (a named, versioned judgment such as loop.v3 or classify.v6): its level (live = Jev is asked and Theseus acts on the answer; canary = so in a share of conversations; off = not asked) and version, its calls and cost, and the 50th and 95th-percentile time per class of work. Under the ontology check’s row, one line counts its judgments, the ones that acted (filed a category or attached a project), the ones that only asked, and the writes you took back, with the undo rate over the acts.',
+    'Every check that is asked decides something. Slow or costly judgments are paid for on every turn they run in.'),
   'judgment.log': e(
     'List the judgments Jev made, so you can find and read one.',
     'One row per judgment: its check, conversation, question and result, newest first. Filter by check, conversation or time; “N of M+” says more matched than were counted.',
@@ -543,9 +539,9 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'The judgment’s state as fields, and each answer as a probability bar; buttons let you label it right or wrong.',
     'Your labels teach the learning loop which calls were right. A confident wrong answer is the most useful to mark.'),
   'judgment.ladder': e(
-    'See how far each of Jev’s checks is trusted (watching only, or acting), and move it up or back.',
-    'One row per check (e.g. loop.v3 decides when to nudge an unfinished turn; classify.v6 sorts each message). Its badge says its level: shadow = Jev answers but nothing acts on it; live = Theseus acts on the answer. The rules under it are its safety limits (e.g. how many labels a day). Promote moves it one level up; Roll back moves it down at once.',
-    'A check only starts steering Theseus once it has proved itself in shadow. If one starts making bad calls, roll it back immediately; its earlier level is restored.'),
+    'See which of Jev’s checks are on, and turn one on or off.',
+    'One row per check (e.g. loop.v3 decides when to nudge an unfinished turn; classify.v6 sorts each message). Its badge says its level: live = Jev is asked and Theseus acts on the answer; canary = so in a share of conversations; off = not asked. The rules under it are its safety limits (e.g. how many labels a day). Promote turns it on, everywhere or for a share; Roll back turns it off at once.',
+    'If a check starts making bad calls, roll it back: it is asked no more until you promote it again.'),
   'judgment.versions': e(
     'Show the versions the learning loop wrote for each check.',
     'One lineage per check; pick any two versions to see what differs. Buttons promote or reject one.',
@@ -699,8 +695,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'A name and a handle. It shows what it will send and asks first.',
     'A person needs an entry before their sessions can be grouped under them.'),
   'ontology.proposals': e(
-    'Review the people and topics Jev proposes from the text it has read.',
-    'One row per proposed person (or topic) with one accept and one reject; select-all accepts everything shown. A note says how many are hidden by your exclusions.',
+    'Review the people Jev proposes from the text it has read.',
+    'One row per proposed person with one accept and one reject; select-all accepts everything shown. A note says how many are hidden by your exclusions.',
     'Nothing is added to the ontology until you accept it.'),
 
   // ---- Context and Books

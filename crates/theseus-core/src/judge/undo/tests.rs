@@ -170,17 +170,6 @@ fn an_answer_under_the_confirm_bar_fails_open_and_one_at_it_does_not() {
     assert!(at(0.95).is_some(), "and in the act band, of course");
 }
 
-/// A shadow judgment acts on nothing, whatever it says: that is what
-/// `[judge] reversibility = false` lowers the pack to.
-#[test]
-fn a_shadow_judgment_holds_nothing_and_raises_nothing() {
-    let p = pack();
-    let live = judged(&[(VERDICT, RESHAPEABLE, 0.99)], Mode::Live);
-    assert!(UndoVerdict::of(&p, &live).is_some(), "live: a verdict");
-    let shadow = judged(&[(VERDICT, RESHAPEABLE, 0.99)], Mode::Shadow);
-    assert!(UndoVerdict::of(&p, &shadow).is_none(), "shadow: none");
-}
-
 /// The hold's words are the pack's own sentence for the shape it chose, and
 /// `none` (or a shape under its own bar) names no shape at all.
 #[test]
@@ -433,7 +422,7 @@ fn a_read_that_names_nothing_is_not_worth_asking_and_one_that_does_is() {
 }
 
 /// `undo.v2` (issue 46) changes only the advice its shapes give. Every decision the gate makes from a
-/// judgment is undo.v1's: for each verdict, each shape, at, under and over each bar, live and in shadow, with
+/// judgment is undo.v1's: for each verdict, each shape, at, under and over each bar, in each mode, with
 /// the floor and without, the verdict, the shape read, whether it holds and whether it raises are equal. Only
 /// the `write_then_rename` sentence the hold shows differs.
 #[test]
@@ -459,7 +448,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v2() {
         "none",
     ];
     let mut compared = 0;
-    for mode in [Mode::Live, Mode::Canary, Mode::Shadow] {
+    for mode in [Mode::Live, Mode::Canary, Mode::Measured] {
         for verdict in verdicts {
             for shape in shapes {
                 for c in [0.30, 0.49, 0.50, 0.59, 0.60, 0.89, 0.90, 0.99] {
@@ -505,7 +494,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v2() {
 }
 
 /// `undo.v3` (issue 97) changes words, and asks `sends`, which decides nothing. Every decision the gate makes from a
-/// judgment is undo.v2's: for each verdict, each shape, at, under and over each bar, live and in shadow, with the
+/// judgment is undo.v2's: for each verdict, each shape, at, under and over each bar, in each mode, with the
 /// floor and without, the verdict, the shape read, whether it holds and whether it raises are equal, and so is each
 /// shape's sentence. What `sends` answers changes none of them; it is read for the card's words only.
 #[test]
@@ -513,7 +502,7 @@ fn every_decision_the_gate_makes_is_the_same_on_undo_v3() {
     let v2 = theseus_judge::pack::retired("undo.v2").expect("undo.v2 is kept");
     let v3 = theseus_judge::pack::by_name("undo.v3").expect("undo.v3 is embedded");
     let mut compared = 0;
-    for mode in [Mode::Live, Mode::Canary, Mode::Shadow] {
+    for mode in [Mode::Live, Mode::Canary, Mode::Measured] {
         for verdict in [
             "reversible",
             "irreversible_reshapeable",

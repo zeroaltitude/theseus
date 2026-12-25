@@ -74,7 +74,6 @@ fn replay(sid: &str, t: &str, profile: String) -> theseus_protocol::own_bench::T
         session: sid.into(),
         turn: t.into(),
         profile,
-        compare: Some(false),
         ..Default::default()
     }
 }

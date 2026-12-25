@@ -500,7 +500,7 @@ async fn past_half_the_day_a_reply_is_refused_and_the_input_is_judged() {
         inbound_only(c);
         c.judge.total_secs = 5;
         c.judge.packs.remove(crate::judge::content::PACK);
-        c.judge.shadow_limit_usd_per_day = 1.0;
+        c.judge.limit_usd_per_day = 1.0;
     });
     let c: &Arc<Core> = &r.core;
     let day = Stored {

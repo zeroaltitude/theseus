@@ -2,7 +2,8 @@
 import type { ProposedPerson } from "./ProposedPerson";
 
 /**
- * One proposal: a `categorize.v1` judgment's `topic` answer.
+ * One proposal: a person `people.v1` or `people_seen.v1` found in a session
+ * (theseus-wy7y).
  */
 export type OntologyProposal = { 
 /**
@@ -11,18 +12,13 @@ export type OntologyProposal = {
  */
 judgment: string, session_id: string, session_title?: string, 
 /**
- * The topic it proposes (`topic:harbor`); absent for `new_topic`.
+ * The held person it proposes (`person:<id>`); absent for a new one.
  */
 topic?: string, 
 /**
- * The topic's name, as the ontology holds it now.
+ * The held person's name, as the ontology holds it now.
  */
 topic_name?: string, 
-/**
- * Jev's answer was `new_topic`: the messages share a subject no topic
- * covers, and the operator names it at accept.
- */
-new_topic: boolean, 
 /**
  * The top choice's probability.
  */
@@ -36,7 +32,6 @@ band: string,
  */
 at_ms: number, 
 /**
- * A person `people.v1` proposes (theseus-wy7y): absent for a topic's
- * proposal. For a held person, `topic` names it (`person:<id>`).
+ * The person as the judgment read them.
  */
-person?: ProposedPerson, };
+person: ProposedPerson, };

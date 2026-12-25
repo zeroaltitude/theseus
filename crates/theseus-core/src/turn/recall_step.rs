@@ -3,7 +3,7 @@
 //!
 //! - **The arm's sources** (34b): a live arm asks the index for its own
 //!   (`MemoryArm::sources`: `bm25` BM25 and entities, `baseline` all three);
-//!   arm `none` asks nothing. There is no shadow recall path.
+//!   arm `none` asks nothing.
 //! - **Live** (30b): read before the compile, never past
 //!   `[memory] recall_deadline_ms`. What it admits is a `Recall` node, built
 //!   here and held in the turn (`Recalled`) until it rides the provider

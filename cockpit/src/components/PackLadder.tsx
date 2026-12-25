@@ -36,19 +36,19 @@ export function PackLadder({ readOnly }: { readOnly: boolean }) {
   return (
     <div className="text-[12px]">
       <div className="num border-b border-line px-3 py-1.5 text-[11px] text-ink-faint">
-        judge {data.enabled ? 'on' : 'off'} · max rung {data.max_mode}{said && <span className="ml-2 text-live">{said}</span>}
+        judge {data.enabled ? 'on' : 'off'}{said && <span className="ml-2 text-live">{said}</span>}
       </div>
       {data.packs.map((p) => (
         <div key={p.pack} className="border-b border-line/60 px-3 py-1.5">
           <div className="flex items-baseline gap-2">
             <span className="num text-ink">{p.pack}</span>
-            <Pill tone={p.mode === 'rolled_back' ? 'fault' : p.acts === 'live' || p.acts === 'canary' ? 'live' : p.acts === 'off' ? 'idle' : 'think'}>{modeWords(p.mode, p.share)}</Pill>
-            {p.acts !== p.mode && p.mode !== 'rolled_back' && <span className="text-[11px] text-wait">acts as {p.acts} under the config</span>}
+            <Pill tone={p.mode === 'rolled_back' ? 'fault' : p.acts === 'off' ? 'idle' : 'live'}>{modeWords(p.mode, p.share)}</Pill>
+            {p.acts === 'off' && (p.mode === 'live' || p.mode === 'canary') && <span className="text-[11px] text-wait">off by the config</span>}
             <span className="min-w-0 flex-1 truncate text-[11px] text-ink-faint" title={p.why}>{p.why}</span>
             {!readOnly && (
               <>
                 <button disabled={busy} onClick={() => promote(p.pack)} className="rounded px-1.5 text-[10.5px] text-ink-faint ring-1 ring-line hover:text-live disabled:opacity-50">promote</button>
-                <button disabled={busy || p.mode === 'rolled_back'} onClick={() => act('pack.rollback', { pack: p.pack }, `Roll ${p.pack} back? It records in shadow and acts on nothing until a promotion.`)}
+                <button disabled={busy || p.mode === 'rolled_back'} onClick={() => act('pack.rollback', { pack: p.pack }, `Roll ${p.pack} back? It is off, and not asked, until a promotion.`)}
                   className="rounded px-1.5 text-[10.5px] text-ink-faint ring-1 ring-line hover:text-fault disabled:opacity-50">roll back</button>
               </>
             )}

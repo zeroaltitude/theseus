@@ -1,5 +1,5 @@
 // The proposals panel's lock while it files (`src/lib/filing.ts`, theseus-6o8q8), run by `npm test`; and the few calls
-// its picks make (`src/lib/people.ts`). Invented people and topics.
+// its picks make (`src/lib/people.ts`). Invented people.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -33,19 +33,19 @@ test('progress counts from 0 to the total and never past it, and the end clears 
 
 test('the panel reads the lock from the hook’s progress for every pick control', () => {
   const src = readFileSync(new URL('../src/components/People.tsx', import.meta.url), 'utf8')
-  assert.equal(src.match(/disabled=\{pickOff\(progress, /g)?.length, 2, 'both checkboxes')
+  assert.equal(src.match(/disabled=\{pickOff\(progress, /g)?.length, 1, 'the checkbox')
   assert.match(src, /disabled=\{pickOff\(progress\)\}[^\n]*select all<\/button>/)
 })
 
 test('picked people go in as few accept_all calls as one as_person per call allows', () => {
   const rows = [row('a', ['j1', 'j2']), row('b', ['j3']), row('c', ['j4', 'j5'], 'Marlo Quill'), row('d', ['j6'], 'Ivo Test')]
-  const calls = acceptCalls(rows, ['t1', 't2'])
+  const calls = acceptCalls(rows)
   assert.equal(calls.length, 3)
-  assert.deepEqual(calls[0], { params: { min_confidence: 0, judgments: ['t1', 't2', 'j1', 'j2', 'j3'] }, n: 5 })
+  assert.deepEqual(calls[0], { params: { min_confidence: 0, judgments: ['j1', 'j2', 'j3'] }, n: 3 })
   assert.equal(calls[1].params.as_person, 'Marlo Quill')
   assert.equal(calls[2].n, 1)
-  assert.equal(calls.reduce((a, c) => a + c.n, 0), 8)
-  assert.deepEqual(acceptCalls([], []), [])
+  assert.equal(calls.reduce((a, c) => a + c.n, 0), 6)
+  assert.deepEqual(acceptCalls([]), [])
 })
 
 test('rejects are one call, whatever the rows', () => {

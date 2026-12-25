@@ -21,7 +21,7 @@
 //!   (`purpose: replay`) scoped `judge.replay:<pack id>`, the run a
 //!   `judge.replay` row in the same frame, spend priced and reserved against
 //!   `[judge] replay_limit_usd` (refused with the numbers before any call),
-//!   never the shadow day budget. It sends the owner's history to Jev, so it
+//!   never the judge's day budget. It sends the owner's history to Jev, so it
 //!   runs only on his own press, as a backfill does (`Core::history_press`,
 //!   issue 125: his terminal or the web UI, never an agent's process).
 
@@ -271,8 +271,10 @@ impl Core {
             author: "operator".into(),
             kernel: self.kernel.clone(),
             // An imported session is replayed as no thread's own session.
-            route: PackMode::Shadow,
-            chosen: None,
+            route: PackMode::Off,
+            helpers: false,
+            placed: false,
+            joined: false,
             task: false,
             own: false,
             persona: Default::default(),

@@ -50,9 +50,39 @@ no longer makes `continue.v1`'s call of its own.
   attribution were always what the pass wrote. Their asking (`judge::memory`, the pass's two askers, the
   default wiring) went; their files are under `packs/retired/`, their builders stay (a stored state still
   reads), and old `judge.call` rows scoped `judge:memory` and `judge:attribution` still list and decode.
-- **Kept**: `categorize.v1`. It is a shadow too, but its exchange-end point also carries the core handle, the due
-  rule and the marks that `people.v1`, `people_seen.v1` and the card's observer read, and
-  `ontology.proposals` still lists and answers the proposals it already made.
+- **`categorize.v1`** (issue 176; the owner, 2026-12-24: nothing runs in shadow) suggested topics for a conversation,
+  which only his yes acted on. The asking, the small-talk phrases that served it, the topics in
+  `ontology.proposals`, and `[ontology] not_topics` went; `onto.v2` files every exchange. What `people.v2`,
+  `people_seen.v1` and the card's observer read at an exchange's end (the due rule, the marks) is
+  `judge::exchange_end`. Old rows still decode; a topic it proposed before is no longer listed.
+- **`compare.v1`** (issue 176) judged the nightly replay's two answers side by side. The replay, its report
+  (`theseus model bench`, the web page's part), its labels and its settings (`[route_bench] replay_day_usd`,
+  `whole_label_bar`) went with it: nothing chose a model by them. A replay by hand and the private exam stay.
+  Old rows still decode.
+
+## What was asked and not heard (issue 176)
+
+Each was asked, and its answer reached nobody. None left a switch behind.
+
+- The conversation's topic, the model, the effort and the kind of work, on a turn whose model the owner chose, and on a
+  message that joins a running turn.
+- Which persona is meant, for a message that names one.
+- How a turn ended, asked again after it had ended.
+- `tools.v1` for a message that joins a running turn, and for a turn whose tools are a set of its own.
+- The work and the reply's shape at a task's checkpoint, the shape at its brief.
+- Whether his words narrow a task, for a change that keeps its card whatever Jev says.
+- The recall's order, while Jev is known unreachable.
+- A classification made at run time (`do: "create"`), which no code read.
+- A version the nightly learning loop wrote, anywhere but the loop's and the gate's place (`lineage::REWRITTEN`).
+- The first seconds after a start, before the ladder is read: every pack is off until then. One thing is still sent
+  then, on purpose: a small `tools.v1` question about an invented message, which warms Jev for the first real one
+  (issue 144). It decides nothing.
+- `theseus judge prove`, which compared a canary's conversations with its control's. The control is not asked any
+  more, so there is nothing to compare; a version is measured on labelled cases and by a replay. With it went the
+  `judge.prove` method and the `theseus-judge` program, whose one command it was. The rows it read stay.
+- The settings that asked for it: `[judge] max_mode`, a pack's `sample`, `rung = "shadow"` and
+  `persona_engage = "shadow"`. Each loads, and the start says what it means now (`config/on_or_off.rs`).
+  `[judge] shadow_limit_usd_per_day` is `limit_usd_per_day` now, the same amount.
 
 ## The compile's signals
 
@@ -63,13 +93,13 @@ named at startup.
 
 ## The modes
 
-- `[routing] rung` (`live` or `shadow`) went: the route pack's own `[judge.packs."<pack>"] rung` lowers it.
+- `[routing] rung` (`live` or `shadow`) went: the route pack's own `[judge.packs."<pack>"] rung` turns it off.
 - `[memory] small_talk_bar` went. It was never set; the shadow count it would have promoted
   (`RecallManifest::would_drop`) stays, and a `recall.withheld` row with `why = "small_talk"` still reads.
 - Both keys load whatever their value, are ignored, and are named in the same startup line, which says what
   changes where the old value did something: a file that set `rung = "shadow"` is told that routing now follows
-  the route pack's own `[judge.packs."route.v11"] rung` and may act live (an unpinned turn can switch model where
-  it only recorded the verdict before); one that set `small_talk_bar = true` is told that small-talk turns now
+  the route pack's own `[judge.packs."route.v11"] rung` and may act (an unpinned turn can switch model where
+  it only recorded the verdict before; `rung = "off"` there turns the pack off); one that set `small_talk_bar = true` is told that small-talk turns now
   carry admitted recall (the notes a greeting drew reach the model where they were withheld).
 
 ## people.v2 retires people.v1 (2026-12-13, issue 117)
@@ -249,7 +279,7 @@ alias carries it to the new name, so rename it.
   the daemon no longer writes `restricted_models` into any state (the route slice, or the inbound batch's shared
   state), since no model is kept off a session for its origin. The field stays on `RouteFacts`, so a stored input
   and a case file that set it still read. The ladder adopts v12 (`ladder::adopt`, `WHY_ROUTE_V12`); the learning
-  loop leaves the route pack alone by its constant (`lineage::LEFT_ALONE`), not by a literal name. The labelled
+  loop leaves the route pack alone by its constant (`lineage::REWRITTEN` names what it rewrites), not by a literal name. The labelled
   cases file declares `route.v12` and is read for v10, v11 and v12 alike. A pinned turn with fewer than two
   personas asks the route pack nothing; its judgment is recorded as skipped for want of a question.
 - **`classify.v5`** is `classify.v4` without `thread` and `scope`: no turn offers live threads since a message
@@ -288,10 +318,9 @@ alias carries it to the new name, so rename it.
   three places `reversible` and `shape` name it. No option id, bar or `no_match` changed, and every decision the
   gate makes from a judgment is undo.v1's (a test holds each, with the floor and without). The unfed
   `on_path_p95` rule is gone; `labels_per_day` stays. The undo pack is an act gate's, so the learning loop leaves
-  it alone (`lineage::LEFT_ALONE`): a learned version stands in shadow in its root's place, and a shadow undo
-  judgment holds nothing. A `[judge.packs."undo.v1"]` table, or a stored rollback of undo.v1, names the retired
+  it alone (`lineage::REWRITTEN`). A `[judge.packs."undo.v1"]` table, or a stored rollback of undo.v1, names the retired
   version and lowers nothing: undo.v2 holds once the ladder has been read after a start (the warm-up before that
-  read, when an unread ladder keeps the pack in shadow, is unchanged). `[judge] reversibility = false` still lowers
+  read, when no pack is asked, is unchanged). `[judge] reversibility = false` still lowers
   the wired undo pack, and the owner's rollback of undo.v2 still lowers it, as they did undo.v1. undo.v1's
   labelled set is undo.v2's too.
 - **`undo.v3`** retires `undo.v2` (issue 97): v2 judged every post to another party's service beyond recall, so a comment,

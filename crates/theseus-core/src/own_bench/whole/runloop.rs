@@ -29,7 +29,6 @@ use crate::rpc::Core;
 /// What a whole-turn replay gave back.
 pub struct Done {
     pub replay: Said,
-    pub micros: u64,
     pub whole: WholeReplay,
     /// The original turn's final reply, and what the whole turn cost.
     pub original: Said,
@@ -116,7 +115,6 @@ fn whole_row(
         caveats,
         scratch_files: scratch.files,
         scratch_bytes: scratch.bytes,
-        label: None,
     }
 }
 
@@ -364,7 +362,6 @@ impl Core {
         drop(scratch);
         Ok(Done {
             replay,
-            micros: total,
             whole,
             original: read.original,
         })
@@ -388,8 +385,8 @@ fn cap_of<T, E>(called: &Result<anyhow::Result<T>, E>) -> Option<CapReached> {
 }
 
 impl Core {
-    /// The owner is told that one replay stopped at what a replay may cost (D18), where that is what bound: it stops alone. The
-    /// day's stop is the sampler's to tell. `(limit, spent, left)` in micros, `left` what the day had when it began.
+    /// The owner is told that one replay stopped at what a replay may cost (D18), where that is what bound: it stops alone.
+    /// A caller's own cap is the caller's to tell. `(limit, spent, left)` in micros, `left` what the caller had when it began.
     fn replay_stopped(
         &self,
         p: &TurnReplayParams,

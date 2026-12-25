@@ -6,7 +6,7 @@
 //! slow Jev never delays the call; the brake (`security.v1`'s rules) stops
 //! them for the rest of the day at the 31st notice or the third `noise`
 //! label, survives a restart, and lifts at the next local day; and the
-//! config's switches each keep v3 in shadow.
+//! config's switches each turn the pack off, and nothing is asked.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -309,8 +309,8 @@ async fn the_31st_notice_of_a_day_trips_the_brake_until_the_next_day() {
     flag(c, 1).await;
     until("the pause", || pauses(&c.store).len() == 1).await;
     flag(c, 2).await;
-    until_judged(&c.store, 33).await;
     settle().await;
+    assert_eq!(risky_asked(&jev), 31, "paused: not asked until tomorrow");
     assert_eq!(
         notices(&c.store).len(),
         30,
@@ -403,8 +403,8 @@ async fn three_noise_labels_trip_the_brake_and_a_restart_keeps_it() {
         .unwrap()
         .contains("Theseus sends no more warnings today\nThe most a day may bring is reached: 3 labeled noise today."));
     flag(&core, 1).await;
-    until_judged(&core.store, 5).await;
     settle().await;
+    assert_eq!(risky_asked(&jev), 4, "not asked");
     assert_eq!(notices(&core.store).len(), 4, "paused: nothing posts");
     // A restart mid-pause: still paused, in health before any judgment,
     // and at the first flagged call.
@@ -413,8 +413,8 @@ async fn three_noise_labels_trip_the_brake_and_a_restart_keeps_it() {
     let h = core.health().judge.unwrap();
     assert!(h.notices.contains("3 labeled noise today"), "{}", h.notices);
     flag(&core, 1).await;
-    until_judged(&core.store, 6).await;
     settle().await;
+    assert_eq!(risky_asked(&jev), 4, "not asked");
     assert_eq!(
         notices(&core.store).len(),
         4,
@@ -464,56 +464,72 @@ pub(crate) fn on_store_at(
     core
 }
 
-/// The config's switches each keep v3 in shadow: `notices = false`, the
-/// pack's `mode = "shadow"`, and `max_mode = "shadow"` post nothing, and
-/// v3's judgments are recorded in shadow.
+/// With the notices off, a call the owner is told of is asked about all the
+/// same, since its risk stands beside it (`judge.scored`), and no warning is
+/// posted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn each_switch_keeps_v3_in_shadow_and_posts_nothing() {
+async fn with_notices_off_a_call_he_is_told_of_still_shows_its_risk() {
+    let jev = FakeJev::start().unwrap();
+    jev.script("risky", Jev::Noul(0.99));
+    let r = rig_with(echoes(), Some(&jev), |c| {
+        c.policy.tools.insert("proc.run".into(), Posture::Notify);
+        let line = JudgePackConfig {
+            notices: Some(false),
+            mode: None,
+        };
+        c.judge.packs.insert(SECURITY_PACK.into(), line);
+    })
+    .await;
+    let sid = session(&r.core, None);
+    let heard: Heard = Arc::default();
+    turn(&r.core, &sid, "say hi", Some(&heard)).await;
+    let scored = || {
+        let h = heard.lock().unwrap();
+        h.iter().any(|(_, m, _)| m == "judge.scored")
+    };
+    until("the call's risk", scored).await;
+    assert_eq!(risky_asked(&jev), 1);
+    settle().await;
+    assert!(posts(&r.core, "jev_notice").is_empty(), "no warning");
+}
+
+/// How many requests asked the gate pack's question.
+fn risky_asked(jev: &FakeJev) -> usize {
+    let key = format!("{SECURITY_PACK}/risky");
+    let asks = |s: &theseus_judge::fake::Seen| s.body["questions"].get(&key).is_some();
+    jev.seen().iter().filter(|s| asks(s)).count()
+}
+
+/// With `notices = false` or the pack's `rung = "off"` a call that runs
+/// without a word is not asked about, and nothing is posted (issue 176).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_switch_asks_nothing_of_a_silent_call() {
     let jev = FakeJev::start().unwrap();
     jev.script("risky", Jev::Noul(0.99));
     let line = |notices: Option<bool>, mode: Option<PackMode>| {
         move |c: &mut Config| {
             c.policy.tools.insert("proc.run".into(), Posture::Open);
-            c.judge.packs.insert(
-                SECURITY_PACK.into(),
-                JudgePackConfig {
-                    notices,
-                    mode,
-                    ..Default::default()
-                },
-            );
+            c.judge
+                .packs
+                .insert(SECURITY_PACK.into(), JudgePackConfig { notices, mode });
         }
-    };
-    let capped = |c: &mut Config| {
-        c.policy.tools.insert("proc.run".into(), Posture::Open);
-        c.judge.max_mode = PackMode::Shadow;
     };
     let rigs = [
         rig_with(echoes(), Some(&jev), line(Some(false), None)).await,
-        rig_with(echoes(), Some(&jev), line(None, Some(PackMode::Shadow))).await,
-        rig_with(echoes(), Some(&jev), capped).await,
+        rig_with(echoes(), Some(&jev), line(None, Some(PackMode::Off))).await,
     ];
     for (i, r) in rigs.iter().enumerate() {
         let sid = session(&r.core, None);
         turn(&r.core, &sid, "say hi", None).await;
-        let judged = until_judged(&r.core.store, 1).await;
         settle().await;
+        assert_eq!(risky_asked(&jev), 0, "switch {i}");
         assert!(notices(&r.core.store).is_empty(), "switch {i}");
         assert!(posts(&r.core, "jev_notice").is_empty(), "switch {i}");
-        let v3 = judged
-            .iter()
-            .find(|j| j.data["pack"] == SECURITY_PACK)
-            .unwrap();
-        assert_eq!(v3.data["mode"], "shadow", "switch {i}");
         let h = r.core.health().judge.unwrap();
         assert_eq!(h.notices, "off", "switch {i}");
-        // Shadow: with the ladder's adoption under the config's ceiling once
-        // a judged point read it (`max_mode = "shadow"` reads it nowhere).
-        let shadow = format!("{SECURITY_PACK}: shadow");
+        let line = format!("{SECURITY_PACK}: {}", ["live", "off"][i]);
         assert!(
-            h.packs.iter().any(
-                |l| *l == shadow || l.starts_with(&format!("{shadow} (the config's ceiling; "))
-            ),
+            h.packs.iter().any(|l| l.starts_with(&line)),
             "{:?}",
             h.packs
         );
@@ -554,7 +570,7 @@ async fn a_runs_first_noise_label_counts_once() {
 }
 
 /// A ladder rollback of security.v3 stops its notices (batch 5's join,
-/// theseus-9j7x): an open call v3 scores 0.95 risky is judged in shadow and
+/// theseus-9j7x): an open call v3 would score 0.95 risky is not asked about and
 /// posts nothing, and health says the pack is rolled back and the notices
 /// off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -574,15 +590,10 @@ async fn a_ladder_rollback_of_v3_stops_its_notices() {
         .unwrap();
     let sid = session(&r.core, None);
     turn(&r.core, &sid, "say hi", None).await;
-    let judged = until_judged(&r.core.store, 1).await;
     settle().await;
+    assert_eq!(risky_asked(&jev), 0, "not asked");
     assert!(notices(&r.core.store).is_empty(), "no notice");
     assert!(posts(&r.core, "jev_notice").is_empty(), "no post");
-    let v3 = judged
-        .iter()
-        .find(|j| j.data["pack"] == SECURITY_PACK)
-        .unwrap();
-    assert_eq!(v3.data["mode"], "shadow");
     let h = r.core.health().judge.unwrap();
     assert_eq!(h.notices, "off");
     assert!(
