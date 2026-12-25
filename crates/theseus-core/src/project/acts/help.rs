@@ -49,7 +49,9 @@ pub struct Noted {
     pub due_at_ms: Option<u64>,
     pub help: Help,
     /// Only this, of a task that stood on his list before: when he asks to be reminded of it.
-    pub reminds: Option<u64>,
+    pub reminds: Option<RemindAt>,
+    /// He asked to be reminded of a task that stood on his list, and named no time: this holds where it has no reminder yet.
+    pub if_none: bool,
     /// The reminder that the turn set for it, by its execution and id: it is the task's own from now on, and that one goes.
     pub takes: Option<Wake>,
     /// What `help` goes by where it is assumed: it holds only while this still is.
@@ -70,13 +72,14 @@ pub fn noted(
     let mut asks: Vec<PlanAsk> = Vec::new();
     let mut taken: Vec<Wake> = Vec::new();
     for n in things {
-        if let (Some(id), Some(ms)) = (&n.task, n.reminds) {
+        if n.if_none && d.reminds(n.task.as_deref())? {
+            continue;
+        }
+        if let (Some(id), Some(r)) = (&n.task, n.reminds) {
             let open = by_id(&d.now, id).is_some_and(|t| !t.state.is_closed());
             if open && hand.is_his_word() {
                 // One that he holds stays silent, and is not promised: then the reminder of the turn's stands.
-                if d.help_to(id, HelpHow::Remind, Some(RemindAt::At(ms)))
-                    .is_ok()
-                {
+                if d.help_to(id, HelpHow::Remind, Some(r)).is_ok() {
                     taken.extend(d.takes_wake(id, n.takes.as_ref())?);
                 }
             }
@@ -91,7 +94,7 @@ pub fn noted(
                 // Ended, given away or answered since: nothing is asked of it.
                 let t = by_id(&d.now, id).filter(|t| !t.state.is_closed());
                 let free = t.is_some_and(|t| ToDo::of(&t.owner) != ToDo::Theseus);
-                if !free || d.beside(id)?.help.is_some() {
+                if !free || (d.beside(id)?.help.is_some() && !n.if_none) {
                     continue;
                 }
                 id.clone()
@@ -124,7 +127,8 @@ pub fn noted(
             d.look_into(&id)?;
         }
         let mut m = d.beside(&id)?;
-        m.help = Some(help);
+        // What was said of it before stands until he answers.
+        m.help = m.help.filter(|_| n.if_none).or(Some(help));
         // What is over the few that one message can ask about is kept.
         if !choices.is_empty() && asks.len() < help::ASKED {
             let t = d.get(&id)?;
@@ -326,6 +330,15 @@ impl Desk<'_> {
             ..Help::default()
         };
         Ok((kept, &n.choices))
+    }
+
+    /// Whether the task `id` reminds him already.
+    fn reminds(&self, id: Option<&str>) -> Result<bool, No> {
+        let Some(t) = id.and_then(|id| by_id(&self.now, id)) else {
+            return Ok(false);
+        };
+        let h = self.beside(&t.id)?.help;
+        Ok(help::reminds_at(h.as_ref(), t.due_at_ms).is_some_and(|ms| ms > self.w.now_ms))
     }
 
     /// The reminder `w`, that a turn set, is the one of `id` now, and says what it said.

@@ -710,6 +710,56 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
     }
 }
 
+/// KEY (review 10): he asks to be reminded of what stands on his list, and names no time: at its date where it has one ahead;
+/// else he is asked when.
+#[tokio::test(flavor = "multi_thread")]
+async fn to_be_reminded_of_a_task_on_his_list_needs_no_time() {
+    for dated in [true, false] {
+        let l = crate::wake::local(theseus_protocol::now_unix_ms() + 4 * 86_400_000);
+        let day = format!("{}-{:02}-{:02} 15:00", l.year, l.month, l.day);
+        let j = jev();
+        j.script("same", Jev::Noul(0.95));
+        let wants = Jev::Choice {
+            option: "remind".into(),
+            confidence: 0.95,
+        };
+        j.script("said", wants);
+        let mut one = thing("the dentist", "the dentist", "appointments");
+        one["there"] = json!("T1");
+        if dated {
+            one["when"] = json!(day);
+        }
+        let r = mentions(&j, form(&[one]), false);
+        let s = parent_session(&r.core);
+        let mut add = json!({"do": "add", "to": "inbox", "title": "Dentist", "owner": "owner"});
+        if dated {
+            add["due"] = json!(day);
+        }
+        his(&r, add).await;
+        let id = planned(&r).remove(0).id;
+        let keep = json!({"do": "edit", "id": id, "patch": {"help": "keep"}});
+        his(&r, keep).await;
+        assert!(reminders(&r).is_empty());
+        he_says(&r, &s, "I still have the dentist. Please remind me.").await;
+        until(&r, "it was looked at", || worked_through(&r)).await;
+        assert_eq!(planned(&r).len(), 1);
+        if dated {
+            until(&r, "its reminder", || reminders(&r) == ["⚑ Dentist"]).await;
+            let more = crate::project::more::get(&r.core.store, &id).unwrap();
+            let at = more.help.unwrap().remind;
+            assert_eq!(at, Some(theseus_protocol::help::RemindAt::Due));
+            continue;
+        }
+        let (c, a) = asked(&r);
+        assert_eq!(
+            (a.task.as_str(), a.choices[0].how),
+            (id.as_str(), HelpHow::Remind)
+        );
+        his(&r, answer(&c, &a, HelpHow::Remind)).await;
+        until(&r, "its reminder", || reminders(&r) == ["⚑ Dentist"]).await;
+    }
+}
+
 /// KEY (review 8): “at its time”, out of what he always answers, goes with the date where he moves it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reminder_at_its_time_goes_with_the_date() {

@@ -368,23 +368,20 @@ impl Core {
                 (i.remind, i.names_a_time, j.reminded) = (Some((w.at_ms, true)), true, true);
             }
             if !same.is_empty() {
-                let at = i.remind.filter(|(ms, _)| j.reminded && j.his && *ms > now);
-                let on_list: Vec<&String> = (same.iter().filter_map(|x| x.task.as_ref()))
-                    .filter(|id| read.before.contains(*id))
-                    .collect();
-                let of = same.iter().find_map(|x| x.task.clone());
-                match (&on_list[..], at) {
-                    // It stood on his list before, and now he says when to remind him of it.
-                    ([id], Some((ms, _))) if same.len() == 1 => {
-                        noted.push(Noted {
-                            task: Some((*id).clone()),
-                            title: i.title.clone(),
-                            reminds: Some(ms),
-                            takes,
-                            ..Noted::default()
-                        });
+                let before =
+                    |x: &&There| x.task.as_ref().is_some_and(|id| read.before.contains(id));
+                let on_list: Vec<&There> = same.iter().filter(before).collect();
+                match &on_list[..] {
+                    // It stood on his list before, and now he asks to be reminded of it.
+                    [one] if same.len() == 1 => {
+                        let n = self.again(&i, &j, one, (read, &known, &kinds), now);
+                        noted.extend(n.map(|n| Noted { takes, ..n }));
                     }
-                    ([], _) if i.names_a_time => times.extend(of.map(|id| (id, at))),
+                    [] if i.names_a_time => {
+                        let at = i.remind.filter(|(ms, _)| j.reminded && j.his && *ms > now);
+                        let of = same.iter().find_map(|x| x.task.clone());
+                        times.extend(of.map(|id| (id, at)));
+                    }
                     _ => {}
                 }
                 continue;
@@ -802,9 +799,55 @@ impl Core {
             due_at_ms: due.map(|(ms, _)| ms),
             help: h,
             reminds: None,
+            if_none: false,
             takes: None,
             assumes,
             choices,
+        })
+    }
+
+    /// What he asks of `t`, which stood on his list before: to be reminded at the time he names; with none, at its date; and
+    /// with no such date ahead, or a time that does not read, he is asked when.
+    fn again(
+        &self,
+        i: &Item,
+        j: &Judged,
+        t: &There,
+        (read, known, kinds): (&Read, &[theseus_protocol::help::Habit], &[String]),
+        now: u64,
+    ) -> Option<Noted> {
+        let named = i.remind.map(|(ms, _)| ms);
+        let named = named.filter(|ms| j.reminded && *ms > now);
+        if !j.his || (named.is_none() && j.said != Some(HelpHow::Remind)) {
+            return None;
+        }
+        let its = t.due.filter(|ms| *ms > now);
+        let said = i.due.map(|(ms, _)| ms).filter(|ms| j.dated && *ms > now);
+        let reminds = match named {
+            Some(ms) => Some(RemindAt::At(ms)),
+            None if i.names_a_time => None,
+            // The date that he says, where that is not the one it has.
+            None => match said.filter(|ms| its != Some(*ms)) {
+                Some(ms) => Some(RemindAt::At(ms)),
+                None => its.map(|_| RemindAt::Due),
+            },
+        };
+        let asked = match reminds {
+            Some(_) => Noted::default(),
+            None => {
+                let i = Item {
+                    task: t.task.clone(),
+                    ..i.clone()
+                };
+                self.noted(&i, j, (read, known, kinds), now)?
+            }
+        };
+        Some(Noted {
+            task: t.task.clone(),
+            title: i.title.clone(),
+            reminds,
+            if_none: named.is_none(),
+            ..asked
         })
     }
 
@@ -983,6 +1026,7 @@ fn near(title: &str, due: Option<(u64, bool)>, read: &Read) -> Vec<There> {
 }
 
 /// A thing to be judged.
+#[derive(Clone)]
 struct Item {
     /// The task the turn wrote down for it.
     task: Option<String>,
