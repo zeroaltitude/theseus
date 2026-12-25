@@ -668,6 +668,14 @@ async fn what_he_has_scheduled_is_on_his_list_with_the_reminder_the_turn_set() {
         assert_eq!(set()[0].1.due_at_ms, at.unwrap());
         assert!(at < t.due_at_ms);
         assert!(told(&r)[0].asks.is_empty());
+        // The words were for that time: with another date they go, and the reminder comes when it was to (seen live).
+        let later =
+            json!({"do": "edit", "id": t.id, "patch": {"due": format!("{} 22:00", day(5))}});
+        his(&r, later).await;
+        let w = set().remove(0).1;
+        let says = crate::project::remind::says(&r.core.store, &w, w.due_at_ms, 0);
+        assert_eq!(says.unwrap().as_deref(), Some("⚑ The dentist"));
+        assert_eq!(set()[0].1.due_at_ms, at.unwrap());
     }
 }
 
