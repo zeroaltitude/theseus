@@ -1,4 +1,4 @@
-// Jev's judgments (M5 23b) as the cockpit reads them: a `judge.call` row in short ("Jev (shadow): complete 0.93 ·
+// Jev's judgments (M5 23b) as the cockpit reads them: a `judge.call` row in short ("Jev (live): complete 0.93 ·
 // agrees"), each pack's calls, cost, and latency by workload class, and an answer's probabilities as bars. Pure, so
 // `npm test` runs it with node alone: it imports nothing but the protocol's types.
 import type { LedgerEntry } from '@protocol'
@@ -66,7 +66,7 @@ export function judged(r: LedgerEntry): Judged {
   }
 }
 
-/** The short line: `Jev (shadow): complete 0.93 · agrees`, or why there is no answer. */
+/** The short line: `Jev (live): complete 0.93 · agrees`, or why there is no answer. */
 export function line(j: Judged): string {
   const head = `Jev (${j.mode})`
   if (j.outcome === 'skipped') return `${head}: skipped · ${j.why}`

@@ -528,8 +528,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
   // ---- Judgment
   'judgment.main': e(
     'Show how Jev, the judge inside the loop, is doing, check by check.',
-    'One row per check (a named, versioned judgment such as loop.v3 or classify.v6): its level (shadow = Jev answers but nothing acts on it; live = Theseus acts on the answer) and version, its calls and cost, and the 50th and 95th-percentile time per class of work. Under the ontology check’s row, one line counts its judgments, the ones that acted (filed a category or attached a project), the ones that only asked, and the writes you took back, with the undo rate over the acts.',
-    'A check in shadow is being tested before it can act. Slow or costly judgments are paid for on every turn they run in.'),
+    'One row per check (a named, versioned judgment such as loop.v3 or classify.v6): its level (live = Jev is asked and Theseus acts on the answer; canary = so in a share of conversations; off = not asked) and version, its calls and cost, and the 50th and 95th-percentile time per class of work. Under the ontology check’s row, one line counts its judgments, the ones that acted (filed a category or attached a project), the ones that only asked, and the writes you took back, with the undo rate over the acts.',
+    'Every check that is asked decides something. Slow or costly judgments are paid for on every turn they run in.'),
   'judgment.log': e(
     'List the judgments Jev made, so you can find and read one.',
     'One row per judgment: its check, conversation, question and result, newest first. Filter by check, conversation or time; “N of M+” says more matched than were counted.',
@@ -539,9 +539,9 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'The judgment’s state as fields, and each answer as a probability bar; buttons let you label it right or wrong.',
     'Your labels teach the learning loop which calls were right. A confident wrong answer is the most useful to mark.'),
   'judgment.ladder': e(
-    'See how far each of Jev’s checks is trusted (watching only, or acting), and move it up or back.',
-    'One row per check (e.g. loop.v3 decides when to nudge an unfinished turn; classify.v6 sorts each message). Its badge says its level: shadow = Jev answers but nothing acts on it; live = Theseus acts on the answer. The rules under it are its safety limits (e.g. how many labels a day). Promote moves it one level up; Roll back moves it down at once.',
-    'A check only starts steering Theseus once it has proved itself in shadow. If one starts making bad calls, roll it back immediately; its earlier level is restored.'),
+    'See which of Jev’s checks are on, and turn one on or off.',
+    'One row per check (e.g. loop.v3 decides when to nudge an unfinished turn; classify.v6 sorts each message). Its badge says its level: live = Jev is asked and Theseus acts on the answer; canary = so in a share of conversations; off = not asked. The rules under it are its safety limits (e.g. how many labels a day). Promote turns it on, everywhere or for a share; Roll back turns it off at once.',
+    'If a check starts making bad calls, roll it back: it is asked no more until you promote it again.'),
   'judgment.versions': e(
     'Show the versions the learning loop wrote for each check.',
     'One lineage per check; pick any two versions to see what differs. Buttons promote or reject one.',

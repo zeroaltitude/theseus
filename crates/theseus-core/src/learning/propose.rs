@@ -1,7 +1,7 @@
 //! The learning loop (M5 25f; design §2.17): the owner's labels rewrite a
 //! pack's text. Nightly after the report (`learning::tender`), or now as
 //! the owner's act (`judge.learn`, `theseus judge learn <pack>`), for each
-//! lineage the step may rewrite (every wired root but `lineage::LEFT_ALONE`):
+//! lineage the step may rewrite (`lineage::REWRITTEN`):
 //!
 //! 1. **The errors.** The version standing in the root's place (its
 //!    parent) is read with its labels: an error is an owner's label
@@ -80,16 +80,6 @@ pub const CANARY_SHARE: f64 = 0.2;
 /// profile's own cap would reserve past the day's limit (Opus 5.5's whole
 /// output at its price is more than `writer_limit_usd_per_day`'s $2).
 pub const WRITER_MAX_TOKENS: u32 = 8192;
-
-/// The roots the loop rewrites: every wired version but those it leaves
-/// alone.
-pub fn roots() -> Vec<&'static str> {
-    crate::judge::WIRED
-        .iter()
-        .copied()
-        .filter(|n| !lineage::LEFT_ALONE.contains(n))
-        .collect()
-}
 
 /// `--split`: unix ms, an RFC 3339 time, a local day, or a duration ago.
 pub fn parse_split(s: &str, now: u64) -> anyhow::Result<u64> {
@@ -397,7 +387,7 @@ impl Core {
         let root = if name.contains('.') {
             self.runner.judge.root_of(name)
         } else {
-            let of: Vec<&str> = roots()
+            let of: Vec<&str> = lineage::REWRITTEN
                 .into_iter()
                 .filter(|n| crate::judge::ladder::id_of(n) == name)
                 .collect();
@@ -410,10 +400,10 @@ impl Core {
                 ),
             }
         };
-        if !roots().contains(&root.as_str()) {
+        if !lineage::REWRITTEN.contains(&root.as_str()) {
             bail!(
                 "the learning loop rewrites {}; not {root}",
-                roots().join(", ")
+                lineage::REWRITTEN.join(", ")
             );
         }
         Ok(root)
@@ -437,7 +427,7 @@ impl Core {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for root in roots() {
+        for root in lineage::REWRITTEN {
             if self.outbox.stopping() {
                 break;
             }
@@ -475,7 +465,7 @@ impl Core {
     /// What the writer spent today, across every lineage.
     fn writer_spent_today(&self, now: u64) -> Micros {
         let today = crate::judge::spend::local_day(now);
-        roots()
+        lineage::REWRITTEN
             .iter()
             .flat_map(|r| self.proposals(r).unwrap_or_default())
             .filter(|(at, _)| crate::judge::spend::local_day(*at) == today)

@@ -150,7 +150,7 @@ So the default is the card on every call. If you want an act to run without the 
   2. the conversation holds **outside text with no content verdict**: a tool's result, a page, a search,
      another person's message or a report (never your own words, never Theseus's replies) whose content check
      failed, was refused (the day's judge budget), could not be built, read the text only in part (too long),
-     or ran in shadow; or that has **no verdict at all**, whatever newer items say: still queued or being
+     or that has **no verdict at all**, whatever newer items say: still queued or being
      judged, a check a restart lost, text that arrived while content judgment was off (or with no judge), or
      text from before items kept their verdicts (issue 44). A newer verdict never speaks for an older item.
      So an act right after `rex_read` or `rex_list` usually asks until Jev's verdict on that screen lands. A

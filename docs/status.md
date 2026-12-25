@@ -300,7 +300,7 @@ follow.
 
 - **Jev's judgments** (`route.v8`, `classify.v4`, `rerank.v1`, `recall_cross.v1` and `security.v3`, live). Each message a person sends
   gets its model and effort, its class and its thread from Jev, waited for at most 300 ms on the owner's daemon (200 by
-  default); Jev's persona pick is recorded in shadow, and recall's order waits for `rerank.v1`. At the v1 benchmarks
+  default); with several personas Jev picks the one a message means, and recall's order waits for `rerank.v1`. At the v1 benchmarks
   (2026-10-18) Theseus paid the least of four harnesses for a solved task at high effort, level with Claude Code on
   the score. Still rough:
   - It sometimes calls a hard task routine and sends it to Haiku. On the 30 hardest tasks, every turn it called
@@ -362,8 +362,8 @@ follow.
     in the DM, with its size and `theseus thread split home@<place>` (undone by `thread unsplit`). Nothing splits on its own.
 - **Personas** (`[personas.<name>]`). Five are set up on the owner's daemon.
   - Addressing a persona by name (`name,`, `@name` or `/as name`) and binding one to a channel work live.
-  - Jev's per-message pick (the `persona` question of `route.v5` and `route.v6`) runs in shadow
-    (`[threads] persona_engage = "shadow"`) until its holdout.
+  - Jev's per-message pick (the route pack's `persona` question) decides, unless the message names one
+    (`[threads] persona_engage = "off"` stops it).
   - The personality exam (`bench/personality/`) is built and not yet published.
 
 ## Working today
@@ -409,11 +409,11 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
 - **Fast replies.** A greeting's reply shows on Discord as its model streams, the verdicts a turn waits on land
   inside their wait, and a trivial message routes to the small model from a 0.4 bar (Item 158). A trivial
   detour sends no recall and writes none (Item 161).
-- **Jev in the loop.** Every judgment pack runs beside the turn in shadow: the loop's stopping point, the gate's
-  safety call (`security.v1` and `security.v3`), each message's class and role, continuation, and a private
-  conversation's topics. Each judgment is marked in the trace, shown by `theseus judge show`, and counted in the
+- **Jev in the loop.** Every judgment decides something, or is not asked (issue 176): the loop's stopping point, the gate's
+  safety calls, each message's class, its model and effort, whether its work divides, and a private conversation's
+  topic. Each judgment is marked in the trace, shown by `theseus judge show`, and counted in the
   cockpit's Judgment section (Items 105, 119, 120,
-  121, 122 and 126). Three are live:
+  121, 122 and 126). Among them:
   - `route.v1`, above;
   - `rerank.v1`: Jev's order of recall goes in front of the model, waited for at most 300 ms (his setting; 200 by
     default), with a breaker of its own (Items 128 and 141);
@@ -431,7 +431,7 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
 - **Memory in every turn.** Recall runs live in front of the model, place-safe (a shared place recalls only its own
   sessions; a private one draws on every session), on the `baseline` arm, with `rerank.v1`'s order (Items
   99, 112 and 160). The memory pass after each turn labels
-  what was said and links duplicates and corrections, with `memory.v1` and `attribution.v1` in shadow (Item
+  what was said and links duplicates and corrections (Item
   136). A long session is compacted into summaries with a floor, on GLM-5.3 Flash by his routing
   table (the session's own model by default), and its
   context is assembled as recall, then the summary, then the tail (Item 131); the system header
@@ -809,11 +809,10 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
   stage's classifications with their questions, categories, bars and mode, one rubric whole, and a search of past
   judgments by time, channel, session, turn, call, classification or rubric, question and answer, band, label and the
   input's words. The same tool writes (bundle 245): a new version drafted from its whole text (stored beside the old,
-  standing nowhere until placed), a new classification asked in shadow and acted on by nothing, a removal that retires
+  standing nowhere until placed), a removal that retires
   without erasing, and a move on the ladder; making a version act, or turning off or loosening one that acts, is a card
   in the owner's DM. Since bundle 246 every classification a point asks takes a draft (each point asks the version
-  placed in its root's place, the route pack's included), and a classification can be created at every lifecycle stage,
-  asked in shadow beside the build's own there. No store format change.
+  placed in its root's place, the route pack's included). No store format change.
 - **2026-11: a card run whose model call fails retries the next night, not the next week** (theseus-kinfs;
   the release note theseus-4vsrz owed for it). `[card] every_days` (7 by default) is a floor measured from the
   *last run*, and until now a run that ended because its model call failed still stamped that floor — so a card

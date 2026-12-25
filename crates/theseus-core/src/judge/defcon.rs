@@ -80,7 +80,7 @@ impl JudgeService {
     /// Ask `defcon.v1` about the open signals. `None`: the judge did not answer (see the module).
     pub async fn judge_defcon(&self, input: DefconInput) -> Option<DefconVerdict> {
         // The version standing in defcon.v1's place (issue 118).
-        let name = self.placed_draft(PACK, SESSION);
+        let name = self.placed(PACK, SESSION);
         if self.mode_for(&name, SESSION).mode == PackMode::Off {
             return None;
         }

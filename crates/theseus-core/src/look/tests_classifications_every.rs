@@ -150,10 +150,9 @@ async fn a_route_draft_placed_in_its_roots_place_is_the_one_asked() {
     );
 }
 
-/// A version in a root's place is read as the root only when it was drafted on the owner's turn and his press made it
-/// act (bundle 246, review r1): a split draft that does not act gives the turn no split answer (so no fan-out cue), one put
-/// live does, a learned version the nightly loop moved live does not, and the root's own answer is read as always.
-/// An older shipped version is never the root.
+/// A version in a root's place is read as the root once it acts (bundle 246, review r1): a split draft that does
+/// not act gives the turn no split answer (so no fan-out cue), one put live does, and the root's own answer is read
+/// as always. An older shipped version is never the root.
 #[test]
 fn a_version_that_does_not_act_in_a_roots_place_is_never_read_as_the_root() {
     use crate::judge::inbound::{split_of, SPLIT_PACK};
@@ -184,17 +183,12 @@ fn a_version_that_does_not_act_in_a_roots_place_is_never_read_as_the_root() {
         &split("split.v101", Mode::Measured),
         SPLIT_PACK
     ));
-    // A version the nightly learning loop wrote and moved live is read by nothing, as before.
-    let mut learned = split("split.v102", Mode::Live);
-    learned.context = json!({});
-    assert_eq!(read(learned), None);
     assert!(!crate::judge::of_root("security.v5", "security.v6"));
     assert!(crate::judge::of_root("security.v101", "security.v6"));
 }
 
-/// A version the nightly learning loop wrote and moved live itself is never asked at a point that asked only its root
-/// before bundle 246 (heard's, here): there only a version drafted on the owner's turn stands, by his press. The
-/// points that asked placed versions before still take the loop's (`placed`).
+/// A version the nightly learning loop wrote and moved live itself is asked only where its answer is read
+/// (`lineage::REWRITTEN`), not at `heard`: there only a version drafted on the owner's turn stands, by his press.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_version_the_learning_loop_moved_is_never_asked_where_only_drafts_stand() {
     let jev = FakeJev::start().unwrap();
@@ -219,7 +213,6 @@ async fn a_version_the_learning_loop_moved_is_never_asked_where_only_drafts_stan
     c.promote_learned("heard.v101", "live", None, "prp_night", "replay", "n")
         .unwrap();
     let j = &c.runner.judge;
-    assert_eq!(j.placed_read("heard.v1", "ses_x"), "heard.v101");
     assert!(!j.drafted("heard.v101"));
-    assert_eq!(j.placed_draft("heard.v1", "ses_x"), "heard.v1");
+    assert_eq!(j.placed_read("heard.v1", "ses_x"), "heard.v1");
 }

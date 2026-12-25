@@ -173,7 +173,7 @@ impl JudgeService {
     /// under the config. The arms rule (32d): memory's mode decides what
     /// reaches the model, rerank's whether Jev orders it.
     pub fn rerank_mode(&self, session: &str) -> PackMode {
-        self.mode_for(&self.placed_draft(RERANK_PACK, session), session)
+        self.mode_for(&self.placed(RERANK_PACK, session), session)
             .mode
     }
 
@@ -181,7 +181,7 @@ impl JudgeService {
     /// only they may reach Jev).
     fn rerank_eligible(&self, r: &Recalled) -> Option<(Arc<Pack>, Vec<Candidate>)> {
         // The version standing in rerank.v1's place (issue 118).
-        let pack = self.pack(&self.placed_draft(RERANK_PACK, &r.session_id))?;
+        let pack = self.pack(&self.placed(RERANK_PACK, &r.session_id))?;
         let eligible = eligible(r.science.as_ref(), &r.asker(), &r.candidates, &r.params);
         (!eligible.is_empty()).then_some((pack, eligible))
     }

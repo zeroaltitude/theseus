@@ -174,8 +174,8 @@ async fn effort_work_and_split_are_each_replayed_over_their_own_labels() {
             "{pack}"
         );
     }
-    // split.v1 is wired (in shadow), and a cases run still replays it: it names no incumbent.
-    assert!(crate::judge::WIRED.iter().any(|n| *n == "split.v1"));
+    // split.v1 is wired, and a cases run still replays it: it names no incumbent.
+    assert!(crate::judge::WIRED.contains(&"split.v1"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

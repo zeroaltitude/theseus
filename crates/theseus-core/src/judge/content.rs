@@ -467,7 +467,7 @@ impl JudgeService {
             return;
         }
         // The version standing in content.v4's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if !self.mode_for(&name, session).on() || self.pack(&name).is_none() {
             return;
         }
@@ -1186,7 +1186,7 @@ async fn ask_once(
 ) -> Option<Vec<Landing>> {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let svc = me.upgrade()?;
-    let pack = svc.pack(&svc.placed_draft(PACK, session))?;
+    let pack = svc.pack(&svc.placed(PACK, session))?;
     let total = Duration::from_secs(svc.cfg.total_secs);
     let urgency = urgency_of(&items, total);
     let (day, queued, sid) = (today.clone(), items.clone(), session.to_string());

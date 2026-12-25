@@ -635,7 +635,7 @@ does. The design is [`design/rsi-plan.md`](design/rsi-plan.md); the rules are su
 2026-11-14 13:56 MST: "ship it as a new version, but put it into action
 immediately; only very rarely do we want live a/b tests"). The new version is named in `judge::WIRED` as `Live` and in
 its root's constant (`capture::PACK` for `directive.v3`, `CLASSIFY_PACK`); the old one stays embedded, its judgments
-under its own text; there is no shadow period and no ladder wait. A family whose rule counts events by the day (labels,
+under its own text; there is no trial period and no ladder wait: a judgment decides, or is not asked (issue 176). A family whose rule counts events by the day (labels,
 notices, pins) keeps those events per pack id, and a version with no row of its own counts all of the day's, its
 predecessor's included: so the new version is also adopted (`judge::ladder::adopt::ADOPTED`), and its live row starts
 its count (issue 101: directive.v3 landed on a day directive.v2's own rule had rolled v2 back).

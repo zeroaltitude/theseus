@@ -126,13 +126,10 @@ impl JudgeService {
             && !msg.own
             && !msg.node_id.is_empty()
             && self
-                .pack(&self.placed_draft(FOCUS_PACK, &msg.session_id))
+                .pack(&self.placed(FOCUS_PACK, &msg.session_id))
                 .is_some()
             && self
-                .mode_for(
-                    &self.placed_draft(FOCUS_PACK, &msg.session_id),
-                    &msg.session_id,
-                )
+                .mode_for(&self.placed(FOCUS_PACK, &msg.session_id), &msg.session_id)
                 .on()
     }
 
@@ -257,7 +254,7 @@ impl JudgeService {
         super::Beside,
     )> {
         // The version standing in focus.v1's place (issue 118).
-        let pack = self.pack(&self.placed_draft(FOCUS_PACK, &msg.session_id))?;
+        let pack = self.pack(&self.placed(FOCUS_PACK, &msg.session_id))?;
         let t0 = Instant::now();
         let (input, topics) = self.focus_input(msg);
         let (here, everywhere) = (
@@ -289,7 +286,7 @@ impl JudgeService {
         });
         // The row names its reader (issue 115).
         let mode = self.ask_mode(&pack.name(), &mut context);
-        context["read_by"] = json!(self.placed_draft(super::inbound::ROUTE_PACK, &msg.session_id));
+        context["read_by"] = json!(self.placed(super::inbound::ROUTE_PACK, &msg.session_id));
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(id);
         let need = built

@@ -9,6 +9,12 @@ run, or sent to Jev._
 
 **Status: sections 1 to 6 in order; the last line marks the document complete.**
 
+_**Since issue 176 (2026-12-24, the owner: nothing runs whose answer nobody uses)** there is no shadow rung. A
+judgment is on, and its answer decides something, or it is off, and it is not asked; a canary is on for its share of
+sessions and off in the rest; a rolled-back pack is off. The day's budget is one line, `[judge] limit_usd_per_day`.
+What is written below about shadow is how this was built, not how it runs. What went is in
+[retired-judge-questions.md](retired-judge-questions.md)._
+
 ### The key question, answered in brief
 
 - **Shadow to live** is one ladder per pack: `off → shadow → canary(share) → live`, with `rolled_back` as a

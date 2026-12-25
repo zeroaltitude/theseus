@@ -167,7 +167,7 @@ impl JudgeService {
         listed: Vec<(HeldPerson, String)>,
     ) -> Option<Judgment> {
         // The version standing in people_seen.v1's place (issue 118).
-        let name = self.placed_draft(SEEN_PACK, sid);
+        let name = self.placed(SEEN_PACK, sid);
         if self.mode_for(&name, sid).mode == PackMode::Off {
             return None;
         }

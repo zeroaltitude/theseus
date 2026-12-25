@@ -1680,8 +1680,11 @@ impl Config {
     pub fn parse(text: &str) -> Result<(Self, Vec<String>)> {
         let cfg = Self::from_toml(text).context("parsing config TOML")?;
         cfg.validate()?;
-        let mut warnings = retired_keys::warnings(&cfg.ignored_keys);
-        warnings.extend(cfg.reworded.iter().cloned());
+        let mut warnings = [
+            retired_keys::warnings(&cfg.ignored_keys),
+            cfg.reworded.clone(),
+        ]
+        .concat();
         warnings.extend(cfg.persona_warnings());
         warnings.extend(cfg.option_profile_warnings());
         warnings.extend(cfg.lsp.warnings());

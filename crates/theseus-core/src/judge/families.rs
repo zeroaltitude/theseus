@@ -69,7 +69,7 @@ impl JudgeService {
         f: Families,
     ) -> Option<oneshot::Receiver<Relevant>> {
         // The version standing in families.v1's place (issue 118).
-        let name = self.placed_draft(FAMILIES_PACK, &f.session_id);
+        let name = self.placed(FAMILIES_PACK, &f.session_id);
         if f.families.is_empty() || self.mode_for(&name, &f.session_id).mode == PackMode::Off {
             return None;
         }

@@ -512,8 +512,7 @@ async fn a_failing_jev_or_the_judge_off_leaves_the_request_unrouted() {
 /// row open the breaker, and this rig's message makes exactly five calls
 /// (route, effort, work, split and the batch). The turn once read the breaker
 /// at its first compile, so which side of the fifth failure that read fell on,
-/// a millisecond's width, decided `no_verdict` against `shadow` (a turn that
-/// began with the breaker open is `shadow`). Here the turn is held at its first
+/// a millisecond's width, decided what the turn said of it. Here the turn is held at its first
 /// compile until its own calls have opened the breaker, the order the test
 /// above met only by chance: the answer is the same either way.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -482,14 +482,9 @@ async fn each_switch_turns_the_pack_off_and_nothing_is_asked() {
     let line = |notices: Option<bool>, mode: Option<PackMode>| {
         move |c: &mut Config| {
             c.policy.tools.insert("proc.run".into(), Posture::Open);
-            c.judge.packs.insert(
-                SECURITY_PACK.into(),
-                JudgePackConfig {
-                    notices,
-                    mode,
-                    ..Default::default()
-                },
-            );
+            c.judge
+                .packs
+                .insert(SECURITY_PACK.into(), JudgePackConfig { notices, mode });
         }
     };
     let rigs = [

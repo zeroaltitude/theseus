@@ -134,7 +134,7 @@ impl Core {
         if !self
             .runner
             .judge
-            .pack_on(&self.runner.judge.placed_draft(PACK, ""))
+            .pack_on(&self.runner.judge.placed(PACK, ""))
         {
             out.stopped = Some(format!("{PACK} is off"));
             return Ok(out);

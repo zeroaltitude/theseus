@@ -48,28 +48,10 @@ pub fn key(name: &str) -> String {
     format!("pv_{name}")
 }
 
-/// The roots the learning loop rewrites: every wired version but those the
-/// step leaves alone (the route pack and rerank.v1, live with their own
-/// rollback rules; and the undo pack, an act gate's, issue 46; and `defcon.v1`, keel by the owner's design
-/// question 8: a rewording of it is proposed on a card and lands only with
-/// his keel acknowledgement, issue 87; and the three that decide whether a
-/// card is asked, `call_kind.v1`, `allow_said.v1` and `task_words.v1`, issues
-/// 98 and 176; and those whose points take only a version drafted on the
-/// owner's turn (`placed_draft`), so one the loop wrote would stand nowhere:
-/// the effort, the work and the focus). Only a wired root is a candidate, so
-/// a retired version needs no line here.
-pub const LEFT_ALONE: [&str; 10] = [
-    super::inbound::ROUTE_PACK,
-    "rerank.v1",
-    crate::config::UNDO_PACK,
-    super::defcon::PACK,
-    super::call_kind::PACK,
-    super::allow_said::PACK,
-    super::task_words::PACK,
-    super::inbound::EFFORT_PACK,
-    super::inbound::WORK_PACK,
-    super::focus::FOCUS_PACK,
-];
+/// The roots the learning loop rewrites: the two whose points read a version it wrote. Everywhere else a version
+/// stands only when the owner drafted it and pressed (issue 118), so one the loop wrote would be asked and not heard,
+/// or never asked (issue 176). So it never rewords an act gate, the route pack or `defcon.v1` (keel, issue 87).
+pub const REWRITTEN: [&str; 2] = [super::LOOP_PACK, super::gate::SECURITY_PACK];
 
 /// One learned version, read back.
 #[derive(Debug, Clone)]
@@ -256,7 +238,7 @@ impl super::JudgeService {
     /// The acting route pack when it asks `model` (route.v10, theseus-h66v4,
     /// where Jev chooses the model): the pack a background job is asked on.
     pub(crate) fn route_pack(&self) -> Option<Arc<Pack>> {
-        self.pack(&self.placed_draft(super::inbound::ROUTE_PACK, ""))
+        self.pack(&self.placed(super::inbound::ROUTE_PACK, ""))
             .filter(|p| super::route_facts::asks_model(p))
     }
 
@@ -285,8 +267,9 @@ impl super::JudgeService {
     }
 
     /// The version standing in `root`'s place for `session`: the newest
-    /// learned one the ladder placed (a canary's only in its canary arm),
-    /// else the root. A root with no learned version reads nothing more.
+    /// one the ladder placed (a canary's only in its canary arm), drafted on
+    /// the owner's turn or, at a [`REWRITTEN`] root, written by the learning
+    /// loop; else the root. A root with no learned version reads nothing more.
     /// Before the warm read it is the root, read from nothing
     /// (theseus-289c): a point never reads the lineage or the ladder.
     pub fn placed(&self, root: &str, session: &str) -> String {
@@ -294,32 +277,7 @@ impl super::JudgeService {
             return root.to_string();
         }
         for name in self.lineage.names_of_root(&self.store, root) {
-            let has_row = !self.ladder().rows_of(&name).iter().all(|r| r.declined);
-            let s = self.ladder().standing(&name);
-            if !is_placed(s.rung, has_row) {
-                continue;
-            }
-            if s.rung == Rung::Canary
-                && theseus_judge::learn::arm(session, &name, s.share.unwrap_or(0.0))
-                    == theseus_judge::learn::Arm::Control
-            {
-                continue;
-            }
-            return name;
-        }
-        root.to_string()
-    }
-
-    /// [`JudgeService::placed`] for the points that, before bundle 246, asked only the version code names: the
-    /// version standing in `root`'s place when it was DRAFTED on the owner's turn (issue 118), and his press put it
-    /// there; else the root. A version the nightly learning loop wrote and moved is never asked at these points, as
-    /// it never was: the loop moves its own versions without the owner (bundle 246, review r1).
-    pub fn placed_draft(&self, root: &str, session: &str) -> String {
-        if !self.cfg.enabled || !self.ladder_read() {
-            return root.to_string();
-        }
-        for name in self.lineage.names_of_root(&self.store, root) {
-            if !self.drafted(&name) {
+            if !REWRITTEN.contains(&root) && !self.drafted(&name) {
                 continue;
             }
             let has_row = !self.ladder().rows_of(&name).iter().all(|r| r.declined);

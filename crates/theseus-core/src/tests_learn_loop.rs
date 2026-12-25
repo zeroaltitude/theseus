@@ -771,29 +771,16 @@ async fn a_machine_label_trains_but_never_enters_the_holdout() {
     assert_eq!(p.new_errors, 10, "{p:?}");
 }
 
-/// The learning loop never rewrites the acting route pack, whatever version it is: `LEFT_ALONE` names it by
-/// its constant, so a new route version cannot slip into the roots the loop rewrites (issue 46).
+/// The learning loop rewrites only a root whose point reads the version it wrote (issue 176), so never the route pack,
+/// the rerank, or an act gate's (issue 46).
 #[test]
-fn the_learning_loop_never_rewrites_the_acting_route_pack() {
-    let route = crate::judge::inbound::ROUTE_PACK;
-    assert_eq!(
-        crate::judge::wired_mode(route),
-        crate::config::PackMode::Live
-    );
-    let roots = crate::learning::propose::roots();
-    assert!(!roots.contains(&route), "{route} in {roots:?}");
-    assert!(!roots.contains(&"rerank.v1"), "{roots:?}");
-}
-
-/// The learning loop never rewrites the undo pack (issue 46). A learned version in its root's
-/// place (`JudgeService::placed`) could switch the reversibility hold off. `LEFT_ALONE` names the undo pack by its constant.
-#[test]
-fn the_learning_loop_never_rewrites_the_undo_pack() {
-    let undo = crate::config::UNDO_PACK;
-    assert_eq!(
-        crate::judge::wired_mode(undo),
-        crate::config::PackMode::Live
-    );
-    let roots = crate::learning::propose::roots();
-    assert!(!roots.contains(&undo), "{undo} in {roots:?}");
+fn the_learning_loop_rewrites_only_what_is_read() {
+    use crate::judge::lineage::REWRITTEN;
+    assert_eq!(REWRITTEN, [crate::judge::LOOP_PACK, SECURITY_PACK]);
+    for root in REWRITTEN {
+        assert_eq!(
+            crate::judge::wired_mode(root),
+            crate::config::PackMode::Live
+        );
+    }
 }

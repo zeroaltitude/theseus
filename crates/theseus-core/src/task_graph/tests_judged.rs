@@ -1,9 +1,7 @@
 //! The three things decision 6 needs before it may act (issue 44): the
 //! judge's typed answer, evidence from the turn's admitted inputs, and the
-//! one-use receipt; and the shadow the new pack starts in. Through the
-//! tool's own path, a clean narrowing in his own words is recorded as what
-//! it WOULD do and keeps its card in shadow, applies once when its judge
-//! acts, and a replay, text from outside, or an agent's process at the
+//! one-use receipt. Through the tool's own path, a clean narrowing in his
+//! own words applies once, told and with Undo (issue 176), and a replay, text from outside, or an agent's process at the
 //! terminal keeps the card.
 
 use std::sync::{Arc, Mutex};
@@ -527,8 +525,8 @@ async fn with_its_judge_off_his_narrowing_keeps_its_card() {
     assert!(receipt(&core.store, node).unwrap().is_none());
 }
 
-/// With its judge acting, his clean narrowing applies at once, without a
-/// card, and spends the message's receipt; a second change from the same
+/// His clean narrowing applies at once, without a card, is told with an Undo
+/// that takes it back, and spends the message's receipt; a second change from the same
 /// message keeps its card.
 #[tokio::test]
 async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
@@ -538,7 +536,6 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     let said = "make it the north side only";
     let new = format!("{}; {said}", before.objective);
     let again = json!({"id": TASK, "version": 2, "patch": {"objective": format!("{new}; {said}")}, "kind": "narrows"});
-    ladder_row(&core.store, "live");
     model.next(
         &first.session_id,
         vec![narrow(&new), again],
@@ -565,6 +562,15 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     let rows = proposed(&core);
     assert_eq!(rows.len(), 1, "the second waits on a card: {rows:?}");
     assert_eq!(core.confirm_list().unwrap().len(), 1, "one card asks");
+    // Told, as every change of a task is, and his to take back.
+    let told = crate::project::kept::changes(&core.store, &|_| false).unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let undo = theseus_protocol::plan::PlanAct::Undo { id: told[0].undo() };
+    core.project_act(&theseus_protocol::plan::PlanActParams::of(undo), "cli")
+        .await
+        .unwrap();
+    let back = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
+    assert_eq!(back.objective, before.objective, "taken back");
 }
 
 /// A page the session read before his message, and an agent's process at

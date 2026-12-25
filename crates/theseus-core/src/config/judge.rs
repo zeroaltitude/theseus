@@ -214,8 +214,7 @@ pub const PREVIOUS_NOTICES_PACKS: &[&str] = crate::judge::gate::PREVIOUS;
 /// The pack `reversibility` switches: `undo.v3` (issue 97; `undo.v2` with a post
 /// the calling account can itself take back told apart from a send that arrives
 /// for good, and a `sends` question for the card's words), whose learned versions
-/// its line binds too (`JudgeService::capped_by_root`). The learning loop leaves
-/// it alone (`judge::lineage::LEFT_ALONE`).
+/// its line binds too (`JudgeService::capped_by_root`).
 pub const UNDO_PACK: &str = "undo.v3";
 
 fn key_secret() -> String {

@@ -158,7 +158,7 @@ impl Core {
         match self
             .runner
             .judge
-            .pack_on(&self.runner.judge.placed_draft(PACK, ""))
+            .pack_on(&self.runner.judge.placed(PACK, ""))
         {
             true => self.sweep_sessions(from_ms, now, cap, &mut out).await?,
             false => out.stopped = Some(format!("{PACK} is off")),

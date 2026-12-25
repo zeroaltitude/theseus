@@ -69,7 +69,7 @@ impl JudgeService {
     /// Dropping the future leaves the call to finish and be recorded.
     pub async fn judge_heard(&self, session: &str, input: HeardInput) -> Option<HeardVerdict> {
         // The version standing in heard.v1's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }

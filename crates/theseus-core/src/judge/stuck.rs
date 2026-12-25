@@ -23,7 +23,7 @@ impl JudgeService {
         input: StuckInput,
     ) -> Option<bool> {
         // The version standing in stuck.v1's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off || self.jev_unreachable() {
             return None;
         }

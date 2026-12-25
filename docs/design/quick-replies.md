@@ -19,7 +19,7 @@ route.v21 is route.v20 with two questions added, asked in the same call as `mode
 
 Neither decides the pack. `judge::quick` reads them from the route judgment, and only where they can act:
 
-- the judgment acts (not shadow) and was answered;
+- the judgment acts and was answered;
 - each answer is at its question's `confirm` bar (0.60) or over it;
 - the verdict is this turn's own (not a late one carried from an earlier message);
 - the turn is neither pinned nor steered. A pinned turn is not asked them at all

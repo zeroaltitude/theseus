@@ -56,7 +56,8 @@ small model and a hard refactor to a large one at high effort, and the answer to
 - **A refusal costs money.** On `stop_reason == "refusal"` the turn switches to a fallback model and keeps the rest
   of the turn there (`crates/theseus-core/src/turn/fallback_step.rs`). On the 2026-10-27 MAX run 35 of 90 trials
   hit it, and 71% of the cell's spend came after the switch. The fix is in 1.0.4.
-- The persona pick runs in shadow: it is recorded, and the persona that answered last keeps answering.
+- With several personas, Jev reads which one a message means, unless you name one. `[threads] persona_engage = "off"`
+  stops it asking.
 - Each judgment is about a tenth of a second and a small fraction of a cent; a turn makes several.
 
 ## What is coming

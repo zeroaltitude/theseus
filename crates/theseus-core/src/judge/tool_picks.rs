@@ -57,7 +57,7 @@ impl JudgeService {
     /// Start `tools.v1` about `p`'s tools and hand back where its probabilities land; none when there is nothing
     /// to ask, the pack is off, or Jev is known unreachable. The turn's trace gets the judgment's mark.
     pub fn tools_start(&self, trace: &mut Trace, p: Picks) -> Option<oneshot::Receiver<Probs>> {
-        let name = self.placed_draft(PACK, &p.session_id);
+        let name = self.placed(PACK, &p.session_id);
         if p.tools.is_empty() || self.mode_for(&name, &p.session_id).mode == PackMode::Off {
             return None;
         }
@@ -142,7 +142,7 @@ impl JudgeService {
     /// The warm-up's pack and its small question, read once the key is there; none with the pack off or Jev known
     /// unreachable.
     fn warm_ask(&self) -> Option<(Arc<Pack>, Picks)> {
-        let name = self.placed_draft(PACK, WARM_SESSION);
+        let name = self.placed(PACK, WARM_SESSION);
         if self.jev_unreachable() || self.mode_for(&name, WARM_SESSION).mode == PackMode::Off {
             return None;
         }

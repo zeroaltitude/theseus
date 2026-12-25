@@ -58,8 +58,7 @@ message is for: a router places it, and asks in one line when it cannot tell.
 
 ## The limits today
 
-- Jev's per-message persona pick runs in shadow: its pick is recorded, and the persona that answered last keeps
-  answering until the pick is shown to be right.
+- Jev picks the persona of a message that names none; an unsure pick leaves the one that answered last.
 - The personality exam (`bench/personality/`) and the thread benchmark (`bench/threads/`) are built and have not
   been run on the real model.
 - A place's home that grows past `[threads] home_warn_percent` of the model's window tells you once; nothing

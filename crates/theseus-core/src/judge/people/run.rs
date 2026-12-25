@@ -344,7 +344,7 @@ impl JudgeService {
         o: &Ontology,
     ) -> (Vec<String>, Micros, bool) {
         // The version standing in people's place (issue 118).
-        let name = self.placed_draft(PACK, sid);
+        let name = self.placed(PACK, sid);
         if kept.is_empty() || self.mode_for(&name, sid).mode == PackMode::Off {
             return (Vec::new(), 0, false);
         }

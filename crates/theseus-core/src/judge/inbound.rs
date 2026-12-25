@@ -448,12 +448,7 @@ impl JudgeService {
                 SPLIT_PACK => !msg.task && !msg.joined,
                 _ => true,
             })
-            // The route lane's three asked only their roots before bundle 246, so they take only a version drafted on
-            // the owner's turn; the others take any placed version, as before.
-            .map(|root| match *root {
-                ROUTE_PACK | EFFORT_PACK | WORK_PACK => self.placed_draft(root, &msg.session_id),
-                _ => self.placed(root, &msg.session_id),
-            })
+            .map(|root| self.placed(root, &msg.session_id))
             .filter(|p| self.mode_for(p, &msg.session_id).on())
             .filter_map(|p| Some((self.pack(&p)?, theseus_judge::judge::new_id())))
             .collect()
