@@ -8,4 +8,8 @@ export type RoutineEditResult = { routine: RoutineInfo,
 /**
  * `run_now`: the run's task.
  */
-task?: string, };
+task?: string, 
+/**
+ * `run_now` and `try` of a project's weekly review, which opens no task: what came of it.
+ */
+said?: string, };
