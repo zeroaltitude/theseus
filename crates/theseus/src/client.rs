@@ -396,6 +396,7 @@ pub const OPERATORS: [(&str, &str); 119] = [
     (method::LIST_CLEAR, "theseus tui"),
     (method::LIST_UNCLEAR, "theseus tui"),
     (method::LIST_KEEP, "theseus tasks --keep"),
+    (method::LIST_KEPT, "theseus tasks --keep"),
     (method::STANDING_ADD, "theseus standing add"),
     (method::PROJECT_TRUST, "theseus project trust"),
     (method::UNDO_ALLOW, "theseus undo allow"),

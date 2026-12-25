@@ -102,6 +102,7 @@ impl World {
                 day: &day,
                 does: &|_, _| None,
                 mask: &|s| s.replace("hush", "[redacted]"),
+                midnight: &midnight,
             },
         )
     }
@@ -129,6 +130,7 @@ fn each_task_is_told_once_where_it_belongs() {
         ),
         (task("late", Some(MON - HOUR)), yours()),
         (task("later", Some(MON - 30 * HOUR)), yours()),
+        (task("at_midnight", Some(MON - DAY)), yours()),
         (
             task("run", None),
             Some(stage(Stage::InProgress, false, true)),
@@ -148,9 +150,9 @@ fn each_task_is_told_once_where_it_belongs() {
     let t = w.days(MON + 10 * HOUR, 2);
     assert_eq!(ids(&t.days[0].items), ["early", "noon"]);
     assert_eq!(ids(&t.days[1].items), ["tomorrow"]);
-    assert_eq!(ids(&t.late), ["late", "later"]);
+    assert_eq!(ids(&t.late), ["late", "later", "at_midnight"]);
     let late: Vec<_> = t.late.iter().map(|i| i.late_days).collect();
-    assert_eq!(late, [Some(1), Some(2)]);
+    assert_eq!(late, [Some(1), Some(2), Some(1)]);
     assert_eq!(ids(&t.working), ["run"]);
     assert_eq!(ids(&t.asks), ["farasks", "asks"]);
     assert_eq!(t.days[0].day, format!("day-{}", MON / DAY));
@@ -198,8 +200,14 @@ fn a_start_and_a_date_are_each_on_their_day() {
     assert_eq!(on(1), [("two", false, Some("01:00"))]);
     assert_eq!(
         t.days[0].items[0].line(80),
-        "from 03:00 ONE: Theseus reminds you"
+        "from 03:00, due 05:00 ONE: Theseus reminds you"
     );
+    // Its reminder comes when it is due, on the other day.
+    assert_eq!(t.days[0].items[2].line(80), "from 09:00 TWO: yours");
+    // Once it has begun, what is ahead of it is that it is due.
+    let t = w.days(MON + 4 * HOUR, 1);
+    let one = t.days[0].items.iter().find(|i| i.id == "one").unwrap();
+    assert_eq!(one.line(80), "05:00 ONE: Theseus reminds you");
 }
 
 /// A milestone of an open project is on its day; one of a project that is closed is on none.
@@ -238,6 +246,10 @@ fn a_reminder_is_a_line_unless_it_is_a_tasks_or_repeats() {
     w.wakes = vec![
         reminder("wak_own", "Take the bread out", MON + 7 * HOUR),
         reminder("wak_task", "⚑ Ring the dentist", MON + 8 * HOUR),
+        WakeInfo {
+            paused: true,
+            ..reminder("wak_held", "Air the sails", MON + 8 * HOUR)
+        },
         daily,
         run,
         reminder("wak_next", "Bins", MON + 2 * DAY),
@@ -252,7 +264,8 @@ fn a_reminder_is_a_line_unless_it_is_a_tasks_or_repeats() {
 }
 
 /// Events: the all-day ones first, then by the clock; one over midnight is on both days with what is of each; two at one
-/// time are marked, one that begins as the other ends is not; a declined one is left out, and one in two calendars is one.
+/// time are marked, one that begins as the other ends is not; a declined one is left out, one in two calendars is one, and
+/// two of one calendar are two, whatever they are called.
 #[test]
 fn a_days_events_are_in_order_and_say_what_is_of_this_day() {
     let mut declined = event("no", MON + 9 * HOUR, MON + 10 * HOUR);
@@ -279,6 +292,14 @@ fn a_days_events_are_in_order_and_say_what_is_of_this_day() {
             .map(|e| (format!("{} {}", e.at, e.event.key), e.clash))
             .collect()
     };
+    let review = |key: &str| CalendarEvent {
+        title: Some("Review".into()),
+        ..event(key, MON, MON + HOUR)
+    };
+    let two = World::new(vec![]).calendar("Home", vec![review("r1"), review("r2")]);
+    let two = two.days(MON, 1);
+    assert_eq!(two.days[0].events.len(), 2);
+    assert!(two.days[0].events.iter().all(|e| e.clash));
     let on = |s: &str, c| (s.to_string(), c);
     assert_eq!(
         said(0),
@@ -319,8 +340,16 @@ fn what_theseus_does_is_said_in_a_few_words() {
         owner: "theseus".into(),
         ..task("a", Some(MON))
     };
-    let say =
-        |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), t.due_at_ms.is_some());
+    let due = On::Due { begun: false };
+    let say = |t: &TaskRecord, s: Stage, run: bool| does(t, &stage(s, false, run), due);
+    let at = |t: &TaskRecord, on: On| does(t, &stage(Stage::Scheduled, false, false), on);
+    assert_eq!(at(&his, On::Start), "yours");
+    assert_eq!(at(&his, On::Both), "Theseus reminds you");
+    assert_eq!(at(&its, On::Start), "Theseus starts on it");
+    assert_eq!(
+        at(&its, On::Due { begun: true }),
+        "Theseus is to be done by then"
+    );
     assert_eq!(say(&his, Stage::Scheduled, false), "Theseus reminds you");
     assert_eq!(say(&its, Stage::Scheduled, false), "Theseus starts on it");
     assert_eq!(say(&its, Stage::InProgress, true), "Theseus is on it");

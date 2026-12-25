@@ -15,7 +15,10 @@
 
 use theseus_core::exits::Exits;
 use twilight_model::application::interaction::Interaction;
-use twilight_model::channel::message::AllowedMentions;
+use twilight_model::channel::message::{AllowedMentions, MessageFlags};
+use twilight_model::http::interaction::{
+    InteractionResponse, InteractionResponseData, InteractionResponseType,
+};
 
 use super::Shared;
 use crate::render::clip;
@@ -30,6 +33,29 @@ pub(super) fn leaving(exits: &Exits, text: &str) -> String {
 }
 
 impl Shared {
+    /// A command that may take longer than Discord waits: acknowledged at once, for him alone; [`Shared::finish_command`]
+    /// answers it.
+    pub(super) async fn defer(&self, i: &Interaction, what: &str) {
+        // Acknowledged at once, ephemeral: the flag on the deferral is what
+        // the later edit keeps.
+        let deferred = InteractionResponse {
+            kind: InteractionResponseType::DeferredChannelMessageWithSource,
+            data: Some(InteractionResponseData {
+                flags: Some(MessageFlags::EPHEMERAL),
+                allowed_mentions: Some(AllowedMentions::default()),
+                ..Default::default()
+            }),
+        };
+        if let Err(e) = self
+            .http
+            .interaction(i.application_id)
+            .create_response(i.id, &i.token, &deferred)
+            .await
+        {
+            self.board.error(what, None, e);
+        }
+    }
+
     /// Edit `text` into the reply to `i` (already acknowledged). `what` names
     /// the command in the board's error when Discord refuses it.
     pub(super) async fn finish_command(&self, i: &Interaction, text: &str, what: &str) {

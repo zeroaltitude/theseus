@@ -56,6 +56,7 @@ test('what cannot be is said, and where he began says nothing', () => {
 test('several go in one act, a part with its whole and not twice', () => {
   const d = drop(['chart', 'ink', 'milk'], 'into', 'harbour')
   assert.deepEqual('act' in d && d.act, { do: 'move', ids: ['chart', 'milk'], to: 'harbour' })
+  assert.deepEqual('act' in d && d.seen.map((r) => r.id), ['chart', 'milk', 'ink', 'harbour'], 'the part too: where it has gone elsewhere since, nothing moves')
 })
 
 test('no deeper than the daemon lets tasks hang, counting what hangs under it', () => {
@@ -221,6 +222,19 @@ test('by keyboard: Alt with the arrows moves the open task one place, Alt with H
   await b.until(`document.querySelector('[data-col="main"] .wk-lines[data-ordered] > [data-line]').dataset.line === 'tsk_compass'`)
   assert.deepEqual(sent().map((a) => a.do), ['order', 'order'])
 }))
+
+test('by keyboard, of two open tasks the one the focus is in; from another list, none', { skip }, () => on('/work?view=inbox&sel=tsk_compass&beside=tsk_oars', '[data-col="beside"] .pl-order button', async (sent) => {
+  const key = async (key: string) => { for (const type of ['keyDown', 'keyUp']) await b.send('Input.dispatchKeyEvent', { type, key, modifiers: 1 }) }
+  await b.eval(`document.querySelector('[data-col="rail"] [data-into="tsk_birds"]').focus()`)
+  await key('ArrowUp')
+  await b.settle(80)
+  assert.deepEqual(sent(), [])
+  await b.eval(`[...document.querySelectorAll('[data-col="beside"] .pl-order button')].find((x) => !x.disabled).focus()`)
+  await key('ArrowDown')
+  for (let i = 0; i < 40 && !sent().length; i++) await b.settle(50)
+  const [act] = sent()
+  assert.ok(act.do === 'order' && act.id === 'tsk_oars', JSON.stringify(act))
+}, [2560, 1280, false]))
 
 test('on its page: which place it has here, and one press for a place up, down or to the top', { skip }, () => on('/work?view=inbox&sel=tsk_compass', '[data-col="item"] .pl-order', async (sent) => {
   const press = (words: string) => b.eval(`[...document.querySelectorAll('[data-col="item"] .pl-order button')].find((x) => x.textContent.trim() === '${words}' && !x.disabled).click()`)

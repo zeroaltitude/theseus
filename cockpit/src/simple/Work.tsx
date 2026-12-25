@@ -246,7 +246,7 @@ export default function SimpleWork() {
       {linked && failed && <div role="status" className="sf-say">Part of this could not be read, so what is shown may be old or missing: {(failed as Error).message}</div>}
       {linked && error && <div role="status" className="sf-say">What works right now could not be read, so states may be behind: {error}</div>}
       <GoTo.Provider value={goTo}>
-      <DragPlan records={drawn} his={stages ?? NOBODY} next={next} projects={projects} looked={project} open={picked ? e?.record?.id : undefined} chosen={chosenIds} onDone={c.clear}>
+      <DragPlan records={drawn} his={stages ?? NOBODY} next={next} projects={projects} looked={project} open={picked ? e?.record?.id : undefined} beside={b?.record?.id} chosen={chosenIds} onDone={c.clear}>
       <Columns page="work" handle={grid} level={level} className={[b && more && 'has-beside', holding && 'is-holding'].filter(Boolean).join(' ') || undefined}>
         <Col id="rail" name="Projects" grip>
           <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />

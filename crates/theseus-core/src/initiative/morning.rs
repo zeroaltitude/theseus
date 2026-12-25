@@ -24,7 +24,7 @@ use super::lines::Line;
 use super::morning_day::{fitted, MorningDay};
 use super::morning_google::Day;
 use super::speak::{headed, Facts, Spoken};
-use crate::project::told::Word;
+use crate::project::told::{Word, LOOKED};
 use crate::rpc::Core;
 use crate::wake::local;
 
@@ -46,7 +46,9 @@ impl Core {
     /// Whether it is morning still, by the hour he set.
     pub fn is_morning(&self) -> bool {
         let first = self.cfg.initiative.morning_hour;
-        (first..first + HOURS).contains(&local(theseus_protocol::now_unix_ms()).hour)
+        // The day's last hour is left for what no note could say (`tell_plan_if_due`).
+        let end = (first + HOURS).min(23).max(first + 1);
+        (first..end).contains(&local(theseus_protocol::now_unix_ms()).hour)
     }
 
     /// Whether what is late or stuck is the morning note's to say: one may still go today.
@@ -234,11 +236,13 @@ impl Core {
         });
         // Under the plan's lock from what is owed until it is written as said.
         let _plan = self.store.lock_task(crate::project::acts::LOCK);
-        let owed = self.plan_owed_words().unwrap_or_else(|e| {
+        let owed = self.plan_owed_words();
+        if let Err(e) = &owed {
             tracing::warn!(error = %format!("{e:#}"), "what is late or stuck was not read");
-            Vec::new()
-        });
-        let owed: Vec<Word> = (owed.into_iter())
+        }
+        // Looked at here, it is not looked at again today; what does not fit is said tomorrow.
+        let looked = owed.is_ok();
+        let owed: Vec<Word> = (owed.unwrap_or_default().into_iter())
             .map(|w| Word {
                 title: self.tools.scrubber.scrub(&w.title).0,
                 what: self.tools.scrubber.scrub(&w.what).0,
@@ -246,24 +250,35 @@ impl Core {
             })
             .collect();
         let today = MorningDay::of(&read, now, &|_| false, &owed);
-        let mark = NewRecord::json(kinds::META, Some(MARK), &json!(day));
-        let written = mark.and_then(|mark| {
+        let marks = || -> anyhow::Result<Vec<NewRecord>> {
+            let mut m = vec![NewRecord::json(kinds::META, Some(MARK), &json!(day))?];
+            if looked {
+                m.push(NewRecord::json(kinds::META, Some(LOOKED), &json!(day))?);
+            }
+            Ok(m)
+        };
+        let written = marks().and_then(|mut marks| {
             if facts.is_none() && !today.brings {
-                return self.store.append(&[mark]).map(drop);
+                return self.store.append(&marks).map(drop);
             }
             let mut before = vec![std::mem::take(&mut spoken.text)];
-            before.extend([ontology.join("\n"), folded.lines().join("\n")]);
+            let started = folded.lines().join("\n");
+            before.extend([ontology.join("\n"), started.clone()]);
             before.retain(|p| !p.is_empty());
             let head = headed("morning", "").encode_utf16().count() + 1;
             let (text, said) = fitted(&before.join("\n\n"), &today, head);
             spoken.text = text;
             // His events and his tasks reach his direct messages, and no other place and no ledger row.
             let private = !today.is_empty();
-            self.initiative_post_with("morning", &spoken, private, |post| match said {
-                0 => Ok(vec![mark]),
-                n => Ok(vec![mark, self.plan_words_said(&owed[..n], post)?]),
+            // Said only where the whole of it is in the note: else it is in the next.
+            let told = spoken.text.contains(&started);
+            self.initiative_post_with("morning", &spoken, private, |post| {
+                if said > 0 {
+                    marks.push(self.plan_words_said(&owed[..said], post)?);
+                }
+                Ok(marks)
             })?;
-            if !folded.is_empty() {
+            if !folded.is_empty() && told {
                 self.folded_told(&folded);
             }
             Ok(())

@@ -493,13 +493,13 @@ impl Place {
     /// `/tasks`' message, new (`kind` 4) or drawn again in its place (7).
     async fn tasks_drawn(&self, i: &Interaction, show: Show, kind: u8) {
         let s = &self.shared;
-        let mut p = s.tasks.project(&self.session_id).shown(show);
+        let kept = self.kept_open(i).await;
+        let mut p = (s.tasks.project(&self.session_id)).shown(show, kept.unwrap_or_default());
         let exits = &s.core.exits;
         p.needs = crate::render::leaving::copy(exits, &p.needs).unwrap_or_default();
         p.working = crate::render::leaving::copy(exits, &p.working).unwrap_or_default();
         p.done = crate::render::leaving::copy(exits, &p.done).unwrap_or_default();
         p.panels = crate::render::leaving::copy(exits, &p.panels).unwrap_or_default();
-        let kept = self.kept_open(i).await;
         let (history, drawers) = self.history(show, kept.unwrap_or_default()).await;
         let places = s.task_places(p.views(), &self.target);
         let parts = Parts {

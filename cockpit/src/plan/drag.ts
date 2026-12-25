@@ -64,7 +64,9 @@ export function dropOn(chosen: readonly TaskRecord[], spot: Spot, by: Records, h
   if (at && (at.session || isEnded(at))) return { no: at.session ? 'a run holds no tasks of yours' : 'it has ended' }
   if (at && (at.kind ?? 'item') === 'item' && !(at.id in his)) return { no: 'that is an agent’s own list' }
   if (inside(spot.id, held, by)) return { no: held.some((r) => r.id === spot.id) ? '' : 'it hangs under what you hold' }
-  const seen = [...held, ...above(spot.id, by)]
+  // One that he chose under another goes with it, for as long as it still hangs there: the way from each to the top one.
+  const ways = chosen.flatMap((r) => { const up = above(r.id, by); return up.slice(0, up.findIndex((x) => held.some((h) => h.id === x.id)) + 1) })
+  const seen = [...new Set([...held, ...ways, ...above(spot.id, by)])]
   const deep = (over: string) => depthUnder(over, by) + Math.max(...held.map((r) => heightOf(r, by))) > DEEPEST
   if (spot.kind === 'into') {
     if (held.every((r) => overOf(r, by) === spot.id)) return { no: 'it is there already' }

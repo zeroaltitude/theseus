@@ -59,6 +59,10 @@ pub struct DayItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub at: Option<String>,
+    /// `17:00`, where that time is its start and it is due later on the same day.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub due: Option<String>,
     /// How many days late it is, for one that is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -83,9 +87,10 @@ impl DayItem {
 
     /// `15:00 Ring the dentist: Theseus reminds you`, at most `title` characters of its title.
     pub fn line(&self, title: usize) -> String {
-        let at = self.at.as_deref().map(|a| match self.starts {
-            true => format!("from {a} "),
-            false => format!("{a} "),
+        let at = self.at.as_deref().map(|a| match (self.starts, &self.due) {
+            (true, Some(due)) => format!("from {a}, due {due} "),
+            (true, None) => format!("from {a} "),
+            _ => format!("{a} "),
         });
         let late = self.late_days.map(|n| match n {
             1 => ", a day late".to_string(),

@@ -38,6 +38,7 @@ use theseus_protocol::{WorkChanged, WorkWatchParams, WorkWatchResult};
 use tokio::sync::{watch, Notify};
 
 use super::{PlaceMsg, Shared};
+use crate::render::snapshot::{Drawers, Show};
 
 /// How long an ended task stays on a board as done and not yet seen.
 pub(crate) const DONE_SHOWN_MS: u64 = 24 * 3_600_000;
@@ -72,10 +73,12 @@ pub(crate) struct Projection {
 
 impl Projection {
     /// The parts as `/tasks show:` lists them: in the drawer Agents, what works there stands where the rest's does.
-    pub fn shown(mut self, show: crate::render::snapshot::Show) -> Self {
-        use crate::render::snapshot::Show;
+    pub fn shown(mut self, show: Show, kept: Drawers) -> Self {
         if matches!(show, Show::Drawers(d) if d.has(Shelf::Agents)) {
             self.working = std::mem::take(&mut self.agents);
+        } else if show == Show::Open && kept.has(Shelf::Agents) {
+            // The drawer he keeps open stands beside what is now, never in its place.
+            self.working.append(&mut self.agents);
         }
         self
     }
@@ -624,10 +627,9 @@ impl Tasks {
 pub(super) async fn finished(
     shared: &Arc<Shared>,
     target: &str,
-    show: crate::render::snapshot::Show,
-    kept: crate::render::snapshot::Drawers,
+    show: Show,
+    kept: Drawers,
 ) -> (Vec<crate::render::history::Row>, Vec<(Shelf, usize)>) {
-    use crate::render::snapshot::Show;
     // Over what is now, the drawers he keeps open are listed too.
     let show = match show {
         Show::Open if !kept.is_empty() => Show::Drawers(kept),

@@ -69,7 +69,7 @@ function Part({ name, list, ...p }: LineOf & { name: string; list: readonly DayI
 function Line({ s, past, ...p }: LineOf & { s: Slot; past?: boolean }) {
   return s.kind === 'event'
     ? <Event e={s.event} cal={p.calendars[s.event.calendar]} past={past} />
-    : <At at={`${s.item.starts ? 'from ' : ''}${s.item.at ?? ''}`} past={past}><Task item={s.item} {...p} /></At>
+    : <At at={`${s.item.starts ? 'from ' : ''}${s.item.at ?? ''}${s.item.due ? `, due ${s.item.due}` : ''}`} past={past}><Task item={s.item} {...p} /></At>
 }
 
 const capital = (s: string) => s && s[0].toUpperCase() + s.slice(1)

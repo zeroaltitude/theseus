@@ -58,63 +58,88 @@ pub struct Reads<'a> {
     pub does: &'a dyn Fn(&TaskRecord, &TaskStage) -> Option<String>,
     /// The known secrets out of a text, whole, before anything cuts it.
     pub mask: &'a dyn Fn(&str) -> String,
+    /// The first moment of a moment's day.
+    pub midnight: &'a dyn Fn(u64) -> u64,
 }
 
-/// What Theseus does about a task, by how it stands: `Theseus is on it`, `Theseus reminds you`, `yours`.
-/// `timed`: a time of its own puts it on a day.
-pub fn does(t: &TaskRecord, s: &TaskStage, timed: bool) -> String {
-    let whose = ToDo::of(&t.owner);
-    match (s.stage, timed) {
+/// What puts a task on its line of a day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum On {
+    /// It starts then.
+    Start,
+    /// It is due then; `begun`: it has a start of its own, before that.
+    Due { begun: bool },
+    /// It starts and is due on that day.
+    Both,
+    /// No time of its own.
+    None,
+}
+
+/// What Theseus does about a task, by how it stands and what the line is about: `Theseus is on it`, `Theseus reminds you`,
+/// `yours`. Its reminder goes when it is due, not when it starts.
+pub fn does(t: &TaskRecord, s: &TaskStage, on: On) -> String {
+    let its = ToDo::of(&t.owner) == ToDo::Theseus;
+    match (s.stage, on) {
         // What it asks, or what it waits for, is its line.
         (Stage::Blocked | Stage::Failed, _) => s.line.clone(),
         (Stage::InProgress, _) if s.run.is_some() => "Theseus is on it".into(),
         (Stage::InProgress, _) => s.line.clone(),
         (Stage::Ready, _) => "Theseus starts on it".into(),
         // Its line has the time.
-        (Stage::Scheduled, true) if whose == ToDo::Theseus => "Theseus starts on it".into(),
-        (Stage::Scheduled, true) => "Theseus reminds you".into(),
+        (Stage::Scheduled, On::Due { begun: true }) if its => {
+            "Theseus is to be done by then".into()
+        }
+        (Stage::Scheduled, On::Start | On::Due { .. } | On::Both) if its => {
+            "Theseus starts on it".into()
+        }
+        (Stage::Scheduled, On::Due { .. } | On::Both) => "Theseus reminds you".into(),
+        (Stage::Scheduled, On::Start) => "yours".into(),
         (Stage::Paused, _) => "paused".into(),
         (Stage::WithYou, _) => "yours".into(),
         _ => s.line.clone(),
     }
 }
 
-/// The days `spans`, the first of them today.
-pub fn today(now: u64, spans: &[Span], r: Reads<'_>) -> TodayResult {
-    let by: BTreeMap<&str, &TaskRecord> =
-        r.list.records.iter().map(|t| (t.id.as_str(), t)).collect();
-    let get = |id: &str| by.get(id).copied();
-    let start = spans.first().map_or(now, |s| s.from_ms);
-    let mut out = TodayResult::default();
-    let mut on: Vec<Vec<DayItem>> = vec![Vec::new(); spans.len()];
-    let open = |t: &&TaskRecord| !t.state.is_closed() && t.session.is_none();
-    let mut his: Vec<&TaskRecord> = (r.list.records.iter())
-        .filter(open)
-        .filter(|t| match t.kind {
-            TaskKind::Item => r.list.stages.contains_key(&t.id),
-            // Of a project of his that is open.
-            TaskKind::Milestone => t
-                .parent
-                .as_deref()
-                .and_then(get)
-                .is_some_and(|p| !p.state.is_closed()),
-            TaskKind::Project => false,
-        })
-        .collect();
-    let place: BTreeMap<&str, usize> = (r.list.next.iter().enumerate())
-        .map(|(i, id)| (id.as_str(), i))
-        .collect();
-    his.sort_by_key(|t| {
-        (
-            place.get(t.id.as_str()).copied().unwrap_or(usize::MAX),
-            t.created_at_ms,
-        )
-    });
-    for t in his {
-        let stage = r.list.stages.get(&t.id);
-        // On the day it starts, and on the day it is due.
-        let begins = (r.list.more.get(&t.id).and_then(|m| m.start_at_ms)).filter(|ms| *ms >= start);
-        let item = |at: Option<u64>| DayItem {
+/// What a line of a day is made from.
+struct Lines<'a> {
+    by: BTreeMap<&'a str, &'a TaskRecord>,
+    r: &'a Reads<'a>,
+}
+
+impl<'a> Lines<'a> {
+    /// His own that are open: his tasks, and the milestones of his projects that are; in his order.
+    fn his(&self) -> Vec<&'a TaskRecord> {
+        let list = self.r.list;
+        let project = |t: &TaskRecord| t.parent.as_deref().and_then(|p| self.by.get(p).copied());
+        let mut his: Vec<&TaskRecord> = (list.records.iter())
+            .filter(|t| !t.state.is_closed() && t.session.is_none())
+            .filter(|t| match t.kind {
+                TaskKind::Item => list.stages.contains_key(&t.id),
+                TaskKind::Milestone => project(t).is_some_and(|p| !p.state.is_closed()),
+                TaskKind::Project => false,
+            })
+            .collect();
+        let place: BTreeMap<&str, usize> = (list.next.iter().enumerate())
+            .map(|(i, id)| (id.as_str(), i))
+            .collect();
+        his.sort_by_key(|t| {
+            let at = place.get(t.id.as_str()).copied().unwrap_or(usize::MAX);
+            (at, t.created_at_ms)
+        });
+        his
+    }
+
+    fn of(&self, t: &TaskRecord, at: Option<u64>, about: On) -> DayItem {
+        let r = self.r;
+        let stage = r.list.stages.get(&t.id).cloned().map(|mut s| {
+            s.line = (r.mask)(&s.line);
+            s
+        });
+        let get = |id: &str| self.by.get(id).copied();
+        let mut place = PlanPlace::of(&get, t, r.list.shelves.get(&t.id).copied());
+        place.words = (r.mask)(&place.words);
+        let what = |s: &TaskStage| (r.does)(t, s).unwrap_or_else(|| does(t, s, about));
+        DayItem {
             id: t.id.clone(),
             title: (r.mask)(&t.title),
             kind: match t.kind {
@@ -123,43 +148,72 @@ pub fn today(now: u64, spans: &[Span], r: Reads<'_>) -> TodayResult {
             },
             at_ms: at,
             at: at.map(r.hm),
-            starts: at.is_some() && at == begins && at != t.due_at_ms,
-            place: Some(PlanPlace::of(&get, t, r.list.shelves.get(&t.id).copied())),
-            stage: stage.cloned(),
-            does: match stage {
-                Some(s) => (r.mask)(&(r.does)(t, s).unwrap_or_else(|| does(t, s, at.is_some()))),
-                None => String::new(),
-            },
+            starts: matches!(about, On::Start | On::Both),
+            due: (t.due_at_ms.filter(|_| about == On::Both)).map(r.hm),
+            place: Some(place),
+            does: stage
+                .as_ref()
+                .map(|s| (r.mask)(&what(s)))
+                .unwrap_or_default(),
+            stage,
             late_days: None,
-        };
-        let working = stage.is_some_and(|s| s.stage.family() == Family::Working);
-        let day = |ms: Option<u64>| ms.and_then(|ms| spans.iter().position(|s| s.holds(ms)));
+        }
+    }
+}
+
+/// The days `spans`, the first of them today.
+pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
+    let start = spans.first().map_or(now, |s| s.from_ms);
+    let mut out = TodayResult {
+        calendars: std::mem::take(&mut r.calendars),
+        ..Default::default()
+    };
+    let events = events_of(&mut out.calendars, r.mask);
+    let lines = Lines {
+        by: r.list.records.iter().map(|t| (t.id.as_str(), t)).collect(),
+        r: &r,
+    };
+    let mut on: Vec<Vec<DayItem>> = vec![Vec::new(); spans.len()];
+    let day = |ms: Option<u64>| ms.and_then(|ms| spans.iter().position(|s| s.holds(ms)));
+    for t in lines.his() {
+        // On the day it starts, and on the day it is due.
+        let begins = r.list.more.get(&t.id).and_then(|m| m.start_at_ms);
+        let begins = begins.filter(|ms| Some(*ms) != t.due_at_ms);
+        let begun = begins.is_some();
+        let begins = begins.filter(|ms| *ms >= start);
         if let Some(ms) = t.due_at_ms.filter(|ms| *ms < start) {
-            let mut i = item(Some(ms));
-            i.at = None;
-            i.late_days = Some(((start - ms) / 86_400_000) as u32 + 1);
-            out.late.push(i);
+            // From midnight to midnight, to the nearest day: one on which the clock is changed is a day too.
+            let days = (start - (r.midnight)(ms) + 43_200_000) / 86_400_000;
+            out.late.push(DayItem {
+                at: None,
+                late_days: Some(days.max(1) as u32),
+                ..lines.of(t, Some(ms), On::Due { begun })
+            });
             continue;
         }
         let (first, last) = (day(begins), day(t.due_at_ms));
-        if let Some(d) = first {
-            on[d].push(item(begins));
+        // On one day it is one line: from its start on, that it is due.
+        let one = first.is_some() && first == last;
+        let ahead = begins.is_some_and(|ms| ms > now);
+        if let Some(d) = first.filter(|_| !one || ahead) {
+            on[d].push(lines.of(t, begins, if one { On::Both } else { On::Start }));
         }
-        if let Some(d) = last.filter(|_| last != first) {
-            on[d].push(item(t.due_at_ms));
+        if let Some(d) = last.filter(|_| !one || !ahead) {
+            on[d].push(lines.of(t, t.due_at_ms, On::Due { begun }));
         }
         // Its days are after these, or it has none: it is told here only for what goes on now.
         if first.or(last).is_none() {
-            let i = item(None);
+            let i = lines.of(t, None, On::None);
+            let stage = i.stage.as_ref().map(|s| s.stage.family());
             if i.asks() {
                 out.asks.push(i);
-            } else if working {
+            } else if stage == Some(Family::Working) {
                 out.working.push(i);
             }
         }
     }
     for w in r.wakes.iter().filter(|w| his_reminder(w)) {
-        if let Some(d) = spans.iter().position(|s| s.holds(w.due_at_ms)) {
+        if let Some(d) = day(Some(w.due_at_ms)) {
             on[d].push(DayItem {
                 id: w.wake_id.clone(),
                 title: (r.mask)(w.title.as_ref().unwrap_or(&w.note)),
@@ -171,28 +225,6 @@ pub fn today(now: u64, spans: &[Span], r: Reads<'_>) -> TodayResult {
             });
         }
     }
-    let mut calendars = r.calendars;
-    // One that could not be read may still hold what it knew before: a day says nothing of it but that.
-    for c in &mut calendars {
-        if !matches!(c.status, CalendarStatus::Ok | CalendarStatus::BusyOnly) {
-            c.events.clear();
-        }
-    }
-    let events: Vec<(u32, CalendarEvent)> = (calendars.iter_mut().enumerate())
-        .flat_map(|(i, c)| {
-            std::mem::take(&mut c.events)
-                .into_iter()
-                .map(move |e| (i as u32, e))
-        })
-        .filter(|(_, e)| e.self_response.as_deref() != Some("declined"))
-        .map(|(i, mut e)| {
-            for s in [&mut e.title, &mut e.location].into_iter().flatten() {
-                *s = (r.mask)(s);
-            }
-            (i, e)
-        })
-        .collect();
-    out.calendars = calendars;
     for (s, mut items) in spans.iter().zip(on) {
         // Stable: of two at one time, his order holds.
         items.sort_by_key(|i| i.at_ms);
@@ -209,12 +241,38 @@ pub fn today(now: u64, spans: &[Span], r: Reads<'_>) -> TodayResult {
     out
 }
 
+/// The events of his calendars, taken out of them, each with the place of its own; one he declined is none.
+fn events_of(
+    calendars: &mut [CalendarWindow],
+    mask: &dyn Fn(&str) -> String,
+) -> Vec<(u32, CalendarEvent)> {
+    let mut out = Vec::new();
+    for (i, c) in (0..).zip(calendars) {
+        let events = std::mem::take(&mut c.events);
+        // One that could not be read may still hold what it knew before: a day says nothing of it but that.
+        if !matches!(c.status, CalendarStatus::Ok | CalendarStatus::BusyOnly) {
+            continue;
+        }
+        for mut e in events {
+            if e.self_response.as_deref() == Some("declined") {
+                continue;
+            }
+            for s in [&mut e.title, &mut e.location].into_iter().flatten() {
+                *s = mask(s);
+            }
+            out.push((i, e));
+        }
+    }
+    out
+}
+
 /// A reminder of his that is no task's, and says itself once: one that repeats is said when it comes, and is no news of a
 /// day.
 fn his_reminder(w: &WakeInfo) -> bool {
     use theseus_protocol::notices::{MILESTONE_MARK, OVERDUE_MARK};
     let of_a_task = w.note.starts_with(MILESTONE_MARK) || w.note.starts_with(OVERDUE_MARK);
-    w.purpose.as_deref() == Some("remind") && !of_a_task && w.every.is_none() && w.next.is_none()
+    let once = w.every.is_none() && w.next.is_none();
+    w.purpose.as_deref() == Some("remind") && !of_a_task && once && !w.paused
 }
 
 /// Whether two events are at the same time: all-day ones, a block of a calendar that says only that he is busy (it may be
@@ -228,12 +286,14 @@ fn events_on(s: &Span, all: &[(u32, CalendarEvent)], hm: &dyn Fn(u64) -> String)
     let here = |e: &CalendarEvent| e.start_ms < s.to_ms && e.end_ms.max(e.start_ms + 1) > s.from_ms;
     let mut on: Vec<&(u32, CalendarEvent)> = all.iter().filter(|(_, e)| here(e)).collect();
     on.sort_by_key(|(c, e)| (!e.all_day, e.start_ms, *c));
-    // The same event in two of his calendars is one line.
+    // The same event in two of his calendars is one line; two of one calendar are two, whatever they are called.
     let mut out: Vec<DayEvent> = Vec::new();
     for (calendar, e) in &on {
         let same = |x: &DayEvent| {
             e.title.is_some()
-                && x.event.title == e.title
+                && x.calendar != *calendar
+                && (&x.event.title, &x.event.call, &x.event.location)
+                    == (&e.title, &e.call, &e.location)
                 && (x.event.start_ms, x.event.end_ms) == (e.start_ms, e.end_ms)
         };
         if out.iter().any(same) {

@@ -78,6 +78,7 @@ impl Core {
                 day: &day,
                 does: &|_, _| None,
                 mask: &mask,
+                midnight: &midnight,
             },
         ))
     }

@@ -83,7 +83,10 @@ pub(super) fn instant(s: &str, zone: ZoneAt<'_>) -> Result<u64, String> {
 pub(crate) fn day_start(ms: u64, zone: ZoneAt<'_>) -> u64 {
     let off = zone(ms).offset_secs;
     let local = (ms / 1000) as i64 + off;
-    let start = local - local.rem_euclid(86_400) - off;
+    let midnight = local - local.rem_euclid(86_400);
+    // The offset at the midnight itself, which daylight saving may have moved since.
+    let first = zone((midnight - off).max(0) as u64 * 1000).offset_secs;
+    let start = midnight - zone((midnight - first).max(0) as u64 * 1000).offset_secs;
     start.max(0) as u64 * 1000
 }
 

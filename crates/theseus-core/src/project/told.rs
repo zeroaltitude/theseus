@@ -26,7 +26,7 @@ use crate::task_graph as graph;
 
 const SAID: &str = "plan.said";
 /// The day it was looked at last.
-const LOOKED: &str = "plan.told_day";
+pub(crate) const LOOKED: &str = "plan.told_day";
 /// For how long a task stands blocked before it is said to be stuck.
 const STUCK_MS: u64 = 2 * super::week::DAY_MS;
 /// For how long a task of his stands untouched before it is brought up.
@@ -133,7 +133,8 @@ impl Core {
         }
         let yours = |t: &&TaskRecord| {
             let stands = stages.get(&t.id).map(|s| s.stage);
-            stands == Some(Stage::WithYou) && t.updated_at_ms + STOOD_MS <= now
+            let still = t.due_at_ms.is_none() && t.updated_at_ms + STOOD_MS <= now;
+            still && stands == Some(Stage::WithYou)
         };
         let mut stood: Vec<&TaskRecord> = all.iter().filter(his).filter(yours).collect();
         stood.sort_by_key(|t| t.updated_at_ms);
@@ -210,11 +211,18 @@ impl Core {
     pub(crate) fn tell_plan_if_due(&self) {
         let now = self.kernel.now_ms();
         let here = crate::wake::local(now);
-        // Where a morning note may still go today, it is in that one, and in no message of its own.
-        if here.hour < self.cfg.initiative.morning_hour || self.morning_tells() {
+        if here.hour < self.cfg.initiative.morning_hour {
             return;
         }
         let day = format!("{:04}-{:02}-{:02}", here.year, here.month, here.day);
+        let told = |c: &Self| {
+            let last = c.told_day.lock().unwrap_or_else(|e| e.into_inner());
+            last.as_deref() == Some(day.as_str())
+        };
+        // Where a morning note may still go today, it is in that one, and in no message of its own.
+        if told(self) || self.morning_tells() {
+            return;
+        }
         {
             let mut last = self.told_day.lock().unwrap_or_else(|e| e.into_inner());
             if last.as_deref() == Some(day.as_str()) {

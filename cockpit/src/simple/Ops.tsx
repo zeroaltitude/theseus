@@ -248,7 +248,7 @@ export default function SimpleOps() {
       )}
       {!linked && <div role="status" className="shrink-0 rounded-lg bg-wait/10 px-3 py-2 text-[12.5px] text-wait ring-1 ring-wait/30">Not connected to Theseus. What is shown is what was last read; the page reconnects by itself.</div>}
       {error && <div className="shrink-0 rounded-lg bg-fault/10 px-3 py-2 text-[12.5px] text-fault ring-1 ring-fault/30">The board could not be read: {error}</div>}
-      <DragPlan records={records} his={tl?.stages ?? NOBODY} next={tl?.next ?? NONE} projects={projects} looked={looked} open={asked ? row?.record?.id : undefined}>
+      <DragPlan records={records} his={tl?.stages ?? NOBODY} next={tl?.next ?? NONE} projects={projects} looked={looked} open={beside ? kept?.row?.record?.id : asked ? row?.record?.id : undefined} beside={kept?.row?.record?.id}>
       <Columns page="ops" level={asked ? 'open' : 'lists'} handle={grid} onFull={(id) => { if (id) setAt(id === 'beside' ? 'beside' : 'open') }}>
         <Col id="lists" name="What waits, works and comes next" grip={arr !== 'tall'}><div className="sf-scroll sf-stack">
           <div id="ops-needs" className="shrink-0 scroll-mt-2">

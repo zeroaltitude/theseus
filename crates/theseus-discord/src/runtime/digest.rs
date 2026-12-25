@@ -26,10 +26,6 @@ use theseus_protocol::{
 use tokio::sync::{mpsc, oneshot};
 use twilight_model::application::command::{Command, CommandType};
 use twilight_model::application::interaction::{Interaction, InteractionData};
-use twilight_model::channel::message::{AllowedMentions, MessageFlags};
-use twilight_model::http::interaction::{
-    InteractionResponse, InteractionResponseData, InteractionResponseType,
-};
 use twilight_util::builder::command::CommandBuilder;
 
 use super::{typing, Control, Place, PlaceMsg, Shared};
@@ -105,24 +101,7 @@ impl Shared {
         if c.name != "digest" {
             return false;
         }
-        // Acknowledged at once, ephemeral: the flag on the deferral is what
-        // the later edit keeps.
-        let deferred = InteractionResponse {
-            kind: InteractionResponseType::DeferredChannelMessageWithSource,
-            data: Some(InteractionResponseData {
-                flags: Some(MessageFlags::EPHEMERAL),
-                allowed_mentions: Some(AllowedMentions::default()),
-                ..Default::default()
-            }),
-        };
-        if let Err(e) = self
-            .http
-            .interaction(i.application_id)
-            .create_response(i.id, &i.token, &deferred)
-            .await
-        {
-            self.board.error("digest response", None, e);
-        }
+        self.defer(i, "digest").await;
         let (rtx, rrx) = oneshot::channel();
         let _ = tx.send(PlaceMsg::Control {
             cmd: Control::Digest,

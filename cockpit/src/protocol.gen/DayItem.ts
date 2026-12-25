@@ -24,6 +24,10 @@ starts?: boolean,
  */
 at?: string, 
 /**
+ * `17:00`, where that time is its start and it is due later on the same day.
+ */
+due?: string, 
+/**
  * How many days late it is, for one that is.
  */
 late_days?: number, 

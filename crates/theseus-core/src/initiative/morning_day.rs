@@ -42,9 +42,11 @@ impl MorningDay {
     pub fn of(t: &TodayResult, now: u64, kept: &dyn Fn(&str) -> bool, owed: &[Word]) -> Self {
         let mut out = MorningDay {
             brings: !owed.is_empty(),
-            owed: owed.iter().map(owed_line).collect(),
             ..Default::default()
         };
+        let today = t.days.iter().take(1).flat_map(|d| &d.items);
+        let on_it = |w: &Word| today.clone().find(|i| i.id == w.id);
+        out.owed = owed.iter().map(|w| owed_line(w, on_it(w))).collect();
         // Said there, it is not said a second time here.
         let once = |i: &&DayItem| !owed.iter().any(|w| w.id == i.id);
         let Some(day) = t.days.first() else {
@@ -65,7 +67,7 @@ impl MorningDay {
             let paused = i.stage.as_ref().is_some_and(|s| s.stage == Stage::Paused);
             !paused && !kept(&i.id)
         };
-        for i in day.items.iter().filter(said) {
+        for i in day.items.iter().filter(said).filter(once) {
             let gone = i.kind == DayKind::Reminder && i.at_ms.is_some_and(|at| at <= now);
             if gone {
                 continue;
@@ -76,7 +78,7 @@ impl MorningDay {
                 false => on.push((true, i.at_ms.unwrap_or(u64::MAX), i.line(TITLE))),
             }
         }
-        for i in t.working.iter().filter(said) {
+        for i in t.working.iter().filter(said).filter(once) {
             on.push((true, u64::MAX, i.line(TITLE)));
         }
         // Stable: what has no time keeps the daemon's order.
@@ -125,13 +127,18 @@ impl MorningDay {
     }
 }
 
-/// `“Chart the reef” is late: it was due Fri 18 Dec`.
-fn owed_line(w: &Word) -> String {
+/// `“Chart the reef” is late: it was due Fri 18 Dec`; of one that is on today too, when.
+fn owed_line(w: &Word, on: Option<&DayItem>) -> String {
     let title = theseus_protocol::today::one_line(&w.title, TITLE);
     let what = theseus_protocol::today::one_line(&w.what, 160);
     match w.kind {
         Kind::Late => format!("\u{201c}{title}\u{201d} is late: {what}"),
-        Kind::Stuck => format!("\u{201c}{title}\u{201d} has stood for two days or more: {what}"),
+        Kind::Stuck => {
+            let at = on.filter(|i| !i.starts).and_then(|i| i.at.as_deref());
+            let due = at.map(|a| format!(", and is due today, {a}"));
+            let due = due.unwrap_or_default();
+            format!("\u{201c}{title}\u{201d} has stood for two days or more{due}: {what}")
+        }
         Kind::UsedUp | Kind::Stood => format!("\u{201c}{title}\u{201d}: {what}"),
     }
 }
@@ -259,7 +266,7 @@ mod tests {
     /// goes anyway.
     #[test]
     fn a_note_comes_for_what_is_on_today_and_for_nothing_else() {
-        assert_eq!(of(&day(vec![], vec![])).brings, false);
+        assert!(!of(&day(vec![], vec![])).brings);
         let quiet = TodayResult {
             late: vec![
                 item("a", Some(1), Stage::WithYou, false),
@@ -356,6 +363,14 @@ mod tests {
         assert!(
             text.contains("“NEW” is late: it was due Fri 18 Dec\n“STUCK” has stood"),
             "{text}"
+        );
+        // One that stands still and is due today is one line, with its time.
+        let still = item("stuck", Some(4_000), Stage::Blocked, false);
+        let m = MorningDay::of(&day(vec![], vec![still]), NOW, &|_| false, &owed[1..]);
+        assert!(m.on.is_empty() && m.needs.is_empty());
+        assert_eq!(
+            m.owed,
+            ["“STUCK” has stood for two days or more, and is due today, t4000: it was due Fri 18 Dec"]
         );
         let many: Vec<Word> = (0..9).map(|i| word(Kind::Late, &format!("t{i}"))).collect();
         let m = MorningDay::of(&day(vec![], vec![]), NOW, &|_| false, &many);

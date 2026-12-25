@@ -261,7 +261,7 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
     if json {
         println!("{}", serde_json::json!({"result": v}));
     } else {
-        print_board(conn, &snap).await;
+        print_board(conn, &snap, a.session.is_none()).await;
     }
     if !a.watch {
         let _ = conn
@@ -304,7 +304,7 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
                     "-- events were lost; the board again at position {} --",
                     snap.position
                 );
-                print_board(conn, &snap).await;
+                print_board(conn, &snap, a.session.is_none()).await;
             }
             follow.reset(&snap);
             for (m, p) in early {
@@ -317,8 +317,8 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
     Ok(())
 }
 
-/// The snapshot, drawn at the terminal's width.
-async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
+/// The snapshot, drawn at the terminal's width; with `whole`, a board of everything, the drawers he keeps open under it.
+async fn print_board(conn: &mut Conn, snap: &WorkWatchResult, whole: bool) {
     let now = theseus_protocol::now_unix_ms();
     // What is now, by the daemon's word on each view (issue 166); the rest is a drawer away.
     let mut now_only = snap.clone();
@@ -338,7 +338,9 @@ async fn print_board(conn: &mut Conn, snap: &WorkWatchResult) {
     } else if away > 0 {
         lines.push(format!("{away} in Agents: theseus tasks --show agents"));
     }
-    lines.extend(kept_lines(conn, now, width).await);
+    if whole {
+        lines.extend(kept_lines(conn, now, width).await);
+    }
     for l in lines {
         println!("{l}");
     }

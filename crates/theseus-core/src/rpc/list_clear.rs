@@ -66,6 +66,9 @@ impl Core {
             }),
             method::LIST_KEEP => route(params, |p: ListKeepParams| {
                 let who = conn.answerer(None, p.discord.clone());
+                if who.agent.is_some() {
+                    self.his_drawers(&who)?;
+                }
                 self.keep_drawer(&p, &who).map_err(failure)
             }),
             _ => route(params, |p| self.unclear_rows(&p, &who(&p)).map_err(failure)),
@@ -79,29 +82,34 @@ impl Core {
         Ok(Shelf::ALL.into_iter().filter(drawer).collect())
     }
 
-    /// `list.kept`: for him, in a private place.
+    /// `list.kept`: for him, in a private place, and for no agent that asks through his terminal.
     fn drawers_of(&self, who: &Answerer) -> Result<ListKeptResult, RpcFailure> {
-        crate::places::owner_in_private(who, &self.runner.place_rule, &self.cfg).map_err(
-            |why| {
-                RpcFailure::new(
-                    error_code::REFUSED,
-                    format!("which drawers are kept open is told to the owner alone: {why}"),
-                )
-            },
-        )?;
+        self.his_drawers(who)?;
         Ok(ListKeptResult {
             kept: self.kept_drawers()?,
         })
     }
 
+    fn his_drawers(&self, who: &Answerer) -> Result<(), RpcFailure> {
+        let why = match &who.agent {
+            Some(a) => Err(format!("{a} asked")),
+            None => crate::places::owner_in_private(who, &self.runner.place_rule, &self.cfg),
+        };
+        why.map_err(|why| {
+            RpcFailure::new(
+                error_code::REFUSED,
+                format!("which drawers are kept open is the owner's alone: {why}"),
+            )
+        })
+    }
+
     /// `list.keep`: one drawer more, or one less, under a lock of its own, so that of two at once neither is lost.
     fn keep_drawer(&self, p: &ListKeepParams, who: &Answerer) -> anyhow::Result<ListKeptResult> {
-        let what = format!("Which drawers are kept open ({})", p.drawer.name());
         self.judge_act(
             who,
             Act::Session {
                 method: method::LIST_KEEP,
-                what: &what,
+                what: "Which drawers are kept open",
             },
         )?;
         anyhow::ensure!(

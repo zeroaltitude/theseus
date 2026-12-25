@@ -289,10 +289,10 @@ async fn his_tasks_of_the_day_are_said_with_what_theseus_does_about_each() {
     assert!(posted(&quiet.core).is_empty(), "nothing is on");
 
     let m = rig(false, said(), |_| {}).await;
-    // The kernel's clock is the machine's: the day asked about is its own.
-    let now = m.core.kernel.now_ms();
-    let later = crate::google::calendar::day_start(now, &crate::recall::stamp::system) + 86_399_000;
-    let due = crate::wake::local(later);
+    // The kernel's clock is the machine's: the day asked about is the one after its own, so that no hour of it matters.
+    let midnight = |ms| crate::google::calendar::day_start(ms, &crate::recall::stamp::system);
+    let tomorrow = midnight(midnight(m.core.kernel.now_ms()) + 36 * 3_600_000);
+    let due = crate::wake::local(tomorrow);
     let due = format!("{:04}-{:02}-{:02} 23:59", due.year, due.month, due.day);
     for (title, more) in [
         ("Ring the dentist", json!({"owner": "owner", "due": due})),
@@ -305,7 +305,7 @@ async fn his_tasks_of_the_day_are_said_with_what_theseus_does_about_each() {
         }
         add(m.core.clone(), a).await;
     }
-    assert!(m.core.post_morning_at(now));
+    assert!(m.core.post_morning_at(tomorrow + 9 * 3_600_000));
     done(&m.core).await;
     let said = text(&m.core);
     assert!(
@@ -693,6 +693,12 @@ async fn what_is_on_is_told_to_him_alone() {
         .await
         .unwrap_err()
         .contains("no drawer"));
+    // An agent in his terminal is told nothing of them, and changes none.
+    let agent = || cli().behind(Behind::Agent("claude".into()));
+    let told = rpc_as(&m.core, agent(), "list.kept", json!({})).await;
+    assert!(told.unwrap_err().contains("the owner's alone"));
+    let e = keep(agent(), "agents", true, json!({})).await.unwrap_err();
+    assert!(!e.contains("Agents"), "{e}");
     let stranger = origin(4_242, "42", None);
     assert!(keep(discord(), "agents", true, stranger.clone())
         .await

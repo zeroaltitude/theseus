@@ -466,6 +466,30 @@ fn an_all_day_event_reads_in_local_time() {
         super::calendar::day_start(utc_of("2026-10-22T03:30:00Z"), &phoenix),
         utc_of("2026-10-21T07:00:00Z")
     );
+    // On a day whose clock is changed, the day begins at its own midnight, asked before the change and after it.
+    let change = utc_of("2026-03-29T01:00:00Z");
+    let berlin = |ms: u64| Zone {
+        offset_secs: if ms < change { 3_600 } else { 7_200 },
+        name: "CET".into(),
+    };
+    for (asked, midnight) in [
+        ("2026-03-29T00:30:00Z", "2026-03-28T23:00:00Z"),
+        ("2026-03-29T10:00:00Z", "2026-03-28T23:00:00Z"),
+        ("2026-03-29T22:00:00Z", "2026-03-29T22:00:00Z"),
+        ("2026-03-29T21:59:59Z", "2026-03-28T23:00:00Z"),
+    ] {
+        let got = super::calendar::day_start(utc_of(asked), &berlin);
+        assert_eq!(got, utc_of(midnight), "{asked}");
+    }
+    let autumn = utc_of("2026-10-25T01:00:00Z");
+    let berlin = |ms: u64| Zone {
+        offset_secs: if ms < autumn { 7_200 } else { 3_600 },
+        name: "CET".into(),
+    };
+    for asked in ["2026-10-25T00:00:00Z", "2026-10-25T22:59:59Z"] {
+        let got = super::calendar::day_start(utc_of(asked), &berlin);
+        assert_eq!(got, utc_of("2026-10-24T22:00:00Z"), "{asked}");
+    }
     // The query's times carry an offset Google reads.
     let q = rfc3339(utc_of("2026-10-22T03:30:00Z"));
     assert_eq!(

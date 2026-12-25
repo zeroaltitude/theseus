@@ -720,6 +720,8 @@ impl Shared {
                 return true;
             }
             "today" => {
+                // His calendars may take longer than Discord waits for an answer.
+                self.defer(i, "today").await;
                 let p = TodayParams {
                     days: get("days").and_then(|d| d.parse().ok()),
                     discord,
@@ -727,7 +729,7 @@ impl Shared {
                 let r: Result<TodayResult, CallError> =
                     self.rpc.call(method::PROJECT_TODAY, p).await;
                 let text = r.map_or_else(|e| refused(&e), |t| days(&t));
-                self.plan_say(i, text, vec![], false).await;
+                self.finish_command(i, &clip(&text, 1950), "today").await;
                 return true;
             }
             "edit" | "task edit" => {

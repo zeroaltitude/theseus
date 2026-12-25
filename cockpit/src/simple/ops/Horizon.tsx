@@ -11,14 +11,15 @@ import { when } from '@/lib/figures'
 import { HelpButton } from '@/components/Help'
 import { AddLine, Said } from '@/plan/Acts'
 import { usePlan } from '@/plan/usePlan'
-import { Grip, useLine } from '@/plan/Drag'
+import { Grip, useLine, useStill } from '@/plan/Drag'
 import { Section } from '@/ops/InspectorSections'
 import { horizonOf, type HorizonStep } from './horizon'
 
 export function Horizon({ project, now, onPick }: { project: string; now: number; onPick?: (id: string) => void }) {
   const qc = useQueryClient()
   const { act, busy, past } = usePlan()
-  const { data, error } = useRpc<ProjectShowResult>('project.show', { id: project }, 0)
+  const { data: read, error } = useRpc<ProjectShowResult>('project.show', { id: project }, 0)
+  const data = useStill(read)
   const last = usePush((s) => s.events[s.events.length - 1])
   useEffect(() => {
     if (last && ['task.changed', 'work.changed'].includes(last.method)) void qc.invalidateQueries({ queryKey: ['project.show'] })

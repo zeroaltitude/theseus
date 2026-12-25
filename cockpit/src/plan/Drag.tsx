@@ -7,7 +7,7 @@
 // Inbox), and `data-ordered` on a list that is drawn in his order. A mouse takes the line itself after a few pixels; a
 // finger takes the grip at its end (`Grip`), so that one that rests on a line while he reads, or scrolls the page, moves
 // nothing. Escape, a second finger, a window left: he holds nothing any more, and all is as it was.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { create } from 'zustand'
 import { FolderKanban, GripVertical, Inbox, Milestone } from 'lucide-react'
 import type { PlanAct, TaskRecord } from '@protocol'
@@ -32,6 +32,9 @@ export function useStill<T>(v: T): T {
   return on ? still : v
 }
 
+/** The records a drop is decided by, by their id. */
+const Known = createContext<ReadonlyMap<string, TaskRecord> | null>(null)
+
 interface Shown { x: number; y: number; touch: boolean; title: string; drop: Drop | null }
 
 const DROP_ATTR = 'data-drop'
@@ -47,8 +50,8 @@ function spotAt(x: number, y: number): { spot: Spot; el: Element } | null {
   return { el, spot: { kind: partOf(y, r.top, r.height, !!el.closest('[data-ordered]')), id: el.getAttribute('data-line')! } }
 }
 
-export function DragPlan({ records, his, next, projects, looked, open, chosen, onDone, children }: {
-  records: readonly TaskRecord[]; /** which of them the daemon counts as his */ his: His; /** its order of what is open */ next: readonly string[]; /** the task he has opened himself: what the keys move where no line has the focus */ open?: string; projects: readonly { id: string; title: string; state: string }[]
+export function DragPlan({ records, his, next, projects, looked, open, beside, chosen, onDone, children }: {
+  records: readonly TaskRecord[]; /** which of them the daemon counts as his */ his: His; /** its order of what is open */ next: readonly string[]; /** the task he has opened himself: what the keys move where no line has the focus */ open?: string; /** the one open beside it: what they move while the focus is there */ beside?: string; projects: readonly { id: string; title: string; state: string }[]
   /** the project that is looked at: its milestones are offered too */ looked: string | null
   /** several chosen go together when one of them is taken */ chosen?: ReadonlySet<string>; onDone?: () => void; children: ReactNode
 }) {
@@ -62,15 +65,15 @@ export function DragPlan({ records, his, next, projects, looked, open, chosen, o
 
   // Alt with the arrows and Home: one place up or down among those beside it, or to their head.
   const step = useStep()
-  const keyed = useRef({ by, his, next, open, step })
-  useEffect(() => { keyed.current = { by, his, next, open, step } })
+  const keyed = useRef({ by, his, next, open, beside, step })
+  useEffect(() => { keyed.current = { by, his, next, open, beside, step } })
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       const how = e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey ? STEPS[e.key] : undefined
       const el = e.target as HTMLElement
       if (!how || e.defaultPrevented || useHeld.getState().on || el.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [data-drawer]')) return
       const k = keyed.current
-      const id = el.closest('[data-line]')?.getAttribute('data-line') ?? k.open
+      const id = keysOn(el, k)
       const r = id ? k.by.get(id) : undefined
       const a = canTake(r, k.his) && stepAct(r, how, k.by, k.next, k.his)
       if (a) { e.preventDefault(); k.step(a) }
@@ -149,8 +152,10 @@ export function DragPlan({ records, his, next, projects, looked, open, chosen, o
       useHeld.setState({ on: false, ids: new Set() })
       setShown(null); setTray([])
     }
+    /** He holds nothing any more, and the pointer that held it is still down: letting that go presses nothing. */
+    const giveUp = () => { pressed = press?.pointer ?? 0; end() }
     const down = (e: PointerEvent) => {
-      if (held) { end(); return }
+      if (held) { giveUp(); return }
       if (press) { press = null; return }
       const el = e.target as Element
       const grip = !!el.closest('.pl-grip')
@@ -162,6 +167,8 @@ export function DragPlan({ records, his, next, projects, looked, open, chosen, o
     }
     const move = (e: PointerEvent) => {
       if (!press || e.pointerId !== press.pointer) return
+      // A mouse whose button was let go where this page did not see it holds nothing.
+      if (e.pointerType === 'mouse' && !(e.buttons & 1)) { end(); return }
       where = { x: e.clientX, y: e.clientY }
       if (held) { look(); return }
       if (Math.hypot(where.x - press.x, where.y - press.y) > TAKES_PX) take()
@@ -181,7 +188,7 @@ export function DragPlan({ records, his, next, projects, looked, open, chosen, o
       if (what && 'act' in what && !live.current.past && !live.current.busy) void live.current.act(what.act, what.seen).then((r) => { if (r) live.current.onDone?.() })
     }
     const cancel = (e: PointerEvent) => { if (press && e.pointerId === press.pointer) end() }
-    const key = (e: KeyboardEvent) => { if (held && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); pressed = press?.pointer ?? 0; end() } }
+    const key = (e: KeyboardEvent) => { if (held && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); giveUp() } }
     const scrolled = () => { if (held) look() }
     const menu = (e: Event) => { if (press) e.preventDefault() }
     const native = (e: Event) => { if (press) e.preventDefault() }
@@ -211,7 +218,7 @@ export function DragPlan({ records, his, next, projects, looked, open, chosen, o
 
   return (
     <div ref={box} className="contents">
-      {children}
+      <Known.Provider value={by}>{children}</Known.Provider>
       {shown && <Hand {...shown} />}
       {tray.length > 0 && (
         <div className="pl-tray" data-testid="plan-tray" role="group" aria-label="Where it can go">
@@ -239,10 +246,23 @@ function Hand({ x, y, touch, title, drop }: Shown) {
  *  arrows, and "Move to…", so it is no stop of its own. */
 export const Grip = () => <span className="pl-grip" aria-hidden title="Take it and move it"><GripVertical size={16} /></span>
 
-/** The marks of a task's line: it can be taken, and dropped on. */
+/** Which task the keys move, by where the focus is: the line it is on, else the open task of the pane it is in; from another
+ *  list's line, or a column of other things, none. */
+function keysOn(el: HTMLElement, k: { open?: string; beside?: string }): string | undefined {
+  const line = el.closest('[data-line]')?.getAttribute('data-line')
+  if (line) return line
+  if (el.closest('[data-id], .simple-row')) return undefined
+  const col = el.closest('[data-col]')?.getAttribute('data-col')
+  return col === 'beside' ? k.beside : !col || ['item', 'open', 'details'].includes(col) ? k.open : undefined
+}
+
+/** The marks of a task's line: it can be taken, and dropped on. Not where the line was drawn from another reading of the task
+ *  than the one a drop is decided by: a moment later the two agree again. */
 export function useLine(r: TaskRecord | undefined): { 'data-line'?: string; 'data-held'?: '' } {
   const held = useHeld((s) => !!r && s.ids.has(r.id))
-  return useMemo(() => (r && !r.session ? { 'data-line': r.id, ...(held ? { 'data-held': '' as const } : {}) } : {}), [r, held])
+  const known = useContext(Known)?.get(r?.id ?? '')
+  const same = !known || known.version === r?.version
+  return useMemo(() => (r && !r.session && same ? { 'data-line': r.id, ...(held ? { 'data-held': '' as const } : {}) } : {}), [r, held, same])
 }
 
 /** The act that a key or a button asked for: the same act, the same sentence, the same Undo. */
