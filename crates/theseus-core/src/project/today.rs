@@ -204,6 +204,18 @@ impl<'a> Lines<'a> {
         wakes.find(|w| w.wake_id == *id && !w.paused && w.due_at_ms > self.now)
     }
 
+    /// When he is reminded of it, in order, as its wakes go (`remind.rs`): none of one that he holds, and one that has gone is
+    /// said. One that a conversation set (`apart`) is a reminder of it all the same, and is no line of its own beside it.
+    fn reminds(&self, t: &TaskRecord, apart: Option<&WakeInfo>) -> Vec<u64> {
+        let help = self.help(t);
+        let own = remind::of(help, t).filter(|ms| help.is_some() && *ms > self.now);
+        let own = own.filter(|_| t.state != TaskState::Suspended && !self.silent(t));
+        let mut all: Vec<u64> = own.into_iter().chain(apart.map(|w| w.due_at_ms)).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    }
+
     /// Theseus looks into it now: one that he holds waits.
     fn looks(&self, t: &TaskRecord) -> bool {
         (self.r.looks)(&t.id) && t.state != TaskState::Suspended
@@ -281,17 +293,10 @@ pub fn today(now: u64, spans: &[Span], mut r: Reads<'_>) -> TodayResult {
         let begins = begins.filter(|ms| *ms >= start);
         let help = lines.help(t);
         let keeps = his_help(t, help).is_some_and(Help::keeps);
-        // As its wake goes (`remind.rs`): none of one that he holds, and one that has gone is said.
-        let reminds = remind::of(help, t).filter(|ms| help.is_some() && *ms > now);
-        let reminds = reminds.filter(|_| t.state != TaskState::Suspended && !lines.silent(t));
-        // One that a conversation set for it is a reminder of it all the same, and is no line of its own beside it.
         let apart = lines.apart(t);
-        let mut reminds: Vec<(usize, u64)> = (reminds.into_iter())
-            .chain(apart.map(|w| w.due_at_ms))
+        let reminds: Vec<(usize, u64)> = (lines.reminds(t, apart).into_iter())
             .filter_map(|ms| Some((day(Some(ms))?, ms)))
             .collect();
-        reminds.sort_unstable();
-        reminds.dedup();
         let also = |on: usize| -> Vec<u64> {
             (reminds.iter().filter(|(d, _)| *d == on))
                 .map(|(_, ms)| *ms)
