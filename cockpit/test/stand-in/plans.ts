@@ -88,7 +88,7 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
         const takes = a.budget_usd ? { budget_micros: a.budget_usd * 1e6, spent_micros: 0, held_micros: 0, at_once: a.at_once ?? 1, running: 0, line: `Theseus takes the next task by itself, ${a.at_once ?? 1} at a time: $0.00 of $${a.budget_usd.toFixed(2)} spent` } : undefined
         w.takes[p.id] = takes
         change(p, {})
-        return { said: takes ? `“${p.title}” is worked on by Theseus by itself now, ${a.at_once === 1 ? '1 task' : `${a.at_once} tasks`} at a time, for up to $${a.budget_usd!.toFixed(2)} in all.` : `“${p.title}” is not worked on by Theseus by itself any more.`, changed: [p] }
+        return { said: takes ? `“${p.title}” is worked on by Theseus by itself now, ${a.at_once === 1 ? '1 task' : `${a.at_once} tasks`} at a time, for up to $${a.budget_usd!.toFixed(2)} in all.` : `“${p.title}” is one from which Theseus takes no more tasks by itself; what it has begun goes on, within its own budget.`, changed: [p] }
       }
       case 'move': { const l = a.ids.map(get); for (const r of l) change(r, { parent: place(a.to) }); return { said: l.length === 1 ? `${q(l)} is ${words(place(a.to))} now.` : `${q(l)} are ${words(place(a.to))} now: ${l.map((r) => `“${r.title}”`).join(', ')}.`, changed: l } }
       case 'edit': {

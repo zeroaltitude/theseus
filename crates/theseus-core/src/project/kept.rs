@@ -229,7 +229,7 @@ fn more_became(was: &PlanMore, now: &PlanMore) -> Vec<String> {
                 },
                 theseus_kernel::usd(t.budget_micros)
             ),
-            None => "not worked on by Theseus by itself any more".into(),
+            None => "one from which Theseus takes no more tasks by itself; what it has begun goes on, within its own budget".into(),
         });
     }
     out

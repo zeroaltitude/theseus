@@ -169,7 +169,7 @@ fn lines(w: &WeekResult, now_ms: u64, most: usize) -> String {
     }
     out.push_str(&match w.runs {
         _ if w.cost_unknown => "\n\nWhat it cost cannot be read just now.".to_string(),
-        0 => "\n\nIt cost nothing: Theseus did not work on it.".to_string(),
+        0 => "\n\nIt cost nothing.".to_string(),
         n => format!(
             "\n\nIt cost {}: {n} {} of Theseus's {} at work in it.",
             theseus_kernel::usd(w.cost_micros),

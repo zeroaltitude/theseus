@@ -350,6 +350,7 @@ mod tests {
         // And one message holds what it names, whatever they are called.
         for w in &mut all {
             w.title = "Harbour ".repeat(25);
+            w.what = "it waits for the tide ".repeat(12);
         }
         assert!(week::fits(&words(&all)) && named(&all).len() < 11);
     }
