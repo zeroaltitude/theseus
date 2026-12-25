@@ -273,7 +273,11 @@ mod tests {
             stage: Some(TaskStage {
                 stage: if asks { Stage::Blocked } else { Stage::WithYou },
                 asks,
-                ..Default::default()
+                line: String::new(),
+                unsaid: false,
+                run: None,
+                without: None,
+                offers: vec![],
             }),
             does: does.into(),
             ..Default::default()
