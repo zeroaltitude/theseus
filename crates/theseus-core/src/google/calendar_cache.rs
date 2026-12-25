@@ -900,8 +900,11 @@ impl Google {
             410 => Fail::Gone,
             404 => Fail::Status(CalendarStatus::NotFound),
             403 => Fail::Status(CalendarStatus::Forbidden),
-            0 if !theseus_google::scopes::services_on(&self.check_now().granted)
-                .contains(&theseus_google::Service::Calendar) =>
+            // What was granted is known once the check has passed: a Theseus that started while Google did not answer knows
+            // nothing of it yet, and its calendars are not off.
+            0 if self.check_now().phase == Phase::Ok
+                && !theseus_google::scopes::services_on(&self.check_now().granted)
+                    .contains(&theseus_google::Service::Calendar) =>
             {
                 Fail::Status(CalendarStatus::Off)
             }

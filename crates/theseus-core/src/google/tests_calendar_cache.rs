@@ -910,6 +910,20 @@ async fn a_sync_change_outside_the_window_is_not_kept_or_told() {
     assert_eq!(token_of(reads.last().unwrap()), None, "read whole again");
 }
 
+/// KEY (the live run of build 299): a Theseus that starts while Google does not answer does not know yet what was granted. Its
+/// calendars could not be read; they are not off, which would make the day look free.
+#[tokio::test]
+async fn a_start_while_google_does_not_answer_is_unreachable_not_off() {
+    let (r, _cals) = cal_rig().await;
+    for _ in 0..8 {
+        r.fake.fail_oauth_next(&Reply::server_error());
+    }
+    let (from, to) = day();
+    let read = r.g.calendar_window(from, to).await;
+    let status: Vec<_> = read.calendars.iter().map(|c| c.status).collect();
+    assert_eq!(status, [CalendarStatus::Unreachable; 2]);
+}
+
 #[tokio::test]
 async fn a_5xx_is_unreachable_not_forbidden() {
     let (r, cals) = cal_rig().await;
