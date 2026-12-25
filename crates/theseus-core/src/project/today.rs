@@ -226,7 +226,8 @@ impl<'a> Lines<'a> {
     /// said. One that a conversation set (`apart`) is a reminder of it all the same, and is no line of its own beside it.
     fn reminds(&self, t: &TaskRecord, apart: Option<&WakeInfo>) -> Vec<u64> {
         let help = self.help(t);
-        let own = remind::of(help, t).filter(|ms| help.is_some() && *ms > self.now);
+        // Where nothing was said it reminds at its date; a milestone has notices of its own.
+        let own = remind::of(help, t).filter(|ms| t.kind == TaskKind::Item && *ms > self.now);
         let own = own.filter(|_| t.state != TaskState::Suspended && !self.silent(t));
         let mut all: Vec<u64> = own.into_iter().chain(apart.map(|w| w.due_at_ms)).collect();
         all.sort_unstable();
