@@ -86,8 +86,10 @@ impl Core {
         if let Err(e) = self.root_save(&p) {
             tracing::warn!(error = %format!("{e:#}"), "self-install: the marker could not be kept");
         }
-        // The commands too, where an install that was cut off had moved them already.
-        let commands = self.root_commands(&p.old_program);
+        // The commands too, where an install that was cut off had moved them already: to what runs, which may be a third build.
+        let me = std::env::current_exe().unwrap_or_default();
+        let runs = rooted(&me).map_or(p.old_program.clone(), |_| me.display().to_string());
+        let commands = self.root_commands(&runs);
         let step = self.root_hand_step(&p.merge, &p.old_program);
         self.root_row(
             "rolled_back",

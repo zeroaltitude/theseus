@@ -194,7 +194,7 @@ make_plan() {
   fi
   # Named by all it was made from: the steps, the tree, the options, the settings, and the service's state.
   PLAN_ID=$({
-    printf '%s\n' "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "$STATE_DIR" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
+    printf '%s\n' "$built" "$placed" "$running" "$BUILD" "$CONFIG" "$PREFIX" "$TARGET" "$UNIT" "${STATE_DIR:-${THESEUS_STATE_DIR:-}}" "$SOCKET" "$TOKEN" "$KEPT" "${NAMES[@]}" "${STATES[@]}" "${DOES[@]}"
     "$ROOT/scripts/tree-stamp.sh" 2>/dev/null
     cat "$CONFIG" "$UNIT_FILE" 2>/dev/null
   } | sha256sum | cut -c1-12)

@@ -348,7 +348,7 @@ export PATH="$PREFIX:$PATH"
 . "$ROOT/scripts/setup-run.sh"
 [ "$PHASE" != 1 ] || run_whole "${ARGS[@]}"
 [ "$WAITS" = 0 ] || [ -n "$APPLY" ] || run_wait
-# One at a time, however it was started: two would build into one folder.
+# Nothing beside a setup in the background: two would build into one folder.
 [ "$PHASE" != 2 ] || work_is_mine
 [ "$PHASE" = 2 ] || [ $((PLAN + DRY)) != 0 ] || ! runs_now || run_is_on
 use_node
@@ -880,4 +880,6 @@ say "Done: theseusd runs as the user service $UNIT, from $PREFIX, on $CONFIG."
 say "  talk to it:        $cli ask \"Hello! What can you do?\"   ($cli tui: every session at once)"
 say "  code questions:    theseus lsp setup   (language servers, sized to this machine)"
 say "  the service:       scripts/user-service.sh${UNIT_ARGS[*]:+ ${UNIT_ARGS[*]}} status, logs, or restart (docs/user-service.md)"
-say "  after a git pull:  this same command again: it builds, installs, and restarts what changed"
+again="this same command again"
+[ -z "$APPLY" ] || again="$AGAIN, then --apply ID and --wait"
+say "  after a git pull:  $again: it builds, installs, and restarts what changed"

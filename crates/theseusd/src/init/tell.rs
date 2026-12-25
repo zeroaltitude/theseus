@@ -10,10 +10,18 @@ use theseus_protocol::setup::SETUPS;
 
 use super::mine::placeholder;
 
-/// Whether these settings have a key for the judge, Jev.
-pub(super) fn judged(cfg: &Config) -> bool {
+/// Why the judge, Jev, does nothing with these settings, and what would change that; nothing where it is on. A key that is a
+/// variable of the service's own counts as there: this shell can't tell.
+fn unjudged(cfg: &Config, config: &Path, dir: &Path) -> Option<String> {
     let key = cfg.secrets.get(&cfg.judge.key_secret);
-    cfg.judge.enabled_setting != Some(false) && key.is_some_and(|k| !placeholder(k))
+    let Some(key) = key.filter(|k| !placeholder(k)) else {
+        return Some(format!(
+            "there is no key for it. With one: {}",
+            how_to_judge(config, dir)
+        ));
+    };
+    let on = cfg.judge.enabled || cfg.judge.enabled_setting.is_none() && key.starts_with("env:");
+    (!on).then(|| format!("it is off here: {}", cfg.judge.off_why()))
 }
 
 /// How a key for the judge is added to the settings at `config`, whole: a service sees no variable of a person's shell, so the key
@@ -68,11 +76,10 @@ pub(super) fn lines(
         Start::Ask => "A task you give it waits for your yes before it starts.".into(),
         Start::Auto => "A task you give it starts by itself.".into(),
     });
-    if !judged(cfg) {
+    if let Some(why) = unjudged(cfg, config, dir) {
         out.push(format!(
             "Nothing checks whether what it does can be undone, and nothing holds a write over the only copy of a file. That, and the \
-             choice of a model for each message, is the work of Jev, a judge from typesafe.ai, and there is no key for it. With one: {}.",
-            how_to_judge(config, dir)
+             choice of a model for each message, is the work of Jev, a judge from typesafe.ai, and {why}."
         ));
     }
     let later: Vec<String> = (SETUPS[2..].iter())
@@ -131,7 +138,7 @@ mod tests {
         );
         let other = of(
             "[sandbox]\ndefault = \"l1\"\n\n[tasks]\nstart = \"auto\"\n\n[policy]\nenforcement = \"approve\"\n\n[secrets]\n\
-             anthropic_api_key = \"file:/x\"\njev_api_key = \"file:/y\"\n",
+             anthropic_api_key = \"file:/x\"\njev_api_key = \"op://Work/Jev/key\"\n",
             None,
         );
         assert!(
@@ -142,8 +149,9 @@ mod tests {
                 && !other.contains("Jev"),
             "{other}"
         );
-        // A key that is still the template's own words is none, and neither is one of a judge that is turned off.
+        // A key that is still the template's own words is none; neither is one that is not there, or of a judge that is turned off.
         for text in [
+            "[secrets]\nanthropic_api_key = \"file:/x\"\njev_api_key = \"file:/not/there\"\n",
             "[secrets]\nanthropic_api_key = \"file:/x\"\njev_api_key = \"op://<your vault>/<item>/key\"\n",
             "[judge]\nenabled = false\n\n[secrets]\nanthropic_api_key = \"file:/x\"\njev_api_key = \"file:/y\"\n",
         ] {
