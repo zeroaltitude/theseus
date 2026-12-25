@@ -1390,6 +1390,40 @@ async fn a_doubt_note_answered_with_nothing_leaves_the_promise_standing() {
     assert_eq!(res.promised.unwrap().said, said);
 }
 
+/// The guard is answered with another promise and a doubt, and the doubt's note with nothing. That silence is no answer
+/// to the guard: the newer promise stands, and with the guard spent it gets the wake.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silence_after_the_guard_was_answered_is_no_decline() {
+    let jev = jev_reads(&[
+        ("I'll check them now", "open_doubt", 0.95),
+        ("I'll check them now", "announced_unfinished", 0.95),
+        ("I'll finish the report next", "announced_unfinished", 0.95),
+    ]);
+    let r = rig_with(
+        |root| {
+            vec![
+                works(root, "Adding them up.", "c1"),
+                Scripted::text("The sums are in. I'll finish the report next."),
+                Scripted::text("I haven't checked the totals yet. I'll check them now."),
+                Scripted::text(""),
+            ]
+        },
+        |c| {
+            judged_by(c, &jev);
+            c.judge.stop_nudge = false;
+            c.places.owner = Some(vec![format!("discord:{OWNER}")]);
+        },
+    );
+    let (_, res) = r.turn_in(Some(&format!("dm:{OWNER}"))).await;
+    assert_eq!(res.loops, 4);
+    let p = res.promised.expect("the line");
+    assert_eq!(p.outcome, theseus_protocol::nudge::PromiseOutcome::Wake);
+    assert_eq!(
+        p.said,
+        "I haven't checked the totals yet. I'll check them now"
+    );
+}
+
 /// The reply post staged for `place`: its loops, as `(index, text)`, in the
 /// order the binding writes its messages.
 fn posted(r: &Rig, place: &str) -> Vec<(u32, String)> {

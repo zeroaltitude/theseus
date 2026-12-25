@@ -83,9 +83,6 @@ impl Core {
             ExecState::BudgetExhausted => return "Ran out of its budget before it reported".into(),
             _ => return with("Failed"),
         }
-        let Some(report) = report else {
-            return "Ended without a report".into();
-        };
         let rec: Option<crate::session::SessionRecord> =
             self.store.get_session(&e.session_id).ok().flatten();
         let check = rec.is_some_and(|r| r.task.is_some_and(|t| t.check.is_some()));
@@ -99,6 +96,9 @@ impl Core {
             };
             return verdict_words(pass, &line);
         }
+        let Some(report) = report else {
+            return "Ended without a report".into();
+        };
         outcome_of(report)
             .unwrap_or_else(|| "Its report has no line that says what came of it".into())
     }

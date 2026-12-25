@@ -64,7 +64,7 @@ impl TurnRunner {
             || t.nudge.seen_at(i).is_some()
             || t.tc.class == crate::places::PlaceClass::Shared
             || self.judge.jev_unreachable()
-            || t.promise.declined(t.tool_calls, &t.output)
+            || t.promise.declined(i, t.tool_calls, &t.output)
         {
             return Ok(());
         }

@@ -121,7 +121,7 @@ impl Promise {
     /// The promise the turn stands on at loop `i`: its closing words' (`said`), or, where the harness's notes got no word
     /// and no call back, that of the message before them. A silent answer to the guard is a decline, not that.
     fn at(t: &Turn<'_>, i: u32, said: &str) -> Option<Self> {
-        match said.is_empty() && t.promise.guard.is_none() {
+        match said.is_empty() && !t.promise.answers_guard(i) {
             true => (t.nudge.standing(&t.output, t.tool_calls))
                 .and_then(|(v, said)| Self::of(Some(v), said)),
             false => Self::of(t.nudge.seen_at(i), said),
@@ -155,9 +155,14 @@ pub(super) struct Held {
 }
 
 impl Held {
-    /// The guard was answered with a decline: words that are the harness's business, which nobody judges.
-    pub(super) fn declined(&self, tool_calls: u32, output: &str) -> bool {
-        self.guard.is_some()
+    /// Loop `i` is the answer to the guard, and no later one's.
+    fn answers_guard(&self, i: u32) -> bool {
+        (self.guard.as_ref()).is_some_and(|(_, at)| at + 1 == i)
+    }
+
+    /// Loop `i` answered the guard with a decline: words that are the harness's business, which nobody judges.
+    pub(super) fn declined(&self, i: u32, tool_calls: u32, output: &str) -> bool {
+        self.answers_guard(i)
             && tool_calls == self.guard_calls
             && declines(closing_of(output, self.closing))
     }
@@ -453,7 +458,8 @@ impl TurnRunner {
         // Told once, the model said its message promised nothing (Phase 1b): no row, no line, no post. Only an
         // answer that ended the turn as answers do declines: a failed or stopped call said nothing.
         let ended = result.stop_reason == "no_tool_calls";
-        if guarded && ended && t.tool_calls == t.promise.guard_calls && declines(said) {
+        let answers = guarded && last == i + 1 && t.tool_calls == t.promise.guard_calls;
+        if answers && ended && declines(said) {
             Self::declined(t, result, i);
             result.promised = Some(line(&p, i, PromiseOutcome::Declined));
             return;

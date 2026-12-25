@@ -606,7 +606,7 @@ fn end_if_over(
             return Ok(None);
         }
     }
-    judge_wave(rec.store, &mut p);
+    judge_wave(rec.store, &core.kernel, &mut p);
     let told = std::mem::take(&mut p.open);
     p.wave += 1;
     if (p.waves.iter().skip(p.wave).flatten()).any(|r| p.rerun.contains(r)) {
@@ -780,7 +780,7 @@ fn advance(
                 detail: json!({"running": running}),
             });
         }
-        judge_wave(tc.store, p);
+        judge_wave(tc.store, tc.kernel, p);
         p.open.clear();
         p.wave += 1;
     }
@@ -860,7 +860,7 @@ fn round_end(p: &mut Panel) -> Option<String> {
 }
 
 /// The checks of the finished wave, judged by the forms they filled in.
-fn judge_wave(store: &crate::store::Store, p: &mut Panel) {
+fn judge_wave(store: &crate::store::Store, kernel: &theseus_kernel::Kernel, p: &mut Panel) {
     let runs: Vec<Run> = (p.runs.iter())
         .filter(|r| r.round == p.round && p.open.contains(&r.execution))
         .cloned()
@@ -872,7 +872,11 @@ fn judge_wave(store: &crate::store::Store, p: &mut Panel) {
         if role.check_of.is_none() {
             continue;
         }
-        let (pass, line) = verdict_of(given(store, &r.session, Owed::PanelCheck).as_ref());
+        // One that was stopped, or failed, has not voted, whatever its form says.
+        let done = (kernel.execution(&r.execution).ok().flatten())
+            .is_some_and(|e| e.state == theseus_kernel::ExecState::Complete);
+        let form = given(store, &r.session, Owed::PanelCheck).filter(|_| done);
+        let (pass, line) = verdict_of(form.as_ref());
         p.verdicts.push(Verdict {
             role: r.role.clone(),
             round: r.round,

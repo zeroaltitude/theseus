@@ -150,12 +150,15 @@ pub(crate) fn rig_menu() -> Rig {
     rig_with(REPORT.into(), vec![], true)
 }
 
-/// A check's answer: in a panel its form first, which fails the claim, then its report.
+/// A check's answer: in a panel its form, which fails the claim, and in the last round no word beside it; else a report.
 fn checks(req: &ProviderRequest) -> Scripted {
     let form = (req.tools.iter()).any(|t| t["name"] == "verdict_give");
-    match form && !answers_a_call(req) {
-        true => crate::test_support::gives("v1", "fail", &["the log leaves out the night tide"]),
-        false => Scripted::text("CHECKED: the claim holds; I counted 42 myself."),
+    let mute = form && first_user(req).contains("round 2 of 2");
+    let input = json!({"verdict": "fail", "reasons": ["the log leaves out the night tide"]});
+    match (form && !answers_a_call(req), mute) {
+        (true, _) => Scripted::tools("", &[("v1", "verdict_give", input)]),
+        (false, true) => Scripted::text(""),
+        (false, false) => Scripted::text("CHECKED: the claim holds; I counted 42 myself."),
     }
 }
 

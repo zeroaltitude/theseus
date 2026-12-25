@@ -614,7 +614,8 @@ async fn an_automatic_undo_that_takes_a_test_away_asks_the_owner() {
     };
     let (he, seams) = (Answerer::from("the CLI"), r.seams());
     r.core.self_revert(&his, &he, &seams).await.unwrap();
-    assert_eq!(r.rows("self.reverted").len(), 1);
+    assert_eq!(r.rows("self.vetoed").len(), 1);
+    assert!(!r.file_on_main("tests/fix.sh"));
 }
 
 /// A revert that would itself trip the keel goes to the owner's card: the
