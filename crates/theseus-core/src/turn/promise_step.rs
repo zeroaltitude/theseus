@@ -118,11 +118,13 @@ impl Promise {
         })
     }
 
-    /// The promise the turn stands on at loop `i`: its closing words' (`said`), or, where the harness's notes got no word
-    /// and no call back, that of the message before them. A silent answer to the guard is a decline, not that.
-    fn at(t: &Turn<'_>, i: u32, said: &str) -> Option<Self> {
-        match said.is_empty() && !t.promise.answers_guard(i) {
-            true => (t.nudge.standing(&t.output, t.tool_calls))
+    /// The promise the turn stands on at loop `i`, of all it said (`output`): its closing words', or, where the harness's
+    /// notes got no word and no call back, that of the message before them. A silent answer to the guard is a decline,
+    /// not that.
+    fn at(t: &Turn<'_>, i: u32, output: &str) -> Option<Self> {
+        let said = closing_of(output, t.promise.closing);
+        match said.is_empty() && !t.promise.declined(t.tool_calls, output) {
+            true => (t.nudge.standing(output, t.tool_calls))
                 .and_then(|(v, said)| Self::of(Some(v), said)),
             false => Self::of(t.nudge.seen_at(i), said),
         }
@@ -146,6 +148,8 @@ pub(super) struct Held {
     /// The turn's tool calls when the guard was sent: an answer after another
     /// call is not a decline.
     guard_calls: u32,
+    /// Where the turn's output ended when the guard was sent: its answer begins there.
+    guard_from: usize,
     /// The harness's wake for a promise still unbacked, or why none was set:
     /// the promise, its loop, and the outcome. Once a turn.
     fallback: Option<(Promise, u32, std::result::Result<PromiseWake, String>)>,
@@ -155,16 +159,12 @@ pub(super) struct Held {
 }
 
 impl Held {
-    /// Loop `i` is the answer to the guard, and no later one's.
-    fn answers_guard(&self, i: u32) -> bool {
-        (self.guard.as_ref()).is_some_and(|(_, at)| at + 1 == i)
-    }
-
-    /// Loop `i` answered the guard with a decline: words that are the harness's business, which nobody judges.
-    pub(super) fn declined(&self, i: u32, tool_calls: u32, output: &str) -> bool {
-        self.answers_guard(i)
+    /// All the turn said since the guard is a decline, and it did nothing: words that are the harness's business, which
+    /// nobody judges. However many calls of the model that took (one that failed is made again).
+    pub(super) fn declined(&self, tool_calls: u32, output: &str) -> bool {
+        self.guard.is_some()
             && tool_calls == self.guard_calls
-            && declines(closing_of(output, self.closing))
+            && declines(closing_of(output, self.guard_from))
     }
 
     /// The newest model call's answer was discarded, its words with it: the
@@ -218,8 +218,7 @@ impl TurnRunner {
         if (t.stop_reason != "no_tool_calls" && !progress_stop) || t.promise.fallback.is_some() {
             return Ok(false);
         }
-        let said = closing_of(&t.output, t.promise.closing);
-        let Some(p) = Promise::at(t, i, said) else {
+        let Some(p) = Promise::at(t, i, &t.output) else {
             return Ok(false);
         };
         if !self.promise_rule_here(t)? || self.behind(t)?.is_some() {
@@ -315,6 +314,7 @@ impl TurnRunner {
         nudge_step::relayed(t, &node);
         t.promise.guard = Some((p, i));
         t.promise.guard_calls = t.tool_calls;
+        t.promise.guard_from = t.output.len();
         t.stop_reason.clear();
         Ok(())
     }
@@ -324,8 +324,8 @@ impl TurnRunner {
     /// loops after it answered the guard alone.
     fn declined(t: &mut Turn<'_>, result: &mut TurnSubmitResult, i: u32) {
         let out = &mut result.output;
-        // plain cut: the turn's own output at the closing words' mark, where the guard's answer began; no value is cut
-        let cut = out.floor_char_boundary(t.promise.closing.min(out.len()));
+        // plain cut: the turn's own output where the guard's answer began; no value is cut
+        let cut = out.floor_char_boundary(t.promise.guard_from.min(out.len()));
         let keep = out[..cut].trim_end().len();
         out.truncate(keep);
         t.said.retain(|(loop_index, _)| *loop_index <= i);
@@ -393,8 +393,8 @@ impl TurnRunner {
     fn promise_rows(&self, t: &mut Turn<'_>, result: &mut TurnSubmitResult, late: u32) {
         let last = result.loops.saturating_sub(1);
         let read = t.nudge.seen_at(last).is_some();
-        let said = closing_of(&result.output, t.promise.closing);
-        let now = Promise::at(t, last, said);
+        let now = Promise::at(t, last, &result.output);
+        let declined = t.promise.declined(t.tool_calls, &result.output);
         let guard = t.promise.guard.take();
         let guarded = guard.is_some();
         let fallback = t.promise.fallback.take();
@@ -458,8 +458,7 @@ impl TurnRunner {
         // Told once, the model said its message promised nothing (Phase 1b): no row, no line, no post. Only an
         // answer that ended the turn as answers do declines: a failed or stopped call said nothing.
         let ended = result.stop_reason == "no_tool_calls";
-        let answers = guarded && last == i + 1 && t.tool_calls == t.promise.guard_calls;
-        if answers && ended && declines(said) {
+        if declined && ended {
             Self::declined(t, result, i);
             result.promised = Some(line(&p, i, PromiseOutcome::Declined));
             return;

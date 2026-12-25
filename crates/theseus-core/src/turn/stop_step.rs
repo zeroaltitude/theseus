@@ -59,12 +59,16 @@ impl TurnRunner {
 
     /// Ask the judge about this stop, and keep what it says for the steps after it (`Nudge::seen_at`).
     async fn ask_stop(&self, t: &mut Turn<'_>, i: u32) -> Result<()> {
-        let stopped = matches!(t.stop_reason.as_str(), "no_tool_calls" | PROGRESS_STOP);
+        // An answer cut at a cap is read too: nothing sends that turn on, and what it promised is still counted.
+        let stopped = matches!(
+            t.stop_reason.as_str(),
+            "no_tool_calls" | PROGRESS_STOP | "max_tokens" | WINDOW_EXCEEDED
+        );
         if !stopped
             || t.nudge.seen_at(i).is_some()
             || t.tc.class == crate::places::PlaceClass::Shared
             || self.judge.jev_unreachable()
-            || t.promise.declined(i, t.tool_calls, &t.output)
+            || t.promise.declined(t.tool_calls, &t.output)
         {
             return Ok(());
         }

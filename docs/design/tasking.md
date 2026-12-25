@@ -38,7 +38,7 @@ A turn in a private place that ends on a promise of undone work must end with so
   wake parks it (37b) instead of letting it report.
 - **Where it does not act:** a shared place, a one-run daemon (`theseus --spawn ask`) or a `--stdio` one (no wake
   of theirs fires), `[initiative] promise_guard = false`, or a session whose `session.nudge` is off. There the
-  promise is counted, as before.
+  promise is counted, but in a shared place, where the judge is asked nothing.
 
 ## What it records and shows
 

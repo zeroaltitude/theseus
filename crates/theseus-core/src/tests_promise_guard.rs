@@ -70,6 +70,8 @@ pub(crate) struct Model {
     pub(crate) requests: Mutex<Vec<ProviderRequest>>,
     /// What happens as the model is handed the guard, once.
     at_guard: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    /// The first call that carries the guard fails for a moment.
+    guard_fails: std::sync::atomic::AtomicBool,
     mode: Mutex<String>,
     script: Script,
 }
@@ -79,6 +81,7 @@ impl Model {
         Self {
             requests: Mutex::default(),
             at_guard: Mutex::default(),
+            guard_fails: Default::default(),
             mode: Mutex::default(),
             script,
         }
@@ -111,6 +114,16 @@ impl Provider for Model {
                 if let Some(f) = self.at_guard.lock().unwrap().take() {
                     f();
                 }
+            }
+            let fails = &self.guard_fails;
+            if last_user(req).contains(GUARD)
+                && fails.swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                let busy = Scripted::Fail(crate::provider::ProviderError::Overloaded {
+                    message: "busy".into(),
+                });
+                let f = FakeProvider::scripted(vec![busy]);
+                return f.stream_message(req, on_delta).await;
             }
             // The slow job ends while the model answers its background result (review A5).
             let slow = mode == "slowjob" && answered(req).as_deref() == Some("j_slow");
@@ -284,6 +297,7 @@ fn held(mode: &str) -> Scripted {
         "again" => Scripted::text("I'll continue with item 3 next."),
         "decline" => Scripted::text("`none`"),
         "nudged_silent" => Scripted::text(""),
+        "nudged_none" => Scripted::text("none"),
         _ => Scripted::text(PROMISE),
     }
 }
@@ -298,9 +312,13 @@ fn opening(mode: &str, last: &str) -> Scripted {
             "I'll check the config first.",
             &[("r_cfg", "fs_read", json!({"path": "tides.toml"}))],
         ),
-        "nudged" | "silent" | "nudged_silent" => {
+        "nudged" | "silent" | "nudged_silent" | "nudged_none" => {
             Scripted::text("I read the module. Next I'll run the tests.")
         }
+        "capped" => Scripted::Blocks {
+            blocks: vec![json!({"type": "text", "text": PROMISE})],
+            stop_reason: "max_tokens".into(),
+        },
         "plain" => Scripted::text("Noted."),
         "again" => Scripted::text("I'll continue with item 3 next."),
         "cancel" | "reset" => Scripted::tools(
@@ -745,6 +763,69 @@ async fn a_nudge_answered_with_nothing_leaves_the_promise_standing() {
         "I read the module. Next I'll run the tests"
     );
     assert!(res.promised.is_some(), "{res:?}");
+}
+
+/// The switch that only counts, with the nudge left on: its silent answer leaves the promise, which is counted once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_the_rule_off_a_promise_after_a_silent_answer_is_counted() {
+    let r = rig_judged(script, &jev_reads(PROMISES), false, |c| {
+        c.initiative.promise_guard = false;
+    });
+    let sid = r.owners();
+    let (_, calls) = r
+        .turn(&sid, "silent", "Check the reef module and run its tests.")
+        .await;
+    assert_eq!((calls, r.guards(&sid)), (2, 0));
+    let unkept = rows(&r.core, "promise.unkept");
+    assert_eq!(unkept.len(), 1, "{unkept:?}");
+    assert_eq!(
+        unkept[0]["said"],
+        "I read the module. Next I'll run the tests"
+    );
+    assert!(r.wakes(&sid).is_empty());
+}
+
+/// The call that carries the guard fails for a moment and is made again: its answer is still the guard's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_guard_answered_after_a_retry_is_declined_all_the_same() {
+    for mode in ["nudged_silent", "nudged_none"] {
+        let r = rig_judged(script, &jev_reads(PROMISES), false, |c| {
+            c.judge.stop_nudge = false;
+        });
+        r.model
+            .guard_fails
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let sid = r.owners();
+        let (res, calls) = r
+            .turn(&sid, mode, "Check the reef module and run its tests.")
+            .await;
+        assert_eq!(
+            (calls, r.guards(&sid)),
+            (3, 1),
+            "{mode}: the failed call too"
+        );
+        assert_eq!(
+            res.promised.expect("the line").outcome,
+            PromiseOutcome::Declined,
+            "{mode}"
+        );
+        assert_eq!(
+            res.output, "I read the module. Next I'll run the tests.",
+            "{mode}"
+        );
+        assert!(r.wakes(&sid).is_empty(), "{mode}");
+    }
+}
+
+/// An answer cut at the output cap: nothing sends that turn on, and its promise is counted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_promise_cut_at_the_output_cap_is_counted() {
+    let r = rig(false, |_| {});
+    let sid = r.owners();
+    let (res, calls) = r.turn(&sid, "capped", "PLEASE DO capped").await;
+    assert_eq!((calls, res.stop_reason.as_str()), (1, "max_tokens"));
+    assert_eq!(rows(&r.core, "promise.unkept").len(), 1);
+    assert_eq!(r.guards(&sid), 0);
 }
 
 /// A guard answered with nothing is a decline, whatever the nudge before it was sent for: no wake, for either promise.
