@@ -6,7 +6,7 @@ sometimes things come in that are relevant to the conversation, so as much as po
 
 - **To the announcement place** (`theseus-notify`, bound by `notify = true` in the bindings file or by `notify here`):
   a note that is async, timed or scheduled, made by the system, and asks nothing. Examples: the self watch's note,
-  a background rule's stop (D18, the route-bench replay), the digests, a self build's news, a restart, the disk
+  a background rule's stop (D18, a past turn's replay), the digests, a self build's news, a restart, the disk
   running low or coming back, an MCP change, the AWS month warning.
 - **To the DM**: a note that is part of a conversation (an FYI born of his turn or his press, the answer to what he
   asked), or anything that asks something of him, carries a button he must press, or can stop work. A note that is

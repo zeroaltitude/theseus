@@ -16,7 +16,7 @@
 #                 by you, 0750, and the file 0640, so nothing later needs sudo. An existing config is never
 #                 overwritten: the run says which keys differ from the template instead. A new config also asks
 #                 once for the Jev key's reference (theseus-is8t): an op:// reference first, or env:NAME, never the
-#                 value. The judge (Jev's routing, rerank and shadow judgments) is on exactly when that key
+#                 value. The judge (Jev: which model a message gets, how risky a call is, and the rest) is on exactly when that key
 #                 resolves, so skipping the question leaves it off, and the run says so. Non-interactive runs
 #                 (--yes, or no terminal) never ask.
 #   5. check      `theseusd check`: every secret resolves. A placeholder still in [secrets], or no token file for

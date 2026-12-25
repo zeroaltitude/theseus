@@ -25,8 +25,4 @@ caveats: Array<string>,
 /**
  * Files and bytes in the scratch copy.
  */
-scratch_files: number, scratch_bytes: number, 
-/**
- * The machine label this replay wrote for routing, if it wrote one.
- */
-label?: string, };
+scratch_files: number, scratch_bytes: number, };

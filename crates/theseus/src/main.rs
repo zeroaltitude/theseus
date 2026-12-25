@@ -51,7 +51,6 @@ mod inspect_cmd;
 mod interactive;
 mod jobout;
 mod judge_correct;
-mod judge_prove;
 mod judge_runs;
 mod keys;
 mod ledger_verify;
@@ -948,10 +947,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<routine::RoutineCmd>,
     },
-    /// Models and what they cost: `model bench [--week]` is your own benchmark (which model your own
-    /// turns need, measured by replaying them one rung down the routing table), `model replay SESSION
-    /// TURN -P PROFILE` sends a past turn's first request to another profile (yours alone), and `model
-    /// catalog` the models' windows and prices.
+    /// Models and what they cost: `model replay SESSION TURN -P PROFILE` sends a past turn's first
+    /// request to another profile (yours alone), and `model catalog` lists the models' windows and prices.
     #[command(hide = true)]
     Model {
         #[command(subcommand)]
@@ -1125,9 +1122,8 @@ enum OntologyCmd {
         #[arg(allow_hyphen_values = true, value_name = "+CATEGORY|-CATEGORY")]
         changes: Vec<String>,
     },
-    /// Jev's unanswered proposals, newest first: a topic a session is not in, or a new topic,
-    /// with Jev's confidence and band; people one row per person, with its sessions and bands,
-    /// a bare first name inside the one person whose name holds it.
+    /// The people Jev proposes that wait for an answer, one row per person, with its sessions and
+    /// bands, a bare first name inside the one person whose name holds it.
     Proposals {
         #[arg(long, value_name = "SESSION")]
         session: Option<String>,
@@ -1140,10 +1136,9 @@ enum OntologyCmd {
         #[arg(long)]
         each: bool,
     },
-    /// Accept a proposal: the session joins the topic (yours, `operator`), and the judgment is
-    /// labelled. For a new topic, --topic names it: an existing topic, or a new one (--desc).
-    /// --person NAME accepts a person's row, every proposal of it. Without either, every
-    /// unanswered proposal of --kind at --min-confidence or more, people a row at a time.
+    /// Accept a proposal: the session joins the person (yours, `operator`), and the judgment is
+    /// labelled. --person NAME accepts a person's row, every proposal of it. Without either,
+    /// every unanswered proposal at --min-confidence or more, a row at a time.
     Accept {
         judgment: Option<String>,
         /// A person's row, by its name or key (`theseus ontology proposals`): all its proposals.
@@ -1153,17 +1148,10 @@ enum OntologyCmd {
         /// first name's, or an ambiguous row's pick.
         #[arg(long = "as", value_name = "PERSON")]
         as_person: Option<String>,
-        /// With no JUDGMENT: only proposals of this kind (`topic` or `person`).
-        #[arg(long, conflicts_with_all = ["judgment", "person"])]
-        kind: Option<String>,
         /// With no JUDGMENT: only proposals at this confidence or more (0 to 1); a person's row
         /// by its best.
         #[arg(long, conflicts_with_all = ["judgment", "person"])]
         min_confidence: Option<f64>,
-        #[arg(long)]
-        topic: Option<String>,
-        #[arg(long)]
-        desc: Option<String>,
         #[arg(long, conflicts_with = "person")]
         note: Option<String>,
     },
@@ -1172,9 +1160,8 @@ enum OntologyCmd {
         #[command(subcommand)]
         cmd: PersonCmd,
     },
-    /// Never propose again: each JUDGMENT's proposal is rejected and what it proposes (the topic's
-    /// name, the person's name, or for a new topic with no name, that session) is kept as a never.
-    /// --list shows the nevers; --undo KEY takes one back.
+    /// Never propose again: each JUDGMENT's proposal is rejected and the person's name is kept
+    /// as a never. --list shows the nevers; --undo KEY takes one back.
     Never(crate::onto_cmd::NeverArgs),
     /// Reject a proposal: the judgment is labelled, and nothing else changes. --person NAME
     /// rejects a person's row, every proposal of it.
@@ -1411,7 +1398,7 @@ enum JudgeCmd {
     /// alone: refused inside a Theseus job, and from a shared place.
     Audit(judge_runs::AuditArgs),
     /// Rebuild a pack's judged points from the recorded history since a local day, and judge
-    /// them in shadow, once each. It sends your history to Jev, so each run is your own press:
+    /// them, once each, with nothing acting on the answers. It sends your history to Jev, so each run is your own press:
     /// from your own terminal or the web UI, never an agent's process (or ask for it in your
     /// own words: the judge_backfill tool makes a card for your press). The operator's alone.
     Backfill(judge_runs::BackfillArgs),
@@ -1423,10 +1410,6 @@ enum JudgeCmd {
     /// `cheaper`. Labels its route judgment as yours and moves the session there from its next
     /// turn. The operator's alone: refused inside a Theseus job, and from a shared place.
     Correct(judge_correct::CorrectArgs),
-    /// The prove: loop.v1's canary against its control, from the ledger's finished tasks, at
-    /// equal total spend, per task and per dollar; "insufficient" with its counts until each arm
-    /// has its labeled tasks. A read.
-    Prove(judge_prove::ProveArgs),
 }
 
 #[derive(Subcommand, Debug)]

@@ -27,7 +27,7 @@ use super::{fold, Line, NotPeople, SCOPE};
 use crate::import::{episode, write};
 use crate::ledger::LedgerRow;
 use crate::store::Store;
-use crate::tests_categorize::{rig, Rig, OWNER};
+use crate::tests_exchange_end::{rig, Rig, OWNER};
 use crate::Core;
 
 const TAG: &str = "skerry-2026-06";
@@ -435,11 +435,10 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
     assert_eq!((all.len(), hidden), (3, 1), "Marlowe hidden: {all:?}");
     let line = |name: &str| {
         all.iter()
-            .find(|p| p.person.as_ref().unwrap().name == name)
+            .find(|p| p.person.name == name)
             .unwrap()
             .person
             .clone()
-            .unwrap()
             .role_line
     };
     assert_eq!(
@@ -461,10 +460,7 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
 
     import(core, 1);
     let (all, hidden) = listed(core);
-    let mut shown: Vec<String> = all
-        .iter()
-        .map(|p| p.person.as_ref().unwrap().name.clone())
-        .collect();
+    let mut shown: Vec<String> = all.iter().map(|p| p.person.name.clone()).collect();
     shown.sort();
     assert_eq!(
         (shown, hidden),
@@ -502,13 +498,7 @@ fn old_proposals_hide(core: &Arc<Core>, owner: &str) {
     }
 
     let done = core
-        .ontology_proposal_accept_all(
-            &OntologyProposalAcceptAllParams {
-                kind: Some("person".into()),
-                ..Default::default()
-            },
-            "the CLI",
-        )
+        .ontology_proposal_accept_all(&OntologyProposalAcceptAllParams::default(), "the CLI")
         .unwrap();
     assert_eq!(done.accepted.len(), 2, "{done:?}");
     let (all, hidden) = listed(core);
@@ -539,10 +529,7 @@ fn second_handles_hide(core: &Core) {
         &["slack:U0TERN1"],
     );
     let (all, hidden) = listed(core);
-    let mut shown: Vec<String> = all
-        .iter()
-        .map(|p| p.person.as_ref().unwrap().name.clone())
-        .collect();
+    let mut shown: Vec<String> = all.iter().map(|p| p.person.name.clone()).collect();
     shown.sort();
     assert_eq!(
         (shown, hidden),

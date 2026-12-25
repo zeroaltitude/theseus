@@ -108,8 +108,8 @@ pub fn touches(store: &Store, batch: &[&Judgment], act: f64) -> Vec<NewRecord> {
 }
 
 /// The judgments of `batch` whose answers may be written: the wired onto
-/// pack's, answered by the model it pins, in a mode that acts. A learned or
-/// shadow version's never are; it is the gate topics use.
+/// pack's (or the version's standing in its place), answered by the model it
+/// pins, in a mode that acts; it is the gate topics use.
 pub(crate) fn acting(batch: &[Judgment]) -> Vec<&Judgment> {
     batch
         .iter()

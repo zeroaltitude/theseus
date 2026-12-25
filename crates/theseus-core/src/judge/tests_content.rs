@@ -716,7 +716,7 @@ async fn a_failure_is_not_carried_into_the_next_batch() {
 async fn a_refused_reservation_judges_nothing_and_costs_nothing() {
     let jev = FakeJev::start().unwrap();
     no(&jev);
-    let r = rig(&jev, |c| c.judge.shadow_limit_usd_per_day = 0.0);
+    let r = rig(&jev, |c| c.judge.limit_usd_per_day = 0.0);
     let sid = session(&r);
     r.core.runner.judge.ask_content(
         &sid,

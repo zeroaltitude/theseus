@@ -42,7 +42,7 @@ use super::backfill::jev_projected;
 use super::live::MARK_PREFIX;
 use super::run::{meta, Session};
 use super::{fold, lines, Line, PACK, SCOPE};
-use crate::judge::categorize::{is_human, Mark};
+use crate::judge::exchange_end::{is_human, Mark};
 use crate::judge::spend;
 use crate::learning::tender::{due, tend};
 use crate::ledger::LedgerRow;
@@ -155,10 +155,11 @@ impl Core {
             tracing::warn!(error = %format!("{e:#}"), "the merge of equal name keys failed");
         }
         let mut out = Swept::default();
+        theseus_store::blocking(|| self.runner.judge.read_ladder());
         match self
             .runner
             .judge
-            .pack_on(&self.runner.judge.placed_draft(PACK, ""))
+            .pack_on(&self.runner.judge.placed(PACK, ""))
         {
             true => self.sweep_sessions(from_ms, now, cap, &mut out).await?,
             false => out.stopped = Some(format!("{PACK} is off")),
@@ -201,7 +202,8 @@ impl Core {
         cap: Micros,
         out: &mut Swept,
     ) -> anyhow::Result<()> {
-        let plan = theseus_store::blocking(|| self.sweep_plan(from_ms, now))?;
+        let mut plan = theseus_store::blocking(|| self.sweep_plan(from_ms, now))?;
+        plan.retain(|d| self.people_judged_in(&d.sid));
         // The tender has its own cadence and no client waiting on it, so it
         // takes no wall-clock deadline: that is the nightly sync's alone.
         self.pass_plan(plan, "sweep", (cap, None), out).await

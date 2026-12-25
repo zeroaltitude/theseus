@@ -7,7 +7,7 @@
 //!   profiles, providers and secrets). Each daemon's copy sets `[memory] mode
 //!   = "live"` and `arm`, and turns off what would collide or reach outside:
 //!   Discord, the web UI, and Theseus's own MCP server, and turns routing
-//!   off (`[routing] enabled = false`, `rung = "shadow"`, task checkpoints
+//!   off (`[routing] enabled = false`, task checkpoints
 //!   off) so the named profile answers every cell, whatever `[judge]` and
 //!   `[routing]` the base holds. The `none` daemon
 //!   runs no index tender (it asks the index nothing); the others run one.
@@ -69,12 +69,10 @@ pub fn config_for(base: &toml::Table, arm: &str) -> toml::Table {
     }
     table(&mut t, "index").insert("enabled".into(), (arm != "none").into());
     // Jev must not choose the answering model: every cell runs on the named
-    // profile. `enabled = false` and `rung = "shadow"` each stop it (both,
-    // so a later default cannot turn it back on); a running task's model
+    // profile. `enabled = false` stops it; a running task's model
     // checkpoints are routing too. The base's other routing keys are kept.
     let r = table(&mut t, "routing");
     r.insert("enabled".into(), false.into());
-    r.insert("rung".into(), "shadow".into());
     table(r, "task_checkpoints").insert("enabled".into(), false.into());
     t
 }
@@ -412,7 +410,6 @@ failing_streak = 5
         for t in configs {
             let r = &t["routing"];
             assert_eq!(r["enabled"].as_bool(), Some(false));
-            assert_eq!(r["rung"].as_str(), Some("shadow"));
             assert_eq!(r["task_checkpoints"]["enabled"].as_bool(), Some(false));
         }
         let t = config_for(&base, "bm25");

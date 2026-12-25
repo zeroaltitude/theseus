@@ -5,11 +5,11 @@
 //! - `place_digest`, `place_digest_line_chars` and `route_wait_ms` are retired
 //!   (2026-11-22): the place digest and the turn's wait for its `scope` answer
 //!   are gone (`config/retired_keys.rs`).
-//! - `persona_engage` (`shadow`): whether Jev's `persona` verdict (route.v5,
-//!   theseus-c1uz) engages a persona. An explicit address (a name at the
-//!   message's start, `@name`, `/as name`) always does; `shadow` records
-//!   Jev's pick and keeps the prior, `act` engages it at 0.90 and shows
-//!   a why from 0.60. The maintainer sets `act` after the persona holdout.
+//! - `persona_engage` (`off`): whether Jev is asked which persona a message
+//!   means (route.v5's `persona`, theseus-c1uz). An explicit address (a name at the
+//!   message's start, `@name`, `/as name`) always engages one, and then Jev is not
+//!   asked; else `act` engages Jev's pick at 0.90 and shows a why from 0.60, and
+//!   `off` asks nothing, so the one who answered last goes on.
 //!
 //! Retired on 2026-11-21, when the owner removed routing by a guess and the
 //! thread importer: `ask_wait_secs`, `sticky_alone_asks`, `ask_every_thread`,
@@ -35,9 +35,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PersonaEngage {
-    /// Recorded only: the prior stands unless the message addresses one.
+    /// Not asked: the prior stands unless the message addresses one.
     #[default]
-    Shadow,
+    Off,
     /// Engaged at the act bar, shown with its why from the confirm bar.
     Act,
 }
@@ -107,7 +107,7 @@ mod tests {
             .split("# ----------------------------------------------------------------")
             .next()
             .unwrap();
-        assert!(section.contains("# persona_engage = \"shadow\""));
+        assert!(section.contains("# persona_engage = \"off\""));
         assert!(!section.contains("# enabled ="));
         let off = crate::Config::from_toml("[threads]\nenabled = false\n").unwrap();
         assert_eq!(off.threads, ThreadsConfig::default());

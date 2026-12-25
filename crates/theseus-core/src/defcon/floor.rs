@@ -4,7 +4,7 @@
 //! Lower is worse. The rules, all here and nowhere else:
 //! - **The floor.** An open hard signal floors the display at 2; a chain failure or the owner's Lock at 1;
 //!   otherwise 4. `displayed = min(reading, floor)`: a confused or persuaded judgment cannot show better than it.
-//! - **A judge that did not answer** (a time-out, a refusal, a malformed answer, the pack in shadow or off) shows
+//! - **A judge that did not answer** (a time-out, a refusal, a malformed answer, the pack off) shows
 //!   `min(floor, 3)` while any signal is open: never a silent 4.
 //! - **Locked needs hard signals.** The judge's 1 counts only with two or more hard signals open (or the floor at
 //!   1); otherwise it reads as 2. So a 1 is always held by something the owner acknowledges.

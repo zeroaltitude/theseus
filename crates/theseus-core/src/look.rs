@@ -309,8 +309,7 @@ impl Tool for LookClassifications {
          after_tool_call, after_model_answer, after_exchange, at_recall, background, watch): each one's questions, \
          categories, bars, mode and stored rubric versions (`stages`); one rubric whole (`show`); past judgments by \
          time, channel, session, turn, call, classification or rubric, question and answer, band, the owner's label, \
-         or words of the input sent to Jev (`search`). Writes: a new version, its whole TOML (`update`); a new \
-         classification, asked in shadow after_user_message and acted on by nothing (`create`); `remove`; a move \
+         or words of the input sent to Jev (`search`). Writes: a new version, its whole TOML (`update`); `remove`; a move \
          (`place`): making a version act, or turning off or loosening one that acts, is a card the owner presses in \
          his DM. Owner only, private place."
     }

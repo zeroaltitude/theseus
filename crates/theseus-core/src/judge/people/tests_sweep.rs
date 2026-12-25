@@ -16,8 +16,8 @@ use theseus_protocol::OntologyProposalsParams;
 
 use super::sweep::{SweepMark, LAST_RUN};
 use super::tests::{answer, people_on, rows, script, until_rows};
-use crate::judge::categorize::{Mark, EVERY};
-use crate::tests_categorize::{moorings, rig, session, Rig};
+use crate::judge::exchange_end::{Mark, EVERY};
+use crate::tests_exchange_end::{moorings, rig, session, Rig};
 
 /// The live point's mark of `sid`, once it is written.
 async fn until_marked(r: &Rig, sid: &str) -> Mark {
@@ -111,7 +111,7 @@ async fn the_sweep_extracts_what_the_gate_let_pass_once_in_every_place() {
     );
     assert!(listed.iter().any(|p| p.session_id == private));
     assert!(listed.iter().any(|p| p.session_id == shared));
-    assert_eq!(listed[0].person.as_ref().unwrap().name, "Wren Halloway");
+    assert_eq!(listed[0].person.name, "Wren Halloway");
     let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
     assert!(o
         .memberships(&private)
@@ -231,7 +231,8 @@ async fn a_capped_sweep_keeps_the_unfinished_window() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_selected_extractor_is_checked_against_the_remaining_run_cap() {
-    let r = rig(None, EVERY, people_on);
+    let jev = FakeJev::start().unwrap();
+    let r = rig(Some(&jev), EVERY, people_on);
     let target = r.core.people_extractor(0).await.unwrap();
     let result = r
         .core

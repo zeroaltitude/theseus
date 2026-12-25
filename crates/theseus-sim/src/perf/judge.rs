@@ -82,7 +82,7 @@ impl Arm {
 }
 
 /// Whether one record is the judge's own: a `judge.*` or `pack.*` row, or a
-/// `judge.*` META record (the shadow budget's, a mark).
+/// `judge.*` META record (the day budget's, a mark).
 pub fn judges(record: &str) -> bool {
     record.starts_with("ledger:judge.")
         || record.starts_with("ledger:pack.")

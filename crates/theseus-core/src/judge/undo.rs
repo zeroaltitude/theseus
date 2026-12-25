@@ -17,7 +17,7 @@
 //!
 //! **FAIL OPEN, DELIBERATELY**, as the pack's header says in those words.
 //! Every one of these leaves the call to the ordinary order: the judge off,
-//! the pack in shadow, the credential unresolved, the breaker open, the call
+//! the pack off, the credential unresolved, the breaker open, the call
 //! shed, the wait missed, and an answer **under the question's confirm bar**.
 //! [`UndoVerdict::of`] is where the last of those is read, and it is the
 //! pack's own rule quoted: "when the answer is under the question's confirm
@@ -30,7 +30,7 @@
 //! read in [`UndoVerdict::with_floor`], and it is ONE DIRECTION: it can turn a
 //! `reversible` answer into an ordinary hold and it can never lower one. It
 //! does not change the fail-open rule below — it acts only where the model
-//! ANSWERED the deciding question, so a judge that is off, in shadow, failed
+//! ANSWERED the deciding question, so a judge that is off, failed
 //! or late still leaves the call to the ordinary order.
 //!
 //! **WHAT IS NOT RESOLVED FOR v1, and why each is the safe direction.**
@@ -61,8 +61,7 @@ use serde_json::{json, Value};
 use theseus_judge::band::{Band, Top};
 use theseus_judge::builders::UndoInput;
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink as _, Mode, Outcome, Pack,
-    Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink as _, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 
@@ -162,12 +161,12 @@ pub struct UndoVerdict {
 
 impl UndoVerdict {
     /// The verdict a judgment says. `None`: nothing to act on — the judgment
-    /// is in shadow, the pack may not be acted on, the deciding question was
+    /// may not be acted on, the deciding question was
     /// not answered, or its answer is under the question's confirm bar (the
     /// pack's fail-open rule). A `reversible` answer gives `Some`, because
     /// the row the gate keeps should say the pack was asked and said so.
     pub fn of(pack: &Pack, j: &Judgment) -> Option<Self> {
-        if !j.actionable() || j.mode == Mode::Shadow {
+        if !j.actionable() {
             return None;
         }
         let a = j.answer(VERDICT)?;
@@ -214,7 +213,7 @@ impl UndoVerdict {
     ///
     /// **IT ACTS ONLY WHERE THE MODEL ANSWERED**, which is the whole of what
     /// "whatever the model answers" asks for. Every arm where the pack was not
-    /// acted on at all — the judge off, the pack in shadow, the judgment
+    /// acted on at all — the judge off, the pack off, the judgment
     /// failed or skipped, the 300 ms wait missed — still fails open, because
     /// failing closed there would make Jev a hard dependency of writing a
     /// file, which is the property this layer's header puts out of reach. An
@@ -303,7 +302,7 @@ impl UndoVerdict {
 /// that it decided, so that guard would be an answer-dependent floor — which
 /// is the one thing a floor must not be.
 fn answered(j: &Judgment) -> Option<(String, f64)> {
-    if !j.actionable() || j.mode == Mode::Shadow {
+    if !j.actionable() {
         return None;
     }
     let a = j.answer(VERDICT)?;
@@ -353,9 +352,7 @@ fn shape_of(pack: &Pack, j: &Judgment) -> Option<String> {
 impl JudgeService {
     /// Whether the gate asks this pack at all: false with the judge off or
     /// the pack switched off, so the gate's path reads nothing more and
-    /// never builds a state. `[judge] reversibility = false` leaves it on
-    /// here and in shadow, which is the point of that switch: the judgment
-    /// is still made and recorded, and `UndoVerdict::of` returns `None`.
+    /// never builds a state (`[judge] reversibility = false` is one way).
     pub fn undo_on(&self, session: &str) -> bool {
         self.mode_for(&self.placed(PACK, session), session).on()
     }
@@ -417,30 +414,24 @@ impl JudgeService {
         let scrub = ScrubWith(self.scrubber.clone());
         let input = Input::Undo(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(
-            &pack,
-            &input,
-            &call.session_id,
-            &theseus_judge::judge::new_id(),
-        );
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": call.session_id, "turn": call.turn_id, "tool": call.tool,
             "baseline": "posture", "blob": blob, "point": "gate",
             "wait_ms": WAIT.as_millis() as u64,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let ask = Ask::new(pack, &state, mode, context);
         let need = built
             .judge
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside, floor))
     }
 }

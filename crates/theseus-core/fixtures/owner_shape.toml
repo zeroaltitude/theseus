@@ -112,7 +112,7 @@ enabled = true
 
 [judge]
 enabled = true
-shadow_limit_usd_per_day = 2.0
+limit_usd_per_day = 2.0
 
 [memory]
 mode = "live"

@@ -1,13 +1,13 @@
-//! The inbound point (M5 step 25a; design §2.4): `classify.v1` (CLASSIFY)
-//! and `role.v1` (ROLE_GUESS) about every message a person sends, in
-//! shadow. Both read the one `inbound` state, so they ride one request
-//! (theseus-judge's batching), and the call's cost is split between their
-//! two judgments by question count. Nothing acts on either in M5: routing a
-//! message to a task is M7's, and the roles table and role switches are
-//! 26c's. `route.v1` (25e) reads the same state, live, in a request of its
-//! own beside the batch (theseus-ddbi): one question answers sooner than
-//! the batch's seven, and its verdict goes back to the turn over a channel
-//! ([`RouteWait`]) the moment it lands, whatever the batch still does. Its
+//! The inbound point (M5 step 25a; design §2.4): what is asked about every
+//! message a person sends. The packs that read the one `inbound` state ride
+//! one request (theseus-judge's batching), and the call's cost is split
+//! between their judgments by question count. The route lane, the route pack
+//! with the effort and the work beside it and the split ([`in_route_lane`]),
+//! is a request of its own (theseus-ddbi): it answers sooner than the batch,
+//! and what it says goes back to the turn over a channel
+//! ([`RouteWait`]) the moment it lands, whatever the batch still does. A turn
+//! whose model a person chose is not asked which it needs: its lane is the
+//! split alone (issue 176). Its
 //! call waits for an in-flight permit (`Urgency::Live`, under the client's
 //! whole-call limit) instead of being shed. The turn waits for it beside its
 //! first compile, never before (`turn::route_step`). The state's input is
@@ -28,7 +28,7 @@
 //!   reservation, the call, and the record are the spawned task's.
 //! - **The roles.** The state carries the spec's twelve seed rows (§3.4,
 //!   [`SEED_ROLES`]) and no current role. `role.v1`, their one reader, never
-//!   graduated from shadow and is retired; the rows stay because the live
+//!   decided anything and is retired; the rows stay because the live
 //!   packs share this state byte for byte, and dropping them would change
 //!   every request they send.
 
@@ -39,11 +39,11 @@ use serde_json::json;
 use theseus_judge::builders::{
     DataNames, InboundInput, PersonaInput, RoleInput, TaskInput, ThreadNow, TurnInput,
 };
-use theseus_judge::{Ask, DecisionPoint, Judge, Mode, Outcome, Pack, Urgency};
+use theseus_judge::{Ask, DecisionPoint, Judge, Outcome, Pack, Urgency};
 use theseus_kernel::Kernel;
 
 use super::onto::ONTO_PACK;
-use super::{of_root, sampled, spend, Built, JudgeService, ScrubWith};
+use super::{of_root, spend, Built, JudgeService, ScrubWith};
 use crate::config::PackMode;
 use crate::node::{Body, Node, Origin};
 use crate::places::PlaceClass;
@@ -102,11 +102,10 @@ pub const ROUTE_PACK: &str = "route.v24";
 /// `role.v1` (no request of its own), live: asked only for the owner's own
 /// message in a place only the owner writes in (`Inbound.capture`).
 pub const DIRECTIVE_PACK: &str = crate::capture::PACK;
-/// SPLIT (theseus-z9mze.5), at `inbound`, batched with `classify` and `role`
-/// (no request of its own), in shadow: whether the work a message asks for
-/// divides by area. It decides nothing; the static fan-out cue
-/// (`turn/route_step/fan_out_cue.rs`) does, and the two are read against each
-/// other by the turn their rows share.
+/// SPLIT (theseus-z9mze.5), at `inbound`, in the route lane: whether the work a
+/// message asks for divides by area. Its answer is the fan-out cue
+/// (`turn/route_step/fan_out_cue.rs`), whether or not the route is asked
+/// beside it (issue 176).
 pub const SPLIT_PACK: &str = "split.v1";
 /// EFFORT (theseus-h66v4.6), at `inbound`: how much thinking the reply needs. One of the three
 /// calls the owner named (model, effort, task type), asked in the same batch as the route pack
@@ -116,30 +115,20 @@ pub const EFFORT_PACK: &str = "effort.v2";
 /// WORK (theseus-h66v4.6), at `inbound`: what kind of task the message asks for. Asked as
 /// [`EFFORT_PACK`] is; its label is what the injection tier and the coding hint read.
 pub const WORK_PACK: &str = "work.v1";
-/// The packs asked beside the route pack once it asks `model`, and waited for by the turn with it:
-/// the effort, the task type, and the split (promoted from shadow, its answer the fan-out cue).
-/// While `ROUTE_PACK` names a pack that asks no `model`, none of them is asked in the route lane
-/// (`split.v1` stays the shadow batch pack it was).
-pub const FAMILY: [&str; 3] = [EFFORT_PACK, WORK_PACK, SPLIT_PACK];
+/// The packs of the route lane, whose answers the turn waits for: the route pack, with the effort and
+/// the task type beside it once it asks `model`, and the split.
+pub const LANE: [&str; 4] = [ROUTE_PACK, EFFORT_PACK, WORK_PACK, SPLIT_PACK];
 
-/// Whether `pack` is asked in the route lane, whose answers the turn waits for: the route pack, and
-/// the family beside it when `family` (the route pack asks `model` and the turn is not pinned).
-pub(super) fn in_route_lane(pack: &str, family: bool) -> bool {
-    of_root(pack, ROUTE_PACK) || (family && FAMILY.iter().any(|f| of_root(pack, f)))
+/// Whether `pack` is asked in the route lane.
+pub(super) fn in_route_lane(pack: &str) -> bool {
+    LANE.iter().any(|f| of_root(pack, f))
 }
 
-/// Whether a point's asks are the route family's: the effort pack is among them.
 /// Whether the point's route pack reads the focus marks (issue 115, `focus::route_reads`).
-fn route_reads(packs: &[(Arc<Pack>, String, PackMode)]) -> bool {
+fn route_reads(packs: &[(Arc<Pack>, String)]) -> bool {
     packs
         .iter()
-        .any(|(p, _, _)| of_root(&p.name(), ROUTE_PACK) && super::focus::route_reads(p))
-}
-
-fn family_of(packs: &[(Arc<Pack>, String, PackMode)]) -> bool {
-    packs
-        .iter()
-        .any(|(p, _, _)| of_root(&p.name(), EFFORT_PACK))
+        .any(|(p, _)| of_root(&p.name(), ROUTE_PACK) && super::focus::route_reads(p))
 }
 
 /// The packs asked at `inbound`, in the order they are asked.
@@ -218,6 +207,9 @@ pub struct Answered {
     /// The reply's shape route.v23 answered beside the model (issue 131, `judge::quick`): none where the route
     /// judgment asked neither question or its answers cannot act.
     pub shape: Option<super::quick::Shape>,
+    /// What `split.v1` answered (theseus-h66v4.6): whether the work splits by area. `splits_by_area` at
+    /// the bar is the hint to the model and the cue for the fan-out machinery.
+    pub split: Option<crate::routing::Pick>,
     pub at: tokio::time::Instant,
     /// What the call settled at, in micro-dollars (a checkpoint's is charged
     /// to its task).
@@ -232,6 +224,14 @@ enum Point {
     All,
     Brief,
     Checkpoint,
+}
+
+impl Point {
+    /// Whether the reply's shape is read there: at a message's turn and at a wake's, never at a task's brief or a
+    /// checkpoint.
+    fn shape(self, task: bool) -> bool {
+        self == Point::All || (self == Point::Brief && !task)
+    }
 }
 
 /// A checkpoint's settled cost, charged to its task's execution and its
@@ -303,11 +303,17 @@ pub struct Inbound {
     pub author: String,
     /// The live tasks are the kernel's.
     pub kernel: Arc<Kernel>,
-    /// `route.v1`'s mode for this turn, as the turn decides it (`[routing]`,
-    /// the judge's ladder, a pin): off, shadow, or live.
+    /// Whether the route is asked for this turn, as the turn decides it
+    /// (`[routing]`, the judge's ladder): off where a person chose the model.
     pub route: PackMode,
-    /// The profile the owner chose for this turn (a pin), for the record.
-    pub chosen: Option<String>,
+    /// The turn's place offers the helpers' tool, so an answer that the work splits has a use.
+    pub helpers: bool,
+    /// The owner's correction says where this turn runs (`route.correct`), so
+    /// the route is not asked (issue 176).
+    pub placed: bool,
+    /// The message joined a turn that runs already (theseus-qu1lc): nothing of
+    /// the route lane is asked, since that turn has its route.
+    pub joined: bool,
     /// The turn is a task's.
     pub task: bool,
     /// The message is Theseus's own, written by its own pipeline (a turn
@@ -319,7 +325,7 @@ pub struct Inbound {
     /// and `[standing] capture` is on: `directive.v3` is asked about it.
     pub capture: bool,
     /// The operator's names for open and private matter (`[routing.data]`),
-    /// carried to the route pack's `data` question.
+    /// in the route pack's state.
     pub data_names: DataNames,
     /// The message's attachments, as the node holds them: `onto.v1` is
     /// shown the pictures (their bytes read from the blobs) and the text
@@ -387,12 +393,11 @@ pub fn slash_command(text: &str) -> bool {
 }
 
 impl JudgeService {
-    /// A person's message, its node written: `classify.v1` and `role.v1`
-    /// judge it in shadow, and `route.v1` in the mode the turn gives it, as
-    /// one decision point in a task of its own. Each judgment's id is minted
+    /// A person's message, its node written, judged as one decision point in
+    /// a task of its own. Each judgment's id is minted
     /// here and marked on the turn's trace. Returns at once, whatever Jev
-    /// does, with the channel `route.v1`'s verdict comes back on when it is
-    /// asked (in any mode): the turn decides whether to wait for it.
+    /// does, with the channel the route lane's answers come back on when any
+    /// of it is asked: the turn decides whether to wait for it.
     pub fn at_inbound(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
         self.inbound_early(msg)?.adopt(trace, None)
     }
@@ -430,143 +435,44 @@ impl JudgeService {
             .adopt(trace, None)
     }
 
-    /// The packs a point asks of this message, each with its id and mode: every root (or the learned
-    /// version standing in its place, 25f) the message's place and turn call for, and the route
-    /// family beside the route pack once it asks `model`.
-    fn inbound_packs(&self, msg: &Inbound, route_only: bool) -> Vec<(Arc<Pack>, String, PackMode)> {
-        // The route family is asked with the route pack once it asks `model`; a pinned turn is the
-        // operator's choice of model and effort, so Jev is asked neither (and nothing else of the family).
-        let family = self.route_pack().is_some() && msg.chosen.is_none();
-        // The route lane asks in the mode its turn gave it (`msg.route`, read from the version standing in the
-        // route pack's place); every other pack in its own placed version's.
-        // A learned or drafted version in a family root's place rides the route no higher than its own rung, so
-        // one placed in shadow is asked in shadow (bundle 246, review r1).
-        let mode_of = |p: &str, root: &str| match root {
-            ROUTE_PACK => msg.route,
-            r if family && FAMILY.contains(&r) && p == r => msg.route,
-            r if family && FAMILY.contains(&r) => {
-                msg.route.min(self.mode_for(p, &msg.session_id).mode)
-            }
-            _ => self.mode_for(p, &msg.session_id).mode,
-        };
-        // Each root, or the learned or drafted version standing in its place (25f; the route lane's too since
-        // issue 118).
-        let beside: &[&str] = match family {
-            true => &[EFFORT_PACK, WORK_PACK],
-            false => &[],
-        };
+    /// The packs a point asks of this message, each with its id: every root (or the learned
+    /// version standing in its place, 25f) that is on and that the message's place and turn call
+    /// for, and the effort and the work beside a route pack that asks `model`.
+    fn inbound_packs(&self, msg: &Inbound, point: Point) -> Vec<(Arc<Pack>, String)> {
+        // Where a person chose the model, by a pin or by a correction, none of the three is asked.
+        let routed = msg.route == PackMode::Live && !msg.joined && !msg.placed;
+        let family = routed && self.route_pack().is_some();
         PACKS
             .iter()
-            .chain(beside)
-            // The route lane's three asked only their roots before bundle 246, so they take only a version drafted on
-            // the owner's turn; the others take any placed version, as before.
-            .map(|root| match *root {
-                ROUTE_PACK | EFFORT_PACK | WORK_PACK => {
-                    (self.placed_draft(root, &msg.session_id), *root)
+            .chain(&[EFFORT_PACK, WORK_PACK])
+            .filter(|root| match **root {
+                ROUTE_PACK => routed,
+                // A task's brief asks the work beside the route: its label is what gives a turn the Deep
+                // tier, the coding hint and the narrow reads (theseus-h66v4.6, F5). A checkpoint, past the
+                // turn's start, has no use for it.
+                EFFORT_PACK => family,
+                WORK_PACK => family && point != Point::Checkpoint,
+                _ if point != Point::All => false,
+                DIRECTIVE_PACK => msg.capture,
+                ONTO_PACK => self.onto_wanted(msg),
+                // A task's message is its parent's brief, never a person's ask to divide.
+                // Nor is it asked where no helper can be started, or where the answer could only come too late.
+                SPLIT_PACK => {
+                    msg.helpers && !msg.task && !msg.joined && (routed || !self.jev_unreachable())
                 }
-                _ => (self.placed(root, &msg.session_id), *root),
+                _ => true,
             })
-            .map(|(p, root)| (mode_of(&p, root), p, root))
-            .filter(|(m, _, _)| *m != PackMode::Off)
-            .filter(|(_, _, root)| *root != DIRECTIVE_PACK || msg.capture)
-            .filter(|(_, _, root)| *root != ONTO_PACK || (!route_only && self.onto_wanted(msg)))
-            // A task's message is its parent's brief, never a person's ask to divide.
-            .filter(|(_, _, root)| *root != SPLIT_PACK || !msg.task)
-            // A task's brief and checkpoint ask the route pack, and the effort and the work beside it:
-            // the work label is what gives a turn the Deep tier, the coding hint and the narrow reads,
-            // so a task turn that never asked it would get none of the three, where route.v8's
-            // `deep_coding` task brief got all three (theseus-h66v4.6 fix pass, F5). The split is not
-            // asked: a task's message is its parent's brief (above).
-            .filter(|(_, _, root)| {
-                !route_only
-                    || *root == ROUTE_PACK
-                    || (family && matches!(*root, EFFORT_PACK | WORK_PACK))
-            })
-            .filter_map(|(m, p, root)| Some((self.pack(&p)?, m, root)))
-            .filter(|(p, _, root)| sampled(&msg.turn_id, self.cfg.sample_of(root, p.sample)))
-            .map(|(p, m, _)| (p, m))
-            // The classifications created at run time (issue 118): asked in shadow beside the batch, on its
-            // shared state, and recorded; nothing reads their answers. A task's brief or checkpoint asks none.
-            .chain(self.created_inbound(msg, route_only))
-            .map(|(p, m)| (p, theseus_judge::judge::new_id(), m))
+            .map(|root| self.placed(root, &msg.session_id))
+            .filter(|p| self.mode_for(p, &msg.session_id).on())
+            .filter_map(|p| Some((self.pack(&p)?, theseus_judge::judge::new_id())))
             .collect()
-    }
-
-    /// The created classifications asked at `inbound` for this message (issue 118): each in shadow, under the
-    /// config's ceiling for its name and its own sample. None for a task's route-only ask, or with the judge off.
-    fn created_inbound(&self, msg: &Inbound, route_only: bool) -> Vec<(Arc<Pack>, PackMode)> {
-        if route_only || !self.cfg.enabled {
-            return Vec::new();
-        }
-        use theseus_judge::pack::Builder;
-        self.created()
-            .at(theseus_judge::pack::Point::Inbound)
-            .into_iter()
-            // The batch's shared input, in any of its slices; one created on the focus's or the families' state is
-            // asked beside that ask instead (`created_beside`).
-            .filter(|p| {
-                matches!(
-                    p.builder,
-                    Builder::Inbound | Builder::Route | Builder::Effort | Builder::Work
-                )
-            })
-            .filter(|p| self.cfg.mode_of(&p.name(), PackMode::Shadow) != PackMode::Off)
-            .filter(|p| sampled(&msg.turn_id, self.cfg.sample_of(&p.name(), p.sample)))
-            .map(|p| (p, PackMode::Shadow))
-            .collect()
-    }
-
-    /// The mode a judgment of `pack` is asked in. route.v1 asks in the mode its turn gave it: shadow
-    /// for a pin or `[routing]` in shadow, else the ladder's (live, or canary in a canary's arm); the
-    /// others in the ladder's. Each records its arm (26a). The route family rides the route pack's
-    /// arm: its answers are the turn's verdict, so it acts when the route pack does (a pack of its
-    /// own is not on the ladder).
-    fn lane_mode(
-        &self,
-        pack: &str,
-        family: bool,
-        mode: PackMode,
-        context: &mut serde_json::Value,
-    ) -> Mode {
-        let lane = in_route_lane(pack, family);
-        // The lane rides the version standing in the route pack's place (issue 118).
-        // A family root rides it; a version in a family root's place rides its own ladder (bundle 246, review r1).
-        let ridden = match lane {
-            true if FAMILY.contains(&pack) => {
-                self.placed_draft(ROUTE_PACK, context["session"].as_str().unwrap_or_default())
-            }
-            _ => pack.to_string(),
-        };
-        let laddered = self.ask_mode(&ridden, context);
-        match (lane, mode) {
-            (true, PackMode::Live | PackMode::Canary) => laddered,
-            (true, _) => Mode::Shadow,
-            (false, _) => laddered,
-        }
-    }
-
-    /// [`Self::lane_mode`], save for a classification created at run time (issue 118): asked in shadow whatever
-    /// any row says.
-    fn inbound_mode(
-        &self,
-        pack: &str,
-        family: bool,
-        mode: PackMode,
-        context: &mut serde_json::Value,
-    ) -> Mode {
-        if self.created().is_created(pack) {
-            context["pack_arm"] = json!("all");
-            return Mode::Shadow;
-        }
-        self.lane_mode(pack, family, mode, context)
     }
 
     fn inbound_early_of(&self, msg: Inbound, point: Point) -> Option<Early> {
-        let route_only = point != Point::All;
         if slash_command(&msg.text) {
             return None;
         }
-        let packs = self.inbound_packs(&msg, route_only);
+        let packs = self.inbound_packs(&msg, point);
         if packs.is_empty() {
             return None;
         }
@@ -575,11 +481,12 @@ impl JudgeService {
         };
         let marks: Vec<serde_json::Value> = packs
             .iter()
-            .map(|(pack, id, mode)| {
-                json!({"pack": pack.name(), "point": "inbound", "mode": mode.as_str(), "judgment": id})
+            .map(|(pack, id)| {
+                let mode = self.mode_for(&pack.name(), &msg.session_id).judge_mode();
+                json!({"pack": pack.name(), "point": "inbound", "mode": super::mark::mode_str(mode), "judgment": id})
             })
             .collect();
-        let (tx, rx) = match packs.iter().any(|(p, _, _)| of_root(&p.name(), ROUTE_PACK)) {
+        let (tx, rx) = match packs.iter().any(|(p, _)| in_route_lane(&p.name())) {
             true => {
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 (Some(tx), Some(rx))
@@ -588,7 +495,7 @@ impl JudgeService {
         };
         let heard = packs
             .iter()
-            .any(|(p, _, _)| p.name().starts_with("directive."))
+            .any(|(p, _)| p.name().starts_with("directive."))
             .then(|| crate::capture::act::Message {
                 session: msg.session_id.clone(),
                 node: msg.node_id.clone(),
@@ -611,8 +518,7 @@ impl JudgeService {
             msg,
             tx,
             (heard, said_rx),
-            point == Point::Checkpoint,
-            point == Point::All,
+            point,
         ));
         Some(Early {
             marks,
@@ -763,10 +669,10 @@ impl JudgeService {
     /// ask per pack, and the reservation. `None`: nothing to send.
     fn prepare_inbound(
         &self,
-        packs: Vec<(Arc<Pack>, String, PackMode)>,
+        packs: Vec<(Arc<Pack>, String)>,
         msg: &Inbound,
         today: &str,
-        met: &super::focus::Met,
+        (met, shape): (&super::focus::Met, bool),
     ) -> Option<Ready> {
         let mut input = self.inbound_input(msg, met.read.as_ref())?;
         let marked = input.focus.is_some();
@@ -779,7 +685,7 @@ impl JudgeService {
         // (one state, one request), `route.v6` never does, and with
         // `request = "own"` only `onto.v1` does (theseus-xzxqv).
         let core = self.core();
-        let onto = packs.iter().any(|(p, _, _)| is_onto(p))
+        let onto = packs.iter().any(|(p, _)| is_onto(p))
             && core
                 .as_ref()
                 .is_some_and(|c| super::onto::fill(c, msg, &mut input));
@@ -792,9 +698,8 @@ impl JudgeService {
         // every other pack's state is the one it always was.
         let carried = super::route_facts::Carried::of(input);
         let (plain, shared) = (&carried.plain, &carried.shared);
-        let family = family_of(&packs);
         let mut asks = Vec::with_capacity(packs.len());
-        for (pack, id, mode) in packs {
+        for (pack, id) in packs {
             if is_onto(&pack) && !onto {
                 continue;
             }
@@ -842,7 +747,6 @@ impl JudgeService {
                         .map(|p| p.id.as_str())
                         .collect::<Vec<_>>());
                 }
-                context["pinned"] = json!(msg.chosen.is_some());
                 // What the route read of the focus answer (issue 115): ids and numbers only.
                 if super::focus::route_reads(&pack) {
                     context["focus"] = json!({
@@ -851,43 +755,27 @@ impl JudgeService {
                         "marked": marked, "waited_ms": met.waited_ms, "late": met.late,
                     });
                 }
-                if let Some(c) = &msg.chosen {
-                    context["chosen"] = json!(c);
-                }
             }
-            let jmode = self.inbound_mode(&pack.name(), family, mode, &mut context);
-            let pinned = of_root(&pack.name(), ROUTE_PACK) && msg.chosen.is_some();
-            let mut ask = Ask::new(pack, &state, jmode, context);
-            unasked_when_pinned(&mut ask, pinned);
+            let mode = self.ask_mode(&pack.name(), &context);
+            let mut ask = Ask::new(pack, &state, mode, context);
+            if !shape {
+                super::quick::unasked(&mut ask);
+            }
             ask.id = Some(id);
             asks.push(ask);
         }
         // Two requests, each reserved as it goes out (theseus-ddbi), and a
         // third for onto.v1 when the owner moved it out of the batch.
-        let (route, rest): (Vec<&Ask>, Vec<&Ask>) = asks
-            .iter()
-            .partition(|a| in_route_lane(&a.pack.name(), family));
+        let (route, rest): (Vec<&Ask>, Vec<&Ask>) =
+            asks.iter().partition(|a| in_route_lane(&a.pack.name()));
         let (alone, rest): (Vec<&Ask>, Vec<&Ask>) =
             rest.into_iter().partition(|a| own && is_onto(&a.pack));
         let reserve = |a: Vec<&Ask>| {
             let a: Vec<Ask> = a.into_iter().cloned().collect();
             built.judge.inner().reserve_micros(&a).unwrap_or(0)
         };
-        // One class over all three requests, and one summed need: a request
-        // is live when ANY ask in it is (`Class::of_asks`), so a shadow ask
-        // that shares a request with a live one spends as live and is not
-        // stopped at `SHADOW_STOP_PERCENT`. At the wired modes (`WIRED`) that
-        // is the non-route `split.v1` (shadow) riding the `rest` request with
-        // `classify` and `directive` (live): `plan` batches packs of one
-        // state, model and assets, and all three ask on the `inbound` state.
-        // Taking a class per request would change nothing here, since `rest`
-        // is live either way; only splitting a request's reservation by ask
-        // would, and that changes who pays: the owner's call. With the route
-        // family on, `split.v1` rides the route lane (live, with route,
-        // effort and work) instead.
-        let class = spend::Class::of_asks(route.iter().chain(&alone).chain(&rest).copied());
         let need = reserve(route) + reserve(alone) + reserve(rest);
-        let beside = self.reserve_beside(today, need, class)?;
+        let beside = self.reserve_beside(today, need)?;
         Some(Ready {
             built,
             asks,
@@ -1232,29 +1120,12 @@ struct Ready {
     beside: super::Beside,
 }
 
-/// The operator named the model, and with it the effort, so route.v10 does not
-/// ask Jev either (theseus-h66v4, design §1.4 step 1); `persona` still asks.
-/// A pinned turn with fewer than two personas asks the route pack nothing, and its
-/// judgment is skipped for want of a question. A pack that asks no `model` is
-/// untouched.
-fn unasked_when_pinned(ask: &mut Ask, pinned: bool) {
-    if pinned && super::route_facts::asks_model(&ask.pack) {
-        // The reply's shape (route.v23, `judge::quick`) acts on no pinned turn either: it is not asked.
-        let shape = [super::quick::TOOLS, super::quick::HISTORY];
-        ask.asked.retain(|a| {
-            !matches!(a.def.as_str(), "model" | "effort") && !shape.contains(&a.def.as_str())
-        });
-    }
-}
-
 /// The route pack's verdict from its judgment: its `mode` answer, when it
 /// was answered by the model the pack pins, and route.v3's `reply_effort`
 /// answer beside it, sure when its band reached the question's confirm bar
 /// (theseus-qe3v). route.v10 answers `model` and `effort` instead of `mode`
 /// and `reply_effort` (theseus-h66v4): the verdict then carries those answers,
-/// the pick standing as its `mode` word. A pinned turn (not asked the model or
-/// the effort) still has one, when it answered persona: the verdict then
-/// carries it alone, with no `mode` word and no `model` (theseus-7l8lr.2).
+/// the pick standing as its `mode` word.
 ///
 /// The pack's `data` question is not read.
 pub fn verdict(j: &theseus_judge::Judgment, turn: &str) -> Option<crate::routing::Verdict> {
@@ -1290,8 +1161,6 @@ pub fn verdict(j: &theseus_judge::Judgment, turn: &str) -> Option<crate::routing
     let (mode, confidence) = match (choice("mode"), &model) {
         (Some((mode, confidence, ..)), _) => (mode, confidence),
         (None, Some(m)) => (m.choice.clone(), m.confidence),
-        // A pinned turn asks no `model` and no `mode`; its persona answer is still its own,
-        // and `model::decide` answers `NoVerdict` for a verdict with no model.
         (None, None) => (String::new(), 0.0),
     };
     // route.v10's route pack asks no effort: `effort.v1` answers it in a judgment of its own,
@@ -1313,17 +1182,16 @@ pub fn verdict(j: &theseus_judge::Judgment, turn: &str) -> Option<crate::routing
         turn: turn.to_string(),
         persona: crate::engage::persona_answer(j).map(Box::new),
         model,
-        // The task type and the split are laid over by `verdict_of`, from their own judgments.
+        // The task type is laid over by `verdict_of`, from its own judgment.
         work: None,
-        split: None,
     })
 }
 
 /// The turn's verdict from its route lane's judgments (theseus-h66v4.6): the route pack's own
 /// ([`verdict`]: the model, and the persona), with the effort that `effort.v1`
-/// answered, the task type `work.v1` answered and the split `split.v1` answered laid over it. Each
+/// answered and the task type `work.v1` answered laid over it. Each
 /// is its own judgment with its own state, asked in the same batch; a judgment that did not answer
-/// (a failure, a skip, a shadow ask) leaves its field out, and nothing here post-processes an
+/// (a failure, a skip) leaves its field out, and nothing here post-processes an
 /// answer. With no route verdict there is none, whatever the others said.
 pub fn verdict_of(
     judgments: &[theseus_judge::Judgment],
@@ -1363,21 +1231,35 @@ pub fn verdict_of(
             no_match,
         });
     }
-    let pick = |pack: &str, q: &str| {
-        named(pack)
-            .and_then(|j| choice(j, q))
-            .map(|(choice, confidence, band, no_match)| {
-                Box::new(crate::routing::Pick {
-                    choice,
-                    confidence,
-                    sure: sure(band),
-                    no_match,
-                })
-            })
-    };
-    v.work = pick(WORK_PACK, "work");
-    v.split = pick(SPLIT_PACK, "split");
+    v.work = pick_of(judgments, WORK_PACK, "work").map(Box::new);
     Some(v)
+}
+
+/// The answer of `pack`'s one choice question `q` among `judgments`, when it was answered.
+fn pick_of(
+    judgments: &[theseus_judge::Judgment],
+    pack: &str,
+    q: &str,
+) -> Option<crate::routing::Pick> {
+    let j = (judgments.iter()).find(|j| super::reads_as(j, pack) && j.actionable())?;
+    let a = j.answer(q)?;
+    let theseus_judge::Answer::Choice {
+        choice, confidence, ..
+    } = &a.answer
+    else {
+        return None;
+    };
+    Some(crate::routing::Pick {
+        choice: choice.clone(),
+        confidence: *confidence,
+        sure: a.band.band != theseus_judge::band::Band::Escalate,
+        no_match: a.no_match.clone(),
+    })
+}
+
+/// What the split was answered among the lane's judgments.
+pub fn split_of(judgments: &[theseus_judge::Judgment]) -> Option<crate::routing::Pick> {
+    pick_of(judgments, SPLIT_PACK, "split")
 }
 
 /// The reply's shape the route judgment answered (issue 131, `judge::quick::shape_of`): the route pack's own
@@ -1394,22 +1276,11 @@ fn shape_in(judgments: &[theseus_judge::Judgment]) -> Option<super::quick::Shape
 }
 
 /// Whether `classify.v3` found the message to be work for later, at the act
-/// bar, in a judgment that acts (a shadow one offers nothing).
+/// bar.
 pub fn offer_answer(j: &theseus_judge::Judgment) -> bool {
     classify_reads(j)
         && j.actionable()
-        && j.mode != theseus_judge::Mode::Shadow
         && j.answer(OFFER_QUESTION).is_some_and(|a| a.band.acts_true())
-}
-
-/// The urgency of a request whose asks run in `modes`: live when one acts
-/// (canary or live), so it waits for a permit rather than being shed.
-fn urgency_of(modes: impl Iterator<Item = PackMode>, total_secs: u64) -> Urgency {
-    let mut modes = modes;
-    match modes.any(|m| m >= PackMode::Canary) {
-        true => Urgency::live(Duration::from_secs(total_secs)),
-        false => Urgency::Shadow,
-    }
 }
 
 /// One request of the point's asks: none when it has none.
@@ -1437,19 +1308,6 @@ async fn hand_answers(
     judgments
 }
 
-/// The urgency of `route.v1`'s ask and of the batch beside it.
-fn urgencies(packs: &[(Arc<Pack>, String, PackMode)], total: u64) -> (Urgency, Urgency) {
-    let family = family_of(packs);
-    let of = |route: bool| {
-        let modes = packs
-            .iter()
-            .filter(|(p, _, _)| in_route_lane(&p.name(), family) == route)
-            .map(|(_, _, m)| *m);
-        urgency_of(modes, total)
-    };
-    (of(true), of(false))
-}
-
 /// A route verdict has gone to its turn: a test waits for it (theseus-1b2zm).
 fn route_sent(me: &Weak<JudgeService>) {
     #[cfg(test)]
@@ -1461,32 +1319,6 @@ fn route_sent(me: &Weak<JudgeService>) {
     let _ = me;
 }
 
-/// The shadow ask's gate, and the receiver of the ask the route reads ([`focus_asks`]).
-type FocusAsks = (
-    Option<tokio::sync::oneshot::Sender<()>>,
-    Option<tokio::sync::oneshot::Receiver<Option<super::focus::Read>>>,
-);
-
-/// The point's focus.v1 ask (issue 107): in shadow, asked once this point's route lane has answered (the gate
-/// returned first); read by a route pack that reads the marks (issue 115), asked FIRST, its read coming back on the
-/// receiver returned second, which the route lane waits for at most `FOCUS_WAIT`. Neither for a point that does not
-/// ask every inbound pack.
-fn focus_asks(
-    svc: &JudgeService,
-    me: &Weak<JudgeService>,
-    msg: &Inbound,
-    packs: &[(Arc<Pack>, String, PackMode)],
-    all: bool,
-) -> FocusAsks {
-    match all && msg.chosen.is_none() && route_reads(packs) && svc.focus_feeds_route(msg) {
-        true => (None, super::focus::start_first(svc, me, msg)),
-        false => (
-            all.then(|| super::focus::start(svc, me, msg)).flatten(),
-            None,
-        ),
-    }
-}
-
 /// One inbound decision point, in its own task: `route.v1`'s ask in a
 /// request of its own, and the other packs' asks batched into one, the two
 /// at once (theseus-ddbi). The verdict goes to the turn as its request
@@ -1495,33 +1327,38 @@ fn focus_asks(
 /// permit rather than being shed, under the whole-call limit.
 async fn judge_inbound(
     me: Weak<JudgeService>,
-    packs: Vec<(Arc<Pack>, String, PackMode)>,
+    packs: Vec<(Arc<Pack>, String)>,
     msg: Inbound,
     route: Option<tokio::sync::oneshot::Sender<Answered>>,
     (heard, said): (
         Option<crate::capture::act::Message>,
         Option<tokio::sync::oneshot::Receiver<(String, String)>>,
     ),
-    charged: bool,
-    all: bool,
+    point: Point,
 ) {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
     let Some(svc) = me.upgrade() else { return };
-    let (mut gate, first) = focus_asks(&svc, &me, &msg, &packs, all);
+    // What is in focus is asked where the route reads it (issue 115), and nowhere else (issue 176).
+    let first = match point == Point::All && route_reads(&packs) {
+        true => super::focus::start(&svc, &me, &msg),
+        false => None,
+    };
     let own = svc.onto_own();
-    let total = svc.cfg.total_secs;
-    let (route_urgency, rest_urgency) = urgencies(&packs, total);
-    let family = family_of(&packs);
+    let total = Duration::from_secs(svc.cfg.total_secs);
+    let urgency = Urgency::live(total);
     let (turn, brief) = (msg.turn_id.clone(), msg.text.clone());
-    let to_task = charged.then(|| (msg.kernel.clone(), msg.execution_id.clone()));
+    let to_task =
+        (point == Point::Checkpoint).then(|| (msg.kernel.clone(), msg.execution_id.clone()));
     let day = today.clone();
     drop(svc);
     let met = super::focus::meet(first).await;
     let Some(svc) = me.upgrade() else { return };
-    let ready = tokio::task::spawn_blocking(move || svc.prepare_inbound(packs, &msg, &day, &met))
-        .await
-        .ok()
-        .flatten();
+    let ready = tokio::task::spawn_blocking(move || {
+        svc.prepare_inbound(packs, &msg, &day, (&met, point.shape(msg.task)))
+    })
+    .await
+    .ok()
+    .flatten();
     let Some(Ready {
         built,
         asks,
@@ -1537,17 +1374,16 @@ async fn judge_inbound(
     let t0 = Instant::now();
     let (route_asks, rest_asks): (Vec<Ask>, Vec<Ask>) = asks
         .into_iter()
-        .partition(|a| in_route_lane(&a.pack.name(), family));
+        .partition(|a| in_route_lane(&a.pack.name()));
     let (own_asks, rest_asks): (Vec<Ask>, Vec<Ask>) =
         rest_asks.into_iter().partition(|a| own && is_onto(&a.pack));
     let routed = async {
         if route_asks.is_empty() {
-            super::focus::open(&mut gate);
             return Vec::new();
         }
         let point = DecisionPoint {
             asks: route_asks,
-            urgency: route_urgency,
+            urgency,
         };
         let judgments = built.judge.judge(point).await;
         tracing::debug!(
@@ -1565,18 +1401,18 @@ async fn judge_inbound(
             let _ = tx.send(Answered {
                 verdict: verdict_of(&judgments, &turn),
                 shape: shape_in(&judgments),
+                split: split_of(&judgments),
                 at: tokio::time::Instant::now(),
                 cost_micros,
             });
             route_sent(&me);
         }
-        super::focus::open(&mut gate);
         judgments
     };
-    let rest = hand_answers(lane(&built, rest_asks, rest_urgency), (&me, &turn, &brief));
+    let rest = hand_answers(lane(&built, rest_asks, urgency), (&me, &turn, &brief));
     // onto.v1 in a request of its own: no turn waits on it, and it is
     // reserved and recorded as the batch's judgments are.
-    let alone = hand_answers(lane(&built, own_asks, rest_urgency), (&me, &turn, &brief));
+    let alone = hand_answers(lane(&built, own_asks, urgency), (&me, &turn, &brief));
     let (mut judgments, rest, alone) = futures_util::future::join3(routed, rest, alone).await;
     judgments.extend(rest);
     judgments.extend(alone);
@@ -1588,12 +1424,24 @@ async fn judge_inbound(
         let _ = w.await;
     }
     let Some(svc) = me.upgrade() else { return };
-    // The point settles as one: its reservation, what its judgments cost
-    // together (a call whose usage is unknown at its reservation), and one
-    // call, or one skip, whatever the packs that rode it.
+    settle_as_one(&svc, &today, need, &judgments);
+    // The owner's words, acted on once the batch has settled (theseus-slvl.5):
+    // `directive.v3` rode this request, so no call was added for it.
+    capture_after(&svc, (heard, said), &judgments).await;
+}
+
+/// The point settles as one: its reservation, what its judgments cost
+/// together (a call whose usage is unknown at its reservation), and one
+/// call, or one skip, whatever the packs that rode it.
+fn settle_as_one(
+    svc: &JudgeService,
+    today: &str,
+    need: theseus_judge::price::Micros,
+    judgments: &[theseus_judge::Judgment],
+) {
     let (mut called, mut failed, mut unknown) = (false, false, false);
     let mut spent = 0;
-    for j in &judgments {
+    for j in judgments {
         match &j.outcome {
             Outcome::Answered => called = true,
             Outcome::Failed { usage_unknown, .. } => {
@@ -1607,10 +1455,7 @@ async fn judge_inbound(
     if unknown {
         spent = need;
     }
-    svc.budget.settle(&today, need, spent, called, failed);
-    // The owner's words, acted on once the batch has settled (theseus-slvl.5):
-    // `directive.v3` rode this request, so no call was added for it.
-    capture_after(&svc, (heard, said), &judgments).await;
+    svc.budget.settle(today, need, spent, called, failed);
 }
 
 /// How long an early `directive.v3` waits for its turn to write the message.

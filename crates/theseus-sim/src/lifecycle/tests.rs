@@ -409,7 +409,7 @@ fn the_bench_config_loads_and_stays_on_the_machine() {
     // The index tender runs, and finds no model's files.
     assert!(cfg.index.enabled);
     assert!(!theseus_core::config::expand(&cfg.index.weights_dir).exists());
-    // Recall runs in shadow.
+    // Recall runs.
     assert!(cfg.memory.on());
 }
 

@@ -123,7 +123,7 @@ impl JudgeService {
     pub(super) fn onto_landed(&self, j: &Judgment, turn: &str, said: &str) {
         if !(crate::judge::reads_as(j, ONTO_PACK)
             && j.actionable()
-            && j.mode != theseus_judge::Mode::Shadow)
+            && j.mode != theseus_judge::Mode::Measured)
         {
             return;
         }

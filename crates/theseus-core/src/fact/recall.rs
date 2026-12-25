@@ -1,8 +1,7 @@
-//! Recall's facts (M6 steps 30a, 30b): a turn's recall in shadow, as its
-//! `recall.shadow` row (the manifest, scoped `recall:<session>` so
+//! Recall's facts (M6 steps 30a, 30b): a turn's recall in front of the model,
+//! as its `recall.ran` row (the manifest, scoped `recall:<session>` so
 //! `memory.recalls` reads a session's alone), its `recall` span under the
-//! loop with the index's stages inside it, and its narrative line; the same
-//! for a recall in front of the model, as `recall.ran`; a session's sticky
+//! loop with the index's stages inside it, and its narrative line; a session's sticky
 //! arm (`memory.arm`, scoped with its recalls); and an operator's label
 //! (`memory.label`, scoped `memory`). No notification: the rows and the
 //! lines are how a surface sees them.
@@ -20,32 +19,7 @@ pub fn scope(session_id: &str) -> String {
     format!("recall:{session_id}")
 }
 
-/// A turn's recall, in shadow: what would have been admitted, and why each
-/// other candidate was dropped. Nothing of it reached the model.
-pub struct RecallShadow<'a> {
-    pub manifest: &'a RecallManifest,
-    /// When the recall began and ended, on the turn's clock.
-    pub t0: u64,
-    pub t1: u64,
-}
-
-impl Fact for RecallShadow<'_> {
-    const KIND: Option<LedgerKind> = Some(LedgerKind::RecallShadow);
-
-    fn row(&self) -> Value {
-        serde_json::to_value(self.manifest).unwrap_or(Value::Null)
-    }
-
-    fn span(&self, trace: &mut Trace) {
-        span(self.manifest, self.t0, self.t1, trace);
-    }
-
-    fn narrate(&self, say: &mut Say<'_>) {
-        say.line(Context, words(self.manifest));
-    }
-}
-
-/// A turn's recall in front of the model (30b, canary or live): what it
+/// A turn's recall in front of the model (30b): what it
 /// admitted, the `Recall` node that carries it, and why each other
 /// candidate was dropped.
 pub struct RecallRan<'a> {
@@ -93,7 +67,7 @@ impl Fact for ArmAssigned<'_> {
         let how = if self.live {
             "recall in front of the model"
         } else {
-            "the control: no recall in front of the model, baseline in shadow"
+            "the control: no recall in front of the model"
         };
         say.line(
             Context,
@@ -201,7 +175,7 @@ fn span(m: &RecallManifest, t0: u64, t1: u64, trace: &mut Trace) {
     });
 }
 
-/// The narrative's line: "Recall (shadow) found 12 candidates in 34 ms
+/// The narrative's line: "Recall (search) found 12 candidates in 34 ms
 /// (bm25 8, entity 3, vector 9) and would admit 3 (1,140 tokens) from 2
 /// sessions; dropped 2 for the budget, 1 for its place." Or why it found
 /// nothing.
@@ -246,7 +220,7 @@ pub fn words(m: &RecallManifest) -> String {
         .map(|a| a.session_id.as_str())
         .collect::<std::collections::BTreeSet<_>>()
         .len() as u64;
-    let admit = if m.mode == "shadow" || m.mode == "search" {
+    let admit = if m.mode == "search" {
         "would admit"
     } else {
         "admitted"
@@ -326,7 +300,7 @@ mod tests {
             ..RecallItem::default()
         };
         let m = RecallManifest {
-            mode: "shadow".into(),
+            mode: "search".into(),
             outcome: "ran".into(),
             candidates: 12,
             sources: BTreeMap::from([("bm25".into(), 8), ("entity".into(), 3)]),
@@ -341,7 +315,7 @@ mod tests {
         };
         assert_eq!(
             words(&m),
-            "Recall (shadow) found 12 candidates in 34 ms (bm25 8, entity 3) and would admit 3 \
+            "Recall (search) found 12 candidates in 34 ms (bm25 8, entity 3) and would admit 3 \
              (1,140 tokens) from 2 sessions; dropped 2 for the budget, 1 for its place."
         );
         // The vector search late, the words' hits ranked (theseus-w9qv).
@@ -354,7 +328,7 @@ mod tests {
         };
         assert_eq!(
             words(&words_only),
-            "Recall (shadow) found 12 candidates in 34 ms (bm25 8, entity 3) and would admit 3 \
+            "Recall (search) found 12 candidates in 34 ms (bm25 8, entity 3) and would admit 3 \
              (1,140 tokens) from 2 sessions; dropped 2 for the budget, 1 for its place; the \
              vector search had not answered within 250 ms; the words alone ranked."
         );

@@ -1,7 +1,7 @@
 //! `delay.v1` live (theseus-5x8ry): the one reconsideration point asks Jev
 //! what to do about a delay that survived the free pre-check. The turn waits
 //! for the verdict at most `[judge] total_secs`, so the state is built and its
-//! blob staged off the worker and the shadow budget's frame is written beside
+//! blob staged off the worker and the day budget's frame is written beside
 //! the call (theseus-otny), as `heard.v1` does at a voice turn.
 //!
 //! The verdict is deliberately small. Jev answers two Nouls and one Choice and
@@ -21,7 +21,7 @@ use std::time::Instant;
 use serde_json::json;
 pub use theseus_judge::builders::delay::{DelayInput, DelaySignal};
 use theseus_judge::{
-    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Mode, Outcome, Pack, Urgency,
+    Answer, Ask, DecisionPoint, Input, Judge, Judgment, JudgmentSink, Outcome, Pack, Urgency,
 };
 use tokio::sync::oneshot;
 
@@ -73,7 +73,7 @@ impl DelayVerdict {
             worth_it: *worth_it,
             progressing: *progressing,
             course: course.ran().map(str::to_string),
-            acts: j.actionable() && j.mode != Mode::Shadow,
+            acts: j.actionable(),
         })
     }
 }
@@ -85,7 +85,7 @@ impl JudgeService {
     /// Dropping the future leaves the call to finish and be recorded.
     pub async fn judge_delay(&self, session: &str, input: DelayInput) -> Option<DelayVerdict> {
         // The version standing in delay.v1's place (issue 118).
-        let name = self.placed_draft(PACK, session);
+        let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
         }
@@ -115,24 +115,23 @@ impl JudgeService {
         let kind = input.kind.clone();
         let input = Input::Delay(input);
         let state = theseus_judge::prepare(&pack, &input, &scrub).ok()?;
-        self.created_beside(&pack, &input, session, &theseus_judge::judge::new_id());
         let blob = self.stage_blob(state.state.json.as_bytes());
         let built = self
             .built()
             .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
             .ok()?;
-        let mut context = json!({
+        let context = json!({
             "session": session, "purpose": "delay", "baseline": "rules", "blob": blob,
             "kind": kind, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let ask = Ask::new(pack, &state, mode, context);
         let need = built
             .judge
             .inner()
             .reserve_micros(std::slice::from_ref(&ask))
             .unwrap_or(0);
-        let beside = self.reserve_beside(today, need, spend::Class::of(ask.mode))?;
+        let beside = self.reserve_beside(today, need)?;
         Some((Prepared { built, ask, need }, beside))
     }
 }

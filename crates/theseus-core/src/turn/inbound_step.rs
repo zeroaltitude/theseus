@@ -5,7 +5,8 @@
 //! (theseus-q31l, `route_step::correct`).
 
 use super::{Turn, TurnRunner};
-use crate::judge::inbound::{author_of, place_kind, Inbound};
+use crate::config::PackMode;
+use crate::judge::inbound::{author_of, place_kind, Inbound, PersonaCtx};
 use crate::node::{AttachmentContent, Body, Node, Origin};
 
 impl TurnRunner {
@@ -14,9 +15,9 @@ impl TurnRunner {
     /// nothing is read.
     ///
     /// `steered`: the message joined a running turn at a loop boundary
-    /// (theseus-qu1lc). Its judgments run and are recorded as a new turn's
-    /// do, but the turn's route stays the running one: the route verdict and
-    /// the owner's words about the route apply from the next turn.
+    /// (theseus-qu1lc). It is judged as a new turn's is, but for its route,
+    /// its persona and its split: the turn has those already, and the owner's
+    /// words about the route apply from the next turn.
     pub(super) fn inbound_point(&self, t: &mut Turn<'_>, node: &Node, author: &str, steered: bool) {
         let Body::UserMessage {
             text, attachments, ..
@@ -49,9 +50,9 @@ impl TurnRunner {
         }
         let class = t.tc.class;
         let place = self.outbox.try_target(t.tc.session_id).ok().flatten();
-        // route.v1 (25e): live, or shadow for a turn whose profile the
-        // owner chose; its verdict's channel waits for the first compile. A
-        // routed session's turn read it at its start (theseus-9yyr).
+        // route.v1 (25e): not for a turn whose profile the owner chose; its
+        // verdict's channel waits for the first compile. A routed session's
+        // turn read it at its start (theseus-9yyr).
         let read = match steered {
             true => None,
             false => t.route.read.take(),
@@ -60,9 +61,10 @@ impl TurnRunner {
         // Jev's judgment of the tool families, beside the rest (theseus-xlri5).
         if !steered {
             self.families_start(t, route);
+            // Jev's pick of the tools the message needs (issue 137), whoever chose the model. A joined message's turn
+            // has settled its tools.
+            self.picks_start(t, route);
         }
-        // Jev's pick of the tools the message needs (issue 137), whoever steers the model.
-        self.picks_start(t);
         // A pin after a routed turn counts on route.v1's ladder (26a). A held turn's lands nothing:
         // `route_base` has already told the ladder that the routed turn before it is not the last.
         if t.target.chosen.is_some() && !steered {
@@ -80,6 +82,12 @@ impl TurnRunner {
             && self.cfg.standing.capture
             && t.tc.task.is_none()
             && crate::capture::owner_alone(class, place.as_deref());
+        // The owner's correction by a press or a reaction (theseus-q31l): it
+        // places the turn, or the persona, and neither is asked again. A slash
+        // command is not the message he meant: the correction waits for that.
+        if !steered && !crate::judge::inbound::slash_command(text) {
+            self.correction_point(t, route == PackMode::Live);
+        }
         let early = self
             .judge
             .inbound_early(Inbound {
@@ -92,10 +100,15 @@ impl TurnRunner {
                 author: author_of(class).into(),
                 kernel: self.kernel.clone(),
                 route,
-                chosen: t.target.chosen.clone(),
+                helpers: !steered && self.offers_helpers(t),
+                placed: t.route.steer.is_some(),
+                joined: steered,
                 task: t.tc.task.is_some(),
                 own: super::defer_step::is_self(author),
-                persona: self.persona_ctx(t.tc.session_id, class),
+                persona: match steered {
+                    true => PersonaCtx::default(),
+                    false => self.persona_asked(t, text, class),
+                },
                 capture,
                 data_names: self.cfg.privacy.data_names(),
                 attachments: attachments.clone(),
@@ -109,11 +122,8 @@ impl TurnRunner {
         if steered {
             return;
         }
-        let asked = wait.is_some();
+        let asked = wait.is_some() && route == PackMode::Live;
         Self::route_asked(t, wait, route, images, breaker_open);
-        // The owner's correction by a press or a reaction (theseus-q31l): a
-        // turn that asked the route pack can be steered by it.
-        self.correction_point(t, asked);
         // Then the persona, which a correction may have placed (theseus-c1uz).
         self.engage_start(t, text, asked);
     }

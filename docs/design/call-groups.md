@@ -32,7 +32,7 @@ named both `call` let Jev read a group's call as part of this one.
 
 No code reads the command line for any of it (issue 72's rule). A failure of any kind (the pack off, no answer, a late
 answer, an answer under its bar) leaves the call as it was: no line, no group, the card raised. The learning loop
-leaves the pack alone (`judge::lineage::LEFT_ALONE`), and `[judge.packs."call_kind.v1"] rung = "off"` turns all of it
+leaves the pack alone (`judge::lineage::REWRITTEN`), and `[judge.packs."call_kind.v1"] rung = "off"` turns all of it
 off without a build.
 
 ## Steering to the typed act

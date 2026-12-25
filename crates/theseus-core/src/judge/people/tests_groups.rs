@@ -22,7 +22,7 @@ use super::tests::until_rows;
 use super::tests_sweep::shut_gate;
 use super::SCOPE;
 use crate::ledger::LedgerRow;
-use crate::tests_categorize::{session, Rig};
+use crate::tests_exchange_end::{session, Rig};
 
 /// One planted proposal: its session, the candidate's name, its least
 /// probability, and whom Jev matched (`new_person` or a held local id).
@@ -315,7 +315,6 @@ fn a_rows_answers(r: &Rig, f: &Fixture) {
 /// picked with `as_person`.
 fn the_bulk_yes(r: &Rig, f: &Fixture) {
     let bulk = OntologyProposalAcceptAllParams {
-        kind: Some("person".into()),
         min_confidence: 0.9,
         ..Default::default()
     };
@@ -436,4 +435,170 @@ async fn overlapping_answers_to_one_persons_proposals_write_one_label_each() {
         js.len(),
         "one label per proposal, however many callers: {taken:?}"
     );
+}
+
+/// `n` sessions, each with Pell Garrow proposed for it, a new person; their judgments, a session's
+/// beside it.
+async fn pells(n: usize) -> (FakeJev, Rig, Vec<(String, String)>) {
+    let (jev, r, _private, _shared) = shut_gate(2.0).await;
+    r.fake
+        .script
+        .lock()
+        .unwrap()
+        .push_back(super::tests::answer(json!([
+            {"name": "Wren Halloway", "handles": [], "role_line": "", "evidence": ["L1"]}
+        ])));
+    r.core.people_sweep("nightly").await.unwrap();
+    let template = until_rows(&r.core.store, "judge.call", 1).await.remove(0);
+    let sids: Vec<String> = (0..n).map(|_| session(&r.core, None)).collect();
+    let ps: Vec<Plant> = (sids.iter())
+        .map(|s| Plant {
+            sid: s.clone(),
+            name: "Pell Garrow".into(),
+            confidence: 0.95,
+            whom: "new_person",
+        })
+        .collect();
+    plant(&r, &template, &ps);
+    let listed = open(&r);
+    let of = |s: &String| {
+        let p = listed.iter().find(|(sid, _)| sid == s).unwrap();
+        (s.clone(), p.1.clone())
+    };
+    let mine = sids.iter().map(of).collect();
+    (jev, r, mine)
+}
+
+/// The proposals that wait: each one's session and judgment.
+fn open(r: &Rig) -> Vec<(String, String)> {
+    r.core
+        .ontology_proposals(&OntologyProposalsParams::default())
+        .unwrap()
+        .proposals
+        .into_iter()
+        .map(|p| (p.session_id, p.judgment))
+        .collect()
+}
+
+/// One accept writes the person, the operator's membership and the judgment's label in one frame, and
+/// a second answer is refused; a reject writes its label alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_answer_is_one_frame_and_a_second_is_refused() {
+    use super::tests::rows;
+    use theseus_protocol::{OntologyProposalAcceptParams, OntologyProposalRejectParams};
+    let (_jev, r, of) = pells(2).await;
+    let frames = || r.core.store.stats().unwrap().frames_appended;
+    let accept = OntologyProposalAcceptParams {
+        judgment: of[0].1.clone(),
+        ..Default::default()
+    };
+    let before = frames();
+    let done = r.core.ontology_proposal_accept(&accept, "the CLI").unwrap();
+    assert_eq!(frames() - before, 1, "one frame");
+    assert_eq!(done.topic.as_deref(), Some("person:pell-garrow"));
+    assert!(done
+        .memberships
+        .iter()
+        .any(|m| (m.category.as_str(), m.origin.as_str()) == ("person:pell-garrow", "operator")));
+    let labels = rows(&r.core.store, "judge.label");
+    let l = labels.last().unwrap();
+    assert_eq!(l.data["judgment"], of[0].1);
+    assert_eq!(l.data["label"], "accepted");
+    assert_eq!(l.data["question"], "match");
+    let again = r.core.ontology_proposal_accept(&accept, "the CLI");
+    assert!(again.unwrap_err().to_string().contains("answered already"));
+    let reject = OntologyProposalRejectParams {
+        judgment: of[1].1.clone(),
+        note: Some("another Pell".into()),
+        ..Default::default()
+    };
+    let done = r.core.ontology_proposal_reject(&reject, "the CLI").unwrap();
+    assert_eq!(done.label, "rejected");
+    assert!(done.memberships.is_empty());
+    let labels = rows(&r.core.store, "judge.label");
+    assert_eq!(labels.last().unwrap().data["note"], "another Pell");
+}
+
+/// An answer from someone else, or from a shared place, is refused through `judge_act` and writes
+/// nothing: the proposals stay.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_answer_writes_nothing() {
+    use crate::approval::{Answerer, Surface};
+    use theseus_protocol::{OntologyProposalAcceptParams, OntologyProposalRejectParams};
+    let (_jev, r, of) = pells(1).await;
+    let (sid, judgment) = of[0].clone();
+    let labels = || super::tests::rows(&r.core.store, "judge.label").len();
+    let (open_before, labels_before) = (open(&r).len(), labels());
+    for user in [222_222_222_222_222_222u64, crate::tests_exchange_end::OWNER] {
+        let who = Answerer {
+            label: format!("discord:{user}"),
+            surface: Surface::Discord,
+            discord: Some(theseus_protocol::DiscordOrigin {
+                user_id: user.to_string(),
+                channel_id: "314159265358979323".into(),
+                guild_id: Some("27182818".into()),
+            }),
+            agent: None,
+        };
+        let accept = OntologyProposalAcceptParams {
+            judgment: judgment.clone(),
+            ..Default::default()
+        };
+        let e = r
+            .core
+            .ontology_proposal_accept(&accept, who.clone())
+            .unwrap_err();
+        assert!(
+            e.downcast_ref::<crate::approval::Refusal>().is_some(),
+            "{e:#}"
+        );
+        let reject = OntologyProposalRejectParams {
+            judgment: judgment.clone(),
+            ..Default::default()
+        };
+        assert!(r
+            .core
+            .ontology_proposal_reject(&reject, who.clone())
+            .is_err());
+        assert!(r
+            .core
+            .ontology_proposal_accept_all(&OntologyProposalAcceptAllParams::default(), who)
+            .is_err());
+    }
+    assert_eq!(labels(), labels_before, "no label");
+    let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
+    assert!(o.memberships(&sid).is_empty(), "no membership");
+    assert_eq!(open(&r).len(), open_before, "the proposals stay");
+}
+
+/// One `ontology.proposal.accept_all` is one frame (theseus-6o8q8): the ontology is cloned, appended
+/// and synced once for all it takes, and each still has its label and its membership.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_accept_all_of_many_is_one_frame_and_each_still_lands() {
+    const N: usize = 12;
+    let (_jev, r, of) = pells(N).await;
+    let all = OntologyProposalAcceptAllParams {
+        judgments: of.iter().map(|(_, j)| j.clone()).collect(),
+        ..Default::default()
+    };
+    let before = r.core.store.stats().unwrap().frames_appended;
+    let done = r
+        .core
+        .ontology_proposal_accept_all(&all, "the CLI")
+        .unwrap();
+    let frames = r.core.store.stats().unwrap().frames_appended - before;
+    assert_eq!((done.accepted.len(), done.left.len()), (N, 0), "{done:?}");
+    assert_eq!(frames, 1, "one frame for {N} accepts");
+    let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
+    let pell = CategoryId::new("person", "pell-garrow").unwrap();
+    for (s, _) in &of {
+        assert!(o.memberships(s).iter().any(|m| m.category == pell), "{s}");
+    }
+    let left = open(&r);
+    assert!(of.iter().all(|(s, _)| left.iter().all(|(l, _)| l != s)));
+    let again = r
+        .core
+        .ontology_proposal_accept_all(&all, "the CLI")
+        .unwrap();
+    assert_eq!((again.accepted.len(), again.left.len()), (0, N));
 }

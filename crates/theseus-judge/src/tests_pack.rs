@@ -1162,9 +1162,9 @@ fn the_loaders_rules_hold_on_all_the_packs() {
     let six: Vec<&(&str, &str)> = EMBEDDED.iter().filter(|(f, _)| *f != "probe.v1").collect();
     assert_eq!(
         six.len(),
-        36,
-        "loop.v3, stuck.v1, security.v3, security.v4, security.v5, security.v6, classify.v6, categorize.v1, rerank.v1, \
-         route.v24, effort.v2, work.v1, citation.v1, people.v2, people_seen.v1, compare.v1, \
+        34,
+        "loop.v3, stuck.v1, security.v3, security.v4, security.v5, security.v6, classify.v6, rerank.v1, \
+         route.v24, effort.v2, work.v1, citation.v1, people.v2, people_seen.v1, \
          heard.v1, directive.v2, directive.v3, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
          families.v1, content.v4, split.v1, undo.v3, delay.v1, defcon.v1, precedence.v1, \
          allow_said.v1, task_words.v1, call_kind.v1, focus.v1 and tools.v1 (the versions issue 44 retired are \
@@ -1986,7 +1986,7 @@ fn a_retired_versions_rollback_rules_are_its_files() {
         .collect();
     assert_eq!(
         format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&all)),
-        "e015bc02fa3dda73ca608ff8dcac20827796b83f34f26dfa8a537bc7475ed06e",
+        "fb4b0333d3fde2f87b6126a5f4923b9f035a038a7eb4fe7a69ed05fc94741005",
         "a version was retired (add its rules to what is frozen), or an archived file's rules changed: {all}"
     );
     assert!(crate::pack::retired_rollback("route.v24").is_none());

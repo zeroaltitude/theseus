@@ -52,7 +52,7 @@ use theseus_judge::builders::{
     SWEEP_TITLES as TITLES,
 };
 use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
-use theseus_judge::{Ask, DecisionPoint, Input, Judge, Judgment, Mode, Outcome, Urgency};
+use theseus_judge::{Ask, DecisionPoint, Input, Judge, Judgment, Outcome, Urgency};
 use theseus_ontology::judged::SPLIT_AT;
 use theseus_ontology::sweep::fold;
 use theseus_ontology::{CategoryId, Ontology, Origin, Step};
@@ -139,8 +139,10 @@ impl JudgeService {
         mut context: Value,
         left: Micros,
     ) -> Asked {
+        // A job's ask, on no turn's path (as people's pass is).
+        theseus_store::blocking(|| self.read_ladder());
         // The version standing in the root's place (issue 118).
-        let Some(pack) = self.pack(&self.placed_draft(pack, "")) else {
+        let Some(pack) = self.pack(&self.placed(pack, "")) else {
             return Asked::Off;
         };
         if self.mode_for(&pack.name(), "").mode == PackMode::Off {
@@ -158,7 +160,6 @@ impl JudgeService {
         let Ok(state) = theseus_judge::prepare(&pack, &input, &scrub) else {
             return Asked::Off;
         };
-        self.created_beside(&pack, &input, "", &theseus_judge::judge::new_id());
         let blob = match theseus_store::blocking(|| {
             self.store.blobs().put(state.state.json.as_bytes())
         }) {
@@ -174,7 +175,7 @@ impl JudgeService {
         context["decision"] = json!("none");
         context["blob"] = json!(blob);
         context["on_path_ms"] = json!(0);
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack, &state, mode, context);
         ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
         let need = built
@@ -200,14 +201,14 @@ impl JudgeService {
             }
             return Asked::Over(need);
         }
-        if !self.reserve(&today, need, spend::Class::of(ask.mode)) {
+        if !self.reserve(&today, need) {
             return Asked::Off;
         }
         let judgments = built
             .judge
             .judge(DecisionPoint {
                 asks: vec![ask],
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let Some(j) = judgments.into_iter().next() else {
@@ -228,7 +229,7 @@ impl JudgeService {
 /// Whether `j` is an answer the sweep may act on: the model the pack pins
 /// answered, and the pack acts.
 pub(super) fn acts(j: &Judgment) -> bool {
-    j.actionable() && j.mode != Mode::Shadow
+    j.actionable()
 }
 
 /// `id` as the sweep shows it, with the titles of `held`'s sessions.

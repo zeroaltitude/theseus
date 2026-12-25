@@ -101,7 +101,7 @@ export interface Snap {
   lives: Map<string, Life>
 }
 
-/** The judge as of a moment: its judgments, their cost, the shadow budget's pause, and the breaker. */
+/** The judge as of a moment: its judgments, their cost, the day budget's pause, and the breaker. */
 export interface JudgeAt {
   calls: number
   failed: number
@@ -383,7 +383,7 @@ function step(s: Snap, r: LedgerEntry): void {
       return
     }
     case 'judge.paused':
-      // The notices' pause (step 24's notices) is not the shadow budget's.
+      // The notices' pause (step 24's notices) is not the day budget's.
       if (d.what !== 'notices') s.judge = { ...s.judge, paused: true }
       return
     case 'judge.resumed':

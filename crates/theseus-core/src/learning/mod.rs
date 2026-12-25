@@ -28,7 +28,6 @@ pub mod items;
 pub mod labels;
 pub(crate) mod onto_undo;
 pub mod propose;
-pub mod prove;
 pub mod rebuild;
 pub mod replay;
 pub(crate) mod replay_cases;

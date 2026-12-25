@@ -2,10 +2,9 @@
 //! budget sweeps (ontology, people, etc): lets raise to 5$ and it should
 //! notify if it's going to stop").
 //!
-//! Six background sweeps each hold their own day budget, read back from
+//! Five background sweeps each hold their own day budget, read back from
 //! their own rows (the dream's guidance, under the consolidation cap; people,
-//! ontology, the learn writer, the owner card, the route bench's replay), so
-//! their
+//! ontology, the learn writer, the owner card), so their
 //! arithmetic cannot be one function. What can be one is the notice: every
 //! site that is about to refuse a call for want of its day's money first asks
 //! [`TurnRunner::sweep_heads_up`] with its [`SweepId`], and that is the only
@@ -35,7 +34,6 @@ pub enum SweepId {
     Ontology,
     LearnWriter,
     Card,
-    RouteBench,
 }
 
 /// One sweep: its row in the owner's spending table, its words, its key.
@@ -53,7 +51,7 @@ pub struct Sweep {
 }
 
 /// Every sweep that has a day budget of its own.
-pub const SWEEPS: [Sweep; 6] = [
+pub const SWEEPS: [Sweep; 5] = [
     Sweep {
         id: SweepId::Consolidation,
         row: "D7",
@@ -91,13 +89,6 @@ pub const SWEEPS: [Sweep; 6] = [
         name: "card",
         does: "updating what it knows of you",
         key: "[card] day_usd",
-    },
-    Sweep {
-        id: SweepId::RouteBench,
-        row: "D18",
-        name: "route-bench replay",
-        does: "trying cheaper models on past work",
-        key: "[route_bench] replay_day_usd",
     },
 ];
 

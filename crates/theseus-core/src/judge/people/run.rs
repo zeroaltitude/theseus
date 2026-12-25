@@ -216,6 +216,14 @@ impl Core {
         self.propose_people_on(s, extractor, None).await
     }
 
+    /// Whether anyone would judge the names a pass over `sid` finds: off there (a canary's control arm, say), no model
+    /// is asked for, or paid.
+    pub(super) fn people_judged_in(&self, sid: &str) -> bool {
+        let j = &self.runner.judge;
+        theseus_store::blocking(|| j.read_ladder());
+        j.mode_for(&j.placed(PACK, sid), sid).on()
+    }
+
     /// Execute exactly the extractor the run admitted, under its remaining cap.
     pub(crate) async fn propose_people_on(
         &self,
@@ -344,7 +352,7 @@ impl JudgeService {
         o: &Ontology,
     ) -> (Vec<String>, Micros, bool) {
         // The version standing in people's place (issue 118).
-        let name = self.placed_draft(PACK, sid);
+        let name = self.placed(PACK, sid);
         if kept.is_empty() || self.mode_for(&name, sid).mode == PackMode::Off {
             return (Vec::new(), 0, false);
         }
@@ -371,7 +379,6 @@ impl JudgeService {
             let Ok(state) = theseus_judge::prepare(&pack, &input, &scrub) else {
                 continue;
             };
-            self.created_beside(&pack, &input, sid, &theseus_judge::judge::new_id());
             let blob = match theseus_store::blocking(|| {
                 self.store.blobs().put(state.state.json.as_bytes())
             }) {
@@ -381,12 +388,12 @@ impl JudgeService {
                     continue;
                 }
             };
-            let mut context = json!({
+            let context = json!({
                 "session": sid, "purpose": purpose, "extraction": extraction,
                 "baseline": "no_membership", "decision": "no_membership", "blob": blob,
                 "on_path_ms": 0, "candidate": candidate, "evidence_nodes": nodes,
             });
-            let mode = self.ask_mode(&pack.name(), &mut context);
+            let mode = self.ask_mode(&pack.name(), &context);
             let mut ask = Ask::new(pack.clone(), &state, mode, context);
             ask.id = Some(format!("jdg_{}", uuid::Uuid::now_v7().simple()));
             asks.push(ask);
@@ -414,14 +421,14 @@ impl JudgeService {
         if cap.is_some_and(|cap| need > cap) {
             return (Vec::new(), 0, true);
         }
-        if asks.is_empty() || !self.reserve(today, need, spend::Class::of_asks(&asks)) {
+        if asks.is_empty() || !self.reserve(today, need) {
             return (Vec::new(), 0, false);
         }
         let judgments = built
             .judge
             .judge(DecisionPoint {
                 asks: asks.clone(),
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let (mut ids, mut spent_all) = self.settle_round(today, need, &judgments);
@@ -459,14 +466,14 @@ impl JudgeService {
         if cap.is_some_and(|cap| spent_all.saturating_add(need) > cap) {
             return (ids, spent_all, true);
         }
-        if !self.reserve(today, need, spend::Class::of_asks(&again)) {
+        if !self.reserve(today, need) {
             return (ids, spent_all, false);
         }
         let retried = built
             .judge
             .judge(DecisionPoint {
                 asks: again,
-                urgency: Urgency::Shadow,
+                urgency: Urgency::Background,
             })
             .await;
         let (_, spent) = self.settle_round(today, need, &retried);
@@ -529,19 +536,19 @@ pub(crate) fn meta<T: serde::Serialize>(key: &str, value: &T) -> anyhow::Result<
 mod reservation_tests {
     #[tokio::test]
     async fn a_batch_releases_its_whole_reservation() {
-        use crate::judge::spend::{self, Class, BLOCK_MICROS};
+        use crate::judge::spend::{self, BLOCK_MICROS};
         let _clock = crate::test_support::pin_mid_period();
         let r = crate::tests_judge::rig_with(vec![], None, |_| {});
         let svc = &r.core.runner.judge;
         let today = spend::local_day(theseus_protocol::now_unix_ms());
-        assert!(svc.reserve(&today, 5, Class::Live));
+        assert!(svc.reserve(&today, 5));
         let mut judgments: Vec<_> = (0..3).map(crate::tests_sink_backlog::settled).collect();
         for j in &mut judgments {
             j.cost_micros = Some(0);
         }
         svc.settle_round(&today, 5, &judgments);
         assert!(
-            !svc.budget.needs_frame(&today, BLOCK_MICROS, Class::Live),
+            !svc.budget.needs_frame(&today, BLOCK_MICROS),
             "no fractional reservation remains in flight"
         );
     }

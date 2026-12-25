@@ -4,11 +4,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { OntologyProposal } from '../src/protocol.gen/index.ts'
 import { CONFIG_VERBS, DESTROYS, configVerb } from '../src/simple/config/verbs.ts'
 import { LIVE } from '../src/simple/config/settings.ts'
 import {
-  absolute, acceptWords, backfillWords, eraseWords, heldOf, isDay, linesOf, needsName, personaChanges, projectParams, proposalName, restartWords, trustWords,
+  absolute, backfillWords, eraseWords, heldOf, isDay, linesOf, personaChanges, projectParams, restartWords, trustWords,
 } from '../src/simple/config/controls/logic.ts'
 
 const ROOT = new URL('../..', import.meta.url).pathname
@@ -20,9 +19,9 @@ const EXPECT: Record<string, string> = {
   project_trust: 'project.trust|ask', project_untrust: 'project.untrust|arm', project_create: 'project.create|ask',
   standing_add: 'standing.add|ask', standing_keep: 'standing.keep|ask', standing_dismiss: 'standing.dismiss|do', standing_answer: 'standing.answer|arm',
   mcp_restart: 'mcp.restart|ask', index_rebuild: 'index.rebuild|ask', profile_release: 'profile.release|ask', profile_unpin: 'profile.unpin|ask',
-  import_erase: 'import.erase|ask', judge_learn: 'judge.learn|ask', judge_prove: 'judge.prove|do', judge_backfill: 'judge.backfill|ask',
+  import_erase: 'import.erase|ask', judge_learn: 'judge.learn|ask', judge_backfill: 'judge.backfill|ask',
   persona_preview: 'persona.import|do', persona_import: 'persona.import|ask', persona_set: 'persona.set|do',
-  kind_retire: 'ontology.kind.retire|ask', proposal_accept: 'ontology.proposal.accept|arm', proposal_reject: 'ontology.proposal.reject|do',
+  kind_retire: 'ontology.kind.retire|ask',
   initiative_up: 'initiative.rate|do', initiative_down: 'initiative.rate|do',
   self_pause: 'self.pause|do', self_unpause: 'self.pause|arm', self_resume: 'self.resume|ask',
 }
@@ -92,11 +91,3 @@ test('a persona’s changes are only what differs, an emptied field clears, and 
   assert.deepEqual(personaChanges(p, 'jev', { emoji: '' }), { key: 'jev', emoji: '' })
 })
 
-test('a proposal with no name needs one typed before it can be accepted', () => {
-  const base = { judgment: 'j1', session_id: 'ses_a', new_topic: false, confidence: 0.9, band: 'high', at_ms: 1 } as OntologyProposal
-  assert.equal(needsName({ ...base, topic_name: 'Kitchen' }), false)
-  assert.equal(needsName({ ...base, new_topic: true }), true)
-  assert.equal(needsName({ ...base, new_topic: true, topic: 'top_1' }), false)
-  assert.equal(proposalName({ ...base, topic_name: 'Kitchen' }), 'Kitchen')
-  assert.match(acceptWords({ ...base, session_title: 'Cooking' }, 'Kitchen'), /“Kitchen” for Cooking/)
-})

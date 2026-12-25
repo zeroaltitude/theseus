@@ -22,7 +22,7 @@ pack: string,
  */
 judgment: string, 
 /**
- * The judgment's mode: `live`, or `shadow` as the ladder had it.
+ * The judgment's mode: `live`, or `canary`.
  */
 mode: string, 
 /**

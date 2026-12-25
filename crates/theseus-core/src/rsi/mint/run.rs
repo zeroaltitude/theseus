@@ -547,7 +547,6 @@ impl Arms for CoreArms<'_> {
             profile: self.profile.clone(),
             effort: None,
             scope: Some(crate::own_bench::whole::WHOLE_TURN.into()),
-            compare: Some(false),
         };
         let mut spent = 0;
         let left = theseus_kernel::usd_to_micros(left_usd);
@@ -556,17 +555,14 @@ impl Arms for CoreArms<'_> {
             .core
             .replay_turn_with(&p, "mint", Some(left), &mut spent, minted)
             .await?;
-        let whole = r
-            .result
-            .whole
-            .context("a whole-turn replay carries its facts")?;
+        let whole = r.whole.context("a whole-turn replay carries its facts")?;
         Ok(ArmFacts {
             matched: whole.same.files && whole.same.exits && whole.same.tests != Some(false),
-            tokens: r.result.replay.input_tokens + r.result.replay.output_tokens,
-            wall_ms: r.result.elapsed_ms,
+            tokens: r.replay.input_tokens + r.replay.output_tokens,
+            wall_ms: r.elapsed_ms,
             decisions: whole.loops,
             called: whole.calls.iter().any(|c| c.tool == self.minted.wire),
-            usd: r.result.cost_usd,
+            usd: r.cost_usd,
         })
     }
 }

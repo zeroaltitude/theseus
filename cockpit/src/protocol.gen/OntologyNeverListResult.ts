@@ -3,10 +3,6 @@ import type { OntologyNever } from "./OntologyNever";
 
 export type OntologyNeverListResult = { nevers: Array<OntologyNever>, 
 /**
- * The config's `[ontology] not_topics`, as written.
- */
-config_topics: Array<string>, 
-/**
  * The config's `[people] not_people`, as written.
  */
 config_people: Array<string>, };

@@ -68,7 +68,6 @@ pub(crate) fn words(p: &Placed<'_>) -> String {
         "late" => format!("Jev was late: {OWN}"),
         "unreachable" => format!("Jev unreachable: {OWN}"),
         "no_verdict" => format!("no word from Jev: {OWN}"),
-        "shadow" => format!("{OWN} (routing only watches)"),
         other => other.replace('_', " "),
     }
 }
@@ -225,7 +224,6 @@ mod tests {
             (on("late"), "Jev was late: your session's model"),
             (on("unreachable"), "Jev unreachable: your session's model"),
             (on("no_verdict"), "no word from Jev: your session's model"),
-            (on("shadow"), "your session's model (routing only watches)"),
             (
                 Placed {
                     source: Some("correction"),

@@ -23,7 +23,8 @@ fn keys_of(metrics: &[Value], name: &str) -> Vec<Vec<String>> {
         .collect()
 }
 
-/// Two judged turns, the second with Jev down: the calls by pack, mode,
+/// Two judged turns, the first stopping twice (its first stop goes on once,
+/// since its answer says more work follows), the second with Jev down: the calls by pack, mode,
 /// band, and class; the call's time and the time on the turn's path by pack
 /// and class; the failure by its class; the disagreement by pack; and the
 /// judge's dollars as `theseus.cost.usd` with `theseus.spend = judge`.
@@ -40,7 +41,9 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
     );
     jev.script("announced_unfinished", Jev::Noul(0.97));
     let dir = tempfile::tempdir().unwrap();
-    let cfg = config(dir.path(), Some(&jev));
+    let mut cfg = config(dir.path(), Some(&jev));
+    // The one note off, so the promise rule alone goes on.
+    cfg.judge.stop_nudge = false;
     cfg.validate().unwrap();
     let store = Store::open(&dir.path().join("store")).unwrap();
     let fake = std::sync::Arc::new(crate::provider::FakeProvider::scripted(texts(2)));
@@ -55,12 +58,13 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
         },
     ));
     let core = Core::build(p).unwrap();
+    crate::tests_judge::warm(&core);
     let first = turn(&core, None, "Say done.").await;
-    until_judged(&core.store, 1).await;
+    until_judged(&core.store, 2).await;
     jev.set_mode(FakeMode::Down);
     turn(&core, Some(&first.session_id), "Again.").await;
-    let rows = until_judged(&core.store, 2).await;
-    assert_eq!(rows[1].1.data["outcome"]["class"], "network");
+    let rows = until_judged(&core.store, 3).await;
+    assert_eq!(rows[2].1.data["outcome"]["class"], "network");
     let got = rx
         .until("the judge's metrics", |g| {
             points_of(&last_metrics(g), "theseus.judge.calls").len() == 2
@@ -75,13 +79,13 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
     let pack = ("theseus.judge.pack", "loop.v3");
     let answered = [
         pack,
-        ("theseus.judge.mode", "shadow"),
+        ("theseus.judge.mode", "live"),
         ("theseus.judge.band", "act"),
         ("theseus.judge.class", "reply"),
     ];
     assert_eq!(
         point_with(&m, "theseus.judge.calls", &answered)["asInt"],
-        "1"
+        "2"
     );
     let failed = [pack, ("theseus.judge.band", "failed")];
     assert_eq!(point_with(&m, "theseus.judge.calls", &failed)["asInt"], "1");
@@ -90,12 +94,12 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
     for name in ["theseus.judge.duration_ms", "theseus.judge.on_path_ms"] {
         assert_eq!(keys_of(&m, name), std::slice::from_ref(&by_class), "{name}");
         let p = point_with(&m, name, &[pack, ("theseus.judge.class", "reply")]);
-        assert_eq!(p["count"], "2", "{name}: both judgments");
+        assert_eq!(p["count"], "3", "{name}: every judgment");
     }
     let on_path = point_with(&m, "theseus.judge.on_path_ms", &[pack]);
     assert_eq!(
         on_path["sum"], 0.0,
-        "a shadow judgment keeps no turn waiting"
+        "a stop's wait is its trace's `wait` span"
     );
 
     let errors = point_with(
@@ -109,12 +113,13 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
         [["theseus.error.class"]]
     );
     let disagreed = point_with(&m, "theseus.judge.disagreements", &[pack]);
-    assert_eq!(disagreed["asInt"], "1", "the answered one disagrees");
+    assert_eq!(disagreed["asInt"], "2", "the answered ones disagree");
 
     let spend = point_with(&m, "theseus.cost.usd", &[("theseus.spend", "judge")]);
-    let cost = rows[0].1.data["cost_micros"].as_u64().unwrap() as f64 / 1e6;
-    assert!(cost > 0.0);
-    assert_eq!(spend["asDouble"].as_f64(), Some(cost));
+    let cost = |i: usize| rows[i].1.data["cost_micros"].as_u64().unwrap() as f64 / 1e6;
+    let sum = cost(0) + cost(1);
+    assert!(sum > 0.0);
+    assert!((spend["asDouble"].as_f64().unwrap() - sum).abs() < 1e-9);
     assert_eq!(
         attrs_of(spend),
         BTreeMap::from([
@@ -139,9 +144,9 @@ async fn the_inbound_and_compile_judgments_carry_their_class_and_the_metrics_cou
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = judge_config(dir.path(), Some(&jev));
     let on = ["classify.v6"];
-    for (pack, _) in crate::judge::WIRED {
+    for pack in crate::judge::WIRED {
         let mode = if on.contains(pack) {
-            PackMode::Shadow
+            PackMode::Live
         } else {
             PackMode::Off
         };
@@ -167,6 +172,7 @@ async fn the_inbound_and_compile_judgments_carry_their_class_and_the_metrics_cou
         },
     ));
     let core = Core::build(p).unwrap();
+    crate::tests_judge::warm(&core);
     let first = turn(&core, None, "Say done.").await;
     tokio::time::sleep(Duration::from_millis(30)).await;
     turn(&core, Some(&first.session_id), "And again.").await;

@@ -1,4 +1,4 @@
-//! The fan-out cue (theseus-z9mze.4, promoted by theseus-h66v4.6): after the route verdict, a turn whose
+//! The fan-out cue (theseus-z9mze.4, promoted by theseus-h66v4.6): beside the route's decision, a turn whose
 //! work Jev labelled `splits_by_area` is told it may fan out, and the helpers family (`task_fan_out`,
 //! `task_wait`) is admitted for it. The owner's word (2026-10-30 16:01): "jev should also classify a fan out;
 //! that would be the label that would trigger the llm to then use async calls and consider which were likely
@@ -6,20 +6,19 @@
 //!
 //! The cue was a class match (`deep_coding`, `review`, `sophisticated`) plus a list of open-ended words
 //! (`OPEN_WORDS`); both are deleted, and with them the cue's own test set of forty asks (it measured a word
-//! list; `split.v1.cases.toml` carries the same forty as the label's cases). Three things must hold now: the
-//! verdict carries `split.v1`'s answer and it is `splits_by_area` at the question's confirm bar; the turn is
+//! list; `split.v1.cases.toml` carries the same forty as the label's cases). Three things must hold now:
+//! `split.v1` was answered for this message and said `splits_by_area` at the question's confirm bar; the turn is
 //! not a task's; and there is room for two helpers, which is what `task_fan_out` itself would ask for (a task
 //! turn's free admission slots, and a carve of half what the session may spend that affords two helpers at its
 //! floor). Those last two are limits of the machinery, not readings of the ask.
 //!
-//! Every verdict that carries a split answer is a `fan_out.cue` row, fired or not, so the misses can be read
-//! beside the hits. The line the model reads is one tail block (`attach_hint`, as the coding hint is), never
-//! the cached prefix. Under route.v8 no verdict carries a split answer, so the cue is silent there: the word
-//! list that fired it is gone, and that is a deliberate line, not a gap.
+//! Every split answer is a `fan_out.cue` row, fired or not, so the misses can be read beside the hits. The split
+//! is asked of every message a person sends, also where he chose the model and the route is not asked (issue 176). The line the model reads is one tail block (`attach_hint`, as the coding hint is), never
+//! the cached prefix.
 
 use crate::compiler::RequestSpec;
 use crate::fact::fan_out::FanOutCue;
-use crate::routing::Verdict;
+use crate::routing::Pick;
 use crate::tools_defer::{family, fit::Fit, want};
 use crate::turn::{Turn, TurnRunner};
 
@@ -43,11 +42,9 @@ pub struct Look {
     pub room: bool,
 }
 
-/// Whether the verdict's split answer is the cue: `splits_by_area`, at the bar.
-pub fn splits(v: &Verdict) -> bool {
-    v.split
-        .as_deref()
-        .is_some_and(|p| p.sure && p.choice == SPLITS)
+/// Whether the split's answer is the cue: `splits_by_area`, at the bar.
+pub fn splits(p: &Pick) -> bool {
+    p.sure && p.choice == SPLITS
 }
 
 /// Whether all three conditions hold.
@@ -92,20 +89,27 @@ impl TurnRunner {
         )
     }
 
-    /// After the route verdict: look, write the row, and on a fire note it on the turn (the tail
-    /// line, `fan_out_line`) and admit the helpers family into the request's deferral. A verdict
-    /// with no split answer (route.v8, a pinned turn, a failed ask) writes nothing.
+    /// Whether the turn's place offers the tool that starts helpers.
+    pub(in crate::turn) fn offers_helpers(&self, t: &Turn<'_>) -> bool {
+        let defs = self.tools.definitions_for(t.tc.place());
+        (defs.iter())
+            .any(|d| d.get("name").and_then(serde_json::Value::as_str) == Some("task_fan_out"))
+    }
+
+    /// Look, write the row, and on a fire note it on the turn (the tail
+    /// line, `fan_out_line`) and admit the helpers family into the request's deferral. No answer
+    /// (a failed or a late ask, the pack off) writes nothing.
     pub(in crate::turn) fn fan_out_cue(
         &self,
         t: &mut Turn<'_>,
         spec: &mut RequestSpec,
-        verdict: Option<&Verdict>,
+        split: Option<&Pick>,
     ) {
-        let Some((v, pick)) = verdict.and_then(|v| Some((v, v.split.as_deref()?))) else {
+        let Some(pick) = split else {
             return;
         };
         let look = Look {
-            splits: splits(v),
+            splits: splits(pick),
             task: t.tc.task.is_some(),
             room: self.room_for_helpers(t),
         };
@@ -162,46 +166,20 @@ impl TurnRunner {
 mod tests {
     use super::*;
 
-    fn verdict(split: Option<(&str, bool)>) -> Verdict {
-        Verdict {
-            mode: "sonnet".into(),
-            confidence: 0.9,
-            effort: None,
-            judgment: "jdg_x".into(),
-            turn: "trn_x".into(),
-            persona: None,
-            model: Some(Box::new(crate::routing::Pick {
-                choice: "sonnet".into(),
-                confidence: 0.9,
-                sure: true,
-                no_match: Some("sonnet".into()),
-            })),
-            work: None,
-            // The cue reads only a sure answer, so `split.v1`'s declared
-            // default does not reach it: theseus-ig13o builds the mechanism
-            // and converts `model`, `effort` and `course`, and leaves this
-            // site named rather than quietly changed.
-            split: split.map(|(c, sure)| {
-                Box::new(crate::routing::Pick {
-                    choice: c.into(),
-                    confidence: 0.9,
-                    sure,
-                    no_match: None,
-                })
-            }),
-        }
-    }
-
     #[test]
     fn only_a_sure_splits_by_area_is_the_cue() {
-        assert!(splits(&verdict(Some(("splits_by_area", true)))));
+        let said = |choice: &str, sure| Pick {
+            choice: choice.into(),
+            confidence: 0.9,
+            sure,
+            no_match: None,
+        };
+        assert!(splits(&said("splits_by_area", true)));
         // Under the confirm bar it is not a label to act on.
-        assert!(!splits(&verdict(Some(("splits_by_area", false)))));
+        assert!(!splits(&said("splits_by_area", false)));
         for other in ["one_area", "unclear"] {
-            assert!(!splits(&verdict(Some((other, true)))), "{other}");
+            assert!(!splits(&said(other, true)), "{other}");
         }
-        // No answer: route.v8, a pinned turn, a failed ask.
-        assert!(!splits(&verdict(None)));
     }
 
     #[test]

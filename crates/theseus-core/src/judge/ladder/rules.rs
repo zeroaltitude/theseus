@@ -48,8 +48,8 @@ pub fn rules_of(pack: &str) -> Vec<RollbackRule> {
     let root = || {
         crate::judge::WIRED
             .iter()
-            .find(|(n, _)| id_of(n) == id_of(pack))
-            .and_then(|(n, _)| theseus_judge::pack::by_name(n))
+            .find(|n| id_of(n) == id_of(pack))
+            .and_then(|n| theseus_judge::pack::by_name(n))
             .map(|p| p.rollback.clone())
     };
     let mut out = theseus_judge::pack::by_name(pack)

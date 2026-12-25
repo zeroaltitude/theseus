@@ -23,6 +23,7 @@ use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::{Turn, TurnRunner};
+use crate::config::PackMode;
 use crate::judge::tool_picks::{Picks, Probs, PACK};
 use crate::node::{Body, Node, ResultStatus};
 use crate::tools_defer::{family, picks, Mechanism, FIND};
@@ -52,9 +53,12 @@ pub(super) struct Picked {
 
 impl TurnRunner {
     /// The inbound point's part: ask which tools the message needs, with every tool the turn's place may use.
-    pub(super) fn picks_start(&self, t: &mut Turn<'_>) {
+    pub(super) fn picks_start(&self, t: &mut Turn<'_>, route: PackMode) {
         let cfg = &self.cfg.tools.defer;
         if !cfg.enabled || !cfg.judge_tools || cfg.pick_max == 0 || t.route.ask.trim().is_empty() {
+            return;
+        }
+        if self.keeps_its_set(t, route) {
             return;
         }
         let tools = self.pick_options(t);
@@ -70,8 +74,15 @@ impl TurnRunner {
         }
     }
 
+    /// Whether the turn is offered a set of its own whatever its message says (`narrow_tools`), so there is nothing to
+    /// pick: its profile's where it stays on it, or its task's.
+    pub(super) fn keeps_its_set(&self, t: &Turn<'_>, route: PackMode) -> bool {
+        (route == PackMode::Off || t.tc.task.is_some())
+            && self.allowed_for(t, &t.target.profile).is_some()
+    }
+
     /// Take the answer where the route's wait ends: if it is in by then, never waited for past it (`Take::Last`); a
-    /// turn whose route did not wait (`waited` false: a pin, a steer, a shadow) waits for it as long as the route
+    /// turn whose route did not wait (`waited` false: a pin, a steer, routing off) waits for it as long as the route
     /// would have, from the inbound point (`Take::Wait`).
     pub(super) async fn picks_after_route(&self, t: &mut Turn<'_>, waited: bool) {
         let take = match waited {

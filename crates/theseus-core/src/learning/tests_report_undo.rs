@@ -49,7 +49,7 @@ async fn the_learning_report_carries_the_onto_undo_line() {
     let r = rig_on(texts(0), None, |c| {
         c.judge.enabled = true;
         c.judge.api_base = "http://127.0.0.1:9".into();
-        for (p, _) in crate::judge::WIRED {
+        for p in crate::judge::WIRED {
             c.judge.packs.insert((*p).into(), off());
         }
         c.secrets
@@ -93,7 +93,7 @@ async fn a_failed_undo_read_leaves_the_rest_of_the_learning_report() {
     let r = rig_on(texts(0), None, |c| {
         c.judge.enabled = true;
         c.judge.api_base = "http://127.0.0.1:9".into();
-        for (p, _) in crate::judge::WIRED {
+        for p in crate::judge::WIRED {
             c.judge.packs.insert((*p).into(), off());
         }
         c.secrets

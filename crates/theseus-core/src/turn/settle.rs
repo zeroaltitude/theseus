@@ -462,8 +462,6 @@ impl TurnRunner {
         // last, `end_turn`'s, which carries this trace. The bench counts the
         // same turn's from the WAL (`theseus-sim bench turn`).
         let frames = t.tc.store.turn_frames().map(|n| n + 1);
-        // A judgment of this turn's end is marked before its last frame (23b).
-        self.mark_end(&mut t, &result);
         // Its exchange's end and its measuring row, in the last frame (issue 44).
         self.exchange_close(&mut t, &result);
         let attrs = Self::end_attrs(&t, &result, frames);

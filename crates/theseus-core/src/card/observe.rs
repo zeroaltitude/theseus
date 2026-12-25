@@ -15,7 +15,7 @@
 //! It copies `people.v1` live (`judge/people/live.rs`) and keeps its
 //! discipline: never a task's session, never a place the owner is not alone
 //! in (`capture::owner_alone`), spawned after the turn's last frame and one
-//! decision a session at a time, a due rule (`categorize::due`) and a mark of
+//! decision a session at a time, a due rule (`exchange_end::due`) and a mark of
 //! its own (META `card.observe.<session>`), the lines scrubbed, the call
 //! through the session's Google and privacy marks, reserved on `[card]
 //! day_usd` and the day ceiling first.
@@ -52,7 +52,7 @@ use theseus_store::{blocking, kinds, NewRecord};
 use self::extract::{Held, OwnerLine, Shown};
 use super::state::{self, State};
 use crate::fact::card::CardObserved;
-use crate::judge::categorize::{due, is_human, ExchangeEnd, Mark};
+use crate::judge::exchange_end::{due, is_human, ExchangeEnd, Mark};
 use crate::judge::{spend, JudgeService};
 use crate::node::{Body, Node};
 use crate::rpc::Core;

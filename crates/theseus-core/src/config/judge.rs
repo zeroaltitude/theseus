@@ -1,28 +1,23 @@
 //! `[judge]` (M5, step 23a; design `m5-judgment.md` §2.15): Jev's judgments,
 //! on when the Jev key resolves at the start (theseus-is8t), off without it;
-//! `enabled` says it either way. Enabled, every pack this build wires in judges in shadow:
-//! each judgment is made, priced, recorded, and acted on by nothing. The
-//! config is a ceiling an agent cannot raise: `max_mode` and a pack's own
-//! `rung` lower what a pack may do, and never raise it above what the ladder
-//! (step 26a) has given it, which in 23a is shadow for every pack.
+//! `enabled` says it either way. A judgment is on, and what it answers decides, or it is
+//! off and is not asked (issue 176). The config is a ceiling an agent cannot raise: a
+//! pack's own `rung` turns it off, and never on where the ladder (step 26a) has it off.
+//! What an older file said beside on and off is read by `on_or_off.rs`.
 
 use std::collections::BTreeMap;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-/// What a pack may do, lowest first: the config takes the lowest of its
-/// ceilings and the pack's own mode.
+/// On or off, off first: the config takes the lower of the pack's line and
+/// what the ladder gives it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PackMode {
-    /// Not called.
+    /// Not asked.
     Off,
-    /// Called and recorded; nothing acts on it.
-    Shadow,
-    /// Acts for a share of sessions (step 26a).
-    Canary,
-    /// Acts everywhere (step 26a).
+    /// Asked, and it decides.
     Live,
 }
 
@@ -30,8 +25,6 @@ impl PackMode {
     pub fn as_str(self) -> &'static str {
         match self {
             PackMode::Off => "off",
-            PackMode::Shadow => "shadow",
-            PackMode::Canary => "canary",
             PackMode::Live => "live",
         }
     }
@@ -54,10 +47,6 @@ pub struct JudgeConfig {
     /// when the config said `enabled` itself.
     #[serde(skip)]
     pub auto_why: String,
-    /// The ceiling of every pack: `off` calls nothing, `shadow` acts on
-    /// nothing.
-    #[serde(default = "live")]
-    pub max_mode: PackMode,
     /// The `[secrets]` entry holding the Jev key, read when a judgment is
     /// made, never before serving.
     #[serde(default = "key_secret")]
@@ -65,7 +54,7 @@ pub struct JudgeConfig {
     /// Jev's endpoint. Tests and the bench point it at a fake.
     #[serde(default = "api_base")]
     pub api_base: String,
-    /// Calls in flight at once; a shadow judgment with none free is shed.
+    /// Calls in flight at once; one nobody waits for is shed when none is free.
     #[serde(default = "max_in_flight")]
     pub max_in_flight: usize,
     #[serde(default = "connect_secs")]
@@ -73,12 +62,9 @@ pub struct JudgeConfig {
     /// The whole call, connect included.
     #[serde(default = "total_secs")]
     pub total_secs: u64,
-    /// What the judge may spend in a local day, in dollars (§2.6). Shadow
-    /// judgments stop at 70% of it, until midnight; live judgments (route,
-    /// rerank, the gate's security pack) run on to the whole of it, so the
-    /// experiments cannot starve the judging the product acts on.
-    #[serde(default = "shadow_limit")]
-    pub shadow_limit_usd_per_day: f64,
+    /// What the judge may spend in a local day, in dollars (§2.6).
+    #[serde(default = "limit")]
+    pub limit_usd_per_day: f64,
     /// The local hour (0 to 23) of the nightly learning report (M5 25c): a
     /// night the daemon missed runs once, 10 minutes after the next start.
     #[serde(default = "learning_hour")]
@@ -112,8 +98,8 @@ pub struct JudgeConfig {
     /// something is held and the model re-plans it, and one whose loss no
     /// reshaping could touch waits for the owner. On by default, the owner's
     /// own word (2026-11-12: "i would like it wired and switched on").
-    /// `false` keeps the undo pack in shadow: it is still judged and recorded,
-    /// and it holds and raises nothing.
+    /// `false` turns the undo pack off: it is not asked, and holds and raises
+    /// nothing.
     #[serde(default = "yes")]
     pub reversibility: bool,
     /// `[judge.packs."<pack>"]`, by the pack's name (`loop.v1`).
@@ -196,19 +182,16 @@ fn holdout_days() -> u64 {
     14
 }
 
-/// One pack's lines: a lower mode, and its shadow sampling share.
+/// One pack's lines: whether it is on.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JudgePackConfig {
-    /// A ceiling on the pack's rung: it lowers, never raises.
+    /// `off` turns it off; `live` leaves it to the ladder.
     #[serde(default, rename = "rung", skip_serializing_if = "Option::is_none")]
     pub mode: Option<PackMode>,
-    /// The share of eligible events judged in shadow, 0 to 1 (the pack's
-    /// own share when absent).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sample: Option<f64>,
     /// The gate pack's live notices (step 24's notices): on by default
-    /// with the judge; `false` keeps the pack in shadow. Refused on any other
+    /// with the judge; `false` sends none, and the pack is asked only of a
+    /// call the owner is told of ([`JudgeConfig::notices_on`]). Refused on any other
     /// pack but the ones asked before it (`security.v5`, `security.v4`,
     /// `security.v3`: [`PREVIOUS_NOTICES_PACKS`]), whose lines still switch them when the
     /// pack's own says nothing.
@@ -223,7 +206,7 @@ pub const NOTICES_PACK: &str = crate::judge::gate::SECURITY_PACK;
 /// The packs the gate asked before its own, newest first (`security.v5` from
 /// issue 77, `security.v4` from issue 72, `security.v3` before it; the gate's
 /// `PREVIOUS`): an operator's
-/// line for one (`rung`, `sample`, `notices`) still loads, and each of its keys
+/// line for one (`rung`, `notices`) still loads, and each of its keys
 /// still stands for the gate's pack while that pack's own line does not set it,
 /// the newest line that sets it first ([`JudgeConfig::field`]); the config's
 /// check says once to move each such line ([`JudgeConfig::moved`]).
@@ -232,13 +215,9 @@ pub const PREVIOUS_NOTICES_PACKS: &[&str] = crate::judge::gate::PREVIOUS;
 /// The pack `reversibility` switches: `undo.v3` (issue 97; `undo.v2` with a post
 /// the calling account can itself take back told apart from a send that arrives
 /// for good, and a `sends` question for the card's words), whose learned versions
-/// its line binds too (`JudgeService::capped_by_root`). The learning loop leaves
-/// it alone (`judge::lineage::LEFT_ALONE`).
+/// its line binds too (`JudgeService::capped_by_root`).
 pub const UNDO_PACK: &str = "undo.v3";
 
-fn live() -> PackMode {
-    PackMode::Live
-}
 fn key_secret() -> String {
     "jev_api_key".into()
 }
@@ -254,7 +233,7 @@ fn connect_secs() -> u64 {
 fn total_secs() -> u64 {
     5
 }
-fn shadow_limit() -> f64 {
+fn limit() -> f64 {
     1.0
 }
 fn learning_hour() -> u8 {
@@ -273,13 +252,12 @@ impl Default for JudgeConfig {
             enabled_setting: None,
             enabled: false,
             auto_why: String::new(),
-            max_mode: live(),
             key_secret: key_secret(),
             api_base: api_base(),
             max_in_flight: max_in_flight(),
             connect_secs: connect_secs(),
             total_secs: total_secs(),
-            shadow_limit_usd_per_day: shadow_limit(),
+            limit_usd_per_day: limit(),
             learning_hour: learning_hour(),
             replay_limit_usd: replay_limit(),
             audit_limit_usd: audit_limit(),
@@ -343,9 +321,9 @@ impl JudgeConfig {
                 "judge.connect_secs must be at least 1, and judge.total_secs at least connect_secs"
             );
         }
-        let limit = self.shadow_limit_usd_per_day;
+        let limit = self.limit_usd_per_day;
         if !limit.is_finite() || limit < 0.0 {
-            anyhow::bail!("judge.shadow_limit_usd_per_day must be zero or more, in dollars");
+            anyhow::bail!("judge.limit_usd_per_day must be zero or more, in dollars");
         }
         for (name, usd) in [
             ("replay_limit_usd", self.replay_limit_usd),
@@ -379,11 +357,6 @@ impl JudgeConfig {
                     "judge.packs.{name:?} is no pack this build has (packs are named as `loop.v1`)"
                 );
             }
-            if let Some(s) = p.sample {
-                if !(0.0..=1.0).contains(&s) {
-                    anyhow::bail!("judge.packs.{name:?}.sample must be between 0 and 1");
-                }
-            }
             if p.notices.is_some()
                 && name != NOTICES_PACK
                 && !PREVIOUS_NOTICES_PACKS.contains(&name.as_str())
@@ -396,7 +369,7 @@ impl JudgeConfig {
 
     /// A key of `pack`'s line: its own, or, for the gate's pack, while its own
     /// line does not set it, the first previous gate pack's line that does,
-    /// newest first (issues 72 and 77), so an operator's ceiling, share or
+    /// newest first (issues 72 and 77), so an operator's
     /// switch on `security.v4`, or on `security.v3` behind a silent v4 line,
     /// holds for v5.
     pub fn field<T>(&self, pack: &str, key: impl Fn(&JudgePackConfig) -> Option<T>) -> Option<T> {
@@ -420,7 +393,7 @@ impl JudgeConfig {
             .iter()
             .filter_map(|p| {
                 let line = self.packs.get(*p)?;
-                let set = line.mode.is_some() || line.sample.is_some() || line.notices.is_some();
+                let set = line.mode.is_some() || line.notices.is_some();
                 set.then(|| {
                     format!(
                         "[judge.packs.\"{p}\"] stands for {NOTICES_PACK} wherever [judge.packs.\"{NOTICES_PACK}\"] does not set a key: move it there (issue 77)"
@@ -430,43 +403,26 @@ impl JudgeConfig {
             .collect()
     }
 
-    /// What `pack` may do: the lowest of the ladder's mode for it (`given`),
-    /// `max_mode`, and its own line ([`Self::field`]): its `mode`, and for the
-    /// gate's pack its `notices`, whose `false` keeps it in shadow (step 24's
-    /// notices; read here so the ladder's answer, health and the gate agree,
-    /// 26a). Off whenever the judge is.
+    /// Whether `pack` is on: where the ladder has it on (`given`), and neither
+    /// the judge's switch nor its own line ([`Self::field`]) turns it off: its
+    /// `rung`, or for the undo pack `reversibility`. Read here so the ladder's answer, health and each
+    /// point agree (26a).
     pub fn mode_of(&self, pack: &str, given: PackMode) -> PackMode {
-        if !self.enabled {
-            return PackMode::Off;
+        let off = !self.enabled
+            || self.field(pack, |p| p.mode) == Some(PackMode::Off)
+            || (pack == UNDO_PACK && !self.reversibility);
+        match off {
+            true => PackMode::Off,
+            false => given,
         }
-        let own = self.field(pack, |p| p.mode).unwrap_or(PackMode::Live);
-        let said = self.field(pack, |p| p.notices);
-        let notices = match said {
-            Some(false) => PackMode::Shadow,
-            _ => PackMode::Live,
-        };
-        // The undo pack's actions are the hold and the raise (theseus-p5kln): its
-        // switch, which leaves the judgment and takes only the acting.
-        let undo = match (pack, self.reversibility) {
-            (UNDO_PACK, false) => PackMode::Shadow,
-            _ => PackMode::Live,
-        };
-        given.min(self.max_mode).min(own).min(notices).min(undo)
     }
 
     /// Whether the gate pack's notices are switched on: its line's
-    /// `notices`, else a previous pack's ([`Self::field`]), on by default. Its
-    /// mode still decides ([`Self::mode_of`]).
+    /// `notices`, else a previous pack's ([`Self::field`]), on by default.
+    /// Off, the pack is asked only of a call the owner is told of, whose risk
+    /// stands beside it.
     pub fn notices_on(&self) -> bool {
         self.field(NOTICES_PACK, |p| p.notices).unwrap_or(true)
-    }
-
-    /// The share of `pack`'s eligible events judged in shadow: its line's
-    /// ([`Self::field`]), else the pack's own.
-    pub fn sample_of(&self, pack: &str, own: f64) -> f64 {
-        self.field(pack, |p| p.sample)
-            .unwrap_or(own)
-            .clamp(0.0, 1.0)
     }
 }
 
@@ -519,7 +475,6 @@ pub(crate) fn the_templates_judge_section(cfg: &crate::Config) {
     assert!(!j.enabled, "the template's judge line says off");
     assert!(cfg.secrets.contains_key(&j.key_secret));
     assert_eq!(j.packs["loop.v3"].mode, Some(PackMode::Off));
-    assert_eq!(j.packs["loop.v3"].sample, Some(0.5));
     assert!(j.retired().is_empty(), "the template sets no retired key");
     assert_eq!(j.packs["rerank.v1"].mode, Some(PackMode::Off));
     assert_eq!(j.packs[NOTICES_PACK].notices, Some(true));
@@ -561,7 +516,7 @@ mod tests {
     fn the_judge_is_off_without_a_key_and_the_template_says_so() {
         let d = JudgeConfig::default();
         assert!(!d.enabled && d.enabled_setting.is_none());
-        assert_eq!(d.mode_of("loop.v3", PackMode::Shadow), PackMode::Off);
+        assert_eq!(d.mode_of("loop.v3", PackMode::Live), PackMode::Off);
         let example = crate::Config::example().judge;
         assert!(!example.enabled);
         assert!(
@@ -569,35 +524,25 @@ mod tests {
             "{}",
             example.off_why()
         );
-        assert_eq!(example.shadow_limit_usd_per_day, 1.0);
+        assert_eq!(example.limit_usd_per_day, 1.0);
         assert_eq!(example.key_secret, "jev_api_key");
         let t = crate::Config::EXAMPLE_TOML;
         assert!(t.contains("[judge]") && t.contains("[judge.packs."));
     }
 
-    /// The config lowers a pack's mode and never raises it: a pack line or
-    /// `max_mode` of `live` leaves a shadow pack in shadow, and `off` or a
-    /// `shadow` ceiling lowers it.
+    /// The config turns a pack off and never on: `live` in its line leaves
+    /// one that is off as it is.
     #[test]
-    fn the_config_lowers_a_packs_mode_and_never_raises_it() {
+    fn the_config_turns_a_pack_off_and_never_on() {
         let on = |extra: &str| cfg(&format!("enabled = true\n{extra}")).unwrap();
-        let shadow = PackMode::Shadow;
-        assert_eq!(on("").mode_of("loop.v3", shadow), shadow);
-        let raise = on("max_mode = \"live\"\n[packs.\"loop.v3\"]\nrung = \"live\"");
-        assert_eq!(raise.mode_of("loop.v3", shadow), shadow, "never raised");
-        let canary = on("[packs.\"loop.v3\"]\nrung = \"canary\"");
-        assert_eq!(canary.mode_of("loop.v3", shadow), shadow);
-        let off = on("[packs.\"loop.v3\"]\nrung = \"off\"");
-        assert_eq!(off.mode_of("loop.v3", shadow), PackMode::Off);
-        assert_eq!(
-            off.mode_of("security.v1", shadow),
-            shadow,
-            "one pack's line"
-        );
-        let capped = on("max_mode = \"shadow\"");
-        assert_eq!(capped.mode_of("loop.v3", PackMode::Live), shadow);
-        let none = on("max_mode = \"off\"");
-        assert_eq!(none.mode_of("loop.v3", shadow), PackMode::Off);
+        let (live, off) = (PackMode::Live, PackMode::Off);
+        assert_eq!(on("").mode_of("loop.v3", live), live);
+        assert_eq!(on("").mode_of("loop.v3", off), off);
+        let said = on("[packs.\"loop.v3\"]\nrung = \"live\"");
+        assert_eq!(said.mode_of("loop.v3", off), off, "never turned on");
+        let quiet = on("[packs.\"loop.v3\"]\nrung = \"off\"");
+        assert_eq!(quiet.mode_of("loop.v3", live), off);
+        assert_eq!(quiet.mode_of("security.v1", live), live, "one pack's line");
     }
 
     /// `stop_nudge` (theseus-fh0u): on by default. Off, one note is off, not the pack: a stop is asked for the
@@ -618,11 +563,10 @@ mod tests {
         assert_eq!(crate::judge::wired_mode(pack), live);
     }
 
-    /// `reversibility` (theseus-p5kln): on by default, the owner's own word,
-    /// so the undo pack acts as the ladder gives it; off, it is held in shadow,
-    /// judging and holding nothing, and every other pack is as it was.
+    /// `reversibility` (theseus-p5kln): on by default, the owner's own word;
+    /// off, the undo pack is not asked, and every other pack is as it was.
     #[test]
-    fn the_reversibility_switch_holds_undo_v1_in_shadow() {
+    fn the_reversibility_switch_turns_the_undo_pack_off() {
         let on = |extra: &str| cfg(&format!("enabled = true\n{extra}")).unwrap();
         assert!(
             JudgeConfig::default().reversibility,
@@ -631,7 +575,7 @@ mod tests {
         let live = PackMode::Live;
         assert_eq!(on("").mode_of(UNDO_PACK, live), live);
         let off = on("reversibility = false");
-        assert_eq!(off.mode_of(UNDO_PACK, live), PackMode::Shadow);
+        assert_eq!(off.mode_of(UNDO_PACK, live), PackMode::Off);
         assert_eq!(
             off.mode_of(crate::judge::LOOP_PACK, live),
             live,
@@ -644,8 +588,8 @@ mod tests {
         assert_eq!(quiet.mode_of(UNDO_PACK, live), PackMode::Off);
     }
 
-    /// The loader's checks: an unknown key, a pack this build lacks, a
-    /// sample outside 0 to 1, and an enabled judge with no key entry.
+    /// The loader's checks: an unknown key, a pack this build lacks, and an
+    /// enabled judge with no key entry.
     #[test]
     fn the_judges_lines_are_checked_as_the_config_loads() {
         let secrets: BTreeMap<String, String> =
@@ -653,13 +597,11 @@ mod tests {
         assert!(cfg("enable = true").is_err(), "an unknown key");
         let bad = cfg("[packs.\"nope.v9\"]\nrung = \"off\"").unwrap();
         assert!(format!("{:#}", bad.validate(&secrets).unwrap_err()).contains("nope.v9"));
-        let bad = cfg("[packs.\"loop.v3\"]\nsample = 1.5").unwrap();
-        assert!(bad.validate(&secrets).is_err());
         let on = cfg("enabled = true").unwrap();
         on.validate(&secrets).unwrap();
         let e = on.validate(&BTreeMap::new()).unwrap_err();
         assert!(format!("{e:#}").contains("jev_api_key"));
-        assert!(cfg("shadow_limit_usd_per_day = -1.0")
+        assert!(cfg("limit_usd_per_day = -1.0")
             .unwrap()
             .validate(&secrets)
             .is_err());
@@ -677,7 +619,7 @@ mod tests {
         assert!(!notices.notices_on());
         assert_eq!(
             notices.mode_of(NOTICES_PACK, PackMode::Live),
-            PackMode::Shadow
+            PackMode::Live
         );
         assert!(cfg("").unwrap().notices_on(), "on by default");
         let e = cfg("[packs.\"security.v1\"]\nnotices = true")
@@ -685,18 +627,15 @@ mod tests {
             .validate(&secrets)
             .unwrap_err();
         assert!(format!("{e:#}").contains("only \"security.v6\""), "{e:#}");
-        let s = cfg("[packs.\"loop.v3\"]\nsample = 0.25").unwrap();
-        assert_eq!(s.sample_of("loop.v3", 1.0), 0.25);
-        assert_eq!(s.sample_of("security.v1", 1.0), 1.0);
         // A retired pack's table (security.v1 is no longer asked, theseus-rwpbg.6)
         // still loads while the build embeds the pack: it names a pack nothing wires.
-        cfg("[packs.\"security.v1\"]\nrung = \"shadow\"")
+        cfg("[packs.\"security.v1\"]\nrung = \"off\"")
             .unwrap()
             .validate(&secrets)
             .unwrap();
         // A pack the build no longer embeds (route.v2 and the others the trim
         // deleted, theseus-rwpbg.9) is refused by name, as any pack it lacks is.
-        let e = cfg("[packs.\"route.v2\"]\nrung = \"shadow\"")
+        let e = cfg("[packs.\"route.v2\"]\nrung = \"off\"")
             .unwrap()
             .validate(&secrets)
             .unwrap_err();
@@ -708,7 +647,7 @@ mod tests {
 
     /// Issues 72, 77 and 105: an operator's line for `security.v5`, the gate's pack
     /// before v6, still loads and still stands for v6 key by key (its notices
-    /// switch, its rung's ceiling, its sample), unless v6's own line sets that
+    /// switch, its rung), unless v6's own line sets that
     /// key; the config's check says to move it, and nothing calls it retired.
     #[test]
     fn the_previous_gate_packs_line_stands_for_the_gate_pack_key_by_key() {
@@ -719,7 +658,7 @@ mod tests {
         let old = cfg("enabled = true\n[packs.\"security.v5\"]\nnotices = false").unwrap();
         old.validate(&secrets).unwrap();
         assert!(!old.notices_on());
-        assert_eq!(old.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Shadow);
+        assert_eq!(old.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
         assert!(old.retired().is_empty(), "it is read: not retired");
         let said = old.moved();
         assert_eq!(said.len(), 1, "one sentence for its one line: {said:?}");
@@ -739,26 +678,12 @@ mod tests {
         .unwrap();
         assert!(both.notices_on());
         assert_eq!(both.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
-        // Issue 72's review round 1 (finding 5), with v5 now the previous line: its ceiling and
-        // share hold for v6 too, key by key, and v6's own line wins where it speaks; a pack other
-        // than the gate's inherits nothing.
-        for (rung, want) in [("shadow", PackMode::Shadow), ("off", PackMode::Off)] {
-            let c = cfg(&format!(
-                "enabled = true\n[packs.\"security.v5\"]\nrung = \"{rung}\"\nsample = 0.25"
-            ))
-            .unwrap();
-            c.validate(&secrets).unwrap();
-            assert_eq!(c.mode_of(NOTICES_PACK, PackMode::Live), want, "{rung}");
-            assert!(
-                (c.sample_of(NOTICES_PACK, 1.0) - 0.25).abs() < 1e-9,
-                "{rung}"
-            );
-            assert_eq!(
-                c.mode_of("loop.v3", PackMode::Live),
-                PackMode::Live,
-                "{rung}"
-            );
-        }
+        // Issue 72's review round 1 (finding 5), with v5 now the previous line: its rung holds for v6
+        // too, and v6's own line wins where it speaks; a pack other than the gate's inherits nothing.
+        let c = cfg("enabled = true\n[packs.\"security.v5\"]\nrung = \"off\"").unwrap();
+        c.validate(&secrets).unwrap();
+        assert_eq!(c.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Off);
+        assert_eq!(c.mode_of("loop.v3", PackMode::Live), PackMode::Live);
         let over = cfg(
             "enabled = true\n[packs.\"security.v5\"]\nrung = \"off\"\n[packs.\"security.v6\"]\nrung = \"live\"",
         )
@@ -780,26 +705,19 @@ mod tests {
         let secrets: BTreeMap<String, String> =
             [("jev_api_key".to_string(), "op://v/i/f".to_string())].into();
         // A v4 line alone: no v5 or v6 line says anything, so each of its keys stands for v6.
-        let v4 =
-            cfg("enabled = true\n[packs.\"security.v4\"]\nnotices = false\nsample = 0.25").unwrap();
+        let v4 = cfg("enabled = true\n[packs.\"security.v4\"]\nnotices = false").unwrap();
         v4.validate(&secrets).unwrap();
         assert!(!v4.notices_on());
-        assert_eq!(v4.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Shadow);
-        assert!((v4.sample_of(NOTICES_PACK, 1.0) - 0.25).abs() < 1e-9);
+        assert_eq!(v4.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
         assert!(v4.retired().is_empty(), "it is read: not retired");
-        // A v5 line that sets a key stands before v4's for that key, and v4's still
-        // stands for the key v5's leaves unset.
+        // A v5 line that sets a key stands before v4's for that key.
         let both = cfg(
-            "enabled = true\n[packs.\"security.v4\"]\nnotices = false\nsample = 0.25\n[packs.\"security.v5\"]\nnotices = true",
+            "enabled = true\n[packs.\"security.v4\"]\nnotices = false\n[packs.\"security.v5\"]\nnotices = true",
         )
         .unwrap();
         both.validate(&secrets).unwrap();
         assert!(both.notices_on(), "v5's line, the newer, stands");
         assert_eq!(both.mode_of(NOTICES_PACK, PackMode::Live), PackMode::Live);
-        assert!(
-            (both.sample_of(NOTICES_PACK, 1.0) - 0.25).abs() < 1e-9,
-            "v4's share, where v5's line is silent"
-        );
         let said = both.moved();
         assert_eq!(said.len(), 2, "one sentence a line: {said:?}");
         assert!(

@@ -291,13 +291,12 @@ impl Core {
         Ok((by, o, not))
     }
 
-    /// `ontology.proposal.accept_all`: each unanswered proposal of `kind` at
-    /// or above `min_confidence`, people a row at a time (theseus-fvyx: each
-    /// person whose best proposal reaches it, all of the row, a first name
-    /// as its person), or exactly the judgments named (as `as_person`, when
-    /// given), each accepted as `ontology.proposal.accept` takes it, judged
-    /// once; a proposal that needs a name (a new topic) or a first name
-    /// several people's names hold is left, with why.
+    /// `ontology.proposal.accept_all`: a row at a time (theseus-fvyx), each
+    /// person whose best proposal reaches `min_confidence`, all of the row, a
+    /// first name as its person; or exactly the judgments named (as
+    /// `as_person`, when given). Each is accepted as
+    /// `ontology.proposal.accept` takes it, judged once; a first name several
+    /// people's names hold is left, with why.
     pub fn ontology_proposal_accept_all(
         &self,
         p: &OntologyProposalAcceptAllParams,
@@ -305,11 +304,7 @@ impl Core {
     ) -> Result<OntologyProposalAcceptAllResult> {
         let who = who.into();
         let what = match p.judgments.is_empty() {
-            true => format!(
-                "every {} proposal at {:.2} or more",
-                p.kind.as_deref().unwrap_or("topic and person"),
-                p.min_confidence
-            ),
+            true => format!("every proposal at {:.2} or more", p.min_confidence),
             false => format!("{} proposals", p.judgments.len()),
         };
         self.judge_act(
@@ -334,11 +329,7 @@ impl Core {
             // its own proposal's handles and role line.
             if let Some(name) = p.as_person.as_deref() {
                 let name = crate::judge::people::fold(name);
-                picked.sort_by_key(|(l, _)| {
-                    l.person
-                        .as_ref()
-                        .is_none_or(|w| crate::judge::people::fold(&w.name) != name)
-                });
+                picked.sort_by_key(|(l, _)| crate::judge::people::fold(&l.person.name) != name);
             }
             for (l, pr) in picked {
                 out.take(&l, pr, p.as_person.as_deref());
@@ -348,22 +339,7 @@ impl Core {
         let listed: Vec<OntologyProposal> = by.values().map(|(l, _)| l.clone()).collect();
         let mut listed = listed;
         listed.sort_by(|a, b| b.at_ms.cmp(&a.at_ms).then(a.judgment.cmp(&b.judgment)));
-        let (topics, rows) = super::proposal_groups::group(&o, &not, listed, p.min_confidence);
-        for t in topics {
-            let kind = t
-                .topic
-                .as_deref()
-                .and_then(|t| t.split_once(':'))
-                .map_or("topic", |(k, _)| k);
-            if p.kind.as_deref().is_none_or(|k| kind == k) {
-                if let Some((l, pr)) = by.remove(&t.judgment) {
-                    out.take(&l, pr, None);
-                }
-            }
-        }
-        if p.kind.as_deref().is_some_and(|k| k != PERSON) {
-            return self.finish_bulk(out, &who);
-        }
+        let rows = super::proposal_groups::group(&o, &not, listed, p.min_confidence);
         for row in rows {
             if !row.ambiguous.is_empty() {
                 out.left.extend(row.judgments.iter().map(|j| {
@@ -379,9 +355,9 @@ impl Core {
             // The row's own name's proposals first, then its first names'.
             let mut js: Vec<&String> = row.judgments.iter().collect();
             js.sort_by_key(|j| {
-                by.get(*j)
-                    .and_then(|(l, _)| l.person.as_ref())
-                    .is_some_and(|w| row.first_names.contains(&w.name.trim().to_string()))
+                by.get(*j).is_some_and(|(l, _)| {
+                    row.first_names.contains(&l.person.name.trim().to_string())
+                })
             });
             for j in js {
                 if let Some((l, pr)) = by.remove(j) {

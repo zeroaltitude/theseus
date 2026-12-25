@@ -147,6 +147,9 @@ pub struct Asked {
     pub pieces: usize,
     /// What the run of a task says of it, in place of an act.
     pub verdict: Option<(String, Verdict)>,
+    /// A run of the owner's that his own message only narrows (`task_graph::words`), and that message: the one act on
+    /// a run there is.
+    pub narrows: Option<(String, String)>,
 }
 
 /// An act that will not do, in words.
@@ -459,6 +462,12 @@ fn lines(raw: &[String]) -> Result<Vec<String>, No> {
     Ok(v)
 }
 
+/// Whether an act may write these as they are: of a size it takes, with nothing it would trim or drop.
+pub(crate) fn fits(objective: Option<&str>, acceptance: Option<&[String]>) -> bool {
+    objective.is_none_or(|o| text(o).is_ok_and(|t| t == o))
+        && acceptance.is_none_or(|a| lines(a).is_ok_and(|l| l == a))
+}
+
 fn text(raw: &str) -> Result<String, No> {
     if raw.chars().count() > MAX_TEXT {
         return no(format!("what it is for is at most {MAX_TEXT} characters"));
@@ -508,6 +517,9 @@ impl Desk<'_> {
     fn task(&self, name: &str) -> Result<String, No> {
         let id = self.id(name)?;
         let t = self.get(&id)?;
+        if self.asked.narrows.as_ref().is_some_and(|(t, _)| *t == id) {
+            return Ok(id);
+        }
         if t.session.is_some() {
             return no(format!(
                 "{} is a run, not a task: it is stopped, resumed and cleared where it is shown",
@@ -1140,7 +1152,11 @@ impl Desk<'_> {
             }
         }
         self.take_in_person(id)?;
-        let words = self.hand.words();
+        // What narrows a run of his is his whole message, word for word.
+        let words = match self.asked.narrows.is_some() {
+            true => HIS.to_string(),
+            false => self.hand.words(),
+        };
         let due = p.due.as_deref().map(|d| self.date(Some(d))).transpose()?;
         self.keeps_dead(id, p)?;
         let title = (p.title.as_deref())

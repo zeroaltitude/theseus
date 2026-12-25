@@ -71,23 +71,25 @@ fn only_answers_at_the_act_band_are_labels_and_a_no_is_none() {
 }
 
 /// KEY: only the wired onto pack's judgment, answered by its own model in a
-/// mode that acts, is read: never a learned version's, a shadow one's, a
-/// drifted one's or another pack's.
+/// mode that acts, is read, or the version's standing in its place: never a
+/// measurement's, an older version's, a drifted one's or another pack's.
 #[test]
 fn only_the_wired_acting_onto_judgment_is_read() {
     let answers = || vec![choice(SUBJECT, "document", 0.95), noul(SCREEN, 0.9)];
     let live = onto(answers());
-    let mut learned = onto(answers());
-    learned.pack = "onto.v101".into();
-    let mut shadow = onto(answers());
-    shadow.mode = Mode::Shadow;
+    let mut placed = onto(answers());
+    placed.pack = "onto.v101".into();
+    let mut measured = onto(answers());
+    measured.mode = Mode::Measured;
+    let mut older = onto(answers());
+    older.pack = "onto.v1".into();
     let mut drifted = judgment(answers(), true);
     drifted.pack = ONTO_PACK.into();
     let mut other = onto(answers());
     other.pack = crate::judge::inbound::CLASSIFY_PACK.into();
-    let batch = vec![live, learned, shadow, drifted, other];
+    let batch = vec![live, placed, measured, older, drifted, other];
     let read: Vec<&str> = acting(&batch).iter().map(|j| j.pack.as_str()).collect();
-    assert_eq!(read, vec![ONTO_PACK]);
+    assert_eq!(read, vec![ONTO_PACK, "onto.v101"]);
     assert_eq!(acting(&batch)[0].mode, Mode::Live);
 }
 
@@ -102,7 +104,7 @@ fn a_screen_yes_exactly_at_the_band_is_a_label_and_just_below_it_none() {
 
 /// KEY: the gate is the one topics use: an unanswered judgment is never
 /// read, and the wired pack's canary judgment is, and writes its labels, as
-/// it touches topics. Canary is not shadow here.
+/// it touches topics.
 #[test]
 fn an_unanswered_judgment_is_not_read_and_a_canary_one_is() {
     let answers = || vec![choice(SUBJECT, "document", 0.95), noul(SCREEN, 0.9)];

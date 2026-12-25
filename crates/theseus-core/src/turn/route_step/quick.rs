@@ -10,7 +10,7 @@
 //!   the session's own model when its cache is cold. A turn that stays on a warm cache keeps its request whole,
 //!   because dropping the tools would change the cached prefix and write it again.
 //! - **Only an answer that acts**: this turn's own verdict, from a route pack that acts, each answer at its bar; a
-//!   pinned or steered turn, a shadow or late verdict, and an unsure answer change nothing.
+//!   pinned or steered turn, a late verdict, and an unsure answer change nothing.
 //!
 //! The context fit weighs a pick by the request as it would be compiled for it ([`TurnRunner::least_request`]): the
 //! first compile's upper bound less what its view may cut for a smaller window, and for a quick reply less its

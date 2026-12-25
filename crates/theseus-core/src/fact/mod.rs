@@ -297,7 +297,6 @@ macro_rules! facts {
 
 facts![
     own_bench::TurnReplayed<'static>,
-    own_bench::RouteReplayJudged<'static>,
     turn::TurnStarted<'static>,
     turn::ExecutionOpened<'static>,
     turn::BudgetQuestionSuperseded<'static>,
@@ -319,7 +318,6 @@ facts![
     turn::ContextCompiled<'static>,
     context::Overage<'static>,
     context::Cleared<'static>,
-    recall::RecallShadow<'static>,
     recall::RecallRan<'static>,
     resident::PeakNamed<'static>,
     recall::ArmAssigned<'static>,
@@ -528,7 +526,6 @@ facts![
     judge_runs::JudgeBackfilled<'static>,
     synthesis::SynthesisProposed<'static>,
     synthesis::SynthesisChecked<'static>,
-    synthesis::SynthesisScored<'static>,
     import::ImportBatch<'static>,
     import::ImportErased<'static>,
     import::ImportErasing<'static>,

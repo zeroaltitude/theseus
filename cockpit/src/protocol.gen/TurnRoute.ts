@@ -13,7 +13,7 @@ export type TurnRoute = {
 mode?: string, 
 /**
  * `verdict`, `fallback`, `cache_hold`, `unsure`, `late`, `unreachable`,
- * `no_verdict`, `pinned`, `shadow`, `correction` or `data_gate` (a row from
+ * `no_verdict`, `pinned`, `correction` or `data_gate` (a row from
  * before route.v10 may also say `detour`, `capped`, `context_guard`,
  * `step_down` or `switch_cap`).
  */

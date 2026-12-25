@@ -16,10 +16,10 @@ use theseus_protocol::{
 use super::live::MARK_PREFIX;
 use super::seen::SEEN_SCOPE;
 use super::tests::{answer, people_on};
-use crate::judge::categorize::{Mark, EVERY};
+use crate::judge::exchange_end::{Mark, EVERY};
 use crate::ledger::LedgerRow;
 use crate::store::Store;
-use crate::tests_categorize::{moorings, rig, session, turn, OWNER};
+use crate::tests_exchange_end::{moorings, rig, session, turn, OWNER};
 use crate::Core;
 
 fn hold(core: &Core, name: &str, handle: &str) {
@@ -123,7 +123,7 @@ async fn under_the_gate_no_model_is_called_and_a_held_person_is_proposed() {
         p.judgment,
         format!("{}/orrin-vale", calls[0].data["id"].as_str().unwrap())
     );
-    let person = p.person.as_ref().unwrap();
+    let person = &p.person;
     assert_eq!((person.name.as_str(), person.new), ("Orrin Vale", false));
     assert_eq!(p.band, "act");
     r.core

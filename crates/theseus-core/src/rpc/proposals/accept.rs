@@ -15,7 +15,7 @@ use theseus_protocol::{
 };
 use theseus_store::NewRecord;
 
-use super::{answered, topic_of, Proposed};
+use super::{answered, person_of, Proposed};
 use crate::approval::Answerer;
 use crate::fact;
 use crate::rpc::Core;
@@ -53,24 +53,16 @@ impl std::ops::DerefMut for Bulk {
 }
 
 impl Bulk {
-    /// One proposal of a bulk yes, judged already: taken, or left with why.
+    /// One proposal of a bulk yes, judged already: taken.
     pub(in crate::rpc) fn take(
         &mut self,
         l: &OntologyProposal,
         pr: Proposed,
         as_person: Option<&str>,
     ) {
-        // A new person's proposal names its person: it needs no name.
-        if l.new_topic || (l.topic.is_none() && l.person.is_none()) {
-            self.out.left.push(format!(
-                "{}: it proposes a new category, which needs a name: accept it alone",
-                l.judgment
-            ));
-            return;
-        }
         let one = OntologyProposalAcceptParams {
             judgment: l.judgment.clone(),
-            as_person: as_person.filter(|_| l.person.is_some()).map(str::to_string),
+            as_person: as_person.map(str::to_string),
             note: Some("accepted in bulk".into()),
             ..Default::default()
         };
@@ -158,7 +150,7 @@ impl Core {
     }
 
     /// The accept of `pr` against `o`: its records (a made category, the
-    /// session's list with the topic joined), its rows, its announcements.
+    /// session's list with the person joined), its rows, its announcements.
     /// Writes nothing.
     fn plan_accept(
         &self,
@@ -176,7 +168,7 @@ impl Core {
             bail!("the session {sid} is gone");
         }
         let (who_s, via) = (who.who(), who.via());
-        let (id, made) = topic_of(o, pr, p, who)?;
+        let (id, made) = person_of(o, pr, p, who)?;
         let mut members = o
             .member_list(sid, id.kind())
             .map(|l| l.members.clone())

@@ -1197,9 +1197,9 @@ pub fn bench_config(model: &str, state: &Path, sock: &Path, projects: &Path) -> 
         "weights_dir".into(),
         projects.join("no-models").display().to_string().into(),
     );
-    // Recall runs in shadow (M6 step 30a), as it will on the operator's daemon: no
+    // Recall runs (M6 step 30a), as it does on the operator's daemon: no
     // phase may move with it, and the turn bench counts its frames with it.
-    table(&mut t, "memory").insert("mode".into(), "shadow".into());
+    table(&mut t, "memory").insert("mode".into(), "live".into());
     // The judge runs, its endpoint a port nothing listens on (M5 23a, design
     // §2.16): no phase may move with it enabled and Jev out of reach, since
     // nothing of it is built before its first judgment, and a judgment never

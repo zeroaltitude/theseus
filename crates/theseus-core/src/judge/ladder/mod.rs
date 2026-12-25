@@ -3,22 +3,23 @@
 //!
 //! - **The mode in the store.** A `pack.mode` row per change, scoped per
 //!   pack id on its own (`pack:<id>`), so a first read is a few rows: the
-//!   version, its mode (`off`, `shadow`, `canary` with a share, `live`,
-//!   `rolled_back`), the mode before, who (`owner` or `system`) and through
+//!   version, its mode (`off`, `canary` with a share, `live`,
+//!   `rolled_back`; rows from before issue 176 may say `shadow`, which reads
+//!   as off), the mode before, who (`owner` or `system`) and through
 //!   what, why, the report it cites with its holdout's bounds, `forced` with
 //!   the numbers, and a rollback's rule and words. A version's latest row is
 //!   its mode; with none, the line this build wires it at (`WIRED`). Read
 //!   once after serving (`Core::warm_ladder`), or by an RPC or the nightly
 //!   check, then kept in memory and changed as rows are written. A point
 //!   never reads it (theseus-289c): before the warm read, [`Ladder::given`]
-//!   answers from the wired line under the config, a pack that would act in
-//!   shadow, since a row the ladder has not read may have rolled it back.
-//! - **One answer** ([`Ladder::given`], `JudgeService::mode_for`): off,
-//!   shadow, or live for one session, under the config's ceiling
-//!   (`JudgeConfig::mode_of`, unchanged: it lowers, never raises). A canary
-//!   acts where `learn::arm(session, pack, share)` is canary and judges the
-//!   control in shadow; nothing is stored on the session, and each
-//!   judgment's context records its arm. `rolled_back` acts as shadow.
+//!   answers off, since a row the ladder has not read may have rolled the
+//!   pack back, and nothing is asked that cannot count.
+//! - **One answer** ([`Ladder::given`], `JudgeService::mode_for`): off or
+//!   live for one session, under the config (`JudgeConfig::mode_of`: it turns
+//!   off, never on). A canary is asked and acts where
+//!   `learn::arm(session, pack, share)` is canary, and is off in the control;
+//!   nothing is stored on the session, and a judgment there says `canary`.
+//!   `rolled_back` is off.
 //! - **Rollback** (`rules`): each event a pack's rules count is a
 //!   `pack.event` row scoped to its pack id and day, so a restart reads the
 //!   day's events back before it counts; the rules are checked as each
@@ -63,13 +64,12 @@ pub fn id_of(pack: &str) -> &str {
     pack.split('.').next().unwrap_or(pack)
 }
 
-/// A rung of the ladder: [`PackMode`]'s four, and `rolled_back`, which acts
-/// as shadow.
+/// A rung of the ladder: on for every session (`live`) or for a share of them
+/// (`canary`), or off, by hand or rolled back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Rung {
-    Off,
     #[default]
-    Shadow,
+    Off,
     Canary,
     Live,
     RolledBack,
@@ -79,7 +79,6 @@ impl Rung {
     pub fn as_str(self) -> &'static str {
         match self {
             Rung::Off => "off",
-            Rung::Shadow => "shadow",
             Rung::Canary => "canary",
             Rung::Live => "live",
             Rung::RolledBack => "rolled_back",
@@ -88,8 +87,8 @@ impl Rung {
 
     pub fn parse(s: &str) -> Option<Rung> {
         Some(match s {
-            "off" => Rung::Off,
-            "shadow" => Rung::Shadow,
+            // `shadow`: rows from before issue 176, of a version that was asked and decided nothing.
+            "off" | "shadow" => Rung::Off,
             "canary" => Rung::Canary,
             "live" => Rung::Live,
             "rolled_back" => Rung::RolledBack,
@@ -100,19 +99,15 @@ impl Rung {
     pub fn of(m: PackMode) -> Rung {
         match m {
             PackMode::Off => Rung::Off,
-            PackMode::Shadow => Rung::Shadow,
-            PackMode::Canary => Rung::Canary,
             PackMode::Live => Rung::Live,
         }
     }
 
-    /// What it does, before the config's ceiling.
+    /// What it does, before the config; a canary, in its share ([`given_of`]).
     pub fn acts_as(self) -> PackMode {
-        match self {
-            Rung::Off => PackMode::Off,
-            Rung::Shadow | Rung::RolledBack => PackMode::Shadow,
-            Rung::Canary => PackMode::Canary,
-            Rung::Live => PackMode::Live,
+        match self.acts() {
+            true => PackMode::Live,
+            false => PackMode::Off,
         }
     }
 
@@ -122,7 +117,7 @@ impl Rung {
     }
 }
 
-/// The arm a judgment records (design §2.5: canary, control, all).
+/// The session's part of a canary (design §2.5: canary, control), or all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArmOf {
     Canary,
@@ -130,21 +125,11 @@ pub enum ArmOf {
     All,
 }
 
-impl ArmOf {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ArmOf::Canary => "canary",
-            ArmOf::Control => "control",
-            ArmOf::All => "all",
-        }
-    }
-}
-
 /// The ladder's answer for one session: what the pack does there, and the
 /// arm its judgment records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Given {
-    /// `Off`, `Shadow`, or `Live` (a canary's canary arm acts, so `Live`).
+    /// `Off` or `Live` (a canary's control arm is off).
     pub mode: PackMode,
     pub arm: ArmOf,
 }
@@ -161,10 +146,9 @@ impl Given {
 
     /// The judgment's mode, as its row records it.
     pub fn judge_mode(self) -> theseus_judge::Mode {
-        match (self.mode, self.arm) {
-            (PackMode::Live, ArmOf::Canary) => theseus_judge::Mode::Canary,
-            (PackMode::Live, _) => theseus_judge::Mode::Live,
-            _ => theseus_judge::Mode::Shadow,
+        match self.arm {
+            ArmOf::Canary => theseus_judge::Mode::Canary,
+            _ => theseus_judge::Mode::Live,
         }
     }
 }
@@ -242,7 +226,7 @@ pub fn fold(wired: PackMode, rows: &[PackModeRow], now: u64) -> Standing {
         }
         cur = Standing {
             rung,
-            share: (rung == Rung::Canary).then_some(r.share).flatten(),
+            share: (rung == Rung::Canary).then_some(r.share.unwrap_or(0.0)),
             why: format!("{}: {}", r.who, r.why),
             until_ms: r.until_ms,
             rule: r.rule.clone(),
@@ -320,7 +304,7 @@ impl Ladder {
             wired: Mutex::new(
                 super::WIRED
                     .iter()
-                    .map(|(p, m)| ((*p).to_string(), *m))
+                    .map(|p| ((*p).to_string(), PackMode::Live))
                     .collect(),
             ),
             clock: Mutex::new(Arc::new(theseus_protocol::now_unix_ms)),
@@ -386,12 +370,12 @@ impl Ladder {
         (lock(&self.clock))()
     }
 
-    /// The line this build wires `pack` at; shadow for a pack it does not.
+    /// The line this build wires `pack` at; off for a pack it does not.
     pub fn wired(&self, pack: &str) -> PackMode {
         lock(&self.wired)
             .iter()
             .find(|(p, _)| p == pack)
-            .map_or(PackMode::Shadow, |(_, m)| *m)
+            .map_or(PackMode::Off, |(_, m)| *m)
     }
 
     pub fn wired_packs(&self) -> Vec<(String, PackMode)> {
@@ -493,11 +477,8 @@ impl Ladder {
 
     /// Read the store again and put what it gives in the place of what is
     /// loaded, in one step. A read that fails leaves what is loaded as it
-    /// stands: the pre-read line ([`Ladder::unread`], capped at shadow) is
-    /// for before the warm read (theseus-289c), and a ladder that has been
-    /// read never goes back to it -- a pack that silently dropped to shadow
-    /// there would be recorded as a shadow pack by every point that asked
-    /// afterwards. Returns whether what is loaded was replaced.
+    /// stands: off is for before the warm read (theseus-289c), and a ladder
+    /// that has been read never goes back to it. Returns whether what is loaded was replaced.
     ///
     /// The lock is taken first and held across the read, as [`Ladder::with`]
     /// and [`Ladder::read`] hold it across theirs: a writer that lands while
@@ -612,36 +593,23 @@ impl Ladder {
         s
     }
 
-    /// The ladder's answer for `pack` in `session`, under `cfg`'s ceiling.
-    /// A ceiling at shadow or below needs no read: rows never give `off`.
-    /// Nor does any point (theseus-289c): before the warm read, the answer
-    /// is [`Ladder::unread`]'s, and nothing is read or written on the
-    /// asking thread.
+    /// The ladder's answer for `pack` in `session`, under `cfg`. Before the
+    /// warm read it is off, and nothing is read or written on the asking
+    /// thread (theseus-289c): a stored row may have the pack below its line,
+    /// and nothing is asked that may not count.
     pub fn given(&self, cfg: &JudgeConfig, pack: &str, session: &str) -> Given {
-        let ceiling = cfg.mode_of(pack, PackMode::Live);
-        if ceiling <= PackMode::Shadow {
-            return match ceiling.min(self.wired(pack)) {
-                PackMode::Off => Given::OFF,
-                _ => Given {
-                    mode: PackMode::Shadow,
-                    arm: ArmOf::All,
-                },
-            };
-        }
-        if !self.is_loaded() {
-            return given_of(self.unread(cfg, pack), None, pack, session);
+        if cfg.mode_of(pack, PackMode::Live) == PackMode::Off || !self.is_loaded() {
+            return Given::OFF;
         }
         let s = self.standing(pack);
         given_of(cfg.mode_of(pack, s.rung.acts_as()), s.share, pack, session)
     }
 
-    /// What `pack` does before the warm read: its wired line under the
-    /// config, a pack that would act in shadow. A stored row may have put it
-    /// below its line (a rollback, the owner's or a rule's), and an unread
-    /// ladder never acts on a pack the owner rolled back: it judges, and
-    /// nothing acts, until the read a moment after serving.
-    pub fn unread(&self, cfg: &JudgeConfig, pack: &str) -> PackMode {
-        cfg.mode_of(pack, self.wired(pack)).min(PackMode::Shadow)
+    /// Whether `pack` is asked in any session: live, or a canary, whatever the arm.
+    pub fn on(&self, cfg: &JudgeConfig, pack: &str) -> bool {
+        self.is_loaded()
+            && cfg.mode_of(pack, PackMode::Live) == PackMode::Live
+            && self.standing(pack).rung.acts()
     }
 
     /// Every version's rows, oldest first (`pack.list`), from what is
@@ -716,30 +684,18 @@ impl Ladder {
     }
 }
 
-/// The answer from a mode under the ceiling, the canary's share, and the
-/// session's arm.
+/// The answer from a mode under the config, the canary's share (none: every
+/// session), and the session's arm.
 pub fn given_of(mode: PackMode, share: Option<f64>, pack: &str, session: &str) -> Given {
-    match mode {
-        PackMode::Off => Given::OFF,
-        PackMode::Shadow => Given {
-            mode: PackMode::Shadow,
-            arm: ArmOf::All,
-        },
-        PackMode::Live => Given {
-            mode: PackMode::Live,
-            arm: ArmOf::All,
-        },
-        PackMode::Canary => match learn::arm(session, pack, share.unwrap_or(0.0)) {
-            learn::Arm::Canary => Given {
-                mode: PackMode::Live,
-                arm: ArmOf::Canary,
-            },
-            learn::Arm::Control => Given {
-                mode: PackMode::Shadow,
-                arm: ArmOf::Control,
-            },
-        },
+    if mode == PackMode::Off {
+        return Given::OFF;
     }
+    let (mode, arm) = match share.map(|s| learn::arm(session, pack, s)) {
+        None => (PackMode::Live, ArmOf::All),
+        Some(learn::Arm::Canary) => (PackMode::Live, ArmOf::Canary),
+        Some(learn::Arm::Control) => (PackMode::Off, ArmOf::Control),
+    };
+    Given { mode, arm }
 }
 
 #[cfg(test)]

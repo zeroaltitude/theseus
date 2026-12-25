@@ -100,10 +100,8 @@ pub enum Reason {
     /// Jev gave no verdict (down, slow past its call, rate-limited,
     /// malformed, the breaker, the budget).
     NoVerdict,
-    /// The owner chose the profile, provider, or model: recorded in shadow.
+    /// The owner chose the profile, provider, or model: the route is not asked.
     Pinned,
-    /// `route.v1` in shadow: recorded, never routed.
-    Shadow,
     /// The owner's correction, or the layer's entry close to the message,
     /// placed the turn ahead of the verdict (theseus-q31l).
     Correction,
@@ -120,7 +118,6 @@ impl Reason {
             Reason::Unreachable => "unreachable",
             Reason::NoVerdict => "no_verdict",
             Reason::Pinned => "pinned",
-            Reason::Shadow => "shadow",
             Reason::Correction => "correction",
         }
     }
@@ -146,11 +143,8 @@ pub struct Verdict {
     pub model: Option<Box<Pick>>,
     /// `work.v1`'s answer (theseus-h66v4.6): what kind of task the message asks for, and whether
     /// its band reached the question's `confirm` bar. What the injection tier and the coding hint
-    /// read where route.v8's `mode` class names were read; none under route.v8 or a pinned turn.
+    /// read where route.v8's `mode` class names were read; none under route.v8.
     pub work: Option<Box<Pick>>,
-    /// `split.v1`'s answer (theseus-h66v4.6): whether the work splits by area. `splits_by_area`
-    /// at the bar is the hint to the model and the cue for the fan-out machinery.
-    pub split: Option<Box<Pick>>,
 }
 
 /// One of the route family's choice answers (`model`, `work`, `split`).
@@ -379,7 +373,6 @@ mod tests {
             persona: None,
             model: None,
             work: None,
-            split: None,
         }
     }
 

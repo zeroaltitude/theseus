@@ -5,7 +5,7 @@
 //!
 //! 1. **Explicit address wins at confidence 1**, ahead of Jev: a name at the
 //!    message's start followed by a comma or colon, `@name` anywhere, or
-//!    `/as name`. Jev is still asked, in shadow, so the label is free.
+//!    `/as name`. Jev is not asked then (issue 176).
 //! 2. Else Jev's `persona` answer (route.v5): at the pack's `act` bar the
 //!    persona is engaged silently, from `confirm` to `act` engaged with a
 //!    visible why, below `confirm`, or when the verdict is late or absent,
@@ -153,8 +153,6 @@ pub struct PersonaAnswer {
     pub band: Band,
     /// The next-best option and its probability.
     pub runner_up: Option<(String, f64)>,
-    /// Whether the judgment acts (canary or live) or is only recorded.
-    pub acts: bool,
 }
 
 /// The persona that answers a turn, and what the route line says of it.
@@ -168,8 +166,8 @@ pub struct Engaged {
     pub runner_up: Option<(String, f64)>,
     /// Terms of the persona's card the message matched.
     pub terms: Vec<String>,
-    /// Jev's pick when it differs from what engaged (`shadow`, or too sure
-    /// of a prior): recorded so the label is free.
+    /// Jev's pick, also where it was too unsure to engage: recorded so the
+    /// label is free.
     pub jev: Option<String>,
 }
 
@@ -221,25 +219,20 @@ pub fn prior(c: &Choice) -> Engaged {
     }
 }
 
-/// Decide the persona: an explicit address, else Jev's answer by its band
-/// (only when it `acts` and `allowed`), else the prior.
+/// Decide the persona: an explicit address, a correction, else Jev's answer
+/// by its band, else the prior.
 pub fn decide(
     prior_of: &Choice,
     options: &[Choice],
     explicit: Option<&Choice>,
     steered: Option<(&Choice, How)>,
     answer: Option<&PersonaAnswer>,
-    allowed: bool,
     message: &str,
 ) -> Engaged {
-    let jev = answer
-        .filter(|a| a.choice != "prior")
-        .map(|a| a.choice.clone());
     if let Some(c) = explicit {
         return Engaged {
             how: How::Explicit,
             p: Some(1.0),
-            jev,
             ..prior(c)
         };
     }
@@ -247,18 +240,18 @@ pub fn decide(
         return Engaged {
             how,
             p: Some(1.0),
-            jev,
             ..prior(c)
         };
     }
     let Some(a) = answer else {
         return prior(prior_of);
     };
+    let jev = (a.choice != "prior").then(|| a.choice.clone());
     let picked = options.iter().find(|o| match a.choice.as_str() {
         NONE => o.is_default,
         id => o.key.as_deref() == Some(id),
     });
-    let (Some(c), true) = (picked, allowed && a.acts) else {
+    let Some(c) = picked else {
         return Engaged {
             jev,
             ..prior(prior_of)
@@ -430,7 +423,6 @@ pub fn persona_answer(j: &theseus_judge::Judgment) -> Option<PersonaAnswer> {
         confidence: *confidence,
         band: a.band.band,
         runner_up: rest.first().map(|(o, p)| (o.clone(), *p)),
-        acts: j.mode != theseus_judge::Mode::Shadow,
     })
 }
 
@@ -506,19 +498,18 @@ mod tests {
         ]
     }
 
-    fn answer(choice: &str, p: f64, band: Band, acts: bool) -> PersonaAnswer {
+    fn answer(choice: &str, p: f64, band: Band) -> PersonaAnswer {
         PersonaAnswer {
             choice: choice.into(),
             confidence: p,
             band,
             runner_up: Some(("alder".into(), 0.04)),
-            acts,
         }
     }
 
-    fn who(explicit: Option<&Choice>, a: Option<&PersonaAnswer>, acts: bool, msg: &str) -> Engaged {
+    fn who(explicit: Option<&Choice>, a: Option<&PersonaAnswer>, msg: &str) -> Engaged {
         let o = options();
-        decide(&o[1], &o, explicit, None, a, acts, msg)
+        decide(&o[1], &o, explicit, None, a, msg)
     }
 
     /// A name at the start with a comma or colon, `@name`, and `/as name`
@@ -546,13 +537,13 @@ mod tests {
     }
 
     /// Jev's pick engages at the act band silently, shows its why between
-    /// confirm and act, and below confirm, in shadow, or with no answer the
-    /// prior stands; the prior is never asked about.
+    /// confirm and act, and below confirm or with no answer the prior
+    /// stands; the prior is never asked about.
     #[test]
     fn the_bands_engage_show_or_keep_the_prior() {
         let msg = "Is this CVE a sandbox escape?";
-        let sure = answer("birch", 0.94, Band::Act, true);
-        let e = who(None, Some(&sure), true, msg);
+        let sure = answer("birch", 0.94, Band::Act);
+        let e = who(None, Some(&sure), msg);
         assert_eq!(
             (e.key.as_deref(), e.how, e.shown()),
             (Some("birch"), How::Jev, false)
@@ -562,24 +553,20 @@ mod tests {
             e.why(),
             "\"CVEs\", \"sandbox escapes\" \u{b7} 0.94 \u{b7} next alder 0.04"
         );
-        let less = answer("birch", 0.7, Band::Confirm, true);
-        let e = who(None, Some(&less), true, msg);
+        let less = answer("birch", 0.7, Band::Confirm);
+        let e = who(None, Some(&less), msg);
         assert_eq!((e.how, e.shown()), (How::JevShown, true));
-        let unsure = answer("birch", 0.4, Band::Escalate, true);
-        let e = who(None, Some(&unsure), true, msg);
+        let unsure = answer("birch", 0.4, Band::Escalate);
+        let e = who(None, Some(&unsure), msg);
         assert_eq!((e.key.as_deref(), e.how), (Some("alder"), How::Prior));
         assert_eq!(e.jev.as_deref(), Some("birch"), "recorded for the label");
-        // Shadow: recorded, never acted on.
-        let e = who(None, Some(&sure), false, msg);
-        assert_eq!((e.key.as_deref(), e.how), (Some("alder"), How::Prior));
-        assert_eq!(e.jev.as_deref(), Some("birch"));
         // `prior` keeps the prior; a late or absent verdict does too.
-        let keep = answer("prior", 0.99, Band::Act, true);
-        assert_eq!(who(None, Some(&keep), true, msg).how, How::Prior);
-        assert_eq!(who(None, None, true, msg).how, How::Prior);
+        let keep = answer("prior", 0.99, Band::Act);
+        assert_eq!(who(None, Some(&keep), msg).how, How::Prior);
+        assert_eq!(who(None, None, msg).how, How::Prior);
         // An option that is not offered cannot be picked.
-        let ghost = answer("cedar", 0.99, Band::Act, true);
-        assert_eq!(who(None, Some(&ghost), true, msg).how, How::Prior);
+        let ghost = answer("cedar", 0.99, Band::Act);
+        assert_eq!(who(None, Some(&ghost), msg).how, How::Prior);
     }
 
     fn with_default(default: Option<&str>) -> Vec<Choice> {
@@ -598,8 +585,8 @@ mod tests {
     #[test]
     fn none_engages_the_default() {
         let o = with_default(Some("alder"));
-        let sure = answer(NONE, 0.95, Band::Act, true);
-        let e = decide(&o[0], &o, None, None, Some(&sure), true, "hello");
+        let sure = answer(NONE, 0.95, Band::Act);
+        let e = decide(&o[0], &o, None, None, Some(&sure), "hello");
         assert_eq!((e.key.as_deref(), e.how), (Some("alder"), How::Jev));
         assert_eq!(e.jev.as_deref(), Some("none"));
     }
@@ -608,8 +595,8 @@ mod tests {
     #[test]
     fn none_with_no_default_is_the_built_in() {
         let o = with_default(None);
-        let sure = answer(NONE, 0.95, Band::Act, true);
-        let e = decide(&o[1], &o, None, None, Some(&sure), true, "hello");
+        let sure = answer(NONE, 0.95, Band::Act);
+        let e = decide(&o[1], &o, None, None, Some(&sure), "hello");
         assert_eq!((e.key, e.name.as_str(), e.how), (None, "Theseus", How::Jev));
     }
 
@@ -631,18 +618,15 @@ mod tests {
         assert_eq!(inputs(&o).pop().unwrap().name, "Theseus");
     }
 
-    /// An explicit address wins at confidence 1, over Jev's pick, which is
-    /// kept as a label.
+    /// An explicit address wins at confidence 1.
     #[test]
-    fn an_explicit_address_wins_at_one_and_keeps_jevs_pick() {
+    fn an_explicit_address_wins_at_one() {
         let o = options();
-        let sure = answer("alder", 0.99, Band::Act, true);
-        let e = decide(&o[1], &o, Some(&o[0]), None, Some(&sure), true, "Birch, hi");
+        let e = decide(&o[1], &o, Some(&o[0]), None, None, "Birch, hi");
         assert_eq!(
             (e.key.as_deref(), e.how, e.p),
             (Some("birch"), How::Explicit, Some(1.0))
         );
-        assert_eq!(e.jev.as_deref(), Some("alder"));
         assert_eq!(e.line(), "Birch answers this turn");
         assert!(!e.shown(), "an address needs no why");
         assert_eq!(e.why(), "addressed by name");
@@ -652,14 +636,13 @@ mod tests {
     #[test]
     fn a_correction_places_the_persona_ahead_of_jev() {
         let o = options();
-        let sure = answer("alder", 0.99, Band::Act, true);
+        let sure = answer("alder", 0.99, Band::Act);
         let e = decide(
             &o[1],
             &o,
             None,
             Some((&o[0], How::Corrected)),
             Some(&sure),
-            true,
             "x",
         );
         assert_eq!((e.key.as_deref(), e.how), (Some("birch"), How::Corrected));
@@ -721,8 +704,8 @@ mod tests {
         };
         assert_eq!(defaults(true, None), [None], "the built-in, alone");
         let o = choices(&book, true, None);
-        let sure = answer(NONE, 0.95, Band::Act, true);
-        let e = decide(&o[0], &o, None, None, Some(&sure), true, "hello");
+        let sure = answer(NONE, 0.95, Band::Act);
+        let e = decide(&o[0], &o, None, None, Some(&sure), "hello");
         assert_eq!((e.key, e.how), (None, How::Jev), "none engages it");
         assert_eq!(
             defaults(true, Some("birch")),

@@ -1720,7 +1720,7 @@ pub(crate) mod tests {
         input.recent_human_messages.insert(0, "an older one".into());
         input.recent_human_messages.insert(0, "the oldest".into());
         input.session_title = "t".repeat(300);
-        let p = by_name("categorize.v1").unwrap();
+        let p = crate::pack::retired("categorize.v1").unwrap();
         let s = prepare(&p, &Input::Categorize(input), &NoScrub)
             .unwrap()
             .state;

@@ -240,7 +240,7 @@ async fn an_announced_stop_is_nudged_once_and_a_second_stop_ends_the_turn() {
     assert_eq!(rows[0].data["judgment"], n.judgment);
     assert_eq!(rows[0].data["by"], "announced_unfinished");
     assert_eq!(rows[0].turn_id.as_deref(), Some(res.turn_id.as_str()));
-    // The turn's end row carries it, for the prove.
+    // The turn's end row carries it.
     let ended = r.rows("turn.ended");
     assert_eq!(ended.last().unwrap().data["nudged"]["judgment"], n.judgment);
     // Two judgments, one a stop, each live and taken.
@@ -349,8 +349,8 @@ async fn a_verdict_to_ask_or_below_the_act_band_nudges_nothing() {
     }
 }
 
-/// A shared place is never nudged, and nothing waits on Jev there: its stop
-/// is judged after the turn, in shadow. The owner's DM is private: nudged.
+/// A shared place is never nudged, so its stop is not asked about (issue
+/// 176). The owner's DM is private: nudged.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shared_place_is_never_nudged_and_the_owners_dm_is() {
     let jev = unfinished(0.97);
@@ -363,11 +363,14 @@ async fn a_shared_place_is_never_nudged_and_the_owners_dm_is() {
     let res = r.turn(&shared, "Run the tests.").await;
     assert_eq!((r.requests().len(), res.loops), (1, 1));
     assert!(res.nudged.is_none() && r.rows("turn.nudged").is_empty());
-    let js = settled_judgments(&r.core.store, 1).await;
-    assert_eq!((js.len(), js[0]["mode"].as_str()), (1, Some("shadow")));
+    let asked = |s: &theseus_judge::fake::Seen| {
+        (s.body["questions"].as_object().unwrap().keys()).any(|q| q.starts_with("loop.v3/"))
+    };
+    assert!(!jev.seen().iter().any(asked), "its stop is not asked about");
     let owners = r.session(Some(&format!("dm:{OWNER}")));
     let res = r.turn(&owners, "Run the tests.").await;
     assert!(res.nudged.is_some(), "the owner's DM is private");
+    assert!(jev.seen().iter().any(asked));
 }
 
 /// The switch off: the daemon's (`[judge] stop_nudge = false`; the stop is

@@ -1,25 +1,22 @@
 //! The judge (M5, step 23a; design `m5-judgment.md` §2.1): where the core
 //! asks Jev its typed questions, through `theseus-judge`, and records every
-//! answer. In 23a one pack judges, `loop.v1`, in shadow: at each turn the
-//! baseline ended with no tool calls, after the turn, and nothing acts on it.
-//! In 25a two more, `classify.v1` and `role.v1`, judge each message a person
-//! sends, in one request (`inbound`).
-//! M6's 32c adds `rerank.v1` in shadow, after a turn's recall (`rerank`).
+//! answer. A judgment that is asked decides what its point does; one that is
+//! off, by the config, by the ladder, or in the moment after a start before
+//! the ladder is read, is not asked (issue 176).
 //!
 //! - **Off the start path.** `JudgeService::new` reads nothing and sends
 //!   nothing. The client, its breaker, and its sink's task are built by the
 //!   first judgment, and the key is read from the secret board at each call
 //!   (a key not yet settled skips the judgment: `no_key`).
-//! - **Off the turn's path.** The turn's end spawns the judgment and returns
-//!   ([`JudgeService::at_loop_end`]); everything else (the transcript's read,
-//!   the state's build, its blob, the reservation, the call, the record) is
-//!   the spawned task's. A slow, failing, or rate-limited Jev changes no
-//!   turn's request bytes or result.
+//! - **Off the turn's path where nobody waits.** A judgment whose turn does not
+//!   wait for it is spawned: the transcript's read, the state's build, its
+//!   blob, the reservation, the call and the record are its task's. A slow,
+//!   failing, or rate-limited Jev changes no turn's request bytes.
 //! - **Recorded.** Every judgment, answered, skipped, or failed, is a
 //!   `judge.call` row keyed by its id and scoped `judge:<pack id>`, written in
 //!   the sink's batched frames (`sink`), with its state in a blob written
 //!   before the row.
-//! - **Priced, inside the shadow budget** (`spend`): an unpriced model is
+//! - **Priced, inside the judge's day budget** (`spend`): an unpriced model is
 //!   never called, and a judgment that would pass the day's limit is skipped
 //!   and counted, never queued.
 //! - **At the gate** (step 24, `gate`): the gate's pack, `security.v6` since
@@ -35,12 +32,10 @@
 
 pub mod allow_said;
 pub mod call_kind;
-pub mod categorize;
-pub mod compare;
 pub mod content;
-pub mod created;
 pub mod defcon;
 pub mod delay;
+pub mod exchange_end;
 pub mod families;
 pub mod focus;
 pub mod gate;
@@ -61,7 +56,6 @@ pub mod rerank;
 pub(crate) mod route_facts;
 pub mod rubrics;
 pub mod sink;
-pub mod small_talk;
 pub mod spend;
 pub mod stop;
 pub mod stuck;
@@ -86,14 +80,10 @@ pub mod warm;
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use serde_json::json;
 use theseus_judge::breaker::{BreakerConfig, Status};
-use theseus_judge::{
-    Ask, ClientConfig, DecisionPoint, Input, JevClient, JevJudge, JevPrice, Judge, KeySource, Mode,
-    Outcome, Pack, Recording, Urgency,
-};
+use theseus_judge::{Ask, ClientConfig, JevClient, JevJudge, JevPrice, KeySource, Mode, Recording};
 use theseus_protocol::judge::JudgeHealth;
 use zeroize::Zeroizing;
 
@@ -104,58 +94,55 @@ use crate::store::Store;
 
 pub use loop_end::LoopEnd;
 pub use mark::Dispatch;
-use spend::{Class, Reserve, ShadowBudget};
+use spend::{DayBudget, Reserve};
 
-/// The packs this build wires in, and the line each stands at on the
-/// ladder before a `pack.mode` row of its own (26a): every pack in shadow
-/// but the three the owner put live on 2026-10-04, which the ladder adopts
-/// as his promotions (`ladder::adopt`): the route pack (`route.v1` then,
-/// `route.v2` from 2026-10-07, theseus-3okf, `route.v3` since that
-/// evening, theseus-qe3v, and `route.v4` since 2026-10-11, theseus-p8dy),
-/// `rerank.v1`, and
-/// the gate's security pack (`security.v3` then, `security.v4` from issue
-/// 72, `security.v5` from issue 77, `security.v6` since issue 105) as notices while its
-/// `[judge.packs."<pack>"] notices` is on
-/// ([`crate::config::JudgeConfig::mode_of`]); and `loop.v1`, live at a
-/// turn's stop while `[judge] stop_nudge` is on (`stop`, theseus-fh0u, the
-/// owner's D8 of 2026-10-10: live, not shadow).
-pub const WIRED: &[(&str, PackMode)] = &[
-    (LOOP_PACK, PackMode::Live),
-    (gate::SECURITY_PACK, PackMode::Live),
-    (inbound::CLASSIFY_PACK, PackMode::Live),
-    (inbound::SPLIT_PACK, PackMode::Shadow),
-    (inbound::ROUTE_PACK, PackMode::Live),
-    (inbound::DIRECTIVE_PACK, PackMode::Live),
-    (onto::ONTO_PACK, PackMode::Live),
-    (onto::judged::SAME_PACK, PackMode::Live),
-    (onto::judged::SPLIT_PACK, PackMode::Live),
-    (onto::judged::KIND_PACK, PackMode::Live),
-    (onto::judged::NAME_PACK, PackMode::Live),
-    (categorize::PACK, PackMode::Shadow),
-    (rerank::RERANK_PACK, PackMode::Live),
-    (families::FAMILIES_PACK, PackMode::Live),
-    // Which tools a message needs (issue 137): live on landing, the owner's word of 2026-12-19.
-    (tool_picks::PACK, PackMode::Live),
-    (compare::COMPARE_PACK, PackMode::Shadow),
-    (heard::PACK, PackMode::Live),
-    (people::PACK, PackMode::Live),
-    (people::seen::SEEN_PACK, PackMode::Live),
-    (content::PACK, PackMode::Live),
-    (delay::PACK, PackMode::Live),
-    // The reversibility classifier (theseus-p5kln): live is the owner's own
-    // word, 2026-11-12, "i would like it wired and switched on". `[judge]
-    // reversibility = false` lowers it to shadow without a build.
-    (undo::PACK_NAME, PackMode::Live),
+/// The judgments this build asks, each on (`live`) until a `pack.mode` row of
+/// its own (26a) or the config turns it off, and each read by the code of its
+/// point (issue 176: no judgment is asked beside a decision and left unread;
+/// one small question warms `tools.v1` after a start, `tool_picks`). The
+/// three the owner put live on 2026-10-04 stand as his promotions
+/// (`ladder::adopt`).
+pub const WIRED: &[&str] = &[
+    LOOP_PACK,
+    gate::SECURITY_PACK,
+    inbound::CLASSIFY_PACK,
+    // Whether the work divides over helpers: the fan-out cue, whether or not the route is asked.
+    inbound::SPLIT_PACK,
+    inbound::ROUTE_PACK,
+    inbound::EFFORT_PACK,
+    inbound::WORK_PACK,
+    // What is in focus: the route's marks (issue 115).
+    focus::FOCUS_PACK,
+    inbound::DIRECTIVE_PACK,
+    onto::ONTO_PACK,
+    onto::judged::SAME_PACK,
+    onto::judged::SPLIT_PACK,
+    onto::judged::KIND_PACK,
+    onto::judged::NAME_PACK,
+    rerank::RERANK_PACK,
+    families::FAMILIES_PACK,
+    // Which tools a message needs (issue 137).
+    tool_picks::PACK,
+    heard::PACK,
+    people::PACK,
+    people::seen::SEEN_PACK,
+    content::PACK,
+    delay::PACK,
+    // The reversibility classifier (theseus-p5kln), the owner's own word of 2026-11-12; `[judge] reversibility = false`
+    // turns it off without a build.
+    undo::PACK_NAME,
     // DEFCON's judge (issue 87): it notifies only, and nothing reads its answer but the display, under the floor.
-    (defcon::PACK, PackMode::Live),
+    defcon::PACK,
     // What a program call does beyond this machine (issue 98): a steering line, and the groups the owner allows.
     // It lowers nothing by itself; `[judge.packs."call_kind.v1"] rung = "off"` turns both off without a build.
-    (call_kind::PACK, PackMode::Live),
-    // Whether a turn whose checks keep failing is getting anywhere (issue 174): it decides from the day it lands,
-    // in the place of a comparison of the failures' words.
-    (stuck::PACK, PackMode::Live),
+    call_kind::PACK,
+    // Whether his message says to run the held call the model decided it means (S43-1).
+    allow_said::PACK,
+    // Whether his own words only narrow a task (issues 44 and 176): such a change needs no card.
+    task_words::PACK,
+    // Whether a turn whose checks keep failing is getting anywhere (issue 174).
+    stuck::PACK,
 ];
-
 /// Whether `name` is `root` itself or a version learned or drafted in `root`'s classification (numbered in the
 /// learned range), which a point asks in `root`'s place while it is placed there (issue 118): code reads such a
 /// version's answers as it reads the root's. An older shipped version (security.v5 beside security.v6) is not the root.
@@ -171,25 +158,18 @@ pub fn of_root(name: &str, root: &str) -> bool {
             .is_ok_and(theseus_judge::propose::is_learned)
 }
 
-/// Whether code reads `j`'s answers as `root`'s: a judgment of the root itself, as always, or of a version DRAFTED
-/// from the classifications tool in its place ([`of_root`], `context.drafted`) that the owner's press made act (a
-/// canary or live). A drafted version placed in shadow is asked and recorded, never read (bundle 246, review r1). A
-/// version the nightly learning loop wrote and moved is read by nothing, as before bundle 246: the loop moves its own
-/// versions without the owner, so they never act through this.
+/// Whether code reads `j`'s answers as `root`'s: a judgment of the root itself, or of the version standing in its place
+/// ([`of_root`], [`JudgeService::placed`]).
 pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
-    j.pack == root
-        || (of_root(&j.pack, root)
-            && j.mode != theseus_judge::Mode::Shadow
-            && j.context["drafted"] == true)
+    j.pack == root || (of_root(&j.pack, root) && j.mode != theseus_judge::Mode::Measured)
 }
 
 /// The roots a point asks in their place (issue 118, bundle 246): for each, the point asks the version standing in
-/// its place, else the root itself (`JudgeService::placed` at the seven points that asked placed versions before,
-/// `placed_draft`, a version drafted on the owner's turn, at the rest), and code reads a drafted one's answers as
-/// the root's once it acts ([`reads_as`]). So a version drafted from the classifications tool
+/// its place, else the root itself (`JudgeService::placed`), and code reads its answers as the root's
+/// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 30] = [
+pub const ASKED_IN_PLACE: [&str; 28] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -208,7 +188,6 @@ pub const ASKED_IN_PLACE: [&str; 30] = [
     content::PACK,
     LOOP_PACK,
     stuck::PACK,
-    categorize::PACK,
     people::PACK,
     people::seen::SEEN_PACK,
     rerank::RERANK_PACK,
@@ -216,18 +195,17 @@ pub const ASKED_IN_PLACE: [&str; 30] = [
     onto::judged::SPLIT_PACK,
     onto::judged::KIND_PACK,
     onto::judged::NAME_PACK,
-    compare::COMPARE_PACK,
     heard::PACK,
     delay::PACK,
     defcon::PACK,
 ];
 
-/// The mode `WIRED` gives `pack` (shadow for one it does not list).
+/// On for a pack [`WIRED`] lists, off for any other.
 pub fn wired_mode(pack: &str) -> PackMode {
-    WIRED
-        .iter()
-        .find(|(p, _)| *p == pack)
-        .map_or(PackMode::Shadow, |(_, m)| *m)
+    match WIRED.contains(&pack) {
+        true => PackMode::Live,
+        false => PackMode::Off,
+    }
 }
 
 /// JUDGE_STOP (§2.4), at `loop_end`: `loop.v3` since issue 174, which asks what
@@ -282,7 +260,7 @@ pub struct JudgeService {
     store: Store,
     secrets: Arc<SecretBoard>,
     scrubber: Arc<Scrubber>,
-    budget: ShadowBudget,
+    budget: DayBudget,
     built: OnceLock<Arc<Built>>,
     flush: Duration,
     prices: BTreeMap<String, JevPrice>,
@@ -299,8 +277,8 @@ pub struct JudgeService {
     /// the sink's frame): a reservation that fits a block raised by another
     /// finds it written (theseus-xkbs).
     blocks: Mutex<()>,
-    /// `categorize.v1`'s point (28b): the core it reads, and its decisions.
-    categorize: categorize::Point,
+    /// The core the points read, set as it is built (`exchange_end`).
+    attached: OnceLock<Weak<crate::rpc::Core>>,
     /// `people.v1`'s live point (theseus-wy7y): its decisions.
     pub(crate) people: people::live::Point,
     /// `content.v2`'s queues, one a session (theseus-9ymz0).
@@ -312,7 +290,7 @@ pub struct JudgeService {
     /// have come before it lets the turn go on (theseus-1b2zm).
     #[cfg(test)]
     pub(crate) route_answers: std::sync::atomic::AtomicU64,
-    /// `focus.v1` is asked in this test (issue 107). Off by default in tests: its shadow request would be one
+    /// `focus.v1` is asked in this test (issue 107). Off by default in tests: its request would be one
     /// more call for every test that counts a point's requests or questions, and the tests that are about it
     /// turn it on ([`Self::focus_in_tests`]).
     #[cfg(test)]
@@ -322,11 +300,6 @@ pub struct JudgeService {
     /// its config ([`Self::set_cache_ttls`]); a service built without one keeps
     /// the default TTL for every model.
     cache_ttls: std::sync::RwLock<route_facts::CacheTtls>,
-    /// Set by a test of a pinned turn's record: the turn waits for its verdict
-    /// as a live one does, so the verdict is in when the record is made, and
-    /// the test never rests on a verdict beating the compile (theseus-fpvn8).
-    /// Nothing but a test sets it.
-    pins_wait: std::sync::atomic::AtomicBool,
     /// `route.v1` verdicts that came after their turn's wait, by session:
     /// each applies from the session's next message (25e).
     late: Mutex<std::collections::HashMap<String, crate::routing::Verdict>>,
@@ -349,12 +322,12 @@ pub struct JudgeService {
     pub corrections: crate::correction::Corrections,
     /// A test's judge in Jev's place for the rerank (a channel for Jev).
     #[cfg(test)]
-    rerank_judge: OnceLock<Arc<dyn Judge>>,
+    rerank_judge: OnceLock<Arc<dyn theseus_judge::Judge>>,
     /// A test's pack in a name's place (`stand_in`): a test's route pack
     /// takes `ROUTE_PACK`'s name, so every name the daemon compares keeps
     /// meaning what it means.
     #[cfg(test)]
-    stand_ins: Mutex<BTreeMap<String, Arc<Pack>>>,
+    stand_ins: Mutex<BTreeMap<String, Arc<theseus_judge::Pack>>>,
     /// The gate pack's notices' brake (`notice`): today's notices and
     /// noise labels, and a pause, of `risky`'s notices and of the labels'.
     brake: notice::Brake,
@@ -368,8 +341,6 @@ pub struct JudgeService {
     ladder: ladder::Ladder,
     /// Learned versions (25f), read with the ladder, then kept.
     lineage: lineage::Lineage,
-    /// Classifications created at run time (issue 118), read with the ladder, then kept.
-    created: created::Asked,
     /// The daemon's running turns: the sink writes between them
     /// (theseus-0j2.8; `sink::run`).
     between: OnceLock<Arc<crate::memory_pass::turns::Turns>>,
@@ -478,13 +449,12 @@ impl JudgeService {
         flush: Duration,
         prices: BTreeMap<String, JevPrice>,
     ) -> Arc<Self> {
-        let budget = ShadowBudget::new(cfg.shadow_limit_usd_per_day);
+        let budget = DayBudget::new(cfg.limit_usd_per_day);
         let ladder = ladder::Ladder::new(store.clone());
         Arc::new_cyclic(|me| Self {
             cfg,
             ladder,
             lineage: lineage::Lineage::default(),
-            created: created::Asked::default(),
             store,
             secrets,
             scrubber,
@@ -496,14 +466,13 @@ impl JudgeService {
             staged_blobs: Mutex::default(),
             blob_puts: Mutex::default(),
             blocks: Mutex::default(),
-            categorize: Default::default(),
+            attached: OnceLock::new(),
             people: Default::default(),
             observing: Default::default(),
             content: Default::default(),
             rerank_deadline: rerank::RerankDeadline::default(),
             #[cfg(test)]
             route_answers: Default::default(),
-            pins_wait: Default::default(),
             cache_ttls: std::sync::RwLock::new(route_facts::CacheTtls {
                 global_ms: crate::config::CacheTtl::default().ms(),
                 by_model: Default::default(),
@@ -547,7 +516,7 @@ impl JudgeService {
 
     /// A test's judge in Jev's place for the rerank's call.
     #[cfg(test)]
-    pub(crate) fn rerank_with(&self, judge: Arc<dyn Judge>) {
+    pub(crate) fn rerank_with(&self, judge: Arc<dyn theseus_judge::Judge>) {
         let _ = self.rerank_judge.set(judge);
     }
 
@@ -575,25 +544,18 @@ impl JudgeService {
     pub fn read_ladder(&self) {
         self.ladder.read();
         self.lineage.read(&self.store);
-        self.created.read(&self.store);
     }
 
-    /// The classifications created at run time (issue 118): what each point asks of them.
-    pub fn created(&self) -> &created::Asked {
-        &self.created
-    }
-
-    /// Whether the warm read has happened: until it has, every point
-    /// answers from the wired lines and the roots, reading nothing.
+    /// Whether the warm read has happened: until it has, no point asks
+    /// anything (issue 176).
     pub fn ladder_read(&self) -> bool {
         self.ladder.is_loaded() && self.lineage.is_loaded()
     }
 
-    /// What `pack` does in `session` (26a): off, shadow, or live, and the
-    /// arm its judgment records. Every point asks this one function. The
-    /// ladder's mode under the config's ceiling (`mode_of`: it lowers, never
-    /// raises); a canary acts in its canary arm and judges the control in
-    /// shadow.
+    /// Whether `pack` is asked in `session` (26a), and the arm its judgment
+    /// records. Every point asks this one function. The ladder's mode under
+    /// the config (`mode_of`: it turns off, never on); a canary is asked in
+    /// its canary arm alone.
     pub fn mode_for(&self, pack: &str, session: &str) -> ladder::Given {
         if !self.cfg.enabled {
             return ladder::Given::OFF;
@@ -602,29 +564,23 @@ impl JudgeService {
         self.capped_by_root(pack, given)
     }
 
-    /// Whether `pack` is on at all (`mode_for`, whose `off` is no session's).
+    /// Whether `pack` is on at all: live, or a canary somewhere. Which sessions a canary is asked in is
+    /// [`Self::mode_for`]'s.
     pub fn pack_on(&self, pack: &str) -> bool {
-        self.mode_for(pack, "").on()
+        let root = self.root_of(pack);
+        self.cfg.enabled
+            && self.cfg.mode_of(&root, PackMode::Live) == PackMode::Live
+            && self.ladder.on(&self.cfg, pack)
     }
 
-    /// The mode a judgment of `pack` is asked in, its arm written into its
-    /// context beside the session the context names.
-    pub fn ask_mode(&self, pack: &str, context: &mut serde_json::Value) -> Mode {
-        let session = context["session"].as_str().unwrap_or_default().to_string();
-        let given = self.mode_for(pack, &session);
-        let drafted = self.drafted(pack);
-        if let Some(o) = context.as_object_mut() {
-            o.insert("pack_arm".into(), json!(given.arm.as_str()));
-            if drafted {
-                o.insert("drafted".into(), json!(true));
-            }
-        }
-        given.judge_mode()
+    /// The mode a judgment of `pack` is asked in, for the session its context names.
+    pub fn ask_mode(&self, pack: &str, context: &serde_json::Value) -> Mode {
+        let session = context["session"].as_str().unwrap_or_default();
+        self.mode_for(pack, session).judge_mode()
     }
 
     /// Whether `pack` is a version drafted from the classifications tool on the owner's own turn (issue 118), which
-    /// stands anywhere only by his press. Its judgments say so (`context.drafted`), and code reads them as its root's
-    /// once they act ([`reads_as`]); a version the learning loop wrote is read by nothing, as ever.
+    /// stands anywhere only by his press.
     pub fn drafted(&self, pack: &str) -> bool {
         theseus_judge::pack::by_name(pack).is_none()
             && self
@@ -710,9 +666,8 @@ impl JudgeService {
             // With content judging off, or the pack itself off, nothing
             // makes an awaited call, so a share kept back would sit idle
             // against every other call (theseus-prejoin-k, review K's K-5).
-            reserved: (self.content_is_off()
-                || !self.pack_on(&self.placed_draft(content::PACK, "")))
-            .then_some(0),
+            reserved: (self.content_is_off() || !self.pack_on(&self.placed(content::PACK, "")))
+                .then_some(0),
         }
     }
 
@@ -760,118 +715,22 @@ impl JudgeService {
         ScrubWith(self.scrubber.clone())
     }
 
-    /// Whether `loop.v1` judges a turn that ended so, decided before its
-    /// last frame (23b): pure, from the config, the pack's sample, and the
-    /// turn's id, with the judgment's id minted now. `None`: not judged.
-    pub fn plan_loop_end(
-        &self,
-        stop_reason: &str,
-        turn_id: &str,
-        session_id: &str,
-    ) -> Option<Dispatch> {
-        if stop_reason != "no_tool_calls" {
-            return None;
-        }
-        let (d, share) = self.loop_dispatch(session_id)?;
-        sampled(turn_id, share).then_some(d)
-    }
-
-    /// The loop pack's dispatch in `session_id` as its mode stands, and the share of turns it judges in shadow, which
-    /// says nothing of one that acts.
-    fn loop_dispatch(&self, session_id: &str) -> Option<(Dispatch, f64)> {
-        // The version standing in loop.v1's place (25f).
-        let name = self.placed(LOOP_PACK, session_id);
-        let given = self.mode_for(&name, session_id);
-        if !given.on() {
-            return None;
-        }
-        let pack = self.pack(&name)?;
-        let d = Dispatch::new(&name, "loop_end", given.judge_mode());
-        Some((d, self.cfg.sample_of(LOOP_PACK, pack.sample)))
-    }
-
-    /// Mark the turn's trace with `loop.v1`'s dispatch, when it judges the
-    /// turn: at its end, before its last frame, which carries the trace. The
-    /// judgment is spawned after that frame (`after_turn`), with this id.
-    /// A stop the turn judged live (`judged`, `stop`) is not judged again;
-    /// after the turn nothing acts, so the mark says shadow.
-    pub fn mark_turn_end(
-        &self,
-        trace: &mut crate::trace::Trace,
-        res: &theseus_protocol::TurnSubmitResult,
-        task: bool,
-        judged: bool,
-    ) {
-        let planned = self.plan_loop_end(&res.stop_reason, &res.turn_id, &res.session_id);
-        if let Some(mut d) = planned.filter(|_| !judged) {
-            d.mode = Mode::Shadow;
-            let class = loop_end::class(task, res.tool_calls);
-            d.mark(
-                trace,
-                json!({"loop": res.loops.saturating_sub(1), "class": class}),
-            );
-        }
-    }
-
-    /// A turn that ended: one the baseline ended with no tool calls goes to
-    /// `loop.v1` (`at_loop_end`), with the id its trace's mark names, and a
-    /// conversation's to `categorize.v1`'s decision (`at_exchange_end`, 28b);
-    /// any other is not judged.
+    /// A turn that ended with no tool calls: its exchange's end, where the
+    /// people it names, the card and the ladder of its place are looked at
+    /// (`exchange_end`). How the turn ended is asked at its stop, by the turn
+    /// (`stop`), and not again here (issue 176).
     pub fn after_turn(&self, res: &theseus_protocol::TurnSubmitResult, task: bool) {
         if res.stop_reason != "no_tool_calls" {
             return;
         }
         self.at_exchange_end(
-            categorize::ExchangeEnd {
+            &exchange_end::ExchangeEnd {
                 session_id: res.session_id.clone(),
                 execution_id: res.execution_id.clone().unwrap_or_default(),
                 turn_id: res.turn_id.clone(),
             },
             task,
         );
-        // The last stop's mark: one judged live at the stop (`stop::POINT`)
-        // is not judged again.
-        let last = res
-            .trace
-            .as_ref()
-            .map(mark::marks)
-            .unwrap_or_default()
-            .into_iter()
-            .rfind(|d| d.point == "loop_end" || d.point == stop::POINT);
-        if last.as_ref().is_some_and(|d| d.point == stop::POINT) {
-            return;
-        }
-        let marked = last.filter(|d| of_root(&d.pack, LOOP_PACK)).map(|d| d.id);
-        self.at_loop_end(
-            LoopEnd {
-                session_id: res.session_id.clone(),
-                execution_id: res.execution_id.clone().unwrap_or_default(),
-                turn_id: res.turn_id.clone(),
-                task,
-                output: res.output.clone(),
-                loops: res.loops,
-                cost_usd: res.cost_usd,
-                tool_calls: res.tool_calls,
-                agreed: None,
-            },
-            marked,
-        );
-    }
-
-    /// A turn the baseline ended with no tool calls: `loop.v1` judges it in
-    /// shadow, in a task of its own, as `id` when the turn's trace marked one
-    /// (else a fresh id). Returns at once, whatever Jev does.
-    pub fn at_loop_end(&self, end: LoopEnd, id: Option<String>) {
-        let Some(d) = self.plan_loop_end("no_tool_calls", &end.turn_id, &end.session_id) else {
-            return;
-        };
-        let Some(pack) = self.pack(&d.pack) else {
-            return;
-        };
-        let Ok(rt) = tokio::runtime::Handle::try_current() else {
-            return;
-        };
-        rt.spawn(judge_loop(self.me.clone(), pack, end, id.unwrap_or(d.id)));
     }
 
     fn pending(&self) -> std::sync::MutexGuard<'_, HashSet<String>> {
@@ -893,68 +752,14 @@ impl JudgeService {
         }
     }
 
-    /// The blocking half before the call: the transcript's read, the state's
-    /// build and blob, and the reservation. `None`: nothing to send.
-    fn prepare_loop(&self, pack: Arc<Pack>, end: &LoopEnd, id: String) -> Option<Prepared> {
-        let (state, blob) = self.loop_state(&pack, end)?;
-        let built = self
-            .built()
-            .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the Jev client was not built"))
-            .ok()?;
-        let mut context = json!({
-            "session": end.session_id, "execution": end.execution_id, "turn": end.turn_id,
-            "loops": end.loops, "baseline": "until_no_tool_calls", "decision": "no_tool_calls",
-            "class": end.class(), "blob": blob, "on_path_ms": 0,
-        });
-        // The arm in its context; after the turn nothing acts (theseus-fh0u).
-        let _ = self.ask_mode(&pack.name(), &mut context);
-        let mut ask = Ask::new(pack, &state, Mode::Shadow, context);
-        ask.id = Some(id);
-        let need = built
-            .judge
-            .inner()
-            .reserve_micros(std::slice::from_ref(&ask))
-            .unwrap_or(0);
-        Some(Prepared { built, ask, need })
-    }
-
-    /// `loop.v1`'s state from the session's nodes, scrubbed and capped, and
-    /// its blob, written before any row names it.
-    fn loop_state(&self, pack: &Pack, end: &LoopEnd) -> Option<(theseus_judge::Prepared, String)> {
-        let nodes: Vec<_> = self
-            .store
-            .session_nodes(&end.session_id)
-            .map_err(|e| tracing::warn!(error = %format!("{e:#}"), "judge: the session's nodes were not read"))
-            .ok()?
-            .into_iter()
-            .map(|(_, n)| n)
-            .collect();
-        let input = Input::Loop(loop_end::input(
-            &nodes,
-            end,
-            theseus_protocol::now_unix_ms(),
-        ));
-        let scrub = ScrubWith(self.scrubber.clone());
-        let state = theseus_judge::prepare(pack, &input, &scrub).ok()?;
-        self.created_beside(pack, &input, &end.session_id, &end.turn_id);
-        let blob = self
-            .store
-            .blobs()
-            .put(state.state.json.as_bytes())
-            .map_err(|e| tracing::warn!(error = %e, "judge: the state's blob was not written; not judged"))
-            .ok()?;
-        Some((state, blob))
-    }
-
-    /// Reserve `need` from the shadow budget, writing what the reservation
+    /// Reserve `need` from the day's budget, writing what the reservation
     /// asks for (a new block, a crash's booked rest, the day's pause) first,
     /// at once: a gate's judgment, whose notice never waits for its turn's
-    /// end (theseus-xkbs). A judgment
-    /// no turn waits on reserves between turns instead ([`reserve_between`]).
+    /// end (theseus-xkbs).
     /// False: paused at the limit, or the frame was not written.
-    fn reserve(&self, today: &str, need: theseus_judge::price::Micros, class: Class) -> bool {
+    fn reserve(&self, today: &str, need: theseus_judge::price::Micros) -> bool {
         let _blocks = self.blocks.lock().unwrap_or_else(|e| e.into_inner());
-        let (granted, records, said) = match self.budget.reserve(&self.store, today, need, class) {
+        let (granted, records, said) = match self.budget.reserve(&self.store, today, need) {
             Reserve::Granted(r, s) => (true, r, s),
             Reserve::Paused(r, s) => (false, r, s),
         };
@@ -992,13 +797,12 @@ impl JudgeService {
     }
 
     /// The owner is told of the day's first skip, with the rule and the
-    /// figure (theseus-3i6d1, D1): a `Said::Paused` is written once a day a
-    /// class, so this speaks once a day too.
+    /// figure (theseus-3i6d1, D1): a `Said::Paused` is written once a day, so
+    /// this speaks once a day too.
     fn rule_told(&self, said: &[spend::Said]) {
         let Some(core) = self.core() else { return };
         for s in said {
             if let spend::Said::Paused {
-                class,
                 day,
                 limit,
                 spent,
@@ -1013,8 +817,7 @@ impl JudgeService {
                         spent_usd: theseus_kernel::micros_to_usd(*spent),
                         or_held: true,
                         next_usd: theseus_kernel::micros_to_usd(*needed),
-                        scope: &format!("{day}:{class:?}"),
-                        ids: &format!("the {class:?} class"),
+                        scope: day,
                         ..crate::rule_notice::Notice::default()
                     },
                 );
@@ -1029,14 +832,9 @@ impl JudgeService {
     /// so the turn's verdict never waits on that sync. Every sink frame
     /// writes the budget's record too. `None`: paused at the day's limit (its
     /// frame written now, as `reserve` writes it), and nothing is sent.
-    fn reserve_beside(
-        &self,
-        today: &str,
-        need: theseus_judge::price::Micros,
-        class: Class,
-    ) -> Option<Beside> {
+    fn reserve_beside(&self, today: &str, need: theseus_judge::price::Micros) -> Option<Beside> {
         let _blocks = self.blocks.lock().unwrap_or_else(PoisonError::into_inner);
-        match self.budget.reserve(&self.store, today, need, class) {
+        match self.budget.reserve(&self.store, today, need) {
             Reserve::Granted(records, said) => Some(Beside { records, said }),
             Reserve::Paused(records, said) => {
                 if !records.is_empty() {
@@ -1130,19 +928,6 @@ impl JudgeService {
         });
     }
 
-    /// Whether a turn that does not wait for its verdict (a pin) waits for it
-    /// anyway: never, but in a test that has called `pins_wait_for_verdicts`.
-    pub(crate) fn pins_wait(&self) -> bool {
-        self.pins_wait.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// A test's pins wait for their verdicts (theseus-fpvn8).
-    #[cfg(test)]
-    pub(crate) fn pins_wait_for_verdicts(&self) {
-        self.pins_wait
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
     /// Whether Jev is known unreachable now (theseus-otny): its last try,
     /// a call or a warm-up, failed to connect or timed out, and nothing has
     /// answered since. A turn does not wait for a verdict then.
@@ -1203,7 +988,6 @@ impl JudgeService {
         JudgeHealth {
             enabled: self.cfg.enabled,
             why: self.cfg.off_why(),
-            max_mode: self.cfg.max_mode.as_str().into(),
             packs: self.pack_lines(),
             breaker,
             breakers,
@@ -1213,7 +997,7 @@ impl JudgeService {
             failed_today: t.failed,
             skipped_today: t.skipped,
             spend_today_usd: theseus_judge::price::micros_to_usd(t.spent_micros),
-            shadow_limit_usd: theseus_judge::price::micros_to_usd(self.budget.limit_micros()),
+            limit_usd: theseus_judge::price::micros_to_usd(self.budget.limit_micros()),
             paused: t.paused,
             shed,
             key,
@@ -1224,11 +1008,9 @@ impl JudgeService {
 
 impl JudgeService {
     /// Health's line per wired pack (26a): its mode, share and why
-    /// (`route.v1: live (owner: decision of 2026-10-04)`), or what the
-    /// config caps it at. Before the ladder's first read, what each pack
-    /// does then (`Ladder::unread`): its wired line under the config, one
-    /// that would act in shadow until the read (theseus-289c). Health never
-    /// reads the ladder itself.
+    /// (`route.v1: live (owner: decision of 2026-10-04)`), or that the
+    /// config has it off. Before the ladder's first read every pack is off
+    /// (theseus-289c). Health never reads the ladder itself.
     pub fn pack_lines(&self) -> Vec<String> {
         let loaded = self.cfg.enabled && self.ladder.is_loaded();
         self.ladder
@@ -1236,18 +1018,9 @@ impl JudgeService {
             .iter()
             .map(|(p, wired)| {
                 if !loaded {
-                    let line = self.cfg.mode_of(p, *wired);
-                    let now = match self.cfg.enabled {
-                        true => self.ladder.unread(&self.cfg, p),
-                        false => line,
-                    };
-                    return match now == line {
-                        true => format!("{p}: {}", line.as_str()),
-                        false => format!(
-                            "{p}: {} (until the ladder is read; wired {})",
-                            now.as_str(),
-                            line.as_str()
-                        ),
+                    return match self.cfg.mode_of(p, *wired) {
+                        PackMode::Off => format!("{p}: off"),
+                        PackMode::Live => format!("{p}: off (until the ladder is read; then live)"),
                     };
                 }
                 let s = self.ladder.standing(p);
@@ -1258,11 +1031,7 @@ impl JudgeService {
                 } else if acts == s.rung.acts_as() {
                     format!("{p}: {}", s.words())
                 } else {
-                    format!(
-                        "{p}: {} (the config's ceiling; on the ladder: {})",
-                        acts.as_str(),
-                        s.words()
-                    )
+                    format!("{p}: off (by the config; on the ladder: {})", s.words())
                 }
             })
             .collect()
@@ -1276,7 +1045,7 @@ struct Prepared {
     need: theseus_judge::price::Micros,
 }
 
-/// The shadow budget's frame for a judgment a turn waits on, written beside
+/// The day budget's frame for a judgment a turn waits on, written beside
 /// its call (`JudgeService::reserve_beside`).
 pub(crate) struct Beside {
     records: Vec<theseus_store::NewRecord>,
@@ -1304,112 +1073,5 @@ impl Beside {
                 svc.write_budget(&self.records, &self.said);
             }
         }))
-    }
-}
-
-/// `JudgeService::reserve`, for a judgment that no turn waits on, in a task
-/// that is no turn's own (theseus-xkbs): when the reservation would write a
-/// frame (the first after a start, a new block, the day's pause), it waits
-/// for a moment between turns, as the sink's frames do, and writes it
-/// there, before the call. The sink's frames write the next block ahead
-/// (`ShadowBudget::ahead`), so most reservations write nothing. The service
-/// is held only for the write, never across the wait. False: paused at the
-/// limit, the frame was not written, or the service is gone.
-pub(crate) async fn reserve_between(
-    me: &Weak<JudgeService>,
-    today: &str,
-    need: theseus_judge::price::Micros,
-    class: Class,
-) -> bool {
-    let (turns, timing) = match me.upgrade() {
-        Some(s) if s.budget.needs_frame(today, need, class) => {
-            (s.between.get().cloned(), s.sink_timing())
-        }
-        Some(_) => (None, Default::default()),
-        None => return false,
-    };
-    let _writing = match turns {
-        Some(t) => Some(t.between(tokio::time::Instant::now(), &timing).await),
-        None => None,
-    };
-    let Some(svc) = me.upgrade() else {
-        return false;
-    };
-    let today = today.to_string();
-    tokio::task::spawn_blocking(move || svc.reserve(&today, need, class))
-        .await
-        .unwrap_or(false)
-}
-
-/// One `loop.v1` judgment, in its own task. The service is held only
-/// around the blocking halves, never across the call: a stop never waits on
-/// Jev to let the store go.
-async fn judge_loop(me: Weak<JudgeService>, pack: Arc<Pack>, end: LoopEnd, id: String) {
-    let today = spend::local_day(theseus_protocol::now_unix_ms());
-    let Some(svc) = me.upgrade() else { return };
-    let prepared = tokio::task::spawn_blocking(move || svc.prepare_loop(pack, &end, id))
-        .await
-        .ok()
-        .flatten();
-    let Some(Prepared { built, ask, need }) = prepared else {
-        return;
-    };
-    if !reserve_between(&me, &today, need, Class::of(ask.mode)).await {
-        return;
-    }
-    let t0 = Instant::now();
-    let judgments = built
-        .judge
-        .judge(DecisionPoint {
-            asks: vec![ask],
-            urgency: Urgency::Shadow,
-        })
-        .await;
-    tracing::debug!(
-        ms = t0.elapsed().as_millis() as u64,
-        "judge: loop.v1 judged"
-    );
-    let Some(svc) = me.upgrade() else { return };
-    for j in &judgments {
-        let (called, failed, unknown) = match &j.outcome {
-            Outcome::Answered => (true, false, false),
-            Outcome::Failed { usage_unknown, .. } => (true, true, *usage_unknown),
-            Outcome::Skipped { .. } => (false, false, false),
-        };
-        // A call whose usage is unknown (a timeout after the send) is booked
-        // at its reservation, conservatively.
-        let spent = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
-        svc.budget.settle(&today, need, spent, called, failed);
-    }
-}
-
-/// Whether a turn is in the pack's shadow sample: the first 8 bytes of the
-/// SHA-256 of its id, read as a fraction, under `share`.
-pub(crate) fn sampled(turn_id: &str, share: f64) -> bool {
-    if share >= 1.0 {
-        return true;
-    }
-    use sha2::Digest;
-    let h = sha2::Sha256::digest(turn_id.as_bytes());
-    let x = u64::from_be_bytes(h[..8].try_into().expect("8 bytes")) as f64 / u64::MAX as f64;
-    x < share
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_share_samples_about_its_part_and_none_samples_nothing() {
-        let ids: Vec<String> = (0..2000).map(|i| format!("turn_{i}")).collect();
-        let n = |s: f64| ids.iter().filter(|i| sampled(i, s)).count();
-        assert_eq!(n(1.0), 2000);
-        assert_eq!(n(0.0), 0);
-        let half = n(0.5);
-        assert!((850..1150).contains(&half), "{half}");
-        assert!(
-            ids.iter().all(|i| sampled(i, 0.5) == sampled(i, 0.5)),
-            "sticky"
-        );
     }
 }
