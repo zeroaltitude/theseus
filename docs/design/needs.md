@@ -21,9 +21,10 @@ is down never keeps Theseus from working.
 ## A Theseus that lacks one
 
 It starts and serves, and refuses every turn before it begins (`TurnRunner::await_secrets`, class `not_set_up`) with what is
-missing and the command that mends it. Nothing starts by itself meanwhile, and nothing is paid: the
-driver starts no turn, takes no task and fires no reminder and no routine, so what falls due waits whole for the Theseus that has
-all four; `[self] mode` is off, the nightly work is not begun, and Jev is asked nothing, though its key may work. Health's first line, the log and `theseusd check` say the same.
+missing and the command that mends it. Nothing starts by itself meanwhile, and nothing is paid: the driver starts no turn,
+takes no task and fires no reminder and no routine, so what falls due waits whole for the Theseus that has all four; `[self]
+mode` is off, the nightly work is not begun, and Jev is asked nothing, though its key may work. Health's first line, the log
+and `theseusd check` say the same.
 
 It does not refuse to *start*, on purpose. A refusal at the start strands people: an update that installs before it checks, a
 self install that is judged by health and put back, settings kept in 1Password whose bad edit takes the place of the good copy, a plain
