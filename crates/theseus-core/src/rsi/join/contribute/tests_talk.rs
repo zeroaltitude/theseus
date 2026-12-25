@@ -84,7 +84,9 @@ async fn up(ours: bool, edit: impl FnOnce(&mut Config)) -> Up {
     let id = item(&p.r);
     p.r.seed(&id, PROVED, SONNET);
     p.pass().await;
-    p.answer("send", true);
+    if !p.cards().is_empty() {
+        p.answer("send", true);
+    }
     let up = Up {
         p,
         id,
@@ -452,6 +454,107 @@ async fn an_answer_goes_once_and_only_for_the_words_he_saw() {
     u.p.answer("answer", true);
     u.passes().await;
     assert_eq!(u.comments().len(), 2);
+
+    // Refused, it is his, once; and under a pull request that has ended nothing is written, whatever he said.
+    for ended in [false, true] {
+        u.p.hub
+            .says(PULL, "keeper", "OWNER", &format!("One more: {ended}?"));
+        u.reads.say("answer", "No.");
+        u.looks().await;
+        u.p.answer("answer", true);
+        match ended {
+            true => u.p.hub.st().pulls[0]["state"] = json!("closed"),
+            false => u.p.hub.st().locked = true,
+        }
+        u.passes().await;
+        u.passes().await;
+        u.p.hub.st().locked = false;
+        assert_eq!(u.comments().len(), 2);
+    }
+    let told = u.p.told();
+    assert_eq!(told.matches("write it there yourself").count(), 1, "{told}");
+    u.looks().await;
+    assert!(u.p.told().contains("Not taken") && u.p.cards().is_empty());
+}
+
+/// A new version that was asked for on a pull request goes on that one alone: once that is closed, no other is opened for it,
+/// with a standing yes too. Neither is one sent whose item he stopped. And a stop right after its working copy was made
+/// begins it anew.
+#[tokio::test]
+async fn a_new_version_goes_nowhere_but_on_its_pull_request() {
+    use crate::config::contribute::Choice;
+    let u = up(false, |c| {
+        (c.contribute.keep, c.contribute.propose) = (Choice::Yes, Choice::Yes)
+    })
+    .await;
+    let (p, place) = (&u.p, &u.p.r.f.place);
+    p.hub
+        .says(PULL, "keeper", "OWNER", "Please oil the winch too.");
+    tree::open(place, &u.id, 0).unwrap();
+    Book::update(&p.r.core.store, |b| b.changes[0].talk.making = true).unwrap();
+    u.reads.say("change", "Add oil.txt.");
+    u.looks().await;
+    assert_eq!(
+        u.change().talk.asked.map(|(s, _)| s).unwrap(),
+        "A maintainer spoke (change)."
+    );
+    u.builds(&[("oil.txt", "oiled\n")]);
+    // A review sends it back: the next builder is told the wish too.
+    let mut t = task(&p.r, &u.id);
+    (t.state, t.version) = (TaskState::Proposed, t.version + 1);
+    p.r.core
+        .store
+        .append(&[crate::task_graph::record(&t).unwrap()])
+        .unwrap();
+    let brief = u.builds(&[("oil.txt", "oiled well\n")]);
+    assert!(
+        brief.contains("\"Add oil.txt.\"") && !brief.contains("not yet committed"),
+        "{brief}"
+    );
+    p.hub.st().pulls[0]["state"] = json!("closed");
+    u.looks().await;
+    u.passes().await;
+    u.passes().await;
+    assert_eq!(p.hub.st().pulls.len(), 1, "{:?}", p.book());
+    assert!(
+        p.told().contains("It was to go on") && p.cards().is_empty(),
+        "{}",
+        p.told()
+    );
+}
+
+/// Three open pull requests hold back a fourth, and not a new version of one of them.
+#[tokio::test]
+async fn a_new_version_needs_no_place_of_its_own() {
+    use crate::config::contribute::Choice;
+    let u = up(false, |c| {
+        (c.contribute.keep, c.contribute.propose) = (Choice::Yes, Choice::Yes)
+    })
+    .await;
+    let p = &u.p;
+    for n in ["two", "three", "four"] {
+        let (file, test) = (format!("{n}.txt"), format!("tests/{n}.sh"));
+        let runs = format!("test -f {file}\n");
+        p.r.seed(
+            n,
+            &[(file.as_str(), "x\n"), (test.as_str(), runs.as_str())],
+            SONNET,
+        );
+        u.passes().await;
+    }
+    assert_eq!(p.hub.st().pulls.len(), 3);
+    p.hub
+        .says(PULL, "keeper", "OWNER", "Please oil the winch too.");
+    u.reads.say("change", "Add oil.txt.");
+    u.looks().await;
+    let before = p.hub.st().pulls[0]["head"]["sha"].clone();
+    u.builds(&[("oil.txt", "oiled\n")]);
+    u.passes().await;
+    u.passes().await;
+    let st = p.hub.st().pulls.clone();
+    assert_eq!(st.len(), 3);
+    drop(u.looks().await);
+    assert_ne!(p.hub.st().pulls[0]["head"]["sha"], before, "{}", p.told());
 }
 
 /// A root of one's own: what is said while the merge's gate runs is read before main moves. A remark lets it go on; what only
@@ -486,7 +589,15 @@ async fn main_does_not_move_past_an_unread_word() {
         c.reason
     );
     assert!(c.grant_offer.is_none());
-    u.passes().await;
+    u.p.hub
+        .says(PULL, "mate", "COLLABORATOR", "Thanks for looking.");
+    u.reads.say("nothing", "");
+    let pass = u.looks().await;
+    assert!(
+        pass.joined.is_empty(),
+        "a later remark is not his word: {pass:?}"
+    );
+    assert_eq!(u.p.card("answer").correlation_id, c.correlation_id);
     assert_eq!(
         u.p.hub.st().pulls[0]["state"],
         "open",
@@ -523,6 +634,7 @@ async fn an_asked_change_of_ones_own_is_merged_in_the_place_of_the_first() {
     u.reads.say("change", "Add oil.txt.");
     let pass = u.passes().await;
     assert!(pass.joined.is_empty(), "{pass:?}");
+    let text = p.hub.st().pulls[0]["body"].as_str().unwrap().to_string();
     u.builds(&[("oil.txt", "oiled\n")]);
     u.passes().await;
     assert_eq!(p.hub.st().pulls[0]["state"], "open");
@@ -536,6 +648,11 @@ async fn an_asked_change_of_ones_own_is_merged_in_the_place_of_the_first() {
     );
     let st = p.hub.st().pulls.clone();
     assert_eq!((st.len(), &st[0]["merged"]), (1, &json!(true)));
+    let body = st[0]["body"].as_str().unwrap();
+    assert!(
+        body.starts_with(&text) && body.contains("\n\n---\n\nMerged into main as "),
+        "its text is the one it was opened with: {body}"
+    );
     let up = &p.r.f.upstream;
     assert_eq!(git(up, &["show", "main:oil.txt"]), "oiled");
     assert_eq!(

@@ -126,12 +126,18 @@ pub struct Talk {
     pub asked: Option<(String, u64)>,
     /// How often it went back so.
     pub back: u32,
+    /// A working copy is being made for that: one that is there after a stop is ours to take away.
+    #[serde(default)]
+    pub making: bool,
+    /// What was said on a change of our own that keeps its merge until he says that it goes on.
+    #[serde(default)]
+    pub hold: Option<String>,
 }
 
 impl Talk {
     /// Nothing more becomes of the version that is up until this is settled.
     pub fn waits(&self) -> bool {
-        self.answer.is_some() || self.asked.is_some()
+        self.answer.is_some() || self.asked.is_some() || self.hold.is_some()
     }
 }
 
@@ -297,15 +303,19 @@ impl Book {
         self.changes.iter_mut().find(|c| c.head == head)
     }
 
-    /// The change of `item` that is on a pull request which its next version, `head`, goes on: open, and to a root of one's own
-    /// only while something was asked of it there. Any other is replaced there (`offer::REPLACED`).
+    /// The change of `item` whose pull request its next version, `head`, goes on: the one it was asked for there, open or not (a
+    /// closed one takes nothing more, and no other is opened for it), or a contributor's that is open. Any other of a root of
+    /// one's own is replaced (`offer::REPLACED`).
     pub fn goes_on(&self, item: &str, head: &str) -> Option<&Change> {
         let is = |c: &&Change| {
             c.item == item
                 && c.head != head
                 && c.undo.is_none()
-                && c.open_pull().is_some()
-                && (!c.joins() || c.talk.asked.is_some())
+                && !c.gone
+                && match c.joins() {
+                    true => c.open_pull().is_some() && c.talk.waits(),
+                    false => c.open_pull().is_some() || c.talk.asked.is_some(),
+                }
         };
         self.changes.iter().filter(|_| !item.is_empty()).find(is)
     }
@@ -341,7 +351,7 @@ impl Book {
         old.pull = None;
         old.gone = true;
         let mut talk = std::mem::take(&mut old.talk);
-        (talk.asked, talk.answer) = (None, None);
+        (talk.asked, talk.answer, talk.hold) = (None, None, None);
         if let Some(new) = self.of(&c.head) {
             new.talk = talk;
         }

@@ -67,28 +67,30 @@ pub(in crate::rsi) async fn port_on(
             edit(c);
         },
         |p| {
-            let names = [
-                "github_contribute",
-                "github_token",
-                "planted",
-                "jev_api_key",
-                "anthropic_api_key",
+            // A root of its own takes the key the loop reads its issues with; a contributor's is kept apart.
+            let theirs = !p.cfg.contribute.joins_the_root();
+            let hub = if theirs {
+                "github_contribute"
+            } else {
+                "github_token"
+            };
+            let mut held = vec![
+                (hub, KEY),
+                ("planted", PLANTED),
+                // For the stand-in model's own turns.
+                ("anthropic_api_key", "sk-stand-in"),
             ];
-            let board = SecretBoard::new(names.map(str::to_string), std::time::Instant::now());
-            // For the stand-in model's own turns.
-            board.hold("anthropic_api_key", Secret::new("sk-stand-in".into()));
             // A stand-in judge on this machine is asked, and no other.
             if p.cfg.judge.api_base.contains("127.0.0.1") {
-                board.hold("jev_api_key", Secret::new("jev-test-key-0123456789".into()));
+                held.push(("jev_api_key", "jev-test-key-0123456789"));
             }
-            board.hold("planted", Secret::new(PLANTED.into()));
-            // A root of its own takes the key the loop reads its issues with; a contributor's is kept apart.
-            match p.cfg.contribute.joins_the_root() {
-                true => board.hold("github_token", Secret::new(KEY.into())),
-                false => {
-                    board.keep_apart("github_contribute", Default::default());
-                    board.hold("github_contribute", Secret::new(KEY.into()));
-                }
+            let names = held.iter().map(|(n, _)| (*n).to_string());
+            let board = SecretBoard::new(names, std::time::Instant::now());
+            if theirs {
+                board.keep_apart(hub, Default::default());
+            }
+            for (name, value) in held {
+                board.hold(name, Secret::new(value.into()));
             }
             p.scrubber = Arc::new(crate::scrub::Scrubber::from_board(board.clone()));
             p.secrets = board;

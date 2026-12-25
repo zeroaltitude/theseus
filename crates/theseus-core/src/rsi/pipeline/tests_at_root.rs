@@ -67,10 +67,16 @@ impl Looks {
 
     /// A pull request of the root's.
     fn pull(&self, number: u64, state: &str, title: &str) {
+        let up = &self.p.r.f.upstream;
+        let commit = git(
+            up,
+            &["commit-tree", "main^{tree}", "-p", "main", "-m", title],
+        );
+        git(up, &["update-ref", "refs/heads/patch", &commit]);
         self.p.hub.st().pulls.push(json!({
             "root": ROOT, "number": number, "state": state, "title": title, "body": "", "merged": false,
-            "html_url": format!("https://github.com/{ROOT}/pull/{number}"), "from": "ship:main",
-            "head": {"sha": "f".repeat(40), "label": "ship:main"}, "base": {"ref": "main"},
+            "html_url": format!("https://github.com/{ROOT}/pull/{number}"), "from": "ship:patch",
+            "head": {"sha": commit, "label": "ship:patch"}, "base": {"ref": "main"},
         }));
     }
 
@@ -108,7 +114,11 @@ async fn a_fault_that_main_mended_is_not_built_a_second_time() {
     l.is_not_built(&now[..12]).await;
     retry(&l.p.r, &l.item, &owner(), None).unwrap();
     let t = l.tick().await;
-    assert_eq!(t.started, [l.item.clone()], "he knows, and wants it");
+    assert_eq!(
+        t.started,
+        std::slice::from_ref(&l.item),
+        "he knows, and wants it"
+    );
 }
 
 /// In an open pull request, or in one that was closed unmerged.
@@ -118,6 +128,7 @@ async fn a_fault_with_a_pull_request_is_not_built_a_second_time() {
     l.pull(3, "open", "Paint the hull");
     l.pull(4, "open", "Set the sails right");
     l.is_not_built("a pull request for it is open").await;
+    assert!(l.p.told().contains("/pull/4") && !l.p.told().contains("/pull/3"));
     let l = looks(&["Set the sails right"], None).await;
     l.pull(4, "closed", "Set the sails right");
     l.is_not_built("closed without being merged").await;
@@ -131,6 +142,10 @@ async fn what_nobody_can_say_is_built() {
         l.pull(3, "open", "Paint the hull");
         l.p.hub.st().down = hub;
         let t = l.tick().await;
-        assert_eq!(t.started, [l.item.clone()], "{down:?} {hub}: {t:?}");
+        assert_eq!(
+            t.started,
+            std::slice::from_ref(&l.item),
+            "{down:?} {hub}: {t:?}"
+        );
     }
 }

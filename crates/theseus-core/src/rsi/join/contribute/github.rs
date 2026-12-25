@@ -95,6 +95,8 @@ pub struct Pull {
     pub closed: String,
     /// The commit it was merged as.
     pub merged: Option<String>,
+    /// Its text.
+    pub text: String,
 }
 
 /// The entries of one page, and the most pages of one list that are read.
@@ -361,7 +363,7 @@ impl GitHub {
             let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
             let name = text(&v["name"]);
             Word {
-                key: format!("check:{name}@{commit}"),
+                key: format!("check:{}@{commit}", v["id"]),
                 what: "a check that failed",
                 id: v["id"].as_u64().unwrap_or_default(),
                 standing: String::new(),
@@ -480,6 +482,7 @@ fn pull_of(v: &Value) -> Option<Pull> {
             true => Some(text(&v["merge_commit_sha"])?),
             false => None,
         },
+        text: text(&v["body"]).unwrap_or_default(),
     })
 }
 

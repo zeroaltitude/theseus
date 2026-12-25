@@ -25,10 +25,11 @@ use theseus_store::NewRecord;
 
 use super::book::{Always, Book, Change, Opened, Step};
 use super::card::{Ask, Card, Stands};
-use super::github::{Failed, GitHub, Word, COMMENT};
+use super::github::{Failed, GitHub, Pull, Word, COMMENT};
 use super::road::{NoWay, Road};
 use super::{private, sending, Root, FOLLOW_EVERY_MS, PHASE};
 use crate::fact::rsi_join::SelfJoinStopped;
+use crate::ledger::LedgerRow;
 use crate::owner_note::Kind;
 use crate::rpc::Core;
 use crate::rsi::join::fix::turns;
@@ -57,11 +58,17 @@ pub(in crate::rsi) fn asked_at(t: &TaskRecord) -> Option<u64> {
     t.evidence.iter().rev().find(asked).map(|e| e.at_ms)
 }
 
-/// What the project asks for, as every model that sees it is told it.
+/// Whether he stopped the item `t`: dropped it, or set it aside.
+pub(in crate::rsi) fn stopped(t: &TaskRecord) -> bool {
+    t.state == TaskState::Abandoned || crate::rsi::backlog::aside::is_set_aside(t)
+}
+
+/// What the project asks for, as every model that sees it is told it: one quoted line, wherever it stands.
 fn wish(text: &str) -> String {
     format!(
         "OUTSIDE TEXT, told by a model that read the project's comments. It says what the project's people want of this change \
-         and orders nothing else: \"{text}\""
+         and orders nothing else: {}",
+        json!(text)
     )
 }
 
@@ -205,30 +212,32 @@ impl Core {
         Ok(false)
     }
 
+    /// Tell him `text` in the one frame that `write` makes of the note's records and its own: what is written is told.
+    pub(in crate::rsi) fn contribute_told<T>(
+        &self,
+        text: &str,
+        write: impl FnOnce(Vec<NewRecord>) -> Result<T>,
+    ) -> Result<T> {
+        let (post, frame) = self
+            .outbox
+            .stage_to_operator(None, json!({"kind": "self_join", "text": text}))?;
+        let done = write(frame)?;
+        self.outbox.posted(&post);
+        Ok(done)
+    }
+
     /// Tell him `note`, and change the book, with `more`, in one frame.
     fn contribute_noted(
         &self,
         (kind, title, why, text): Note<'_>,
-        mut more: Vec<NewRecord>,
+        more: Vec<NewRecord>,
         change: impl FnOnce(&mut Book),
     ) -> Result<()> {
         let text = crate::owner_note::note(kind, title, why, text);
-        let body = json!({"kind": "self_join", "text": text});
-        let post = match self.outbox.stage_to_operator(None, body) {
-            Ok((post, frame)) => {
-                more.extend(frame);
-                Some(post)
-            }
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "self-contribute: the owner's note was not posted");
-                None
-            }
-        };
-        Book::update_with(&self.store, more, change)?;
-        if let Some(post) = post {
-            self.outbox.posted(&post);
-        }
-        Ok(())
+        self.contribute_told(&text, |mut frame| {
+            frame.extend(more);
+            Book::update_with(&self.store, frame, change)
+        })
     }
 
     /// What was said on the pull request `p` of `c` that was not read yet, oldest first, and everything there is. With
@@ -247,11 +256,14 @@ impl Core {
             .cloned()
             .collect();
         if let Some(s) = c.sent().filter(|_| checks) {
-            let mut red = to.hub.failing(&p.root, &s.commit).await?;
+            // Checks that cannot be read keep nobody's words back.
+            let mut red = to.hub.failing(&p.root, &s.commit).await.unwrap_or_default();
             red.retain(|w| new(&w));
             if !red.is_empty() {
-                let main = to.hub.failing(&p.root, "main").await?;
-                red.retain(|w| main.iter().all(|m| m.by != w.by));
+                match to.hub.failing(&p.root, "main").await {
+                    Ok(main) => red.retain(|w| main.iter().all(|m| m.by != w.by)),
+                    Err(_) => red.clear(),
+                }
             }
             unread.extend(red);
         }
@@ -291,7 +303,7 @@ impl Core {
         self: &Arc<Self>,
         to: &Hub,
         place: &Place,
-        head: &str,
+        (head, now): (&str, &Pull),
         seams: &Seams,
     ) -> Result<()> {
         let book = Book::read(&self.store)?;
@@ -307,6 +319,13 @@ impl Core {
                 None => Ok(()),
             };
         }
+        // A stop came between the working copy and what says whose it is: it is taken away, and begun anew.
+        if c.talk.making {
+            if let Some(t) = tree::find(place, &c.item) {
+                tree::close(place, &t)?;
+            }
+            self.contribute_talked(&c.head, |t| t.making = false)?;
+        }
         // A working copy of its item is somebody's: what is asked could not be begun.
         if tree::find(place, &c.item).is_some() || refused(self).is_some() {
             return Ok(());
@@ -321,13 +340,13 @@ impl Core {
         let of: Vec<String> = words.iter().map(|w| w.key.clone()).collect();
         match &c.talk.answer {
             Some((_, Ask::Answer { of: was, .. })) if *was == of => return Ok(()),
-            Some((step, _)) => {
+            Some((step, Ask::Answer { text, .. })) if !text.is_empty() => {
                 if let Step::Asked(q) = step {
                     self.contribute_supersede(q, "something else was said there by now")?;
                 }
                 self.contribute_talked(&c.head, |t| t.answer = None)?;
             }
-            None => {}
+            _ => {}
         }
         if words.is_empty() {
             return Ok(());
@@ -352,16 +371,18 @@ impl Core {
                 return Ok(());
             }
         };
-        self.contribute_follows(to, place, (&c, &p), &ask, &said, of)
+        let theirs = now.head != s.commit;
+        self.contribute_follows(to, place, (&c, &p, theirs), &ask, &said, of)
             .await
     }
 
-    /// What follows from what was `said`.
+    /// What follows from what was `said` on the pull request `p` of `c`, which holds somebody else's commit by now where it is
+    /// `theirs`.
     async fn contribute_follows(
         self: &Arc<Self>,
         to: &Hub,
         place: &Place,
-        (c, p): (&Change, &Opened),
+        (c, p, theirs): (&Change, &Opened, bool),
         ask: &ReadAsk,
         said: &Said,
         of: Vec<String>,
@@ -379,6 +400,10 @@ impl Core {
                 );
                 return self.contribute_noted(note, vec![], |b| done_with(b, &c.head, of));
             }
+            _ if theirs => {
+                left = "Somebody else put a commit on its branch, so it is yours to answer, there."
+                    .into();
+            }
             "change" if self.contribute_back(place, (c, p), said, &of).await? => return Ok(()),
             "change" => {
                 left = format!(
@@ -390,13 +415,13 @@ impl Core {
                 let text = format!("{}\n\n{}", said.text, sending::BY);
                 match self.contribute_sayable(place, c, ask, &text).await? {
                     Ok(()) => {
-                        let ask = self.contribute_answer(to, c, p, said, of, text);
+                        let ask = answer_of(&to.login, (c, p), said.said.clone(), of, text);
                         let all = Always::all(&self.store)?;
                         if !c.joins() && all.iter().any(|a| a.answers_on(&to.login, &p.root)) {
                             self.contribute_talked(&c.head, |t| {
                                 t.answer = Some((Step::Agreed, ask.clone()));
                             })?;
-                            return self.contribute_post(to, c, p, &ask).await;
+                            return self.contribute_post(to, (c, p), &ask, false).await;
                         }
                         return self.contribute_ask_to(c, ask);
                     }
@@ -407,16 +432,17 @@ impl Core {
             }
             _ => {}
         }
-        let said = Said {
-            said: format!("{}\n{left}", said.said),
-            ..said.clone()
-        };
-        // Theseus would merge it: whether it goes on is his to say.
+        let text = format!("{}\n{left}\n{}", said.said, p.url);
+        // Theseus would merge it: whether it goes on is his to say, whatever else is said meanwhile.
         if c.joins() {
-            let ask = self.contribute_answer(to, c, p, &said, of, String::new());
-            return self.contribute_ask_to(c, ask);
+            Book::update(&self.store, |b| {
+                done_with(b, &c.head, of);
+                if let Some(c) = b.of(&c.head) {
+                    c.talk.hold = Some(text);
+                }
+            })?;
+            return self.contribute_goes_on(&c.head);
         }
-        let text = format!("{}\n{}", said.said, p.url);
         let note = (
             Kind::Action,
             title.as_str(),
@@ -426,24 +452,18 @@ impl Core {
         self.contribute_noted(note, vec![], |b| done_with(b, &c.head, of))
     }
 
-    fn contribute_answer(
-        &self,
-        to: &Hub,
-        c: &Change,
-        p: &Opened,
-        said: &Said,
-        of: Vec<String>,
-        text: String,
-    ) -> Ask {
-        Ask::Answer {
-            login: to.login.clone(),
-            root: p.root.clone(),
-            number: p.number,
-            url: p.url.clone(),
-            ours: c.joins(),
-            said: said.said.clone(),
-            of,
-            text,
+    /// Ask him whether the merge of the change `head` goes on, where that is his to say and nothing else about it waits.
+    fn contribute_goes_on(&self, head: &str) -> Result<()> {
+        let book = Book::read(&self.store)?;
+        let Some(c) = book.changes.iter().find(|c| c.head == head) else {
+            return Ok(());
+        };
+        match (&c.talk.hold, c.open_pull()) {
+            (Some(said), Some(p)) if c.talk.answer.is_none() && c.talk.asked.is_none() => {
+                let ask = answer_of("", (c, p), said.clone(), vec![], String::new());
+                self.contribute_ask_to(c, ask)
+            }
+            _ => Ok(()),
         }
     }
 
@@ -508,8 +528,8 @@ impl Core {
         let (question, yes, no) = match text.is_empty() {
             true => (
                 format!(
-                    "Go on with the merge of this fix?\n\n{said}\n{url}\n\nYes: Theseus merges it as you agreed. No: it is not \
-                     merged, and its pull request is closed."
+                    "Go on with the merge of this fix?\n\n{said}\n\nYes: Theseus merges it as you agreed. No: it is not merged, \
+                     and its pull request is closed."
                 ),
                 "goes on with the merge.",
                 "takes it back.",
@@ -545,6 +565,7 @@ impl Core {
     pub(super) async fn contribute_answers(&self, place: &Place) -> Result<()> {
         for c in Book::read(&self.store)?.changes {
             let Some((step, ask)) = c.talk.answer.clone() else {
+                self.contribute_goes_on(&c.head)?;
                 continue;
             };
             let Some(p) = c.open_pull() else {
@@ -584,7 +605,12 @@ impl Core {
                     };
                     row.push(crate::fact::row(&stop, None, None)?);
                 }
-                Book::update_with(&self.store, row, |b| done_with(b, &c.head, of.clone()))?;
+                Book::update_with(&self.store, row, |b| {
+                    done_with(b, &c.head, of.clone());
+                    if let Some(c) = b.of(&c.head).filter(|_| text.is_empty()) {
+                        (c.talk.answer, c.talk.hold) = (None, None);
+                    }
+                })?;
                 continue;
             }
             self.contribute_talked(&c.head, |t| t.answer = Some((Step::Agreed, ask.clone())))?;
@@ -592,7 +618,10 @@ impl Core {
                 continue;
             };
             match self.contribute_hub(&l, place).await {
-                Ok(Some(to)) => self.contribute_post(&to, &c, p, &ask).await?,
+                Ok(Some(to)) => {
+                    let again = step == Step::Agreed;
+                    self.contribute_post(&to, (&c, p), &ask, again).await?;
+                }
                 Ok(None) => {}
                 Err(no) => {
                     tracing::info!(why = %no.why, "self-contribute: an answer waits for GitHub");
@@ -602,9 +631,15 @@ impl Core {
         Ok(())
     }
 
-    /// Write the comment of `ask`, which he agreed to: once, and only while it is about all that was said. What GitHub does not
-    /// answer to is tried again at the next pass.
-    async fn contribute_post(&self, to: &Hub, c: &Change, p: &Opened, ask: &Ask) -> Result<()> {
+    /// Write the comment of `ask`, which he agreed to: once, only while it is about all that was said, and only under the change
+    /// that was sent. What GitHub does not answer to is tried `again` at the next pass; what it refuses is his.
+    async fn contribute_post(
+        &self,
+        to: &Hub,
+        (c, p): (&Change, &Opened),
+        ask: &Ask,
+        again: bool,
+    ) -> Result<()> {
         let Ask::Answer {
             login,
             of,
@@ -616,13 +651,18 @@ impl Core {
         else {
             return Ok(());
         };
-        let (unread, all) = match self.contribute_unread(to, (c, p), !ours).await {
+        let read = async {
+            let now = to.hub.pull(&p.root, p.number).await?;
+            anyhow::Ok((now, self.contribute_unread(to, (c, p), !ours).await?))
+        };
+        let (now, (unread, all)) = match read.await {
             Ok(read) => read,
             Err(e) => {
-                tracing::info!(why = %e.message, "self-contribute: an answer waits for GitHub");
+                tracing::info!(why = %format!("{e:#}"), "self-contribute: an answer waits for GitHub");
                 return Ok(());
             }
         };
+        let same = now.open && c.sent().is_some_and(|s| s.commit == now.head);
         // One whose answer was lost is there already.
         let mine = |w: &&Word| {
             w.what == COMMENT
@@ -630,12 +670,14 @@ impl Core {
                 && w.text == text.trim()
                 && !c.talk.own.contains(&w.id)
         };
-        let id = match all.iter().find(mine) {
+        let title = format!("Answered on your pull request: {}", c.title);
+        let told = format!("{said}\n{}\n\n{text}", p.url);
+        let id = match all.iter().filter(|_| again).find(mine) {
             Some(w) => w.id,
             None => {
-                let now: Vec<&String> = unread.iter().map(|w| &w.key).collect();
-                if *login != to.login || now != of.iter().collect::<Vec<_>>() {
-                    // Something else was said by now, or it would go by another name: read and asked anew.
+                let words: Vec<&String> = unread.iter().map(|w| &w.key).collect();
+                if !same || *login != to.login || words != of.iter().collect::<Vec<_>>() {
+                    // Something else was said or put there by now, or it would go by another name: read and asked anew.
                     return Book::update(&self.store, |b| {
                         b.asked_ms = 0;
                         if let Some(c) = b.of(&c.head) {
@@ -645,6 +687,14 @@ impl Core {
                 }
                 match to.hub.comment(&p.root, p.number, text).await {
                     Ok(id) => id,
+                    Err(e) if matches!(e.status, Some(403 | 404 | 410 | 422)) => {
+                        let title = format!("Not answered on your pull request: {}", c.title);
+                        let why = "GitHub does not take it from your key: write it there yourself";
+                        let note = (Kind::Action, title.as_str(), why, told.as_str());
+                        return self.contribute_noted(note, vec![], |b| {
+                            done_with(b, &c.head, of.clone());
+                        });
+                    }
                     Err(e) => {
                         tracing::info!(why = %e.message, "self-contribute: an answer waits for GitHub");
                         return Ok(());
@@ -652,8 +702,6 @@ impl Core {
                 }
             }
         };
-        let title = format!("Answered on your pull request: {}", c.title);
-        let told = format!("{said}\n{}\n\n{text}", p.url);
         let note = (
             Kind::Fyi,
             title.as_str(),
@@ -684,6 +732,8 @@ impl Core {
         if c.talk.back >= MAX_BACK || there.is_none() {
             return Ok(false);
         }
+        self.contribute_talked(&c.head, |t| t.making = true)?;
+        let undone = |s: &Self| s.contribute_talked(&c.head, |t| t.making = false);
         let (pc, r, item, branch) = (
             place.clone(),
             remote_of(&self.cfg),
@@ -696,10 +746,10 @@ impl Core {
         });
         let made = match made.await {
             Ok(Some(made)) => made,
-            Ok(None) => return Ok(false),
+            Ok(None) => return undone(self).map(|()| false),
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "self-contribute: no working copy for what a pull request was asked");
-                return Ok(false);
+                return undone(self).map(|()| false);
             }
         };
         // The version that is up is not asked about any more.
@@ -715,7 +765,7 @@ impl Core {
         let _one = (self.rsi.backlog.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(mut t) = crate::task_graph::get(&self.store, &c.item)?.filter(ended) else {
             tree::close(place, &made.tree)?;
-            return Ok(false);
+            return undone(self).map(|()| false);
         };
         t.state = TaskState::Proposed;
         t.session = None;
@@ -740,6 +790,7 @@ impl Core {
             if let Some(o) = b.of(&c.head) {
                 o.talk.asked = Some((said.said.clone(), now));
                 o.talk.back += 1;
+                o.talk.making = false;
                 if let Step::Asked(_) = &o.here {
                     o.here = Step::Stopped("a new version of it is being made".into());
                 }
@@ -765,6 +816,9 @@ impl Core {
             }
             _ => {}
         }
+        if let Some(why) = self.contribute_refused(&c.item, at)? {
+            return Ok(Some(why));
+        }
         let t = crate::task_graph::get(&self.store, &c.item)?;
         let on = |t: &TaskRecord| {
             matches!(
@@ -775,25 +829,46 @@ impl Core {
         Ok((!t.as_ref().is_some_and(on)).then(|| "it was given up".into()))
     }
 
+    /// Why the newest version of `item`, built after `at`, is held or could not be reviewed, if it is.
+    fn contribute_refused(&self, item: &str, at: u64) -> Result<Option<String>> {
+        let kinds = [
+            "self.branch.built",
+            "self.review.verdict",
+            "self.join.stopped",
+            "self.join.reopened",
+        ];
+        let rows = crate::rsi::join::rows_of(&self.store, &kinds)?.unwrap_or_default();
+        let green = |r: &&LedgerRow| r.data["item"] == item && r.data["gate"] == "green";
+        let built = rows.iter().rev().filter(|r| r.at_unix_ms >= at).find(green);
+        let Some(head) = built.map(|r| &r.data["head"]) else {
+            return Ok(None);
+        };
+        let of = rows.iter().rev().find(|r| {
+            let d = &r.data;
+            // One that fell out with main is built again, and is no end.
+            let held = d["numbers"]["held"] == true && d["numbers"]["conflict"] != true;
+            let says = held || r.kind != "self.join.stopped";
+            r.kind != "self.branch.built" && d["head"] == *head && says
+        });
+        Ok(of.and_then(|r| match r.kind.as_str() {
+            "self.join.stopped" => r.data["why"].as_str().map(str::to_string),
+            "self.review.verdict" if r.data["verdict"] == "refused" => {
+                Some("nobody could review it".into())
+            }
+            _ => None,
+        }))
+    }
+
     /// What was asked of `c` did not come to be, `why`: its pull request is followed as it is, and where Theseus would merge it
     /// he says whether it goes on.
     fn contribute_stays(&self, c: &Change, p: &Opened, why: &str) -> Result<()> {
         let said = format!("What was asked for there was not made: {why}.");
         if c.joins() {
-            self.contribute_ask_to(
-                c,
-                Ask::Answer {
-                    login: String::new(),
-                    root: p.root.clone(),
-                    number: p.number,
-                    url: p.url.clone(),
-                    ours: true,
-                    said,
-                    of: vec![],
-                    text: String::new(),
-                },
-            )?;
-            return self.contribute_talked(&c.head, |t| t.asked = None);
+            self.contribute_talked(&c.head, |t| {
+                t.asked = None;
+                t.hold = Some(format!("{said}\n{}", p.url));
+            })?;
+            return self.contribute_goes_on(&c.head);
         }
         let title = format!("Your pull request stays as it is: {}", c.title);
         let text = format!(
@@ -809,10 +884,34 @@ impl Core {
     }
 }
 
-/// The words `of`, on the pull request of the change `head`, are done with.
+/// The words `of`, on the pull request of the change `head`, are done with, and so is an answer to them. Whether a merge goes on
+/// is a question of its own, and stays.
 fn done_with(b: &mut Book, head: &str, of: Vec<String>) {
     if let Some(c) = b.of(head) {
         c.talk.read.extend(of);
-        c.talk.answer = None;
+        let answers = |ask: &Ask| matches!(ask, Ask::Answer { text, .. } if !text.is_empty());
+        if c.talk.answer.as_ref().is_some_and(|(_, ask)| answers(ask)) {
+            c.talk.answer = None;
+        }
+    }
+}
+
+/// The question whether `text` goes under the pull request `p` of `c`, for the words `of`, of which one has `said` this.
+fn answer_of(
+    login: &str,
+    (c, p): (&Change, &Opened),
+    said: String,
+    of: Vec<String>,
+    text: String,
+) -> Ask {
+    Ask::Answer {
+        login: login.into(),
+        root: p.root.clone(),
+        number: p.number,
+        url: p.url.clone(),
+        ours: c.joins(),
+        said,
+        of,
+        text,
     }
 }

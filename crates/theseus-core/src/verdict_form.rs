@@ -416,6 +416,33 @@ mod tests {
         );
     }
 
+    /// Who reads a pull request's comments says what was said, and has a text for an answer and a change alone.
+    #[test]
+    fn an_answerers_form_has_a_text_where_one_goes_out() {
+        let read = |verdict: &str, said: &str, text: &str| {
+            let f = json!({"verdict": verdict, "said": said, "text": text});
+            read(&f, Owed::Answer).map(|f| f.reasons)
+        };
+        assert_eq!(
+            read("answer", "They ask.", " Yes. ").unwrap(),
+            ["They ask.", "Yes."]
+        );
+        assert_eq!(
+            read("person", "They ask.", "I would say no.").unwrap()[1],
+            ""
+        );
+        for (v, said, text) in [
+            ("answer", "They ask.", " "),
+            ("change", "", "Oil it."),
+            ("accept", "They ask.", "x"),
+        ] {
+            assert!(read(v, said, text).is_err(), "{v}");
+        }
+        let more = json!({"verdict": "nothing", "said": "Thanks.", "text": "", "reasons": ["x"]});
+        assert!(super::read(&more, Owed::Answer).is_err());
+        assert_eq!(definition(Owed::Answer)["input_schema"], answer_schema());
+    }
+
     /// A form with a field left out, or one its asker never offered, is no form: `pass` alone is no yes.
     #[test]
     fn a_form_that_is_not_whole_is_not_taken() {

@@ -178,6 +178,7 @@ fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
         (Some(at), true) if at == s.commit => Some(Pushed::Done),
         // What it goes on is still there.
         (Some(at), true) if Some(at) == s.after.as_deref() => None,
+        (None, true) if s.after.is_some() => Some(Pushed::NotFound),
         (None, false) => Some(Pushed::Done),
         (Some(at), false) if at == s.commit => None,
         (None, true) => None,

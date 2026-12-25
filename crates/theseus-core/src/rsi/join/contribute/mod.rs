@@ -98,13 +98,7 @@ impl Core {
     }
 
     /// A line to the owner's DM.
-    pub(in crate::rsi) fn contribute_tell(
-        &self,
-        kind: crate::owner_note::Kind,
-        title: &str,
-        why: &str,
-        text: &str,
-    ) {
+    fn contribute_tell(&self, kind: crate::owner_note::Kind, title: &str, why: &str, text: &str) {
         let text = crate::owner_note::note(kind, title, why, text);
         let told = (|| -> Result<()> {
             let (post, frame) = self
@@ -263,6 +257,31 @@ impl Run<'_> {
         Ok(book.goes_on(&self.b.item, &self.b.head).cloned())
     }
 
+    /// The version this one was to go on, and why it does not: what was asked for on a pull request goes nowhere else.
+    fn goes_nowhere(&self) -> Result<Option<(Change, &'static str)>> {
+        let Some(on) = self.goes_on()? else {
+            return Ok(None);
+        };
+        let stopped = crate::task_graph::get(&self.core.store, &self.b.item)?
+            .is_some_and(|t| talk::stopped(&t));
+        let why = match (on.open_pull().is_some(), stopped) {
+            (false, _) => "its pull request has ended",
+            (true, true) => "you stopped it",
+            (true, false) => return Ok(None),
+        };
+        Ok(Some((on, why)))
+    }
+
+    /// This version is on the pull request of `on`: the question that waited about that one is over.
+    pub(super) fn takes_over(&self, on: &Change) -> Result<()> {
+        match &on.talk.answer {
+            Some((Step::Asked(q), _)) => {
+                (self.core).contribute_supersede(q, "a new version of it is on its pull request")
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// What this pass knows of `c`, written.
     pub(super) fn keep(&self, c: &Change) -> Result<()> {
         Book::update(&self.core.store, |b| b.pass(c))
@@ -367,6 +386,11 @@ impl Run<'_> {
     ) -> Result<Went> {
         if l.keep == Choice::No {
             c.send = Step::Stopped("[contribute] keep is \"no\"".into());
+            return Ok(Went::On);
+        }
+        if let Some((on, why)) = self.goes_nowhere()? {
+            let at = on.pull.map(|p| p.url).unwrap_or_default();
+            self.not_sent(c, why, &format!("Nothing was sent. It was to go on {at}"));
             return Ok(Went::On);
         }
         if !protected.is_empty() {
@@ -573,28 +597,13 @@ impl Run<'_> {
                 .is_some_and(|d| d["public"] == s.commit.as_str()))
     }
 
-    /// The card that asks `ask`: what a yes does, then exactly what is sent.
-    async fn send_card(&self, l: &Road, c: &Change, ask: Ask) -> Result<Card> {
-        let Ask::Send {
-            login,
-            sending: s,
-            body,
-            tests,
-            joins,
-            ..
-        } = &ask
-        else {
-            anyhow::bail!("this card is for a change that is sent");
-        };
-        let (p, sc) = (sending::as_sent(&self.place), s.clone());
-        let (names, diff) = blocking(move || {
-            Ok((
-                sending::diff(&p, &sc, &["--stat"])?,
-                sending::diff(&p, &sc, &[])?,
-            ))
-        })
-        .await?;
-        let whole = diff.lines().count() <= SHOWN_LINES;
+    /// A card's first words, its last, and what a yes does in one line.
+    fn first_words(
+        &self,
+        l: &Road,
+        (s, login): (&Sending, &str),
+        joins: Option<&ours::Joins>,
+    ) -> Result<(String, String, String)> {
         let root = l.root.as_deref().unwrap_or_default();
         let on = self.goes_on()?.filter(|_| s.after.is_some());
         let on = on.map(|on| {
@@ -634,6 +643,38 @@ impl Run<'_> {
                 format!("puts it on {}.", l.home),
             ),
         };
+        let first = match on {
+            Some((url, asked)) => format!(
+                "{first}\n\nIt goes on {url}, whose title and text stay as they are.{asked}"
+            ),
+            None => first,
+        };
+        Ok((first, last, yes))
+    }
+
+    /// The card that asks `ask`: what a yes does, then exactly what is sent.
+    async fn send_card(&self, l: &Road, c: &Change, ask: Ask) -> Result<Card> {
+        let Ask::Send {
+            login,
+            sending: s,
+            body,
+            tests,
+            joins,
+            ..
+        } = &ask
+        else {
+            anyhow::bail!("this card is for a change that is sent");
+        };
+        let (p, sc) = (sending::as_sent(&self.place), s.clone());
+        let (names, diff) = blocking(move || {
+            Ok((
+                sending::diff(&p, &sc, &["--stat"])?,
+                sending::diff(&p, &sc, &[])?,
+            ))
+        })
+        .await?;
+        let whole = diff.lines().count() <= SHOWN_LINES;
+        let (first, last, yes) = self.first_words(l, (s, login), joins.as_deref())?;
         let shown = match whole {
             true => format!("The change, whole:\n\n```diff\n{diff}\n```"),
             false => format!(
@@ -649,12 +690,6 @@ impl Run<'_> {
             move || sending::by_of(&p, &s)
         })
         .await?;
-        let first = match on {
-            Some((url, asked)) => format!(
-                "{first}\n\nIt goes on {url}, whose title and text stay as they are.{asked}"
-            ),
-            None => first,
-        };
         let tests: String = (tests.0.iter())
             .map(|t| format!("\n- {}: {}", t.test, t.why))
             .collect();
@@ -706,7 +741,9 @@ impl Run<'_> {
         if !self.phase("push") {
             return Ok(Went::Waits);
         }
-        let known = self.goes_on()?.and_then(|on| on.pull).map(|p| p.number);
+        let on = self.goes_on()?.filter(|_| s.after.is_some());
+        let known = on.as_ref().and_then(|on| on.pull.as_ref());
+        let known = known.or(c.pull.as_ref()).map(|p| p.number);
         let up = offer::put_up(l, w, &self.place, (&s, &body), (known, None)).await?;
         let root = l.root.clone().unwrap_or_default();
         match up {
@@ -728,6 +765,9 @@ impl Run<'_> {
                     ..Opened::of(&root, &p)
                 });
                 c.send = Step::Done;
+                if let Some(on) = &on {
+                    self.takes_over(on)?;
+                }
                 // Written before it is told: the version before it hands the pull request over in this very frame.
                 self.keep(c)?;
                 self.core.contribute_look_soon()?;
@@ -1375,96 +1415,90 @@ impl Core {
                 continue;
             };
             if c.joins() {
-                match now.open {
-                    true => self.contribute_hear(&to, &place, &c.head, seams).await?,
-                    // Nothing more is waited for: the join finds how it ended.
-                    false => Book::update(&self.store, |b| {
-                        if let Some(c) = b.of(&c.head) {
-                            (c.talk.asked, c.talk.answer) = (None, None);
-                        }
-                    })?,
+                if now.open {
+                    self.contribute_hear(&to, &place, (&c.head, &now), seams)
+                        .await?;
+                    continue;
                 }
+                // Nothing more is waited for: the join finds how it ended.
+                Book::update(&self.store, |b| {
+                    if let Some(c) = b.of(&c.head) {
+                        c.pull = Some(Opened::of(&p.root, &now));
+                        (c.talk.asked, c.talk.hold) = (None, None);
+                    }
+                })?;
                 continue;
             }
-            let state = match (now.open, now.merged) {
-                (_, Some(m)) => PullState::Accepted(m),
+            match (now.open, now.merged.clone()) {
+                (_, Some(m)) => self.contribute_over(&c, &p, PullState::Accepted(m))?,
+                (false, None) => self.contribute_over(&c, &p, PullState::Declined)?,
                 (true, None) => {
                     Book::update(&self.store, |b| {
                         b.of(&c.head).map(|o| o.pull = c.pull.clone())
                     })?;
-                    self.contribute_hear(&to, &place, &c.head, seams).await?;
-                    continue;
+                    self.contribute_hear(&to, &place, (&c.head, &now), seams)
+                        .await?;
                 }
-                (false, None) => PullState::Declined,
-            };
-            let accepted = matches!(state, PullState::Accepted(_));
-            let of_c = |b: &mut Book, change: &dyn Fn(&mut Change)| {
-                if let Some(c) = b.of(&c.head) {
-                    change(c);
-                }
-            };
-            Book::update(&self.store, |b| {
-                of_c(b, &|c| {
-                    c.pull = Some(Opened {
-                        state: state.clone(),
-                        ..p.clone()
-                    });
-                    c.talk.asked = None;
-                });
-                // The root has it, so no version of it has a place of its own here.
-                if accepted {
-                    b.replaces(&c.head);
-                }
-            })?;
-            // The version in use may be one before the one that was declined.
-            let mut c = c;
-            if !accepted && !c.in_line() {
-                let all = Book::read(&self.store)?.changes;
-                let used = |o: &Change| !c.item.is_empty() && o.item == c.item && o.in_line();
-                if let Some(o) = all.into_iter().rev().find(used) {
-                    c = o;
-                }
-            }
-            let of_c = |b: &mut Book, change: &dyn Fn(&mut Change)| {
-                if let Some(c) = b.of(&c.head) {
-                    change(c);
-                }
-            };
-            match (accepted, c.in_line()) {
-                (true, _) => self.contribute_tell(
-                    crate::owner_note::Kind::Fyi,
-                    &format!("Your fix is in the shared Theseus: {}", c.title),
-                    "the project accepted it",
-                    &format!("Thank you. {}", p.url),
-                ),
-                (false, true) => {
-                    let q = self.contribute_ask(&Card {
-                        ask: Ask::Keep {
-                            head: c.head.clone(),
-                        },
-                        branch: c.branch.clone(),
-                        head: c.head.clone(),
-                        item: c.item.clone(),
-                        title: c.title.clone(),
-                        question: format!(
-                            "{} did not take this fix. Go on using it here?\n\n{}\n\nWhy is on GitHub: {}\n\nYes: your \
-                             Theseus keeps it. No: it is left out at the next build.",
-                            p.root, c.title, p.url
-                        ),
-                        protected: String::new(),
-                        yes: "keeps it in your Theseus.".into(),
-                        no: "leaves it out at the next build.".into(),
-                    })?;
-                    Book::update(&self.store, |b| of_c(b, &|c| c.kept = Some(q.clone())))?;
-                }
-                (false, false) => self.contribute_tell(
-                    crate::owner_note::Kind::Fyi,
-                    &format!("Not taken: {}", c.title),
-                    "the project closed the pull request",
-                    &format!("Why is on GitHub: {}", p.url),
-                ),
             }
         }
+        Ok(())
+    }
+
+    /// The pull request `p` of a contributor's change `c` came to its end: told, and acted on.
+    fn contribute_over(&self, c: &Change, p: &Opened, state: PullState) -> Result<()> {
+        let accepted = matches!(state, PullState::Accepted(_));
+        Book::update(&self.store, |b| {
+            if let Some(c) = b.of(&c.head) {
+                c.pull = Some(Opened { state, ..p.clone() });
+            }
+            // The root has it, so no version of it has a place of its own here.
+            if accepted {
+                b.replaces(&c.head);
+            }
+        })?;
+        // The version in use may be one before the one that was declined.
+        let all = Book::read(&self.store)?.changes.into_iter().rev();
+        let same = |o: &Change| o.head == c.head || (!c.item.is_empty() && o.item == c.item);
+        let used = all.filter(same).find(Change::in_line);
+        let (kind, title, why, text) = match (accepted, used) {
+            (true, _) => (
+                crate::owner_note::Kind::Fyi,
+                format!("Your fix is in the shared Theseus: {}", c.title),
+                "the project accepted it",
+                format!("Thank you. {}", p.url),
+            ),
+            (false, Some(c)) => {
+                let q = self.contribute_ask(&Card {
+                    ask: Ask::Keep {
+                        head: c.head.clone(),
+                    },
+                    branch: c.branch.clone(),
+                    head: c.head.clone(),
+                    item: c.item.clone(),
+                    title: c.title.clone(),
+                    question: format!(
+                        "{} did not take this fix. Go on using it here?\n\n{}\n\nWhy is on GitHub: {}\n\nYes: your \
+                         Theseus keeps it. No: it is left out at the next build.",
+                        p.root, c.title, p.url
+                    ),
+                    protected: String::new(),
+                    yes: "keeps it in your Theseus.".into(),
+                    no: "leaves it out at the next build.".into(),
+                })?;
+                return Book::update(&self.store, |b| {
+                    if let Some(c) = b.of(&c.head) {
+                        c.kept = Some(q);
+                    }
+                });
+            }
+            (false, None) => (
+                crate::owner_note::Kind::Fyi,
+                format!("Not taken: {}", c.title),
+                "the project closed the pull request",
+                format!("Why is on GitHub: {}", p.url),
+            ),
+        };
+        self.contribute_tell(kind, &title, why, &text);
         Ok(())
     }
 

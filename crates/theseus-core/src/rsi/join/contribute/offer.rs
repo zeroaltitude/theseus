@@ -59,6 +59,7 @@ pub async fn put_up(
         // on a pull request goes on that one alone.
         let there = match (known, again.filter(|_| s.after.is_none())) {
             (Some(n), None) => hub.pull(root, n).await.map(Some),
+            (None, None) if s.after.is_some() => Ok(None),
             _ => hub.pull_from(root, from.0, from.1).await,
         };
         found = match there {
@@ -71,6 +72,7 @@ pub async fn put_up(
             Some(p) if !p.open && (s.after.is_some() || again != Some(p.closed.as_str())) => {
                 return Ok(Up::Closed(p.clone()))
             }
+            // None is opened in its place, and no other is taken for it.
             None if s.after.is_some() => {
                 return Ok(Up::Unknown(Failed {
                     message: "GitHub does not know the pull request it goes on".into(),
@@ -349,7 +351,12 @@ impl Core {
                 );
             }
             if let Some(now) = now {
-                let text = format!("{body}\n\n---\n\n{}", end.line());
+                // The text of one that this only went on is somebody's by now.
+                let body = if s.after.is_some() { &now.text } else { body };
+                let text = match body.ends_with(&end.line()) {
+                    true => body.clone(),
+                    false => format!("{body}\n\n---\n\n{}", end.line()),
+                };
                 let told = match end {
                     // GitHub shows it merged a little after main moved. A branch that goes before that would close it.
                     End::In(_) | End::Hand if now.open => return Ok(false),

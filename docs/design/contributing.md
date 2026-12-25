@@ -49,16 +49,21 @@ its form and is given nothing that is not public. What it says is one of four:
 
 - *nothing*: he is told the sentence. *Person*: he is told that it is his.
 - *Answer*: the comment is checked as a change is, and is a card (`Ask::Answer`), whose question names the account and the words
-  it answers. They are read once more before it is sent: other words, another question. Its "always" is a record of its own.
+  it answers. They are read once more before it is sent: other words, or another commit on the branch, and it is asked anew. What
+  GitHub refuses is his to write. Its "always" is a record of its own.
 - *Change*: `contribute_back` gives the item back to its builder in a working copy with the change and main merged in, as
   `join/moved.rs` does, and the change comes the whole road again. The wish is told every model that sees it as outside text.
-  The builder has tools, and that is meant: the people it comes from decide what every build here starts from anyway.
+  The builder has tools, and that is meant: the people it comes from decide what every build here starts from anyway. It goes
+  back five times at most.
 
 The next version goes on the first (`Sending::after`): one more commit on the same branch, by a lease on the one that is there, on
 that pull request alone, whose title and text stay as they are. `Book::pass` hands the pull request over, with what was read of
 it, in the frame that writes the new one as there. A commit made for sending is on no branch of the clone, so
-`refs/theseus/sent/` keeps it. Where Theseus merges the change itself, main does not move past an unread word, and a change
-whose talk waits (`Talk::waits`) is passed over by the join and by the tidy.
+`refs/theseus/sent/` keeps it. What was asked for on a pull request goes nowhere else: once that is closed, or he stopped the
+item, the new version is not sent. Where Theseus merges the change itself, main does not move past an unread word, a change whose
+talk waits (`Talk::waits`) is passed over by the join and by the tidy, and where it is his to say whether the merge goes on
+(`Talk::hold`) only his answer to that question ends the wait. What is written and what he is told of it are one frame
+(`contribute_told`).
 
 **Before a build** (`rsi/pipeline/at_root.rs`, issue 160) the root is asked for the same fault: open pull requests, the last ones that were
 closed unmerged, and the commits on main that the running Theseus does not hold. The judge says which one mends it

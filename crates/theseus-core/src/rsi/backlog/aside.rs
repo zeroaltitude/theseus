@@ -77,9 +77,15 @@ impl Work {
 pub(crate) const AT_ROOT: &str = "at-root:";
 
 impl crate::rpc::Core {
-    /// Set `item` aside because the root has it at `address`, which `note` says: it stands as one the owner set aside, so his
+    /// Set `item` aside because the root has it at `address`, which `note` says, with what he is `told` of it in the same frame: it stands as one the owner set aside, so his
     /// `self retry` brings it back, and it is built then. False when it is not waiting for its build any more.
-    pub(crate) fn self_at_root(&self, item: &str, address: &str, note: &str) -> Result<bool> {
+    pub(crate) fn self_at_root(
+        &self,
+        item: &str,
+        address: &str,
+        note: &str,
+        told: Vec<theseus_store::NewRecord>,
+    ) -> Result<bool> {
         let _one = (self.rsi.backlog.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut w = self.backlog_work()?;
         let now = w.now;
@@ -98,7 +104,7 @@ impl crate::rpc::Core {
             at_ms: now,
         });
         w.set_aside_item(item, "self-pipeline", Some(note))?;
-        self.backlog_write(&mut w)?;
+        self.backlog_write_with(&mut w, told)?;
         Ok(true)
     }
 }

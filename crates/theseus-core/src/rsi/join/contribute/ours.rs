@@ -386,6 +386,7 @@ impl Run<'_> {
             Up::There(p) => {
                 // The version it goes on is not joined any more: this one is, in its place.
                 if let Some(on) = on {
+                    self.takes_over(&on)?;
                     self.core.rec(None).record(&SelfJoinStopped {
                         branch: on.branch,
                         head: on.head,
@@ -436,6 +437,10 @@ impl Run<'_> {
                 return Ok(None);
             }
         };
+        // What goes on the pull request of another version ends here, and that one is followed on.
+        if s.after.is_some() {
+            c.send = Step::Stopped(held.clone());
+        }
         self.keep(c)?;
         self.hold(
             PHASE,
