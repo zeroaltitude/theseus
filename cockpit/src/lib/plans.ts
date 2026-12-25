@@ -2,7 +2,7 @@
 // says and what to send. One call does them all, `project.act`; the daemon judges it and says what came of it, in the
 // words every surface shows. What was not done by his own hand is told him (`project.changes`), with Undo.
 // Pure: test/plans.test.ts.
-import type { PlanAct, PlanActParams, PlanAsk, PlanChange, PlanPlace, ProjectInfo, Shelf, StageOffer, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
+import type { PlanAct, PlanActParams, PlanAsk, PlanChange, PlanPlace, ProjectInfo, Shelf, StageOffer, TaskListResult, TaskRecord, TaskStage } from '../protocol.gen/index.ts'
 
 /** The word for ending a task that is not done: the daemon's one line (`theseus_protocol::plan::DROP`). */
 import { DROP, OFFER_WORD } from '../protocol.gen/PlanWords.ts'
@@ -94,6 +94,19 @@ export function addAct(to: string, line: string, milestone = false, owner?: 'own
   const title = line.trim()
   if (!title || [...title].length > TITLE_MAX) return null
   return { do: 'add', to, title, ...(milestone ? { milestone: true } : {}), ...(owner ? { owner } : {}) } as unknown as PlanAct
+}
+
+/** Whether a task that is nobody's is taken by Theseus itself in its turn: its project lets it. */
+export function takenBy(r: TaskRecord, more: TaskListResult['more'], records: readonly TaskRecord[]): boolean {
+  // The daemon leaves `kind` out for a plain task.
+  if (r.owner !== 'agent' || (r.kind ?? 'item') !== 'item') return false
+  const by = new Map(records.map((x) => [x.id, x]))
+  let at = r.parent
+  for (let i = 0; at && i < 64; i++) {
+    if (more?.[at]?.takes) return true
+    at = by.get(at)?.parent
+  }
+  return false
 }
 
 /** The call for an act: with the version of each task it names as this page shows it, so that one that has moved on

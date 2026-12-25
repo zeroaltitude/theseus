@@ -1,7 +1,8 @@
 // What a task has beside its words (GitHub issue 157): the form's draft, and the patch an edit sends.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import type { TaskRecord } from '../src/protocol.gen/index.ts'
+import type { TaskListResult, TaskRecord } from '../src/protocol.gen/index.ts'
+import { takenBy } from '../src/lib/plans.ts'
 import { badLink, linksOf, moreDraftOf, morePatchOf, waitTargets } from '../src/lib/planmore.ts'
 
 test('what was left alone is not sent, and what was emptied is cleared', () => {
@@ -26,4 +27,12 @@ test('a task waits for no part of itself, no whole it is in, and nothing that wa
   assert.deepEqual(waitTargets(all[1], all, '', []).map((x) => x.id), ['rope'])
   assert.deepEqual(waitTargets(all[1], all, 'buy  ROPE', []).map((x) => x.id), ['rope'])
   assert.deepEqual(waitTargets(all[1], all, '', ['rope']), [])
+})
+
+test('a task that is nobody’s is begun by Theseus where its project lets it, and nowhere else', () => {
+  // As the daemon writes them: a plain task has no `kind`.
+  const t = (id: string, parent?: string, over = {}) => ({ id, parent, owner: 'agent', state: 'accepted', title: id, ...over }) as unknown as TaskRecord
+  const records = [t('p', undefined, { kind: 'project' }), t('m', 'p', { kind: 'milestone' }), t('a', 'm'), t('b', 'p', { owner: 'owner' }), t('c', 'q')]
+  const more = { p: { takes: { id: 'x', budget_micros: 1, at_once: 1, at_ms: 1 } } } as unknown as TaskListResult['more']
+  assert.deepEqual(records.map((r) => takenBy(r, more, records)), [false, false, true, false, false])
 })

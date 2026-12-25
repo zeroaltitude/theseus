@@ -107,12 +107,29 @@ impl Core {
         Ok(ProjectItemsResult {
             project: project.id.clone(),
             title: project.title.clone(),
-            items: items::list(&tasks, &project.id, p.all)
-                .into_iter()
-                .cloned()
-                .collect(),
+            items: self.items_in_order(&tasks, &project.id, p.all)?,
             changed: None,
         })
+    }
+
+    /// The items of `project`: the open ones in the order they come, as everywhere, then with `all` the others, oldest first.
+    fn items_in_order(
+        &self,
+        tasks: &[TaskRecord],
+        project: &str,
+        all: bool,
+    ) -> Result<Vec<TaskRecord>, RpcFailure> {
+        let beside = crate::project::more::Beside::read(&self.store)?;
+        let order = crate::project::next::ordered(tasks, &beside, Some(project));
+        let at = |t: &TaskRecord| {
+            order
+                .iter()
+                .position(|id| *id == t.id)
+                .unwrap_or(usize::MAX)
+        };
+        let mut rows = items::list(tasks, project, all);
+        rows.sort_by_key(|t| (t.state.is_closed(), at(t)));
+        Ok(rows.into_iter().cloned().collect())
     }
 
     /// The open list as it now stands, and the item that changed.
@@ -130,10 +147,7 @@ impl Core {
         Ok(ProjectItemsResult {
             project: project.to_string(),
             title,
-            items: items::list(&tasks, project, false)
-                .into_iter()
-                .cloned()
-                .collect(),
+            items: self.items_in_order(&tasks, project, false)?,
             changed,
         })
     }

@@ -75,8 +75,9 @@ test('Theseus takes a project’s next task by itself: the sum and the tasks by 
   assert.match(await text(`${ACTS} .pl-said`), /worked on by Theseus by itself now, 2 tasks at a time, for up to \$12\.00 in all/)
   await press(ACTS, 'Theseus takes the next…')
   await b.until(`document.querySelector('[data-testid="take-next"]')?.innerText.includes('$0.00 of $12.00 spent')`)
+  await b.until(`[...document.querySelectorAll('[data-testid="take-next"] button')].some((x) => x.innerText === 'Not any more' && !x.disabled)`)
   await press('[data-testid="take-next"]', 'Not any more')
-  await b.until(`document.querySelector('${ACTS} .pl-said')?.innerText.includes('any more')`)
+  await b.until(`document.querySelector('${ACTS} .pl-said')?.innerText.includes('no more tasks by itself')`)
   assert.deepEqual(sent()[1], { do: 'take', id: 'tsk_tide' })
 }))
 

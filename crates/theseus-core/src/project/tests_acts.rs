@@ -1552,6 +1552,37 @@ fn an_undo_after_a_new_order_leaves_what_stands_in_it() {
     assert_eq!(at("rope").as_deref(), Some("tsk_harbour"));
 }
 
+/// KEY (review 4): a yes he gave after an act is not taken back with it, and what he put before another in a place that an undo
+/// takes it from does not stand there when it comes again.
+#[test]
+fn an_undo_takes_back_no_yes_and_no_place_it_did_not_give() {
+    let mut r = rig();
+    let named = r.act(retitle("harbour", "The outer harbour"), &his()).undo;
+    r.act(add("tsk_harbour", "Lamp"), &his());
+    r.act(undo(named), &his());
+    let lamp = r.tasks.iter().find(|t| t.title == "Lamp").unwrap().clone();
+    assert!(crate::project::kept::has_yes(&r.store, &lamp, "tsk_harbour").unwrap());
+    // Nor is one taken back with how many go at once, which leaves the budget what it was.
+    let take = |usd: Option<f64>, at_once: Option<u32>| A::Take {
+        id: "tsk_harbour".into(),
+        budget_usd: usd,
+        at_once,
+        tasks: None,
+    };
+    r.act(take(Some(5.0), None), &his());
+    let two = r.act(take(None, Some(2)), &his()).undo;
+    r.act(undo(two), &his());
+    assert_eq!(r.more("harbour").takes.unwrap().at_once, 1);
+    let lamp = r.tasks.iter().find(|t| t.title == "Lamp").unwrap().clone();
+    assert!(crate::project::kept::has_yes(&r.store, &lamp, "tsk_harbour").unwrap());
+    let away = r.act(to(&["chart"], "inbox"), &his()).undo;
+    r.act(before("depths", "rope"), &his());
+    r.act(to(&["depths"], "chart"), &his());
+    r.act(undo(away), &his());
+    let inbox = crate::project::more::order_of(&r.store, INBOX).unwrap().ids;
+    assert!(!inbox.contains(&"tsk_depths".to_string()), "{inbox:?}");
+}
+
 /// KEY (review 3): the same where what is in the task stood in his order, and not the task itself.
 #[test]
 fn an_undo_after_a_new_order_leaves_a_task_whose_part_stood_in_it() {
@@ -1565,7 +1596,7 @@ fn an_undo_after_a_new_order_leaves_a_task_whose_part_stood_in_it() {
         .id
         .clone();
     let order = A::Order {
-        id: buoys.clone(),
+        id: buoys,
         before: Some("tsk_depths".into()),
         after: None,
     };

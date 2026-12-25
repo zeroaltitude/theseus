@@ -54,12 +54,12 @@ fn moved(
         return Some("added".into());
     }
     // Work on it is a run under it that was at work in these days.
-    let worked = runs.iter().any(|(r, _)| {
+    let worked = runs.iter().any(|(r, spent)| {
         let rec = all
             .iter()
             .find(|x| x.session.as_deref() == Some(r.task_id.as_str()));
         rec.is_some_and(|x| x.parent.as_deref() == Some(&t.id))
-            && r.ended_at_ms.is_none_or(|e| e >= since)
+            && (spent.is_some() || r.ended_at_ms.is_some_and(|e| e >= since))
     });
     match () {
         () if worked => Some("worked on".into()),
@@ -171,8 +171,8 @@ fn lines(w: &WeekResult, now_ms: u64, most: usize) -> String {
         _ if w.cost_unknown => "\n\nWhat it cost cannot be read just now.".to_string(),
         0 => "\n\nIt cost nothing.".to_string(),
         n => format!(
-            "\n\nIt cost {}: {n} {} of Theseus's {} at work in it.",
-            theseus_kernel::usd(w.cost_micros),
+            "\n\nIt cost ${:.2}: {n} {} of Theseus's {} at work in it.",
+            theseus_kernel::micros_to_usd(w.cost_micros),
             if n == 1 { "run" } else { "runs" },
             if n == 1 { "was" } else { "were" },
         ),
