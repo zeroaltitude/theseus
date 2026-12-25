@@ -580,6 +580,44 @@ async fn a_join_past_the_window_is_not_watched() {
     assert_eq!(r.upstream_main(), m);
 }
 
+/// An undo nobody asked for, which takes a test away: no review reads it, so the owner is asked, with the test's name.
+/// His own word carries it out.
+#[tokio::test]
+async fn an_automatic_undo_that_takes_a_test_away_asks_the_owner() {
+    let r = rig(SelfMode::Act);
+    let guard = "import subprocess, sys\n\
+        a = sys.argv\n\
+        repo, base, head = (a[a.index(k) + 1] for k in ('--repo', '--base', '--head'))\n\
+        gone = subprocess.run(['git', '-C', repo, 'diff', '--no-renames', '--diff-filter=D', '--name-only', base, head], capture_output=True, text=True).stdout.split()\n\
+        for g in gone: print(f'keel: test: {g}:1: test-removed: holds')\n\
+        print(f'keel: tests named: {len(gone)}')\n";
+    r.land("guard", &[("scripts/keel-guard.py", guard)]);
+    let m = r.land(
+        "add-fix",
+        &[
+            ("broken.txt", "red\n"),
+            ("tests/fix.sh", "test -f fix.txt\n"),
+        ],
+    );
+    r.joined("add-fix", &m);
+    r.red("gate", &m);
+    let pass = r.pass().await;
+    assert!(pass.reverted.is_empty(), "{pass:?}");
+    assert_eq!(r.upstream_main(), m, "nothing was pushed");
+    let posts = r.posts();
+    assert!(posts.last().unwrap().contains("tests/fix.sh"), "{posts:?}");
+    assert_eq!(r.rows("self.join.stopped")[0]["phase"], "keel");
+    let his = SelfRevertParams {
+        merge: m.clone(),
+        ..Default::default()
+    };
+    let done = r
+        .core
+        .self_revert(&his, &Answerer::from("the CLI"), &r.seams());
+    done.await.unwrap();
+    assert_eq!(r.rows("self.reverted").len(), 1);
+}
+
 /// A revert that would itself trip the keel goes to the owner's card: the
 /// gate on the revert says so, nothing is pushed, and the change stays on main.
 #[tokio::test]

@@ -874,9 +874,14 @@ async fn a_yes_stands_for_the_answers_its_card_showed() {
     let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
     let (branch, head) = p.r.seed("trim-the-sails", PROVED, SONNET);
     p.pass().await;
+    let agreed = serde_json::from_value(p.card("send").input["what"].clone()).unwrap();
     p.answer("send", true);
-    p.hub.st().down = true;
-    p.pass().await;
+    // Theseus stops between the yes and the push, as the book then stands.
+    Book::update(&p.r.core.store, |b| {
+        b.changes[0].send = Step::Agreed;
+        b.changes[0].agreed = Some(agreed);
+    })
+    .unwrap();
     let row = p.r.rows("self.review.verdict").pop().unwrap();
     let text = |k: &str| row[k].as_str().unwrap().to_string();
     let again = crate::fact::rsi_join::SelfReviewVerdict {
@@ -899,7 +904,6 @@ async fn a_yes_stands_for_the_answers_its_card_showed() {
         public: None,
     };
     p.r.core.rec(None).record(&again);
-    p.hub.st().down = false;
     p.pass().await;
     assert!(p.hub.st().pulls.is_empty() && p.fork_branches().is_empty());
     let card = p.card("send").reason;

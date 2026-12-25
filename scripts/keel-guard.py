@@ -640,7 +640,22 @@ CFG_TEST = re.compile(r"#(!?)\[\s*cfg\(\s*(?:test|(?:all|any)\s*\([^\]]*\btest\b
 MOD_LINE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+\w+;$")
 
 
-ATTRIBUTES = re.compile(r"(?:#\[[^\n]*\]\s*)+$")
+def stacks(src):
+    """Where each Rust attribute's stack begins: the first of those above one item, whatever comments stand between."""
+    out, first, at, depth = {}, None, None, 0
+    for m in RUST_TOKEN.finditer(src):
+        p = m.group("punct")
+        if at is not None:
+            depth += {"[": 1, "]": -1}.get("[" if m.group("attr") else p, 0)
+            if depth == 0:
+                at = None
+        elif m.group("attr") == "#[":
+            first = m.start() if first is None else first
+            at, depth = m.start(), 1
+            out[at] = first
+        elif p or m.group("attr"):
+            first = None
+    return out
 
 
 def cfg_test_spans(src):
@@ -648,22 +663,34 @@ def cfg_test_spans(src):
     closing brace."""
     if any(m.group(1) for m in CFG_TEST.finditer(src)):
         return [(0, len(src))]
-    out = []
+    out, above = [], stacks(src)
     for m in CFG_TEST.finditer(src):
         depth = 0
         for t in RUST_TOKEN.finditer(src, m.end()):
             p = "[" if t.group("attr") else t.group("punct")
             depth += {"{": 1, "[": 1, "}": -1, "]": -1}.get(p, 0)
             if depth == 0 and p in (";", "}"):
-                above = ATTRIBUTES.search(src, 0, m.start())
-                out.append((above.start() if above else m.start(), t.end()))
+                out.append((above.get(m.start(), m.start()), t.end()))
                 break
     return out
 
 
-def tests_of(path, src):
+def for_tests_alone(tree, path):
+    """Whether a Rust file is a module its parent compiles for tests alone, whatever its name is."""
+    where, name = os.path.split(path[:-len(".rs")])
+    if name in ("mod", "lib", "main"):
+        where, name = os.path.split(where)
+    said = re.compile(rf"\bmod\s+{re.escape(name)}\s*;")
+    for parent in (f"{where}/mod.rs", f"{where}/lib.rs", f"{where}/main.rs", f"{where}.rs"):
+        src = tree.old(parent)
+        if src and any(said.search(src, a, b) for a, b in cfg_test_spans(src)):
+            return True
+    return False
+
+
+def tests_of(path, src, alone=False):
     """The tests of `path`'s text, and the lines of its test code outside them: the whole file's where it is a test's,
-    else what a Rust source compiles for tests alone."""
+    else what a Rust source compiles for tests alone (`alone`: the whole of it)."""
     if src is None:
         return {}, []
     if TS_TEST_FILE.search(path):
@@ -675,7 +702,7 @@ def tests_of(path, src):
         tests, code, strip = parse_python(src), src, str
     else:
         return {}, []
-    whole = any(place.search(path) for place in (TS_TEST_FILE, TEST_FILE, TEST_PLACE))
+    whole = alone or any(place.search(path) for place in (TS_TEST_FILE, TEST_FILE, TEST_PLACE))
     spans = [(0, len(code))] if whole else cfg_test_spans(code) if path.endswith(".rs") else []
     rest = []
     for a, b in spans:
@@ -705,7 +732,8 @@ def tests_named(tree, paths):
                 gone = "removed" if tree.new(path) is None else "changed"
                 out.append(("test-input", path, 1, f"a file tests or checks read, {gone}"))
             continue
-        (old, before), (new, after) = tests_of(path, tree.old(path)), tests_of(path, tree.new(path))
+        alone = path.endswith(".rs") and for_tests_alone(tree, path)
+        (old, before), (new, after) = (tests_of(path, src, alone) for src in (tree.old(path), tree.new(path)))
         base.update({(path, k): v for k, v in old.items()})
         head.update({(path, k): v for k, v in new.items()})
         if beside_changed(before, after):

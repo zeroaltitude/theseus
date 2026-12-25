@@ -662,6 +662,9 @@ class NonFindings(Case):
                "    }\n    #[test]\n    fn holds() {\n        assert!(1 < bound());\n    }\n}\nfn b() {}\n")
         base = {"crates/demo/src/far.rs": lib, "crates/demo/src/tests_far.rs": "fn only_helpers() {}\n",
                 "crates/demo/src/tests_push/warts.rs": "fn listed() {\n    assert_eq!(1, all().len());\n}\n",
+                "crates/demo/src/mod.rs": "#[cfg(test)]\nmod trials;\nmod plain;\n",
+                "crates/demo/src/trials.rs": "fn holds() {\n    assert!(true);\n}\n",
+                "crates/demo/src/plain.rs": "fn plain() {}\n",
                 "scripts/test_config.py": "TEXT = \"\"\"\n# default-filter = 'none'\nretries = 0\n\"\"\"\n",
                 "crates/demo/src/tests_wait.rs": "fn wait() {\n    assert!(t0.elapsed() < LIMIT);\n}\n",
                 "crates/demo/fixtures/golden/a.json": "{\"n\": 1}\n", "scripts/smoke.sh": "test 3 = 3\n"}
@@ -671,6 +674,8 @@ class NonFindings(Case):
         cases = {
             "a suite no longer compiled": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests_far;\n", "")),
             "a suite for one system": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests_far;\n", "#[cfg(target_os = \"macos\")]\n#[cfg(test)]\nmod tests_far;\n")),
+            "a suite for one system, and why": ("test-helpers", far, sub(lib, "#[cfg(test)]\nmod tests_far;\n", "#[cfg(\n    target_os = \"macos\"\n)] // a Mac's own\n/* so */\n#[cfg(test)]\nmod tests_far;\n")),
+            "a helper in a test module of any name": ("test-helpers", "crates/demo/src/trials.rs", "fn holds() {}\n"),
             "a check in a directory of tests": ("test-helpers", "crates/demo/src/tests_push/warts.rs", "fn listed() {}\n"),
             "a line of a text a test reads": ("test-helpers", "scripts/test_config.py", "TEXT = \"\"\"\nretries = 0\n\"\"\"\n"),
             "a wait nobody bounds": ("test-helpers", "crates/demo/src/tests_wait.rs", "fn wait() {\n    // assert!(t0.elapsed() < LIMIT);\n}\n"),
@@ -690,6 +695,8 @@ class NonFindings(Case):
             with self.subTest(name):
                 self.repo.git("checkout", "-q", "-B", "lane", "main")
                 self.assertUnnamed({far: text})
+        self.repo.git("checkout", "-q", "-B", "lane", "main")
+        self.assertUnnamed({"crates/demo/src/plain.rs": "fn plain() { a() }\n"})
 
     def test_a_test_added_is_not_named(self):
         self.assertUnnamed({"crates/demo/src/lib.rs": sub(LIB, "    fn helper()", "    #[test]\n    fn more() {\n"

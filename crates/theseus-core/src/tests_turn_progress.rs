@@ -1355,6 +1355,41 @@ fn dm_rig(script: impl FnOnce(&Path) -> Vec<Scripted>) -> Rig {
     })
 }
 
+/// A message that doubts and promises: the doubt's note goes first, and gets no word back. The message is still the
+/// turn's last, and its promise is held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_doubt_note_answered_with_nothing_leaves_the_promise_standing() {
+    let jev = jev_reads(&[
+        ("I'll check them now", "open_doubt", 0.95),
+        ("I'll check them now", "announced_unfinished", 0.95),
+    ]);
+    let r = rig_with(
+        |root| {
+            vec![
+                works(root, "Adding them up.", "c1"),
+                Scripted::text("I haven't checked the totals yet. I'll check them now."),
+                Scripted::text(""),
+                Scripted::text("I stopped here: the totals are yours to check."),
+            ]
+        },
+        |c| {
+            judged_by(c, &jev);
+            c.judge.stop_nudge = false;
+            c.places.owner = Some(vec![format!("discord:{OWNER}")]);
+        },
+    );
+    let (_, res) = r.turn_in(Some(&format!("dm:{OWNER}"))).await;
+    assert_eq!(
+        res.loops, 4,
+        "the work, its words, the doubt's silent answer, the guard's"
+    );
+    let held = crate::test_support::rows_100k(&r.core, "promise.guarded");
+    assert_eq!(held.len(), 1, "{held:?}");
+    let said = "I haven't checked the totals yet. I'll check them now";
+    assert_eq!(held[0]["said"], said);
+    assert_eq!(res.promised.unwrap().said, said);
+}
+
 /// The reply post staged for `place`: its loops, as `(index, text)`, in the
 /// order the binding writes its messages.
 fn posted(r: &Rig, place: &str) -> Vec<(u32, String)> {

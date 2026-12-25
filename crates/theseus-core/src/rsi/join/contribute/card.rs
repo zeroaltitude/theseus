@@ -17,7 +17,7 @@ use super::sending::Sending;
 use super::PHASE;
 use crate::approval::{Answerer, Refusal, Surface};
 use crate::fact::answer::CallAnswered;
-use crate::fact::rsi_join::SelfJoinStopped;
+use crate::fact::rsi_join::{SelfJoinStopped, TestSaid};
 use crate::outbox::Closed;
 use crate::rpc::{Act, Core};
 use crate::session::SessionRecord;
@@ -49,8 +49,18 @@ pub fn is(tool: &str) -> bool {
     tool == ACK || tool == OLD_ACK
 }
 
-/// What a card asks. A send is far the most of them, and one is held at a time, so nothing is boxed for the rest.
-#[allow(clippy::large_enum_variant)]
+/// A review's answers for the tests a change removes or changes (issue 174).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Answers(pub Vec<TestSaid>);
+
+impl Answers {
+    fn none(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// What a card asks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Ask {
@@ -67,8 +77,8 @@ pub enum Ask {
         #[serde(default)]
         body: String,
         /// What the review said of each test it removes or changes, which the card shows whole and nothing sent does.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        tests: Vec<crate::fact::rsi_join::TestSaid>,
+        #[serde(default, skip_serializing_if = "Answers::none")]
+        tests: Box<Answers>,
         /// Theseus merges it itself, on these terms: the root is this install's own.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         joins: Option<Box<Joins>>,

@@ -24,7 +24,7 @@ use anyhow::{Context as _, Result};
 use serde_json::{json, Value};
 
 use self::book::{Always, Book, Change, Opened, PullState, Step};
-use self::card::{Ask, Card, Stands};
+use self::card::{Answers, Ask, Card, Stands};
 use self::offer::Up;
 use self::road::{Road, Way};
 use self::sending::Sending;
@@ -75,7 +75,7 @@ pub(in crate::rsi) fn undoing(m: &str) -> String {
 const SHOWN_LINES: usize = 200;
 
 /// What a verdict's row says of the tests its change removes or changes.
-fn tests_of(row: Option<&Value>) -> Vec<TestSaid> {
+fn tests_of(row: Option<&Value>) -> Answers {
     row.and_then(|d| serde_json::from_value(d["tests"].clone()).ok())
         .unwrap_or_default()
 }
@@ -369,7 +369,7 @@ impl Run<'_> {
         let answers = tests_of(self.core.accepted_row(&c.branch, &c.head)?.as_ref());
         let agreed = c.agreed.as_ref().is_some_and(|a| {
             let steps = matches!(a, Ask::Send { propose, tests, .. }
-                if *propose == l.proposes() && *tests == answers);
+                if *propose == l.proposes() && **tests == answers);
             c.send == Step::Agreed && steps && a.still(l, &w.by)
         });
         if agreed {
@@ -458,11 +458,11 @@ impl Run<'_> {
             propose: l.proposes(),
             sending: s.clone(),
             body: sending::with_review(s, &read),
-            tests: tests_of(
+            tests: Box::new(tests_of(
                 self.core
                     .accepted_row(&self.b.branch, &self.b.head)?
                     .as_ref(),
-            ),
+            )),
             joins,
         })
     }
@@ -615,7 +615,7 @@ impl Run<'_> {
             move || sending::by_of(&p, &s)
         })
         .await?;
-        let tests: String = (tests.iter())
+        let tests: String = (tests.0.iter())
             .map(|t| format!("\n- {}: {}", t.test, t.why))
             .collect();
         let first = match tests.as_str() {
@@ -1254,7 +1254,7 @@ impl Core {
         let accepted = self.accepted_row(branch, head)?;
         let accepted = accepted.as_ref();
         let named = |t: &TestSaid| format!("\n- {}", t.test);
-        let tests: String = tests_of(accepted).iter().map(named).collect();
+        let tests: String = tests_of(accepted).0.iter().map(named).collect();
         // A model by the name everybody knows it by; one of the person's own may be called anything.
         let everybodys = crate::catalog::Catalog::builtin();
         let model = accepted

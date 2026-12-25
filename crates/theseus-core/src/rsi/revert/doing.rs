@@ -33,7 +33,7 @@ use crate::rsi::join::contribute::road::Road;
 use crate::rsi::join::contribute::sending::{self, Sending};
 use crate::rsi::join::contribute::undoing;
 use crate::rsi::join::install::Started;
-use crate::rsi::join::{blocking, git, lock, lock_dir, refused, remote_of, short, TRIES};
+use crate::rsi::join::{blocking, git, keel, lock, lock_dir, refused, remote_of, short, TRIES};
 use crate::rsi::launch::Launcher;
 use crate::rsi::tree::{self, Place, Tree, Verdict};
 
@@ -303,7 +303,7 @@ impl Core {
                 fork: put.l.home.clone(),
                 propose: put.l.proposes(),
                 body: s.text.clone(),
-                tests: Vec::new(),
+                tests: Box::default(),
                 sending: s.clone(),
                 joins: Some(Box::new(Joins {
                     address: put.w.by.1.clone(),
@@ -374,7 +374,7 @@ impl Core {
             })
             .await?
         };
-        let done = self.undo_gated(seams, place, j, auto, &t).await;
+        let done = self.undo_gated(seams, place, j, (auto, &base), &t).await;
         let (signed, secs) = match done {
             Ok(Ok(s)) => s,
             Ok(Err(held)) => {
@@ -435,11 +435,28 @@ impl Core {
         seams: &Seams,
         place: &Place,
         j: &Joined,
-        auto: bool,
+        (auto, base): (bool, &str),
         t: &Tree,
     ) -> Result<std::result::Result<(String, u64), Done>> {
         if let Some(held) = self.revert_phase(seams, j, "gate", auto) {
             return Ok(Err(held));
+        }
+        if auto {
+            // No review reads an undo, so nobody has said that the tests it takes away may go (issue 174). His own
+            // word is one.
+            let (p, dir, b) = (place.clone(), t.dir.clone(), base.to_string());
+            let named = blocking(move || {
+                let head = p.git_ok(&dir, &["rev-parse", "HEAD"])?;
+                keel::tests_named(&p, &b, &b, &head)
+            });
+            let named: Vec<String> = named.await?.into_iter().map(|t| t.said).collect();
+            if !named.is_empty() {
+                let why = format!(
+                    "it takes away or changes tests, so it needs the owner's yes: {}",
+                    named.join("; ")
+                );
+                return Ok(Err(self.revert_held(j, "keel", &why, true)));
+            }
         }
         let run = match tree::gate_with_benches(place, t).await {
             Ok(tree::Gated::Ran(r)) => r,

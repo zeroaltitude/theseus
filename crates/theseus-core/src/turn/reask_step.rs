@@ -298,7 +298,7 @@ impl TurnRunner {
         t.said.extend(g.said);
         t.promise.closing = g.closing;
         // The message is the turn's last again, and what the judge said of it stands.
-        t.nudge.seen(i, Some(g.verdict));
+        t.nudge.seen(i, Some(g.verdict), g.words);
         t.record(&fact::initiative::ReaskPassed {
             said: &g.asked,
             loop_index: g.loop_index,

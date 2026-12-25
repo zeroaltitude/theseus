@@ -51,8 +51,8 @@ pub(super) struct Nudge {
     sent: Option<(TurnNudge, u32, String)>,
     /// The nudged turn's end was told to the ladder.
     landed: bool,
-    /// What the judge said of the last stop it was asked about, and its loop.
-    seen: Option<(u32, StopVerdict)>,
+    /// What the judge said of the last stop it was asked about: its loop, the answer, and the message it read.
+    seen: Option<(u32, StopVerdict, String)>,
 }
 
 impl Nudge {
@@ -61,9 +61,16 @@ impl Nudge {
         self.asked = Some(i);
     }
 
-    /// What came back for loop `i`'s stop: none when no answer came in time.
-    pub(super) fn seen(&mut self, i: u32, v: Option<StopVerdict>) {
-        self.seen = v.map(|v| (i, v));
+    /// What came back for loop `i`'s stop, which said `said`: none when no answer came in time.
+    pub(super) fn seen(&mut self, i: u32, v: Option<StopVerdict>, said: String) {
+        self.seen = v.map(|v| (i, v, said));
+    }
+
+    /// Where loop `i` says nothing, the stop before it still stands: what the judge said of it, and its message.
+    pub(super) fn before(&self, i: u32) -> Option<(&StopVerdict, &str)> {
+        (self.seen.as_ref())
+            .filter(|(at, _, _)| at + 1 == i)
+            .map(|(_, v, said)| (v, said.as_str()))
     }
 
     /// Whether loop `i`'s stop was judged live: the turn's end judges no
@@ -72,20 +79,12 @@ impl Nudge {
         self.asked == Some(i)
     }
 
-    /// What the stop nudge was sent for, where loop `i` is its answer and says nothing: the message before it is still
-    /// the turn's last. Its text, its judgment and its p.
-    pub(super) fn unanswered(&self, i: u32, said: &str) -> Option<(&str, &TurnNudge)> {
-        (self.sent.as_ref())
-            .filter(|(n, _, _)| n.loop_index + 1 == i && said.trim().is_empty())
-            .map(|(n, _, before)| (before.as_str(), n))
-    }
-
     /// The live verdict on loop `i`'s stop, if one came.
     pub(super) fn seen_at(&self, i: u32) -> Option<&StopVerdict> {
         self.seen
             .as_ref()
-            .filter(|(at, _)| *at == i)
-            .map(|(_, v)| v)
+            .filter(|(at, _, _)| *at == i)
+            .map(|(_, v, _)| v)
     }
 
     /// The stop nudge went on once this turn: no end note after it.

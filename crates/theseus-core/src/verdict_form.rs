@@ -137,6 +137,14 @@ fn schema(verdicts: &[&str], review: bool) -> Value {
 
 /// The form in `input`, checked against what `o` may answer: cut to its bounds, or why it is not taken.
 fn read(input: &Value, o: Owed) -> Result<Form, String> {
+    if let Some(k) = ["checked", "tests"]
+        .iter()
+        .find(|k| o != Owed::Review && input.get(**k).is_some())
+    {
+        return Err(format!(
+            "This form has no `{k}`. Nothing was taken: fill the form in again."
+        ));
+    }
     let mut f: Form = parse(input)?;
     let may = o.verdicts();
     if !may.contains(&f.verdict.as_str()) {
@@ -145,12 +153,6 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
             may.join(", "),
             crate::scrub::safe::head(&f.verdict, 80).0
         ));
-    }
-    if o != Owed::Review && (f.checked.is_some() || !f.tests.is_empty()) {
-        return Err(
-            "This form has no `checked` and no `tests`. Nothing was taken: fill the form in again."
-                .into(),
-        );
     }
     let cut = |s: &str| {
         crate::scrub::safe::head(s.trim(), REASON_CHARS)
@@ -307,7 +309,7 @@ mod tests {
         }
         for near in ["accept? no", "Accept", "accepted after a fix", ""] {
             assert!(
-                read(&json!({"verdict": near}), Owed::Review).is_err(),
+                read(&json!({"verdict": near, "reasons": []}), Owed::Review).is_err(),
                 "{near}"
             );
         }
@@ -341,7 +343,10 @@ mod tests {
             f[k] = v;
             read(&f, Owed::PanelCheck)
         };
-        assert!(more("checked", json!("reading")).is_err());
+        assert!(
+            more("checked", json!("reading")).is_err() && more("checked", Value::Null).is_err()
+        );
+        assert!(more("tests", json!([])).is_err());
         let answer = json!([{"finding": "T1", "right": true, "why": "held"}]);
         assert!(more("tests", answer).is_err());
         assert!(more("other", json!(1)).is_err());

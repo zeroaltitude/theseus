@@ -82,7 +82,7 @@ impl TurnRunner {
             execution_id: t.tc.execution_id.into(),
             turn_id: turn_id.into(),
             task: t.tc.task.is_some(),
-            output: said,
+            output: said.clone(),
             loops: t.loops,
             cost_usd: t.cost,
             tool_calls: t.tool_calls,
@@ -105,7 +105,7 @@ impl TurnRunner {
             json!({"pack": d.pack, "point": d.point, "judgment": d.id, "answered": got.is_some(),
                    "acts": got.as_ref().is_some_and(|v| v.acts), "wait_ms": wait.as_millis() as u64}),
         );
-        t.nudge.seen(i, got);
+        t.nudge.seen(i, got, said);
         Ok(())
     }
 }
