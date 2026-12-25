@@ -6,7 +6,7 @@ import { KindWord } from '@/components/KindTile'
 import { kindOfRow } from './kindof'
 import { Link } from 'react-router'
 import { Box, CircleStop, ExternalLink, Lock, MousePointerClick, OctagonX, Pause, Play } from 'lucide-react'
-import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, ProjectAttachmentsResult, ProjectAttachResult, TaskListResult, TaskRecord } from '@protocol'
+import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult, TaskListResult, TaskRecord } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { Fragment, useEffect, useState } from 'react'
 import { ConfirmCard } from '@/components/ConfirmCard'
@@ -39,6 +39,9 @@ import { useRunEntry } from './useRunEntry'
 import { Horizon } from '../simple/ops/Horizon'
 import { ProjectTasks } from '../simple/ops/ProjectTasks'
 import { TaskActs } from '../plan/Acts'
+
+const ALL = { all: true }
+const NONE: ProjectListResult['projects'] = []
 
 /** What the inspector needs of the page beyond the selection. */
 export interface InspectorCx {
@@ -233,7 +236,9 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
   // A project is a long-horizon task: its plan, next steps and what it waits on, with the change the daemon offers (issue 17).
   const proj = r.record?.kind === 'project' ? r.record : cx.records.find((t) => t.id === r.recordId && t.kind === 'project')
   const mine = r.record ?? cx.records.find((t) => t.id === r.recordId)
-  const projects = cx.records.filter((t) => t.kind === 'project')
+  // As the daemon tells them: how far each is, and whether Theseus takes its next task by itself.
+  const listed = useRpc<ProjectListResult>('project.list', ALL, 0, { enabled: !!mine && past === null }).data?.projects
+  const projects = listed ?? NONE
   const life = lifeWords(r, now)
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-step">

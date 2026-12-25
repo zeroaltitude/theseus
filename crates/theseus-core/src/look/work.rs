@@ -55,6 +55,7 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
+use theseus_protocol::next::NextAsk;
 
 use crate::history_tool::written::Written;
 use crate::scrub::Cuts;
@@ -82,10 +83,11 @@ const PARTS: [&str; 7] = [
     "coming",
     "history",
 ];
-/// A part given only when it is asked for: the digest reads the ledger for an old window.
-const OPT_IN: [&str; 1] = ["digest"];
+/// A part given only when it is asked for: the digest reads the ledger for an old window; `next` and `late` are his own tasks
+/// again, those that can be begun now and those whose day is over.
+const OPT_IN: [&str; 3] = ["next", "late", "digest"];
 /// The parts that are not tied to one conversation: `scope: here` leaves them out.
-const WHOLE_ONLY: [&str; 3] = ["projects", "routines", "digest"];
+const WHOLE_ONLY: [&str; 5] = ["projects", "routines", "digest", "next", "late"];
 /// The most tasks a filtered read lists, the most lines of a digest, and the most records of one project, and its
 /// involved tasks, listed.
 const FOUND_MAX: usize = 15;
@@ -286,7 +288,7 @@ pub(super) fn schema() -> Value {
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts; omit for all but digest.",
+                "description": "Parts; omit for all but next (what can be begun now), late and digest.",
                 "items": {"type": "string", "enum": parts}
             },
             "scope": {"enum": ["all", "here"]},
@@ -349,6 +351,8 @@ pub(super) async fn words(
                 }
             }
             ("needs_you", _) => tasks::needs_you(&r, ask.here),
+            ("next", _) => planned::answered(&r, NextAsk::Next),
+            ("late", _) => planned::answered(&r, NextAsk::Late),
             ("projects", _) => project::projects(core, &r, ask).await,
             ("routines", _) => runs::routines(core, &r, ask).await,
             ("coming", _) => horizon::coming(&r, ask.here),

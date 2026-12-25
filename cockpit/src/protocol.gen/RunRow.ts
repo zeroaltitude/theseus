@@ -6,7 +6,7 @@ import type { RoutineBlocked } from "./RoutineBlocked";
  */
 export type RunRow = { 
 /**
- * The task's session id, which names the run.
+ * The task's session id, which names the run; empty for a weekly review, which is written and opens none.
  */
 task: string, short: string, run: number, 
 /**

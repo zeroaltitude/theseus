@@ -38,7 +38,7 @@ use theseus_kernel::{
 };
 use theseus_protocol::routines::{
     Carry, CatchUp, RoutineBlocked, RoutineInfo, RoutineSpec, RoutineStop, RunMark, RunRow, Speak,
-    BLOCKED_PREFIX, KEY_PREFIX, NOTHING_NEW, RUN_PREFIX,
+    WrittenRun, BLOCKED_PREFIX, KEY_PREFIX, NOTHING_NEW, RUN_PREFIX,
 };
 use theseus_protocol::LedgerKind;
 use theseus_store::{kinds, NewRecord, Store as _};
@@ -899,6 +899,10 @@ pub fn info_of(env: &Env<'_>, spec: &RoutineSpec) -> Result<RoutineInfo> {
         Some(t) => run_row(env, t)?,
         None => None,
     };
+    let last = (last
+        .into_iter()
+        .chain(written_rows(env, spec).into_iter().next()))
+    .max_by_key(|r| r.started_ms);
     let series = wake
         .and_then(|w| w.repeat.as_ref())
         .map(|r| describe(r, &kc.zone))
@@ -972,6 +976,13 @@ pub fn plan_trial(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue) -> Result
 }
 
 fn plan_as(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, trial: bool) -> Result<Planned> {
+    // A project's weekly review opens no run, whoever asks and whatever its record of before says: it is written.
+    if crate::project::review::of_a_project(env.store, &spec.session_id)? {
+        bail!(
+            "{} is a project's weekly review, which is written and not run",
+            spec.title
+        );
+    }
     // The stop is a fact the daemon keeps, not a memory: once it is used up
     // the series runs nothing, whether or not anything is awake to notice
     // (theseus-97b8c). The occurrence that finds it spent records the time and
@@ -985,16 +996,80 @@ fn plan_as(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, trial: bool) -> 
             return skipped("stopped", None, next);
         }
     }
-    // The weekly review of a project that has ended (issue 157): the project's record decides.
-    if crate::project::review::over(env.store, &spec.session_id)? {
-        return skipped("stopped", None, spec.clone());
-    }
     let month = month_key(&env.kernel.config().zone, due.now_ms);
     let reset = spec.month != month;
     match held_back(env, spec, due, reset)? {
         Some(skip) => Ok(skip),
         None => run_plan(env, spec, due, reset.then_some(month), trial),
     }
+}
+
+/// A project's weekly review: `text`, its week as the records say it, posted where the routine speaks. It opens no run and
+/// spends nothing, so no month and no run before it holds it back.
+pub fn plan_written(
+    env: &Env<'_>,
+    spec: &RoutineSpec,
+    due: &RoutineDue,
+    (text, trial): (&str, bool),
+) -> Result<Planned> {
+    let stop = spec.stop.as_ref().filter(|_| !due.manual && !trial);
+    let spent = stop.is_some_and(|s| stop_spent(s, spec.runs, due.now_ms));
+    if spent || crate::project::review::over(env.store, &spec.session_id)? {
+        let mut next = spec.clone();
+        next.stopped_ms = spent.then_some(next.stopped_ms.unwrap_or(due.now_ms));
+        return skipped("stopped", None, next);
+    }
+    let f = &due.fired;
+    if !due.manual && (f.while_down || f.missed > 0) && !catches_up(spec) {
+        return skipped("catch_up", None, spec.clone());
+    }
+    let mut next = spec.clone();
+    // A trial is none of the series' runs: it is run 0, as another routine's is.
+    next.runs += u32::from(!trial);
+    next.written.push(WrittenRun {
+        run: if trial { 0 } else { next.runs },
+        at_ms: due.now_ms,
+    });
+    let old = next.written.len().saturating_sub(WRITTEN_KEPT);
+    next.written.drain(..old);
+    let post = env.target.clone().map(|target| Post {
+        session_id: spec.session_id.clone(),
+        execution_id: spec.execution_id.clone(),
+        target,
+        body: json!({"kind": "notice", "text": text}),
+        retry_class: RetryClass::IdempotentWithKey {
+            key: NONCE_KEY.into(),
+        },
+    });
+    skipped(WRITTEN, post, next)
+}
+
+/// Why a review opens no run: it is written.
+pub const WRITTEN: &str = "written";
+
+/// What a written week says in place of a run's report.
+pub const WRITTEN_SAYS: &str = "its week is written from the records";
+
+/// The most of them that a routine's record keeps.
+const WRITTEN_KEPT: usize = 120;
+
+/// The weeks that were written, as rows beside the runs', the newest first.
+pub fn written_rows(env: &Env<'_>, spec: &RoutineSpec) -> Vec<RunRow> {
+    let zone = &env.kernel.config().zone;
+    (spec.written.iter().rev())
+        .map(|w| RunRow {
+            task: String::new(),
+            short: String::new(),
+            run: w.run,
+            state: "complete".into(),
+            started_ms: w.at_ms,
+            started_local: local(zone, w.at_ms, "%Y-%m-%d %H:%M:%S"),
+            duration_ms: 0,
+            cost_usd: 0.0,
+            report: Some(WRITTEN_SAYS.into()),
+            blocked: None,
+        })
+        .collect()
 }
 
 /// The reasons not to run: after downtime with no catch-up, a run still going,
@@ -1047,8 +1122,7 @@ fn held_back(
     let mut next = spec.clone();
     let tell = !std::mem::replace(&mut next.month_told, true);
     // The owner hears of a skipped run with the rule and the figure
-    // (theseus-3i6d1): D15 for a project's review, D14 for any other routine;
-    // the figure is what the month holds spent plus this run's carve.
+    // (theseus-3i6d1), D14; the figure is what the month holds spent plus this run's carve.
     let month_usd = micros_to_usd(spec.month_micros);
     // Said once (issue 163): a routine that reports to his direct messages says it there itself, below.
     let at_home = (env.target.as_deref()).is_some_and(|t| t.starts_with("discord:dm:"));
@@ -1058,10 +1132,7 @@ fn held_back(
         }
     };
     rule_tells(crate::rule_notice::Notice {
-        rule: match spec.title.starts_with("Review: ") {
-            true => crate::rule_notice::Rule::D15,
-            false => crate::rule_notice::Rule::D14,
-        },
+        rule: crate::rule_notice::Rule::D14,
         limit_usd: month_usd,
         spent_usd: month_usd - micros_to_usd(avail),
         next_usd: micros_to_usd(want),
@@ -1129,7 +1200,7 @@ fn run_plan(
     }
     next.last_task = Some(due.task_id.clone());
     let run_no = if trial { 0 } else { next.runs };
-    let mut brief = crate::project::review::as_it_is(&spec.brief);
+    let mut brief = spec.brief.clone();
     if spec.speak == Speak::WhenNotable {
         brief.push_str(&format!(
             "\n\nIf there is nothing new to report, end your report with exactly {NOTHING_NEW} on \

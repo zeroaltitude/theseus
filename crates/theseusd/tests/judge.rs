@@ -198,6 +198,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "allow_said.v1: live",
             "task_words.v1: live",
             "stuck.v1: live",
+            "filing.v1: live",
             "same_fault.v1: live",
         ])
     );

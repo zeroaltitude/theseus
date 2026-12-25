@@ -118,7 +118,7 @@ outside text), on the blocking pool, in one frame, under the records' one writer
   roots it rewrites, the loop's and the gate's (`lineage::REWRITTEN`), since only there was its answer ever read
   (issue 176). The roots are `judge::ASKED_IN_PLACE`: the inbound batch's (classify, the route pack, effort, work,
   directive, split, onto), focus, families, tools, the gate's (security, allow_said, call_kind, task_words, undo),
-  content, loop, stuck, same_fault, people and people_seen, rerank, the ontology sweep's four, heard, delay and DEFCON. Two
+  content, loop, stuck, same_fault, filing, people and people_seen, rerank, the ontology sweep's four, heard, delay and DEFCON. Two
   classifications the build carries are asked at no point (`citation.v1`, `precedence.v1`), so a draft of either is
   refused: it would stand nowhere.
 - **The owner's press covers it all.** Every move that changes which version stands in a root's place is his card, and

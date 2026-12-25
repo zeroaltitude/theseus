@@ -138,9 +138,9 @@ export function futureMarks(lines: readonly AgendaLine[]): Mark[] {
 /** A routine's past runs as marks: one tick each, coloured by how it ended. */
 export function pastMarks(routineTitle: string, routineId: string, runs: readonly RunRow[]): Mark[] {
   return runs.map((r) => ({
-    key: `past:${routineId}:${r.task}`, kind: 'past' as const, at_ms: r.started_ms, title: `${routineTitle} · run ${r.run}`,
+    key: `past:${routineId}:${r.task || r.started_ms}`, kind: 'past' as const, at_ms: r.started_ms, title: `${routineTitle} · run ${r.run}`,
     id: routineId, session_id: routineId, outcome: outcomeOf(r), cost_usd: r.cost_usd, duration_ms: r.duration_ms,
-    run_session: r.task, line: r.report ?? r.blocked?.reason, occurrence: r.run,
+    run_session: r.task || undefined, line: r.report ?? r.blocked?.reason, occurrence: r.run,
   }))
 }
 

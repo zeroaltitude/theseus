@@ -89,7 +89,7 @@ export function taskBlocks(views: readonly WorkView[], runs: Readonly<Record<str
       const o = outcomeOf(r)
       const live = o === 'running'
       out.push({
-        key: `past:${routineId}:${r.task}`, kind: live ? 'running' : 'finished', id: routineId, session_id: r.task, title: `${title} · run ${r.run}`,
+        key: `past:${routineId}:${r.task || r.started_ms}`, kind: live ? 'running' : 'finished', id: routineId, session_id: r.task || routineId, title: `${title} · run ${r.run}`,
         from_ms: r.started_ms, to_ms: live ? Math.max(now, r.started_ms) : r.started_ms + r.duration_ms, live, planned: false, recurring: true, occurrence: r.run,
         state: o, tone: o === 'ok' ? 'ok' : o === 'failed' ? 'fault' : o === 'skipped' ? 'idle' : 'live', cost_usd: r.cost_usd, schedule: routine?.routine?.schedule,
       })

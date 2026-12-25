@@ -970,7 +970,10 @@ impl Shared {
         self.tasks.future.dirty();
         match r {
             Ok(r) => match verb {
-                "run" => format!("▶ **{}** is running now.", r.routine.title),
+                "run" => match &r.said {
+                    Some(said) => format!("✅ **{}** {said}.", r.routine.title),
+                    None => format!("▶ **{}** is running now.", r.routine.title),
+                },
                 "resume" => format!(
                     "▶ **{}** runs again{}.",
                     r.routine.title,

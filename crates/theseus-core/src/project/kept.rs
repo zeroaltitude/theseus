@@ -5,11 +5,12 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use theseus_protocol::plan::{PlanChange, PlanLine};
+use theseus_protocol::plan::{PlanChange, PlanLine, PlanMore};
 use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 use theseus_store::{kinds, NewRecord};
 
+use super::more::Order;
 use crate::store::Store;
 
 /// What `owed` keeps.
@@ -39,10 +40,13 @@ pub(super) struct Side {
     owner: Option<String>,
     pub(super) title_by: Option<String>,
     pub(super) marks: Marks,
+    /// What it has beside its record (`more.rs`).
+    #[serde(default, skip_serializing_if = "PlanMore::is_empty")]
+    pub(super) more: PlanMore,
 }
 
 impl Side {
-    pub(super) fn of(t: &TaskRecord, title_by: Option<String>, marks: Marks) -> Self {
+    fn of(t: &TaskRecord, title_by: Option<String>, marks: Marks, more: PlanMore) -> Self {
         Self {
             title: t.title.clone(),
             objective: t.objective.clone(),
@@ -54,6 +58,7 @@ impl Side {
             owner: Some(t.owner.clone()),
             title_by,
             marks,
+            more,
         }
     }
 
@@ -61,7 +66,8 @@ impl Side {
     pub(super) fn read(store: &Store, t: &TaskRecord) -> Result<Self> {
         let title = store.get_meta::<String>(&crate::task_graph::title_by_key(&t.id))?;
         let title = title.filter(|m| !m.is_empty());
-        Ok(Self::of(t, title, marks(store, &t.id)?))
+        let more = super::more::get(store, &t.id)?;
+        Ok(Self::of(t, title, marks(store, &t.id)?, more))
     }
 
     /// The same plan, by every act on it: that work on it began or stopped is none.
@@ -74,6 +80,11 @@ impl Side {
             && Self {
                 state: now.state,
                 owner: self.owner.clone().or_else(|| now.owner.clone()),
+                // A yes to it is no change of it.
+                marks: Marks {
+                    yes: now.marks.yes.clone(),
+                    ..self.marks.clone()
+                },
                 ..self.clone()
             } == *now
     }
@@ -153,10 +164,7 @@ impl Side {
         }
         if self.due_at_ms != now.due_at_ms {
             out.push(match now.due_at_ms {
-                Some(d) => {
-                    let l = crate::wake::local(d);
-                    format!("due {}-{:02}-{:02} now", l.year, l.month, l.day)
-                }
+                Some(d) => format!("due {} now", date(d)),
                 None => "without a date now".into(),
             });
         }
@@ -164,10 +172,13 @@ impl Side {
             let whose = now.whose().unwrap_or("nobody's in particular");
             out.push(format!("{whose} now"));
         }
+        out.extend(more_became(&self.more, &now.more));
         let others: Vec<&str> = [
             ("what it is for", self.objective != now.objective),
             ("what done means", self.acceptance != now.acceptance),
             ("what it waits for", self.deps != now.deps),
+            ("its notes", self.more.notes != now.more.notes),
+            ("its links", self.more.links != now.more.links),
         ]
         .into_iter()
         .filter_map(|(what, moved)| moved.then_some(what))
@@ -185,6 +196,43 @@ impl Side {
             (false, Some(wont)) => Some(format!("{}, and {wont}", out.join(", "))),
         }
     }
+}
+
+/// `2026-12-25`, by the daemon's clock.
+fn date(ms: u64) -> String {
+    let l = crate::wake::local(ms);
+    format!("{}-{:02}-{:02}", l.year, l.month, l.day)
+}
+
+/// What became of what a task has beside its record, in the words of its own line (`“A” is …`).
+fn more_became(was: &PlanMore, now: &PlanMore) -> Vec<String> {
+    let mut out = Vec::new();
+    if was.priority != now.priority {
+        out.push(match now.priority {
+            Some(p) => format!("of priority \u{201c}{}\u{201d} now", p.word()),
+            None => "without a priority now".into(),
+        });
+    }
+    if was.start_at_ms != now.start_at_ms {
+        out.push(match now.start_at_ms {
+            Some(s) => format!("not to begin before {} now", date(s)),
+            None => "without a start date now".into(),
+        });
+    }
+    if was.takes != now.takes {
+        out.push(match &now.takes {
+            Some(t) => format!(
+                "worked on by Theseus by itself now, {} at a time, for up to {} in all",
+                match t.at_once {
+                    1 => "1 task".to_string(),
+                    n => format!("{n} tasks"),
+                },
+                theseus_kernel::usd(t.budget_micros)
+            ),
+            None => "one from which Theseus takes no more tasks by itself; what it has begun goes on, within its own budget".into(),
+        });
+    }
+    out
 }
 
 /// An end in a word.
@@ -208,6 +256,38 @@ pub struct Marks {
     pub objective: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acceptance: Option<String>,
+    /// His yes for a project's next task: what he said it to, whole ([`said_yes_to`]). Whatever changes any of that but his own
+    /// hand, makes it a yes to something else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yes: Option<String>,
+    /// The conversations whose words went into its notes and links: their labels go with these into a run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub noted_by: Vec<String>,
+}
+
+/// The mark of all that a run of `t` is told and of all that says when it may begin, in the place it is: what a yes is to.
+pub fn said_yes_to(t: &TaskRecord, more: &PlanMore, place: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let all = serde_json::json!([
+        t.title,
+        t.objective,
+        t.acceptance,
+        t.due_at_ms,
+        t.deps,
+        more.start_at_ms,
+        more.notes,
+        more.links,
+        place
+    ]);
+    hex::encode(&Sha256::digest(all.to_string().as_bytes())[..16])
+}
+
+/// Whether he has said yes to `t` as it is now, in `place`, for a project's next task. What he never said it of is asked about.
+pub fn has_yes(store: &Store, t: &TaskRecord, place: &str) -> Result<bool> {
+    let Some(yes) = marks(store, &t.id)?.yes else {
+        return Ok(false);
+    };
+    Ok(yes == said_yes_to(t, &super::more::get(store, &t.id)?, place))
 }
 
 pub fn marks(store: &Store, task: &str) -> Result<Marks> {
@@ -249,6 +329,12 @@ pub(super) struct Undoing {
     /// What was Theseus's already and was given it again: its words are as they were, and he is told all the same.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub(super) again: std::collections::BTreeSet<String>,
+    /// His order of a place, before these acts and after them, each with its count.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) orders: BTreeMap<String, (Order, Order)>,
+    /// The tasks that were put in it, and where, in words.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) placed: BTreeMap<String, String>,
     pub(super) done: bool,
 }
 
@@ -262,12 +348,34 @@ pub(super) struct UndoOne {
 }
 
 impl Undoing {
+    /// Words that a turn puts back as they were before it (`had`: what it did before this) are again whose they were.
+    pub(super) fn words_put_back(&mut self, had: &Undoing) {
+        for e in &mut self.entries {
+            let first = had.entries.iter().find(|x| x.id == e.id);
+            let whole = first.filter(|x| e.before.as_ref().is_some_and(|b| x.after.alike(b)));
+            if let Some(b) = whole.and_then(|x| x.before.as_ref()) {
+                e.after.words_of(b);
+            }
+        }
+    }
+
     /// `later`'s changes with these before them: for each task what it was before the first and what it is after the
     /// last. Where somebody else changed a task in between, what it was is what they left: an undo never goes behind
     /// another's change.
     pub(super) fn take(&mut self, later: Undoing) {
         self.acts += 1;
         self.again.extend(later.again.iter().cloned());
+        self.placed.extend(later.placed.clone());
+        for (place, (was, now)) in &later.orders {
+            match self.orders.get_mut(place).filter(|(_, at)| at == was) {
+                Some((_, at)) => at.clone_from(now),
+                // Somebody else changed it in between: an undo never goes behind that.
+                None => {
+                    self.orders
+                        .insert(place.clone(), (was.clone(), now.clone()));
+                }
+            }
+        }
         for e in &later.entries {
             let gone = |s: &Side| s.state == TaskState::Abandoned;
             // One the turn made itself, and nobody has touched since, is taken back by it, and is no loss.

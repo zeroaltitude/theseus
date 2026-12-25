@@ -367,6 +367,8 @@ impl Core {
     pub(crate) fn routine_skips_told(&self, spec: &RoutineSpec, fired: &[RoutineFired]) {
         for f in fired {
             let (purpose, text) = match (f.skipped, f.wake.while_down || f.wake.missed > 0) {
+                // Its week is posted: that is all there is to say.
+                (Some(routine::WRITTEN), _) => continue,
                 (Some("catch_up"), _) => (
                     "routine_missed",
                     format!(

@@ -12,6 +12,7 @@ use anyhow::Result;
 use clap::Subcommand;
 use theseus_client::Conn;
 use theseus_protocol::method;
+use theseus_protocol::next::NextAsk;
 use theseus_protocol::projects::{
     MilestoneSpec, ProjectAttachParams, ProjectAttachResult, ProjectAttachmentsParams,
     ProjectAttachmentsResult, ProjectCreateParams, ProjectCreateResult, ProjectGrant, ProjectInfo,
@@ -39,6 +40,21 @@ pub enum ProjectCmd {
     Show { id: String },
     /// Your tasks that are in no project.
     Inbox,
+    /// What can be begun now, in the order it comes: your order, then priority, then dates.
+    Next(Of),
+    /// Everything that is open, in the same order.
+    Open(Of),
+    /// What is open though the day it was due on is over.
+    Late(Of),
+    /// What the last seven days of a project came to: what moved, what did not, what it cost, what comes next. From its
+    /// records; it asks no model.
+    Week {
+        project: String,
+        #[arg(long)]
+        days: Option<u32>,
+    },
+    /// Have Theseus take the next task of a project by itself, one after another, for so much in all; or `--off`.
+    Take(Take),
     /// What Theseus changed of your plan since you looked, each with the command that takes it back; then you have
     /// seen it. `--all` adds what you have seen.
     Changed {
@@ -60,8 +76,8 @@ pub enum ProjectCmd {
     },
     /// Take an act back, by the id it was printed with.
     Undo { id: String },
-    /// Make a project: its goal and dated milestones. It costs nothing and starts nothing; with `--review`, a weekly
-    /// review runs by itself and spends, so its price is said and asked first.
+    /// Make a project: its goal and dated milestones. It costs nothing and starts nothing; with `--review`, its week is
+    /// written from its records and posted to your direct messages, which costs nothing either.
     New {
         title: String,
         /// What the project is for.
@@ -79,12 +95,6 @@ pub enum ProjectCmd {
         /// A weekly review, by its schedule (`mon 08:00`). None unless you say so.
         #[arg(long)]
         review: Option<String>,
-        /// The most one review run may spend, in dollars.
-        #[arg(long)]
-        review_budget: Option<f64>,
-        /// Do not ask about the review's price.
-        #[arg(long, short = 'y')]
-        yes: bool,
     },
     /// Which project a conversation files its work under; without SESSION, every private conversation's.
     Attached { session: Option<String> },
@@ -122,6 +132,35 @@ pub enum ProjectCmd {
     Untrust { path: Option<String> },
     /// The trusted repositories.
     Trusted,
+}
+
+/// That Theseus takes a project's next task by itself.
+#[derive(clap::Args, Debug)]
+pub struct Take {
+    pub project: String,
+    /// The most it may spend on all of them together, in dollars.
+    #[arg(long, conflicts_with = "off")]
+    pub budget: Option<f64>,
+    /// How many at a time (one, unless you say).
+    #[arg(long, conflicts_with = "off")]
+    pub at_once: Option<u32>,
+    /// Not any more. What it has begun goes on.
+    #[arg(long)]
+    pub off: bool,
+    /// Ask nothing.
+    #[arg(long, short = 'y')]
+    pub yes: bool,
+}
+
+/// Which tasks an answer is about.
+#[derive(clap::Args, Debug, Default)]
+pub struct Of {
+    /// In this project alone (its id or title), or `inbox`.
+    #[arg(long = "in", value_name = "PROJECT")]
+    pub project: Option<String>,
+    /// Up to two hundred of them, not the first twenty.
+    #[arg(long)]
+    pub all: bool,
 }
 
 /// `theseus project item …`: the project's items, each a title and a state.
@@ -180,16 +219,7 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
             milestone,
             due,
             review,
-            review_budget,
-            yes,
         } => {
-            let paid = (review.as_deref()).filter(|r| !matches!(r.trim(), "" | "none"));
-            if let Some(schedule) = paid {
-                if !crate::plan::review_agreed(schedule, review_budget, yes)? {
-                    println!("nothing was made");
-                    return Ok(());
-                }
-            }
             let p = ProjectCreateParams {
                 due,
                 title,
@@ -197,7 +227,6 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
                 acceptance: accept,
                 milestones: milestone.iter().map(|m| milestone_of(m)).collect(),
                 review,
-                review_usd: review_budget,
                 ..Default::default()
             };
             let v = conn.request(method::PROJECT_CREATE, p).await?;
@@ -229,6 +258,11 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: ProjectCmd) -> Result<()> {
             yes,
         } => crate::plan::close(conn, json, (project, dropped, open, reason), yes).await,
         ProjectCmd::Inbox => crate::plan::inbox(conn, json).await,
+        ProjectCmd::Next(of) => crate::plan::next(conn, json, NextAsk::Next, of).await,
+        ProjectCmd::Open(of) => crate::plan::next(conn, json, NextAsk::Open, of).await,
+        ProjectCmd::Late(of) => crate::plan::next(conn, json, NextAsk::Late, of).await,
+        ProjectCmd::Week { project, days } => crate::plan::week(conn, json, project, days).await,
+        ProjectCmd::Take(t) => crate::plan::take(conn, json, t).await,
         ProjectCmd::Changed { all } => crate::plan::changed(conn, json, all).await,
         ProjectCmd::Task { cmd } => crate::plan::task(conn, json, cmd).await,
         ProjectCmd::Edit { id, title, words } => {
@@ -426,7 +460,7 @@ async fn attach(conn: &mut Conn, json: bool, session: String, id: Option<String>
     })
 }
 
-fn short(id: &str) -> &str {
+pub(crate) fn short(id: &str) -> &str {
     &id[id.len().saturating_sub(6)..]
 }
 

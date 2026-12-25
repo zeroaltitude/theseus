@@ -65,7 +65,10 @@ pub fn streak(env: &Env<'_>, spec: &RoutineSpec) -> u32 {
         return 0;
     };
     let mut n = 0;
-    for t in tasks.iter().rev().take(STREAK_LOOK) {
+    // A weekly review that was written since ends the row too.
+    let written = spec.written.last().map_or(0, |w| w.at_ms);
+    let since = |t: &&Execution| t.created_at_ms > written;
+    for t in tasks.iter().rev().take(STREAK_LOOK).take_while(since) {
         match outcome(env.store, t) {
             Outcome::Complete => break,
             Outcome::Failed(_) | Outcome::Blocked(_) => n += 1,

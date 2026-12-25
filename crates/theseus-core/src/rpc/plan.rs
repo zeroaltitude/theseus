@@ -43,6 +43,13 @@ impl From<No> for RpcFailure {
 #[error("{0}")]
 struct Refused(String);
 
+/// A task a project gives Theseus, as it is once that is written, and the frame's part that says so.
+pub(crate) struct TakenFrame {
+    pub task: TaskRecord,
+    pub records: Vec<theseus_store::NewRecord>,
+    pub changes: Vec<(&'static str, crate::fact::task_graph::Change)>,
+}
+
 /// An act's frame, about to be written: the locks it is written under, and what it says.
 pub(super) struct Ready<'a> {
     pub out: Written,
@@ -201,6 +208,17 @@ impl Core {
             rec.ok().flatten().and_then(|r| r.title).unwrap_or_default()
         };
         let doing = |task: &str| doing::get(&self.store, task).ok().flatten();
+        let start = |task: &str| crate::project::more::start_of(&self.store, task);
+        // Asked of the same project for each of its tasks: read once.
+        let pots =
+            std::cell::RefCell::new(std::collections::HashMap::<String, Option<bool>>::new());
+        let pot = |project: &str| {
+            *(pots.borrow_mut().entry(project.to_string()))
+                .or_insert_with(|| crate::project::takes::pot(&self.store, project))
+        };
+        let has_yes = |t: &TaskRecord, place: &str| {
+            crate::project::kept::has_yes(&self.store, t, place).unwrap_or(false)
+        };
         f(&Reads {
             now_ms: self.kernel.now_ms(),
             auto: self.cfg.tasks.auto(),
@@ -208,6 +226,9 @@ impl Core {
             held: &held,
             name: &name,
             doing: &doing,
+            start: &start,
+            pot: &pot,
+            has_yes: &has_yes,
         })
     }
 
@@ -255,6 +276,80 @@ impl Core {
         Ok(())
     }
 
+    /// `task` taken for its project, whose next one it is, with this budget out of the project's: the frame's records, to be
+    /// written with its run's, and what to announce then. The caller holds the plan's lock.
+    pub(crate) fn plan_taken(
+        &self,
+        task: &str,
+        (of, budget_micros): (&crate::project::doing::Taken, u64),
+    ) -> anyhow::Result<TakenFrame> {
+        let home = self.home()?.session_id;
+        let hand = Hand {
+            by: "Theseus".into(),
+            engine: true,
+            ..Hand::default()
+        };
+        let tasks = graph::all(&self.store)?;
+        let key = theseus_kernel::new_id("act");
+        let out = self
+            .with_world(&home, key, false, |w| {
+                acts::take_next(w, tasks, (task, of, budget_micros), &hand)
+            })
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let by = json!({"by": "Theseus"});
+        let (records, changes) = out.frame(&self.session_rec(&home), &home, &by)?;
+        let task = (out.changed.into_iter().next())
+            .map(|(_, t, _)| t)
+            .ok_or_else(|| anyhow::anyhow!("nothing was taken"))?;
+        Ok(TakenFrame {
+            task,
+            records,
+            changes,
+        })
+    }
+
+    /// What a frame of the engine's changed, announced.
+    pub(crate) fn plan_announced(
+        &self,
+        changes: &[(&'static str, crate::fact::task_graph::Change)],
+    ) {
+        if let Ok(home) = self.home() {
+            self.engine_wrote(&home.session_id, changes);
+        }
+    }
+
+    /// One frame of the engine's, under the plan's lock.    /// Acts of Theseus's own hand outside a turn, one frame, and he is told in it: in his direct messages where `from` speaks
+    /// there, else in the list of what changed. The caller holds the plan's lock and the tasks'.
+    pub(crate) fn plan_told_act(
+        &self,
+        home: &str,
+        from: &str,
+        (acts, asked, hand): (&[PlanAct], &Asked, &Hand),
+        tasks: Vec<TaskRecord>,
+    ) -> anyhow::Result<()> {
+        let key = theseus_kernel::new_id("act");
+        let out = self
+            .with_world(home, key, false, |w| {
+                acts::write(w, tasks, acts, hand, asked)
+            })
+            .map_err(|n| Refused(n.words().to_string()))?;
+        let dm = self.outbox.target(from);
+        let dm = dm.is_some_and(|t| t.starts_with("discord:dm:"));
+        let changes = self.written_and_told(home, from, out, dm)?;
+        self.engine_wrote(home, &changes);
+        Ok(())
+    }
+
+    /// An act by another hand than his, as a test has it.
+    #[cfg(test)]
+    pub(crate) fn act_by(&self, act: &PlanAct, hand: &Hand) -> anyhow::Result<()> {
+        let home = self.home()?.session_id;
+        let _plan = self.store.lock_task(acts::LOCK);
+        let tasks = graph::all(&self.store)?;
+        let acts = std::slice::from_ref(act);
+        self.plan_told_act(&home, &home, (acts, &Asked::default(), hand), tasks)
+    }
+
     /// One frame of the engine's, under the plan's lock.
     fn engine_writes(
         &self,
@@ -274,15 +369,26 @@ impl Core {
         let from = (kept.asked_in)
             .or_else(|| from.map(|t| t.origin.session.clone()))
             .unwrap_or_default();
-        let mut out = self
+        let out = self
             .with_world(home, key, false, |w| acts::settle(w, tasks, what, &hand))
             .map_err(|n| Refused(n.words().to_string()))?;
         // Asked for in his direct messages, its end is told there, with Undo, beside the run's own report.
         let dm = self.outbox.target(&from);
         let dm = pressed || dm.is_some_and(|t| t.starts_with("discord:dm:"));
+        self.written_and_told(home, &from, out, dm)
+    }
+
+    /// The frame of an act of Theseus's own, with the message that tells him of it where `dm` says so.
+    fn written_and_told(
+        &self,
+        home: &str,
+        from: &str,
+        mut out: Written,
+        dm: bool,
+    ) -> anyhow::Result<Vec<(&'static str, crate::fact::task_graph::Change)>> {
         let told = out.told().filter(|c| dm && !c.lines.is_empty());
         let post = match told.map(crate::project::asked::undo_body) {
-            Some(body) => Some(self.outbox.stage_to_operator(Some(&from), body)?),
+            Some(body) => Some(self.outbox.stage_to_operator(Some(from), body)?),
             None => None,
         };
         let (post, staged) = post.unzip();
@@ -320,6 +426,8 @@ impl Core {
             ..
         } = r;
         drop(_locks);
+        // What this made Theseus's to do, or what waited for it, begins with the next tick.
+        self.tools.drive.poke();
         if let Some(a) = &post {
             self.outbox.posted(a);
         }
@@ -371,8 +479,14 @@ impl Core {
     ) {
         // What this turn made Theseus's to do begins with the next tick.
         self.tools.drive.poke();
-        for (_, c) in changes {
+        for (verb, c) in changes {
+            (self.tools.filing).noted(&c.session_id, &c.task, *verb == "created");
             self.reminders_follow(&c.task, "Theseus");
+            if crate::project::is_project(&c.task) && c.task.state.is_closed() {
+                let (core, id) = (self.clone(), c.task.id.clone());
+                // Off the turn: its own conversation may be one of them, and is at work.
+                tokio::task::spawn_blocking(move || core.conversations_let_go(&id, "Theseus"));
+            }
             let Some(id) = (c.task.review.clone())
                 .filter(|_| crate::project::is_project(&c.task) && c.task.state.is_closed())
             else {
@@ -403,6 +517,9 @@ impl Core {
             self.reminders_follow(t, "Theseus");
         }
         for p in tasks.iter().filter(|t| crate::project::is_project(t)) {
+            if p.state.is_closed() {
+                self.conversations_let_go(&p.id, "Theseus");
+            }
             let review = p.review.as_deref().filter(|_| p.state.is_closed());
             let Some(Ok(spec)) = review.map(|id| self.runner.tools.routines.find(&self.store, id))
             else {
@@ -484,6 +601,14 @@ impl Core {
             if !t.state.is_closed() {
                 continue;
             }
+            match self.conversations_let_go(&t.id, &who.label) {
+                0 => {}
+                1 => said
+                    .push_str(" One conversation filed its work there, and is in no project now."),
+                n => said.push_str(&format!(
+                    " {n} conversations filed their work there, and are in no project now."
+                )),
+            }
             // The act is written: what follows it can fail, and he still has the act and its Undo.
             match self.review_stopped(t, &who).await {
                 Ok(Some(_)) => said.push_str(" Its weekly review has stopped."),
@@ -542,7 +667,12 @@ impl Core {
         let mut d = doing::get(&self.store, &t.id)?.unwrap_or_default();
         d.say = say.map(str::to_string).filter(|s| !s.trim().is_empty());
         Ok(PlanActResult {
-            brief: Some(crate::project::drive::brief(t, &d, self.kernel.now_ms())),
+            brief: Some(crate::project::drive::brief(
+                t,
+                &crate::project::more::get(&self.store, &t.id)?,
+                &d,
+                self.kernel.now_ms(),
+            )),
             changed: named,
             ..Default::default()
         })

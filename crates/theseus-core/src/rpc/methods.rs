@@ -957,7 +957,11 @@ impl Core {
             return self.task_history(&p, tasks, records, mask);
         }
         let (shelves, stages) = self.record_shelves(&records, &tasks);
+        let beside = self.beside(&records, &|id| shelves.contains_key(id))?;
         Ok(theseus_protocol::TaskListResult {
+            more: beside.more,
+            next: beside.next,
+            late: beside.late,
             stages,
             start_usd: self.start_usd(),
             tasks,
@@ -999,7 +1003,7 @@ impl Core {
     }
 
     /// Where each planned record is listed, by id (issue 166), and how it stands, for the same (`stages`); `tasks` says where the runs are.
-    pub(super) fn record_shelves(
+    pub(crate) fn record_shelves(
         &self,
         records: &[crate::task_graph::TaskRecord],
         tasks: &[theseus_protocol::TaskInfo],

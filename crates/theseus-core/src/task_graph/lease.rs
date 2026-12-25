@@ -164,7 +164,7 @@ impl Tool for TaskClaimTool {
         json!({
             "type": "object",
             "properties": {
-                "id": {"type": "string", "description": "The task's id (tsk_…), as the task graph shows it."},
+                "id": {"type": "string", "description": "The task's id (tsk_…)."},
                 "version": {"type": "integer", "minimum": 1, "description": "The version you read (v7 in the task graph)."}
             },
             "required": ["id", "version"],

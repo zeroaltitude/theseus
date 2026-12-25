@@ -69,6 +69,7 @@ pub(crate) mod mcp_sign_in;
 mod notice_press;
 mod onto_card;
 pub(crate) mod persona_soul;
+mod plan_next;
 mod plans;
 mod remind;
 pub(crate) mod sched;

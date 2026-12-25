@@ -100,6 +100,72 @@ pub struct ProjectInfo {
     pub tasks: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub tasks_running: u32,
+    /// That Theseus takes its next task by itself, where he let it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub takes: Option<TakesInfo>,
+    /// The task that comes next in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub next_task: Option<crate::plan::PlanName>,
+}
+
+/// How far a project's budget for what Theseus takes by itself has gone.
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TakesInfo {
+    pub budget_micros: u64,
+    pub spent_micros: u64,
+    /// Kept for the tasks it has taken and not ended.
+    pub held_micros: u64,
+    pub at_once: u32,
+    pub running: u32,
+    /// All of it in a line, the same on every surface.
+    pub line: String,
+}
+
+impl TakesInfo {
+    /// Too little for a task: under a dollar, or a quarter of a small budget.
+    fn too_little(&self, micros: u64) -> bool {
+        micros < 1_000_000.min(self.budget_micros / 4).max(1)
+    }
+
+    /// What is left for another task now: what is kept for those at work may come back.
+    pub fn left_micros(&self) -> u64 {
+        (self.budget_micros).saturating_sub(self.spent_micros.saturating_add(self.held_micros))
+    }
+
+    /// Whether another task may be taken now: a place and money for it are free.
+    pub fn may_take(&self) -> bool {
+        self.running < self.at_once && !self.too_little(self.left_micros())
+    }
+
+    /// Whether it is spent, but for less than a task needs, whatever comes back.
+    pub fn used_up(&self) -> bool {
+        self.too_little(self.budget_micros.saturating_sub(self.spent_micros))
+    }
+
+    /// `Theseus takes the next task by itself, 1 at a time: $3.20 of $20.00 spent, $5.00 kept for 1 at work`
+    pub fn worded(mut self) -> Self {
+        let usd = |m: u64| format!("${:.2}", m as f64 / 1e6);
+        let mut line = format!(
+            "Theseus takes the next task by itself, {} at a time: {} of {} spent",
+            self.at_once,
+            usd(self.spent_micros),
+            usd(self.budget_micros)
+        );
+        if self.held_micros > 0 {
+            line.push_str(&format!(
+                ", {} kept for what it has taken",
+                usd(self.held_micros)
+            ));
+        }
+        if self.used_up() {
+            line.push_str(". That budget is used up: it takes no more until you give it another");
+        }
+        self.line = line;
+        self
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -163,14 +229,10 @@ pub struct ProjectCreateParams {
     #[cfg_attr(test, ts(optional))]
     pub due: Option<String>,
     /// A weekly review's schedule, in a routine's words (`mon 08:00`). Absent or `none`: no review, which is the
-    /// default (issue 157), since each run costs.
+    /// default (issue 157). It is written from the records and costs nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub review: Option<String>,
-    /// A review's run budget, dollars.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub review_usd: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub author: Option<String>,
@@ -221,6 +283,15 @@ pub struct ProjectShowResult {
     /// How each of its tasks stands, by id (`stage`).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub stages: std::collections::BTreeMap<String, crate::stage::TaskStage>,
+    /// What each of them has beside its record (`plan_more`), where it has anything.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub more: std::collections::BTreeMap<String, crate::plan_more::PlanMore>,
+    /// The open tasks of what he plans in the order of what comes next (`next::order`): a surface lists them by this.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next: Vec<String>,
+    /// Those of them whose day is over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub late: Vec<String>,
     /// The tasks involved in it, those still going first and then the newest first, at most
     /// `PROJECT_TASKS_LISTED`; a closed project keeps its list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

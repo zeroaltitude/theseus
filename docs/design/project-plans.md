@@ -59,8 +59,8 @@ own hand, he is told, and can take back.**
   act writes the same message again; it counts as told when that message's own receipt says it was sent, and not before.
   In a web conversation the line stands over the box he writes in. Everything else is in *Changed since you looked*, on
   Work, in `theseus project` and in `/project inbox`, until he has seen it as it is.
-- **Asked first**: a turn he did not begin closes no project and drops no more than three tasks. What costs keeps the
-  approval it had: a project's weekly review, which is made only where it is asked for, in one frame with the project.
+- **Asked first**: a turn he did not begin closes no project and drops no more than three tasks. A
+  project's weekly review costs nothing: it is made where it is asked for, in one frame with the project.
 
 ## The doors
 
@@ -117,6 +117,74 @@ at the start, when the next date has come, and once a minute while a run of its 
   worked in when he resumes.
 - **A date** is when Theseus's task starts, and when he is reminded of his own (`remind.rs`).
 
+## What a task has beside its record
+
+Priority (*first*, *normal*, *later*, or none), a start, notes and links are one payload of their own,
+`theseus_protocol::plan_more::PlanMore` (META `plan.more:<task>`, `project/more.rs`). The acts write it (`acts/beside.rs`) in
+the frame of the act, it moves the record's version as every change does, and the same undo gives it back. **A new thing a
+task has goes in there**, with a default, and the store's format stays.
+
+- **A start** to come makes a task *Scheduled*. Once it has come, `due` is only when it should be done; without a start,
+  `due` is still when Theseus begins what is his to do.
+- **Notes and links** are told to a run of the task, with the labels of the conversations they came from
+  (`Marks::noted_by`).
+- **A link** is a web address. How an issue or a pull request on GitHub stands is asked there when he looks
+  (`project.links`, `rpc/next.rs`), through the access `[github]` gives, by repository and number alone; it is kept for a
+  minute in memory and never written down. Of any other address nothing is asked.
+
+## What comes next
+
+`theseus_protocol::next::order` is the one function that puts open tasks in an order: in a place (a project, or the Inbox)
+his own order, then priority, then dates (a task's own, else that of what it is part of), then age; the places side by side
+by priority and dates. `project/next.rs` gives it the records. The daemon sends the ids (`next`) and those whose day is over
+(`late`) with every list, and no surface sorts. `project.next` answers "what is open", "what is next" (what can be begun
+now) and "what is late"; `look.work` lists his tasks in the same order.
+
+**His order** is a list for each place (META `plan.order:<place>`), with a count of its changes. Placing a task
+(`PlanAct::Order`) puts it where the other one is, and writes down all that stood above it, so that what he saw is what
+stays. A priority given later, or a move to another place, takes a task out of it. An undo gives back only the list its act
+left.
+
+**The engine opens runs in that order.** The kernel's queue takes them as they were opened.
+
+## A project from which Theseus takes the next task by itself
+
+`PlanAct::Take`, by his own hand alone: so much money in all, so many at once. `project/takes.rs` finds the next one and
+`drive.rs` takes it and opens its run in one frame.
+
+- **He says yes to tasks, not to a project's future.** A budget is a yes to the tasks he was shown with it; writing one
+  there or putting one there by his own hand is a yes to that one. The yes (`Marks::yes`) is to all that a run would be told
+  and all that says when it may begin, in the place it is (`kept::said_yes_to`): his own change of the task keeps it, any
+  other hand's change makes it a yes to something else, and one that ended, or whose act he took back, has none. What has
+  none is asked about, as anywhere.
+- **What stands as his is never taken**, and neither is what is given to Theseus already: that has its own word.
+- **The budget is a promise.** Each budget has an account of its own that only grows (META `plan.pot:<budget>`): no undo and
+  no later budget touches it. A task gets what a task gets, or what is left if that is less, and what it may still spend is
+  kept for it.
+- **So many at once** counts the runs of all its taken tasks that have not ended, whichever budget they came out of.
+- A task that waits its turn is *Ready* and asks nothing. With the budget used up it is *Blocked*, and the project says so,
+  once.
+- His press on a task that was taken ("try again") is an order of its own, with its own budget.
+
+## Late or stuck, said once
+
+`project/told.rs`: at the hour of the morning note, one message in his direct messages names what became late, what has
+stood blocked for two days, and which project's budget is used up. What was said is kept with the message that said it, and
+counts once that message is with him.
+
+## Where a new task goes
+
+`project/filing.rs`: a task that a turn left in the Inbox is asked about once, after the turn (`filing.v1`): which of his
+open projects is it part of? Where the judge is sure, Theseus moves it there and says so, with an Undo of its own that puts
+it back. It is no yes of his. A project that is closed lets go of the conversations that filed their work under it
+(`Core::conversations_let_go`), so it collects nothing more.
+
+## The week
+
+`project/week.rs` writes the week of a project from its records: what moved, what did not, what its runs cost, what comes
+next. `project.week` answers with it, and a project's weekly review is that text, posted by its routine. No model is asked,
+so a review costs nothing and has no budget.
+
 ## Not here
 
-Order by hand, a yes for a whole project, "look into it" as an answer of its own, learning whose a kind of task is.
+"Look into it" as an answer of its own, learning whose a kind of task is, dragging.
