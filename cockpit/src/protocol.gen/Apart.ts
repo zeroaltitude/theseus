@@ -4,4 +4,8 @@
  * A reminder that a conversation set: which, and when it comes. It is the conversation's, and is cancelled where reminders
  * are listed.
  */
-export type Apart = { wake: string, at_ms: number, };
+export type Apart = { wake: string, at_ms: number, 
+/**
+ * He has paused it there: it does not come until he resumes it.
+ */
+held?: boolean, };

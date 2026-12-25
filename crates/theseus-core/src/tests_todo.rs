@@ -790,6 +790,43 @@ async fn a_reminder_set_for_a_task_on_his_list_makes_no_second_task() {
     }
 }
 
+/// KEY (a note of build 299's): a check that the turn sets for itself reminds him of nothing: the task's own reminder stays,
+/// and the task shows no other.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_check_of_the_models_own_is_no_reminder_of_his() {
+    let l = crate::wake::local(theseus_protocol::now_unix_ms() + 4 * 86_400_000);
+    let due = format!("{}-{:02}-{:02} 23:00", l.year, l.month, l.day);
+    let j = jev();
+    j.script("same", Jev::Noul(0.95));
+    let one = json!({"piece": "the dentist", "title": "the dentist", "when": due, "remind": "",
+                     "there": "D1", "kind": "appointments"});
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if asks_for_the_form(req) {
+                let things = json!({"things": [one]});
+                return Scripted::tools("", &[("t_form", heard::words::TOOL, things)]);
+            }
+            if answers_a_call(req) {
+                return Scripted::text("Done.");
+            }
+            let wake = json!({"after": "72h", "note": "See if it went well."});
+            Scripted::tools("", &[("t_wake", "wake_at", wake)])
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    let add = json!({"do": "add", "to": "inbox", "title": "Dentist", "owner": "owner", "due": due});
+    his(&r, add).await;
+    he_says(&r, &s, "I still have the dentist").await;
+    until(&r, "it was looked at", || worked_through(&r)).await;
+    let all = planned(&r);
+    assert_eq!(all.len(), 1);
+    assert_eq!(reminders(&r), ["See if it went well.", "⚑ Dentist"]);
+    let more = crate::project::more::get(&r.core.store, &all[0].id).unwrap();
+    assert!(more.help.is_none_or(|h| h.apart.is_none()));
+}
+
 /// KEY (review 10): he asks to be reminded of what stands on his list, and names no time: at its date where it has one ahead;
 /// else the turn's own answer asks him when, and nothing asks him a second time.
 #[tokio::test(flavor = "multi_thread")]

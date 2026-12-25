@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_judge::builders::{HelpInput, HelpOption};
 use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
-use theseus_kernel::WakeRun;
+use theseus_kernel::{Purpose, WakeRun};
 use theseus_protocol::help::{Apart, Help, HelpBy, HelpHow, RemindAt, Slot};
 use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
@@ -335,8 +335,12 @@ impl Core {
                     all.push(x);
                 }
             }
-            let (set, same): (Vec<&There>, Vec<&There>) =
+            let (mut set, same): (Vec<&There>, Vec<&There>) =
                 all.into_iter().partition(|x| x.task.is_none());
+            // One that the turn set for itself reminds him of nothing. A thing with no date and no task is left at that.
+            if !same.is_empty() || (i.due.is_some() && j.dated) {
+                set.retain(|x| x.comes.is_some());
+            }
             let takes = match &set[..] {
                 [one] if (i.due.is_some() && j.dated) || same.len() == 1 => one.wake.clone(),
                 _ => None,
@@ -348,14 +352,15 @@ impl Core {
                     .task
                     .clone()
                     .or_else(|| same.first().and_then(|x| x.task.clone()));
-                if j.his && same.len() <= 1 && (dated.is_some() || task.is_some()) {
+                let comes = (set.iter().filter_map(|x| x.comes.clone())).max_by_key(|a| a.at_ms);
+                let known = comes.is_some() && (dated.is_some() || task.is_some());
+                if j.his && same.len() <= 1 && known {
                     noted.push(Noted {
                         task,
                         title: i.title.clone(),
                         due_at_ms: dated.map(|(ms, _)| ms),
                         help: Help {
-                            apart: (set.iter().filter_map(|x| x.comes.clone()))
-                                .max_by_key(|a| a.at_ms),
+                            apart: comes,
                             by: HelpBy::Owner,
                             ..Help::default()
                         },
@@ -459,16 +464,19 @@ impl Core {
             // A task's own reminder is the task's, which is there already.
             let of_a_task = super::remind::is_milestones(&w);
             if e.session_id == h.session && w.set_at_ms >= start && !of_a_task {
+                // A check of the model's own comes back to it, and is no reminder of his.
+                let his = w.purpose == Purpose::Remind;
+                let what = if his { "a reminder" } else { "a check" };
                 did.push(There {
                     task: None,
                     words: format!(
-                        "a reminder is set for {}: {}",
+                        "{what} is set for {}: {}",
                         at(w.due_at_ms, self.kernel.now_ms()),
                         w.note
                     ),
                     over: false,
                     due: None,
-                    comes: Some(Apart {
+                    comes: his.then(|| Apart {
                         wake: w.id.clone(),
                         at_ms: w.due_at_ms,
                         held: false,
