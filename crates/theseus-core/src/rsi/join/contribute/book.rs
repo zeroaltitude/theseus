@@ -309,15 +309,16 @@ impl Book {
     }
 
     /// The change of `item` whose pull request its next version, `head`, goes on: the one it was asked for there, whatever became
-    /// of that since (a closed one takes nothing more, and no other is opened for it), or a contributor's that is open. Any other
-    /// of a root of one's own is replaced (`offer::REPLACED`).
+    /// of that since (a closed one takes nothing more, and no other is opened for it), or a contributor's that is open.
+    /// One that is open comes first. Any other of a root of one's own is replaced (`offer::REPLACED`).
     pub fn goes_on(&self, item: &str, head: &str) -> Option<&Change> {
         let is = |c: &&Change| {
             let on = c.talk.asked.is_some()
                 || (c.open_pull().is_some() && (!c.joins() || c.talk.waits()));
             c.item == item && c.head != head && c.undo.is_none() && on
         };
-        self.changes.iter().filter(|_| !item.is_empty()).find(is)
+        let all = self.changes.iter().filter(|_| !item.is_empty());
+        all.filter(is).min_by_key(|c| c.open_pull().is_none())
     }
 
     /// `head` has the place of every version of the same item before it.

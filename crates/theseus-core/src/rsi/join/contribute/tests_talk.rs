@@ -849,6 +849,15 @@ async fn an_asked_change_of_ones_own_is_merged_in_the_place_of_the_first() {
 /// A change that is asked for takes the place of the question whether the merge goes on; both reasons are on its card.
 #[tokio::test]
 async fn an_asked_change_ends_the_question_whether_the_merge_goes_on() {
+    question_then_change(false).await;
+}
+
+#[tokio::test]
+async fn his_no_to_the_merge_comes_before_an_asked_change() {
+    question_then_change(true).await;
+}
+
+async fn question_then_change(no: bool) {
     let u = up(true, |_| {}).await;
     let p = &u.p;
     let state = p.hub.state.clone();
@@ -868,6 +877,17 @@ async fn an_asked_change_ends_the_question_whether_the_merge_goes_on() {
     u.reads.say("person", "");
     u.passes().await;
     p.card("answer");
+    if no {
+        // His no comes first: it is closed, and nothing is begun for what was said since.
+        p.answer("answer", false);
+        p.hub.says(PULL, "mate", "OWNER", "If so, oil the winch.");
+        u.looks().await;
+        assert_eq!(p.hub.st().pulls[0]["state"], "closed");
+        u.looks().await;
+        assert!(u.reads.asked() == 1 && p.cards().is_empty());
+        assert!(tree::find(&p.r.f.place, &u.id).is_none());
+        return;
+    }
     p.hub.says(PULL, "mate", "OWNER", "If so, oil the winch.");
     u.reads.say("change", "Add oil.txt.");
     u.looks().await;

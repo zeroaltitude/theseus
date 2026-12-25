@@ -32,7 +32,7 @@ use crate::fact::rsi_join::SelfJoinStopped;
 use crate::owner_note::Kind;
 use crate::rpc::Core;
 use crate::rsi::join::fix::turns;
-use crate::rsi::join::{blocking, git, moved, refused, remote_of, seen_in, Built, Seams};
+use crate::rsi::join::{blocking, git, moved, refused, remote_of, seen_in, Built, Seams, Seen};
 use crate::rsi::roles::Role;
 use crate::rsi::tree::{self, Place};
 use crate::rsi::tree_main;
@@ -312,6 +312,11 @@ impl Core {
         let (Some(p), Some(s)) = (c.open_pull().cloned(), c.sent().cloned()) else {
             return Ok(());
         };
+        // One that he took back, or whose gate was red, is on its way out: nothing more is begun for it.
+        let held = |s: Seen| s.held.iter().any(|h| h.is(&c.branch, &c.head));
+        if c.joins() && seen_in(&self.store)?.is_some_and(held) {
+            return Ok(());
+        }
         if let Some((_, at)) = &c.talk.asked {
             return match self.contribute_came_to_nothing(&book, &c, *at)? {
                 Some(why) => self.contribute_stays(&c, &p, &why),

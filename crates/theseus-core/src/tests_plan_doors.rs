@@ -563,6 +563,7 @@ const WRITERS: &[(&str, &str)] = &[
     ("pursuit.rs", "a run's own steps and its own end"),
     ("rsi/backlog/word.rs", "the self loop's own list"),
     ("rsi/join/joining.rs", "the self loop's own list"),
+    ("rsi/join/contribute/talk.rs", "the self loop's own list"),
     ("rsi/join/reviewing.rs", "the self loop's own list"),
     ("rsi/pr.rs", "the self loop's own list"),
     ("rsi/backlog.rs", "the self loop's own list"),
