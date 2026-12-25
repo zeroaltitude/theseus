@@ -310,11 +310,7 @@ async fn the_31st_notice_of_a_day_trips_the_brake_until_the_next_day() {
     until("the pause", || pauses(&c.store).len() == 1).await;
     flag(c, 2).await;
     settle().await;
-    assert_eq!(
-        security_calls(&c.store).len(),
-        31,
-        "paused: not asked until tomorrow"
-    );
+    assert_eq!(risky_asked(&jev), 31, "paused: not asked until tomorrow");
     assert_eq!(
         notices(&c.store).len(),
         30,
@@ -408,7 +404,7 @@ async fn three_noise_labels_trip_the_brake_and_a_restart_keeps_it() {
         .contains("Theseus sends no more warnings today\nThe most a day may bring is reached: 3 labeled noise today."));
     flag(&core, 1).await;
     settle().await;
-    assert_eq!(security_calls(&core.store).len(), 4, "not asked");
+    assert_eq!(risky_asked(&jev), 4, "not asked");
     assert_eq!(notices(&core.store).len(), 4, "paused: nothing posts");
     // A restart mid-pause: still paused, in health before any judgment,
     // and at the first flagged call.
@@ -418,7 +414,7 @@ async fn three_noise_labels_trip_the_brake_and_a_restart_keeps_it() {
     assert!(h.notices.contains("3 labeled noise today"), "{}", h.notices);
     flag(&core, 1).await;
     settle().await;
-    assert_eq!(security_calls(&core.store).len(), 4, "not asked");
+    assert_eq!(risky_asked(&jev), 4, "not asked");
     assert_eq!(
         notices(&core.store).len(),
         4,
@@ -468,12 +464,11 @@ pub(crate) fn on_store_at(
     core
 }
 
-/// The gate pack's judgments.
-fn security_calls(store: &Store) -> Vec<LedgerRow> {
-    crate::tests_judge::kinds(store, "judge.call")
-        .into_iter()
-        .filter(|j| j.data["pack"] == SECURITY_PACK)
-        .collect()
+/// How many requests asked the gate pack's question.
+fn risky_asked(jev: &FakeJev) -> usize {
+    let key = format!("{SECURITY_PACK}/risky");
+    let asks = |s: &theseus_judge::fake::Seen| s.body["questions"].get(&key).is_some();
+    jev.seen().iter().filter(|s| asks(s)).count()
 }
 
 /// The config's switches each turn the pack off: with `notices = false` or
@@ -499,7 +494,7 @@ async fn each_switch_turns_the_pack_off_and_nothing_is_asked() {
         let sid = session(&r.core, None);
         turn(&r.core, &sid, "say hi", None).await;
         settle().await;
-        assert!(security_calls(&r.core.store).is_empty(), "switch {i}");
+        assert_eq!(risky_asked(&jev), 0, "switch {i}");
         assert!(notices(&r.core.store).is_empty(), "switch {i}");
         assert!(posts(&r.core, "jev_notice").is_empty(), "switch {i}");
         let h = r.core.health().judge.unwrap();
@@ -564,7 +559,7 @@ async fn a_ladder_rollback_of_v3_stops_its_notices() {
     let sid = session(&r.core, None);
     turn(&r.core, &sid, "say hi", None).await;
     settle().await;
-    assert!(security_calls(&r.core.store).is_empty(), "not asked");
+    assert_eq!(risky_asked(&jev), 0, "not asked");
     assert!(notices(&r.core.store).is_empty(), "no notice");
     assert!(posts(&r.core, "jev_notice").is_empty(), "no post");
     let h = r.core.health().judge.unwrap();
