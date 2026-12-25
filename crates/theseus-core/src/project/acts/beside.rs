@@ -11,7 +11,7 @@ use theseus_protocol::tasks::{TaskKind, TaskRecord};
 
 use super::{broken, doing, named, no, Desk, Doing, Hand, No, World, Written};
 use crate::project::doing::Taken;
-use crate::project::kept::{marks, meta, Undoing, MARKS};
+use crate::project::kept::{marks, meta, Side, Undoing, MARKS};
 use crate::project::more::{self, Beside, Order};
 use crate::project::next;
 use crate::project::planned::{by_id, planned};
@@ -243,8 +243,8 @@ impl Desk<'_> {
         u.placed.contains_key(id) || out(id) || under.into_iter().any(|t| out(&t.id))
     }
 
-    /// His orders given back where they can be (`same`); else what was taken away or put elsewhere (`ids`) stands in them no
-    /// more. Nothing that was put back has a yes, nor what is under it; and what is Theseus's there and is in another place now is
+    /// His orders given back where they can be (`same`). What was taken away or put elsewhere (`ids`) stands in the one it left no
+    /// more, with all that is in it. Nothing that was put back has a yes; and what is Theseus's and is in another place now is
     /// asked about again.
     pub(super) fn orders_back(
         &mut self,
@@ -253,14 +253,36 @@ impl Desk<'_> {
         ids: &[String],
     ) -> Result<(), No> {
         for id in ids {
-            let under = graph::subtree(&self.now, id).into_iter();
-            let under: Vec<(String, bool)> = under
+            let one = u.entries.iter().find(|e| e.id == *id);
+            // Its own yes goes; one to what is in it only where that is in another place now, or the budget is another.
+            let deep = one.is_none_or(|e| {
+                e.before.as_ref().is_none_or(|b| {
+                    let (was, now) = (b, &e.after);
+                    let shut = |s: &Side| s.state.is_closed();
+                    was.parent != now.parent
+                        || was.more.takes != now.more.takes
+                        || shut(was) != shut(now)
+                })
+            });
+            self.no_yes.insert(id.clone());
+            if !deep {
+                continue;
+            }
+            let under: Vec<(String, bool)> = (graph::subtree(&self.now, id).into_iter())
                 .map(|t| (t.id.clone(), t.session.is_none() && !t.state.is_closed()))
                 .collect();
-            let one = u.entries.iter().find(|e| e.id == *id);
-            let moved = one
-                .and_then(|e| e.before.as_ref().map(|b| b.parent != e.after.parent))
-                .unwrap_or(false);
+            // Where it stood until now: it, and what is in it, stand in the order there no more.
+            let old = by_id(&self.was, id).map(|t| next::place_of(t, &|p| by_id(&self.was, p)));
+            let gone = by_id(&self.now, id).is_none_or(|t| t.state.is_closed());
+            let moved = gone || old.as_ref() != Some(&self.place_now(id)?);
+            if let Some(old) = old.filter(|_| moved) {
+                let mut order = self.order_in(&old)?.ids;
+                let had = order.len();
+                order.retain(|x| !under.iter().any(|(id, _)| id == x));
+                if order.len() != had {
+                    self.orders_now(&old, order)?;
+                }
+            }
             for (t, open) in under {
                 if moved && open {
                     self.asks(&t, doing::AGAIN)?;
@@ -268,26 +290,10 @@ impl Desk<'_> {
                 self.no_yes.insert(t);
             }
         }
+        if same != Some(true) {
+            return Ok(());
+        }
         let theirs: Vec<_> = u.orders.iter().filter(changed).collect();
-        if same.is_none() {
-            return Ok(());
-        }
-        if same == Some(false) {
-            for (place, _) in &theirs {
-                let mut order = self.order_in(place)?.ids;
-                let had = order.len();
-                for id in ids {
-                    let gone = by_id(&self.now, id).is_none_or(|t| t.state.is_closed());
-                    if gone || self.place_now(id)? != **place {
-                        order.retain(|x| x != id);
-                    }
-                }
-                if order.len() != had {
-                    self.orders_now(place, order)?;
-                }
-            }
-            return Ok(());
-        }
         for (place, (was, _)) in theirs {
             self.orders_now(place, was.ids.clone())?;
         }

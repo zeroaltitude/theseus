@@ -87,6 +87,19 @@ export function addAct(to: string, line: string, milestone = false, owner?: 'own
   return { do: 'add', to, title, ...(milestone ? { milestone: true } : {}), ...(owner ? { owner } : {}) } as unknown as PlanAct
 }
 
+/** Whether a task that is nobody's is taken by Theseus itself in its turn: its project lets it. */
+export function takenBy(r: TaskRecord, projects: readonly (Pick<ProjectInfo, 'id'> & Partial<Pick<ProjectInfo, 'takes'>>)[], records: readonly TaskRecord[]): boolean {
+  if (r.owner !== 'agent' || r.kind !== 'item') return false
+  const by = new Map(records.map((x) => [x.id, x]))
+  let at = r.parent
+  for (let i = 0; at && i < 64; i++) {
+    const p = projects.find((x) => x.id === at)
+    if (p) return p.takes != null
+    at = by.get(at)?.parent
+  }
+  return false
+}
+
 /** The call for an act: with the version of each task it names as this page shows it, so that one that has moved on
  *  refuses it. */
 export function actCall(act: PlanAct, seen: readonly Pick<TaskRecord, 'id' | 'version'>[], key?: string): PlanActParams {

@@ -426,6 +426,8 @@ impl Core {
             ..
         } = r;
         drop(_locks);
+        // What this made Theseus's to do, or what waited for it, begins with the next tick.
+        self.tools.drive.poke();
         if let Some(a) = &post {
             self.outbox.posted(a);
         }

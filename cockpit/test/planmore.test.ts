@@ -2,6 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { TaskRecord } from '../src/protocol.gen/index.ts'
+import { takenBy } from '../src/lib/plans.ts'
 import { badLink, linksOf, moreDraftOf, morePatchOf, waitTargets } from '../src/lib/planmore.ts'
 
 test('what was left alone is not sent, and what was emptied is cleared', () => {
@@ -26,4 +27,11 @@ test('a task waits for no part of itself, no whole it is in, and nothing that wa
   assert.deepEqual(waitTargets(all[1], all, '', []).map((x) => x.id), ['rope'])
   assert.deepEqual(waitTargets(all[1], all, 'buy  ROPE', []).map((x) => x.id), ['rope'])
   assert.deepEqual(waitTargets(all[1], all, '', ['rope']), [])
+})
+
+test('a task that is nobody’s is begun by Theseus where its project lets it, and nowhere else', () => {
+  const t = (id: string, parent?: string, over = {}) => ({ id, parent, kind: 'item', owner: 'agent', state: 'accepted', title: id, ...over }) as unknown as TaskRecord
+  const records = [t('m', 'p', { kind: 'milestone' }), t('a', 'm'), t('b', 'p', { owner: 'owner' }), t('c', 'q')]
+  const projects = [{ id: 'p', takes: { line: '' } as never }, { id: 'q' }]
+  assert.deepEqual(records.map((r) => takenBy(r, projects, records)), [false, true, false, false])
 })

@@ -671,8 +671,8 @@ impl Core {
             self.outbox.posted(a);
         }
         (fired.skipped == Some(routine::WRITTEN)).then(|| match fired.post {
-            Some(_) => "its week is written from the records and posted; no task was opened".into(),
-            None => "its week is written, and it is told nowhere: `theseus project week` shows it"
+            Some(_) => "is a weekly review: its week is written from the records and posted; no task was opened".into(),
+            None => "is a weekly review: its week is written, and it is told nowhere: `theseus project week` shows it"
                 .into(),
         })
     }

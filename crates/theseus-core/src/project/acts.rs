@@ -325,6 +325,15 @@ struct Desk<'w> {
     ends: Option<PlanEnds>,
 }
 
+/// What an undo gives back (`same`, each with what it was; none for one it takes away), what stays as it is since its project
+/// has ended, or since something open is in it, and whether his orders go back; none where they were not changed.
+struct GivenBack<'u> {
+    same: BTreeMap<&'u str, Option<&'u Side>>,
+    shut: BTreeSet<String>,
+    stays: BTreeSet<String>,
+    ordered: Option<bool>,
+}
+
 /// **The rule.** `acts` (one, or a split's several) by `hand`, on the records as `tasks` has them.
 pub fn write(
     w: &World<'_>,
@@ -1335,16 +1344,8 @@ impl Desk<'_> {
         Ok(())
     }
 
-    /// What `id` changed, given back task by task: one that somebody changed since stays as it is, and is named. A task
-    /// that was taken up stays his, in the Inbox: what has been put under it since is his too, and would show in the
-    /// list of the conversation it came from.
-    fn undo(&mut self, name: &str) -> Result<String, No> {
-        if !self.hand.his {
-            return Err(No::NotHis(
-                "Only the owner takes an act back, by his own hand. Nothing changed.".into(),
-            ));
-        }
-        self.undoes = true;
+    /// The act that `name` names, where it can be taken back.
+    fn undoable(&self, name: &str) -> Result<Undoing, No> {
         let (id, seen) = undo_name(name);
         let u = (undoing(self.w.store, id).map_err(broken)?)
             .ok_or_else(|| No::Words("there is no such act to undo".into()))?;
@@ -1356,35 +1357,61 @@ impl Desk<'_> {
                 "More was changed in that turn since. Nothing was undone: look again.".into(),
             ));
         }
+        Ok(u)
+    }
+
+    /// What an undo of `u` gives back. His order goes back with all of it, or stays; and what this put into it, or took out,
+    /// stays with it.
+    fn given_back<'u>(&self, u: &'u Undoing) -> Result<GivenBack<'u>, No> {
+        let mut with_order = BTreeSet::new();
+        let mut at_work = false;
+        for e in &u.entries {
+            at_work |=
+                self.kept(&e.id)?.at_work().is_some() && self.get(&e.id)?.owner == stage::THESEUS;
+        }
+        loop {
+            let mut same = self.as_left(u, &with_order)?;
+            let shut = self.under_an_end(&mut same);
+            let stays = self.still_holds(&same);
+            let all = same.len() == u.entries.len() && stays.is_empty() && shut.is_empty();
+            let ordered = self.orders_same(u, all && !at_work)?;
+            let had = with_order.len();
+            if ordered == Some(false) {
+                let there = (same.iter()).filter(|(id, b)| b.is_some() && self.in_orders(u, id));
+                with_order.extend(there.map(|(id, _)| id.to_string()));
+            }
+            if with_order.len() == had {
+                return Ok(GivenBack {
+                    same,
+                    shut,
+                    stays,
+                    ordered,
+                });
+            }
+        }
+    }
+
+    /// What `id` changed, given back task by task: one that somebody changed since stays as it is, and is named. A task
+    /// that was taken up stays his, in the Inbox: what has been put under it since is his too, and would show in the
+    /// list of the conversation it came from.
+    fn undo(&mut self, name: &str) -> Result<String, No> {
+        if !self.hand.his {
+            return Err(No::NotHis(
+                "Only the owner takes an act back, by his own hand. Nothing changed.".into(),
+            ));
+        }
+        self.undoes = true;
+        let u = self.undoable(name)?;
         let entry = self.note("undone", None);
         let (mut back, mut gone, mut left, mut ids) = (vec![], vec![], vec![], vec![]);
         let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
         let mut review = false;
-        // His order goes back with all of it, or stays; and what this put into it, or took out, stays with it.
-        let mut with_order = BTreeSet::new();
-        let (same, shut, stays, ordered) = loop {
-            let mut same = self.as_left(&u, &with_order)?;
-            let shut = self.under_an_end(&mut same);
-            let stays = self.still_holds(&same);
-            let mut at_work = false;
-            for e in &u.entries {
-                at_work |= self.kept(&e.id)?.at_work().is_some()
-                    && self.get(&e.id)?.owner == stage::THESEUS;
-            }
-            let all = same.len() == u.entries.len() && stays.is_empty() && shut.is_empty();
-            let whole = all && !at_work;
-            let ordered = self.orders_same(&u, whole)?;
-            let had = with_order.len();
-            if ordered == Some(false) {
-                let there = same
-                    .iter()
-                    .filter(|(id, b)| b.is_some() && self.in_orders(&u, id));
-                with_order.extend(there.map(|(id, _)| id.to_string()));
-            }
-            if with_order.len() == had {
-                break (same, shut, stays, ordered);
-            }
-        };
+        let GivenBack {
+            same,
+            shut,
+            stays,
+            ordered,
+        } = self.given_back(&u)?;
         for e in &u.entries {
             let kept = match e.id.as_str() {
                 id if stays.contains(id) => Some(&mut holds),

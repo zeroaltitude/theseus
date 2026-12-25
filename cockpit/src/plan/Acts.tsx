@@ -7,7 +7,7 @@ import type { ChangesResult, PlanActResult, PlanChange, PlanMore, ProjectInfo, S
 import { cn } from '@/lib/format'
 import { call, useRpc } from '@/lib/rpc'
 import { KindTile } from '@/components/KindTile'
-import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft } from '@/lib/plans'
+import { addAct, answerAct, answersOf, changeSaid, DROP, OFFER_WORD, remindTimes, startAct, takenBy, draftOf, INBOX, offersOf, openParts, patchOf, seenCall, targetsOf, TITLE_MAX, tops, undoCall, withParts, type Draft } from '@/lib/plans'
 import { badLink, moreDraftOf, morePatchOf, type MoreDraft } from '@/lib/planmore'
 import { CloseProject } from './Close'
 import { MoreFields, TakeNext, useMore, Week } from './More'
@@ -64,7 +64,7 @@ function Start({ of, asks, busy, onStart, onClose }: { of: readonly TaskRecord[]
 }
 
 /** When to be reminded: one press for the usual times, or his own. The task's date is its reminder. */
-function Remind({ at, busy, onPick }: { at?: number | null; busy: boolean; onPick: (at: string) => void }) {
+function Remind({ at, none, busy, onPick }: { at?: number | null; none: string; busy: boolean; onPick: (at: string) => void }) {
   const [own, setOwn] = useState('')
   return (
     <form className="pl-sheet" onSubmit={(e) => { e.preventDefault(); if (own) onPick(own.replace('T', ' ')) }}>
@@ -72,7 +72,7 @@ function Remind({ at, busy, onPick }: { at?: number | null; busy: boolean; onPic
         {remindTimes(Date.now()).map((t) => <button key={t.label} type="button" className="pl-btn" disabled={busy} onClick={() => onPick(t.at)}>{t.label}</button>)}
         <input type="datetime-local" className="pl-field" aria-label="Another time" value={own} onChange={(e) => setOwn(e.target.value)} />
         <button type="submit" className="pl-btn" data-lead="" disabled={busy || !own}>Set it</button>
-        {at != null && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>No date</button>}
+        {at != null && <button type="button" className="pl-link" disabled={busy} onClick={() => onPick('none')}>{none}</button>}
       </div>
     </form>
   )
@@ -99,8 +99,10 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
   const { act, busy, past } = usePlan()
   const [open, setOpen] = useState<'edit' | 'move' | 'drop' | 'add' | 'close' | 'start' | 'remind' | 'take' | 'week' | null>(null)
   const more = useMore(r.id)
-  // When Theseus begins its own: its start where it has one, else its date.
-  const starts = r.owner === 'theseus' && more?.start_at_ms != null
+  // Theseus begins at that hour: its own, or one its project gives it by itself.
+  const begins = r.owner === 'theseus' || takenBy(r, projects, records)
+  // Its start where it has one, else its date.
+  const starts = begins && more?.start_at_ms != null
   const project = r.kind === 'project' ? projects.find((p) => p.id === r.id) : undefined
   const offers = offersOf(r)
   const answers = answersOf(r, stage)
@@ -128,7 +130,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
       </div>
       <div className="pl-row pl-rest">
         {has('reopen') && <button type="button" className="pl-btn" data-lead="" disabled={busy} onClick={() => void act({ do: 'reopen', ids: [r.id] }, [r])}><RotateCcw size={13} aria-hidden /> Reopen</button>}
-        {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'remind'} disabled={busy} onClick={() => flip('remind')}><BellRing size={13} aria-hidden /> {r.owner === 'theseus' ? 'Start on…' : 'Remind me…'}</button>}
+        {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'remind'} disabled={busy} onClick={() => flip('remind')}><BellRing size={13} aria-hidden /> {begins ? 'Start on…' : 'Remind me…'}</button>}
         {has('move') && <button type="button" className="pl-btn" aria-expanded={open === 'move'} disabled={busy} onClick={() => flip('move')}><FolderInput size={14} aria-hidden /> Move to…</button>}
         {has('edit') && <button type="button" className="pl-btn" aria-expanded={open === 'edit'} disabled={busy} onClick={() => flip('edit')}><Pencil size={13} aria-hidden /> Edit</button>}
         {has('add') && <button type="button" className="pl-btn" aria-expanded={open === 'add'} disabled={busy} onClick={() => flip('add')}><Plus size={14} aria-hidden /> {r.kind === 'milestone' ? 'Add a task' : 'Add a subtask'}</button>}
@@ -137,7 +139,7 @@ export function TaskActs({ r, stage, projects, records, className }: { r: TaskRe
         {has('close') && <button type="button" className="pl-btn" data-far="" aria-expanded={open === 'close'} disabled={busy} onClick={() => flip('close')}>Close…</button>}
       </div>
       {open === 'start' && <Start of={[r]} asks={without?.line} busy={busy} onClose={shut} onStart={(usd, say, seen) => { setOpen(null); void act(startAct(seen.map((x) => x.id), usd, say, without?.id), seen) }} />}
-      {open === 'remind' && <Remind at={starts ? more?.start_at_ms : r.due_at_ms} busy={busy} onPick={(at) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: starts ? { start: at } : { due: at } }, [r]) }} />}
+      {open === 'remind' && <Remind at={starts ? more?.start_at_ms : r.due_at_ms} none={!starts ? 'No date' : r.due_at_ms != null ? 'On the day it is due' : 'As soon as it can'} busy={busy} onPick={(at) => { setOpen(null); void act({ do: 'edit', id: r.id, patch: starts ? { start: at } : { due: at } }, [r]) }} />}
       {open === 'move' && <Targets of={[r]} projects={projects} records={records} busy={busy} onPick={(to) => { setOpen(null); void act({ do: 'move', ids: [r.id], to }, [r]) }} />}
       {open === 'edit' && <Edit r={r} more={more} records={records} busy={busy} onClose={shut} onSave={async (patch, was) => { if (await act({ do: 'edit', id: r.id, patch }, [was])) shut() }} />}
       {open === 'add' && <div className="pl-sheet"><AddLine to={r.id} label={r.kind === 'milestone' ? 'A new task' : 'A new subtask'} onDone={shut} auto /></div>}

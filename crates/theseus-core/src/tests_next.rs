@@ -361,7 +361,7 @@ async fn what_is_late_or_stuck_is_said_once() {
     let ids = |w: &[told::Word]| w.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
     assert_eq!(
         ids(&owed()),
-        [milk.clone()],
+        [milk.as_str()],
         "what is blocked now may have been so for a minute"
     );
     // The look of three days ago found the rope standing so.
