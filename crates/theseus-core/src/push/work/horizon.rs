@@ -51,6 +51,8 @@ pub(super) struct RoutineIn {
     pub missed_last: u32,
     /// When runs were skipped (newest last).
     pub skipped: VecDeque<u64>,
+    /// When a weekly review was written, which opens no run (newest last).
+    pub written: VecDeque<u64>,
 }
 
 /// What the board holds of a watch.
@@ -132,10 +134,14 @@ impl WorkBoard {
                     && r.data["why"].as_str() != Some("owner") =>
             {
                 let ri = self.routines.entry(wake.clone()).or_default();
-                if ri.skipped.len() == SKIPS_KEPT {
-                    ri.skipped.pop_front();
+                let kept = match r.data["why"].as_str() {
+                    Some(crate::routine::WRITTEN) => &mut ri.written,
+                    _ => &mut ri.skipped,
+                };
+                if kept.len() == SKIPS_KEPT {
+                    kept.pop_front();
                 }
-                ri.skipped.push_back(r.at_unix_ms);
+                kept.push_back(r.at_unix_ms);
                 d.wakes.insert(wake);
             }
             "watch.checked" | "watch.met" | "watch.expired" | "watch.failing" => {
@@ -254,8 +260,9 @@ impl WorkBoard {
                 _ => {}
             }
         }
-        counts.skipped =
-            held.map_or(0, |h| h.skipped.iter().filter(|t| **t >= since).count()) as u32;
+        let recent = |all: &VecDeque<u64>| all.iter().filter(|t| **t >= since).count() as u32;
+        counts.skipped = held.map_or(0, |h| recent(&h.skipped));
+        counts.ok += held.map_or(0, |h| recent(&h.written));
         v.doing = Some(if running {
             Doing {
                 what: DoingKind::Job,
