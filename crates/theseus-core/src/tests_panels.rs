@@ -756,7 +756,7 @@ fn every_surface_is_told_the_panel(core: &Core, w2: &str, r2: &str) {
     assert!(whole.roles.iter().all(|r| r.waits_for.is_empty()));
     let review = &whole.roles[1].runs[0];
     assert_eq!((review.task_id.as_str(), review.passed), (r2, Some(false)));
-    assert!(review.report.is_none(), "it said nothing beside its form");
+    assert_eq!(review.report, None, "it said nothing beside its form");
     let first = &whole.roles[1].runs[1];
     assert!(first
         .report
