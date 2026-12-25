@@ -445,7 +445,9 @@ impl Core {
             }
         }
         for (e, w) in self.kernel.pending_wakes()? {
-            if e.session_id == h.session && w.set_at_ms >= start {
+            // A task's own reminder is the task's, which is there already.
+            let of_a_task = super::remind::is_milestones(&w);
+            if e.session_id == h.session && w.set_at_ms >= start && !of_a_task {
                 did.push(There {
                     task: None,
                     words: format!(
