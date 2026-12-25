@@ -524,6 +524,20 @@ fn a_reminder_set_apart_is_not_promised_away() {
         h.apart && h.keeps(),
         "the look goes, and that it is set stays"
     );
+    // One of its own beside it, and that taken off again: what the conversation set is there all the while (review 9).
+    let out = r.act(help("rope", "remind", Some("fri")), &his());
+    let said = &out.said;
+    assert!(
+        said.contains("beside what a conversation had set"),
+        "{said}"
+    );
+    let out = r.act(help("rope", "keep", None), &his());
+    let said = &out.said;
+    assert!(
+        said.contains("with no reminder but what a conversation had set"),
+        "{said}"
+    );
+    assert!(of(&r, "rope").unwrap().apart);
 }
 
 /// KEY (review 8): the button "At its time" is at its date from then on; a time that he says himself is that time.
