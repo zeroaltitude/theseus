@@ -44,22 +44,7 @@ impl Road {
                 propose: c.propose,
             }));
         }
-        // Read where main is pushed to, not from a setting: the branch, its pull request and main cannot part.
-        let url = p.git_ok(&p.repo, &["remote", "get-url", "--push", "--all", remote])?;
-        if url != p.git_ok(&p.repo, &["remote", "get-url", "--all", remote])? || url.contains('\n')
-        {
-            anyhow::bail!(
-                "main is read from one address and pushed to another, or to several, so where a fix would go is not one \
-                 place: give the clone's remote {remote} one address"
-            );
-        }
-        // A folder named from the clone's own is that folder, wherever a git runs.
-        let url = match url.contains(':') || url.starts_with('/') {
-            true => url,
-            false => std::fs::canonicalize(p.repo.join(&url))?
-                .to_string_lossy()
-                .into_owned(),
-        };
+        let url = address(p, remote)?;
         let root = match c.git_base.as_deref() {
             Some(base) => (url.strip_prefix(base))
                 .map(|s| s.trim_matches('/').trim_end_matches(".git").to_string()),
@@ -105,6 +90,25 @@ pub struct Way {
     pub to: To,
     /// None where the root is not on GitHub.
     pub hub: Option<GitHub>,
+}
+
+/// The one address the clone reads main from and pushes it to, as its remote `remote` names it now.
+pub(in crate::rsi) fn address(p: &Place, remote: &str) -> Result<String> {
+    // Read where main is pushed to, not from a setting: the branch, its pull request and main cannot part.
+    let url = p.git_ok(&p.repo, &["remote", "get-url", "--push", "--all", remote])?;
+    if url != p.git_ok(&p.repo, &["remote", "get-url", "--all", remote])? || url.contains('\n') {
+        anyhow::bail!(
+            "main is read from one address and pushed to another, or to several, so where a fix would go is not one \
+             place: give the clone's remote {remote} one address"
+        );
+    }
+    // A folder named from the clone's own is that folder, wherever a git runs.
+    Ok(match url.contains(':') || url.starts_with('/') {
+        true => url,
+        false => std::fs::canonicalize(p.repo.join(&url))?
+            .to_string_lossy()
+            .into_owned(),
+    })
 }
 
 /// `Err` when git would lead `url` on to another address by its settings of now. Asked when a yes is worked out and again

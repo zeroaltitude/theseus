@@ -745,10 +745,55 @@ async fn an_undo_goes_where_the_change_went_or_waits() {
     );
     assert_eq!(now, heads);
     assert_eq!(p.hub.st().pulls.len(), 1);
-    // Led back, it goes on.
+    // Led back, but by another address of his, which no card has shown: that is not made public either.
     git(&repo, &["remote", "set-url", "origin", &url]);
+    let (_, his) = p.r.f.place.identity();
+    git(&repo, &["config", "user.email", "work@example.invalid"]);
+    let said = core.self_revert(&what, &owner(), &seams).await.unwrap_err();
+    assert!(format!("{said:#}").contains("his card"), "{said:#}");
+    assert_eq!((p.r.upstream_main(), p.heads().as_str()), (merge, "main"));
+    git(&repo, &["config", "user.email", &his]);
     core.self_revert(&what, &owner(), &seams).await.unwrap();
     assert!(!p.main_has("fix.txt"));
+}
+
+/// The clone is led to a private copy of the root while an undo is under way: what only that copy holds is under no commit
+/// that goes to the root.
+#[tokio::test]
+async fn an_undo_is_not_made_on_another_places_main() {
+    let p = own(|_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.pass().await;
+    let merge = p.r.upstream_main();
+    let repo = p.r.f.place.repo.clone();
+    let l = super::road::Road::of(&p.r.core.cfg, &p.r.f.place, "origin")
+        .unwrap()
+        .unwrap();
+    let was = super::road::address(&p.r.f.place, "origin").unwrap();
+    assert_eq!(l.own.as_deref(), Some(was.as_str()));
+    let other = p.r.f.upstream.parent().unwrap().join("other.git");
+    let up = p.r.f.upstream.to_str().unwrap();
+    git(
+        repo.parent().unwrap(),
+        &["clone", "-q", "--bare", up, other.to_str().unwrap()],
+    );
+    let (at, to) = (repo.clone(), other.display().to_string());
+    // As GitHub is asked about the root, before main is fetched.
+    p.hub.st().at_repo = Some(Arc::new(move || {
+        git(&at, &["remote", "set-url", "origin", &to]);
+    }));
+    let what = SelfRevertParams {
+        merge: merge.clone(),
+        ..Default::default()
+    };
+    let core = p.r.core.clone();
+    let said = core
+        .self_revert(&what, &owner(), &undo_seams(&p))
+        .await
+        .unwrap_err();
+    assert!(format!("{said:#}").contains("led to another"), "{said:#}");
+    assert_eq!((p.r.upstream_main(), p.heads().as_str()), (merge, "main"));
 }
 
 /// A change that changed back what it changed has nothing to send: it goes back to its builder, and the next one goes on.
