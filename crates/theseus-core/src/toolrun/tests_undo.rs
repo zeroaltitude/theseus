@@ -585,18 +585,17 @@ async fn a_call_the_place_refuses_is_never_sent_to_jev() {
     assert!(r.rows("tool.held").is_empty());
 }
 
-/// `[judge] reversibility = false` holds the pack in shadow: the judgment is
-/// still made and recorded, and the call runs. That is the switch's whole
-/// contract, and it is what makes this revertible without a build.
+/// `[judge] reversibility = false` turns the pack off: nothing is asked and
+/// the call runs, revertible without a build.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_switch_off_judges_and_holds_nothing() {
+async fn the_switch_off_asks_and_holds_nothing() {
     let r = rig(RESHAPEABLE, 0.99, false, |c| c.judge.reversibility = false);
     let sid = r.session();
     r.turn(&sid).await;
-    assert_eq!(r.bytes(), NOW, "in shadow the call runs");
+    assert_eq!(r.bytes(), NOW, "the call runs");
     assert!(r.rows("tool.held").is_empty());
     assert!(r.rows("tool.raised").is_empty());
-    assert_eq!(r.jev.seen().len(), 1, "and it was still judged");
+    assert!(r.jev.seen().is_empty(), "and nothing was asked");
 }
 
 // ---------------------------------------------------------------------------

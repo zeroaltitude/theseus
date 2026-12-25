@@ -1329,7 +1329,7 @@ keep_by_discord = true
 # its binary, or with this off, nothing else changes, and health says why.
 [index]
 enabled = true
-weights_dir = "~/.cache/theseus/models"   # the embedding model's files; nothing is fetched, and without them BM25 and entities answer alone
+weights_dir = "~/.cache/theseus/models"   # the embedding model's files, which `scripts/setup.sh --apply` brings and the daemon never fetches; without them BM25 and entities answer alone
 threads = 1                               # the embedding model's threads
 query_threads = 0                         # a recall query's embedding's own pool, ahead of the backfill; 0: four (never more than the cores), and one thread, one query at a time, while the machine is busy
 idle_unload_mins = 10.0                   # the model unloads after this long unused (about 500 MB), and loads again on the next use

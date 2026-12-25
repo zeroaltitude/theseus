@@ -145,10 +145,6 @@ fn any_doubt_keeps_a_call_out_of_every_group() {
         s.belongs("grp_a", Kind::ReviewPosts),
         "a real post, as the replay read it"
     );
-    assert!(
-        Said::of(&judged(sure_post(), Mode::Measured)).is_none(),
-        "a shadow judgment is read as no answer"
-    );
 }
 
 /// A state cut or dropped anywhere is no ground for a group: the part not shown could hold a merge or another

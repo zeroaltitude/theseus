@@ -224,6 +224,13 @@ confirmation, records `self.root_install` `verified`, and only then does the joi
 (`self_installed_as` holds back while an install of that commit is pending). The daemon that finds the record and is not
 that build says the install went back, once. Every step is a `self.root_install` ledger row.
 
+**The commands in the terminal** (issue 175). `~/.local/bin/theseus` and its three siblings are often links into
+`/usr/local/lib/theseus/<commit8>/`. The daemon that confirmed itself points such links at its own build, after the
+confirmation and never before, so a build that does not come up never had them; the daemon that finds itself put back points
+them at itself too, for an install cut off in between (`rsi/join/root_install/commands.rs`). A name moves only where it is a link
+to the program of that name in a build's directory; anything else there stays, is in the row (`commands_left`) and at the end of
+the owner's notice. The CLI compares its own commit with health's (`crates/theseus/src/same_build.rs`) and says when they differ.
+
 **Nothing the daemon trusts lives where a tool can write it.** Which commit, which program ran before, and the unit as it
 was are in the store; the commit joined is the ledger's; the card's arguments are the question's. The one file kept,
 `<state>/store/self-install/confirmed`, is the new daemon's go-ahead for the script; it is inside the store directory the

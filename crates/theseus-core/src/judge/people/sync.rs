@@ -131,6 +131,7 @@ impl Core {
             out.done = todo;
             return Ok(out);
         }
+        theseus_store::blocking(|| self.runner.judge.read_ladder());
         if !self
             .runner
             .judge

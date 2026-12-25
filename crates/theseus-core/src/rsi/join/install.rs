@@ -440,7 +440,12 @@ impl Core {
             branch: branch.clone(),
             way: Way::of(j),
         };
-        let text = notice(j, review, commit);
+        let mut text = notice(j, review, commit);
+        // The end of its details: a command of the person's own that stays at another build (issue 175).
+        let pending = self.root_pending().filter(|p| p.merge == commit);
+        if let Some(left) = pending.and_then(|p| p.left) {
+            text.push_str(&format!(" · {left}"));
+        }
         let (post, mut frame) = self
             .outbox
             .stage_to_operator(None, json!({"kind": "self_join", "text": text}))?;

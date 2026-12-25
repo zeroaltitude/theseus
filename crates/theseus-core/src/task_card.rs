@@ -94,7 +94,7 @@ impl Core {
                 (None, Some(pass), Some(line)) => (pass, line),
                 (form, ..) => crate::task_panel::verdict_of(form.as_ref()),
             };
-            return verdict_words(pass, &line);
+            return verdict_words(pass, &self.tools.scrubber.scrub(&line).0);
         }
         let Some(report) = report else {
             return "Ended without a report".into();

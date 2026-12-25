@@ -254,7 +254,10 @@ async fn history_filing_touches_an_old_exchange_by_the_topics_jev_chose() {
     };
     assert_eq!(call.data["context"]["purpose"], "history");
     assert_eq!(call.data["context"]["turn"], "turn_old");
-    assert_eq!(call.data["mode"], "shadow", "the sink acts on none of it");
+    assert_eq!(
+        call.data["mode"], "measured",
+        "the sink acts on none of it"
+    );
     assert_eq!(r.jev.seen().len(), 1, "one call");
 }
 
@@ -801,12 +804,12 @@ async fn a_recorded_answer_is_not_touched_after_a_rollback_or_a_stop() {
     }
 }
 
-/// The day's budget as `judge/spend.rs` has it, for this job's shadow
-/// calls: shadow's line is 70% of `[judge] limit_usd_per_day`, a call
-/// past it is still made and the owner told (`judge.over_line`), and the
-/// stop is ten times the line (`HARD_MULTIPLE`). A limit of one call's worst
-/// case puts the call past the line and under the stop: it is made, with
-/// the warning. A tenth of it puts the stop under the call: none is made.
+/// The day's budget as `judge/spend.rs` has it, for this job's
+/// calls: the line is `[judge] limit_usd_per_day`, a call past it is still made and the owner told (`judge.over_line`), and the
+/// stop is ten times the line (`HARD_MULTIPLE`). Half of one call's
+/// worst case puts the call past the line and under the stop: it is made,
+/// with the warning. An eleventh of it puts the stop under the call: none
+/// is made.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_days_line_warns_and_ten_times_it_stops() {
     let worst = {
@@ -822,7 +825,7 @@ async fn the_days_line_warns_and_ten_times_it_stops() {
             .worst_usd
     };
     assert!(worst > 0.0);
-    for (case, limit_usd, asked) in [("warning", worst, 1), ("stop", worst / 10.0, 0)] {
+    for (case, limit_usd, asked) in [("warning", worst / 2.0, 1), ("stop", worst / 11.0, 0)] {
         let jev = FakeJev::start().unwrap();
         jev.script_onto("topic", "c1", 0.9);
         let r = rig_with(jev, Vec::new(), |c| c.judge.limit_usd_per_day = limit_usd);

@@ -139,6 +139,8 @@ impl JudgeService {
         mut context: Value,
         left: Micros,
     ) -> Asked {
+        // A job's ask, on no turn's path (as people's pass is).
+        theseus_store::blocking(|| self.read_ladder());
         // The version standing in the root's place (issue 118).
         let Some(pack) = self.pack(&self.placed(pack, "")) else {
             return Asked::Off;

@@ -25,16 +25,14 @@ use theseus_protocol::LedgerKind;
 
 use super::*;
 
-/// A pack wired live whose own rule rolls it back on one event.
-const PACK: &str = "loop.v3";
+/// A pack wired live whose own rule rolls it back on the day's third label.
+const PACK: &str = "undo.v3";
 
-/// The event that rule counts: a nudged turn that did nothing new.
-fn nudge() -> CanaryEvent {
-    CanaryEvent::NudgedTurnEnded {
-        task: "tsk_heron".into(),
-        new_tool_calls: 0,
-        final_before: "I will run the tests next.".into(),
-        final_after: "I will run the tests next.".into(),
+/// The event that rule counts: the owner says a hold was wrong.
+fn label() -> CanaryEvent {
+    CanaryEvent::Label {
+        day: "2026-10-01".into(),
+        label: "held wrongly".into(),
     }
 }
 
@@ -47,7 +45,11 @@ fn loaded() -> (tempfile::TempDir, Arc<Ladder>) {
     l.set_clock(Arc::new(|| 1_790_000_000_000));
     l.reload();
     assert!(l.is_loaded(), "read");
-    assert_eq!(l.standing(PACK).rung, Rung::Live, "wired live, no row yet");
+    // Two of the three: the next one fires the rule.
+    for _ in 0..2 {
+        assert!(l.land(PACK, label()).is_empty());
+    }
+    assert_eq!(l.standing(PACK).rung, Rung::Live, "wired live");
     (dir, l)
 }
 
@@ -136,7 +138,7 @@ impl<T: Send + 'static> Beside<T> {
 }
 
 /// A writer that lands while a re-read is scanning is in the ladder after
-/// it. The nudge rolls `loop.v3` back at once: its row is appended to the
+/// it. The label rolls the pack back at once: its row is appended to the
 /// store and pushed to the loaded rows, inside the scan, after the scan read
 /// the pack's scope. A re-read that swaps in what it read without holding the
 /// lock drops the row (and the event) from the ladder, and the pack, rolled
@@ -149,7 +151,7 @@ fn a_write_that_lands_inside_a_re_read_is_not_lost_to_it() {
     let free = held.free;
     let writer = {
         let l = l.clone();
-        Beside::arrive(&held, move || l.land(PACK, nudge()))
+        Beside::arrive(&held, move || l.land(PACK, label()))
     };
     held.release();
     let written = writer.finish();
@@ -223,7 +225,7 @@ fn a_re_read_that_began_earlier_does_not_put_its_scan_over_a_later_one() {
 fn a_ladder_is_loaded_to_whoever_asks_while_it_is_read_again() {
     for unreadable in [false, true] {
         let (_dir, l) = loaded();
-        let rolled = l.land(PACK, nudge());
+        let rolled = l.land(PACK, label());
         assert_eq!(rolled.len(), 1, "a rollback, to be held in memory");
         let before = l.rows_of(PACK);
         assert_eq!(l.standing(PACK).rung, Rung::RolledBack);

@@ -340,7 +340,8 @@ impl RollbackRule {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum CanaryEvent {
-    /// A turn that a nudge continued has ended.
+    /// A turn that a nudge continued has ended. No production call site builds one since loop.v3 (issue 174), whose
+    /// reading of a stop no single turn may take out.
     NudgedTurnEnded {
         task: String,
         new_tool_calls: u32,

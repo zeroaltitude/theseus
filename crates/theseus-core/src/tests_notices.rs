@@ -309,8 +309,12 @@ async fn the_31st_notice_of_a_day_trips_the_brake_until_the_next_day() {
     flag(c, 1).await;
     until("the pause", || pauses(&c.store).len() == 1).await;
     flag(c, 2).await;
-    until_judged(&c.store, 33).await;
     settle().await;
+    assert_eq!(
+        security_calls(&c.store).len(),
+        31,
+        "paused: not asked until tomorrow"
+    );
     assert_eq!(
         notices(&c.store).len(),
         30,
@@ -403,8 +407,8 @@ async fn three_noise_labels_trip_the_brake_and_a_restart_keeps_it() {
         .unwrap()
         .contains("Theseus sends no more warnings today\nThe most a day may bring is reached: 3 labeled noise today."));
     flag(&core, 1).await;
-    until_judged(&core.store, 5).await;
     settle().await;
+    assert_eq!(security_calls(&core.store).len(), 4, "not asked");
     assert_eq!(notices(&core.store).len(), 4, "paused: nothing posts");
     // A restart mid-pause: still paused, in health before any judgment,
     // and at the first flagged call.
@@ -413,8 +417,8 @@ async fn three_noise_labels_trip_the_brake_and_a_restart_keeps_it() {
     let h = core.health().judge.unwrap();
     assert!(h.notices.contains("3 labeled noise today"), "{}", h.notices);
     flag(&core, 1).await;
-    until_judged(&core.store, 6).await;
     settle().await;
+    assert_eq!(security_calls(&core.store).len(), 4, "not asked");
     assert_eq!(
         notices(&core.store).len(),
         4,

@@ -51,12 +51,12 @@ async fn until_said(core: &Arc<Core>, ok: impl Fn(&NarrativeLine) -> bool) -> Na
     }
 }
 
-/// A shadow dispatch marks the turn's trace, in the turn's last frame (its
+/// A dispatch marks the turn's trace, in the turn's last frame (its
 /// `turn.trace` row), with a zero-length `judge` span that names the pack,
 /// the point, the mode, and the id the judgment's row then carries. With the
 /// judge off, no mark.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_shadow_dispatch_marks_the_trace_with_the_id_its_row_carries() {
+async fn a_dispatch_marks_the_trace_with_the_id_its_row_carries() {
     let jev = jev();
     let r = rig_with(texts(1), Some(&jev), |_| {});
     let res = turn(&r.core, None, "Say done.").await;
@@ -65,7 +65,7 @@ async fn a_shadow_dispatch_marks_the_trace_with_the_id_its_row_carries() {
     let m = &marks[0];
     assert_eq!(
         (m.pack.as_str(), m.point.as_str(), m.mode),
-        ("loop.v3", "loop_end", theseus_judge::Mode::Measured)
+        ("loop.v3", "stop", theseus_judge::Mode::Live)
     );
     // The turn's last frame carries the same trace, mark and all.
     let traced = kinds(&r.core.store, "turn.trace");
@@ -145,8 +145,8 @@ async fn a_judgment_landing_says_its_sentence() {
     let line = until_said(&r.core, |l| l.text.starts_with("Jev,")).await;
     assert_eq!(
         line.text,
-        "Jev, in shadow, judged the stop: progressing (0.95, act band). \
-         The baseline ended the turn; recorded, not acted on. Jev disagrees."
+        "Jev, live, judged the stop: progressing (0.95, act band). \
+         The baseline ended the turn; recorded. Jev disagrees."
     );
     assert_eq!(line.session_id.as_deref(), Some(res.session_id.as_str()));
     assert_eq!(line.turn_id.as_deref(), Some(res.turn_id.as_str()));

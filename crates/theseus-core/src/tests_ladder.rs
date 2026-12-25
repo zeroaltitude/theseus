@@ -356,49 +356,53 @@ async fn a_security_promotion_is_the_owners_card() {
 /// a promotion; a pack that is off is not rolled back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_rules_trigger_rolls_a_pack_back() {
+    const PACK: &str = "undo.v3";
     let dir = tempfile::tempdir().unwrap();
-    let c = core_at(dir.path(), None, |_| {});
+    let c = core_at(dir.path(), None, |c| {
+        c.judge.packs.remove(PACK);
+    });
     let j = &c.runner.judge;
-    let nudge = || CanaryEvent::NudgedTurnEnded {
-        task: "tsk_heron".into(),
-        new_tool_calls: 0,
-        final_before: "I will run the tests next.".into(),
-        final_after: "I will run the tests next.".into(),
+    // The owner says that a hold was wrong, three times in one day.
+    let thrice = || {
+        for _ in 0..3 {
+            let day = "2026-10-01".to_string();
+            let label = "held wrongly".to_string();
+            j.land(PACK, CanaryEvent::Label { day, label });
+        }
     };
-    // Wired live since the stop nudge (theseus-fh0u): its file's rule fires
-    // on the first nudge loop, before any row of its own.
-    j.land("loop.v3", nudge());
+    // Wired live: its file's rule fires before any row of its own.
+    thrice();
     assert_eq!(
-        rows(&c, "loop.v3").pop().map(|r| r.mode),
+        rows(&c, PACK).pop().map(|r| r.mode),
         Some("rolled_back".to_string()),
         "live: its rule rolls it back"
     );
-    c.pack_promote(&promote("loop.v3", "canary", Some(0.5)), "cli")
+    c.pack_promote(&promote(PACK, "canary", Some(0.5)), "cli")
         .unwrap();
-    j.land("loop.v3", nudge());
-    let back = rows(&c, "loop.v3").pop().unwrap();
+    thrice();
+    let back = rows(&c, PACK).pop().unwrap();
     assert_eq!(
         (back.mode.as_str(), back.who.as_str(), back.rule.as_deref()),
-        ("rolled_back", "system", Some("nudge_loop"))
+        ("rolled_back", "system", Some("labels_per_day"))
     );
-    assert!(back.words.unwrap().contains("tsk_heron"));
+    assert!(back.words.unwrap().contains("held wrongly"));
     assert_eq!(
         back.until_ms, None,
         "a file's rule stands until a promotion"
     );
-    assert_eq!(j.mode_for("loop.v3", "ses_any").mode, PackMode::Off);
+    assert_eq!(j.mode_for(PACK, "ses_any").mode, PackMode::Off);
     let line = j
         .health()
         .packs
         .into_iter()
-        .find(|l| l.starts_with("loop.v3"))
+        .find(|l| l.starts_with(PACK))
         .unwrap();
-    assert_eq!(line, "loop.v3: rolled back (nudge_loop)");
-    // A promotion starts the count again: the old event fires nothing.
-    c.pack_promote(&promote("loop.v3", "canary", Some(0.5)), "cli")
+    assert_eq!(line, "undo.v3: rolled back (labels_per_day)");
+    // A promotion starts the count again: the old events fire nothing.
+    c.pack_promote(&promote(PACK, "canary", Some(0.5)), "cli")
         .unwrap();
-    j.land("loop.v3", CanaryEvent::OnPath { ms: 10 });
-    assert_eq!(j.ladder().standing("loop.v3").rung, Rung::Canary);
+    j.land(PACK, CanaryEvent::OnPath { ms: 10 });
+    assert_eq!(j.ladder().standing(PACK).rung, Rung::Canary);
 }
 
 /// A finished task's spend, by arm, as the spend rule counts it.
@@ -1045,12 +1049,6 @@ async fn a_promotion_names_the_learned_version_standing_in_its_place() {
     .unwrap();
     let s = said(&c);
     assert!(s.starts_with(plain) && !s.contains("stands in"), "{s}");
-    // The learned version's own move names nothing ahead of it.
-    let s = c
-        .pack_promote(&promote("loop.v101", "off", None), "cli")
-        .unwrap()
-        .said;
-    assert!(!s.contains("stands in"), "{s}");
 }
 
 /// A re-read that cannot read leaves the ladder as it stands, and never

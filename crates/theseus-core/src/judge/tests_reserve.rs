@@ -13,7 +13,7 @@ use theseus_judge::fake::{FakeJev, FakeMode};
 use theseus_store::NewRecord;
 
 use super::spend::{Stored, META_KEY};
-use crate::provider::FakeProvider;
+use crate::provider::{FakeProvider, Scripted};
 use crate::rpc::{Core, Parts};
 use crate::store::Store;
 use crate::tests_judge::{board, config, kinds, rig_with, texts, turn};
@@ -198,12 +198,19 @@ async fn a_breaker_that_opens_says_its_line_once() {
 }
 
 /// A shed report says its own line, once its row is written: with one
-/// in-flight permit held by a slow call, the next judgments are shed.
+/// in-flight permit held by a slow call, the judgment nobody waits for (the
+/// gate's, at a call) is shed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shed_report_says_its_line() {
     let jev = FakeJev::start().unwrap();
     jev.set_mode(FakeMode::Slow(Duration::from_secs(60)));
-    let r = rig_with(texts(2), Some(&jev), |c| {
+    let echo = serde_json::json!({"argv": ["echo", "hi"]});
+    let script = vec![
+        texts(1).remove(0),
+        Scripted::tools("", &[("tu_1", "proc_run", echo)]),
+        texts(1).remove(0),
+    ];
+    let r = rig_with(script, Some(&jev), |c| {
         c.judge.max_in_flight = 1;
         // The slow call holds its permit for the whole test.
         c.judge.total_secs = 25;

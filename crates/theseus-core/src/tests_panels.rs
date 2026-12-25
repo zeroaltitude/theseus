@@ -653,6 +653,32 @@ async fn a_panel_runs_its_roles_in_rounds_with_a_blinded_review_sent_back_as_a_m
     every_surface_is_told_the_panel(&r.core, &w2, &r2);
 }
 
+/// A review that writes its report and fills in no form has not passed anything, on every surface; its report is shown.
+#[tokio::test]
+async fn a_review_without_its_form_is_not_passed() {
+    let r = rig_menu();
+    let sid = parent_session(&r.core);
+    turn(&r.core, &sid, OBJECTIVE).await;
+    let input = json!({"title": "Terns", "rounds": 1, "roles": [
+        {"name": "writer", "brief": MAKER_BRIEF},
+        {"name": "reviewer", "brief": CHECK_BRIEF, "check_of": "writer"}]});
+    turn(&r.core, &sid, &format!("PANEL {input}")).await;
+    let writer = tasks(&r.core)
+        .iter()
+        .find_map(|e| crate::task_panel::membership(&r.core.store, &e.session_id))
+        .expect("a panel")
+        .0;
+    let whole = r.core.panel_show_for_tests(&writer.id).unwrap();
+    let review = &whole.roles[1].runs[0];
+    assert_eq!(review.passed, Some(false));
+    assert!(review
+        .report
+        .as_deref()
+        .is_some_and(|t| t.contains("CHECKED")));
+    let card = review.card.as_ref().expect("its card");
+    assert!(card.outcome.contains("gave no verdict"), "{card:?}");
+}
+
 /// A panel with nothing left to open ends in the call that waited for its last wave (issue 156): a conversation that has
 /// every report makes no further call, and the panel must not stand as waiting on it.
 #[tokio::test]
@@ -756,7 +782,8 @@ fn every_surface_is_told_the_panel(core: &Core, w2: &str, r2: &str) {
     assert!(whole.roles.iter().all(|r| r.waits_for.is_empty()));
     let review = &whole.roles[1].runs[0];
     assert_eq!((review.task_id.as_str(), review.passed), (r2, Some(false)));
-    assert_eq!(review.report, None, "it said nothing beside its form");
+    // It said nothing beside its form.
+    assert_eq!(review.report.as_deref(), Some("closed with no report"));
     let first = &whole.roles[1].runs[1];
     assert!(first
         .report

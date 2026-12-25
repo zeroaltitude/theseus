@@ -203,6 +203,9 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
             _ => Scripted::text("Item 2 is done."),
         };
     }
+    if last.contains("more work follows") && mode == "same" {
+        return Scripted::text(PROMISE);
+    }
     if last.contains("more work follows") && mode == "silent" {
         return Scripted::text("");
     }
@@ -642,7 +645,11 @@ async fn a_promise_backed_by_a_task_of_the_plan_is_kept() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_promise_still_unbacked_gets_a_wake_whose_turn_quotes_it() {
     let _clock = ClockPin;
-    let r = rig(true, |_| {});
+    let r = rig(true, |c| {
+        // The share judged in shadow is no share of what acts.
+        let own = c.judge.packs.entry(crate::judge::LOOP_PACK.into());
+        own.or_default().sample = Some(0.0);
+    });
     let sid = r.owners();
     let t0 = r.core.kernel.now_ms();
     let (res, calls) = r.turn(&sid, "repeat", "PLEASE DO repeat").await;
@@ -879,6 +886,27 @@ async fn an_answer_nobody_read_is_not_called_stopped() {
     let p = res.promised.expect("the line");
     assert_eq!(p.outcome, PromiseOutcome::Unbacked, "{p:?}");
     assert_eq!(p.why.as_deref(), Some("the judge gave no answer"));
+}
+
+/// A turn that says the same to its nudge and to its guard gets the wake, and takes nothing from the turns after it: the
+/// next conversation's promise is held as this one's was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_repeats_itself_does_not_end_the_reading_of_promises() {
+    let r = rig_with_jev(script, &jev_reads(PROMISES), false);
+    for _ in 0..2 {
+        let sid = r.owners();
+        let (res, _) = r.turn(&sid, "same", "PLEASE DO same").await;
+        assert!(res.nudged.is_some());
+        assert_eq!(r.guards(&sid), 1);
+        assert_eq!(r.wakes(&sid).len(), 1);
+    }
+    let now = r
+        .core
+        .runner
+        .judge
+        .ladder()
+        .standing(crate::judge::LOOP_PACK);
+    assert_eq!(now.rung, crate::judge::ladder::Rung::Live);
 }
 
 /// Each stop is judged once, live, at the stop: the one held, and the one after it. Nothing is judged again

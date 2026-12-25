@@ -545,21 +545,34 @@ async fn an_unpriced_jev_model_is_never_called() {
         Duration::from_millis(20),
         BTreeMap::new(),
     );
-    svc.after_turn(&res, false);
+    svc.read_ladder();
+    let end = crate::judge::loop_end::LoopEnd {
+        session_id: res.session_id.clone(),
+        execution_id: res.execution_id.clone().unwrap(),
+        turn_id: res.turn_id.clone(),
+        task: false,
+        output: res.output.clone(),
+        loops: res.loops,
+        cost_usd: res.cost_usd,
+        tool_calls: 0,
+        agreed: None,
+    };
+    let d = svc.plan_stop(&res.session_id).unwrap();
+    let _said = svc.ask_at_stop(&d, end).unwrap();
     let rows = until_judged(&r.core.store, 1).await;
     assert_eq!(rows[0].1.data["outcome"]["reason"], "unpriced");
     assert_eq!(jev.connections(), 0);
 }
 
-/// A day's limit of $0.00002 pauses the judge: the judgments that fit are made,
+/// A day's limit of $0.00001 pauses the judge: the judgments that fit are made,
 /// the next is skipped and counted, never queued, and one `judge.paused`
 /// row says so however many are skipped.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tiny_day_limit_pauses_the_judge_with_one_row() {
     let jev = FakeJev::start().unwrap();
-    // 20 micros: it stops at ten times that, 200.
+    // 10 micros: it stops at ten times that, 100.
     let r = rig_with(texts(6), Some(&jev), |c| {
-        c.judge.limit_usd_per_day = 0.00002
+        c.judge.limit_usd_per_day = 0.00001
     });
     let sid = turn(&r.core, None, "one").await.session_id;
     for i in 2..=6 {
@@ -572,19 +585,19 @@ async fn a_tiny_day_limit_pauses_the_judge_with_one_row() {
     let made = jev.connections();
     assert!(
         (1..6).contains(&made),
-        "{made} judgments were made under $0.00002"
+        "{made} judgments were made under $0.00001"
     );
     let paused = kinds(&r.core.store, "judge.paused");
     assert_eq!(paused.len(), 1, "{paused:?}");
     assert_eq!(
-        paused[0].data["limit_micros"], 200,
-        "ten times the day's 20"
+        paused[0].data["limit_micros"], 100,
+        "ten times the day's 10"
     );
     let h = r.core.health().judge.unwrap();
     assert!(h.paused);
     assert_eq!(h.calls_today as usize, made);
     assert_eq!(h.skipped_today as usize, 6 - made);
-    assert!(h.spend_today_usd <= 0.0002, "{}", h.spend_today_usd);
+    assert!(h.spend_today_usd <= 0.0001, "{}", h.spend_today_usd);
 }
 
 /// A restart books the rest of today's block as spent at its first

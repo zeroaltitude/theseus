@@ -170,17 +170,6 @@ fn an_answer_under_the_confirm_bar_fails_open_and_one_at_it_does_not() {
     assert!(at(0.95).is_some(), "and in the act band, of course");
 }
 
-/// A shadow judgment acts on nothing, whatever it says: that is what
-/// `[judge] reversibility = false` lowers the pack to.
-#[test]
-fn a_shadow_judgment_holds_nothing_and_raises_nothing() {
-    let p = pack();
-    let live = judged(&[(VERDICT, RESHAPEABLE, 0.99)], Mode::Live);
-    assert!(UndoVerdict::of(&p, &live).is_some(), "live: a verdict");
-    let shadow = judged(&[(VERDICT, RESHAPEABLE, 0.99)], Mode::Measured);
-    assert!(UndoVerdict::of(&p, &shadow).is_none(), "shadow: none");
-}
-
 /// The hold's words are the pack's own sentence for the shape it chose, and
 /// `none` (or a shape under its own bar) names no shape at all.
 #[test]

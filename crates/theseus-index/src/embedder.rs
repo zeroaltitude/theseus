@@ -66,8 +66,9 @@ pub struct ModelSpec {
 }
 
 impl ModelSpec {
-    /// nomic-embed-text-v1.5 at revision e9b6763023c6, as
-    /// `tools/fetch-nomic.py` fetches and checks it.
+    /// nomic-embed-text-v1.5 at revision e9b6763023c6. `scripts/setup.sh
+    /// --apply` reads the name, the revision and the sums from these lines,
+    /// and fetches the two files by them (`get_model` in `setup-plan.sh`).
     pub fn nomic_v1_5() -> Self {
         Self {
             name: "nomic-embed-text-v1.5".into(),

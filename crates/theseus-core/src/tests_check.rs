@@ -152,7 +152,9 @@ pub(crate) fn rig_menu() -> Rig {
 
 /// A check's answer: in a panel its form, which fails the claim, and in the last round no word beside it; else a report.
 fn checks(req: &ProviderRequest) -> Scripted {
-    let form = (req.tools.iter()).any(|t| t["name"] == "verdict_give");
+    // One panel's reviewer writes its report and forgets the form.
+    let forgets = first_user(req).contains("Panel \"Terns\"");
+    let form = !forgets && (req.tools.iter()).any(|t| t["name"] == "verdict_give");
     let mute = form && first_user(req).contains("round 2 of 2");
     let input = json!({"verdict": "fail", "reasons": ["the log leaves out the night tide"]});
     match (form && !answers_a_call(req), mute) {

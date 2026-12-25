@@ -902,7 +902,7 @@ async fn an_onto_pack_that_is_off_labels_no_picture() {
     });
     let sid = bound(&r.core);
     pictured(&r, &sid).await;
-    assert!(subject_asked(&r.jev), "the shadow pack was asked");
+    assert!(!subject_asked(&r.jev), "nothing asked");
     assert!(picture_keys(&r).is_empty(), "{:?}", picture_keys(&r));
 }
 

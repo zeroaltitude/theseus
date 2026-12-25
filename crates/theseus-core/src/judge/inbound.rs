@@ -1336,7 +1336,8 @@ async fn judge_inbound(
         false => None,
     };
     let own = svc.onto_own();
-    let urgency = Urgency::live(Duration::from_secs(svc.cfg.total_secs));
+    let total = Duration::from_secs(svc.cfg.total_secs);
+    let urgency = Urgency::live(total);
     let (turn, brief) = (msg.turn_id.clone(), msg.text.clone());
     let to_task = charged.then(|| (msg.kernel.clone(), msg.execution_id.clone()));
     let day = today.clone();

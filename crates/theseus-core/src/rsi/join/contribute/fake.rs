@@ -32,6 +32,8 @@ pub struct State {
     pub no_pulls: bool,
     /// It answers nothing: each connection is closed.
     pub down: bool,
+    /// Done each time a repository is asked about.
+    pub at_repo: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 pub struct Fake {
@@ -58,6 +60,7 @@ impl Fake {
             lose_post: false,
             no_pulls: false,
             down: false,
+            at_repo: None,
         }));
         let s = state.clone();
         tokio::spawn(async move {
@@ -120,6 +123,9 @@ impl State {
     }
 
     fn repo(&self, slug: &str) -> Option<Value> {
+        if let Some(at) = &self.at_repo {
+            at();
+        }
         self.bare(slug).is_dir().then(|| {
             let own = slug.starts_with(&format!("{}/", self.login));
             let mine = own || self.writes.iter().any(|w| w == slug);

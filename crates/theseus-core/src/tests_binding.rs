@@ -169,6 +169,8 @@ async fn a_review_turn_with_a_tool_step_sends_its_first_step_again() {
             thinks_then_reads("toolu_a"),
             crate::test_support::gives("v1", "accept", &["the test fails without it"]),
             Scripted::text("It does what it says."),
+            crate::test_support::gives("v2", "fix", &["the wrong field", "and its name"]),
+            Scripted::text("A small repair."),
         ],
         |c| {
             let repo = std::path::Path::new(&c.server.state_dir).join("repo");
@@ -203,8 +205,12 @@ async fn a_review_turn_with_a_tool_step_sends_its_first_step_again() {
         public: None,
     };
     let review = CheckTurn.review(&r.core, &ask).await.unwrap();
-    assert!(review.accept, "{:?}", review.reasons);
+    assert!(review.accept && !review.fix, "{:?}", review.reasons);
     assert_stable(&r);
+    // Asked again, it wants a fix: that is no accept, and both its findings go along.
+    let again = CheckTurn.review(&r.core, &ask).await.unwrap();
+    assert!(again.fix && !again.accept);
+    assert_eq!(again.reasons, ["the wrong field", "and its name"]);
 }
 
 /// A task's turn: a session of the task kind, which a job or a builder runs.

@@ -115,6 +115,8 @@ const EVERY: &str = "[model]\n\
                      heavy = true\n\
                      [lsp.servers.mine.settings.mine]\n\
                      check = false\n\
+                     [ontology]\n\
+                     not_topics = [\"lunch\"]\n\
                      [route_bench]\n\
                      replay_day_usd = 5.0\n\
                      whole_label_bar = 0.9\n";

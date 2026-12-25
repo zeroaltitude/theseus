@@ -29,7 +29,7 @@ use crate::rsi::join::contribute::book::{Book, Change, Opened, PullState, Step, 
 use crate::rsi::join::contribute::card::Ask;
 use crate::rsi::join::contribute::offer::{self, End, Up};
 use crate::rsi::join::contribute::ours::{Installs, Joins, Put, Undoing};
-use crate::rsi::join::contribute::road::Road;
+use crate::rsi::join::contribute::road::{address, Road};
 use crate::rsi::join::contribute::sending::{self, Sending};
 use crate::rsi::join::contribute::undoing;
 use crate::rsi::join::install::Started;
@@ -191,7 +191,11 @@ impl Core {
         let joined = joined
             .find(&j.branch, &j.head)
             .and_then(|c| c.agreed.as_ref());
-        if joined.is_some_and(|a| !a.goes_by(&l)) {
+        if [joined, c.agreed.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|a| !a.goes_by(&l))
+        {
             let why = format!(
                 "the change was joined to another place than {}, which main is pushed to now",
                 l.home
@@ -202,6 +206,10 @@ impl Core {
             Ok(w) => w,
             Err(no) => return self.undo_waits(j, &mut c, &no.why),
         };
+        if joined.is_some_and(|a| !a.still(&l, &w.by)) {
+            let why = "the name or the address a commit is made with is not the one his card of that change showed";
+            return self.undo_waits(j, &mut c, why);
+        }
         let mut put = Put {
             l,
             w,
@@ -778,6 +786,10 @@ fn undo_of(
     why: &str,
 ) -> Result<std::result::Result<Undo, String>> {
     git::fetch(p, remote)?;
+    // The undo is made on what came, so that came from where the undo goes: GitHub was asked since the address was read.
+    if put.l.own.as_deref() != Some(address(p, remote)?.as_str()) {
+        bail!("the clone was led to another address of main meanwhile");
+    }
     let base = git::main_of(p, remote)?;
     if !git::holds(p, &base, &j.merge)? {
         return Ok(Err(format!("{} is not on main", short(&j.merge))));

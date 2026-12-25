@@ -247,9 +247,9 @@ async fn ten_train_errors_propose_once_and_the_holdout_never_reaches_the_writer(
     let props = rows(c, "judge.learn:loop", LedgerKind::JudgeProposal);
     assert_eq!(props.len(), 1);
     assert_eq!(props[0].data["errors"].as_array().unwrap().len(), 10);
-    // Nothing new: nothing proposed, no writer asked.
+    // One open proposal a lineage, its canary: nothing proposed, no writer asked.
     let again = learn(c, split).await;
-    assert_eq!((again.decision.as_str(), again.new_errors), ("none", 0));
+    assert_eq!((again.decision.as_str(), again.new_errors), ("skipped", 0));
     assert_eq!(r.fake.requests().len(), 1);
 }
 

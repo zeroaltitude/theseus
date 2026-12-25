@@ -343,6 +343,8 @@ impl JudgeService {
         kept: Vec<(PersonCandidate, Vec<String>)>,
         o: &Ontology,
     ) -> (Vec<String>, Micros, bool) {
+        // A pass is a job, on no turn's path: it reads the ladder itself when it runs before the warm read.
+        theseus_store::blocking(|| self.read_ladder());
         // The version standing in people's place (issue 118).
         let name = self.placed(PACK, sid);
         if kept.is_empty() || self.mode_for(&name, sid).mode == PackMode::Off {

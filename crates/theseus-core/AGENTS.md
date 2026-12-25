@@ -59,8 +59,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   off, not the question), and waits at most `judge::stop::WAIT` (1 s, the pack's own on-path bar). The one answer
   serves every note of the stop: the nudge, the re-ask, the doubt and the promise (`docs/design/tasking.md`).
   When `announced_unfinished` acts true, one harness node (`harness:stop_nudge`, the model reads it as the user's) and
-  its `turn.nudged` row ride one frame, and the turn calls the model once more; at most once a turn, and the nudged
-  turn's end lands `nudge_loop`'s event. Never in a shared place, with the session's own switch off
+  its `turn.nudged` row ride one frame, and the turn calls the model once more; at most once a turn. Never in a shared place, with the session's own switch off
   (`session.nudge`, META `stop_nudge.<session>`), while a job of the turn runs, at a strict loop cap, or with Jev
   unreachable. A stop judged live is marked with point `stop` and not judged again after the turn; a judgment after
   the turn only records how the work stands. The result's `nudged` (with `acted`) is on `turn.ended`'s row, which the prove

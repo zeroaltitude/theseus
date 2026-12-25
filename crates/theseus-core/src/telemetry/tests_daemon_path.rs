@@ -61,6 +61,7 @@ async fn a_judgment_on_the_daemons_path_is_counted() {
     p.secrets = board();
     p.telemetry = None;
     let core = Core::build(p).unwrap();
+    crate::tests_judge::warm(&core);
     core.clone().install_telemetry().await;
     assert!(core.telemetry().enabled(), "the exporter is built");
 
@@ -72,7 +73,7 @@ async fn a_judgment_on_the_daemons_path_is_counted() {
     .await;
     let answered = [
         ("theseus.judge.pack", "loop.v3"),
-        ("theseus.judge.mode", "shadow"),
+        ("theseus.judge.mode", "live"),
         ("theseus.judge.band", "act"),
         ("theseus.judge.class", "reply"),
     ];

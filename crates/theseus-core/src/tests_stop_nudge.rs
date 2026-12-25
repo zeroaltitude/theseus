@@ -440,7 +440,7 @@ async fn a_verdict_after_the_wait_nudges_nothing() {
 }
 
 /// A job of the turn still running: the turn is waiting on it, not stopped,
-/// so nothing is asked and nothing nudged.
+/// so nothing is nudged.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_job_still_running_is_not_nudged() {
     let jev = unfinished(0.97);

@@ -24,6 +24,7 @@ use theseus_protocol::{
 
 use crate::pages::PageArgs;
 use crate::print::{self, Mode, Printer};
+use crate::same_build::{command_line, Mine};
 use crate::{AskArgs, AwsCmd, IndexCmd, JudgeCmd, MemoryCmd, PolicyCmd, ProfileCmd, SessionsCmd};
 
 /// The nodes `theseus history` reads without `-n`, the newest of them: the
@@ -932,10 +933,14 @@ pub async fn catalog(conn: &mut Conn, json: bool) -> Result<()> {
 pub async fn health(conn: &mut Conn, json: bool) -> Result<()> {
     let v = conn.request(method::HEALTH, Value::Null).await?;
     output(json, v, |h: HealthResult| {
+        let out = &mut io::stdout().lock();
         print::lines(
-            &mut io::stdout().lock(),
+            out,
             &render::health_lines(&h, theseus_protocol::now_unix_ms()),
         )?;
+        if let Some(line) = Mine::here().and_then(|mine| command_line(&mine, &h)) {
+            writeln!(out, "{line}")?;
+        }
         Ok(())
     })
 }

@@ -199,7 +199,7 @@ impl Run<'_> {
                 // Said since this pass began, it holds the head now.
                 let now = crate::rsi::join::seen_in(&self.core.store)?;
                 let is = |h: &crate::rsi::join::Held| h.is(&c.branch, &c.head);
-                if now.is_some_and(|s| s.held.iter().any(is)) {
+                if now.is_none_or(|s| s.held.iter().any(is)) {
                     return Ok(false);
                 }
                 c.send = Step::Open;

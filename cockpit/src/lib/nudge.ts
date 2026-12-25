@@ -52,15 +52,20 @@ export function declined(guard: NodeInfo | undefined, answer: NodeInfo): boolean
   return words === '' || words.toLowerCase() === word
 }
 
+/** How an answer ended that its turn threw away and asked for again. */
+const THROWN_AWAY = new Set(['refusal', 'model_context_window_exceeded'])
+
 /** The nodes no transcript shows: each guard the model declined, and the answer that declined it (issue 73). The
- *  answer is the first assistant message after the guard; only the harness's own lines (a clock's, say) may stand
- *  between them, and a person's message or a call between them means it was no decline. */
+ *  answer is the first assistant message after the guard that was kept; only the harness's own lines (a clock's, say)
+ *  and an answer thrown away (refused, or cut at the window) may stand between them, and a person's message or a call
+ *  between them means it was no decline. */
 export function declinedNodes(nodes: NodeInfo[]): Set<NodeInfo> {
   const out = new Set<NodeInfo>()
   let guard: NodeInfo | undefined
   for (const n of nodes) {
     if (n.kind === 'user_message' && ONE_WORD[n.author ?? '']) { guard = n; continue }
     if (n.kind === 'user_message' && n.author?.startsWith('harness:')) continue
+    if (n.kind === 'assistant_message' && guard && THROWN_AWAY.has(String((n.detail as Record<string, unknown> | null)?.stop_reason))) continue
     if (n.kind === 'assistant_message' && guard && declined(guard, n)) { out.add(guard); out.add(n) }
     guard = undefined
   }

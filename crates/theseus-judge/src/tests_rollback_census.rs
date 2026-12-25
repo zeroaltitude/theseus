@@ -19,9 +19,7 @@
 use crate::pack::embedded;
 
 /// The rules a production site can feed, each with its producer.
-const FEEDABLE: [&str; 5] = [
-    // `NudgedTurnEnded`: theseus-core `turn/nudge_step.rs:204`.
-    "nudge_loop",
+const FEEDABLE: [&str; 4] = [
     // `Notice`: theseus-core `judge/notice.rs:184` and `:461`.
     "notices_per_day",
     // `Label`: `judge/notice.rs:185`, `judge/inbound.rs:660`, `judge/mod.rs:430`.

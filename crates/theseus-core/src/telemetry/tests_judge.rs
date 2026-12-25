@@ -55,6 +55,7 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
         },
     ));
     let core = Core::build(p).unwrap();
+    crate::tests_judge::warm(&core);
     let first = turn(&core, None, "Say done.").await;
     until_judged(&core.store, 1).await;
     jev.set_mode(FakeMode::Down);
@@ -75,7 +76,7 @@ async fn the_judges_metrics_carry_their_names_and_attributes() {
     let pack = ("theseus.judge.pack", "loop.v3");
     let answered = [
         pack,
-        ("theseus.judge.mode", "shadow"),
+        ("theseus.judge.mode", "live"),
         ("theseus.judge.band", "act"),
         ("theseus.judge.class", "reply"),
     ];
@@ -167,6 +168,7 @@ async fn the_inbound_and_compile_judgments_carry_their_class_and_the_metrics_cou
         },
     ));
     let core = Core::build(p).unwrap();
+    crate::tests_judge::warm(&core);
     let first = turn(&core, None, "Say done.").await;
     tokio::time::sleep(Duration::from_millis(30)).await;
     turn(&core, Some(&first.session_id), "And again.").await;

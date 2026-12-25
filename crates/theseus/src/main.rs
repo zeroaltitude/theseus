@@ -83,6 +83,7 @@ mod retry;
 mod rewind_cmd;
 mod rex_setup;
 mod routine;
+mod same_build;
 mod self_cmd;
 #[cfg(test)]
 mod spawn_args_tests;

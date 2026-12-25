@@ -36,6 +36,7 @@ use crate::self_setup::Named;
 mod mine;
 mod plan;
 mod service;
+mod tell;
 
 /// The secret names the written config uses.
 const TOKEN_SECRET: &str = "discord_bot_token";
@@ -457,11 +458,13 @@ pub fn check(config: &Path, bindings: Option<&Path>) -> Checked {
                 }
             }
             if !cfg.secrets.contains_key("jev_api_key") {
-                c.missing.push(
-                    "jev_api_key (optional): without it the judge, which routes each message to a model, is off. \
-                     Add `jev_api_key = \"env:…\"` under [secrets] to turn it on."
-                        .into(),
-                );
+                let dir = config.parent().unwrap_or(Path::new("."));
+                c.missing.push(format!(
+                    "jev_api_key (optional): without it nothing checks whether an action can be undone, nothing holds a write over the \
+                     only copy of a file, and no model is chosen for each message. To have the judge that does this, with a key from \
+                     typesafe.ai: {}.",
+                    tell::how_to_judge(config, dir)
+                ));
             }
         }
         Err(e) => c

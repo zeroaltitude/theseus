@@ -85,8 +85,8 @@ fn arms_are_sticky_and_monotone() {
     let control = sessions.iter().find(|s| !small.contains(s)).unwrap();
     let g = given_of(PackMode::Live, Some(0.2), "loop.v3", control);
     assert_eq!(
-        (g.mode, g.arm, g.judge_mode()),
-        (PackMode::Off, ArmOf::Control, theseus_judge::Mode::Measured)
+        (g.mode, g.arm),
+        (PackMode::Off, ArmOf::Control)
     );
     assert_eq!(canary(1.0).len(), sessions.len());
 }

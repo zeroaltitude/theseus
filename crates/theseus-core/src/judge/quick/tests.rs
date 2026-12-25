@@ -91,18 +91,10 @@ fn a_sure_answer_of_reads_is_a_reply_offered_the_read_set() {
         (None, false),
         "under the bar: no answer"
     );
-    assert_eq!(
-        shape_of(&judgment("measured", (READS, 0.99), ("none", 0.99))),
-        None
-    );
 }
 
 #[test]
-fn a_measured_or_unsure_answer_changes_nothing() {
-    assert_eq!(
-        shape_of(&judgment("measured", (NO_TOOLS, 0.99), ("none", 0.99))),
-        None
-    );
+fn an_unsure_answer_changes_nothing() {
     // Under the confirm bar each answer is none, so neither is quick.
     assert_eq!(
         shape_of(&judgment("live", (NO_TOOLS, 0.4), ("none", 0.4))),

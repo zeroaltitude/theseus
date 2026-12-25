@@ -20,13 +20,14 @@
 //!    One install restarts at most twice (onto the build, and back) and never loops.
 //! 3. **At the next start** ([`verify`]): the daemon that finds the marker and is the build it names waits until it
 //!    is healthy, confirms, and only then says "joined, installed and running"; the daemon that finds the marker and
-//!    is not that build was put back, and says so.
+//!    is not that build was put back, and says so. Either points the person's commands at itself ([`commands`]).
 //!
 //! Every step is a `self.root_install` ledger row. The restart is not `config_change`'s exec of the same image (that
 //! cannot change the program the daemon runs): it is the install's own transient `systemd-run --user` unit, with
 //! `config_change`'s stages in the marker.
 
 mod answer;
+mod commands;
 mod hand;
 mod machine;
 mod offer;
@@ -53,6 +54,7 @@ use std::sync::{Arc, OnceLock, Weak};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
+pub use commands::Commands;
 pub(crate) use hand::hand_words;
 pub(crate) use machine::helper_word;
 pub use machine::{Sudo, UserUnit};
@@ -115,6 +117,9 @@ pub trait Units: Send + Sync {
     /// Start the transient unit that runs `script` (its text, not a file: nothing on disk is read back), named for
     /// `short`: the restart that waits and goes back.
     fn restart(&self, script: &str, short: &str) -> Result<String>;
+    /// The commands in the person's terminal, where they are links into the directory of builds, lead to the build
+    /// in its directory `build` from here on (issue 175).
+    fn commands(&self, build: &str) -> Commands;
 }
 
 /// The file that holds the start command in force, as read: the unit file itself, or a drop-in that sets `ExecStart=`.
@@ -162,6 +167,9 @@ pub struct Pending {
     pub took_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
+    /// The person's own files under the commands' names, which stay as they are: said in the notice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left: Option<String>,
 }
 
 /// The seams a test replaces: the machine's own helper, unit and build otherwise.

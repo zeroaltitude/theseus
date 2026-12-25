@@ -79,6 +79,10 @@ brings one back.
   | a doubt it could settle | 108 of 112 | 94 of 112 | 0 of 16 | 4 of 96 |
   | stuck | 27 of 27 | 19 of 27 | 0 of 14 | 0 of 13 |
 
+  The bar of one question was set after the run: "asks again" was written at 0.80, where it was right on 23 of 26 and
+  missed 3 of 12, and lowered to 0.60 when its misses were seen. On the third of the set kept apart while the questions
+  were written, both bars give 7 of 8. The other three stand at the bar they were written with.
+
   A wrong yes costs one more model call; a miss leaves the turn as it stood. An answer took 67 ms in the middle.
 
 ## Thin guidance

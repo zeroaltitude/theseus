@@ -155,6 +155,7 @@ impl Core {
             tracing::warn!(error = %format!("{e:#}"), "the merge of equal name keys failed");
         }
         let mut out = Swept::default();
+        theseus_store::blocking(|| self.runner.judge.read_ladder());
         match self
             .runner
             .judge
