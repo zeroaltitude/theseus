@@ -80,6 +80,16 @@ impl Ear {
     }
 }
 
+/// The one look that is at work; with it gone, the next may begin.
+struct AtIt(Arc<Core>);
+
+impl Drop for AtIt {
+    fn drop(&mut self) {
+        self.0.tools.heard.busy.store(false, Ordering::Release);
+        self.0.tools.heard.poke();
+    }
+}
+
 /// A message that names something of his own to do, until it is worked through.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Heard {
@@ -194,12 +204,9 @@ impl Core {
                 return;
             }
         };
-        let core = self.clone();
-        tokio::spawn(async move {
-            core.work_through(&h).await;
-            core.tools.heard.busy.store(false, Ordering::Release);
-            core.tools.heard.poke();
-        });
+        // However it ends, the next one is looked at.
+        let at_it = AtIt(self.clone());
+        tokio::spawn(async move { at_it.0.work_through(&h).await });
     }
 
     /// The first message that can be worked through now, or when to look again.

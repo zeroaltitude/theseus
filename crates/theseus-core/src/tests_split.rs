@@ -179,6 +179,11 @@ async fn a_pinned_profile_with_its_own_tools_is_asked_neither_tools_nor_split() 
                 .flat_map(of)
                 .any(|(q, _)| q.starts_with(p))
         };
+        // The turn does not wait for either: both are on their way when it ends.
+        let both = || asked("split.v1/") && asked("tools.v1/");
+        if asks {
+            crate::test_support::until("both are asked", both).await;
+        }
         assert_eq!(
             (asked("split.v1/"), asked("tools.v1/")),
             (asks, asks),
