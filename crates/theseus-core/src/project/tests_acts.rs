@@ -1220,7 +1220,7 @@ fn his_order_is_kept_and_given_back() {
     let u = r.act(before("paint", "depths"), &his());
     assert_eq!(
         u.said,
-        "“paint” is right before “depths” in your order now."
+        "“paint” is in “harbour › chart” now. “paint” is right before “depths” in your order now."
     );
     // It went where that one is, and what stood above stays above.
     assert_eq!(r.next(), ["chart", "paint", "depths"]);
@@ -1238,7 +1238,7 @@ fn his_order_is_kept_and_given_back() {
     );
     r.act(undo(first.undo), &his());
     assert_eq!(r.more("paint").priority, None);
-    r.act(undo(u.undo.clone()), &his());
+    r.act(undo(u.undo), &his());
     assert_eq!(
         (r.next(), paint(&r).0),
         (
