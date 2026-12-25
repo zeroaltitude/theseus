@@ -481,6 +481,25 @@ fn a_look_and_a_reminder_go_together_and_a_paused_task_promises_nothing() {
     }
 }
 
+/// KEY (review 7): a reminder that he moved since he was asked is not moved back by the old button.
+#[test]
+fn an_old_button_does_not_move_a_reminder_back() {
+    let mut r = rig();
+    let mut n = mentioned("Find a fare");
+    n.help.by = HelpBy::Owner;
+    n.help.remind = Some(RemindAt::At(NOW + 1_000));
+    let c = r.noted("7", &[n]).told().unwrap().clone();
+    let task = c.asks[0].task.clone();
+    let hand = his();
+    r.frame(|w, tasks| {
+        super::super::help::reminder_moved(w, tasks, (&task, Some(NOW + 9_000)), &hand)
+    });
+    let no = r.no(answer(&c.id, &task, 0), &his());
+    assert!(no.contains("not as it was when you were asked"), "{no}");
+    let h = of(&r, task.trim_start_matches("tsk_")).unwrap();
+    assert_eq!(h.remind, Some(RemindAt::At(NOW + 9_000)));
+}
+
 /// KEY (review 5): the reminder alone goes, and whose the task is stays.
 #[test]
 fn a_reminder_alone_is_let_go() {

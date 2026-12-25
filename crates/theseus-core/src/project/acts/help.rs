@@ -82,6 +82,10 @@ pub fn noted(
             }
             continue;
         }
+        if let (Some(id), true) = (&n.task, n.help.apart) {
+            d.reminded_apart(id)?;
+            continue;
+        }
         let id = match &n.task {
             Some(id) => {
                 // Ended, given away or answered since: nothing is asked of it.
@@ -160,6 +164,8 @@ pub fn reminder_moved(
     let mut m = d.beside(task)?;
     let mut h = m.help.unwrap_or_default();
     (h.remind, h.by) = (to.map(RemindAt::At), HelpBy::Owner);
+    // Cancelled, its words go with it.
+    h.says = h.says.filter(|_| to.is_some());
     m.help = Some(h);
     d.more.insert(task.into(), m);
     let what = if to.is_some() {
@@ -204,8 +210,10 @@ pub fn looked(
 /// was opened again since. Where it lies is no part of it: Theseus may move it to a project meanwhile.
 fn seen(t: &TaskRecord, more: &PlanMore) -> String {
     let again = t.evidence.iter().filter(|e| e.identity == "reopened");
+    // Its reminder too: what he moved since is not moved back by an answer.
+    let remind = more.help.as_ref().and_then(|h| h.remind);
     format!(
-        "{}:{}:{}:{}",
+        "{}:{}:{}:{}:{remind:?}",
         crate::project::kept::said_yes_to(t, more, ""),
         ToDo::of(&t.owner) as u8,
         u8::from(t.state == TaskState::Suspended),
@@ -236,6 +244,9 @@ pub(super) fn beside_new(help: Option<&Help>, due: Option<u64>, now_ms: u64) -> 
     let reminds = h.reminds_at(due);
     if let Some(d) = due.filter(|d| reminds != Some(*d)) {
         out.push_str(&format!(", for {}", at(d, now_ms)));
+    }
+    if h.apart {
+        out.push_str(", with the reminder that is set already");
     }
     if let Some(r) = reminds {
         out.push_str(&format!(", with a reminder on {}", at(r, now_ms)));
@@ -279,7 +290,9 @@ pub(in crate::project) fn became(
     }
     let had = was.help.as_ref().is_some_and(|w| w.remind.is_some())
         || (was.help.is_none() && due.is_some());
-    if h.keeps() && !theseus {
+    if h.apart {
+        out.push("reminded of by what is set already, and not at its date".into());
+    } else if h.keeps() && !theseus {
         out.push("only kept now, with nothing said of it".into());
     } else if had && h.remind.is_none() {
         out.push("without a reminder now".into());
@@ -317,6 +330,21 @@ impl Desk<'_> {
         }
         self.more.insert(id.into(), m);
         Ok(Some(w.clone()))
+    }
+
+    /// `id` has its reminder in a conversation: it says nothing itself, not at its date either. One that he gave a time stays.
+    fn reminded_apart(&mut self, id: &str) -> Result<(), No> {
+        let t = by_id(&self.now, id).filter(|t| !t.state.is_closed());
+        let mut m = self.beside(id)?;
+        let mut h = m.help.unwrap_or_default();
+        let named = matches!(h.remind, Some(RemindAt::At(_)));
+        if t.is_none() || named || !self.hand.is_his_word() {
+            return Ok(());
+        }
+        (h.remind, h.apart, h.by) = (None, true, HelpBy::Owner);
+        m.help = Some(h);
+        self.more.insert(id.into(), m);
+        Ok(())
     }
 
     fn looks(&self) -> Result<Looks, No> {
@@ -464,7 +492,7 @@ impl Desk<'_> {
                     HelpHow::Keep if remind.is_some() => {
                         return no("what is only kept has no reminder: say one or the other")
                     }
-                    HelpHow::Remind => h.remind = remind,
+                    HelpHow::Remind => (h.remind, h.apart) = (remind, false),
                     HelpHow::Look if whose == ToDo::Theseus => {
                         return no(format!(
                             "{} is Theseus's to do: it finds out what it needs",
@@ -481,7 +509,7 @@ impl Desk<'_> {
                         h.looks += 1;
                     }
                     _ => {
-                        (h.remind, h.says, h.look) = (None, None, false);
+                        (h.remind, h.says, h.apart, h.look) = (None, None, false, false);
                         let mut looks = self.looks()?;
                         if looks.get(id).is_some_and(|l| l.run.is_none()) {
                             looks.remove(id);
@@ -514,7 +542,7 @@ impl Desk<'_> {
         }
         let mut m = self.beside(id)?;
         let mut h = m.help.unwrap_or_default();
-        (h.remind, h.says, h.by) = (None, None, HelpBy::Owner);
+        (h.remind, h.says, h.apart, h.by) = (None, None, false, HelpBy::Owner);
         m.help = Some(h);
         self.more.insert(id.into(), m);
         Ok(())
@@ -589,6 +617,7 @@ impl Desk<'_> {
             m.help = Some(Help {
                 remind,
                 says: None,
+                apart: false,
                 look,
                 looks: u32::from(look),
                 by: HelpBy::Project,

@@ -364,6 +364,25 @@ impl Core {
                 _ => None,
             };
             if !set.is_empty() && takes.is_none() {
+                // One that does more than remind stays what it is; the thing is on his list, and reminds him no second time.
+                let dated = i.due.filter(|(ms, _)| j.dated && *ms > now);
+                let task = i
+                    .task
+                    .clone()
+                    .or_else(|| same.first().and_then(|x| x.task.clone()));
+                if let Some((due, _)) = dated.filter(|_| j.his && same.len() <= 1) {
+                    noted.push(Noted {
+                        task,
+                        title: i.title.clone(),
+                        due_at_ms: Some(due),
+                        help: Help {
+                            apart: true,
+                            by: HelpBy::Owner,
+                            ..Help::default()
+                        },
+                        ..Noted::default()
+                    });
+                }
                 continue;
             }
             let same: Vec<There> = same.into_iter().cloned().collect();
@@ -640,10 +659,17 @@ impl Core {
                 continue;
             }
             let due = date(&t.when);
-            let near = match there {
-                Some(_) => set.clone(),
+            // Where the call named the reminder that the turn set, the task may stand there all the same.
+            let mut near = match there.filter(|x| x.task.is_some()) {
+                Some(_) => vec![],
                 None => near(&t.title, read),
             };
+            near.extend(
+                set.iter()
+                    .filter(|x| !near.contains(x))
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            );
             out.push(Item {
                 near,
                 as_left: true,
@@ -728,6 +754,7 @@ impl Core {
         let help = |remind: Option<RemindAt>, look: bool, by: HelpBy| Help {
             remind,
             says: None,
+            apart: false,
             look,
             looks: u32::from(look),
             by,

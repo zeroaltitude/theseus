@@ -42,6 +42,8 @@ impl Helping {
                     out.push(format!("Theseus reminds you {}", at(ms, now_ms)))
                 }
                 Some(_) => {}
+                // Its reminder is a conversation's, and is listed there.
+                None if h.apart => {}
                 None if h.keeps()
                     && ToDo::of(&t.owner) != ToDo::Theseus
                     && self.looks.is_none()
