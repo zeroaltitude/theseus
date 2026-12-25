@@ -98,6 +98,9 @@ pub struct NextParams {
 pub struct NextRow {
     pub id: String,
     pub title: String,
+    /// As it is shown here: an act on it says so.
+    #[serde(default)]
+    pub version: u64,
     pub place: PlanPlace,
     pub stage: TaskStage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -221,6 +224,9 @@ pub struct WeekResult {
     /// What its runs cost in these days, and how many they were.
     pub cost_micros: u64,
     pub runs: u32,
+    /// What was spent could not be read: the two above say nothing.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cost_unknown: bool,
     /// All of it as it is posted.
     pub text: String,
 }
@@ -296,6 +302,7 @@ mod tests {
         let row = |stage: Why, due: Option<&str>, late| NextRow {
             id: "tsk_1".into(),
             title: "Chart the moorings".into(),
+            version: 1,
             place: PlanPlace {
                 id: "tsk_p".into(),
                 words: "Harbour survey".into(),

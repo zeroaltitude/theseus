@@ -54,8 +54,9 @@ pub struct Looking {
     /// Out of his own words, in a turn his message began in private and that read nothing of others.
     #[serde(default)]
     pub his_word: bool,
-    /// The version of the task it was asked for at.
-    pub version: u64,
+    /// The mark of the task as he left it ([`mark`]): what another hand made of it since is not looked into.
+    #[serde(default)]
+    pub mark: String,
     pub budget_micros: Micros,
     /// The session of its run, once it is opened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,6 +68,11 @@ impl Looking {
     pub fn may_begin(pressed: bool, his_word: bool, auto: bool) -> bool {
         pressed || (auto && his_word)
     }
+}
+
+/// The mark of all that a look at `t` would be told.
+pub fn mark(t: &TaskRecord, more: &PlanMore) -> String {
+    super::kept::said_yes_to(t, more, "")
 }
 
 pub type Looks = BTreeMap<String, Looking>;
@@ -84,9 +90,16 @@ pub fn budget(kernel: &theseus_kernel::Kernel) -> Micros {
     BUDGET.min(kernel.config().spend_limit_micros / 4)
 }
 
-/// Whether the run in `session` is a look that `spent` (with what its next call could cost) takes past its budget.
+/// Whether the run in `session` is a look that `spent` (with what its next call could cost) takes past its budget. Where that
+/// cannot be read, no call is made.
 pub fn over(store: &Store, session: &str, spent: Micros) -> bool {
-    let looks = all(store).unwrap_or_default();
+    let looks = match all(store) {
+        Ok(looks) => looks,
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), session, "a look's budget was not read: it stops");
+            return true;
+        }
+    };
     let mine = looks.values().find(|l| l.run.as_deref() == Some(session));
     mine.is_some_and(|l| spent > l.budget_micros)
 }
@@ -180,7 +193,10 @@ impl Core {
                 // What he holds waits; what has ended needs none.
                 (None, Some(t)) if t.state == TaskState::Suspended => {}
                 (None, Some(t)) if !t.state.is_closed() => {
-                    self.look_open(t, l, tasks, home)?;
+                    match self.look_may(t, l)? {
+                        Ok(more) => self.look_open((t, &more), l, tasks, home)?,
+                        Err(why) => self.look_not_begun(t, &why)?,
+                    }
                     return Ok(Step::Took);
                 }
                 (None, _) => {
@@ -190,6 +206,43 @@ impl Core {
             }
         }
         Ok(Step::Rests(at_work))
+    }
+
+    /// Whether the look `l` at `t` may still begin, with what the task has beside its record; or why not. The act that asked for
+    /// it was judged then (`acts/help.rs`); since then he may have held the task, and another hand may have changed it.
+    fn look_may(
+        &self,
+        t: &TaskRecord,
+        l: &Looking,
+    ) -> Result<std::result::Result<PlanMore, String>> {
+        let more = super::more::get(&self.store, &t.id)?;
+        Ok(
+            match (
+                l.mark == mark(t, &more),
+                Looking::may_begin(l.pressed, l.his_word, self.cfg.tasks.auto()),
+            ) {
+                (false, _) => Err("the task was changed by another hand since you asked".into()),
+                (_, false) => Err("[tasks] start is \"ask\" now: it takes your press".into()),
+                _ => Ok(more),
+            },
+        )
+    }
+
+    /// The look at `t` does not begin: that is on the task, and he is told, since nothing else would say so.
+    fn look_not_begun(&self, t: &TaskRecord, why: &str) -> Result<()> {
+        let why = format!("Looking into it did not begin: {why}.");
+        let text = format!("\u{201c}{}\u{201d}: {why}", t.title);
+        self.plan_looked(
+            &t.id,
+            &Ended::Found(Found {
+                text: why,
+                at_ms: self.kernel.now_ms(),
+                run: String::new(),
+                failed: true,
+            }),
+        )?;
+        let body = serde_json::json!({"kind": "notice", "text": text});
+        self.outbox.to_operator(None, body).map(|_| ())
     }
 
     /// What the look in `session` found; none while it is at work.
@@ -226,13 +279,12 @@ impl Core {
 
     fn look_open(
         &self,
-        t: &TaskRecord,
+        (t, more): (&TaskRecord, &PlanMore),
         l: &Looking,
         tasks: &[TaskRecord],
         home: &crate::wake_home::Home,
     ) -> Result<()> {
-        let more = super::more::get(&self.store, &t.id)?;
-        let brief = brief(t, &more, self.kernel.now_ms());
+        let brief = brief(t, more, self.kernel.now_ms());
         let from = super::kept::words_from(&self.store, t)?;
         let title = format!("Look into: {}", t.title);
         let tools = TOOLS.map(str::to_string);
@@ -254,17 +306,10 @@ impl Core {
         );
         match opened {
             Ok(()) => Ok(()),
-            Err(why) => self.plan_looked(
-                &t.id,
-                &Ended::Found(Found {
-                    text: format!(
-                        "Looking into it could not start: {}",
-                        why.trim_start_matches("Not started: ")
-                    ),
-                    at_ms: self.kernel.now_ms(),
-                    run: String::new(),
-                    failed: true,
-                }),
+            Err(why) => self.look_not_begun(
+                t,
+                why.trim_start_matches("Not started: ")
+                    .trim_end_matches('.'),
             ),
         }
     }

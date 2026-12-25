@@ -242,12 +242,8 @@ async fn nobody_elses_words_are_listened_to() {
     assert!(planned(&r).is_empty() && noted(&r).is_empty());
 }
 
-/// KEY: where others read: it becomes his task, told and asked in his direct messages, and nothing is said of it there.
-#[tokio::test(flavor = "multi_thread")]
-async fn what_he_says_in_a_channel_is_told_to_him_alone() {
-    let j = jev();
-    let r = mentions(&j, milk(), true);
-    let dm = parent_session(&r.core);
+/// He says `text` in a channel that others read; its conversation.
+async fn says_in_a_channel(r: &Rig, text: &str) -> String {
     let rec = crate::session::SessionRecord::new(theseus_protocol::SessionKind::Conversation, None);
     let talk = rec.session_id.clone();
     r.core.store.put_session(&talk, &rec).unwrap();
@@ -262,11 +258,21 @@ async fn what_he_says_in_a_channel_is_told_to_him_alone() {
             ..Default::default()
         });
     let origin = json!({"user_id": "42", "channel_id": "77", "guild_id": "7"});
-    let p = json!({"session_id": talk, "input": "I need to buy milk", "author": "owner",
+    let p = json!({"session_id": talk, "input": text, "author": "owner",
                    "speaking": {"discord": origin}});
     let discord = crate::tests_m3::surface("discord#1", Surface::Discord);
     let sent = crate::tests_m3::rpc_as(&r.core, discord, method::TURN_SUBMIT, p);
     sent.await.unwrap();
+    talk
+}
+
+/// KEY: where others read: it becomes his task, told and asked in his direct messages, and nothing is said of it there.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_he_says_in_a_channel_is_told_to_him_alone() {
+    let j = jev();
+    let r = mentions(&j, milk(), true);
+    let dm = parent_session(&r.core);
+    let talk = says_in_a_channel(&r, "I need to buy milk").await;
     until(&r, "it is on his list", || worked_through(&r)).await;
     let t = planned(&r).remove(0);
     assert_eq!(
@@ -294,6 +300,92 @@ async fn what_he_says_in_a_channel_is_told_to_him_alone() {
         .filter(|x| String::from_utf8_lossy(&x.payload).contains("Buy milk"));
     assert_eq!(named.count(), 0);
     assert_ne!(talk, dm);
+}
+
+/// KEY (review 1): his answer to what he said where others read goes into no record of that conversation either.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_about_a_channels_words_stays_out_of_the_channel() {
+    let j = jev();
+    let r = mentions(&j, milk(), true);
+    let _dm = parent_session(&r.core);
+    let talk = says_in_a_channel(&r, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (c, a) = asked(&r);
+    let post = c.post.clone();
+    his(&r, answer(&c, &a, HelpHow::Remind)).await;
+    let (c, a) = asked(&r);
+    assert!(!a.open() && c.post != post, "the message is written over");
+    his(&r, json!({"do": "undo", "id": c.undo()})).await;
+    let rows = r.core.store.scope_after(&talk, 0).unwrap();
+    let named = (rows.iter())
+        .filter(|x| String::from_utf8_lossy(&x.payload).contains("Buy milk"))
+        .count();
+    assert_eq!(named, 0);
+}
+
+/// KEY (review 1): the call names nothing, and the judge finds it on his list all the same: it is not made twice, nor again
+/// after he took it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_on_his_list_is_not_made_twice() {
+    let j = jev();
+    let r = mentions(&j, milk(), false);
+    let s = parent_session(&r.core);
+    let add = json!({"do": "add", "to": "inbox", "title": "Milk for the week"});
+    his(&r, add).await;
+    j.script("same", Jev::Noul(0.95));
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it was looked at", || worked_through(&r)).await;
+    assert_eq!(planned(&r).len(), 1);
+    assert!(told(&r).iter().all(|c| c.asks.is_empty()));
+}
+
+/// KEY (review 1): a kind that the judge says this is none of assumes nothing, whatever the call named it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_alone_assumes_nothing() {
+    let j = jev();
+    let r = mentions(&j, milk(), true);
+    let look = theseus_protocol::help::HabitAnswer {
+        how: HelpHow::Look,
+        slot: None,
+    };
+    let mut all = vec![];
+    for t in ["a", "b", "c"] {
+        habits::answered(&mut all, "things to buy", t, look, 1);
+    }
+    (r.core.store.append(&[habits::record(&all).unwrap()])).unwrap();
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it is on his list", || worked_through(&r)).await;
+    let (_, a) = asked(&r);
+    assert!(a.open());
+    assert!(look::all(&r.core.store).unwrap().is_empty());
+}
+
+/// KEY (review 1): a call that was paid for counts in the day's limit, whatever came of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paid_call_counts_though_nothing_came_of_it() {
+    let j = jev();
+    let down = j.clone();
+    let r = rig_judged(
+        &j,
+        move |req| {
+            if !asks_for_the_form(req) {
+                return Scripted::text("Fine.");
+            }
+            // The judge is gone by the time the words are there.
+            down.set_mode(theseus_judge::fake::FakeMode::Status(500));
+            let things = json!({"things": *milk().lock().unwrap()});
+            Scripted::tools("", &[("t_form", heard::words::TOOL, things)])
+        },
+        |_| {},
+    );
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "it was tried", || !noted(&r).is_empty()).await;
+    assert_eq!(noted(&r)[0]["failed"], "no_judgment");
+    assert!(planned(&r).is_empty());
+    let h = heard::waiting(&r.core.store).unwrap().remove(0);
+    assert_eq!(h.tries, 1, "it is tried again later");
 }
 
 /// KEY: the turn wrote it down itself: one task, one message, and the one question is about that.
@@ -549,7 +641,7 @@ async fn a_message_is_worked_through_once() {
         turn: said.1.turn_id.clone().unwrap(),
         node: said.1.id.clone(),
         at_ms: r.core.kernel.now_ms(),
-        judgment: Some("jdg_again".into()),
+        judgment: "jdg_again".into(),
         ..Default::default()
     };
     // The call finds it there, whatever it calls it.

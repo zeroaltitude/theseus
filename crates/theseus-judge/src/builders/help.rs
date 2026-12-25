@@ -31,6 +31,9 @@ pub struct HelpInput {
     /// Its date, as a person says it.
     #[serde(default)]
     pub date: Option<String>,
+    /// The time he asks to be reminded of it at.
+    #[serde(default)]
+    pub remind_at: Option<String>,
     /// The task on his list that it may be already.
     #[serde(default)]
     pub there: Option<String>,
@@ -57,6 +60,10 @@ pub fn help(i: &HelpInput, cap: u64, scrub: &dyn Scrub) -> Prepared {
     if let Some(d) = &i.date {
         b.scalar("date", c.clip(d, LINE_CHARS));
         dynamic.sources.insert(Source::Dated, vec![one()]);
+    }
+    if let Some(d) = &i.remind_at {
+        b.scalar("remind_at", c.clip(d, LINE_CHARS));
+        dynamic.sources.insert(Source::Reminded, vec![one()]);
     }
     if let Some(t) = &i.there {
         b.scalar("there_already", c.clip(t.trim(), THING_CHARS));
@@ -114,6 +121,7 @@ mod tests {
             message: "I need to buy rope.".into(),
             thing: "Buy rope".into(),
             date: Some("Fri 25 Dec".into()),
+            remind_at: Some("Thu 24 Dec, 18:00".into()),
             there: Some("Rope for the mooring".into()),
             times: vec![option("this_evening")],
             kinds: vec![option("k1")],
@@ -121,7 +129,7 @@ mod tests {
         });
         assert_eq!(
             ids,
-            ["dated", "fits", "his", "kind", "said", "same", "when"]
+            ["dated", "fits", "his", "kind", "reminded", "said", "same", "when"]
         );
         assert_eq!(state["there_already"], "Rope for the mooring");
     }

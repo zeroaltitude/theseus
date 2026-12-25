@@ -138,21 +138,25 @@ impl Core {
             }
             let rec = self.session_rec(&home);
             let said = json!({"by": who.who(), "via": who.via()});
-            let (mut records, changes) = out.frame(&rec, &home, &said)?;
+            let mut out = out;
+            let mut told = Vec::new();
             let mut post = None;
             // The message that asked says what he answered, wherever he answered it.
-            if let Some(c) = out.retold.as_ref().filter(|c| c.post.is_some()) {
+            if let Some(c) = &out.retold.clone().filter(|c| c.post.is_some()) {
                 let body = crate::project::asked::undo_body(c);
-                let (a, more) = self.outbox.stage_to_operator(c.session.as_deref(), body)?;
-                records.extend(more);
+                let (a, more) = crate::project::asked::retell(&self.outbox, c, body)?;
+                out.retold_by(&a.correlation_id);
+                told.extend(more);
                 post = Some(a);
             }
             if let Some(c) = &out.taken_back {
                 let body = crate::project::asked::told_body(c, &out.said);
-                let (a, more) = self.outbox.stage_to_operator(c.session.as_deref(), body)?;
-                records.extend(more);
+                let (a, more) = crate::project::asked::retell(&self.outbox, c, body)?;
+                told.extend(more);
                 post = Some(a);
             }
+            let (mut records, changes) = out.frame(&rec, &home, &said)?;
+            records.extend(told);
             return Ok(Ready {
                 out,
                 records,
@@ -533,7 +537,8 @@ impl Core {
     ) {
         // What this turn made Theseus's to do begins with the next tick.
         self.tools.drive.poke();
-        for (_, c) in changes {
+        for (verb, c) in changes {
+            (self.tools.filing).noted(&c.session_id, &c.task, *verb == "created");
             self.reminders_follow(&c.task, "Theseus");
             if crate::project::is_project(&c.task) && c.task.state.is_closed() {
                 let (core, id) = (self.clone(), c.task.id.clone());

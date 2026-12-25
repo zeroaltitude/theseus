@@ -21,7 +21,7 @@ export const usePlanSaid = create<{ last: SaidOf | null; touched: Readonly<Recor
   leave: (to) => set((x) => ({ last: x.last && to && x.last.ids.includes(to) ? x.last : null, touched: {} })),
 }))
 
-const TOUCHED = ['task.list', 'project.list', 'project.show', 'project.changes', 'project.next', 'project.links', 'project.week']
+const TOUCHED = ['task.list', 'project.list', 'project.show', 'project.changes', 'project.next', 'project.links', 'project.week', 'project.habits']
 
 const EVERY = {}
 const NONE: readonly PlanChange[] = []
@@ -35,7 +35,7 @@ export function usePlan() {
   const [busy, setBusy] = useState(false)
   const say = usePlanSaid((s) => s.say)
   /** One act. `seen` are the records as the page shows them; the answer is null where it was refused, which is said. */
-  const act = useCallback(async (a: PlanAct, seen: readonly TaskRecord[] = [], key?: string): Promise<PlanActResult | null> => {
+  const act = useCallback(async (a: PlanAct, seen: readonly Pick<TaskRecord, 'id' | 'version'>[] = [], key?: string): Promise<PlanActResult | null> => {
     setBusy(true)
     try {
       const r = await call<PlanActResult>('project.act', actCall(a, seen, key))

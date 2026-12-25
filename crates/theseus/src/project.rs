@@ -61,7 +61,7 @@ pub enum ProjectCmd {
         #[arg(long)]
         all: bool,
     },
-    /// Your tasks: add, do (have Theseus do it), mine, keep, remind, look, done, pause, resume, wont-do, reopen, edit, move.
+    /// Your tasks: add, do (have Theseus do it), mine, keep, remind, look, answer, done, pause, resume, wont-do, reopen, edit, move.
     Task {
         #[command(subcommand)]
         cmd: TaskCmd,

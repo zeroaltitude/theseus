@@ -156,8 +156,6 @@ pub async fn drive(core: Arc<Core>) {
         core.free_expired_leases_if_due();
         // A task of Theseus's that nothing holds gets its run, and an ended run is worked into its task.
         core.drive_if_due();
-        // What he mentioned in a turn that has ended is written down.
-        core.hear_if_due();
         // Due reminders post at once, due watches check, and routines' runs that
         // ended or went unanswered are told: no model call.
         core.due_and_routines().await;

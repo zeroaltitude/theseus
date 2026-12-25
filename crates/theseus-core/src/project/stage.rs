@@ -343,7 +343,7 @@ impl Reads<'_> {
         let live = |r: &&&TaskRecord| self.exec_of(r).is_some_and(|e| !e.state.is_terminal());
         v.run = (runs.clone().find(live).and_then(|r| r.session.clone()))
             .or_else(|| doing.and_then(|d| d.run))
-            .or_else(|| runs.clone().last().and_then(|r| r.session.clone()));
+            .or_else(|| runs.clone().next_back().and_then(|r| r.session.clone()));
         let bound = (self.doing)(&t.id).and_then(|d| d.at_work().map(str::to_string));
         let at_work = runs.clone().find(live).and_then(|r| r.session.clone());
         match at_work {

@@ -25,8 +25,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::Result;
 use serde_json::json;
 use theseus_protocol::plan::{
-    self as wire, OpenGoes, PlanAct, PlanChange, PlanEnds, PlanMore, PlanName, PlanPatch, INBOX,
-    INBOX_NAME,
+    self as wire, OpenGoes, PlanAct, PlanChange, PlanEnds, PlanMore, PlanName, PlanPatch, Takes,
+    INBOX, INBOX_NAME,
 };
 use theseus_protocol::plan_more::MorePatch;
 use theseus_protocol::projects::ProjectEnd;
@@ -321,6 +321,10 @@ struct Desk<'w> {
     orders: BTreeMap<String, Order>,
     /// The tasks he says yes to by this, as they are after it, for a project's next task (`kept::has_yes`).
     yes: BTreeSet<String>,
+    /// Those that have no yes of his from now on.
+    no_yes: BTreeSet<String>,
+    /// It takes an act back: that says yes to nothing.
+    undoes: bool,
     /// The tasks this puts in his order, and where, in words.
     placed: BTreeMap<String, String>,
     /// It is told by what comes of it: no line for him, and nothing to take back.
@@ -526,6 +530,8 @@ impl<'w> Desk<'w> {
             more: BTreeMap::new(),
             orders: BTreeMap::new(),
             yes: BTreeSet::new(),
+            no_yes: BTreeSet::new(),
+            undoes: false,
             placed: BTreeMap::new(),
             quiet: false,
             helping: help::Helping::default(),
@@ -867,6 +873,7 @@ impl Desk<'_> {
         let id = t.id.clone();
         self.now.push(t);
         self.patch_more(&id, more)?;
+        self.begins_in_time(&id)?;
         // He wrote it himself, or it is what he said, word for word.
         if self.hand.his || self.asked.his_words {
             self.yes.insert(id.clone());
@@ -1212,11 +1219,10 @@ impl Desk<'_> {
             return no("say what to change");
         }
         self.open(id)?;
-        // How soon it goes is no part of what its run is told.
+        // How soon it goes among the others is no part of what was agreed; when it may begin is.
         let of_words = PlanPatch {
             more: MorePatch {
                 priority: None,
-                start: None,
                 help: None,
                 remind: None,
                 ..p.more.clone()
@@ -1281,6 +1287,7 @@ impl Desk<'_> {
             self.marks.insert(id.into(), goal);
         }
         self.patch_more(id, &p.more)?;
+        self.begins_in_time(id)?;
         self.patch_help(id, &p.more)?;
         self.dated(id, p)?;
         match self.hand.is_his_word() || of_words.is_empty() {
@@ -1384,6 +1391,7 @@ impl Desk<'_> {
                 "Only the owner takes an act back, by his own hand. Nothing changed.".into(),
             ));
         }
+        self.undoes = true;
         let (id, seen) = undo_name(name);
         let u = (undoing(self.w.store, id).map_err(broken)?)
             .ok_or_else(|| No::Words("there is no such act to undo".into()))?;
@@ -1401,8 +1409,6 @@ impl Desk<'_> {
         let (mut inbox, mut holds, mut over) = (vec![], vec![], vec![]);
         let mut review = false;
         let mut same = self.as_left(&u)?;
-        // His order goes back with all of it, or stays: what else the acts did may be why it was so.
-        let ordered = same.len() == u.entries.len() && self.orders_back(&u)?;
         let shut = self.under_an_end(&mut same);
         let stays = self.still_holds(&same);
         for e in &u.entries {
@@ -1423,51 +1429,29 @@ impl Desk<'_> {
                 kept.push(self.get(&e.id)?.title.clone());
                 continue;
             }
-            // Taken up by it: it hung in no plan before, and does now.
-            let hung =
-                |s: &Side| (s.parent.as_deref()).is_some_and(|p| planned_under(&self.now, p));
-            let loose = e.kind == TaskKind::Item
-                && hung(&e.after)
-                && (e.before.as_ref()).is_some_and(|b| !hung(b));
-            let t = self.at(&e.id)?;
-            let was_open = !t.state.is_closed();
-            match &e.before {
-                Some(b) => {
-                    b.put_back(&e.after, t);
-                    match loose {
-                        true => {
-                            t.parent = Some(INBOX.into());
-                            inbox.push(t.title.clone());
-                        }
-                        false => back.push(t.title.clone()),
-                    }
-                    self.beside_back(&e.id, (b, &e.after), !was_open);
-                }
-                None => {
-                    t.state = TaskState::Abandoned;
-                    gone.push(t.title.clone());
-                }
+            let title = self.get(&e.id)?.title.clone();
+            let (became, ended) = self.given_back(e, &entry)?;
+            match became {
+                Given::Back => back.push(title),
+                Given::Inbox => inbox.push(title),
+                Given::Gone => gone.push(title),
             }
-            let t = self.at(&e.id)?;
-            if t.state.is_closed() {
-                t.claim = None;
-            }
-            // Its close ended the review for good.
-            if super::is_project(t) && !was_open && !t.state.is_closed() {
-                review |= t.review.take().is_some();
-            }
-            t.evidence.push(entry.clone());
+            review |= ended;
             ids.push(e.id.clone());
-            // Nothing starts because something was taken back.
-            self.asks(&e.id, doing::AGAIN)?;
         }
+        // His order goes back with all of it, or stays: what else the acts did may be why it was so.
+        let whole = left.is_empty() && holds.is_empty() && over.is_empty();
+        let ordered = self.orders_back(&u, whole, &ids)?;
         let kept = [
             ("Changed since, and left as it is", left),
             ("Kept, since something in it is still open", holds),
             ("Left as it is, since its project has ended", over),
         ];
-        if ids.is_empty() && !ordered {
-            let none = undone("Nothing was undone.", kept);
+        if ids.is_empty() && ordered != Some(true) {
+            let mut none = undone("Nothing was undone.", kept);
+            if ordered == Some(false) {
+                none.push_str(" Your order was changed since.");
+            }
             // What was assumed is not assumed again, also where the task itself has to stay.
             if let Some(again) = asks_again {
                 self.helping.only_habit = true;
@@ -1483,8 +1467,13 @@ impl Desk<'_> {
             ("In the Inbox, since what it was in has ended", fell),
         ];
         let mut said = undone("Undone.", now.into_iter().chain(kept));
-        if ordered {
-            said.push_str(" Your order is as before.");
+        match ordered {
+            Some(true) => said.push_str(" Your order is as before."),
+            Some(false) => said.push_str(" Your order stays as it is now."),
+            None => {}
+        }
+        if self.takes_no_more(&u) {
+            said.push_str(" Theseus takes no task of it by itself: that takes a new budget.");
         }
         if let Some(again) = asks_again {
             said.push_str(&format!(" {again}"));
@@ -1493,6 +1482,46 @@ impl Desk<'_> {
             said.push_str(" Its weekly review has stopped and does not come back.");
         }
         Ok(said)
+    }
+
+    /// One task of an undo as it was before; and whether its project's review ended for good.
+    fn given_back(&mut self, e: &UndoOne, entry: &TaskEvidence) -> Result<(Given, bool), No> {
+        // Taken up by it: it hung in no plan before, and does now.
+        let hung = |s: &Side| (s.parent.as_deref()).is_some_and(|p| planned_under(&self.now, p));
+        let loose = e.kind == TaskKind::Item
+            && hung(&e.after)
+            && (e.before.as_ref()).is_some_and(|b| !hung(b));
+        let t = self.at(&e.id)?;
+        let was_open = !t.state.is_closed();
+        let became = match &e.before {
+            Some(b) => {
+                b.put_back(&e.after, t);
+                if loose {
+                    t.parent = Some(INBOX.into());
+                }
+                self.beside_back(&e.id, (b, &e.after), !was_open);
+                if loose {
+                    Given::Inbox
+                } else {
+                    Given::Back
+                }
+            }
+            None => {
+                t.state = TaskState::Abandoned;
+                Given::Gone
+            }
+        };
+        let t = self.at(&e.id)?;
+        if t.state.is_closed() {
+            t.claim = None;
+        }
+        // Its close ended the review for good.
+        let review =
+            super::is_project(t) && !was_open && !t.state.is_closed() && t.review.take().is_some();
+        t.evidence.push(entry.clone());
+        // Nothing starts because something was taken back.
+        self.asks(&e.id, doing::AGAIN)?;
+        Ok((became, review))
     }
 
     /// What is kept beside the record of `id`, as it was in `was`; `shut`: it had ended until now. No yes for a project's next
@@ -1508,7 +1537,9 @@ impl Desk<'_> {
         };
         self.marks.insert(id.into(), marks);
         let mut more = was.more.clone();
-        more.takes = more.takes.filter(|_| !shut);
+        // A budget that was taken away, or replaced, is not given again by taking something else back.
+        let still = |t: &Takes| after.more.takes.as_ref().is_some_and(|now| now.id == t.id);
+        more.takes = more.takes.filter(|t| !shut && still(t));
         if more != after.more {
             self.more.insert(id.into(), more);
         }
@@ -1879,6 +1910,10 @@ impl Desk<'_> {
     /// task as he makes it, where he changes it by his own hand. Any other change leaves it a yes to what was. One that ended,
     /// or whose act he takes back, has none: he says it again.
     fn yes_after(&self, t: &TaskRecord, before: Option<&Side>, after: &mut Side) -> Result<()> {
+        if self.undoes || self.no_yes.contains(&t.id) {
+            after.marks.yes = None;
+            return Ok(());
+        }
         let was = by_id(&self.was, &t.id).filter(|_| before.is_some());
         let had = match was {
             Some(w) if self.hand.his && !w.state.is_closed() => {
@@ -2026,24 +2061,7 @@ impl Desk<'_> {
             ..Default::default()
         };
         self.records(&mut out);
-        // A plain task's reminder follows its date, and whatever ends it, holds it or gives it to Theseus.
-        let had_one =
-            |t: &TaskRecord| by_id(&self.was, &t.id).is_some_and(|w| w.due_at_ms.is_some());
-        let dated = (out.changed.iter())
-            .filter(|(_, t, _)| !t.kind.is_item() || t.due_at_ms.is_some() || had_one(t));
-        let mut owed: BTreeMap<String, u64> =
-            dated.map(|(_, t, _)| (t.id.clone(), t.version)).collect();
-        for (_, t, _) in out.changed.iter().filter(|(_, t, _)| t.kind.is_item()) {
-            if self.reminds_anew(t)? {
-                owed.insert(t.id.clone(), t.version);
-            }
-        }
-        if !owed.is_empty() {
-            let mut all = super::kept::owed(self.w.store).map_err(broken)?;
-            all.extend(owed);
-            out.metas
-                .push(super::kept::owed_record(&all).map_err(broken)?);
-        }
+        self.reminders_owed(&mut out)?;
         for e in &now.entries {
             if e.before.as_ref().and_then(|b| b.title_by.as_ref()) != e.after.title_by.as_ref() {
                 let by = e.after.title_by.clone().unwrap_or_default();
@@ -2063,6 +2081,7 @@ impl Desk<'_> {
         }
         // What a run left that ended nothing is in the task's history, and is no act he takes back.
         if acts.is_empty()
+            && !self.helping.notes
             && !now
                 .lines(&|_| String::new(), &|_, _| String::new())
                 .iter()
@@ -2105,6 +2124,27 @@ impl Desk<'_> {
             true => {}
         }
         Ok(out)
+    }
+
+    /// A plain task's reminder follows its date and what is done about it, and whatever ends it, holds it or gives it to
+    /// Theseus.
+    fn reminders_owed(&self, out: &mut Written) -> Result<(), No> {
+        let had_one =
+            |t: &TaskRecord| by_id(&self.was, &t.id).is_some_and(|w| w.due_at_ms.is_some());
+        let mut owed: BTreeMap<String, u64> = BTreeMap::new();
+        for (_, t, _) in &out.changed {
+            let dated = !t.kind.is_item() || t.due_at_ms.is_some() || had_one(t);
+            if dated || self.reminds_anew(t)? {
+                owed.insert(t.id.clone(), t.version);
+            }
+        }
+        if !owed.is_empty() {
+            let mut all = super::kept::owed(self.w.store).map_err(broken)?;
+            all.extend(owed);
+            out.metas
+                .push(super::kept::owed_record(&all).map_err(broken)?);
+        }
+        Ok(())
     }
 
     /// The holder's own act renews its claim.
@@ -2204,6 +2244,13 @@ impl Desk<'_> {
         out.changes = Some(all);
         Ok(whole)
     }
+}
+
+/// What an undo made of a task: as before, as before but in the Inbox, or not there any more.
+enum Given {
+    Back,
+    Inbox,
+    Gone,
 }
 
 /// The fields of a task's words and dates that differ, for its row.

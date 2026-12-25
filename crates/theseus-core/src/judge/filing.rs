@@ -37,11 +37,11 @@ impl JudgeService {
                 |e| tracing::warn!(error = %e, "judge: the filing's state blob was not written"),
             )
             .ok()?;
-        let mut context = serde_json::json!({
+        let context = serde_json::json!({
             "session": session, "task": task, "purpose": "live", "baseline": "none",
             "decision": "none", "blob": blob, "on_path_ms": 0,
         });
-        let mode = self.ask_mode(&pack.name(), &mut context);
+        let mode = self.ask_mode(&pack.name(), &context);
         let mut ask = Ask::new(pack.clone(), &state, mode, context);
         ask.id = Some(theseus_judge::judge::new_id());
         let asks = vec![ask];

@@ -7,7 +7,7 @@
 //! commands say so and ask nothing, their options complete to nothing, and the message is never posted.
 
 use serde_json::{json, Value};
-use theseus_protocol::help::{HabitsResult, HelpHow, PlanAsk, Slot};
+use theseus_protocol::help::{self, HabitsResult, HelpHow, PlanAsk, Slot};
 use theseus_protocol::plan::{
     ends_lines, tasks_of, ChangesResult, MorePatch, OpenGoes, PlanAct, PlanActParams,
     PlanActResult, PlanChange, PlanEnds, PlanPatch, PlanPlace, Plans, DROP, INBOX_NAME,
@@ -206,9 +206,6 @@ pub(crate) fn undo_button(id: &str) -> Vec<Component> {
     )])
 }
 
-/// The most things asked about under one message, a menu each: with Undo they are the rows a message has.
-const ASKED: usize = 4;
-
 /// What is under the message that tells him: the answers to what he is asked about the new tasks of it, and Undo. One thing
 /// has its answers as buttons beside Undo; several have a menu each. One that is answered has nothing any more.
 pub(crate) fn told_buttons(undo: &str, asks: &[PlanAsk]) -> Vec<Component> {
@@ -221,7 +218,7 @@ pub(crate) fn told_buttons(undo: &str, asks: &[PlanAsk]) -> Vec<Component> {
     };
     // With `:3` after it the undo names how much of the change he saw; an answer names the change.
     let change = undo.split(':').next().unwrap_or(undo);
-    let open: Vec<&PlanAsk> = asks.iter().filter(|a| a.open()).take(ASKED).collect();
+    let open: Vec<&PlanAsk> = asks.iter().filter(|a| a.open()).take(help::ASKED).collect();
     if let ([a], 1) = (&open[..], asks.len()) {
         let mut all: Vec<Component> = (a.choices.iter().enumerate().take(4))
             .map(|(n, c)| {
@@ -822,13 +819,15 @@ impl Shared {
                 self.plan_say(i, text, buttons, false).await;
                 return true;
             }
-            "task set" => match self.plan_set(&get).await {
-                Ok(a) => a,
-                Err(e) => {
-                    self.plan_say(i, refused(&e), vec![], false).await;
-                    return true;
-                }
-            },
+            "task set" => {
+                let (text, undo) = match self.plan_set(&get).await {
+                    Ok(Ok(p)) => self.plan_do(p, who, discord).await,
+                    Ok(Err(no)) => (no, vec![]),
+                    Err(e) => (refused(&e), vec![]),
+                };
+                self.plan_say(i, text, undo, false).await;
+                return true;
+            }
             "task do" => {
                 let task = get("task").unwrap_or_default();
                 let (text, buttons) = self.plan_start_asked(&task, get("budget")).await;
@@ -963,7 +962,11 @@ impl Shared {
                 },
                 _,
             ) => match self.plan_take(id, (cents, at_once), &seen).await {
-                Ok(act) => PlanActParams::of(act),
+                Ok(mut p) => {
+                    // One card is one budget, however often its press comes.
+                    p.key = i.message.as_ref().map(|m| format!("take:{}", m.id));
+                    p
+                }
                 Err(text) => return self.plan_say(i, text, vec![], false).await,
             },
             (Press::Menu, Some(InteractionData::MessageComponent(c))) => dropped(&c.values),

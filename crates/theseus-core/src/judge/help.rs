@@ -26,6 +26,8 @@ pub struct Judged {
     pub his: bool,
     /// The date that was read beside it is its own.
     pub dated: bool,
+    /// The time that was read as the one to be reminded at is the time he asks for.
+    pub reminded: bool,
     /// The task that is there already is this one.
     pub same: bool,
     /// What his words ask for, where they do.
@@ -69,6 +71,7 @@ impl Judged {
             judgment: j.id.clone(),
             his: yes("his"),
             dated: yes("dated"),
+            reminded: yes("reminded"),
             same: yes("same"),
             said: ranked(j, "said").1.and_then(|s| HelpHow::named(&s)),
             fits: fits.iter().filter_map(|f| HelpHow::named(f)).collect(),

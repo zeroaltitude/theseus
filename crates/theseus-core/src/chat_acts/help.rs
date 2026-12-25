@@ -9,7 +9,7 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use theseus_protocol::help::HelpHow;
+use theseus_protocol::help::{HelpChoice, HelpHow};
 use theseus_protocol::plan::PlanAct;
 use theseus_protocol::Plan;
 use theseus_tools::{parse, Backend, Retry, Tool, ToolClass, ToolCtx};
@@ -35,7 +35,7 @@ pub(crate) struct HelpOffer {
     pub change: String,
     pub task: String,
     pub title: String,
-    /// What he was offered, in words.
+    /// What he was offered, in words and, for a reminder, with its time.
     pub choices: Vec<String>,
 }
 
@@ -49,7 +49,11 @@ struct Args {
 #[serde(deny_unknown_fields)]
 struct One {
     task: String,
-    how: String,
+    /// Which of the answers he was offered, from 1.
+    #[serde(default)]
+    choice: Option<u32>,
+    #[serde(default)]
+    how: Option<String>,
     #[serde(default)]
     when: Option<String>,
 }
@@ -70,11 +74,12 @@ impl Tool for TaskHelp {
                 "type": "object",
                 "properties": {
                     "task": {"type": "string", "description": "The task, by its id from the list."},
+                    "choice": {"type": "integer", "minimum": 1, "description": "The number of the answer he was offered, where what he says is one of them: its time is the one named there."},
                     "how": {"type": "string", "enum": ["keep", "remind", "look", "do"],
-                        "description": "keep: only on his list; remind; look: find out about it, reading only; do: Theseus does it."},
-                    "when": {"type": "string", "description": "For remind: when, as `sat 9:00`, `tomorrow 18:00`, `2026-10-14 09:00`."}
+                        "description": "Instead, for an answer of his own. keep: only on his list; remind; look: find out about it, reading only; do: Theseus does it."},
+                    "when": {"type": "string", "description": "With remind: his own time, as `sat 9:00`, `tomorrow 18:00`, `2026-10-14 09:00`."}
                 },
-                "required": ["task", "how"],
+                "required": ["task"],
                 "additionalProperties": false
             }}},
             "required": ["answers"],
@@ -96,9 +101,16 @@ impl Tool for TaskHelp {
         if a.answers.is_empty() {
             return Err("say what he answered, and of which task".into());
         }
-        for one in &a.answers {
-            let how = HelpHow::named(&one.how)
-                .ok_or_else(|| format!("`how` is keep, remind, look or do, not `{}`", one.how))?;
+        for (n, one) in a.answers.iter().enumerate() {
+            if a.answers[..n].iter().any(|x| x.task == one.task) {
+                return Err(format!("`{}` is answered twice: say which it is", one.task));
+            }
+            let how = match (one.choice, one.how.as_deref()) {
+                (Some(_), None) if one.when.is_none() => continue,
+                (None, Some(how)) => HelpHow::named(how)
+                    .ok_or_else(|| format!("`how` is keep, remind, look or do, not `{how}`"))?,
+                _ => return Err("an answer is a `choice`, or a `how` with its `when`".into()),
+            };
             let when = one.when.as_deref().is_some_and(|w| !w.trim().is_empty());
             if how == HelpHow::Remind && !when {
                 return Err("a reminder needs `when`: ask him if he did not say".into());
@@ -116,27 +128,40 @@ pub(crate) fn definition(open: &[HelpOffer]) -> Option<Value> {
     if open.is_empty() {
         return None;
     }
-    let list: String = open
-        .iter()
-        .map(|o| {
-            format!(
-                "\n- `{}`: “{}” (offered: {})",
-                crate::task::short(&o.task),
-                o.title,
-                o.choices.join("; ")
-            )
-        })
-        .collect();
+    let mut list = String::new();
+    for (n, o) in open.iter().enumerate() {
+        // Those of one message are answered in one call, and its Undo takes them back together.
+        if n > 0 && open[n - 1].change != o.change {
+            list.push_str("\nAsked apart from these:");
+        }
+        let choices = o.choices.iter().enumerate();
+        let choices: Vec<String> = choices.map(|(n, c)| format!("{}. {c}", n + 1)).collect();
+        list.push_str(&format!(
+            "\n- `{}`: \u{201c}{}\u{201d}: {}",
+            crate::task::short(&o.task),
+            o.title,
+            choices.join("; ")
+        ));
+    }
     Some(json!({
         "name": WIRE,
         "description": format!(
             "The operator was asked what you should do about things he mentioned, and has not answered yet. If this message \
              of his answers that, in whatever words, take the answer with this tool: it sets the reminder itself, so set none. \
-             If it could mean more than one of them, ask which. If it is about something else, leave this alone and do not \
+             If it could mean more than one of them, ask which. Several \
+             answers go in one call, but for those that were asked apart: a call for each. If it is about something else, leave this alone and do not \
              bring it up. Open:{list}"
         ),
         "input_schema": TaskHelp.input_schema(),
     }))
+}
+
+/// An answer he was offered: its button's words, with the time where they do not say the day.
+fn offered(c: &HelpChoice, now_ms: u64) -> String {
+    match c.at_ms {
+        Some(ms) => format!("{} ({})", c.label, crate::project::stage::at(ms, now_ms)),
+        None => c.label.clone(),
+    }
 }
 
 impl Board {
@@ -158,7 +183,7 @@ impl Board {
                     change: c.id.clone(),
                     task: a.task.clone(),
                     title: a.title.clone(),
-                    choices: a.choices.iter().map(|c| c.label.clone()).collect(),
+                    choices: a.choices.iter().map(|c| offered(c, now)).collect(),
                 })
             })
             .collect();
@@ -184,8 +209,10 @@ impl Board {
         input: &Value,
         call: &str,
     ) -> Result<Planned<'a>, String> {
-        let (_, offered) = self.standing(tc)?;
-        if tc.class == crate::places::PlaceClass::Shared || !offered.said.owner_input {
+        let (core, offered) = self.standing(tc)?;
+        // As the place is now: others may read here since the turn began.
+        let shared = core.runner.class_of(tc.session_id) == crate::places::PlaceClass::Shared;
+        if shared || tc.class == crate::places::PlaceClass::Shared || !offered.said.owner_input {
             return Err(
                 "this is the operator's own to answer, in private. Nothing changed.".into(),
             );
@@ -209,11 +236,19 @@ impl Board {
                     list.join(", ")
                 ));
             };
+            if acts
+                .iter()
+                .any(|a| matches!(a, PlanAct::Answer { id, .. } if *id != o.change))
+            {
+                return Err("these were asked apart, and each has its own Undo: answer them in a call each. Nothing \
+                            changed."
+                    .into());
+            }
             acts.push(PlanAct::Answer {
                 id: o.change.clone(),
                 task: o.task.clone(),
-                choice: None,
-                how: Some(one.how),
+                choice: one.choice.map(|n| n.saturating_sub(1)),
+                how: one.how,
                 when: one.when,
             });
         }
@@ -242,7 +277,7 @@ mod tests {
         assert_eq!(theseus_tools::wire_name(TASK_HELP), WIRE);
         let said = d["description"].as_str().unwrap();
         assert!(
-            said.contains("“Buy rope” (offered: This evening, 18:00; Just keep it)"),
+            said.contains("“Buy rope”: 1. This evening, 18:00; 2. Just keep it"),
             "{said}"
         );
     }
@@ -255,6 +290,11 @@ mod tests {
         assert!(plan(json!({"answers": [{"task": "abc", "how": "remind"}]})).is_err());
         assert!(plan(json!({"answers": [{"task": "abc", "how": "fetch"}]})).is_err());
         assert!(plan(json!({"answers": []})).is_err());
+        assert!(plan(json!({"answers": [{"task": "abc", "choice": 1}]})).is_ok());
+        assert!(plan(json!({"answers": [{"task": "abc", "choice": 1, "how": "keep"}]})).is_err());
+        assert!(plan(json!({"answers": [{"task": "abc"}]})).is_err());
+        let twice = json!([{"task": "abc", "choice": 1}, {"task": "abc", "choice": 2}]);
+        assert!(plan(json!({ "answers": twice })).is_err());
         assert!(
             plan(json!({"answers": [{"task": "abc", "how": "remind", "when": "sat 9:00"}]}))
                 .is_ok()

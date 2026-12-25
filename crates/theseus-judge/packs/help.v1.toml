@@ -9,6 +9,7 @@
 # - `kind`: which kind of thing it is of those he was asked about before, so that the same answer a few times is not
 #   asked for again (`project/habits.rs`).
 # - `dated`: whether the date that was read beside it is really its own: a date of something else reminds him of nothing.
+# - `reminded`: whether the time that was read as the one to be reminded at is the time he asks for, for this thing.
 # - `same`: whether the task that is there already is this very thing.
 # Measured once on `fixtures/eval/help.v1.json` (docs/design/project-plans.md).
 id = "help"
@@ -99,3 +100,12 @@ act = 0.60
 confirm = 0.55
 when_true = "The message says that `thing` is at that time, is due then, is to be done then or by then, or is needed for something on that day."
 when_false = "The date belongs to something else in the message, or the message does not say when `thing` is."
+
+[questions.reminded]
+type = "noul"
+only_when = "reminded"
+instructions = "`remind_at` was read out of `message` as the time at which the person asks to be reminded of `thing`. Does the message ask to be reminded of `thing` at that time?"
+act = 0.60
+confirm = 0.55
+when_true = "The message asks to be reminded, told, nudged or not allowed to forget, names that time for it, and `thing` is what that is about."
+when_false = "The time is that of `thing` itself or of something else, the reminder is asked for another thing, or the message asks for no reminder at a time."

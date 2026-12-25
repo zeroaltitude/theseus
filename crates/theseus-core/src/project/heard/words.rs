@@ -132,6 +132,17 @@ pub fn request(
     }
 }
 
+/// How many words of three letters or more two things share: which of a long list are worth asking the judge about. It
+/// decides nothing.
+pub fn shared(a: &str, b: &str) -> usize {
+    let long = |s: &str| -> BTreeSet<String> {
+        (words(s).into_iter())
+            .filter(|w| w.chars().count() >= 3)
+            .collect()
+    };
+    long(a).intersection(&long(b)).count()
+}
+
 /// The words of `s`, small, without what stands around them.
 fn words(s: &str) -> BTreeSet<String> {
     s.split(|c: char| !c.is_alphanumeric())
@@ -187,7 +198,11 @@ pub fn parse(content: &[Value], message: &str, (did, open): (usize, usize)) -> O
             .0
             .to_string(),
         };
-        if !out.iter().any(|x| x.title == thing.title) {
+        // The same words with another date are another thing.
+        let same = |x: &Thing| {
+            (&x.title, &x.when, &x.remind) == (&thing.title, &thing.when, &thing.remind)
+        };
+        if !out.iter().any(same) {
             out.push(thing);
         }
     }
@@ -247,6 +262,25 @@ mod tests {
             None
         );
         assert_eq!(parse(&answer(json!([])), m, (0, 0)), Some(vec![]));
+    }
+
+    /// KEY: two appointments of one name are two things.
+    #[test]
+    fn the_same_words_on_two_dates_are_two_things() {
+        let on = |piece: &str, when: &str| {
+            let mut t = thing(piece, "physio", "");
+            t["when"] = json!(when);
+            t
+        };
+        let m = "physio on Tuesday, and physio again on Friday";
+        let things = json!([
+            on("physio on Tuesday", "2026-10-13"),
+            on("physio again on Friday", "2026-10-16"),
+            on("physio on Tuesday", "2026-10-13"),
+        ]);
+        let got = parse(&answer(things), m, (0, 0)).unwrap();
+        let when: Vec<_> = got.iter().filter_map(|t| t.when.as_deref()).collect();
+        assert_eq!(when, ["2026-10-13", "2026-10-16"]);
     }
 
     #[test]

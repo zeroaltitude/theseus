@@ -11,11 +11,13 @@
 //!
 //! Only the owner's own typed words come here (`capture::expect`). What he says where others read is told to him in his
 //! direct messages, in Home's frame, and nothing of it is said or shown there. No judge, no model or no money: nothing is
-//! made of the message; it is tried again a few times, and then left with a row that says so.
+//! made of the message; it is tried again a few times, and then left with a row that says so. A list that changed while it was
+//! being read, by him or by another conversation, is read again before anything is written (`Read::list`).
 
 pub mod offer;
 pub mod words;
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -25,7 +27,7 @@ use serde_json::json;
 use theseus_judge::builders::HelpInput;
 use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
 use theseus_protocol::help::{Help, HelpBy, HelpHow, RemindAt, Slot};
-use theseus_protocol::stage::{ToDo, HIS};
+use theseus_protocol::stage::ToDo;
 use theseus_protocol::tasks::{TaskKind, TaskRecord};
 use theseus_protocol::LedgerKind;
 use theseus_store::NewRecord;
@@ -35,7 +37,7 @@ use super::acts::{Hand, LOCK};
 use super::drive::Due;
 use super::habits;
 use super::kept::meta;
-use super::planned::{planned, whose, Whose};
+use super::planned::{planned, whose_by_record, Whose};
 use super::stage::at;
 use crate::judge::help::Judged;
 use crate::node::{Body, Node};
@@ -59,6 +61,10 @@ const LOST_MS: u64 = 10 * 60_000;
 const WAIT: usize = 50;
 /// The tasks of his list that the call is shown, those changed last.
 const SHOWN: usize = 60;
+/// How many of his list the judge is asked about beside a thing that the call found nowhere: may it be there already?
+const NEAR: usize = 3;
+/// How often a message is read anew at once, where his list changed meanwhile.
+const ANEW: usize = 3;
 
 /// When it looks next, and that one look is at it.
 #[derive(Debug, Default)]
@@ -82,9 +88,8 @@ pub struct Heard {
     /// The node of his message.
     pub node: String,
     pub at_ms: u64,
-    /// The judgment that said so; none where the turn wrote a task down for him itself.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub judgment: Option<String>,
+    /// The judgment that said so.
+    pub judgment: String,
     #[serde(default)]
     pub tries: u32,
     #[serde(default)]
@@ -113,7 +118,8 @@ pub fn hear(store: &Store, h: Heard) -> Result<()> {
     Ok(())
 }
 
-/// What the call came to.
+/// What the call came to, and what it cost.
+#[derive(Default)]
 struct Worded {
     things: Vec<Thing>,
     model: String,
@@ -130,23 +136,38 @@ struct Read {
     /// The turn read what others wrote.
     outside: bool,
     did: Vec<There>,
+    /// What is open on his list, those changed last first.
     open: Vec<There>,
+    /// Which tasks were his then, and which of them had ended: what is written goes by this list or not at all.
+    list: List,
     /// The tasks the turn made for him itself, which nobody has said anything about.
     made: Vec<TaskRecord>,
 }
 
-/// Why nothing was made of a message this time.
+type List = BTreeSet<(String, bool)>;
+
+/// Why nothing was made of a message this time, in a word of the code's own: it goes into the row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Not {
     /// Nothing is there to be made, for good.
-    Never(&'static str),
+    Gone,
     /// Try again later.
-    Now(String),
+    Now(&'static str),
 }
 
-impl From<anyhow::Error> for Not {
-    fn from(e: anyhow::Error) -> Self {
-        Not::Now(format!("{e:#}"))
+impl Not {
+    fn word(self) -> &'static str {
+        match self {
+            Not::Gone => "gone",
+            Not::Now(why) => why,
+        }
     }
+}
+
+/// An error of the store's or the kernel's: its words stay in the log.
+fn unread(e: anyhow::Error) -> Not {
+    tracing::warn!(error = %format!("{e:#}"), "what he mentioned could not be read or written");
+    Not::Now("store")
 }
 
 impl Core {
@@ -217,19 +238,29 @@ impl Core {
 
     /// One message, whole: worked through, or put off, or left.
     async fn work_through(self: &Arc<Self>, h: &Heard) {
-        let Err(why) = self.write_down(h).await else {
-            return;
-        };
-        let (left, why) = match why {
-            Not::Never(why) => (true, why.to_string()),
-            Not::Now(why) => (h.tries + 1 >= TRIES, why),
-        };
+        let mut why = Not::Now("changed");
+        for _ in 0..ANEW {
+            match self.write_down(h).await {
+                Ok(()) => return,
+                Err(e) => why = e,
+            }
+            // His list is another one now: read again, at once.
+            if why != Not::Now("changed") {
+                break;
+            }
+        }
+        let left = why == Not::Gone || h.tries + 1 >= TRIES;
+        let why = why.word();
         tracing::info!(turn = %h.turn, left, why, "nothing was written down of what he mentioned");
         let kept = theseus_store::blocking(|| -> Result<()> {
             let _book = self.store.lock_task(BOOK);
             let mut all = waiting(&self.store)?;
+            let mut records = Vec::new();
             match left {
-                true => all.retain(|x| x.node != h.node || x.turn != h.turn),
+                true => {
+                    all.retain(|x| x.node != h.node || x.turn != h.turn);
+                    records.push(Worded::default().row(h, (0, 0), Some("left"))?);
+                }
                 false => {
                     let mine = all
                         .iter_mut()
@@ -240,7 +271,8 @@ impl Core {
                     }
                 }
             }
-            self.store.append(&[record(&all)?])?;
+            records.push(record(&all)?);
+            self.store.append(&records)?;
             Ok(())
         });
         if let Err(e) = kept {
@@ -249,42 +281,80 @@ impl Core {
     }
 
     async fn write_down(self: &Arc<Self>, h: &Heard) -> std::result::Result<(), Not> {
-        let read = theseus_store::blocking(|| self.heard_read(h))?;
-        let read = read.ok_or(Not::Never("the message is not there any more"))?;
-        let worded = match h.judgment {
-            Some(_) => self.worded(h, &read).await?,
-            // The turn wrote it down itself, and nothing says that the message holds more.
-            None => Worded {
-                things: vec![],
-                model: String::new(),
-                cost: 0,
-                usage: None,
-            },
+        let read = theseus_store::blocking(|| self.heard_read(h)).map_err(unread)?;
+        let read = read.ok_or(Not::Gone)?;
+        let worded = self.worded(h, &read).await?;
+        let Err(why) = self.judged_and_written(h, &read, &worded).await else {
+            return Ok(());
         };
-        let known = theseus_store::blocking(|| habits::all(&self.store))?;
-        let things = self.items(&read, &worded.things);
+        // The call was paid for: it is in the day's limit whatever came after it.
+        let row = worded.row(h, (0, 0), Some(why.word())).map_err(unread)?;
+        theseus_store::blocking(|| self.store.append(&[row])).map_err(unread)?;
+        Err(why)
+    }
+
+    /// Each thing of the message looked at again by the judge, and what holds written down.
+    async fn judged_and_written(
+        self: &Arc<Self>,
+        h: &Heard,
+        read: &Read,
+        worded: &Worded,
+    ) -> std::result::Result<(), Not> {
+        let known = theseus_store::blocking(|| habits::all(&self.store)).map_err(unread)?;
+        let things = self.items(read, &worded.things);
         let (options, kinds) = habits::offered(&known);
         let now = self.kernel.now_ms();
-        let asked: Vec<HelpInput> = (things.iter())
-            .map(|i| HelpInput {
+        let mut asked: Vec<HelpInput> = Vec::new();
+        for i in &things {
+            let one = HelpInput {
                 message: read.message.clone(),
                 reply: read.reply.clone(),
                 thing: i.title.clone(),
-                date: i.due.or(i.remind).map(|(ms, _)| at(ms, read.said_ms)),
+                date: i.due.map(|(ms, _)| at(ms, read.said_ms)),
+                remind_at: i.remind.map(|(ms, _)| at(ms, read.said_ms)),
                 there: i.there.clone(),
                 times: offer::for_judge(&i.times, now),
                 kinds: options.clone(),
-            })
-            .collect();
-        let judged = self.runner.judge.judge_help(&h.session, asked).await;
-        if judged.iter().any(Option::is_none) {
-            return Err(Not::Now("no judgment of it came".into()));
+            };
+            // What the call did not find on his list may stand there all the same.
+            let near = i.near.iter().map(|there| HelpInput {
+                there: Some(there.clone()),
+                times: vec![],
+                kinds: vec![],
+                ..one.clone()
+            });
+            let near: Vec<HelpInput> = near.collect();
+            asked.push(one);
+            asked.extend(near);
         }
-        let noted: Vec<Noted> = (things.iter().zip(judged.into_iter().flatten()))
-            .filter_map(|(i, j)| self.noted(i, &j, (&read, &known, &kinds), now))
-            .collect();
-        theseus_store::blocking(|| self.heard_written(h, &read, &worded, &noted))?;
-        Ok(())
+        let judged = self.runner.judge.judge_help(&h.session, asked).await;
+        let judged: Option<Vec<Judged>> = judged.into_iter().collect();
+        let mut judged = judged.ok_or(Not::Now("no_judgment"))?.into_iter();
+        let mut noted = Vec::new();
+        for i in &things {
+            let j = judged.next().ok_or(Not::Now("no_judgment"))?;
+            let there = judged
+                .by_ref()
+                .take(i.near.len())
+                .filter(|j| j.same)
+                .count()
+                > 0;
+            if !there {
+                noted.extend(self.noted(i, &j, (read, &known, &kinds), now));
+            }
+        }
+        theseus_store::blocking(|| self.heard_written(h, read, worded, &noted))
+            .map_err(unread)?
+            .then_some(())
+            .ok_or(Not::Now("changed"))
+    }
+
+    /// Which tasks are his, and which of them have ended.
+    fn his_list(tasks: &[TaskRecord]) -> List {
+        (tasks.iter())
+            .filter(|t| is_his(tasks, t))
+            .map(|t| (t.id.clone(), t.state.is_closed()))
+            .collect()
     }
 
     /// The message, its answer, what its turn did, and his list; none where the message is gone.
@@ -292,8 +362,10 @@ impl Core {
         let nodes = self.store.session_nodes(&h.session)?;
         let mine = |n: &&Node| n.turn_id.as_deref() == Some(h.turn.as_str());
         let of_turn: Vec<&Node> = nodes.iter().map(|(_, n)| n).filter(mine).collect();
-        let Some(message) = nodes.iter().find_map(|(_, n)| match &n.body {
-            Body::UserMessage { text, .. } if n.id == h.node => Some(text.clone()),
+        let Some((message, said_ms)) = nodes.iter().find_map(|(_, n)| match &n.body {
+            Body::UserMessage { text, .. } if n.id == h.node => {
+                Some((text.clone(), n.created_at_ms))
+            }
             _ => None,
         }) else {
             return Ok(None);
@@ -302,10 +374,6 @@ impl Core {
         let start = of_turn.first().map_or(h.at_ms, |n| n.created_at_ms);
         let tasks = graph::all(&self.store)?;
         let get = |id: &str| tasks.iter().find(|t| t.id == id);
-        let agents = |_: &str| false;
-        let his = |t: &&TaskRecord| {
-            t.kind == TaskKind::Item && whose(t, &|id| get(id), &agents) == Whose::His
-        };
         let did_of = super::kept::did(&self.store, &h.turn)?;
         let mut did: Vec<There> = Vec::new();
         let mut made: Vec<TaskRecord> = Vec::new();
@@ -348,12 +416,11 @@ impl Core {
             }
         }
         let mut open: Vec<&TaskRecord> = (tasks.iter())
-            .filter(his)
-            .filter(|t| !t.state.is_closed())
+            .filter(|t| is_his(&tasks, t) && !t.state.is_closed())
             .filter(|t| !did.iter().any(|d| d.task.as_deref() == Some(&t.id)))
             .collect();
         open.sort_by_key(|t| std::cmp::Reverse(t.updated_at_ms));
-        let open = (open.into_iter().take(SHOWN))
+        let open = (open.into_iter())
             .map(|t| There {
                 task: Some(t.id.clone()),
                 words: said_of(t, self.kernel.now_ms()),
@@ -363,11 +430,12 @@ impl Core {
         Ok(Some(Read {
             message,
             reply: reply.map(|(_, t)| t).unwrap_or_default(),
-            said_ms: h.at_ms,
+            said_ms,
             shared: self.runner.class_of(&h.session) == PlaceClass::Shared,
             outside: of_turn.iter().any(|n| crate::external::is_outside(n)),
             did,
             open,
+            list: Self::his_list(&tasks),
             made,
         }))
     }
@@ -381,12 +449,16 @@ impl Core {
             job: theseus_judge::builders::JobKind::Todo,
         };
         let target = self.runner.job_target(&live, site).await;
-        let (target, _) = target.map_err(|e| Not::Now(format!("[tasks] notes_profile {e}")))?;
-        let provider = (self.runner.providers.get(&target.provider).cloned())
-            .ok_or_else(|| Not::Now(format!("no provider {:?}", target.provider)))?;
+        let (target, _) = target.map_err(|e| {
+            tracing::warn!(error = %e, "[tasks] notes_profile: what he mentions is not put into words");
+            Not::Now("no_model")
+        })?;
+        let provider = self.runner.providers.get(&target.provider).cloned();
+        let provider = provider.ok_or(Not::Now("no_model"))?;
         let scrubber = self.tools.scrubber.clone();
         let said = crate::wake::local(read.said_ms);
         let said_at = format!("{} {}", said.weekday(), said.full());
+        let shown = read.open.len().min(SHOWN);
         let request = words::request(
             &target.model,
             self.runner.catalog.forcing(&target.model),
@@ -395,22 +467,18 @@ impl Core {
                 message: &read.message,
                 reply: &read.reply,
                 did: &read.did,
-                open: &read.open,
+                open: &read.open[..shown],
             },
             &|t| scrubber.scrub(t).0,
         );
-        let need = (self.audit_reserve(&request))
-            .ok_or_else(|| Not::Now(format!("no price for {}", target.model)))?;
+        let need = (self.audit_reserve(&request)).ok_or(Not::Now("no_price"))?;
         let limit = usd_to_micros(self.cfg.tasks.notes_usd_per_day);
-        let spent = self.notes_spent_today()?;
+        let spent = self.notes_spent_today().map_err(unread)?;
         if spent.saturating_add(need) > limit {
-            return Err(Not::Now(format!(
-                "[tasks] notes_usd_per_day: ${:.2} of ${:.2} is spent today",
-                micros_to_usd(spent),
-                micros_to_usd(limit)
-            )));
+            return Err(Not::Now("no_money"));
         }
-        let hold = self.runner.day_hold(need, "todo").map_err(Not::Now)?;
+        let hold = self.runner.day_hold(need, "todo");
+        let hold = hold.map_err(|_| Not::Now("no_money"))?;
         let started_ms = theseus_protocol::now_unix_ms();
         let mut quiet = |_: crate::provider::Delta<'_>| {};
         let answered = provider.stream_message(&request, &mut quiet).await;
@@ -425,27 +493,28 @@ impl Core {
             Ok(r) => (
                 r.model.clone(),
                 Some(r.usage.clone()),
-                words::parse(&r.content, &read.message, (read.did.len(), read.open.len())),
+                words::parse(&r.content, &read.message, (read.did.len(), shown)),
             ),
             Err(_) => (target.model.clone(), None, None),
         };
+        let why = match (&answered, &things) {
+            (Err(_), _) => Some("provider"),
+            (_, None) => Some("unreadable"),
+            _ => None,
+        };
         let worded = Worded {
-            things: things.clone().unwrap_or_default(),
+            things: things.unwrap_or_default(),
             model,
             cost,
             usage,
         };
-        if things.is_none() {
-            let why = match answered {
-                Err(e) => format!("{e:#}"),
-                Ok(_) => "the answer held nothing that could be read".into(),
-            };
-            // Booked all the same: it was paid for.
-            let row = self.noted_row(h, &worded, 0, 0, Some(&why))?;
-            theseus_store::blocking(|| self.store.append(&[row]))?;
-            return Err(Not::Now(why));
-        }
-        Ok(worded)
+        let Some(why) = why else {
+            return Ok(worded);
+        };
+        // Booked all the same: it was paid for.
+        let row = worded.row(h, (0, 0), Some(why)).map_err(unread)?;
+        theseus_store::blocking(|| self.store.append(&[row])).map_err(unread)?;
+        Err(Not::Now(why))
     }
 
     /// What the calls of today cost, from their rows.
@@ -485,7 +554,12 @@ impl Core {
                 continue;
             }
             let due = date(&t.when);
+            let near = match there {
+                Some(_) => vec![],
+                None => near(&t.title, read),
+            };
             out.push(Item {
+                near,
                 task: None,
                 title: t.title.clone(),
                 due,
@@ -504,6 +578,7 @@ impl Core {
             // A date's hour is not kept beside the task: nine o'clock is a day alone.
             let due = (m.due_at_ms).map(|ms| (ms, crate::wake::local(ms).hm() != "09:00"));
             out.push(Item {
+                near: vec![],
                 task: Some(m.id.clone()),
                 title: m.title.clone(),
                 due,
@@ -531,6 +606,10 @@ impl Core {
             Some(_) => i.due,
             None => i.due.filter(|_| j.dated),
         };
+        // What the turn wrote down for him with a date reminds him then, and he was told so: nothing is left to ask.
+        if i.task.is_some() && j.said.is_none() && due.is_some_and(|(ms, _)| ms > now) {
+            return None;
+        }
         let kc = self.kernel.config();
         // The times go with the date that holds.
         let times = match due == i.due {
@@ -540,7 +619,12 @@ impl Core {
         let known_kind = (j.kind.as_deref())
             .and_then(|k| k.strip_prefix('k')?.parse::<usize>().ok())
             .and_then(|n| kinds.get(n).cloned());
-        let kind = known_kind.or_else(|| Some(i.kind.clone()).filter(|k| !k.is_empty()));
+        // Only a kind the judge named is one whose answers are taken for this one too. A name the call gave it is a new
+        // kind's, unless he was asked about one of that name and the judge says that this is none of it.
+        let new = Some(&i.kind).filter(|k| !k.is_empty());
+        let new = new.filter(|k| !kinds.iter().any(|x| x.eq_ignore_ascii_case(k)));
+        let kind = known_kind.clone().or_else(|| new.cloned());
+        let assumed = known_kind.and_then(|k| habits::assumed(known, &k));
         // A run may begin out of his words, or of what is assumed, only where nothing of others stands between.
         let may_look = super::look::Looking::may_begin(
             false,
@@ -557,55 +641,63 @@ impl Core {
             let budget = theseus_kernel::usd(super::drive::budget(&self.kernel));
             offer::choices(j, first, &times, now, &budget)
         };
-        let kept = || help(None, false, HelpBy::Nobody);
-        let requested = i.remind.map(|(ms, _)| ms).filter(|ms| *ms > now);
-        let assumed = || kind.as_deref().and_then(|k| habits::assumed(known, k));
+        let ask = |first| (help(None, false, HelpBy::Nobody), asks(first));
+        let mut assumes = None;
         let (h, choices) = match j.said {
             Some(HelpHow::Keep) => (help(None, false, HelpBy::Owner), vec![]),
-            Some(HelpHow::Remind) => match (requested, due) {
-                (Some(ms), _) => (help(Some(RemindAt::At(ms)), false, HelpBy::Owner), vec![]),
+            Some(HelpHow::Remind) => match (i.remind, due) {
+                (Some((ms, _)), _) if j.reminded && ms > now => {
+                    (help(Some(RemindAt::At(ms)), false, HelpBy::Owner), vec![])
+                }
                 (None, Some((ms, _))) if ms > now => {
                     (help(Some(RemindAt::Due), false, HelpBy::Owner), vec![])
                 }
-                // He wants to be reminded and named no time: which one is the question.
-                _ => (kept(), asks(Some(HelpHow::Remind))),
+                // He wants to be reminded, and when is not sure, or over: which time is the question.
+                _ => ask(Some(HelpHow::Remind)),
             },
             Some(HelpHow::Look) if may_look => (help(None, true, HelpBy::Owner), vec![]),
-            Some(how) => (kept(), asks(Some(how))),
-            None => match assumed() {
-                Some(a) if a.how == HelpHow::Keep => (help(None, false, HelpBy::Assumed), vec![]),
-                Some(a) if a.how == HelpHow::Look && may_look => {
-                    (help(None, true, HelpBy::Assumed), vec![])
-                }
-                Some(a) if a.how == HelpHow::Remind => {
-                    let slot = a.slot.unwrap_or(Slot::Then);
-                    match offer::time_of(slot, now, due, &kc.zone) {
-                        Some(ms) => (help(Some(RemindAt::At(ms)), false, HelpBy::Assumed), vec![]),
-                        // That time has passed today, or it has no date of its own.
-                        None => (kept(), asks(Some(HelpHow::Remind))),
+            Some(how) => ask(Some(how)),
+            None => {
+                let done = assumed.and_then(|a| match a.how {
+                    HelpHow::Keep => Some(help(None, false, HelpBy::Assumed)),
+                    HelpHow::Look => may_look.then(|| help(None, true, HelpBy::Assumed)),
+                    // That time may have passed today, or it has no date of its own.
+                    HelpHow::Remind => {
+                        let slot = a.slot.unwrap_or(Slot::Then);
+                        let ms = offer::time_of(slot, now, due, &kc.zone)?;
+                        Some(help(Some(RemindAt::At(ms)), false, HelpBy::Assumed))
                     }
+                    HelpHow::Do => None,
+                });
+                match done {
+                    // What he is asked if it is assumed no more by the time it is written.
+                    Some(h) => {
+                        assumes = assumed;
+                        (h, asks(assumed.map(|a| a.how)))
+                    }
+                    None => ask(assumed.map(|a| a.how)),
                 }
-                other => (kept(), asks(other.map(|a| a.how))),
-            },
+            }
         };
         Some(Noted {
             task: i.task.clone(),
             title: i.title.clone(),
             due_at_ms: due.map(|(ms, _)| ms),
             help: h,
+            assumes,
             choices,
         })
     }
 
     /// The tasks, what he is told and asked, the call's row, and that the message is worked through: one frame, under the
-    /// plan's lock.
+    /// plan's lock. False where his list is not the one that was read any more: nothing is written then.
     fn heard_written(
         &self,
         h: &Heard,
         read: &Read,
         worded: &Worded,
         noted: &[Noted],
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let home = self.home()?.session_id;
         let plan = self.store.lock_task(LOCK);
         let book = self.store.lock_task(BOOK);
@@ -614,7 +706,11 @@ impl Core {
         all.retain(|x| x.node != h.node || x.turn != h.turn);
         if all.len() == there {
             // Another look worked it through.
-            return Ok(());
+            return Ok(true);
+        }
+        let tasks = graph::all(&self.store)?;
+        if !noted.is_empty() && Self::his_list(&tasks) != read.list {
+            return Ok(false);
         }
         let hand = Hand {
             by: "Theseus".into(),
@@ -628,13 +724,11 @@ impl Core {
             h.node.split_once('_').map_or(h.node.as_str(), |(_, t)| t)
         );
         let mut records = vec![record(&all)?];
-        let asked = noted.iter().filter(|n| !n.choices.is_empty()).count();
-        records.push(self.noted_row(h, worded, noted.len(), asked, None)?);
         let mut post = None;
         let mut changes = vec![];
         let mut done = vec![];
+        let mut asked = 0;
         if !noted.is_empty() {
-            let tasks = graph::all(&self.store)?;
             let mut out = self
                 .with_world_of(&h.session, key, false, |w| {
                     super::acts::help::noted(w, tasks, noted, &hand)
@@ -643,6 +737,9 @@ impl Core {
                 .context("what he mentioned was not written down")?;
             // Where he is told: his direct messages, but for a conversation of his own on another surface, which shows it over
             // the box he writes in.
+            asked = out
+                .told()
+                .map_or(0, |c| c.asks.iter().filter(|a| a.open()).count());
             let here = self.outbox.target(&h.session);
             let dm = read.shared || here.is_some_and(|t| t.starts_with("discord:dm:"));
             if let Some(told) = out.told().filter(|c| dm && !c.lines.is_empty()) {
@@ -659,46 +756,68 @@ impl Core {
             let (more, said) = out.frame(&self.session_rec(session), session, &who)?;
             records.extend(more);
             changes = said;
-            done = out.changed.iter().map(|(_, t, _)| t.clone()).collect();
+            done = out.changed;
         }
+        records.push(worded.row(h, (noted.len(), asked), None)?);
         self.store.append(&records)?;
         drop(book);
         drop(plan);
         if let Some(a) = &post {
             self.outbox.posted(a);
         }
-        self.engine_wrote(if read.shared { &home } else { &h.session }, &changes);
-        for t in &done {
+        let session = if read.shared { &home } else { &h.session };
+        self.engine_wrote(session, &changes);
+        for (_, t, _) in &done {
             self.reminders_follow(t, "Theseus");
         }
         self.tools.drive.poke();
-        // What was written down now is asked about for a project as what the turn itself wrote is.
-        self.tools.filing.push(&h.session);
-        Ok(())
+        // What was written down now is asked about for a project, as what the turn itself wrote is.
+        let new = done.iter().filter(|(verb, _, _)| *verb == "created");
+        (self.tools.filing).left(session, new.map(|(_, t, _)| t));
+        Ok(true)
     }
+}
 
-    fn noted_row(
+impl Worded {
+    /// The call's row: how many of its things were `written` down and are `asked` about, or why none was.
+    fn row(
         &self,
         h: &Heard,
-        w: &Worded,
-        written: usize,
-        asked: usize,
-        failed: Option<&str>,
+        (written, asked): (usize, usize),
+        failed: Option<&'static str>,
     ) -> Result<NewRecord> {
         let f = crate::fact::todo::TodoNoted {
             turn: &h.turn,
-            judgment: h.judgment.as_deref(),
-            model: &w.model,
-            cost_usd: micros_to_usd(w.cost),
-            input_tokens: w.usage.as_ref().map_or(0, |u| u.input_tokens),
-            output_tokens: w.usage.as_ref().map_or(0, |u| u.output_tokens),
-            things: w.things.len() as u32,
+            judgment: &h.judgment,
+            model: &self.model,
+            cost_usd: micros_to_usd(self.cost),
+            input_tokens: self.usage.as_ref().map_or(0, |u| u.input_tokens),
+            output_tokens: self.usage.as_ref().map_or(0, |u| u.output_tokens),
+            things: self.things.len() as u32,
             written: written as u32,
             asked: asked as u32,
             failed,
         };
         crate::fact::row(&f, Some(&h.session), Some(&h.turn))
     }
+}
+
+/// Whether `t` stands on his list, open or ended.
+fn is_his(tasks: &[TaskRecord], t: &TaskRecord) -> bool {
+    t.kind == TaskKind::Item && whose_by_record(tasks, t) == Whose::His
+}
+
+/// What stands on his list, or was done in the turn, that a thing the call found nowhere may be: all that the turn did, and
+/// the few of his open tasks that share most words with it. The judge says which is the same.
+fn near(title: &str, read: &Read) -> Vec<String> {
+    let mut open: Vec<(usize, &There)> = (read.open.iter())
+        .map(|x| (words::shared(title, &x.words), x))
+        .filter(|(n, _)| *n > 0)
+        .collect();
+    open.sort_by_key(|(n, _)| std::cmp::Reverse(*n));
+    let open = open.into_iter().take(NEAR).map(|(_, x)| x);
+    let did = read.did.iter().take(words::THINGS);
+    did.chain(open).map(|x| x.words.clone()).collect()
 }
 
 /// A thing to be judged.
@@ -709,8 +828,9 @@ struct Item {
     due: Option<(u64, bool)>,
     /// The time he asks to be reminded at.
     remind: Option<(u64, bool)>,
-    /// What is there already, in words.
+    /// What is there already, in words, as the call named it; else what may be.
     there: Option<String>,
+    near: Vec<String>,
     kind: String,
     times: Vec<(Slot, u64)>,
 }
@@ -721,9 +841,4 @@ fn said_of(t: &TaskRecord, now_ms: u64) -> String {
         Some(d) => format!("{} ({})", t.title, at(d, now_ms)),
         None => t.title.clone(),
     }
-}
-
-/// Whether a task the turn wrote down is one he is asked about: his, or nobody's yet.
-pub fn asked_about(t: &TaskRecord) -> bool {
-    t.kind == TaskKind::Item && (t.owner == HIS || ToDo::of(&t.owner) == ToDo::Unsaid)
 }

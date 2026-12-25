@@ -660,6 +660,8 @@ pub enum Source {
     There,
     /// One item when a date was read beside the thing (`help.v1`'s `dated`).
     Dated,
+    /// One item when a time was read at which he asks to be reminded of the thing (`help.v1`'s `reminded`).
+    Reminded,
 }
 
 /// One dynamic item: its key (an option id, or what a per-item Noul is

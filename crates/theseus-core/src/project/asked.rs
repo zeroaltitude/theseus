@@ -92,9 +92,11 @@ pub fn of_edit(
     // One that names nothing is told so by the tool's own code. A task that is put somewhere, or opened again, is planned
     // from then on, whatever it was.
     let places = name == tools::UPDATE
-        && ["parent", "reopen", "owner"]
-            .iter()
-            .any(|f| input["patch"].get(f).is_some());
+        && [
+            "parent", "reopen", "owner", "priority", "start", "notes", "links", "before", "after",
+        ]
+        .iter()
+        .any(|f| input["patch"].get(f).is_some());
     let Some(t) = graph::resolve(&all, named)
         .ok()
         .filter(|t| is_act(tc, &all, t) || (places && t.session.is_none()))
@@ -622,9 +624,9 @@ pub fn act<'a>(
     let mut out = written(&w, all, (acts, seen), &hand)?;
     let mut done = Done::default();
     // What he answered in words is said in the message that asked, and in no second one.
-    if let Some(c) = out.retold.as_ref().filter(|c| c.post.is_some()) {
-        let from = c.session.as_deref();
-        let (post, more) = (tc.outbox.stage_to_operator(from, undo_body(c))).map_err(fail)?;
+    if let Some(c) = &out.retold.clone().filter(|c| c.post.is_some()) {
+        let (post, more) = retell(tc.outbox, c, undo_body(c)).map_err(fail)?;
+        out.retold_by(&post.correlation_id);
         done.records.extend(more);
         done.posts.push(post);
     }
@@ -729,6 +731,21 @@ pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
     };
     json!({"kind": KIND, "text": text, "undo": c.id, "back": c.undo(), "asks": c.asks,
            crate::outbox::ANNOUNCE_KEY: false})
+}
+
+/// The message about `c` written over with `body`: its frame's records are the change's own and never those of a conversation
+/// that others read, whoever's words began it.
+pub fn retell(
+    outbox: &crate::outbox::Outbox,
+    c: &theseus_protocol::plan::PlanChange,
+    body: Value,
+) -> anyhow::Result<(theseus_kernel::Action, Vec<theseus_store::NewRecord>)> {
+    let own = |s: &&str| {
+        outbox
+            .target(s)
+            .is_none_or(|t| t.starts_with("discord:dm:"))
+    };
+    outbox.stage_to_operator(c.session.as_deref().filter(own), body)
 }
 
 /// The turn's message with nothing in it to take back: `said`, and no button.

@@ -207,6 +207,9 @@ pub struct HelpChoice {
     pub slot: Option<Slot>,
 }
 
+/// The most that one message asks about: a menu each, and Undo. What is over is kept, as without an answer.
+pub const ASKED: usize = 4;
+
 /// The question about one new task, asked once: no answer leaves it as it is, kept.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -363,7 +366,7 @@ mod tests {
         );
         let two = ask("A course", HelpHow::Look, None);
         assert_eq!(
-            asked(&[one.clone(), two.clone()]).as_deref(),
+            asked(&[one, two.clone()]).as_deref(),
             Some("Shall I do anything about them?")
         );
         let done = ask("Buy rope", HelpHow::Remind, Some("this evening"));

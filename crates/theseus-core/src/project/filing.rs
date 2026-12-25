@@ -7,7 +7,7 @@
 //!   meanwhile stands.
 //! - It is no word of his: a project that has Theseus take its next task by itself asks him about this one (`kept::has_yes`).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -19,43 +19,72 @@ use super::acts::{self, Asked, Hand};
 use crate::rpc::Core;
 use crate::task_graph as graph;
 
-/// The most tasks of one turn that are asked about.
-const MOST: usize = 5;
-
-/// After how long a task that a turn wrote down is not asked about any more: it stands where he left it.
-const FRESH_MS: u64 = 3_600_000;
-
-/// The conversations whose turns ended and have not been looked at, and the tasks that were asked about, in memory: what a stop
-/// cuts off stays in the Inbox.
+/// What the turns wrote down, in memory: a task is asked about once, for the turn that wrote it, as that turn left it. What a
+/// stop cuts off stays in the Inbox.
 #[derive(Debug, Default)]
-pub struct Ended(std::sync::Mutex<(Vec<String>, HashSet<String>)>);
+pub struct Ended(std::sync::Mutex<Noted>);
+
+#[derive(Debug, Default)]
+struct Noted {
+    /// By conversation: what its turn at work has put into the Inbox, each at the version that turn left it.
+    at_work: HashMap<String, BTreeMap<String, u64>>,
+    ended: Vec<(String, Vec<(String, u64)>)>,
+}
 
 impl Ended {
-    /// A turn in `session` has ended.
-    pub fn push(&self, session: &str) {
-        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if !all.0.iter().any(|s| s == session) {
-            all.0.push(session.into());
+    fn all(&self) -> std::sync::MutexGuard<'_, Noted> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The turn at work in `session` wrote `t` down in the Inbox, or changed one that it had written.
+    pub fn noted(&self, session: &str, t: &TaskRecord, new: bool) {
+        let mut all = self.all();
+        let its = all.at_work.entry(session.into()).or_default();
+        match in_the_inbox(t) {
+            true if new || its.contains_key(&t.id) => {
+                its.insert(t.id.clone(), t.version);
+            }
+            true => {}
+            false => {
+                its.remove(&t.id);
+            }
         }
     }
 
-    fn take(&self) -> Vec<String> {
-        // Most ticks find nothing.
-        std::mem::take(&mut self.0.lock().unwrap_or_else(|e| e.into_inner()).0)
+    /// These were written into the Inbox after a turn of `session` (`heard.rs`).
+    pub fn left<'t>(&self, session: &str, tasks: impl Iterator<Item = &'t TaskRecord>) {
+        let its: Vec<(String, u64)> = (tasks.filter(|t| in_the_inbox(t)))
+            .map(|t| (t.id.clone(), t.version))
+            .collect();
+        if !its.is_empty() {
+            self.all().ended.push((session.into(), its));
+        }
     }
 
-    /// Whether `task` is asked about for the first time.
-    fn first(&self, task: &str) -> bool {
-        let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        all.1.insert(task.into())
+    /// The turn in `session` has ended.
+    pub fn push(&self, session: &str) {
+        let mut all = self.all();
+        if let Some(its) = all.at_work.remove(session).filter(|its| !its.is_empty()) {
+            all.ended.push((session.into(), its.into_iter().collect()));
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn taken(&self) -> Vec<(String, Vec<(String, u64)>)> {
+        self.take()
+    }
+
+    fn take(&self) -> Vec<(String, Vec<(String, u64)>)> {
+        // Most ticks find nothing.
+        std::mem::take(&mut self.all().ended)
     }
 }
 
 impl Core {
     /// The driver's tick: what the turns that ended left in the Inbox, asked about off the tick.
     pub(crate) fn file_if_due(self: &Arc<Self>) {
-        for session in self.tools.filing.take() {
-            match self.left_in_the_inbox(&session) {
+        for (session, tasks) in self.tools.filing.take() {
+            match self.left_in_the_inbox(&tasks) {
                 Ok(tasks) if !tasks.is_empty() => {
                     let core = self.clone();
                     tokio::spawn(async move { core.file(&session, tasks).await });
@@ -68,17 +97,15 @@ impl Core {
         }
     }
 
-    /// The tasks that `session` wrote down a moment ago and that stand in the Inbox, where there is a project to move one to.
-    fn left_in_the_inbox(&self, session: &str) -> Result<Vec<TaskRecord>> {
+    /// Those of `tasks` that are as their turn left them, where there is a project to move one to.
+    fn left_in_the_inbox(&self, tasks: &[(String, u64)]) -> Result<Vec<TaskRecord>> {
         let all = graph::all(&self.store)?;
         if !all.iter().any(is_open_project) {
             return Ok(vec![]);
         }
-        let now = self.kernel.now_ms();
+        let as_left = |t: &TaskRecord| tasks.iter().any(|(id, v)| *id == t.id && *v == t.version);
         Ok((all.into_iter())
-            .filter(|t| t.origin.session == session && in_the_inbox(t))
-            .filter(|t| t.created_at_ms + FRESH_MS >= now && self.tools.filing.first(&t.id))
-            .take(MOST)
+            .filter(|t| in_the_inbox(t) && as_left(t))
             .collect())
     }
 

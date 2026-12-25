@@ -71,6 +71,8 @@ pub enum TaskCmd {
         #[arg(long)]
         at: Option<String>,
     },
+    /// Answer what you were asked about a task you mentioned, by the number of the answer as `project changed` lists it.
+    Answer { id: String, choice: u32 },
     /// Have Theseus look into a task: it only reads, for $0.50 at most, and writes down on it what it found.
     Look { id: String },
     /// Hold tasks, with whatever works on them, until you resume them.
@@ -261,7 +263,7 @@ impl TaskCmd {
                 patch: words.patch(title, more),
             },
             TaskCmd::Order { id, before, after } => PlanAct::Order { id, before, after },
-            TaskCmd::Links { .. } => unreachable!("a read, and no act"),
+            TaskCmd::Links { .. } | TaskCmd::Answer { .. } => unreachable!("it reads first"),
             TaskCmd::Move { ids, to } => PlanAct::Move { ids, to },
             TaskCmd::Do {
                 ids, budget, say, ..
@@ -328,7 +330,36 @@ pub async fn task(conn: &mut Conn, json: bool, cmd: TaskCmd) -> Result<()> {
     if let TaskCmd::Links { id } = cmd {
         return links(conn, json, id).await;
     }
+    if let TaskCmd::Answer { id, choice } = cmd {
+        return answer(conn, json, (&id, choice)).await;
+    }
     act(conn, json, cmd.act()).await
+}
+
+/// `theseus project task answer ID N`: the open question about that task, answered as its button would.
+async fn answer(conn: &mut Conn, json: bool, (name, choice): (&str, u32)) -> Result<()> {
+    let all = ChangesParams {
+        all: true,
+        session: None,
+    };
+    let v = conn.request(method::PROJECT_CHANGES, all).await?;
+    let r: ChangesResult = serde_json::from_value(v)?;
+    let want = name.trim().trim_start_matches('\u{2026}');
+    let asked = (r.changes.iter().filter(|c| !c.undone)).find_map(|c| {
+        let a = c.asks.iter().find(|a| a.open() && a.task.ends_with(want))?;
+        Some((c.id.clone(), a.task.clone()))
+    });
+    let Some((id, task)) = asked else {
+        anyhow::bail!("you are asked nothing about `{name}` now: `theseus project changed --all` lists what you were asked");
+    };
+    let answer = PlanAct::Answer {
+        id,
+        task,
+        choice: Some(choice.saturating_sub(1)),
+        how: None,
+        when: None,
+    };
+    act(conn, json, answer).await
 }
 
 /// `theseus project next|open|late`: the daemon's own answer, with each task's id before its line.
@@ -345,7 +376,8 @@ pub async fn next(conn: &mut Conn, json: bool, ask: NextAsk, of: crate::project:
             println!("  {} {}", crate::project::short(&row.id), row.line());
         }
         if r.more > 0 {
-            println!("  and {} more (`--all`)", r.more);
+            let how = if of.all { "" } else { " (`--all`)" };
+            println!("  and {} more{how}", r.more);
         }
         Ok(())
     })
@@ -400,7 +432,9 @@ pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Resul
         t.off || budget_usd.is_some() || at_once.is_some(),
         "say `--budget 20` (in all, in dollars), or `--off`"
     );
-    let mut tasks = None;
+    // So many at once as is said here, and none that was said another time.
+    let at_once = at_once.or(budget_usd.map(|_| 1));
+    let (mut tasks, mut versions) = (None, std::collections::BTreeMap::new());
     if let Some(b) = budget_usd.filter(|_| !t.yes) {
         anyhow::ensure!(
             !json && std::io::stdin().is_terminal(),
@@ -416,6 +450,9 @@ pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Resul
         for row in &nobodys {
             println!("  {}", row.line());
         }
+        if r.more > 0 {
+            println!("  and {} more in it, which are not in this yes", r.more);
+        }
         let said = ask(&format!(
             "Theseus takes {}, and what you add yourself, one after another, {} at a time, for up to ${b:.2} in all, until you \
              say `--off`. What needs your yes still asks. Go on? [y/N] ",
@@ -426,23 +463,22 @@ pub async fn take(conn: &mut Conn, json: bool, t: crate::project::Take) -> Resul
             },
             at_once.unwrap_or(1)
         ))?;
+        // What is shown is what he says yes to: one that changes before the answer is refused.
         tasks = Some(nobodys.iter().map(|r| r.id.clone()).collect());
+        versions = nobodys.iter().map(|r| (r.id.clone(), r.version)).collect();
         if !said_yes(&said) {
             println!("left as it is");
             return Ok(());
         }
     }
-    act(
-        conn,
-        json,
-        PlanAct::Take {
-            id,
-            budget_usd,
-            at_once,
-            tasks,
-        },
-    )
-    .await
+    let mut p = PlanActParams::of(PlanAct::Take {
+        id,
+        budget_usd,
+        at_once,
+        tasks,
+    });
+    p.versions = versions;
+    said_of(conn, json, p).await
 }
 
 /// "Have Theseus do it": what the run is told and its budget, then the question, then exactly that budget.
@@ -658,10 +694,14 @@ fn change_lines(changes: &[PlanChange]) -> Vec<String> {
         // The one question about each new task, with the commands that answer it.
         for a in c.asks.iter().filter(|a| a.open() && !c.undone) {
             let id = crate::project::short(&a.task);
-            out.push(format!("  “{}”: {}", a.title, a.question()));
-            out.push(format!(
-                "    theseus project task remind {id} --at \"sat 9:00\" | look {id} | do {id} | keep {id}"
-            ));
+            out.push(format!("  \u{201c}{}\u{201d}: {}", a.title, a.question()));
+            for (n, c) in a.choices.iter().enumerate() {
+                out.push(format!(
+                    "    {}: theseus project task answer {id} {}",
+                    c.label,
+                    n + 1
+                ));
+            }
         }
     }
     out

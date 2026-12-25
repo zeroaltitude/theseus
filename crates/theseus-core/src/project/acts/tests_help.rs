@@ -243,13 +243,159 @@ fn one_undo_takes_back_the_task_and_the_answer() {
     assert_eq!((all[0].kind.as_str(), all[0].answers.len()), ("errands", 1));
 }
 
+/// A thing of a kind that he has always answered with "just keep it".
+fn assumed_kept(r: &Rig, title: &str) -> Noted {
+    let keep = theseus_protocol::help::HabitAnswer {
+        how: HelpHow::Keep,
+        slot: None,
+    };
+    let mut all = vec![];
+    for t in ["a", "b", "c"] {
+        crate::project::habits::answered(&mut all, "errands", t, keep, 1);
+    }
+    let habits = crate::project::habits::record(&all).unwrap();
+    r.store.append(&[habits]).unwrap();
+    let mut n = mentioned(title);
+    n.help.by = HelpBy::Assumed;
+    n.assumes = Some(keep);
+    n
+}
+
+/// KEY (review 1): what he took off the list while the message was judged is asked, and not assumed.
+#[test]
+fn what_is_assumed_no_more_is_asked() {
+    let mut r = rig();
+    let n = assumed_kept(&r, "Buy nails");
+    let again = assumed_kept(&r, "Buy rope");
+    assert!(r.noted("7", &[n]).told().unwrap().asks.is_empty());
+    let forget = A::Habit {
+        kind: "errands".into(),
+        how: "ask".into(),
+        slot: None,
+    };
+    r.act(forget, &his());
+    let c = r.noted("8", &[again]).told().unwrap().clone();
+    assert_eq!(c.asks.len(), 1);
+    assert!(!c.said().contains("always answered"), "{}", c.said());
+}
+
+/// KEY (review 1): what the turn wrote down itself is asked about in the turn's own message, and its Undo still takes it back.
+#[test]
+fn what_the_turn_wrote_down_keeps_its_undo() {
+    let mut r = rig();
+    let mine = A::Add {
+        to: "inbox".into(),
+        title: "Buy nails".into(),
+        objective: None,
+        acceptance: vec![],
+        due: None,
+        milestone: false,
+        waits_for: vec![],
+        owner: Some(stage::HIS.into()),
+        budget_usd: None,
+        more: MorePatch::default(),
+    };
+    let first = r.act(mine, &turn("7"));
+    let id = first.changed[0].1.id.clone();
+    let n = Noted {
+        task: Some(id.clone()),
+        ..mentioned("Buy nails")
+    };
+    let c = r.noted("7", &[n]).told().unwrap().clone();
+    assert_eq!(
+        (Some(c.id.as_str()), c.asks.len()),
+        (first.undo.as_deref(), 1)
+    );
+    let out = r.act(undo(Some(c.undo())), &his());
+    assert!(out.said.starts_with("Undone."), "{}", out.said);
+    assert_eq!(r.state(id.trim_start_matches("tsk_")), TaskState::Abandoned);
+}
+
+/// KEY (review 1): a look that has not begun goes with what asked for it, and with the task's end; and what another hand made
+/// of the task since is not what he asked it for.
+#[test]
+fn a_look_that_has_not_begun_goes_with_its_reason() {
+    let pending = |r: &Rig| look::all(&r.store).unwrap().contains_key("tsk_rope");
+    let press = |r: &mut Rig| r.act(help("rope", "look", None), &his()).undo;
+    let mut r = rig();
+    let u = press(&mut r);
+    assert!(pending(&r));
+    r.act(undo(u), &his());
+    assert!(!pending(&r), "taken back");
+    press(&mut r);
+    r.act(done(&["rope"]), &his());
+    assert!(!pending(&r), "ended");
+    let mut r = rig();
+    press(&mut r);
+    let start = A::Start {
+        ids: ids(&["rope"]),
+        budget_usd: None,
+        say: None,
+        without: None,
+    };
+    r.act(start, &his());
+    assert!(!pending(&r), "Theseus does it now");
+    let mut r = rig();
+    press(&mut r);
+    let as_it_is = |r: &Rig| {
+        let more = crate::project::more::get(&r.store, "tsk_rope").unwrap();
+        look::all(&r.store).unwrap()["tsk_rope"].mark == look::mark(r.get("rope"), &more)
+    };
+    assert!(as_it_is(&r));
+    r.act(retitle("rope", "Order the long rope"), &his());
+    assert!(as_it_is(&r), "his own change is what he wants looked into");
+    r.act(retitle("rope", "Order chain"), &alone("9"));
+    assert!(pending(&r) && !as_it_is(&r));
+}
+
+/// KEY (review 1): an old button does not go behind a pause, a note or a reopening of his.
+#[test]
+fn an_old_button_does_not_go_behind_what_he_did_since() {
+    let mut r = rig();
+    let things = ["Buy nails", "Oil the gate", "Mend the net"].map(mentioned);
+    let c = r.noted("7", &things).told().unwrap().clone();
+    let id = |n: usize| c.asks[n].task.trim_start_matches("tsk_").to_string();
+    r.act(
+        A::Pause {
+            ids: ids(&[&id(0)]),
+        },
+        &his(),
+    );
+    let note = MorePatch {
+        notes: Some("Not the brass ones.".into()),
+        ..MorePatch::default()
+    };
+    r.act(more(&id(1), note), &his());
+    r.act(done(&[&id(2)]), &his());
+    r.act(
+        A::Reopen {
+            ids: ids(&[&id(2)]),
+        },
+        &his(),
+    );
+    for n in 0..3 {
+        let no = r.no(answer(&c.id, &c.asks[n].task, 1), &his());
+        assert!(no.contains("not as it was when you were asked"), "{no}");
+    }
+    assert_eq!(r.state(&id(0)), TaskState::Suspended);
+}
+
+/// The most that one message asks about; what is over is kept.
+#[test]
+fn a_message_asks_about_a_few() {
+    let mut r = rig();
+    let things = ["a", "b", "c", "d", "e", "f"].map(mentioned);
+    let c = r.noted("7", &things).told().unwrap().clone();
+    assert_eq!(c.asks.len(), theseus_protocol::help::ASKED);
+    assert_eq!(c.lines[0].ids.len(), 6);
+}
+
 /// What was assumed is assumed no more after an Undo, also where the task has to stay; and it says so.
 #[test]
 fn an_undo_takes_the_assumption_off_where_the_task_stays() {
     let mut r = rig();
-    let mut n = mentioned("Buy nails");
+    let mut n = assumed_kept(&r, "Buy nails");
     n.choices = vec![];
-    n.help.by = HelpBy::Assumed;
     let c = r.noted("7", &[n]).told().unwrap().clone();
     assert!(
         c.asks.is_empty() && c.said().contains("as you always answered for errands"),

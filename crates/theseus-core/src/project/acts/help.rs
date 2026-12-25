@@ -7,15 +7,13 @@
 //! - **One question, one answer.** It is about the task as it stood when he was asked, and is taken once, under the plan's
 //!   lock, whether by a press or in words. An answer is a part of what asked: the one Undo there takes both back.
 
-use std::collections::BTreeMap;
-
 use theseus_protocol::help::{
-    Habit, HabitAnswer, Help, HelpBy, HelpChoice, HelpHow, PlanAsk, RemindAt, Slot,
+    self, Habit, HabitAnswer, Help, HelpBy, HelpChoice, HelpHow, PlanAsk, RemindAt, Slot,
 };
 use theseus_protocol::plan::{PlanAct, PlanChange, PlanMore, INBOX};
 use theseus_protocol::plan_more::MorePatch;
 use theseus_protocol::stage::{self, ToDo};
-use theseus_protocol::tasks::{TaskKind, TaskRecord};
+use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::{broken, named, no, Asked, Desk, Hand, No, World, Written};
 use crate::project::habits;
@@ -35,6 +33,8 @@ pub(super) struct Helping {
     pub(super) folds: Option<String>,
     /// An undo that took back nothing but what is assumed.
     pub(super) only_habit: bool,
+    /// What a message of his named: he is told of it also where only a question is new.
+    pub(super) notes: bool,
 }
 
 /// One thing of a message of his, to be written down; or one that the turn wrote down itself, to be asked about.
@@ -45,7 +45,9 @@ pub struct Noted {
     pub title: String,
     pub due_at_ms: Option<u64>,
     pub help: Help,
-    /// What he is asked about it; none where nothing is asked.
+    /// What `help` goes by where it is assumed: it holds only while this still is.
+    pub assumes: Option<HabitAnswer>,
+    /// What he is asked about it, where nothing is assumed; none where nothing is asked.
     pub choices: Vec<HelpChoice>,
 }
 
@@ -57,7 +59,8 @@ pub fn noted(
     hand: &Hand,
 ) -> Result<Written, No> {
     let mut d = Desk::new(w, tasks, hand, &Asked::default());
-    let mut asks: Vec<(String, Vec<HelpChoice>)> = Vec::new();
+    d.helping.notes = true;
+    let mut asks: Vec<PlanAsk> = Vec::new();
     for n in things {
         let id = match &n.task {
             Some(id) => {
@@ -92,15 +95,24 @@ pub fn noted(
             }
         };
         d.at(&id)?.owner = stage::HIS.into();
-        let mut m = d.beside(&id)?;
-        if n.help.look {
+        let (help, choices) = d.still(n)?;
+        if help.look {
             d.look_into(&id)?;
         }
-        m.help = Some(n.help.clone());
-        d.more.insert(id.clone(), m);
-        if !n.choices.is_empty() {
-            asks.push((id, n.choices.clone()));
+        let mut m = d.beside(&id)?;
+        m.help = Some(help);
+        // What is over the few that one message can ask about is kept.
+        if !choices.is_empty() && asks.len() < help::ASKED {
+            let t = d.get(&id)?;
+            asks.push(PlanAsk {
+                task: id.clone(),
+                seen: seen(t, &m),
+                title: t.title.clone(),
+                choices: choices.to_vec(),
+                answered: None,
+            });
         }
+        d.more.insert(id, m);
     }
     d.check()?;
     let mut out = d.done(None, &[])?;
@@ -136,11 +148,17 @@ pub fn looked(
     d.done(None, &[])
 }
 
-/// The mark of what a task says, for a question about it: its words and its date, and not where it lies.
-fn seen(t: &TaskRecord) -> String {
-    use sha2::{Digest, Sha256};
-    let all = serde_json::json!([t.title, t.objective, t.acceptance, t.due_at_ms]);
-    hex::encode(&Sha256::digest(all.to_string())[..8])
+/// The mark of a task as he is asked about it: all that a run of it would be told, whose it is, and whether it stands held or
+/// was opened again since. Where it lies is no part of it: Theseus may move it to a project meanwhile.
+fn seen(t: &TaskRecord, more: &PlanMore) -> String {
+    let again = t.evidence.iter().filter(|e| e.identity == "reopened");
+    format!(
+        "{}:{}:{}:{}",
+        crate::project::kept::said_yes_to(t, more, ""),
+        ToDo::of(&t.owner) as u8,
+        u8::from(t.state == TaskState::Suspended),
+        again.count()
+    )
 }
 
 /// `a reminder on Sat 26 Dec, 09:00`, `kept, and nothing said of it`: what an answer came to, for the message that asked.
@@ -215,6 +233,22 @@ pub(in crate::project) fn became(
 }
 
 impl Desk<'_> {
+    /// What is done about `n`, and what is asked: what was assumed of its kind may be assumed no more by now.
+    fn still<'n>(&self, n: &'n Noted) -> Result<(Help, &'n [HelpChoice]), No> {
+        let Some(a) = n.assumes else {
+            return Ok((n.help.clone(), &n.choices));
+        };
+        let kind = n.help.kind.as_deref().unwrap_or_default();
+        if habits::assumed(&self.habits()?, kind) == Some(a) {
+            return Ok((n.help.clone(), &[]));
+        }
+        let kept = Help {
+            kind: n.help.kind.clone(),
+            ..Help::default()
+        };
+        Ok((kept, &n.choices))
+    }
+
     fn looks(&self) -> Result<Looks, No> {
         match &self.helping.looks {
             Some(l) => Ok(l.clone()),
@@ -252,7 +286,7 @@ impl Desk<'_> {
                 at_ms: self.w.now_ms,
                 pressed: self.hand.his,
                 his_word,
-                version: self.get(id)?.version,
+                mark: String::new(),
                 budget_micros: self.w.look_micros,
                 run: None,
             },
@@ -469,7 +503,7 @@ impl Desk<'_> {
             )));
         }
         let t = self.get(task)?.clone();
-        if c.undone || t.state.is_closed() || seen(&t) != ask.seen {
+        if c.undone || t.state.is_closed() || seen(&t, &self.beside(task)?) != ask.seen {
             return Err(No::Stale(format!(
                 "“{}” is not as it was when you were asked. Nothing changed: say it on the task itself.",
                 ask.title
@@ -586,13 +620,13 @@ impl Desk<'_> {
             h.kind.clone()
         };
         let mut kinds: Vec<String> = u.entries.iter().filter_map(|e| assumed(&e.after)).collect();
+        kinds.sort();
         kinds.dedup();
+        let mut all = self.habits()?;
+        // One that is not assumed any more, or that he has set by hand since, stays as it is.
+        kinds.retain(|k| habits::taken_back(&mut all, k));
         if kinds.is_empty() {
             return Ok(None);
-        }
-        let mut all = self.habits()?;
-        for k in &kinds {
-            habits::taken_back(&mut all, k);
         }
         self.helping.habits = Some(all);
         Ok(Some(format!(
@@ -606,8 +640,36 @@ impl Desk<'_> {
         Ok(self.looks()?.get(id).is_some_and(|l| l.run.is_some()))
     }
 
+    /// What is asked for and has not begun goes with the act that takes its reason away: an undo, the task's end, its being
+    /// given to Theseus. One that stays is of the task as he leaves it; what another hand made of it since is not begun
+    /// (`look.rs`).
+    fn looks_follow(&mut self) -> Result<(), No> {
+        let mut looks = self.looks()?;
+        let had = looks.clone();
+        let mut gone = Vec::new();
+        for (id, l) in looks.iter_mut().filter(|(_, l)| l.run.is_none()) {
+            let Some(t) = by_id(&self.now, id) else {
+                gone.push(id.clone());
+                continue;
+            };
+            let m = self.beside(id)?;
+            let wanted = m.help.as_ref().is_some_and(|h| h.look);
+            if !wanted || t.state.is_closed() || ToDo::of(&t.owner) == ToDo::Theseus {
+                gone.push(id.clone());
+            } else if l.mark.is_empty() || self.hand.is_his_word() {
+                l.mark = look::mark(t, &m);
+            }
+        }
+        looks.retain(|id, _| !gone.contains(id));
+        if looks != had {
+            self.helping.looks = Some(looks);
+        }
+        Ok(())
+    }
+
     /// The records of all that, for the act's frame.
-    pub(super) fn help_metas(&self, out: &mut Written) -> Result<(), No> {
+    pub(super) fn help_metas(&mut self, out: &mut Written) -> Result<(), No> {
+        self.looks_follow()?;
         if let Some(l) = &self.helping.looks {
             out.metas.push(look::record(l).map_err(broken)?);
         }
@@ -660,26 +722,23 @@ impl Desk<'_> {
 }
 
 impl Written {
-    /// The questions of what this act wrote down go into what he is told of it.
-    fn asks(&mut self, asks: Vec<(String, Vec<HelpChoice>)>) {
-        let made: BTreeMap<String, PlanAsk> = (self.changed.iter())
-            .filter_map(|(_, t, _)| {
-                let (_, choices) = asks.iter().find(|(id, _)| *id == t.id)?;
-                let ask = PlanAsk {
-                    task: t.id.clone(),
-                    seen: seen(t),
-                    title: t.title.clone(),
-                    choices: choices.clone(),
-                    answered: None,
-                };
-                Some((t.id.clone(), ask))
-            })
-            .collect();
+    /// The questions about what this act wrote down go into what he is told of it, at most so many open ones at once.
+    fn asks(&mut self, mut asks: Vec<PlanAsk>) {
         let told = self.told.clone();
         let mut all = self.changes.iter_mut().flatten();
         if let Some(c) = all.find(|c| Some(&c.id) == told.as_ref()) {
-            c.asks
-                .extend(asks.iter().filter_map(|(id, _)| made.get(id).cloned()));
+            let open = c.asks.iter().filter(|a| a.open()).count();
+            asks.truncate(help::ASKED.saturating_sub(open));
+            c.asks.extend(asks);
+        }
+    }
+
+    /// The message with the id `post` is the one that asks, and says what he answered, from now on.
+    pub fn retold_by(&mut self, post: &str) {
+        let id = self.retold.as_ref().map(|c| c.id.clone());
+        let mut all = self.changes.iter_mut().flatten();
+        if let Some(c) = all.find(|c| Some(&c.id) == id.as_ref()) {
+            c.post = Some(post.to_string());
         }
     }
 }

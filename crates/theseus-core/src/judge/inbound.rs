@@ -1456,7 +1456,7 @@ fn mentioned(
         turn,
         node,
         at_ms: theseus_protocol::now_unix_ms(),
-        judgment: Some(j.id.clone()),
+        judgment: j.id.clone(),
         ..Default::default()
     };
     let kept = theseus_store::blocking(|| crate::project::heard::hear(&core.store, h));

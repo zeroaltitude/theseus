@@ -61,9 +61,13 @@ pub fn order_record(place: &str, o: &Order) -> Result<NewRecord> {
     meta(&format!("{ORDER}{place}"), o)
 }
 
-/// What has been spent of the budget `id` (`Takes::id`).
+/// What has been spent of the budget `id` (`Takes::id`); none for one that was never given.
+pub fn pot_of(store: &Store, id: &str) -> Result<Option<u64>> {
+    store.get_meta(&format!("{POT}{id}"))
+}
+
 pub fn pot(store: &Store, id: &str) -> Result<u64> {
-    Ok(store.get_meta(&format!("{POT}{id}"))?.unwrap_or_default())
+    Ok(pot_of(store, id)?.unwrap_or_default())
 }
 
 pub fn pot_record(id: &str, spent_micros: u64) -> Result<NewRecord> {

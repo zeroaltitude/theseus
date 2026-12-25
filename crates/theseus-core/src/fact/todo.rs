@@ -10,8 +10,8 @@ use super::{Fact, Say};
 /// `todo.noted`. Its cost is the day's model spend (`day_ceiling::SPEND_KINDS`).
 pub struct TodoNoted<'a> {
     pub turn: &'a str,
-    /// `todo.v1`'s judgment; none where the turn wrote the task down itself.
-    pub judgment: Option<&'a str>,
+    /// `todo.v1`'s judgment.
+    pub judgment: &'a str,
     pub model: &'a str,
     pub cost_usd: f64,
     pub input_tokens: u64,
@@ -20,7 +20,8 @@ pub struct TodoNoted<'a> {
     pub things: u32,
     pub written: u32,
     pub asked: u32,
-    pub failed: Option<&'a str>,
+    /// Why nothing was made of it, as one of a few words of the code's own.
+    pub failed: Option<&'static str>,
 }
 
 impl Fact for TodoNoted<'_> {

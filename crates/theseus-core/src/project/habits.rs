@@ -109,13 +109,15 @@ pub fn answered(all: &mut Vec<Habit>, kind: &str, title: &str, a: HabitAnswer, n
     h.assumed = Some(a).filter(|a| agree && a.how != HelpHow::Do);
 }
 
-/// He took back something that was assumed for `kind`: he is asked again.
-pub fn taken_back(all: &mut [Habit], kind: &str) {
-    if let Some(h) = at(all, kind) {
-        h.assumed = None;
-        h.set = false;
-        h.answers.clear();
-    }
+/// He took back something that was assumed for `kind`: he is asked again. False where nothing was assumed out of his answers
+/// any more; what he has set by hand stands.
+pub fn taken_back(all: &mut [Habit], kind: &str) -> bool {
+    let Some(h) = at(all, kind).filter(|h| h.assumed.is_some() && !h.set) else {
+        return false;
+    };
+    h.assumed = None;
+    h.answers.clear();
+    true
 }
 
 /// He sets what is assumed for `kind`, or, with none, that he is asked. The kind must be one there is.
@@ -208,7 +210,7 @@ mod tests {
         for t in ["a", "b", "c"] {
             answered(&mut all, "calls", t, EVENING, 1);
         }
-        taken_back(&mut all, "calls");
+        assert!(taken_back(&mut all, "calls") && !taken_back(&mut all, "calls"));
         assert_eq!(assumed(&all, "calls"), None);
         answered(&mut all, "calls", "d", EVENING, 2);
         assert_eq!(assumed(&all, "calls"), None);
@@ -228,6 +230,10 @@ mod tests {
             how: HelpHow::Remind,
             slot: Some(Slot::Weekend),
         });
+        assert!(
+            !taken_back(&mut all, "calls"),
+            "his own word, not his answers"
+        );
         assert_eq!(assumed(&all, "calls"), weekend);
         set(&mut all, "calls", named("ask", None).unwrap()).unwrap();
         assert_eq!(assumed(&all, "calls"), None);
