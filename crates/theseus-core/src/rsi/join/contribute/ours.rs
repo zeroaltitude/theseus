@@ -453,6 +453,11 @@ impl Run<'_> {
     /// Whether all he agreed to still is so, asked under the lock before the merge is made and again once its gate is done:
     /// somebody may have closed the pull request meanwhile, or merged it, and the merge must be by the name his card showed.
     pub(in crate::rsi::join) async fn still_agreed(&mut self) -> Result<Still> {
+        // Dropped or set aside while the gate ran.
+        if self.he_stopped_it()? {
+            self.hold(PHASE, super::STOPPED, Value::Null);
+            return Ok(Still::Ended);
+        }
         let Some(put) = &self.put else {
             return Ok(Still::Ended);
         };

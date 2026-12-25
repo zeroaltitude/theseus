@@ -65,8 +65,8 @@ talk waits (`Talk::waits`) is passed over by the join and by the tidy, and where
 (`Talk::hold`) only his answer to that question ends the wait. What is written and what he is told of it are one frame
 (`contribute_told`).
 
-**Before a build** (`rsi/pipeline/at_root.rs`, issue 160) the root is asked for the same fault: open pull requests, the last ones that were
-closed unmerged, and the commits on main that the running Theseus does not hold. The judge says which one mends it
+**Before a build** (`rsi/pipeline/at_root.rs`, issue 160) the root is asked for the same fault: open pull requests, the twenty closed unmerged
+that were touched last, and the commits on main that the running Theseus does not hold. The judge says which one mends it
 (`same_fault.v1`, on recall's state of a text and twenty numbered notes; `judge/one.rs` is the call). Measured before it landed
 on 13 invented faults against 20 changes each: all 8 pairs at 0.87 and above, all 252 others at 0.31 and below, for 0.3 cents.
 A hit sets the item aside, and the owner's retry builds it all the same. Where nobody can say, it is built.

@@ -75,6 +75,8 @@ pub(in crate::rsi) fn undoing(m: &str) -> String {
     format!("revert {}", short(m))
 }
 
+/// Why nothing more becomes of a change whose item he dropped or set aside.
+const STOPPED: &str = "you stopped it";
 /// The most changed lines a card shows whole.
 const SHOWN_LINES: usize = 200;
 
@@ -259,7 +261,22 @@ impl Run<'_> {
     /// The version of this change that is on a pull request, which this one goes on.
     pub(super) fn goes_on(&self) -> Result<Option<Change>> {
         let book = Book::read(&self.core.store)?;
-        Ok(book.goes_on(&self.b.item, &self.b.head).cloned())
+        let Some(on) = book.goes_on(&self.b.item, &self.b.head) else {
+            return Ok(None);
+        };
+        // What he sent again after its pull request had ended is new work.
+        let t = crate::task_graph::get(&self.core.store, &self.b.item)?;
+        let anew = t.is_some_and(|t| {
+            let last = crate::rsi::backlog::attempts::last_retry([&t]);
+            talk::asked_at(&t).is_some_and(|at| at < last)
+        });
+        Ok((on.open_pull().is_some() || !anew).then(|| on.clone()))
+    }
+
+    /// Whether he dropped the item of this change, or set it aside.
+    pub(super) fn he_stopped_it(&self) -> Result<bool> {
+        let t = crate::task_graph::get(&self.core.store, &self.b.item)?;
+        Ok(t.is_some_and(|t| talk::stopped(&t)))
     }
 
     /// The version this one was to go on, why it does not, and whether he stopped it: what was asked for on a pull request goes
@@ -268,10 +285,9 @@ impl Run<'_> {
         let Some(on) = self.goes_on()? else {
             return Ok(None);
         };
-        let stopped = crate::task_graph::get(&self.core.store, &self.b.item)?
-            .is_some_and(|t| talk::stopped(&t));
+        let stopped = self.he_stopped_it()?;
         let why = match (on.open_pull().is_some(), stopped) {
-            (_, true) => "you stopped it",
+            (_, true) => STOPPED,
             (false, _) => "its pull request has ended",
             (true, false) => return Ok(None),
         };
@@ -422,6 +438,9 @@ impl Run<'_> {
         }
         if let Some((on, why, _)) = self.goes_nowhere()? {
             let at = on.pull.map(|p| p.url).unwrap_or_default();
+            if let Step::Asked(q) = &c.send {
+                self.core.contribute_supersede(q, why)?;
+            }
             self.not_sent(c, why, &format!("Nothing was sent. It was to go on {at}"));
             return Ok(Went::On);
         }
@@ -639,9 +658,14 @@ impl Run<'_> {
         let root = l.root.as_deref().unwrap_or_default();
         let on = self.goes_on()?.filter(|_| s.after.is_some());
         let on = on.map(|on| {
-            let asked = on.talk.asked.map(|(said, _)| format!("\n\nThere: {said}"));
+            let said = [on.talk.hold, on.talk.asked.map(|(said, _)| said)];
+            let said: Vec<String> = said.into_iter().flatten().collect();
             let url = on.pull.map(|p| p.url).unwrap_or_default();
-            (url, asked.unwrap_or_default())
+            let there = match said.is_empty() {
+                true => String::new(),
+                false => format!("\n\nThere: {}", said.join("\n\n")),
+            };
+            (url, there)
         });
         let (first, last, yes) = match (joins, l.proposes()) {
             (Some(j), _) => j.words(l, s),
@@ -932,6 +956,11 @@ impl Run<'_> {
     async fn hand_on(&mut self, c: &mut Change, commit: String) -> Result<Went> {
         if !self.phase("install") {
             return Ok(Went::Waits);
+        }
+        if self.he_stopped_it()? {
+            c.here = Step::Stopped(STOPPED.into());
+            self.stop("install", STOPPED, Value::Null);
+            return Ok(Went::On);
         }
         // Written before it is handed on, so a stop in between is found as a build nothing took.
         c.here = Step::Handed;

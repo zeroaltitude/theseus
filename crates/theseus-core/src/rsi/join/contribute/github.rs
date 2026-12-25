@@ -405,7 +405,7 @@ impl GitHub {
         })
     }
 
-    /// The pull requests of `root` that are open, then the `closed` ones that were closed unmerged last: each with its title
+    /// The pull requests of `root` that are open, then `closed` of those closed unmerged, the last touched first: each with its title
     /// and its text.
     pub async fn offered(
         &self,

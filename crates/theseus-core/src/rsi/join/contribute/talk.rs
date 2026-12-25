@@ -751,6 +751,16 @@ impl Core {
         if refused(self).is_some() {
             return Ok(true);
         }
+        // Whether the first version is merged is no question any more; what he said to it already comes first.
+        let waits = match &c.talk.answer {
+            Some((Step::Asked(q), _)) => Some(q),
+            _ => None,
+        };
+        if let Some(q) = waits {
+            if self.contribute_stands(q)? != Stands::Waiting {
+                return Ok(true);
+            }
+        }
         let ended = |t: &TaskRecord| matches!(t.state, TaskState::InProgress | TaskState::Done);
         let there = crate::task_graph::get(&self.store, &c.item)?.filter(ended);
         if c.talk.back >= MAX_BACK || there.is_none() {
@@ -777,7 +787,11 @@ impl Core {
             }
         };
         // The version that is up is not asked about any more.
-        if let Step::Asked(q) = &c.here {
+        let here = match &c.here {
+            Step::Asked(q) => Some(q),
+            _ => None,
+        };
+        for q in here.into_iter().chain(waits) {
             self.contribute_supersede(q, "a new version of it is being made")?;
         }
         let now = theseus_protocol::now_unix_ms();
@@ -814,7 +828,7 @@ impl Core {
             if let Some(o) = b.of(&c.head) {
                 o.talk.asked = Some((said.said.clone(), now));
                 o.talk.back += 1;
-                o.talk.making = false;
+                (o.talk.making, o.talk.answer) = (false, None);
                 if let Step::Asked(_) = &o.here {
                     o.here = Step::Stopped("a new version of it is being made".into());
                 }

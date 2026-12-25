@@ -10,7 +10,7 @@ use serde_json::json;
 use theseus_protocol::grants::GrantAnswer;
 use theseus_protocol::tasks::TaskState;
 
-use super::book::{Book, Change};
+use super::book::{Book, Change, Step};
 use super::fake::Fake;
 use super::sending::BY;
 use super::talk::{ReadAsk, ReadTurn, Reader, Said};
@@ -561,12 +561,7 @@ async fn a_new_version_that_he_stopped_is_neither_sent_nor_used() {
         u.looks().await;
         let first = p.hub.st().pulls[0]["head"]["sha"].clone();
         u.builds(&[("oil.txt", "oiled\n")]);
-        let drop = theseus_protocol::rsi::SelfDropParams {
-            item: u.id.clone(),
-            set_aside: true,
-            ..Default::default()
-        };
-        p.r.core.self_drop(&drop, &owner()).unwrap();
+        set_aside(&p.r.core, &u.id);
         u.passes().await;
         u.passes().await;
         assert!(p.told().contains("you stopped it"), "{}", p.told());
@@ -578,6 +573,68 @@ async fn a_new_version_that_he_stopped_is_neither_sent_nor_used() {
         );
         assert!(!p.cards().iter().any(|c| c.input["what"]["ask"] == "send"));
     }
+}
+
+/// He set an item aside while a gate ran: main does not move, and nothing is installed.
+#[tokio::test]
+async fn a_stop_during_the_gate_moves_and_installs_nothing() {
+    use crate::config::contribute::Choice;
+    let stops = |p: &Port, id: &str, at: &'static str| {
+        let (core, id) = (p.r.core.clone(), id.to_string());
+        let once = Mutex::new(Some(()));
+        Seams {
+            on_phase: Some(Arc::new(move |phase: &str| {
+                if phase == at && once.lock().unwrap().take().is_some() {
+                    set_aside(&core, &id);
+                }
+            })),
+            ..p.r.seams()
+        }
+    };
+    let u = up(true, |_| {}).await;
+    let main = u.p.r.upstream_main();
+    let seams = stops(&u.p, &u.id, "sign");
+    let pass = u.p.r.core.self_join_pass(&seams).await.unwrap();
+    assert!(pass.joined.is_empty(), "{pass:?}");
+    assert_eq!(u.p.r.upstream_main(), main);
+    assert_eq!(u.p.hub.st().pulls[0]["state"], "closed");
+
+    let p = port_on(fixture(), |c| {
+        (c.contribute.keep, c.contribute.propose) = (Choice::No, Choice::No);
+        c.self_improve.install = SelfInstall::Auto;
+    })
+    .await;
+    let id = item(&p.r);
+    p.r.seed(&id, PROVED, SONNET);
+    p.r.core
+        .self_join_pass(&stops(&p, &id, "gate"))
+        .await
+        .unwrap();
+    let c = p.book().changes[0].clone();
+    assert_eq!(c.here, Step::Stopped("you stopped it".into()));
+    assert!(!c.in_line());
+}
+
+/// The card of a new version ends with the pull request it names.
+#[tokio::test]
+async fn a_card_ends_with_the_pull_request_it_names() {
+    let u = up(false, |_| {}).await;
+    let p = &u.p;
+    p.hub
+        .says(PULL, "keeper", "OWNER", "Please oil the winch too.");
+    u.reads.say("change", "Add oil.txt.");
+    u.looks().await;
+    u.builds(&[("oil.txt", "oiled\n")]);
+    u.passes().await;
+    p.card("send");
+    p.hub.st().pulls[0]["state"] = json!("closed");
+    u.looks().await;
+    assert!(p.cards().is_empty());
+    assert!(
+        p.told().contains("its pull request has ended"),
+        "{}",
+        p.told()
+    );
 }
 
 /// His halt while the comments are read: nothing goes out, and after it they are read again.
@@ -789,6 +846,55 @@ async fn an_asked_change_of_ones_own_is_merged_in_the_place_of_the_first() {
     assert!(p.cards().is_empty());
 }
 
+/// A change that is asked for takes the place of the question whether the merge goes on; both reasons are on its card.
+#[tokio::test]
+async fn an_asked_change_ends_the_question_whether_the_merge_goes_on() {
+    let u = up(true, |_| {}).await;
+    let p = &u.p;
+    let state = p.hub.state.clone();
+    let once = Mutex::new(Some(()));
+    let says = Seams {
+        on_phase: Some(Arc::new(move |phase: &str| {
+            if phase == "lock" && once.lock().unwrap().take().is_some() {
+                state
+                    .lock()
+                    .unwrap()
+                    .writes_word(PULL, "mate", "OWNER", "Do we want this?");
+            }
+        })),
+        ..u.seams()
+    };
+    p.r.core.self_join_pass(&says).await.unwrap();
+    u.reads.say("person", "");
+    u.passes().await;
+    p.card("answer");
+    p.hub.says(PULL, "mate", "OWNER", "If so, oil the winch.");
+    u.reads.say("change", "Add oil.txt.");
+    u.looks().await;
+    assert!(p.cards().is_empty(), "nothing is asked while it is made");
+    u.builds(&[("oil.txt", "oiled\n")]);
+    u.passes().await;
+    let c = p.card("send");
+    for want in [
+        "A maintainer spoke (person).",
+        "A maintainer spoke (change).",
+    ] {
+        assert!(c.reason.contains(want), "{want}: {}", c.reason);
+    }
+    p.answer("send", false);
+    u.passes().await;
+    u.looks().await;
+    assert!(p
+        .card("answer")
+        .reason
+        .contains("was not made: you said no to it"));
+    assert_eq!(p.hub.st().pulls[0]["state"], "open");
+    p.answer("answer", false);
+    u.passes().await;
+    assert_eq!(p.hub.st().pulls[0]["state"], "closed");
+    assert!(p.r.rows("self.joined").is_empty() && p.cards().is_empty());
+}
+
 /// The core's own reader has no tool but its form, whatever the words say, and no word closes the marks round them.
 #[tokio::test]
 async fn the_reader_has_no_tool_but_its_form() {
@@ -824,6 +930,15 @@ async fn the_reader_has_no_tool_but_its_form() {
     // It filled in no form that counts: then it is his.
     assert!(u.p.told().contains("It is yours to answer, there."));
     assert!(u.comments().is_empty());
+}
+
+fn set_aside(core: &Core, item: &str) {
+    let drop = theseus_protocol::rsi::SelfDropParams {
+        item: item.into(),
+        set_aside: true,
+        ..Default::default()
+    };
+    core.self_drop(&drop, &owner()).unwrap();
 }
 
 /// Seams of a pipeline that starts no build.
