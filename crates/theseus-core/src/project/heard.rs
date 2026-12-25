@@ -319,7 +319,7 @@ impl Core {
                 thing: i.title.clone(),
                 date: i.due.map(|(ms, _)| at(ms, read.said_ms)),
                 remind_at: i.remind.map(|(ms, _)| at(ms, read.said_ms)),
-                there: i.there.clone(),
+                there: i.there.as_ref().map(|x| x.words.clone()),
                 times: offer::for_judge(&i.times, now),
                 kinds: options.clone(),
             };
@@ -340,15 +340,33 @@ impl Core {
         let mut noted = Vec::new();
         // The times he asks to be reminded at of what the turn wrote down, where the call did not see that it is that.
         let mut times: Vec<(String, Option<(u64, bool)>)> = Vec::new();
+        // A reminder that is set in the turn already is not set again.
+        let set = read.did.iter().any(|x| x.task.is_none());
         for mut i in things {
             let mut j = judged.next().ok_or(Not::Now("no_judgment"))?;
             let same = judged.by_ref().take(i.near.len()).collect::<Vec<_>>();
             let same = i.near.iter().zip(same).filter(|(_, j)| j.same);
             let same: Vec<&There> = same.map(|(x, _)| x).collect();
+            let named = i.there.as_ref().filter(|_| j.same);
+            let same: Vec<&There> = named.into_iter().chain(same).collect();
             if !same.is_empty() {
+                let at = i.remind.filter(|(ms, _)| j.reminded && j.his && *ms > now);
+                let on_list: Vec<&String> = (same.iter().filter(|x| read.open.contains(x)))
+                    .filter_map(|x| x.task.as_ref())
+                    .collect();
                 let of = same.iter().find_map(|x| x.task.clone());
-                if let Some(id) = of.filter(|_| i.names_a_time) {
-                    times.push((id, i.remind.filter(|_| j.reminded)));
+                match (&on_list[..], at) {
+                    // It stood on his list before, and now he says when to remind him of it.
+                    ([id], Some((ms, _))) if same.len() == 1 && !set => {
+                        noted.push(Noted {
+                            task: Some((*id).clone()),
+                            title: i.title.clone(),
+                            reminds: Some(ms),
+                            ..Noted::default()
+                        });
+                    }
+                    ([], _) if i.names_a_time => times.extend(of.map(|id| (id, at))),
+                    _ => {}
                 }
                 continue;
             }
@@ -585,7 +603,7 @@ impl Core {
                 due,
                 remind: date(&t.remind),
                 names_a_time: t.remind.is_some(),
-                there: there.map(|x| x.words.clone()),
+                there: there.cloned(),
                 kind: t.kind.clone(),
                 times: offer::times(now, due, &kc.zone),
             });
@@ -622,7 +640,7 @@ impl Core {
         (read, known, kinds): (&Read, &[theseus_protocol::help::Habit], &[String]),
         now: u64,
     ) -> Option<Noted> {
-        if !j.his || (i.there.is_some() && j.same) {
+        if !j.his {
             return None;
         }
         let due = match i.task {
@@ -655,7 +673,7 @@ impl Core {
         // A run may begin out of his words, or of what is assumed, only where nothing of others stands between.
         let may_look = super::look::Looking::may_begin(
             false,
-            !read.outside && !read.shared && i.as_left,
+            !read.outside && !read.shared && i.as_left && !j.given,
             self.cfg.tasks.auto(),
         );
         let help = |remind: Option<RemindAt>, look: bool, by: HelpBy| Help {
@@ -724,6 +742,7 @@ impl Core {
             title: i.title.clone(),
             due_at_ms: due.map(|(ms, _)| ms),
             help: h,
+            reminds: None,
             assumes,
             choices,
         })
@@ -781,9 +800,10 @@ impl Core {
                 .told()
                 .map_or(0, |c| c.asks.iter().filter(|a| a.open()).count());
             let here = self.outbox.target(&h.session);
-            let dm = read.shared || here.is_some_and(|t| t.starts_with("discord:dm:"));
+            let dm = read.shared || here.is_some();
             if let Some(told) = out.told().filter(|c| dm && !c.lines.is_empty()) {
-                let from = (!read.shared).then_some(h.session.as_str());
+                let from = Some(h.session.as_str()).filter(|_| !read.shared);
+                let from = super::asked::own_place(&self.outbox, from);
                 let body = super::asked::undo_body(told);
                 let (a, more) = self.outbox.stage_to_operator(from, body)?;
                 out.told_by(&a.correlation_id);
@@ -871,8 +891,8 @@ struct Item {
     /// The time he asks to be reminded at; and that he named one at all, which may not read, or be over.
     remind: Option<(u64, bool)>,
     names_a_time: bool,
-    /// What is there already, in words, as the call named it; else what may be.
-    there: Option<String>,
+    /// What is there already, as the call named it; else what may be.
+    there: Option<There>,
     near: Vec<There>,
     /// Nothing was changed in it since the turn wrote it down: what his message asks of it begins by itself only then.
     as_left: bool,

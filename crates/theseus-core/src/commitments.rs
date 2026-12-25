@@ -179,6 +179,10 @@ fn line(
     }
     // A reminder, a routine or a watch says what it is; a held one says so.
     let title = match w.purpose {
+        // One of his plan goes with the task: he set it by an answer or a date, and no turn did (issue 167).
+        _ if crate::project::remind::is_milestones(w) => {
+            format!("from the owner's own task list: {title}")
+        }
         Purpose::Check => title,
         p => format!("{}: {title}", p.as_str()),
     };

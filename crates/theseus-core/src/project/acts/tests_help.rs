@@ -481,6 +481,34 @@ fn a_look_and_a_reminder_go_together_and_a_paused_task_promises_nothing() {
     }
 }
 
+/// KEY (review 4): what he asks to be reminded of may stand on his list already; and what is Theseus's to do has no reminder at
+/// a date that is Theseus's.
+#[test]
+fn a_task_that_stood_on_his_list_gets_its_reminder() {
+    let mut r = rig();
+    let n = Noted {
+        task: Some("tsk_rope".into()),
+        title: "Order the rope".into(),
+        reminds: Some(NOW + 1_000),
+        ..Noted::default()
+    };
+    let c = r.noted("7", &[n]).told().unwrap().clone();
+    assert!(c.said().contains("to be reminded of on") && c.asks.is_empty());
+    assert_eq!(
+        of(&r, "rope").unwrap().remind,
+        Some(RemindAt::At(NOW + 1_000))
+    );
+    let start = A::Start {
+        ids: ids(&["rope"]),
+        budget_usd: None,
+        say: None,
+        without: None,
+    };
+    r.act(start, &his());
+    let no = r.no(help("rope", "remind", None), &his());
+    assert!(no.contains("say a time"), "{no}");
+}
+
 /// A time that is over is no time to be reminded at.
 #[test]
 fn a_reminder_in_the_past_is_refused() {

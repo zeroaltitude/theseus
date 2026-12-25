@@ -47,6 +47,8 @@ pub struct Noted {
     pub title: String,
     pub due_at_ms: Option<u64>,
     pub help: Help,
+    /// Only this, of a task that stood on his list before: when he asks to be reminded of it.
+    pub reminds: Option<u64>,
     /// What `help` goes by where it is assumed: it holds only while this still is.
     pub assumes: Option<HabitAnswer>,
     /// What he is asked about it, where nothing is assumed; none where nothing is asked.
@@ -64,6 +66,14 @@ pub fn noted(
     d.helping.notes = true;
     let mut asks: Vec<PlanAsk> = Vec::new();
     for n in things {
+        if let (Some(id), Some(ms)) = (&n.task, n.reminds) {
+            let open = by_id(&d.now, id).is_some_and(|t| !t.state.is_closed());
+            if open && hand.is_his_word() {
+                // One that he holds stays silent, and is not promised.
+                d.help_to(id, HelpHow::Remind, Some(RemindAt::At(ms))).ok();
+            }
+            continue;
+        }
         let id = match &n.task {
             Some(id) => {
                 // Ended, given away or answered since: nothing is asked of it.
@@ -125,6 +135,31 @@ pub fn noted(
     out.act = "note";
     out.asks(asks);
     Ok(out)
+}
+
+/// He moved the reminder of `task`, or cancelled it (`None`), where reminders are listed: the task says so from then on. The
+/// wake is moved already.
+pub fn reminder_moved(
+    w: &World<'_>,
+    tasks: Vec<TaskRecord>,
+    (task, to): (&str, Option<u64>),
+    hand: &Hand,
+) -> Result<Written, No> {
+    let mut d = Desk::new(w, tasks, hand, &Asked::default());
+    d.quiet = true;
+    let mut m = d.beside(task)?;
+    let mut h = m.help.unwrap_or_default();
+    (h.remind, h.by) = (to.map(RemindAt::At), HelpBy::Owner);
+    m.help = Some(h);
+    d.more.insert(task.into(), m);
+    let what = if to.is_some() {
+        "its reminder moved"
+    } else {
+        "its reminder cancelled"
+    };
+    let entry = d.note(what, None);
+    d.at(task)?.evidence.push(entry);
+    d.done(None, &[])
 }
 
 /// What a look came to, put on its task: no act he takes back, and no message of its own (the run's report is that).
@@ -443,6 +478,12 @@ impl Desk<'_> {
     fn may_remind(&self, id: &str, r: RemindAt) -> Result<(), No> {
         let t = self.get(id)?;
         let at_ms = match r {
+            RemindAt::Due if ToDo::of(&t.owner) == ToDo::Theseus => {
+                return no(format!(
+                    "{} is Theseus's to do, and its date is when it is due from Theseus: say a time to be reminded at",
+                    named(t)
+                ))
+            }
             RemindAt::Due => t.due_at_ms,
             RemindAt::At(ms) => Some(ms),
         };

@@ -108,7 +108,7 @@ pub fn answered(all: &mut Vec<Habit>, kind: &str, title: &str, a: HabitAnswer, n
     // One other answer, and he is asked again.
     // Nor is a time that he named himself, which is gone by the next day.
     let holds = a.how != HelpHow::Do && (a.how != HelpHow::Remind || a.slot.is_some());
-    h.assumed = Some(a).filter(|_| agree && holds);
+    h.assumed = (agree && holds).then_some(a);
 }
 
 /// He took back something that was assumed for `kind`: he is asked again. False where nothing was assumed out of his answers

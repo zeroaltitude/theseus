@@ -112,8 +112,11 @@ impl Tool for TaskHelp {
                 _ => return Err("an answer is a `choice`, or a `how` with its `when`".into()),
             };
             let when = one.when.as_deref().is_some_and(|w| !w.trim().is_empty());
-            if how == HelpHow::Remind && !when {
-                return Err("a reminder needs `when`: ask him if he did not say".into());
+            if when != (how == HelpHow::Remind) {
+                return Err(
+                    "`when` goes with `remind`, and a reminder needs it: ask him if he did not say"
+                        .into(),
+                );
             }
         }
         Ok(Plan {

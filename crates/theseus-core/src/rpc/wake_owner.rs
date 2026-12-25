@@ -171,6 +171,7 @@ impl Core {
             .snooze_wake(&execution_id, &id, due, p.fired, &by)
             .map_err(invalid_of)?
             .ok_or_else(|| not_found(format!("wake {} is neither pending nor fired", p.wake)))?;
+        self.reminder_moved(&id, Some(due), &by);
         self.edited(&execution_id, &moved.wake, false)
     }
 
@@ -193,6 +194,9 @@ impl Core {
             .pause_wake(&execution_id, &id, until, &by)
             .map_err(invalid_of)?
             .ok_or_else(|| not_found(format!("wake {} is no longer pending", p.wake)))?;
+        if until.is_some() {
+            self.reminder_moved(&id, until, &by);
+        }
         self.edited(&execution_id, &moved.wake, false)
     }
 

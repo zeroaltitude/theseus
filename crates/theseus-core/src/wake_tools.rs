@@ -338,6 +338,20 @@ fn pending_of(tc: &TurnCtx<'_>) -> Result<Vec<PendingWake>, String> {
         .ok_or_else(|| "Not changed: this conversation has no execution".to_string())
 }
 
+/// The reminder of a task on his list is changed on the task, which says when it reminds (`project/remind.rs`).
+fn of_a_task(tc: &TurnCtx<'_>, w: &PendingWake) -> Result<(), String> {
+    let t = crate::project::remind::task_of(tc.store, &w.id).map_err(|e| format!("{e:#}"))?;
+    match t {
+        Some(t) => Err(format!(
+            "Not changed: that is the reminder of the task \u{201c}{}\u{201d} ({}) on the owner's list. Change it there: \
+             task_update with `remind` and a time, or `help`: `keep` for none.",
+            t.title,
+            t.short()
+        )),
+        None => Ok(()),
+    }
+}
+
 fn when_of(w: &PendingWake, now_ms: u64) -> String {
     format!(
         "{} (in {})",
@@ -352,6 +366,7 @@ pub fn cancel(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String
     let i: CancelInput = parse(input)?;
     let pending = pending_of(tc)?;
     let w = resolve_or_fired(tc, &pending, &i.id, "cancel")?.clone();
+    of_a_task(tc, &w)?;
     let short = crate::task::short(&w.id);
     let Some((e, _)) = tc
         .kernel
@@ -458,6 +473,7 @@ pub fn move_to(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), Strin
     let i: MoveInput = parse(input)?;
     let pending = pending_of(tc)?;
     let w = resolve_or_fired(tc, &pending, &i.id, "move")?.clone();
+    of_a_task(tc, &w)?;
     let short = crate::task::short(&w.id);
     if w.probe().is_some() {
         return Err(format!(

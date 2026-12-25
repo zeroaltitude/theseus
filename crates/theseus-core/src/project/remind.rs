@@ -78,6 +78,13 @@ pub fn of(help: Option<&theseus_protocol::help::Help>, t: &TaskRecord) -> Option
     theseus_protocol::help::reminds_at(help, t.due_at_ms).filter(|_| his || named)
 }
 
+/// The plain task whose reminder the wake `id` is.
+pub fn task_of(store: &crate::store::Store, id: &str) -> Result<Option<TaskRecord>> {
+    let all = crate::task_graph::all(store)?;
+    let mut items = all.into_iter().filter(|t| t.kind == TaskKind::Item);
+    Ok(items.find(|t| due_id(&t.id) == id))
+}
+
 /// What a task's reminder says; none where it has none: it ended, or he holds it.
 fn task_note(t: &TaskRecord) -> Option<String> {
     let open = !t.state.is_closed() && t.state != TaskState::Suspended;
