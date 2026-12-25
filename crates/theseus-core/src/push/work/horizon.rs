@@ -195,36 +195,8 @@ impl WorkBoard {
         }
     }
 
-    fn routine_part(&self, v: &mut WorkView, ei: &ExecIn, w: &PendingWake) {
-        let held = self.routines.get(&w.id);
-        let spec = held.and_then(|r| r.spec.as_ref());
-        let cuts = self.scrubber.cuts();
-        if let Some(s) = spec {
-            v.title = line(&s.title, &cuts);
-        }
-        let runs: Vec<&WorkView> = self
-            .kids
-            .get(&w.id)
-            .into_iter()
-            .flatten()
-            .filter_map(|k| self.views.get(k))
-            .filter(|k| k.kind == WorkKind::Task)
-            .collect();
-        let running = runs.iter().any(|r| !r.state.ended());
-        let last = runs.iter().max_by_key(|r| (r.started_at_ms, r.id.clone()));
-        let failed_last = !running
-            && last.is_some_and(|l| matches!(l.state, WorkState::Failed | WorkState::NeedsYou));
-        let paused = w.paused_at_ms.is_some();
-        v.state = if paused {
-            WorkState::Waiting
-        } else if running {
-            WorkState::Running
-        } else if failed_last {
-            WorkState::NeedsYou
-        } else {
-            WorkState::Ready
-        };
-        let last_view = last.map(|l| RoutineLast {
+    fn last_run(&self, l: &WorkView) -> RoutineLast {
+        RoutineLast {
             outcome: match l.state {
                 WorkState::Done => "ok",
                 WorkState::Failed => "failed",
@@ -243,7 +215,52 @@ impl WorkBoard {
                 .report
                 .as_ref()
                 .and_then(|r| r.first_line.clone().or_else(|| r.reason.clone())),
-        });
+        }
+    }
+
+    fn routine_part(&self, v: &mut WorkView, ei: &ExecIn, w: &PendingWake) {
+        let held = self.routines.get(&w.id);
+        let spec = held.and_then(|r| r.spec.as_ref());
+        let cuts = self.scrubber.cuts();
+        if let Some(s) = spec {
+            v.title = line(&s.title, &cuts);
+        }
+        let runs: Vec<&WorkView> = self
+            .kids
+            .get(&w.id)
+            .into_iter()
+            .flatten()
+            .filter_map(|k| self.views.get(k))
+            .filter(|k| k.kind == WorkKind::Task)
+            .collect();
+        let running = runs.iter().any(|r| !r.state.ended());
+        let last = runs.iter().max_by_key(|r| (r.started_at_ms, r.id.clone()));
+        // A weekly review that was written opens no run: where it is the newer, it is the last there was.
+        let written = held.and_then(|h| h.written.back().copied());
+        let written = written.filter(|at| last.is_none_or(|l| l.started_at_ms < *at));
+        let failed_last = !running
+            && written.is_none()
+            && last.is_some_and(|l| matches!(l.state, WorkState::Failed | WorkState::NeedsYou));
+        let paused = w.paused_at_ms.is_some();
+        v.state = if paused {
+            WorkState::Waiting
+        } else if running {
+            WorkState::Running
+        } else if failed_last {
+            WorkState::NeedsYou
+        } else {
+            WorkState::Ready
+        };
+        let last_view = match written {
+            Some(at_ms) => Some(RoutineLast {
+                outcome: "ok".into(),
+                at_ms,
+                duration_ms: 0,
+                cost_usd: 0.0,
+                line: Some("its week is written from the records".into()),
+            }),
+            None => last.map(|l| self.last_run(l)),
+        };
         if failed_last {
             v.report = Some(WorkReport {
                 outcome: "failed".into(),
