@@ -241,7 +241,18 @@ fn sync_task(
     let there = pending.iter().find(|(_, w)| w.id == id);
     let mut done = Synced::default();
     match (there, reminds.zip(note)) {
-        (Some((e, w)), Some((at, _))) if w.due_at_ms == at && e.id == place.execution_id => {}
+        (Some((e, w)), Some((at, text))) if w.due_at_ms == at && e.id == place.execution_id => {
+            // The same time in other words: they are what his lists show and his desktop says. One that he paused stays
+            // paused, and one that is due by now is left to come.
+            if w.note != text && at > now {
+                kernel.cancel_wake(&e.id, &id, by)?;
+                set(kernel, place, (&id, at, &text), by)?;
+                if w.paused_at_ms.is_some() {
+                    kernel.pause_wake(&place.execution_id, &id, None, by)?;
+                }
+                done.moved += 1;
+            }
+        }
         (Some((e, _)), Some((at, text))) => {
             kernel.cancel_wake(&e.id, &id, by)?;
             set(kernel, place, (&id, at.max(now + 1000), &text), by)?;

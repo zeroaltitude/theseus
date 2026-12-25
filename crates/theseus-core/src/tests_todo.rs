@@ -668,14 +668,21 @@ async fn what_he_has_scheduled_is_on_his_list_with_the_reminder_the_turn_set() {
         assert_eq!(set()[0].1.due_at_ms, at.unwrap());
         assert!(at < t.due_at_ms);
         assert!(told(&r)[0].asks.is_empty());
-        // The words were for that time: with another date they go, and the reminder comes when it was to (seen live).
+        // The words were for that time: with another date they go, from his lists and from what is said, and the reminder comes
+        // when it was to. One that he has paused stays paused (seen live, and review 24).
+        let w = set().remove(0);
+        r.core
+            .kernel
+            .pause_wake(&w.0.id, &w.1.id, None, "operator")
+            .unwrap();
         let later =
             json!({"do": "edit", "id": t.id, "patch": {"due": format!("{} 22:00", day(5))}});
-        his(&r, later).await;
-        let w = set().remove(0).1;
-        let says = crate::project::remind::says(&r.core.store, &w, w.due_at_ms, 0);
-        assert_eq!(says.unwrap().as_deref(), Some("⚑ The dentist"));
-        assert_eq!(set()[0].1.due_at_ms, at.unwrap());
+        let said = his(&r, later).await.said;
+        assert!(!said.contains("reminded"), "{said}");
+        assert_eq!(reminders(&r), ["⚑ The dentist"]);
+        let now = set().remove(0).1;
+        assert_eq!((&now.id, now.due_at_ms), (&w.1.id, at.unwrap()));
+        assert!(now.paused_at_ms.is_some());
     }
 }
 
