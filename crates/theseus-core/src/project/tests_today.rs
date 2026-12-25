@@ -393,6 +393,27 @@ fn what_theseus_does_is_said_in_a_few_words() {
     assert_eq!(say(&its, Stage::Blocked, false), "line of Blocked");
 }
 
+/// A date of which nothing was said reminds, also while the task waits for another; one that he has paused does not.
+#[test]
+fn a_plain_date_reminds_behind_a_blocker_too() {
+    let blocked = |id: &str, h: u64| {
+        let s = stage(Stage::Blocked, false, false);
+        (task(id, Some(MON + h * HOUR)), Some(s))
+    };
+    let mut w = World::new(vec![blocked("plain", 19), blocked("still", 20)]);
+    w.wakes.push(WakeInfo {
+        paused: true,
+        ..reminder(&remind::due_id("still"), "\u{2691} still", MON + 20 * HOUR)
+    });
+    assert_eq!(
+        w.days(MON + HOUR, 1).days[0].lines(),
+        [
+            "19:00 PLAIN: line of Blocked. Theseus reminds you at 19:00",
+            "20:00 STILL: line of Blocked",
+        ]
+    );
+}
+
 /// A reminder that a conversation set for a task is on that task's line, whatever he chose for the task, and is no second line
 /// beside it; one that is paused is promised nowhere, and of a task that is paused it is a line of its own.
 #[test]
@@ -429,15 +450,6 @@ fn a_conversations_reminder_is_on_the_line_of_its_task() {
         // Its line says what it waits for, and all the same when he is reminded; so does one whose own reminder is paused.
         (
             task("wait", Some(MON + 17 * HOUR)),
-            Some(stage(Stage::Blocked, false, false)),
-        ),
-        // Nothing was said of these two: each reminds at its date, and one is paused.
-        (
-            task("plain", Some(MON + 19 * HOUR)),
-            Some(stage(Stage::Blocked, false, false)),
-        ),
-        (
-            task("still", Some(MON + 20 * HOUR)),
             Some(stage(Stage::Blocked, false, false)),
         ),
         (
@@ -481,10 +493,6 @@ fn a_conversations_reminder_is_on_the_line_of_its_task() {
         paused: true,
         ..reminder(&remind::due_id("mixed"), "\u{2691} mixed", MON + 11 * HOUR)
     });
-    w.wakes.push(WakeInfo {
-        paused: true,
-        ..reminder(&remind::due_id("still"), "\u{2691} still", MON + 20 * HOUR)
-    });
     let t = w.days(MON + HOUR, 1);
     assert_eq!(
         t.days[0].lines(),
@@ -497,8 +505,6 @@ fn a_conversations_reminder_is_on_the_line_of_its_task() {
             "15:00 CALL: Theseus reminds you Mon, 15:00",
             "17:00 WAIT: line of Blocked. Theseus reminds you at 17:00",
             "18:00 MIXED: yours, its reminder paused. Theseus reminds you at 18:00",
-            "19:00 PLAIN: line of Blocked. Theseus reminds you at 19:00",
-            "20:00 STILL: line of Blocked",
         ]
     );
     let reminds = |id: &str| {
