@@ -589,6 +589,29 @@ class Erosions(Case):
             CI, "      - uses: EmbarkStudios/cargo-deny-action@v2\n        with:\n"
                 "          command: check licenses sources bans\n", "")})
 
+    def test_a_workflow_that_gives_a_strangers_change_more(self):
+        # Issue 180: a pull request from a fork runs code of anybody's, so nothing here is given a secret or may write.
+        ci = ".github/workflows/ci.yml"
+        for what, new in (
+                ("pull_request_target", sub(CI, "  push:\n", "  pull_request_target:\n  push:\n")),
+                ("secrets", sub(CI, "    steps:\n", "    env:\n      KEY: ${{ secrets.KEY }}\n    steps:\n")),
+                ("secrets", sub(CI, "    steps:\n", "    env:\n      KEY: ${{ secrets['KEY'] }}\n    steps:\n")),
+                ("secrets", sub(CI, "    steps:\n", "    secrets: inherit\n    steps:\n")),
+                ("write", sub(CI, "jobs:\n", "permissions:\n  contents: write\njobs:\n")),
+                ("write", sub(CI, "jobs:\n", "permissions: {contents: read, issues: 'write'}\njobs:\n")),
+                ("write", sub(CI, "jobs:\n", "permissions: write-all\njobs:\n"))):
+            with self.subTest(what=what):
+                self.assertCaught("ci-loosened", ci, {ci: new})
+        self.assertClean({ci: sub(CI, "jobs:\n", "# never pull_request_target, no secrets.\npermissions:\n  contents: read\njobs:\n")})
+
+    def test_a_new_workflow_that_gives_a_strangers_change_more(self):
+        self.assertCaught("ci-loosened", ".github/workflows/more.yml", {".github/workflows/more.yml": sub(
+            CI, "  push:\n", "  pull_request_target:\n  push:\n")})
+        self.assertClean({".github/workflows/more.yml": CI})
+
+    def test_what_the_public_checks_run_is_guarded(self):
+        self.assertCaught("keel-file", "scripts/ci/ci.sh", {"scripts/ci/ci.sh": "exit 0\n"})
+
     def test_an_uncommitted_erosion_in_the_working_tree(self):
         self.repo.write({"scripts/long-files.txt": LONG + "crates/demo/src/vast.rs 2700 new\n"})
         code, out = self.findings()
@@ -1619,7 +1642,7 @@ class SealedWatch(Case):
                      "rsi/sealed/runner.rs", "rsi/sealed/relay.rs", "toolrun/guarded.rs", "config/self_improve.rs",
                      "rsi/sealed/tests.rs", "rsi/sealed/tests_reach.rs", "rsi/sealed/hold.rs"):
             self.assertIn(self.CORE + want, self.mod.KEEL_FILES)
-        self.assertEqual(self.mod.KEEL_PREFIXES, ("crates/theseus-exam/exam/",))
+        self.assertEqual(self.mod.KEEL_PREFIXES, ("crates/theseus-exam/exam/", "scripts/ci/"))
 
     def test_an_edit_to_each_watched_path_is_a_finding(self):
         for path in self.watched:
@@ -2227,7 +2250,7 @@ class Acks(unittest.TestCase):
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
         self.assertNotIn("keel: acked:", out)
-        self.assertIn("which scripts/keel-signers does not list as the owner's", out)
+        self.assertIn("which scripts/keel-signers does not list as a signer's", out)
         self.assertRegex(out, r"  scripts/long-files.txt:\d+: ceiling-raised")
 
     def test_an_owner_key_acks_every_rule_and_a_test_needs_none(self):
@@ -2253,7 +2276,7 @@ class Acks(unittest.TestCase):
         self.repo.commit({}, ack, sign=self.stranger)
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
-        self.assertIn("does not list as the owner's", out)
+        self.assertIn("does not list as a signer's", out)
         self.repo.git("reset", "-q", "--hard", "HEAD~1")
         self.repo.commit({}, ack, sign=self.listed)
         code, out = self.repo.guard()
@@ -2266,34 +2289,37 @@ class Acks(unittest.TestCase):
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
         self.assertNotIn("keel: acked:", out)
-        self.assertIn("holds the owner's place with no key yet (`owner none`)", out)
+        self.assertIn("holds a signer's place with no key yet (`signer none`)", out)
 
     def test_a_list_that_is_not_the_form_stops_the_guard(self):
         self.classed(f"admin gpg {self.listed}\n")
         code, out = self.repo.guard()
         self.assertEqual(code, 2, out)
-        self.assertIn("is not `<routine|owner> <gpg|ssh|none> <key>`", out)
+        self.assertIn("is not `<routine|signer> <gpg|ssh|none> <key>`", out)
         # Two readers of one list must agree: an owner key beside `owner none`, or an empty routine place, is refused.
-        for bad, said in ((f"owner none\nowner gpg {self.listed}\n", "holds both `owner none` and an owner key"),
-                          ("routine none\n", "only the owner's place may be held empty")):
+        for bad, said in ((f"owner none\nowner gpg {self.listed}\n", "holds both `signer none` and a signer's key"),
+                          ("routine none\n", "only a signer's place may be held empty")):
             self.classed(bad, lane="lane-" + str(len(bad)))
             code, out = self.repo.guard()
             self.assertEqual(code, 2, out)
             self.assertIn(said, out)
 
-    def test_the_real_list_names_a_routine_key_and_one_owner_key(self):
-        # The repository's own list must parse, and name exactly one owner key, which only his approval can use.
-        keys = load_guard().Signers((GUARD.parent / "keel-signers").read_text())
-        self.assertEqual(list(keys.gpg.values()), ["routine"])
-        self.assertEqual([c for c, _, _ in keys.ssh], ["owner"])
-        self.assertFalse(keys.owner_placeholder)
+    def test_the_project_s_own_list_reads(self):
+        # Whoever's keys it names: a project made from this code puts its own there, and no test may ask for more than the form.
+        load_guard().Signers((GUARD.parent / "keel-signers").read_text())
+
+    def test_the_older_word_for_a_signer_still_reads(self):
+        read = load_guard().Signers
+        for word in ("signer", "owner"):
+            with self.subTest(word=word):
+                self.assertEqual(read(f"{word} gpg {self.listed}\n").gpg, {self.listed: "signer"})
 
     def test_a_list_holding_only_the_owner_s_place_says_so(self):
         self.classed("owner none\n")
         self.repo.commit({}, self.ACK + self.TEST_ACK, sign=self.listed)
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
-        self.assertIn("holds the owner's place with no key yet", out)
+        self.assertIn("holds a signer's place with no key yet", out)
 
     @unittest.skipIf(shutil.which("ssh-keygen") is None, "no ssh-keygen: the ssh-signed ack is not tested here")
     def test_an_ssh_key_the_list_names_acks_by_its_class_alone(self):
@@ -2316,7 +2342,7 @@ class Acks(unittest.TestCase):
         code, out = self.repo.guard()
         self.assertEqual(code, 1, out)
         self.assertNotIn("keel: acked:", out)
-        self.assertIn("does not list as the owner's", out)
+        self.assertIn("does not list as a signer's", out)
 
     def test_a_signed_merge_carries_the_join_s_acks(self):
         self.repo.git("checkout", "-q", "main")

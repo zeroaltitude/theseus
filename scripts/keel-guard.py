@@ -12,9 +12,11 @@ scripts/keel-signers carries a trailer for it, and that key's class covers the f
 
     Keel: <rule> <path>[, <path>...] — <why>
 
-The list's lines are `owner gpg <fingerprint>`, `owner ssh <key type> <base64 key> [comment]`, or `owner none`: the
-owner's place held for a key that does not exist yet, which nothing can sign with. A bare fingerprint, the list's older
-form, is an `owner gpg` key. A `routine` line, an agent's key of before issue 174, still reads and acks nothing. An ssh
+The list says who may sign for this project, which is not who owns the machine a Theseus runs on (issue 180). Its lines are
+`signer gpg <fingerprint>`, `signer ssh <key type> <base64 key> [comment]`, or `signer none`: the place held for a key that
+does not exist yet, which nothing can sign with. `owner`, the class's older name, reads as `signer`, and a bare
+fingerprint, the list's oldest form, is a `signer gpg` key. A `routine` line is a key a Theseus of the project's signs its
+merges with: it acks nothing here (what it carries is `rsi/signers.rs`'s to say). An ssh
 signature is verified against the list's own ssh keys only, never the machine's allowed-signers file.
 
 Tests are named, not judged (issue 174, the owner's "whether a test got weaker goes to the reviewer, who must say so").
@@ -97,13 +99,14 @@ The rules, by the name the report and the ack use:
                   test).
   ci-loosened     .github/workflows/*.yml: a step's command gone or changed (each `&&`/`;` part of a run, a uses'
                   action without its version, a command:), continue-on-error turned on, an `if:` that is false, or
-                  the workflow gone. A step added, or an action's version bumped, is no finding.
+                  the workflow gone. A step added, or an action's version bumped, is no finding. And one that opens it
+                  (issue 180): a `pull_request_target`, a secret named, or a permission to write, more often than before.
   keel-file       any change to the guard itself when it exists at the base: this script, scripts/keel-signers,
                   scripts/test_keel_guard.py, and scripts/gate.sh's lines that name the keel or its door; and a
                   phase of scripts/gate.sh gone (by name). Adding them is not one; adding a key to keel-signers is.
                   The same for the files of KEEL_FILES after the guard's three (the scrub driver and its tests, the data
                   rule's chokepoints, the hosts, DEFCON and the rest: the owner's by his word) and
-                  any file under KEEL_PREFIXES (crates/theseus-exam/exam/); there a file added is a finding too.
+                  any file under KEEL_PREFIXES (crates/theseus-exam/exam/, scripts/ci/); there a file added is a finding too.
   locked-flow     a change to the owner-locked Discord DM task flow, which is its golden: any file under
                   crates/theseus-discord/src/golden/ that exists at the base and is edited or removed at the head
                   (theseus-s1hgd; the owner's lock of 2026-10-22, and his word of 2026-11-07 that the rule means
@@ -217,7 +220,8 @@ KEEL_FILES = (
     "crates/theseus-core/src/defcon/floor.rs",
     "crates/theseus-judge/packs/defcon.v1.toml",
 )
-KEEL_PREFIXES = ("crates/theseus-exam/exam/",)
+# scripts/ci/: what the public checks of a pull request run (issue 180): who changes them decides what those say.
+KEEL_PREFIXES = ("crates/theseus-exam/exam/", "scripts/ci/")
 # The locked DM task flow's golden (theseus-s1hgd): the directory, so a second golden is held when it is born and no
 # list of files can fall behind. A test holds the golden test's own path inside it.
 LOCKED_FLOW_PREFIXES = ("crates/theseus-discord/src/golden/",)
@@ -1282,12 +1286,20 @@ def cap_code_rule(tree, paths, out, rule="cap-raised", items=cap_items):
 CI_FILE = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
 
 
+# What would give a stranger's pull request more than to be read and tried (issue 180).
+CI_OPENS = (("pull_request_target", re.compile(r"\bpull_request_target\b")),
+            ("secrets", re.compile(r"\bsecrets\s*(?:\.|\[|:)|\btoJSON\(\s*secrets", re.I)),
+            ("write", re.compile(r"(?:^|[{,]\s*)[a-z-]+:\s*['\"]?(?:write|write-all)['\"]?\s*(?=$|[,}])")))
+
+
 def ci_model(src):
     items, lines, flags = {}, src.split("\n"), Counter()
     i = 0
     while i < len(lines):
         raw = lines[i]
         s = "" if raw.strip().startswith("#") else re.sub(r"\s+#.*$", "", raw).strip()
+        for name, opens in CI_OPENS:
+            flags[name] += len(opens.findall(s))
         m = re.match(r"(?:-\s*)?(run|uses|command|continue-on-error|if):\s*(.*)$", s)
         i += 1
         if not m:
@@ -1318,12 +1330,16 @@ def ci_model(src):
 
 def ci_rule(tree, path, out):
     old, new = tree.old(path), tree.new(path)
+    if new is None:
+        if old is not None:
+            out.append(Finding("ci-loosened", path, 1, "(the workflow)", "(gone)"))
+        return
+    (a, fa), (b, fb) = ci_model(old or ""), ci_model(new)
+    for flag, _ in CI_OPENS:
+        if fb[flag] > fa[flag]:
+            out.append(Finding("ci-loosened", path, 1, f"{fa[flag]} {flag}", f"{fb[flag]} {flag}"))
     if old is None:
         return
-    if new is None:
-        out.append(Finding("ci-loosened", path, 1, "(the workflow)", "(gone)"))
-        return
-    (a, fa), (b, fb) = ci_model(old), ci_model(new)
     for item, line in a.items():
         if item not in b:
             out.append(Finding("ci-loosened", path, line, item, "(gone or changed)"))
@@ -1560,37 +1576,38 @@ ACK = re.compile(r"^\s*(?P<rule>[\w-]+)\s+(?P<paths>.+?)\s+(?:—|--|-)\s+(?P<wh
 
 
 class Signers:
-    """The base's scripts/keel-signers: GPG fingerprints and ssh keys, each with its class (`routine` or `owner`)."""
+    """The base's scripts/keel-signers: GPG fingerprints and ssh keys, each with its class (`routine` or `signer`)."""
 
     def __init__(self, src):
-        self.gpg, self.ssh, self.owner_placeholder = {}, [], False
+        self.gpg, self.ssh, self.placeholder = {}, [], False
         for n, raw in enumerate((src or "").split("\n"), 1):
             words = raw.split("#")[0].split()
             if not words:
                 continue
             if len(words) == 1:
-                words = ["owner", "gpg", words[0]]
+                words = ["signer", "gpg", words[0]]
             cls, kind, key = (words + ["", ""])[0], (words + ["", ""])[1], words[2:]
-            if cls not in ("routine", "owner") or kind not in ("gpg", "ssh", "none"):
-                raise GuardError(f"{SIGNERS}:{n} at the base is not `<routine|owner> <gpg|ssh|none> <key>`: {raw!r}")
+            cls = "signer" if cls == "owner" else cls
+            if cls not in ("routine", "signer") or kind not in ("gpg", "ssh", "none"):
+                raise GuardError(f"{SIGNERS}:{n} at the base is not `<routine|signer> <gpg|ssh|none> <key>`: {raw!r}")
             if kind == "none":
-                if cls != "owner":
-                    raise GuardError(f"{SIGNERS}:{n} at the base: only the owner's place may be held empty: {raw!r}")
-                self.owner_placeholder = True
+                if cls != "signer":
+                    raise GuardError(f"{SIGNERS}:{n} at the base: only a signer's place may be held empty: {raw!r}")
+                self.placeholder = True
             elif kind == "gpg" and len(key) == 1:
                 self.gpg[key[0].upper()] = cls
             elif kind == "ssh" and len(key) >= 2:
                 self.ssh.append((cls, key[0], key[1]))
             else:
                 raise GuardError(f"{SIGNERS}:{n} at the base names no key: {raw!r}")
-        if self.owner_placeholder and self.owner_key():
-            raise GuardError(f"{SIGNERS} at the base holds both `owner none` and an owner key: delete `owner none`")
+        if self.placeholder and self.signer_key():
+            raise GuardError(f"{SIGNERS} at the base holds both `signer none` and a signer's key: delete `signer none`")
 
     def __bool__(self):
-        return bool(self.gpg or self.ssh or self.owner_placeholder)
+        return bool(self.gpg or self.ssh or self.placeholder)
 
-    def owner_key(self):
-        return "owner" in self.gpg.values() or any(c == "owner" for c, _, _ in self.ssh)
+    def signer_key(self):
+        return "signer" in self.gpg.values() or any(c == "signer" for c, _, _ in self.ssh)
 
 
 def signers(tree):
@@ -1685,8 +1702,8 @@ def acks(repo, base, head_commit, keys):
             if ack_fault(m):
                 refused.append((sha, x, ack_fault(m)))
                 continue
-            if cls != "owner":
-                refused.append((sha, x, f"signed by {fpr or 'a key'}, which {SIGNERS} does not list as the owner's"))
+            if cls != "signer":
+                refused.append((sha, x, f"signed by {fpr or 'a key'}, which {SIGNERS} does not list as a signer's"))
                 continue
             paths = [p.strip() for p in m.group("paths").split(",") if p.strip()]
             found.append((m.group("rule"), paths, sha))
@@ -1787,16 +1804,16 @@ def main(argv=None):
     for f in open_:
         if f.path not in groups[f.rule]:
             groups[f.rule].append(f.path)
-    print("keel: each passes only with the owner's yes: a commit in the range, signed by an owner key in "
+    print("keel: each passes only with a signer's yes: a commit in the range, signed by a signer's key in "
           f"{SIGNERS} (at the base), whose message carries these trailers, each with its reason:")
     for rule in RULES:
         if rule in groups:
             print(f"  Keel: {rule} {', '.join(groups[rule])} — <why>")
     if not keys:
         print(f"keel: {SIGNERS} lists no key at the base, so no ack can pass yet")
-    elif not keys.owner_key():
-        print(f"keel: {SIGNERS} at the base holds the owner's place with no key yet (`owner none`), so no finding can "
-              "pass until his key is listed")
+    elif not keys.signer_key():
+        print(f"keel: {SIGNERS} at the base holds a signer's place with no key yet (`signer none`), so no finding can "
+              "pass until a key is listed")
     return 1
 
 

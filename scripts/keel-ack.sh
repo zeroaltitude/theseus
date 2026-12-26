@@ -10,13 +10,13 @@
 # a touch for a hardware key); this script never holds or reads a secret, and asking him in chat is only how the
 # request reaches him. Run from a terminal he can see, or from an agent whose signing prompt reaches his screen.
 #
-# The owner's key, by its line in the list:
-#   owner gpg <fingerprint>        git signs with gpg and that key
-#   owner ssh <type> <key>         git signs with ssh, the key named literally, so the ssh agent that holds it
+# The owner's key, by its line in the list (`owner` is the older word for `signer`):
+#   signer gpg <fingerprint>       git signs with gpg and that key
+#   signer ssh <type> <key>        git signs with ssh, the key named literally, so the ssh agent that holds it
 #                                  signs, through scripts/keel-ssh-sign.sh as git's ssh program for this one
 #                                  commit: on WSL it uses Windows' ssh-keygen, which reaches 1Password's agent (its
 #                                  header says what the machine needs); elsewhere plain ssh-keygen
-#   owner none                     no key yet: nothing is written, and it says so (exit 3)
+#   signer none                    no key yet: nothing is written, and it says so (exit 3)
 #
 # Exit status: 0 written and signed; 1 the commit or its signature failed; 2 usage; 3 no owner key at main.
 set -u
@@ -57,10 +57,10 @@ if ! list=$(git show "$base:scripts/keel-signers" 2>/dev/null); then
   echo "keel-ack: no scripts/keel-signers at $base" >&2
   exit 3
 fi
-# The owner's key as the guard reads it: an `owner gpg|ssh` line, or a bare fingerprint (the list's older form).
+# The owner's key as the guard reads it: a `signer gpg|ssh` line, or a bare fingerprint (the list's older form).
 owner=$(printf '%s\n' "$list" | sed 's/#.*//' | awk '
   NF == 1 { print "gpg " $1; exit }
-  $1 == "owner" && $2 != "none" { $1 = ""; sub(/^ /, ""); print; exit }')
+  ($1 == "signer" || $1 == "owner") && $2 != "none" { $1 = ""; sub(/^ /, ""); print; exit }')
 case $owner in
 gpg\ *) sign=(-c gpg.format=openpgp -c "user.signingkey=${owner#gpg }") ;;
 ssh\ *)
