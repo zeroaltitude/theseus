@@ -692,7 +692,12 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
      reject. The row's `proof_check` is `reading`; a review that says nothing of how does not count (a reject).
      The experiment is switched on in code (`REVIEWER_CAN_RUN_THE_EXPERIMENT`) when a reviewer can do it in the
      sandbox. Any other end of a run (on either run) stops it and neither proves nor rejects;
-     the same stop on the same head three times in a row holds it for the owner, as a review that keeps failing is;
+     the same stop on the same head three times in a row holds it for the owner, as a review that keeps failing is.
+     A branch that changes test files and nothing else has nothing to undo, so no run can prove it: it is marked
+     `test-only`, and the review judges it by reading. The reviewer is told to name what was wrong with the test, what
+     puts it right and the assertion that still catches a fault in the code, and to reject a test that holds less than
+     it did or hides such a fault; an accept that does not say `checked: reading` does not count. One other changed
+     file, a document included, and the revert decides as before;
   2. a review on a different model from the builder's;
   3. the keel check, which holds nothing: what it finds is named on the card (issue 111);
   4. **the owner's yes.** The join is the one publication the owner is asked about, and since issue 111 the only

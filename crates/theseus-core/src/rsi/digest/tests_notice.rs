@@ -248,3 +248,26 @@ fn a_build_broke_proof_is_told_with_how_it_was_checked() {
     assert!(line(Some("running")).contains(&format!("{broke}, reviewer checked it by running")));
     assert!(line(Some("reading")).contains(&format!("{broke}, reviewer could only read")));
 }
+
+/// A change to test files alone is told as what it was: nothing was undone, and a reviewer read it.
+#[test]
+fn a_test_only_change_is_told_as_read_and_not_as_reverted() {
+    let rows = vec![
+        row(
+            "self.review.verdict",
+            DAY0,
+            json!({"branch": "self/b", "head": "h", "reviewer": "fable (claude-fable-5-2)",
+                   "verdict": "accept", "planted_revert": "test-only", "proof_check": "reading"}),
+        ),
+        row(
+            "self.joined",
+            DAY0 + 1,
+            json!({"item": "tsk", "branch": "self/b", "head": "h", "merge": "4a1c9e0b77",
+                   "gate": "green", "why": "a thing", "undo": "u"}),
+        ),
+    ];
+    let said = notice_text(&rows, &waits()).expect("something landed");
+    let want = "review (fable) ✔, only tests changed, so the reviewer checked it by reading ·";
+    assert!(said.contains(want), "{said}");
+    assert!(!said.contains("planted revert"), "{said}");
+}

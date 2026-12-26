@@ -2,7 +2,7 @@
 
 The size of Theseus's code and of what it builds. Written by `scripts/stats.py`; do not edit it by hand.
 
-Counted at the merge of cad7d04f into 54343afc, over every file git tracks:
+Counted at the merge of 3420b987 into 32eebdb9, over every file git tracks:
 
 - **Code**: a line that is not blank and not only comment (code with a comment after it is code). **Test code**: a file in a directory, or with a name (before its first dot), that is `test`, `tests`, `fixtures`, `benches`, `test_…`, `tests_…`, `…_test` or `…_tests`; files named `*.test.*`; and Rust's `#[cfg(test)] mod … { … }` blocks.
 - **Comments**: `//`, `///`, `//!` and `/* … */` (nested, in Rust) in Rust, TypeScript, JavaScript, C and CSS; in Python, comment tokens and triple-quoted strings that begin a statement (read with Python's own tokenizer); in shell, a `#` that begins a word outside quotes. A marker inside a string literal is not a comment.
@@ -19,13 +19,13 @@ Counted at the merge of cad7d04f into 54343afc, over every file git tracks:
 | crates/theseus-aws | 3,179 | 2,303 | 549 |
 | crates/theseus-aws-catalog | 5,996 | 1,394 | 644 |
 | crates/theseus-aws-guard | 2,861 | 1,522 | 323 |
-| crates/theseus-core | 345,786 | 389,334 | 117,489 |
+| crates/theseus-core | 345,818 | 389,470 | 117,518 |
 | crates/theseus-discord | 41,126 | 54,908 | 13,487 |
 | crates/theseus-exam | 5,409 | 3,236 | 1,248 |
 | crates/theseus-files | 2,377 | 682 | 297 |
 | crates/theseus-follow | 657 | 875 | 283 |
 | crates/theseus-google | 3,700 | 903 | 342 |
-| crates/theseus-index | 12,447 | 6,578 | 3,028 |
+| crates/theseus-index | 12,447 | 6,585 | 3,036 |
 | crates/theseus-judge | 14,141 | 13,617 | 5,176 |
 | crates/theseus-kernel | 15,460 | 16,369 | 6,560 |
 | crates/theseus-lsp | 4,198 | 1,919 | 955 |
@@ -33,7 +33,7 @@ Counted at the merge of cad7d04f into 54343afc, over every file git tracks:
 | crates/theseus-mcp | 6,375 | 2,998 | 1,175 |
 | crates/theseus-memory | 729 | 806 | 380 |
 | crates/theseus-ontology | 3,618 | 4,160 | 960 |
-| crates/theseus-protocol | 25,656 | 10,102 | 9,786 |
+| crates/theseus-protocol | 25,658 | 10,102 | 9,786 |
 | crates/theseus-root-install | 844 | 640 | 179 |
 | crates/theseus-sandbox | 2,891 | 3,616 | 1,645 |
 | crates/theseus-sim | 19,424 | 3,991 | 4,152 |
@@ -45,7 +45,7 @@ Counted at the merge of cad7d04f into 54343afc, over every file git tracks:
 | deploy/ | 34 | 0 | 7 |
 | infra/ | 554 | 1,432 | 193 |
 | scripts/ | 10,428 | 9,472 | 3,748 |
-| **Total** | **742,593** | **717,733** | **239,734** |
+| **Total** | **742,627** | **717,876** | **239,771** |
 | vendor/ (third-party, not in the total) | 12,719 | 1,166 | 3,154 |
 
 ## Build sizes

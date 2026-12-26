@@ -64,12 +64,17 @@ pub fn title_of(why: &str, item: &str) -> String {
 /// How everything Theseus writes on GitHub ends.
 pub const BY: &str = "*— written by Theseus*";
 
+/// How a change was proved before it was sent: by a test that fails without its fix; or, for one that changes test files
+/// alone and so has no fix to take out (`planted::Outcome::TestOnly`), by nothing a run can show.
+const PROVED: &str = "a test in this change fails, or no longer builds, when the fix is taken out";
+const READ: &str = "it changes tests alone, so it had no fix to take out and no run could prove it";
+
 /// The pull request's text: what was wrong and what changed, how it was checked, whose yes it had, who wrote it.
 fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> String {
     format!(
         "{said}Theseus found this fault in its own work and wrote the fix.\n\n\
          - Size: {files} file(s){size}.\n\
-         - Checked before it was sent: a test in this change fails, or no longer builds, when the fix is taken out; \
+         - Checked before it was sent: {PROVED}; \
          the project's gate passed on the change; a second model read the change and accepted it.\n\
          - Written against {base}.\n\n{yes}\n\n{BY}",
         said = match said {
@@ -100,7 +105,7 @@ pub fn with_review(s: &Sending, review: &str) -> String {
 /// The texts' own words, with nothing of a change in them.
 pub fn template() -> String {
     format!(
-        "{} {}",
+        "{} {} {READ}",
         text_of("", 0, "", "", true),
         text_of("", 0, "", "", false)
     )
@@ -203,6 +208,10 @@ pub fn make(p: &Place, main: &str, of: &Of<'_>) -> Result<Sending> {
     // plain cut: a commit's first digits
     let short = base.get(..12).unwrap_or(&base);
     let text = text_of(&said.unwrap_or_default(), files, &size, short, of.ours);
+    let text = match names.lines().all(super::super::planted::is_test_path) {
+        true => text.replace(PROVED, READ),
+        false => text,
+    };
     // The change's own time, in no zone: a clock would make each asking another commit.
     let at = p.git_ok(&p.repo, &["show", "-s", "--format=%ct", head])?;
     let mut parents = vec![];

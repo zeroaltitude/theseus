@@ -9,7 +9,7 @@ tests run again. A Rust test asks this of both (tests_planted_script.rs).
     planted.py            exit 0: they passed with the fix, and one of those that passed failed without it
                           1: they do not show the fix. They pass without it, or do not pass with it
                           2: without the fix they are not built, or do not start, which shows only that they name it
-                          3: the change brings no test that could be asked
+                          3: the change brings no test that could be asked, or changes tests alone: there is no fix to take out
     $PLANTED_LEFT_OUT: a filter of nextest's, of the tests that this machine cannot run.
     planted.py --only-undo   undo, print the tests' names, and run nothing
 
@@ -230,6 +230,9 @@ def main():
         return 3
     if set(with_it) != {PASSED}:
         return 1
+    if all(is_test_path(path) for _, path in files):
+        print("it changes tests alone: there is no fix to take out", flush=True)
+        return 3
     undo(files)
     without, _ = came_to(rust, others, each)
     print("without the fix:", ", ".join(without), flush=True)

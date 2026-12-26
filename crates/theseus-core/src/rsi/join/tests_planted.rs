@@ -263,6 +263,89 @@ fn no_test_run_with_the_fix_undone_is_unbuilt_not_proved_and_not_passed() {
     assert!(!why.contains("still pass"), "{why}");
 }
 
+/// A tests file as it was, and repaired: the same assertion, over a value that no longer varies.
+const SHAKY: &str = "#[test]\nfn the_fix_holds() { assert_eq!(super::read::f(), now()); }\n";
+const STEADY: &str = "#[test]\nfn the_fix_holds() { assert_eq!(super::read::f(), 1); }\n";
+
+/// A change to `files` over a base that holds [`SHAKY`], through runs that come to `runs`: the
+/// outcome, and how many times the tests ran.
+fn repaired(files: &[(&str, &str)], runs: &[Ran]) -> (Outcome, usize) {
+    let f = fixture();
+    let (base, head) = commits(
+        &f,
+        &[
+            ("src/backlog.rs", HEAD_BACKLOG),
+            ("src/backlog/read.rs", "pub fn f() -> u32 { 1 }\n"),
+            (TEST_FILE, SHAKY),
+        ],
+        files,
+    );
+    let says = Says::new(runs);
+    let o = planted::run(&f.place, &says, "self/x", &base, &head).unwrap();
+    let ran = says.seen.lock().unwrap().len();
+    (o, ran)
+}
+
+/// A change to test files alone has no fix to undo: it is not proved, and not rejected for it
+/// either, and its tests are not run a second time over the same tree.
+#[test]
+fn a_change_to_test_files_alone_is_left_to_the_reviewer() {
+    let (o, ran) = repaired(&[(TEST_FILE, STEADY)], &[Ran::Passed]);
+    assert_eq!(o.name(), "test-only", "{o:?}");
+    assert_eq!(o.reason(), None, "a reviewer is asked");
+    assert!(!o.proved(), "no run proved it");
+    assert_eq!(ran, 1);
+}
+
+/// It still has to pass on its own head, and to add or change a test.
+#[test]
+fn a_change_to_test_files_alone_still_needs_a_test_that_passes() {
+    let (o, _) = repaired(&[(TEST_FILE, STEADY)], &[Ran::Failed]);
+    assert_eq!(o.name(), "base-red", "{o:?}");
+    assert!(o.reason().is_some());
+    let (o, ran) = repaired(&[("src/tests_helper.rs", "pub fn now() {}\n")], &[]);
+    assert_eq!((o.name(), ran), ("no-tests", 0), "{o:?}");
+    assert!(o.reason().is_some());
+}
+
+/// Any other changed file, a document too, and the revert decides: tests that pass without the
+/// change are a rejection.
+#[test]
+fn one_other_file_and_the_revert_decides() {
+    for other in [
+        ("src/backlog/read.rs", "pub fn f() -> u32 { 1 + 0 }\n"),
+        ("docs/notes.md", "a note\n"),
+    ] {
+        let (o, ran) = repaired(&[(TEST_FILE, STEADY), other], &[Ran::Passed, Ran::Passed]);
+        assert_eq!((o.name(), ran), ("passed", 2), "{other:?}: {o:?}");
+        assert!(o.reason().unwrap().starts_with("unproved"), "{other:?}");
+    }
+}
+
+/// What is sent of a change to test files alone does not say that a test fails without its fix:
+/// there was none to take out. One other file, and it says so as it did.
+#[test]
+fn what_is_sent_of_a_test_only_change_claims_no_failing_test() {
+    let (proved, read) = ("a test in this change fails", "it changes tests alone");
+    let note = ("docs/notes.md", "a note\n");
+    for (other, says, never) in [(None, read, proved), (Some(note), proved, read)] {
+        let f = fixture();
+        let files: Vec<_> = [(TEST_FILE, STEADY)].into_iter().chain(other).collect();
+        let (base, head) = commits(&f, &[(TEST_FILE, SHAKY)], &files);
+        let of = super::contribute::sending::Of {
+            head: &head,
+            why: "self: a test repaired",
+            item: "",
+            by: ("A Builder", "builder@example.org"),
+            ours: true,
+            on: None,
+        };
+        let s = super::contribute::sending::make(&f.place, &base, &of).unwrap();
+        assert!(s.text.contains(says), "{other:?}: {}", s.text);
+        assert!(!s.text.contains(never), "{other:?}: {}", s.text);
+    }
+}
+
 /// The ordinary cases are what they were.
 #[test]
 fn the_ordinary_outcomes_are_unchanged() {

@@ -72,6 +72,9 @@ class Planted(Case):
             ("a file with no test in it", 3, {**FIX, "test_sail.py": "nothing = 1\n"}),
             ("a test, and a file with none", 0, {**FIX, "test_sail.py": FAILS, "tests/__init__.py": ""}),
             ("no test", 3, FIX),
+            ("tests alone", 3, {"test_sail.py": passes}),
+            ("tests alone, and they fail", 1, {"test_sail.py": broken}),
+            ("tests and a document", 1, {"test_sail.py": passes, "notes.md": "x\n"}),
         ):
             with self.subTest(what=what):
                 code, out = self.planted(files)

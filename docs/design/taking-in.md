@@ -20,7 +20,7 @@ run before it.
 | `guard` | **main's** copy of the keel guard reads the merge, and names what is guarded. Nothing of the change is run in this job |
 | `build` | the lock file names every package the manifests ask for (else cargo would pick one, here and on every machine after it); the test programs, built once, as one file for the parts; the checks that need them |
 | `suite, part N` | a quarter of the suite each. What a stock runner cannot run is in `scripts/ci/left-out.txt`, by name and with why, and is said in each run |
-| `the fix taken out` | the change's own tests pass, and one that passed runs and fails once everything but the tests is undone (`planted.py`, the join's planted revert). A test that is not built or does not start then shows nothing |
+| `the fix taken out` | the change's own tests pass, and one that passed runs and fails once everything but the tests is undone (`planted.py`, the join's planted revert). A test that is not built or does not start then shows nothing. Skipped for a change that brings no test, or tests alone: it has no fix to take out |
 | `full gate` | all of the above but the last |
 
 It is `pull_request` and never `pull_request_target`; the token reads; no secret is named, and the guard finds a workflow that gains any of

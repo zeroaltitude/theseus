@@ -11,7 +11,7 @@ use std::path::Path;
 use theseus_core::node::{Attachment, AttachmentContent, Node};
 
 use crate::proto::QueryParams;
-use crate::tender::Tender;
+use crate::tender::{Config, Tender};
 use crate::tests::{settle, Rig};
 
 /// An invented marker, in the fixture's text alone.
@@ -464,14 +464,20 @@ fn a_real_digest_still_reads_its_blob() {
 }
 
 /// The measure the schema bump's rebuild asks for (theseus-ectzg): the same
-/// path a rebuild takes (a fresh index, ingest from the WAL's start), over
-/// 3,000 nodes of about 400 bytes, timed and printed as nodes per second.
+/// path a rebuild takes (a fresh index, ingest from the WAL's start, the
+/// tender's own batch size), over 3,000 nodes of about 400 bytes, timed and
+/// printed as nodes per second.
 /// The rig's vectors are off, so this is the BM25 and entity ingest alone.
-/// Measured on a 4-core VM, vectors off: 3,000 nodes in 2.61 s, about 1,150 nodes/s (one run). nextest hides the printed figure on a pass;
-/// run with `--no-capture` to see it.
+/// The rig's own 16 KiB batches would commit, and its 4 KiB log segments roll,
+/// and so fsync, over and over here: the time would then be the disk's, and on
+/// a busy one it can pass the runner's limit for a test. So the log has its
+/// own segment size too, and the commits are counted.
+/// Measured on 16 cores, a debug build, vectors off: 3,000 nodes in 0.40 s
+/// (one run). nextest hides the printed figure on a pass; run with
+/// `--no-capture` to see it.
 #[test]
 fn bench_a_backfill_from_the_wals_start() {
-    let rig = Rig::new();
+    let rig = Rig::of(theseus_store::WalConfig::default().segment_bytes);
     let nodes: Vec<Node> = (0..3000)
         .map(|n| {
             Node::user_with(
@@ -486,14 +492,18 @@ fn bench_a_backfill_from_the_wals_start() {
     for chunk in nodes.chunks(100) {
         rig.put(chunk);
     }
-    let mut t = rig.open();
+    let mut cfg = rig.cfg(&rig.index);
+    cfg.batch_bytes = Config::new(&rig.store, &rig.index).batch_bytes;
+    let mut t = Tender::open(cfg).unwrap();
     let started = std::time::Instant::now();
     settle(&mut t);
     let secs = started.elapsed().as_secs_f64();
-    let indexed = t.shared().status().nodes_indexed;
+    let status = t.shared().status();
+    let indexed = status.nodes_indexed;
     println!(
         "backfill: {indexed} nodes in {secs:.2} s = {:.0} nodes/s",
         indexed as f64 / secs
     );
     assert_eq!(indexed, 3000);
+    assert_eq!(status.commits, 1, "one batch holds the whole backfill");
 }

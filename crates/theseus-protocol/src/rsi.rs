@@ -79,7 +79,9 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
               planted revert's result: `failed` (a test failed without the fix), `build-broke` \
               (only the build failed without it, so the reviewer was told to check the test \
               itself, and the row's optional `proof_check` says how it did: by reading, \
-              `reading`, or, once a reviewer can run an experiment in the sandbox, `running`), `passed`, `no-tests`, \
+              `reading`, or, once a reviewer can run an experiment in the sandbox, `running`), \
+              `test-only` (it changes test files alone, so there was nothing to undo and the \
+              reviewer read it), `passed`, `no-tests`, \
               `base-red`, `not-found`, `unbuilt` or `not-run`.",
     },
     SelfRowKind {
