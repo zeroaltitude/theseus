@@ -67,8 +67,17 @@ async fn joined_saying(
     runs: &[Ran],
     review: Review,
 ) -> (super::Pass, Vec<Ask>, Vec<serde_json::Value>) {
+    joined_of(PROVED, runs, review).await
+}
+
+/// [`joined_saying`], of a branch that changes `files`.
+async fn joined_of(
+    files: &[(&str, &str)],
+    runs: &[Ran],
+    review: Review,
+) -> (super::Pass, Vec<Ask>, Vec<serde_json::Value>) {
     let r = rig(SelfMode::Act);
-    r.seed("trim-the-sails", PROVED, SONNET);
+    r.seed("trim-the-sails", files, SONNET);
     let keeps = Arc::new(Keeps(Mutex::default(), review));
     let seams = Seams {
         reviewer: keeps.clone(),
@@ -213,6 +222,53 @@ async fn a_build_broke_accept_that_does_not_say_it_read_is_a_reject() {
         );
         assert_eq!(rows[0]["reasons"][1], "it looks fine");
     }
+}
+
+/// A branch that changes a test file and nothing else.
+const TEST_ONLY: &[(&str, &str)] = &[("tests/fix.sh", "true\n")];
+
+/// No run can prove a change to test files alone: the reviewer is asked, told so and told what to
+/// reject, and its accept stands when it says it checked by reading.
+#[tokio::test]
+async fn a_change_to_test_files_alone_is_judged_by_a_reviewer_who_reads() {
+    let read = saying(true, Some(Checked::Reading), READ_IT);
+    let (pass, asks, rows) = joined_of(TEST_ONLY, &[Ran::Passed], read).await;
+    assert_eq!(asks.len(), 1, "{rows:?}");
+    assert_eq!(pass.reviewed[0].1, "accept");
+    assert_eq!(rows[0]["planted_revert"], "test-only");
+    assert_eq!(rows[0]["proof_check"], "reading");
+    let said = review::prompt(&asks[0]);
+    assert!(said.contains(&asks[0].proof), "{said}");
+    for want in [
+        "it was not, by any run",
+        "touches test files only (tests/fix.sh)",
+        "do NOT build or run this change's code",
+        "the assertion that still fails when the code under test is wrong",
+        "Reject if the fault may be in the code under test",
+        "if a test now holds less than it did",
+        "if it only waits longer",
+        "an accept without `checked` does not count",
+    ] {
+        assert!(asks[0].proof.contains(want), "{want}: {}", asks[0].proof);
+    }
+}
+
+/// An accept of one that does not say it read is a reject, and so is the reviewer's own no.
+#[tokio::test]
+async fn a_test_only_accept_that_does_not_say_it_read_is_a_reject() {
+    for checked in [Some(Checked::Running), None] {
+        let said = saying(true, checked, "it looks fine");
+        let (pass, _, rows) = joined_of(TEST_ONLY, &[Ran::Passed], said).await;
+        assert_eq!(pass.reviewed[0].1, "reject");
+        assert!(rows[0].get("proof_check").is_none(), "{:?}", rows[0]);
+        let first = rows[0]["reasons"][0].as_str().unwrap();
+        assert!(first.contains("touches test files only"), "{first}");
+        assert_eq!(rows[0]["reasons"][1], "it looks fine");
+    }
+    let no = saying(false, Some(Checked::Reading), "it hides a fault");
+    let (pass, _, rows) = joined_of(TEST_ONLY, &[Ran::Passed], no).await;
+    assert_eq!(pass.reviewed[0].1, "reject");
+    assert_eq!(rows[0]["reasons"][0], "it hides a fault");
 }
 
 /// An accept of a proof that was a failing test needs no such word and records none; the experiment counts only

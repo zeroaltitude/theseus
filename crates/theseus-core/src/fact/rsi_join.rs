@@ -28,13 +28,14 @@ pub struct SelfReviewVerdict {
     pub verdict: String,
     /// The planted revert's result: `failed` (a test failed without the fix: proved),
     /// `build-broke` (only the build failed without it: proved by a test that no longer compiles,
-    /// which the reviewer is told to check), `passed` (unproved), `no-tests`, `base-red`,
+    /// which the reviewer is told to check), `test-only` (it changes test files alone, so there was
+    /// nothing to undo and the reviewer is told to read it), `passed` (unproved), `no-tests`, `base-red`,
     /// `not-found`, `unbuilt`, or `not-run`.
     pub planted_revert: String,
     /// How the reviewer checked a `build-broke` proof: `reading` (it named a test and assertion
     /// from the diff, which is all a reviewer can do for now), or `running` (it broke the fix's
     /// behaviour in a copy and saw a test fail, which is recorded only once a reviewer can do that
-    /// in the sandbox). Absent for any other proof, and for a reply that said neither.
+    /// in the sandbox); a `test-only` change is checked by `reading`. Absent for any other proof, and for a reply that said neither.
     pub proof_check: Option<String>,
     /// What the reviewer said of each test the change removes or changes (issue 174). A row from before it has no such
     /// field (`join::unproven_accept`).

@@ -24,7 +24,8 @@
 //!    session's last target): the same model, an unknown builder or an
 //!    unknown profile is `refused`, with its reason. The planted revert
 //!    ([`planted`], code, not the reviewer) runs first: unproved is a
-//!    reject, and no reviewer is paid. Then the check turn ([`review`]).
+//!    reject, and no reviewer is paid; a change to test files alone has no
+//!    fix to undo, and is read. Then the check turn ([`review`]).
 //!    One `self.review.verdict` row; on a reject the branch stays and the
 //!    item goes back to the backlog (`proposed`, the reasons in its
 //!    evidence) in the row's frame.

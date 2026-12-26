@@ -27,7 +27,9 @@ pub fn rules(tries: u32) -> String {
          holds your other modules: the review keeps that line, and only that line, when it \
          undoes the rest. A test that only stops compiling without your change is weaker proof \
          and the review looks for an assertion, so a new test should assert what your change \
-         changes.\n\
+         changes. A change to test files alone has nothing to undo: the review reads it instead, \
+         so say in your why what was wrong with the test and what puts it right. Any other file \
+         in it, a document included, and it needs a test that fails without that file's change.\n\
          3. Run the tests your change touches from your tree with proc.run, for example \
          `scripts/routine-test.sh -p <crate> -E 'test(<module>)'`: it runs them as the gate does, \
          each in a process of its own. A plain cargo test puts many tests in one process, \

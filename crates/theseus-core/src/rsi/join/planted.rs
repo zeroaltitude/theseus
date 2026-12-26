@@ -13,6 +13,12 @@
 //! Inline tests in a non-test file go with the revert, so they cannot prove
 //! it: a branch whose only tests are inline is `no-tests`.
 //!
+//! A branch that changes test files and nothing else has no fix to undo, so no run can prove it
+//! ([`Outcome::TestOnly`]): a test repaired because it failed for a reason of its own is one. It is
+//! neither proved nor rejected here. The model review is told what to look for, and its accept
+//! counts only when it says it checked by reading (`proof_check`). One other changed path, a
+//! document included, and the branch is held to the revert as any is.
+//!
 //! What only makes a test file part of the build stays. A new tests file needs
 //! one declaring line in a non-test file (`#[cfg(test)]` / `mod tests_x;`), and
 //! undoing that file would take the line with the fix and leave the tests not
@@ -70,6 +76,8 @@ pub enum Outcome {
     BuildBroke { tests: Vec<String> },
     /// Every test passed with the fix undone: unproved.
     Passed { tests: Vec<String> },
+    /// Every path it changes is a test file, so there was nothing to undo: a reviewer reads it.
+    TestOnly { tests: Vec<String> },
     /// The branch has no new or changed test to run.
     NoTests,
     /// Its tests do not pass on its own head.
@@ -87,6 +95,7 @@ impl Outcome {
             Outcome::Failed { .. } => "failed",
             Outcome::BuildBroke { .. } => "build-broke",
             Outcome::Passed { .. } => "passed",
+            Outcome::TestOnly { .. } => "test-only",
             Outcome::NoTests => "no-tests",
             Outcome::BaseRed { .. } => "base-red",
             Outcome::NotFound { .. } => "not-found",
@@ -155,14 +164,28 @@ impl Outcome {
                  accept without `checked` does not count.",
                 tests.join(", ")
             )),
+            Outcome::TestOnly { tests } => Some(format!(
+                "How it was proved: it was not, by any run. The change touches test files only ({}), so \
+                 there was no fix to undo and nothing shows that a test fails without it. You are the \
+                 one who judges it, by reading: do NOT build or run this change's code in order to check \
+                 it. Name among your reasons what was wrong with each test it repairs, or what a new test \
+                 holds that nothing held before; the lines of the diff that put it right; and the \
+                 assertion that still fails when the code under test is wrong. Reject if the fault may \
+                 be in the code under test and not in the test, if a test now holds less than it did (an \
+                 assertion dropped or loosened, a case taken out, a skip), if it only waits longer or \
+                 tries again where a way that does not depend on time exists, or if you cannot name all \
+                 of these. Answer `checked: reading` on your form: an accept without `checked` does not \
+                 count.",
+                tests.join(", ")
+            )),
             _ => None,
         }
     }
 
-    /// Why it does not prove the branch, in a sentence.
+    /// Why the branch is rejected with no reviewer asked, in a sentence; none when one is to read it.
     pub fn reason(&self) -> Option<String> {
         match self {
-            Outcome::Failed { .. } | Outcome::BuildBroke { .. } => None,
+            Outcome::Failed { .. } | Outcome::BuildBroke { .. } | Outcome::TestOnly { .. } => None,
             Outcome::Passed { tests } => Some(format!(
                 "unproved: with every non-test change undone, its tests still pass ({})",
                 tests.join(", ")
@@ -684,7 +707,7 @@ pub fn run(p: &Place, tests: &dyn Tests, branch: &str, base: &str, head: &str) -
             Ran::NoneRan => return Ok(Outcome::NotFound { tests: names }),
         }
         if undo_fix(p, &t, base, &paths)?.is_empty() {
-            return Ok(Outcome::Passed { tests: names });
+            return Ok(Outcome::TestOnly { tests: names });
         }
         let (ran, tail) = tests.run(p, &t, &names)?;
         Ok(match ran {
