@@ -71,3 +71,36 @@ impl Fact for SelfContributed {
         say.line(Approval, format!("Self-contribute: {}.", self.what()));
     }
 }
+
+/// Somebody else's pull request that main holds by the maintainer's yes (issue 180): `self.taken`.
+pub struct SelfTaken {
+    pub number: u64,
+    /// The commit that was offered.
+    pub head: String,
+    /// The signed merge main moved to.
+    pub merge: String,
+    pub url: String,
+}
+
+impl SelfTaken {
+    fn what(&self) -> String {
+        // plain cut: a commit's first digits
+        let at = self.merge.get(..12).unwrap_or(&self.merge);
+        format!(
+            "somebody's pull request #{} was taken onto main as {at}",
+            self.number
+        )
+    }
+}
+
+impl Fact for SelfTaken {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::SelfTaken);
+
+    fn row(&self) -> Value {
+        json!({"number": self.number, "head": self.head, "merge": self.merge, "url": self.url, "what": self.what()})
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        say.line(Approval, format!("Self-takes: {}.", self.what()));
+    }
+}

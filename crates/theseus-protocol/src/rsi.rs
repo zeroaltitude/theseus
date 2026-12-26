@@ -240,6 +240,12 @@ pub const SELF_ROWS: &[SelfRowKind] = &[
               asked of it.",
     },
     SelfRowKind {
+        name: "self.taken",
+        fields: &["number", "head", "merge", "url"],
+        doc: "Somebody else's pull request that the maintainer said yes to (issue 180): the commit that was \
+              offered, and the signed merge main moved to once the public gate was green on it.",
+    },
+    SelfRowKind {
         name: "self.halted",
         fields: &["by", "place"],
         doc: "The kill switch thrown: every self step stops before its next phase.",

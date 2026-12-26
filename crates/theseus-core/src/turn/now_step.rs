@@ -299,6 +299,9 @@ impl TurnRunner {
     /// Every part, each by its own renderer, as the turn's first compile sees it.
     pub(super) async fn now_rendered(&self, t: &Turn<'_>, session: &SessionRecord) -> Rendered {
         let mut r = Rendered::default();
+        if self.input_alone(&session.session_id) {
+            return r;
+        }
         r.set(Name::Env, self.env_text(t).await);
         // DEFCON as the tender holds it now: fixed strings and the level's own words, nothing from outside. One of
         // the tail's facts, beside the date: `[project] tail_facts` carries both or neither (no key of its own).

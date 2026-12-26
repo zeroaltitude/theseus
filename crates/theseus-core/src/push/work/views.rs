@@ -313,9 +313,10 @@ impl WorkBoard {
             .filter(|r| !r.is_empty())
             .or_else(|| ai.detail.clone());
         let asked = crate::ask::input_of(a);
+        let choices = crate::ask::choices_in(a);
         let kind = if budget {
             QuestionKind::Budget
-        } else if asked.is_some() {
+        } else if asked.is_some() || !choices.is_empty() {
             QuestionKind::Ask
         } else if tool == crate::extend::ACK {
             QuestionKind::Extension
@@ -348,7 +349,7 @@ impl WorkBoard {
             may_answer: true,
             tool: Some(tool),
             asked_at_ms: a.planned_at_ms,
-            choices: asked.as_ref().map(|i| i.choices()).unwrap_or_default(),
+            choices,
         };
         q.options = answer_options(&q);
         let mut v = blank(&a.correlation_id, WorkKind::Question, a.planned_at_ms);

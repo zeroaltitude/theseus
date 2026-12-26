@@ -80,6 +80,7 @@ pub mod scratch;
 mod stats;
 mod stats_tree;
 pub(crate) mod stopped_planted;
+pub(crate) mod takes;
 mod tender;
 #[cfg(test)]
 pub(crate) mod tests;
@@ -107,6 +108,8 @@ mod tests_planted;
 mod tests_planted_killed;
 #[cfg(test)]
 mod tests_planted_real;
+#[cfg(test)]
+mod tests_planted_script;
 #[cfg(test)]
 mod tests_proof_kind;
 #[cfg(test)]
@@ -171,6 +174,10 @@ pub struct Seams {
     pub fixer: Arc<dyn fix::Fixer>,
     /// Reads what was said on a pull request (issue 160).
     pub talk: Arc<dyn contribute::talk::Reader>,
+    /// Reads what others offer to the project (issue 180).
+    pub takes: Arc<dyn takes::reader::Reader>,
+    /// Makes a case up for a report (issue 180).
+    pub teller: Arc<dyn contribute::report::Teller>,
     pub lock_wait: Duration,
     pub lock_every: Duration,
     /// Called with each phase's name before its gate is asked.
@@ -192,6 +199,8 @@ impl Default for Seams {
             installer: Arc::new(install::Systemd),
             fixer: Arc::new(fix::turns::Turns),
             talk: Arc::new(contribute::talk::ReadTurn),
+            takes: Arc::new(takes::reader::Turn),
+            teller: Arc::new(contribute::report::TellTurn),
             lock_wait: Duration::from_secs(2 * 3600),
             lock_every: Duration::from_secs(30),
             on_phase: None,

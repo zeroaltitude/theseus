@@ -24,7 +24,7 @@ use crate::session::SessionRecord;
 use crate::turn::OPERATOR;
 
 /// The question's name.
-pub const ACK: &str = "self.contribute.ack";
+pub const ACK: &str = theseus_protocol::work::ask::OWN_CARD;
 /// The name of the card a join asked before there was one road (issue 172). One that waits is ended at the first pass
 /// after the update, and the change is asked about anew: that card named other content.
 const OLD_ACK: &str = "self.publish.ack";
@@ -43,6 +43,11 @@ pub const AGENT_REFUSAL: &str =
 pub const NOT_THE_PRESS: &str =
     "this change touches what is protected, and your yes to it is the keel's acknowledgement for this commit: \
      only your own press on its card in your DM answers it yes";
+
+/// What words in a chat are told, on a card with numbered answers: some of them are said in public under his name, or move main.
+pub const BY_PRESS: &str =
+    "this card has answers of its own, and what they do is public: only the owner's own press on one of them answers it, or \
+     `theseus answer` with its number in his own terminal";
 
 /// Whether `tool` is one of these questions.
 pub fn is(tool: &str) -> bool {
@@ -102,10 +107,35 @@ pub enum Ask {
         of: Vec<String>,
         text: String,
     },
+    /// What becomes of somebody else's pull request or report (issue 180): one of `offers`, by its number.
+    Theirs {
+        /// The account that would speak.
+        login: String,
+        root: String,
+        what: crate::rsi::join::takes::book::Kind,
+        number: u64,
+        url: String,
+        /// What was read of it: with anything else there, nothing here is done.
+        seen: String,
+        /// Which asking this is: an answer to one is none to the next, though it reads the same.
+        round: u64,
+        offers: Vec<crate::rsi::join::takes::Offer>,
+    },
+    /// Say on the report `url`, which tells of this fault already, that it is seen here too.
+    MeToo {
+        login: String,
+        root: String,
+        number: u64,
+        url: String,
+        seen: String,
+    },
     /// The long parts of the setup's plan of this id.
     Setup { id: String },
     /// Open an issue on the root with exactly this.
     Report {
+        /// The account that would speak; none on a card of before there were two to tell apart.
+        #[serde(default)]
+        login: String,
         root: String,
         title: String,
         text: String,
@@ -161,6 +191,20 @@ pub struct Card {
     pub no: String,
 }
 
+fn key_of(what: &str, branch: &str) -> String {
+    format!("{ASKED}{what}.{branch}")
+}
+
+impl Ask {
+    /// The answers of a card that has more than a yes and a no.
+    fn choices(&self) -> Vec<String> {
+        match self {
+            Self::Theirs { offers, .. } => offers.iter().map(|o| o.label().to_string()).collect(),
+            _ => vec![],
+        }
+    }
+}
+
 impl Card {
     /// Where the question last asked of this kind for this branch is kept.
     pub(super) fn asked_key(&self) -> String {
@@ -171,8 +215,10 @@ impl Card {
             Ask::Answer { .. } => "answer",
             Ask::Setup { .. } => "setup",
             Ask::Report { .. } => "report",
+            Ask::MeToo { .. } => "me_too",
+            Ask::Theirs { .. } => "theirs",
         };
-        format!("{ASKED}{kind}.{}", self.branch)
+        key_of(kind, &self.branch)
     }
 }
 
@@ -232,9 +278,33 @@ impl Core {
         Ok(rec)
     }
 
+    /// The question that was asked last of the kind `what` for `branch`, if it `is` the one looked for and has not ended with no answer:
+    /// asked in one frame with its key, it is found again after a stop before anything else had it.
+    pub(in crate::rsi::join) fn contribute_last(
+        &self,
+        what: &str,
+        branch: &str,
+        is: impl Fn(&Ask) -> bool,
+    ) -> Result<Option<String>> {
+        let Some(id) = self.store.get_meta::<String>(&key_of(what, branch))? else {
+            return Ok(None);
+        };
+        let asks = self.kernel.action(&id)?.as_ref().and_then(ask_of);
+        let there = asks.is_some_and(|a| is(&a)) && self.contribute_stands(&id)? != Stands::Ended;
+        Ok(there.then_some(id))
+    }
+
+    /// The question last asked of these kinds for `branch` is over, and is not found again.
+    pub(super) fn contribute_let_go(&self, kinds: &[&str], branch: &str) -> Result<()> {
+        for what in kinds {
+            self.store.put_meta(&key_of(what, branch), &String::new())?;
+        }
+        Ok(())
+    }
+
     /// The question that asks `card` already, waiting or answered yes: one that was asked when Theseus stopped, before the
     /// book had it.
-    pub(super) fn contribute_asked(&self, card: &Card) -> Result<Option<String>> {
+    pub(in crate::rsi::join) fn contribute_asked(&self, card: &Card) -> Result<Option<String>> {
         let Some(id) = self.store.get_meta::<String>(&card.asked_key())? else {
             return Ok(None);
         };
@@ -277,24 +347,29 @@ impl Core {
         let all = self.kernel.pending_confirms()?;
         for a in all.iter().filter(|a| a.tool == OLD_ACK) {
             let why = "Theseus's fixes go by another road now; a new card asks";
-            self.contribute_settle(a, false, Some(why), (SUPERSEDED, SUPERSEDED), None)?;
+            self.contribute_settle(a, false, Some(why), (SUPERSEDED, SUPERSEDED), (None, None))?;
         }
         Ok(())
     }
 
     /// Ask `card`: its question's id.
-    pub(super) fn contribute_ask(&self, card: &Card) -> Result<String> {
+    pub(in crate::rsi::join) fn contribute_ask(&self, card: &Card) -> Result<String> {
         let rec = self.publish_session()?;
         let exec = rec
             .execution_id
             .clone()
             .context("the publish session has no execution")?;
+        let mut args = json!({
+            "what": card.ask, "question": card.question, "branch": card.branch, "head": card.head, "item": card.item,
+            "title": card.title, "protected": card.protected, "yes": card.yes, "no": card.no,
+        });
+        let choices = card.ask.choices();
+        if !choices.is_empty() {
+            args["choices"] = json!(choices);
+        }
         let proposal = Proposal {
             tool: ACK.into(),
-            args: json!({
-                "what": card.ask, "question": card.question, "branch": card.branch, "head": card.head, "item": card.item,
-                "title": card.title, "protected": card.protected, "yes": card.yes, "no": card.no,
-            }),
+            args,
             resource: Some(format!("self-contribute:{}", card.branch)),
             policy_context: json!({}),
         };
@@ -337,27 +412,39 @@ impl Core {
         })
     }
 
-    /// End the question `id`, still waiting, because what it asked is not what would be done any more.
-    pub(super) fn contribute_supersede(&self, id: &str, why: &str) -> Result<()> {
-        if self.contribute_stands(id)? != Stands::Waiting {
-            return Ok(());
+    /// End the question `id`, still waiting, because what it asked is not what would be done any more. False when he answered it
+    /// first.
+    pub(in crate::rsi::join) fn contribute_supersede(&self, id: &str, why: &str) -> Result<bool> {
+        match self.contribute_stands(id)? {
+            Stands::Waiting => {}
+            Stands::Ended => return Ok(true),
+            Stands::Yes(_) | Stands::No => return Ok(false),
         }
-        match self.kernel.action(id)? {
-            Some(a) => self.contribute_settle(&a, false, Some(why), (SUPERSEDED, SUPERSEDED), None),
-            None => Ok(()),
+        if let Some(a) = self.kernel.action(id)? {
+            let by = (SUPERSEDED, SUPERSEDED);
+            self.contribute_settle(&a, false, Some(why), by, (None, None))?;
         }
+        Ok(true)
     }
 
     /// `Err` when `who` may not say yes to `a`: an agent's process never may, and a card that names guarded parts
     /// takes the owner's own press in the DM alone, as the publish card does (issue 111).
-    pub(crate) fn judge_contribute(&self, a: &Action, who: &Answerer, approve: bool) -> Result<()> {
+    pub(crate) fn judge_contribute(
+        &self,
+        a: &Action,
+        who: &Answerer,
+        approve: bool,
+        typed: bool,
+    ) -> Result<()> {
         let protected = (a.proposal.as_ref())
             .and_then(|p| p.args["protected"].as_str())
             .is_some_and(|t| !t.trim().is_empty());
         let pressed = who.surface == Surface::Discord && who.via() == "discord:dm";
+        let by_words = typed && !crate::ask::choices_in(a).is_empty();
         let why = match (who.agent.is_some(), protected && !pressed) {
             _ if !approve => return Ok(()),
             (true, _) => AGENT_REFUSAL,
+            _ if by_words => BY_PRESS,
             (false, true) => NOT_THE_PRESS,
             (false, false) => return Ok(()),
         };
@@ -370,7 +457,8 @@ impl Core {
         Err(r.into())
     }
 
-    /// The person's answer: kept in the answer's own frame, with the standing yes when the third button gave it.
+    /// The person's answer: kept in the answer's own frame, with the standing yes when the third button gave it, or which of the
+    /// numbered answers it is (`chosen`).
     /// Nothing is sent or built from here: the loop's next pass reads it (the setup's own card aside).
     pub(crate) fn answer_contribute(
         &self,
@@ -379,6 +467,7 @@ impl Core {
         note: Option<&str>,
         (by, via): (&str, &str),
         always: Option<&GrantAnswer>,
+        chosen: Option<NewRecord>,
     ) -> Result<theseus_protocol::ActionConfirmResult> {
         let always = match (always, offer(a), ask_of(a)) {
             (None, _, _) => None,
@@ -414,7 +503,7 @@ impl Core {
                 "this card offers no such grant: approve it without one. Nothing changed."
             ),
         };
-        self.contribute_settle(a, approve, note, (by, via), always)?;
+        self.contribute_settle(a, approve, note, (by, via), (always, chosen))?;
         // The setup's own card: carried out at once, since no pass of the loop runs before it.
         if let (true, Some(Ask::Setup { id }), Some(core)) =
             (approve, ask_of(a), self.tools.self_pr.core())
@@ -437,7 +526,7 @@ impl Core {
         approve: bool,
         note: Option<&str>,
         (by, via): (&str, &str),
-        always: Option<Always>,
+        (always, chosen): (Option<Always>, Option<NewRecord>),
     ) -> Result<()> {
         let corr = a.correlation_id.as_str();
         let answered = CallAnswered {
@@ -467,6 +556,7 @@ impl Core {
         if let Some(g) = &always {
             rows.push(g.row()?);
         }
+        rows.extend(chosen);
         let proposal = a.proposal.clone().unwrap_or_default();
         // His no to a merge holds the head, in this frame, until his own `self retry`.
         let joins =
@@ -556,6 +646,17 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
         Some(Ask::Report { root, .. }) => (
             format!("report a fault to {root}: {}", text("title")),
             "it writes where anyone can read it, under your name, so only you may allow it",
+        ),
+        Some(Ask::MeToo { root, number, .. }) => (
+            format!("say on report #{number} of {root} that it is seen here too"),
+            "it is a mark under your name where anyone can see it, so only you may allow it",
+        ),
+        // Nothing that somebody else wrote stands in this line: it is read in more places than the card.
+        Some(Ask::Theirs {
+            root, what, number, ..
+        }) => (
+            format!("have you decide on {} #{number} of {root}", what.words()),
+            "only you say what this project takes, and what is said there in your name",
         ),
         Some(Ask::Answer { text: t, .. }) if t.is_empty() => (
             format!("go on with the merge of its own fix: {}", text("title")),

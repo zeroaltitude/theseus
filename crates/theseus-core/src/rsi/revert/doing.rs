@@ -237,7 +237,8 @@ impl Core {
             let undo = {
                 let (p, r, jj, put) = (place.clone(), remote.to_string(), j.clone(), put.clone());
                 let why = reason(cause);
-                blocking(move || undo_of(&p, &r, &jj, &put, why)).await?
+                let theirs = self.takes_on_main()?;
+                blocking(move || undo_of(&p, &r, &jj, &put, why, &theirs)).await?
             };
             match undo {
                 Err(why) => return Ok(self.revert_held(j, "revert", &why, true)),
@@ -776,14 +777,27 @@ fn called(p: &Place, j: &Joined) -> Result<String> {
     Ok(sending::title_of(title, &j.item))
 }
 
+/// Whether `commit` came to main with one of the takes `theirs`, and not before it.
+fn came_with(p: &Place, commit: &str, theirs: &[(String, String)]) -> Result<bool> {
+    for (merge, head) in theirs {
+        let known = git::known(p, merge)? && git::known(p, head)?;
+        if known && git::holds(p, head, commit)? && !git::holds(p, &format!("{merge}^1"), commit)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Fetch, check the merge is on main, and find or make the commit that takes it back; or why not (a conflict, or not on
-/// main). The one the book has is used again while it still fits main.
+/// main). The one the book has is used again while it still fits main. `theirs`: what was taken from other people, as its merge and what
+/// was offered.
 fn undo_of(
     p: &Place,
     remote: &str,
     j: &Joined,
     put: &Put,
     why: &str,
+    theirs: &[(String, String)],
 ) -> Result<std::result::Result<Undo, String>> {
     git::fetch(p, remote)?;
     // The undo is made on what came, so that came from where the undo goes: GitHub was asked since the address was read.
@@ -806,24 +820,31 @@ fn undo_of(
             false => bail!("GitHub says it was merged as {m}, which main does not hold yet"),
         };
     }
-    // A revert whose row was never written must not be made again: its message names the join it undoes.
-    let undone = p.git_ok(
+    // A revert whose row was never written must not be made again: its message names the join it undoes. The words of a commit that came
+    // with somebody else's pull request undo nothing (issue 180).
+    let named = p.git_ok(
         &p.repo,
         &[
             "log",
-            "-1",
             "--format=%H",
             "--fixed-strings",
             &format!("--grep=undoes the self-join {}", j.merge),
             &base,
         ],
     )?;
-    if !undone.trim().is_empty() {
+    let mut undone = None;
+    for x in named.lines() {
+        if !came_with(p, x, theirs)? {
+            undone = Some(x);
+            break;
+        }
+    }
+    if let Some(undone) = undone {
         return Ok(Err(format!(
             "{} is already reverted on main by {}, though no row says so: check main, and do \
              not revert it again",
             short(&j.merge),
-            short(undone.trim())
+            short(undone)
         )));
     }
     // The one that is up, where it is up: what it stands on is part of what is sent, so main holds that, or it is made anew.

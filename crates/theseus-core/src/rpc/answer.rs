@@ -41,7 +41,7 @@ pub(crate) enum Target {
 pub(crate) fn kind_of(req: &ConfirmRequest) -> QuestionKind {
     if req.budget.is_some() {
         QuestionKind::Budget
-    } else if req.tool == crate::ask::OWNER_ASK {
+    } else if theseus_protocol::work::ask::by_number(&req.tool, &req.input) {
         QuestionKind::Ask
     } else if req.tool == crate::extend::ACK {
         QuestionKind::Extension
@@ -183,7 +183,7 @@ impl Core {
         if a.tool == BUDGET_TOOL {
             return QuestionKind::Budget;
         }
-        if a.tool == crate::ask::OWNER_ASK {
+        if a.tool == crate::ask::OWNER_ASK || !crate::ask::choices_in(a).is_empty() {
             return QuestionKind::Ask;
         }
         if a.tool == crate::extend::ACK {
@@ -457,12 +457,19 @@ impl Core {
         a: &Action,
     ) -> Result<WorkAnswerResult, RpcFailure> {
         use theseus_protocol::work::ask::{choice_id, choice_of, Choice};
-        let ask = crate::ask::input_of(a)
-            .ok_or_else(|| invalid("this question's options could not be read"))?;
-        let n = ask.options.len();
+        let n = crate::ask::choices_in(a).len();
+        if n == 0 {
+            return Err(invalid("this question's options could not be read"));
+        }
+        let own = a.tool == theseus_protocol::work::ask::OWN_CARD;
         let note = p.note.as_deref().map(str::trim).filter(|t| !t.is_empty());
         let (option, text) = match choice_of(&p.option, n) {
             Some(Choice::Pick(i)) => (choice_id(i), note),
+            Some(Choice::Other) if own => {
+                return Err(invalid(format!(
+                    "this card takes one of its own answers, 1 to {n}: what would be public stands on it"
+                )))
+            }
             Some(Choice::Other) => match note {
                 Some(t) => ("choice:other".to_string(), Some(t)),
                 None => {
@@ -473,9 +480,9 @@ impl Core {
             },
             None => {
                 return Err(invalid(format!(
-                    "`{}` is not an answer to this question; the answers are: 1 to {n}, or \
-                     other with a note",
-                    p.option
+                    "`{}` is not an answer to this question; the answers are: 1 to {n}{}",
+                    p.option,
+                    if own { "" } else { ", or other with a note" }
                 )))
             }
         };
@@ -543,9 +550,7 @@ impl Core {
             may_answer: true,
             tool: Some(a.tool.clone()),
             asked_at_ms: a.planned_at_ms,
-            choices: crate::ask::input_of(a)
-                .map(|i| i.choices())
-                .unwrap_or_default(),
+            choices: crate::ask::choices_in(a),
         }
     }
 

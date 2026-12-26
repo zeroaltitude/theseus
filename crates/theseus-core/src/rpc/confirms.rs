@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Result;
 use serde_json::json;
+use theseus_protocol::work::QuestionKind;
 use theseus_protocol::{ConfirmRequest, GateDecision, PendingConfirm};
 
 use super::Core;
@@ -509,10 +510,14 @@ impl Core {
         }
         // A question with options is answered with one of them (theseus-j7cje):
         // a plain yes chooses nothing.
-        if a.tool == crate::ask::OWNER_ASK && approve && ask.is_none() {
+        if approve && ask.is_none() && self.kind_of_action(&a) == QuestionKind::Ask {
+            let other = match a.tool == theseus_protocol::work::ask::OWN_CARD {
+                true => "",
+                false => " (or `other --note <words>`)",
+            };
             anyhow::bail!(
                 "{correlation_id} is a question with options: answer it with `theseus answer \
-                 {correlation_id} <number>` (or `other --note <words>`)"
+                 {correlation_id} <number>`{other}"
             );
         }
         let kind = self.kind_of_action(&a);
@@ -591,8 +596,9 @@ impl Core {
         // A change of Theseus's own to send and merge, to use here, or a fault to report (issues 53, 160, 172): the answer
         // is kept, and the loop's next pass reads it; nothing is sent from here.
         if crate::rsi::join::contribute::card::is(&a.tool) {
-            self.judge_contribute(&a, &who, approve)?;
-            let done = self.answer_contribute(&a, approve, note, (by, &via), grant)?;
+            self.judge_contribute(&a, &who, approve, typed)?;
+            let chosen = ask.map(|(_, record)| record);
+            let done = self.answer_contribute(&a, approve, note, (by, &via), grant, chosen)?;
             self.admission.notify_waiters();
             return Ok(done);
         }

@@ -111,12 +111,14 @@ pub fn card(req: &ConfirmRequest, p: &PlainWords, route: &Route, elsewhere: &str
     let (why, clear, proof) = (why_it_asks(req, p), clear_clause(req), proof_clause(req));
     let footer = super::heldquestion::footer_clause(req);
     // A GitHub act's words, whole (issue 93): above the card when its message cannot hold them.
-    let (content, more) = post::fit(req, preview::hunk(req), |hunk| {
-        format!(
+    let choices = theseus_protocol::work::ask::choices_on(&req.tool, &req.input);
+    let (content, more) = post::fit(req, preview::hunk(req), |hunk| match choices.is_empty() {
+        true => format!(
             "{open}{line}\nrisk: {risk} · why it asks: {why}{hunk}\n**Approve** runs this one \
              call · {clear}**Decline** refuses it; {who} is told and carries on{proof}\n-# \
              {place}{footer}{or}"
-        )
+        ),
+        false => format!("❓ {line}{hunk}\n{why}\n-# {place}{footer}"),
     });
     CardText {
         content,

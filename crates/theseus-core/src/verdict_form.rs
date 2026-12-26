@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
+use crate::rsi::join::contribute::report;
+use crate::rsi::join::takes::reader as takes;
 use crate::rsi::roles::Role;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -67,6 +69,10 @@ pub enum Owed {
     /// Who reads what was said on a pull request (`rsi::join::contribute::talk`). Its form has other fields: the two of
     /// [`Form::reasons`] are what was said, in a sentence, and the text that goes with the verdict.
     Answer,
+    /// Who reads what somebody offered to the project (`rsi::join::takes::reader`). Its fields are its own: [`given_input`].
+    Theirs,
+    /// Who makes a case up for a report (`rsi::join::contribute::report`): the same.
+    Case,
 }
 
 impl Owed {
@@ -78,6 +84,8 @@ impl Owed {
             Owed::Fix => &["done", "none"],
             Owed::PanelCheck => &["pass", "fail"],
             Owed::Answer => &["nothing", "answer", "change", "person"],
+            Owed::Theirs => takes::VERDICTS,
+            Owed::Case => &["made", "none"],
         }
     }
 }
@@ -89,6 +97,8 @@ pub fn owes(tools: &ToolRuntime, tc: &TurnCtx<'_>) -> Option<Owed> {
         Ok(Some(Role::Approver)) => return Some(Owed::Approval),
         Ok(Some(Role::Fixer)) => return Some(Owed::Fix),
         Ok(Some(Role::Answerer)) => return Some(Owed::Answer),
+        Ok(Some(Role::Taker)) => return Some(Owed::Theirs),
+        Ok(Some(Role::Teller)) => return Some(Owed::Case),
         _ => {}
     }
     tc.task.filter(|t| t.check.is_some())?;
@@ -102,6 +112,8 @@ pub fn definition(o: Owed) -> Value {
         "description": GiveVerdict.description(),
         "input_schema": match o {
             Owed::Answer => answer_schema(),
+            Owed::Theirs => takes::schema(),
+            Owed::Case => report::schema(),
             _ => schema(o.verdicts(), o == Owed::Review),
         },
     })
@@ -191,8 +203,18 @@ fn schema(verdicts: &[&str], review: bool) -> Value {
 
 /// The form in `input`, checked against what `o` may answer: cut to its bounds, or why it is not taken.
 fn read(input: &Value, o: Owed) -> Result<Form, String> {
-    if o == Owed::Answer {
-        return read_answer(input);
+    // Those with fields of their own are read by who asked, whole: here it is enough that they can be.
+    let own = |verdict: String| Form {
+        verdict,
+        reasons: vec![],
+        checked: None,
+        tests: vec![],
+    };
+    match o {
+        Owed::Answer => return read_answer(input),
+        Owed::Theirs => return takes::read(input).map(|m| own(m.verdict)),
+        Owed::Case => return report::read(input).map(|c| own(c.verdict)),
+        _ => {}
     }
     if let Some(k) = ["checked", "tests"]
         .iter()
@@ -289,6 +311,13 @@ pub fn given(store: &crate::store::Store, session: &str, o: Owed) -> Option<Form
     read(newest(nodes.iter().map(|(_, n)| &n.body))?.0, o).ok()
 }
 
+/// The same as it was filled in, for a form with fields of its own.
+pub fn given_input(store: &crate::store::Store, session: &str, o: Owed) -> Option<Value> {
+    let nodes = store.transcript(session).ok()?;
+    let input = newest(nodes.iter().map(|(_, n)| &n.body))?.0;
+    read(input, o).ok().map(|_| input.clone())
+}
+
 /// The model that filled that form in. It need not be the one that ended the turn: a refused call goes to another model,
 /// and the turn may come back to its own after it.
 pub fn given_by(store: &crate::store::Store, session: &str) -> Option<String> {
@@ -347,12 +376,16 @@ impl Tool for GiveVerdict {
         let mut s = schema(
             &[
                 "accept", "reject", "fix", "done", "none", "pass", "fail", "nothing", "answer",
-                "change", "person",
+                "change", "person", "take", "ask", "decline", "made",
             ],
             true,
         );
-        for k in ["said", "text"] {
-            s["properties"][k] = answer_schema()["properties"][k].clone();
+        for more in [answer_schema(), takes::schema(), report::schema()] {
+            for (k, v) in more["properties"].as_object().into_iter().flatten() {
+                if s["properties"][k].is_null() {
+                    s["properties"][k] = v.clone();
+                }
+            }
         }
         s["required"] = json!(["verdict"]);
         s

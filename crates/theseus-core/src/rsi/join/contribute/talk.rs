@@ -168,9 +168,9 @@ fn prompt(a: &ReadAsk) -> String {
 }
 
 /// GitHub as the account that answers there.
-pub(super) struct Hub {
+pub(in crate::rsi::join) struct Hub {
     pub hub: GitHub,
-    login: String,
+    pub login: String,
 }
 
 /// What is told him: its kind, its title, what it came of, and the text.
@@ -178,7 +178,11 @@ type Note<'a> = (Kind, &'a str, &'a str, &'a str);
 
 impl Core {
     /// GitHub, and whose key it is, along the road `l`.
-    pub(super) async fn contribute_hub(&self, l: &Road, p: &Place) -> Result<Option<Hub>, NoWay> {
+    pub(in crate::rsi::join) async fn contribute_hub(
+        &self,
+        l: &Road,
+        p: &Place,
+    ) -> Result<Option<Hub>, NoWay> {
         let w = self.contribute_way(l, p).await?;
         let Some(hub) = w.hub else {
             return Ok(None);
@@ -208,7 +212,7 @@ impl Core {
                 Some(_) => return Ok(true),
             }
         }
-        Ok(false)
+        self.takes_answered()
     }
 
     /// Tell him `text` in the one frame that `write` makes of the note's records and its own: what is written is told.
@@ -512,11 +516,30 @@ impl Core {
         let there: String = (ask.words.iter())
             .map(|w| format!("{}\n", w.text))
             .chain([ask.change.clone()])
-            .collect::<String>()
-            .to_lowercase();
-        let plain = format!(" {} ", private::plain_words(&there).join(" "));
+            .collect();
         let base = c.sent().map(|s| s.base.clone()).unwrap_or_default();
-        let (core, p, item) = (self.clone(), sending::as_sent(place), c.item.clone());
+        self.contribute_may_say(place, &base, &there, text, Some(&c.item))
+            .await
+    }
+
+    /// Whether `text` may be said where `there` stands already, on the root whose main is `base`: nothing of it is the person's
+    /// own, or of what `item` was made from.
+    pub(in crate::rsi::join) async fn contribute_may_say(
+        self: &Arc<Self>,
+        place: &Place,
+        base: &str,
+        there: &str,
+        text: &str,
+        item: Option<&str>,
+    ) -> Result<Result<(), String>> {
+        let there = there.to_lowercase();
+        let plain = format!(" {} ", private::plain_words(&there).join(" "));
+        let (core, p, base, item) = (
+            self.clone(),
+            sending::as_sent(place),
+            base.to_string(),
+            item.map(str::to_string),
+        );
         let parts = [("the answer".to_string(), text.to_string())];
         blocking(move || {
             let root = Root::new(&p, &base);
@@ -527,7 +550,7 @@ impl Core {
                 };
                 said || root.holds(t, words)
             };
-            let kept = core.contribute_private(&parts, Some(&item), &public)?;
+            let kept = core.contribute_private(&parts, item.as_deref(), &public)?;
             Ok(kept.map_err(|k| k.why().to_string()))
         })
         .await
@@ -711,7 +734,7 @@ impl Core {
                     return Ok(());
                 }
                 match to.hub.comment(&p.root, p.number, text).await {
-                    Ok(id) => id,
+                    Ok((id, _)) => id,
                     Err(e) if matches!(e.status, Some(403 | 404 | 410 | 422)) => {
                         let title = format!("Not answered on your pull request: {}", c.title);
                         let why = "GitHub does not take it from your key: write it there yourself";

@@ -481,6 +481,14 @@ fn answers(out: &mut Vec<Line>, c: &ConfirmRequest) {
         );
     }
     out.extend(shown);
+    let choices = theseus_protocol::work::ask::choices_on(&c.tool, &c.input);
+    if !choices.is_empty() {
+        for (i, l) in choices.iter().enumerate() {
+            push(out, Tag::Plain, &format!("      {}. {l}", i + 1));
+        }
+        let how = format!("      answer: theseus answer {} <number>", c.correlation_id);
+        return push(out, Tag::Dim, &how);
+    }
     push(
         out,
         Tag::Dim,

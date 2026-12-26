@@ -206,6 +206,41 @@ async fn a_settings_question_is_not_answered_under_part_of_its_card() {
     );
 }
 
+/// A numbered card of the daemon's own says in public or moves main what its number names: the pane holds a part of it, so no number
+/// answers it here, and it says where one does.
+#[tokio::test]
+async fn a_numbered_card_of_the_daemons_own_is_not_answered_under_part_of_it() {
+    let world = asking(|q| {
+        q.tool = theseus_protocol::work::ask::OWN_CARD.into();
+        q.input = json!({"choices": ["Take it", "Later"]});
+        q.options = serde_json::from_value(json!([
+            {"id": "choice:0", "label": "Take it", "style": "plain", "takes_note": false, "effect": "x"},
+            {"id": "choice:1", "label": "Later", "style": "plain", "takes_note": false, "effect": "x"}
+        ]))
+        .unwrap();
+        q.reason = longest_card();
+        q.plain = Some(theseus_protocol::PlainWords {
+            who: "Theseus".into(),
+            what: "have you decide on report #7".into(),
+            detail: longest_card(),
+            ..Default::default()
+        });
+    });
+    let mut rig = Rig::new(120, 24, script(world));
+    rig.shows("ready  DM +1").await;
+    rig.press(&[KeyCode::Tab]).await;
+    rig.shows("Theseus wants to have you decide on report #7")
+        .await;
+    rig.shows("the whole card is 14 lines, too long for this pane")
+        .await;
+    for key in ['1', 'y', 'n'] {
+        rig.press(&[KeyCode::Char(key)]).await;
+    }
+    rig.press(&[KeyCode::Char('1')]).await;
+    rig.shows("read the whole card first").await;
+    assert!(rig.daemon().asked("work.answer").is_empty());
+}
+
 /// A call the floor holds is drawn with the daemon's own words for which
 /// program or path and where the look is (issue 26), under "why": the card a
 /// text surface prints from `PlainWords::lines`, for a hold and for nothing else.

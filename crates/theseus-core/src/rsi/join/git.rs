@@ -247,16 +247,17 @@ pub fn paths(p: &Place, base: &str, head: &str) -> Result<Vec<(char, String)>> {
             "diff",
             "--no-renames",
             "--name-status",
+            // As they are: git writes a name with other letters than ASCII's in marks of its own, and no pattern finds it then.
+            "-z",
             &format!("{base}...{head}"),
         ],
     )?;
-    Ok(out
-        .lines()
-        .filter_map(|l| {
-            let (s, path) = l.split_once('\t')?;
-            Some((s.chars().next()?, path.to_string()))
-        })
-        .collect())
+    let mut parts = out.split('\0');
+    let mut all = vec![];
+    while let (Some(s), Some(path)) = (parts.next(), parts.next()) {
+        all.extend(s.chars().next().map(|s| (s, path.to_string())));
+    }
+    Ok(all)
 }
 
 /// The branch's diff against `base`, with `context` lines around each hunk.

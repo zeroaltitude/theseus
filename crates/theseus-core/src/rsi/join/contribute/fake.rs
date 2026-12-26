@@ -24,6 +24,10 @@ pub struct State {
     pub words: Vec<Value>,
     /// Checks: each with the commit (or the branch) it is `of`.
     pub checks: Vec<Value>,
+    /// Runs of the public checks, each with its `jobs`.
+    pub runs: Vec<Value>,
+    /// Who put a thumb up under what.
+    pub thumbs: Vec<(String, u64)>,
     /// Every request: `METHOD path body`.
     pub asked: Vec<String>,
     /// Repositories the key may write to beside its account's own.
@@ -32,12 +36,16 @@ pub struct State {
     pub lose_patch: bool,
     /// The same of the next pull request that is opened.
     pub lose_post: bool,
+    /// The next pull request is not opened, and nobody knows.
+    pub fail_post: bool,
     /// No comment is taken any more.
     pub locked: bool,
     /// Pull requests may not be opened with this key.
     pub no_pulls: bool,
     /// It answers nothing: each connection is closed.
     pub down: bool,
+    /// Done each time a request comes that begins so.
+    pub at: Option<(String, Arc<dyn Fn() + Send + Sync>)>,
     /// Done each time a repository is asked about.
     pub at_repo: Option<Arc<dyn Fn() + Send + Sync>>,
 }
@@ -62,13 +70,17 @@ impl Fake {
             issues: vec![],
             words: vec![],
             checks: vec![],
+            runs: vec![],
+            thumbs: vec![],
             asked: vec![],
             writes: vec![],
             lose_patch: false,
             lose_post: false,
+            fail_post: false,
             locked: false,
             no_pulls: false,
             down: false,
+            at: None,
             at_repo: None,
         }));
         let s = state.clone();
@@ -134,8 +146,15 @@ impl State {
     /// `by`, who is `standing` to the repository, writes `text` on the pull request `number`: its id.
     pub fn writes_word(&mut self, number: u64, by: &str, standing: &str, text: &str) -> u64 {
         let id = self.words.len() as u64 + 900;
+        // GitHub's time of it is the comment's id here: a later one is a larger one.
+        let at = format!("t{id:06}");
+        for e in self.pulls.iter_mut().chain(&mut self.issues) {
+            if e["number"] == number {
+                e["updated_at"] = json!(at);
+            }
+        }
         self.words.push(
-            json!({"id": id, "number": number, "list": "comments", "user": {"login": by},
+            json!({"id": id, "number": number, "list": "comments", "user": {"login": by}, "created_at": at,
                    "author_association": standing, "body": text}),
         );
         id
@@ -172,10 +191,15 @@ impl State {
                 &self.bare(&root),
                 &["merge-base", "--is-ancestor", &sha, "refs/heads/main"],
             );
-            let there = git(
-                &self.bare(&format!("{owner}/{name}")),
-                &["rev-parse", "--verify", &format!("refs/heads/{branch}")],
-            );
+            // One of somebody else's is in a fork that is not here: the root keeps its commit.
+            let (at, name) = match p["theirs"] == true {
+                true => (self.bare(&root), format!("refs/pull/{}/head", p["number"])),
+                false => (
+                    self.bare(&format!("{owner}/{name}")),
+                    format!("refs/heads/{branch}"),
+                ),
+            };
+            let there = git(&at, &["rev-parse", "--verify", &name]);
             let p = &mut self.pulls[i];
             if held.is_some() {
                 p["state"] = json!("closed");
@@ -225,8 +249,94 @@ impl State {
         (200, String::new(), self.pulls[i].clone())
     }
 
+    /// What others offered: the lists of it, its files and commits, the runs of the public checks, a close and a thumb.
+    fn theirs(
+        &mut self,
+        method: &str,
+        parts: &[&str],
+        query: &str,
+        sent: &Value,
+    ) -> Option<(u16, String, Value)> {
+        let of = |q: &str| {
+            let found = query
+                .split('&')
+                .find_map(|x| x.strip_prefix(q)?.strip_prefix('='));
+            found.map(str::to_string)
+        };
+        let ok = |v: Value| Some((200, String::new(), v));
+        match (method, parts) {
+            ("POST", ["repos", o, n, "issues"]) => {
+                let number = self.issues.len() + 1;
+                let i = json!({"number": number, "title": sent["title"], "body": sent["body"], "state": "open",
+                               "user": {"login": self.login}, "author_association": "NONE",
+                               "html_url": format!("https://github.com/{o}/{n}/issues/{number}")});
+                self.issues.push(i.clone());
+                Some((201, String::new(), i))
+            }
+            ("GET", ["repos", _, _, "issues"]) => {
+                let open: Vec<&Value> = self
+                    .issues
+                    .iter()
+                    .filter(|i| i["state"] == "open")
+                    .collect();
+                ok(json!(open))
+            }
+            ("GET", ["repos", _, _, "issues", n]) => {
+                let one = self
+                    .issues
+                    .iter()
+                    .find(|i| i["number"].as_u64() == n.parse().ok())?;
+                ok(one.clone())
+            }
+            ("GET", ["repos", _, _, "compare", spec]) => {
+                let sha = spec.strip_prefix("main...")?;
+                let p = self.pulls.iter().find(|p| p["head"]["sha"] == sha)?;
+                let commits = p["commits"].as_array().map_or(0, Vec::len);
+                ok(json!({"files": p["files"], "commits": p["commits"], "total_commits": commits}))
+            }
+            ("GET", ["repos", _, _, "actions", "runs"]) => {
+                let (sha, on) = (of("head_sha"), of("event"));
+                let is = |r: &&Value| {
+                    r["head_sha"].as_str() == sha.as_deref() && r["event"].as_str() == on.as_deref()
+                };
+                let all: Vec<&Value> = self.runs.iter().filter(is).collect();
+                ok(json!({"workflow_runs": all}))
+            }
+            ("GET", ["repos", _, _, "actions", "runs", id, "jobs"]) => {
+                let run = self
+                    .runs
+                    .iter()
+                    .find(|r| r["id"].as_u64() == id.parse().ok())?;
+                ok(json!({"jobs": run["jobs"]}))
+            }
+            ("PATCH", ["repos", _, _, "issues", n]) => {
+                let one = self
+                    .issues
+                    .iter_mut()
+                    .find(|i| i["number"].as_u64() == n.parse().ok())?;
+                one["state"] = sent["state"].clone();
+                one["state_reason"] = sent["state_reason"].clone();
+                ok(one.clone())
+            }
+            ("POST", ["repos", _, _, "issues", n, "reactions"]) => {
+                let one = (self.login.clone(), n.parse().ok()?);
+                if !self.thumbs.contains(&one) {
+                    self.thumbs.push(one);
+                }
+                ok(json!({"id": 1}))
+            }
+            _ => None,
+        }
+    }
+
     /// What was written on a pull request, and its checks.
-    fn said(&mut self, method: &str, parts: &[&str], sent: &Value) -> Option<(u16, String, Value)> {
+    fn said(
+        &mut self,
+        method: &str,
+        parts: &[&str],
+        query: &str,
+        sent: &Value,
+    ) -> Option<(u16, String, Value)> {
         Some(match (method, parts) {
             ("GET", ["repos", _, _, "pulls" | "issues", n, list @ ("reviews" | "comments")]) => {
                 let list = match (parts[3], *list) {
@@ -234,7 +344,12 @@ impl State {
                     (_, l) => l,
                 };
                 let n: u64 = n.parse().unwrap();
-                let on = |w: &&Value| w["number"] == n && w["list"] == list;
+                let since = query.split('&').find_map(|q| q.strip_prefix("since="));
+                let since = since.filter(|s| s.starts_with('t')).unwrap_or_default();
+                let on = |w: &&Value| {
+                    let at = w["created_at"].as_str().unwrap_or_default();
+                    w["number"] == n && w["list"] == list && at >= since
+                };
                 let all: Vec<&Value> = self.words.iter().filter(on).collect();
                 (200, String::new(), json!(all))
             }
@@ -247,7 +362,8 @@ impl State {
                     sent["body"].as_str().unwrap().to_string(),
                 );
                 let id = self.writes_word(n.parse().unwrap(), &by, "CONTRIBUTOR", &text);
-                (201, String::new(), json!({"id": id}))
+                let at = self.words.last().unwrap()["created_at"].clone();
+                (201, String::new(), json!({"id": id, "created_at": at}))
             }
             ("GET", ["repos", _, _, "commits", at, "check-runs"]) => {
                 let of = |c: &&Value| c["of"] == *at;
@@ -265,6 +381,9 @@ impl State {
 
     fn answer(&mut self, line: &str, auth: &str, body: &str) -> (u16, String, Value) {
         self.asked.push(format!("{line} {body}"));
+        if let Some((_, at)) = self.at.as_ref().filter(|(of, _)| line.starts_with(of)) {
+            at();
+        }
         self.follow();
         let no = |status: u16, why: &str| (status, String::new(), json!({"message": why}));
         if auth != format!("Bearer {KEY}") {
@@ -274,7 +393,8 @@ impl State {
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
         let parts: Vec<&str> = path.trim_matches('/').split('/').collect();
         let sent: Value = serde_json::from_str(body).unwrap_or_default();
-        if let Some(said) = self.said(method, &parts, &sent) {
+        let said = self.said(method, &parts, query, &sent);
+        if let Some(said) = said.or_else(|| self.theirs(method, &parts, query, &sent)) {
             return said;
         }
         match (method, parts.as_slice()) {
@@ -320,6 +440,9 @@ impl State {
                     .collect();
                 (200, String::new(), json!(all))
             }
+            ("POST", ["repos", _, _, "pulls"]) if std::mem::take(&mut self.fail_post) => {
+                no(502, "Bad Gateway")
+            }
             ("POST", ["repos", _, _, "pulls"]) if self.no_pulls => {
                 no(403, "Resource not accessible by personal access token")
             }
@@ -354,13 +477,6 @@ impl State {
                     Some(p) => (200, String::new(), p.clone()),
                     None => no(404, "Not Found"),
                 }
-            }
-            ("POST", ["repos", o, n, "issues"]) => {
-                let number = self.issues.len() + 1;
-                let i = json!({"number": number, "title": sent["title"], "body": sent["body"],
-                               "html_url": format!("https://github.com/{o}/{n}/issues/{number}")});
-                self.issues.push(i.clone());
-                (201, String::new(), i)
             }
             _ => no(404, "Not Found"),
         }

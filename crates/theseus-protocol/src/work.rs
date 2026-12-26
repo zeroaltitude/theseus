@@ -616,13 +616,16 @@ pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
                     )
                 })
                 .collect();
-            out.push(option(
-                "choice:other",
-                "Something else",
-                Style::Plain,
-                true,
-                "answers in your words",
-            ));
+            // Words of his own are an answer to who asked, and an own card's go out in public: only what stands on it does.
+            if q.tool.as_deref() != Some(ask::OWN_CARD) {
+                out.push(option(
+                    "choice:other",
+                    "Something else",
+                    Style::Plain,
+                    true,
+                    "answers in your words",
+                ));
+            }
             out
         }
     }

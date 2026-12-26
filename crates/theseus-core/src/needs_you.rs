@@ -323,7 +323,7 @@ pub fn card_body(
     nth: Option<(usize, usize)>,
 ) -> serde_json::Value {
     let (kind, w) = words::words(crate::ask::input_of(a).map(|i| i.question), req, who);
-    let choices = crate::ask::input_of(a).map_or_else(Vec::new, |i| i.choices());
+    let choices = crate::ask::choices_in(a);
     let head = match nth {
         Some((n, of)) => format!("{n} of {of}"),
         None => "needs you".to_string(),
@@ -362,6 +362,7 @@ pub fn card_body(
         "asked_by": who,
         "prompt": w.what,
         "choices": choices,
+        "by_press": req.tool == theseus_protocol::work::ask::OWN_CARD,
         "expires_at_ms": (req.expires_at_ms > 0).then_some(req.expires_at_ms),
         "held": is_held(req),
         "requested_at_ms": req.requested_at_ms,
@@ -385,7 +386,9 @@ fn post_of(req: &ConfirmRequest) -> serde_json::Value {
 
 /// A settings question's words for its needs-you post, or null for any other.
 fn settings_of(a: &Action, req: &ConfirmRequest) -> serde_json::Value {
-    match req.plain.as_ref().filter(|p| !p.detail.is_empty()) {
+    // A card with answers of its own is drawn with those; its words go as a post's do (`post_of`).
+    let yes_or_no = crate::ask::choices_in(a).is_empty();
+    match (req.plain.as_ref()).filter(|p| yes_or_no && !p.detail.is_empty()) {
         Some(p) => {
             let mut s = json!({
                 "detail": p.detail,
@@ -428,7 +431,7 @@ pub fn header_body(asks: &[(&Action, &ConfirmRequest, String)]) -> serde_json::V
         "questions": asks.iter().map(|(a, _, _)| a.correlation_id.clone()).collect::<Vec<_>>(),
         "choices": asks
             .iter()
-            .map(|(a, _, _)| crate::ask::input_of(a).map_or_else(Vec::new, |i| i.choices()))
+            .map(|(a, _, _)| crate::ask::choices_in(a))
             .collect::<Vec<_>>(),
         "header": true,
     })
@@ -447,7 +450,7 @@ pub fn body_of(a: &Action, req: &ConfirmRequest, who: &str) -> serde_json::Value
         // plain cut: the display copy, which `display_question` has masked
         (None, None) => cut_marked(req.reason.trim(), 300),
     };
-    let choices = ask.as_ref().map(|i| i.choices()).unwrap_or_default();
+    let choices = crate::ask::choices_in(a);
     let kind = crate::rpc::answer::kind_of(req);
     let short: String = a
         .correlation_id

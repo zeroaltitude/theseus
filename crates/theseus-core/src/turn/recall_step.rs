@@ -72,7 +72,7 @@ impl TurnRunner {
     /// The first loop's recall: read now, under its deadline, and its node
     /// held for the compile. Nothing here fails the turn.
     pub(super) async fn recall_first(&self, t: &mut Turn<'_>, session: &SessionRecord) {
-        if !self.memory.on() {
+        if !self.memory.on() || self.input_alone(t.tc.session_id) {
             return;
         }
         // A task's first compile is assembled (30c): its recall section

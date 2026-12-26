@@ -1,5 +1,5 @@
 //! One question asked while its asker waits: the state and its blob, the day's budget reserved and settled, the call,
-//! and the judgment when it may be acted on. `stuck.v1` (issue 174) and `same_fault.v1` (issue 160) are asked this way;
+//! and the judgment when it may be acted on. `stuck.v1` (issue 174), `same_fault.v1` (issue 160) and `same_report.v1` (issue 180) are asked this way;
 //! when each is asked, and what its answer does, is its asker's.
 
 use std::time::Duration;

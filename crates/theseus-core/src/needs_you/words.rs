@@ -99,8 +99,9 @@ fn what_of(tool: &str, input: &Value) -> String {
 /// `owner_ask`'s own question.
 pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (QuestionKind, Words) {
     let kind = crate::rpc::answer::kind_of(req);
+    let own = req.tool == theseus_protocol::work::ask::OWN_CARD;
     let w = match kind {
-        QuestionKind::Ask => Words::of(
+        QuestionKind::Ask if !own => Words::of(
             asked.unwrap_or_else(|| "a question".into()),
             format!("{who} asks you to choose."),
             "Your pick is what it goes on with.".into(),
@@ -126,7 +127,7 @@ pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (Questio
             format!("{who} wants to change a task, and a task's layer 1 is yours."),
             "Yes makes the change; no leaves the task as it is.".into(),
         ),
-        QuestionKind::Approval if req.plain.is_some() => {
+        QuestionKind::Approval | QuestionKind::Ask if req.plain.is_some() => {
             let p = req.plain.clone().unwrap_or_default();
             Words {
                 what: p.what.clone(),
@@ -139,7 +140,7 @@ pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (Questio
                 line: p.line(),
             }
         }
-        QuestionKind::Extension | QuestionKind::Approval => {
+        QuestionKind::Extension | QuestionKind::Approval | QuestionKind::Ask => {
             let held = super::plain::held(req);
             Words::of(
                 what_of(&req.tool, &req.input),

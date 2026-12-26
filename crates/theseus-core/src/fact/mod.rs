@@ -603,6 +603,7 @@ facts![
     rsi_exams::ExamRejected<'static>,
     rsi_exams::ExamPass,
     rsi_contribute::SelfContributed,
+    rsi_contribute::SelfTaken,
     rsi_join::SelfReviewVerdict,
     rsi_join::SelfJoined,
     rsi_join::SelfInstalled,

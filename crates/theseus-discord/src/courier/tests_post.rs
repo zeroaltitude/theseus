@@ -210,3 +210,48 @@ async fn a_needs_you_cards_long_post_goes_first_and_the_card_last() {
         .join("\n");
     assert_eq!(rows, text);
 }
+
+/// A numbered card of the daemon's own, escalated to the owner's DM: all of its words, then its answers as buttons, and no yes, no or
+/// value to type.
+#[tokio::test]
+async fn a_needs_you_card_with_answers_of_its_own_has_them_as_buttons() {
+    let d = tempfile::tempdir().unwrap();
+    let fake = FakeDiscord::start();
+    let core = crate::runtime::tests::core_with(d.path(), SecretBoard::empty(), |c| {
+        c.discord.rest_proxy = Some(fake.addr.clone());
+        c.places.owner = Some(vec![format!("discord:{OWNER}")]);
+    });
+    let shared = crate::runtime::shared_for_tests(&core);
+    shared.add_dm(OWNER, "the owner".into());
+    let target = theseus_core::outbox::OPERATOR_TARGET.to_string();
+    let name = "the operator".to_string();
+    let mut lane = Lane::new(shared, target, "operator", name, None, None);
+    let choices = ["Take it", "Ask", "Decline", "Later"]
+        .map(String::from)
+        .to_vec();
+    let card = json!({"who": "Theseus", "what": "have you decide on report #7", "why": "", "risk": "network", "yes": "", "no": "",
+        "held": "only you say what this project takes"});
+    let words = format!(
+        "Somebody reports a fault\n{}\n4. Later: nothing",
+        "It rings once. ".repeat(200)
+    );
+    let body = json!({"kind": "needs_you", "question": "act_01J00000000000000000ne3e", "card": card, "choices": choices,
+        "by_press": true, "asked_by": "x", "prompt": "decide", "settings": null, "post": words});
+    let a = core.outbox.to_operator(None, body).unwrap();
+    let plan = lane.plan(&a).await.unwrap();
+    let (last, parts) = plan.writes.split_last().expect("writes");
+    assert_eq!(
+        last.buttons,
+        Buttons::Card("act_01J00000000000000000ne3e".into(), choices)
+    );
+    let all: String = parts.iter().map(|p| p.content.as_str()).collect();
+    assert!(
+        all.contains("Somebody reports") && all.contains("4. Later: nothing"),
+        "{all}"
+    );
+    let foot = &last.content;
+    assert!(
+        foot.contains("· tap one") && !foot.contains("Approve") && !foot.contains("vault"),
+        "{foot}"
+    );
+}

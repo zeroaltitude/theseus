@@ -264,7 +264,7 @@ pub fn digest_text(
     for (title, kinds) in [
         (
             "Joins",
-            &["self.joined", "self.reverted", "self.vetoed"][..],
+            &["self.joined", "self.taken", "self.reverted", "self.vetoed"][..],
         ),
         ("The kill switch", &["self.halted", "self.resumed"][..]),
     ] {

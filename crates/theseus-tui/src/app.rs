@@ -1580,6 +1580,14 @@ impl App {
             ));
             return Vec::new();
         }
+        // What its answers do is on the whole card, which this pane does not hold.
+        if matches!(q, Question::Whole(c) if c.tool == theseus_protocol::work::ask::OWN_CARD) {
+            self.flash = Some((
+                Tag::Bad,
+                "read the whole card first, and answer it there: `theseus answer`".to_string(),
+            ));
+            return Vec::new();
+        }
         let n = key.to_digit(10).unwrap_or(0) as usize;
         let (id, option) = (
             q.correlation_id().to_string(),

@@ -5,26 +5,29 @@
 //! question's `other`, with the words as the note. The question has no decline, so there is no `n`.
 
 use serde_json::Value;
-use theseus_protocol::work::ask::{choice_id, AskInput, OWNER_ASK};
+use theseus_protocol::work::ask::{by_number, choice_id, choices_on, AskInput, OWN_CARD};
 use theseus_protocol::ConfirmRequest;
 
 /// Whether the question is a question with options.
 pub(super) fn is_ask(q: &ConfirmRequest) -> bool {
-    q.tool == OWNER_ASK
+    by_number(&q.tool, &q.input)
 }
 
 /// How many options the question has.
 fn count(q: &ConfirmRequest) -> usize {
-    AskInput::parse(&q.input).map_or_else(
-        |_| q.options.iter().filter(|o| o.id != "choice:other").count(),
-        |a| a.options.len(),
-    )
+    AskInput::parse(&q.input)
+        .map_or_else(|_| choices_on(&q.tool, &q.input).len(), |a| a.options.len())
 }
 
 /// The question and its options, numbered from 1.
 pub(super) fn prompt_lines(q: &ConfirmRequest) -> Vec<String> {
     let Ok(a) = AskInput::parse(&q.input) else {
-        return Vec::new();
+        // A card of the daemon's own: its words, then its answers.
+        let mut out: Vec<String> = q.reason.lines().map(|l| format!("  {l}")).collect();
+        let choices = choices_on(&q.tool, &q.input);
+        let numbered = choices.iter().enumerate();
+        out.extend(numbered.map(|(i, c)| format!("      {}. {c}", i + 1)));
+        return out;
     };
     let mut out = vec![format!("  ? {}", a.question)];
     for (i, o) in a.options.iter().enumerate() {
@@ -41,7 +44,13 @@ pub(super) fn prompt_lines(q: &ConfirmRequest) -> Vec<String> {
 
 /// The keys, as the prompt's last line.
 pub(super) fn keys_line(q: &ConfirmRequest) -> String {
-    format!("choose? [1-{}, or your own words]", count(q))
+    // A card of the daemon's own has no answer in words.
+    let words = if q.tool == OWN_CARD {
+        ""
+    } else {
+        ", or your own words"
+    };
+    format!("choose? [1-{}{words}]", count(q))
 }
 
 /// What a line says to the question.
@@ -74,10 +83,12 @@ pub(super) fn said(q: &ConfirmRequest, line: &str) -> Said {
             _ => Said::Keys,
         };
     }
-    if matches!(
-        line.to_ascii_lowercase().as_str(),
-        "" | "y" | "yes" | "n" | "no"
-    ) {
+    if q.tool == OWN_CARD
+        || matches!(
+            line.to_ascii_lowercase().as_str(),
+            "" | "y" | "yes" | "n" | "no"
+        )
+    {
         return Said::Keys;
     }
     Said::Send {
@@ -101,7 +112,7 @@ mod tests {
     fn three() -> ConfirmRequest {
         ConfirmRequest {
             correlation_id: "act_00reef".into(),
-            tool: OWNER_ASK.into(),
+            tool: theseus_protocol::work::ask::OWNER_ASK.into(),
             input: json!({"question": "Which plan?", "options": [
                 {"label": "Careful"}, {"label": "Fast", "detail": "skips the check"},
                 {"label": "Skip it"}]}),
@@ -130,6 +141,20 @@ mod tests {
             ]
         );
         assert_eq!(keys_line(&q), "choose? [1-3, or your own words]");
+    }
+
+    /// A card of the daemon's own takes a number, and no words.
+    #[test]
+    fn a_card_of_the_daemons_own_takes_a_number_alone() {
+        let q = ConfirmRequest {
+            tool: OWN_CARD.into(),
+            input: json!({"choices": ["Take it", "Later"]}),
+            options: vec![],
+            ..three()
+        };
+        assert_eq!(keys_line(&q), "choose? [1-2]");
+        assert_eq!(said(&q, "2"), send("choice:1", None));
+        assert_eq!(said(&q, "take it, please"), Said::Keys);
     }
 
     /// A number is the option at that place from 1, and words after it are its note.

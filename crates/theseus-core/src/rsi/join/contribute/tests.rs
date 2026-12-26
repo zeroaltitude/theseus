@@ -109,7 +109,7 @@ impl Port {
         self.r.core.self_join_pass(&self.r.seams()).await.unwrap()
     }
 
-    pub(super) fn cards(&self) -> Vec<ConfirmRequest> {
+    pub(in crate::rsi) fn cards(&self) -> Vec<ConfirmRequest> {
         cards(&self.r.core)
     }
 
@@ -882,6 +882,116 @@ async fn a_yes_to_the_fork_is_no_yes_to_a_pull_request() {
     assert!(again[0]
         .reason
         .starts_with("Propose this fix to ship/yard?"));
+}
+
+/// The project says by now that it does not take such a change: nothing goes out, whether he was asked, had said yes, or was cut off in
+/// the middle, and although the clone's own remote is behind. The list is the root's own.
+#[tokio::test]
+async fn what_the_project_does_not_take_any_more_is_not_sent() {
+    for at in ["asked", "yes", "agreed", "half", "up"] {
+        let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+        p.r.seed("trim-the-sails", PROVED, SONNET);
+        p.pass().await;
+        let c = p.card("send");
+        if at != "asked" {
+            p.answer("send", true);
+        }
+        if at == "up" || at == "half" {
+            // Its branch is there, and with "up" its pull request too, whose answer was lost.
+            p.hub.st().lose_post = at == "up";
+            p.hub.st().fail_post = at == "half";
+            p.pass().await;
+            let up = (p.fork_branches().len(), p.hub.st().pulls.len());
+            assert_eq!(up, (1, usize::from(at == "up")));
+            assert_ne!(p.book().changes[0].send, Step::Done);
+        }
+        if at == "agreed" {
+            let agreed = serde_json::from_value(c.input["what"].clone()).unwrap();
+            Book::update(&p.r.core.store, |b| {
+                b.changes[0].send = Step::Agreed;
+                b.changes[0].agreed = Some(agreed);
+            })
+            .unwrap();
+        }
+        root_says_no(&p);
+        p.pass().await;
+        if at == "up" {
+            // He agreed to it, and it is there: it stays, and is followed.
+            let c = p.book().changes[0].clone();
+            assert_eq!((p.fork_branches().len(), c.send), (1, Step::Done));
+            assert_eq!(c.pull.unwrap().state, PullState::Open);
+            assert!(p.told().contains("It is proposed to"), "{}", p.told());
+            continue;
+        }
+        assert!(p.fork_branches().is_empty(), "{at}");
+        assert_eq!(
+            p.told().contains("is taken away again"),
+            ["agreed", "half"].contains(&at),
+            "{at}: {}",
+            p.told()
+        );
+        assert!(
+            p.told().contains("the yard is closed"),
+            "{at}: {}",
+            p.told()
+        );
+        assert!(
+            p.cards().iter().all(|c| c.input["what"]["ask"] != "send"),
+            "{at}"
+        );
+    }
+}
+
+/// The same of a fix that is only kept on the fork: the yes to it was cut off before anything went, and nothing goes now; one that was there
+/// already stays.
+#[tokio::test]
+async fn what_was_not_up_yet_does_not_go_up_once_the_project_says_no() {
+    for there in [false, true] {
+        let p = port(|c| {
+            c.contribute.propose = Choice::No;
+            c.self_improve.install = SelfInstall::Off;
+        })
+        .await;
+        p.r.seed("trim-the-sails", PROVED, SONNET);
+        p.pass().await;
+        let c = p.card("send");
+        p.answer("send", true);
+        if there {
+            // The push was made, and a stop came before that was written.
+            let of = |k: &str| c.input["what"]["sending"][k].as_str().unwrap().to_string();
+            let to = format!("{}:refs/heads/{}", of("commit"), of("branch"));
+            let fork = p.fork.to_str().unwrap();
+            git(&p.r.f.place.repo, &["push", "-q", fork, &to]);
+        }
+        let agreed = serde_json::from_value(c.input["what"].clone()).unwrap();
+        Book::update(&p.r.core.store, |b| {
+            b.changes[0].send = Step::Agreed;
+            b.changes[0].agreed = Some(agreed);
+        })
+        .unwrap();
+        root_says_no(&p);
+        p.pass().await;
+        assert_eq!(p.fork_branches().len(), usize::from(there), "{}", p.told());
+        let sent = p.book().changes[0].send == Step::Done;
+        assert_eq!(sent, there, "{}", p.told());
+    }
+}
+
+/// The root's list takes nothing at all from now on, while the clone follows a copy from before.
+fn root_says_no(p: &Port) {
+    let repo = &p.r.f.place.repo;
+    let behind = p.r.f.upstream.parent().unwrap().join("behind.git");
+    let (up, copy) = (p.r.f.upstream.to_str().unwrap(), behind.to_str().unwrap());
+    git(repo, &["clone", "-q", "--bare", up, copy]);
+    git(repo, &["remote", "set-url", "origin", copy]);
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("root");
+    git(repo, &["clone", "-q", up, work.to_str().unwrap()]);
+    let list = "x\n```toml\n[[never]]\npaths = [\"**\"]\nwhy = \"the yard is closed\"\n```\n";
+    std::fs::write(work.join("CONTRIBUTING.md"), list).unwrap();
+    git(&work, &["add", "-A"]);
+    git(&work, &["commit", "-q", "-m", "closed"]);
+    git(&work, &["push", "-q", "origin", "HEAD:main"]);
 }
 
 /// A yes cut short, and a review since that answers for a changed test: the card is asked again, with the answer, and

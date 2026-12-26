@@ -150,6 +150,24 @@ pub fn input_of(a: &Action) -> Option<AskInput> {
     AskInput::parse(&a.proposal.as_ref()?.args).ok()
 }
 
+/// The numbered answers of the question `a`, whoever asks it: none for a yes or a no.
+pub fn choices_in(a: &Action) -> Vec<String> {
+    a.proposal
+        .as_ref()
+        .map_or_else(Vec::new, |p| words::choices_on(&a.tool, &p.args))
+}
+
+/// Which of its choices the question `id` was answered with, from 0.
+pub fn chosen(store: &crate::store::Store, id: &str) -> Result<Option<usize>> {
+    let answer = store.get_meta::<AskAnswer>(&format!("{ANSWER_PREFIX}{id}"))?;
+    Ok(
+        answer.and_then(|a| match words::choice_of(&a.option, words::MAX_OPTIONS) {
+            Some(Choice::Pick(i)) => Some(i),
+            _ => None,
+        }),
+    )
+}
+
 /// The call's result, run once the confirm is bound: the answer's record read
 /// back as the words the model reads. A confirm bound without an answer (the
 /// older verb) says so.

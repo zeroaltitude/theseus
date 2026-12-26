@@ -147,7 +147,7 @@ impl ConfirmRequest {
             tool: Some(self.tool.clone()),
             asked_at_ms: self.requested_at_ms,
             choices: match asking {
-                true => crate::work::ask::choices_of(&self.input),
+                true => crate::work::ask::choices_on(&self.tool, &self.input),
                 false => Vec::new(),
             },
             needs_proof: self.needs_proof,

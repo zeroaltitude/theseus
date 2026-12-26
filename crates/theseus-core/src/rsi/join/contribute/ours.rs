@@ -20,6 +20,7 @@ use super::{Kept, PHASE};
 use crate::fact::rsi_join::{SelfJoinStopped, SelfJoined};
 use crate::rpc::Core;
 use crate::rsi::join::{blocking, git, keel, Run};
+use crate::rsi::signers;
 
 /// What the owner's yes does after main is moved (issue 111): the card says it at its top.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -325,6 +326,15 @@ impl Run<'_> {
         // The guard reads the commit that is sent: what the builder's own commits acknowledged does not go along.
         let main = self.main_now(remote).await?;
         let protected = keel::card_lines(&self.protected(&main, &s.commit).await?);
+        // His press would stand for a signer's yes, which it is only on an install whose key is on the project's list.
+        if !protected.is_empty() {
+            let (p, m) = (self.place.clone(), main);
+            if blocking(move || signers::signs(&p, &m)).await? == Some(false) {
+                self.keep(c)?;
+                self.held_for_him(signers::NOT_LISTED);
+                return Ok(None);
+            }
+        }
         let mut ask = self.ask_of(l, w, &s, &protected).await?;
         // Its text says which tests the review answered for: with other answers, it is another text, and he is asked.
         if let (Some((was, answers)), Ask::Send { body, tests, .. }) = (body, &mut ask) {
@@ -337,6 +347,11 @@ impl Run<'_> {
 
     /// What decides whether it may be public is not there to be read: held for him to look at, which holds no other back.
     pub(in crate::rsi::join) fn unread(&mut self, why: &str) {
+        self.held_for_him(why);
+    }
+
+    /// Held, `why`, which is his to mend, and told: it holds no other back.
+    fn held_for_him(&mut self, why: &str) {
         self.hold(PHASE, why, Value::Null);
         self.core.contribute_tell(
             crate::owner_note::Kind::Action,
@@ -525,8 +540,15 @@ impl Run<'_> {
             let why =
                 "main names other protected things in it than his card did, so he is asked again";
             self.stop("merge", why, Value::Null);
+            return Ok(false);
         }
-        Ok(now == named)
+        // His yes stands for a signer's while main's list names this clone's key, and that list may be another by now.
+        let (p, m) = (self.place.clone(), main.to_string());
+        if !now.is_empty() && blocking(move || signers::signs(&p, &m)).await? == Some(false) {
+            self.held_for_him(signers::NOT_LISTED);
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     /// The merge main is about to be moved to, written before the push; and that its install is still to come.

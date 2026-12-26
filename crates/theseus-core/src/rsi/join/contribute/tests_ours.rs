@@ -1328,3 +1328,46 @@ async fn an_undo_that_was_refused_goes_on_at_his_word() {
         "installed, and cleared away"
     );
 }
+
+/// His press stood for a signer's while main's list named this clone's key. The list that main holds when it is merged decides, and
+/// what that other commit did beside is nothing to it.
+#[tokio::test]
+async fn a_yes_to_a_guarded_part_ends_with_the_key_that_gave_it() {
+    const KEY: &str = "0123456789ABCDEF0123456789ABCDEF01234567";
+    for listed in [true, false] {
+        let p = own(|_| {}).await;
+        let repo = p.r.f.place.repo.clone();
+        git(&repo, &["config", "user.signingkey", KEY]);
+        let lists = |key: &str| {
+            std::fs::write(
+                repo.join("scripts/keel-signers"),
+                format!("signer gpg {key}\n"),
+            )
+            .unwrap();
+            std::fs::write(repo.join("other.txt"), key).unwrap();
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-q", "-m", "who signs"]);
+            git(&repo, &["push", "-q", "origin", "HEAD:main"]);
+        };
+        lists(KEY);
+        let mut files = PROVED.to_vec();
+        files.push(("crates/theseus-core/src/policy.rs", "// looser\n"));
+        p.r.seed("open-the-gate", &files, SONNET);
+        p.agreed().await;
+        lists(if listed {
+            "0123456789ABCDEF0123456789ABCDEF01234567 # still"
+        } else {
+            "76543210FEDCBA9876543210FEDCBA9876543210"
+        });
+        let main = p.r.upstream_main();
+        let pass = p.pass().await;
+        assert_eq!(pass.joined.len(), usize::from(listed), "{pass:?}");
+        assert_eq!(p.r.upstream_main() == main, !listed);
+        assert_eq!(
+            p.told().contains("list of signers"),
+            !listed,
+            "{}",
+            p.told()
+        );
+    }
+}

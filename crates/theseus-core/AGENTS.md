@@ -1420,7 +1420,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the backlog item back to `proposed` with the reasons in its evidence, in the row's frame. An accepted head is
   classified (`join/keel.rs`: `CLASSES`, one test a class, plus main's keel guard, a `MANIFEST_FORMAT` line and a
   spend key) and a hit posts a `self_join` card to the owner's DM and holds the head (`numbers.held`). **The join is
-  the one publication the owner is asked about** (`join/contribute/`, issues 53 and 172; `docs/design/contributing.md`):
+  the one publication the owner is asked about** (`join/contribute/`, issues 53 and 172; `docs/design/contributing.md`; what others
+  offer to the project is `join/takes/`, `docs/design/taking-in.md`: read by a turn without a tool, decided by his press, gated on
+  GitHub and never run here):
   one commit made for sending, checked for anything of his own, one `self.contribute.ack` confirm card that shows all
   of it (no authenticator code; an agent's yes refused), a `self.join.stopped {phase: "publish", numbers.parked}` row,
   and the join parks (`Pass::parked`: the pass's one join, reviews go on). The yes counts for exactly what its card

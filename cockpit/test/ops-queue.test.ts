@@ -2,7 +2,7 @@
 // cursor a new item never moves.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answerOf, arrived, choiceOption, comingUp, grantKey, itemFor, keepCursor, queueOf, step } from '../src/ops/queue.ts'
+import { answerOf, arrived, choiceOption, comingUp, grantKey, itemFor, keepCursor, queueOf, step, wholeCardOnly } from '../src/ops/queue.ts'
 import { itemFacts } from '../src/ops/facts.ts'
 import { board, confirm, execution, expiring, HOUR, MIN, NOW, record, view } from './ops-fixtures.ts'
 
@@ -190,4 +190,19 @@ test('a failed conversation under Needs you dismisses through execution.dismiss,
   const asks = full().filter((i) => i.kind !== 'failure')
   assert.ok(asks.some((i) => i.kind === 'approval') && asks.some((i) => i.kind === 'budget'))
   for (const i of asks) assert.equal(answerOf(i, { verb: 'dismiss' }), null, i.kind)
+})
+
+test('a numbered card of Theseus’s own is answered on its whole card alone; an owner_ask anywhere', () => {
+  const tool = 'self.contribute.ack'
+  const c = confirm('act_own', { tool, plain: { what: 'have you decide', detail: 'the whole card' } as never })
+  const v = view('act_own', 'question', 'needs_you', { question: { id: 'act_own', kind: 'ask', tool, prompt: 'x', choices: ['Take it', 'Later'] } as never })
+  for (const q of [queueOf({ confirms: [c], views: [v] }), queueOf({ confirms: [], views: [v] })]) {
+    assert.equal(q.length, 1)
+    assert.ok(wholeCardOnly(q[0]))
+    assert.equal(choiceOption(q[0], 1), 'choice:0')
+    for (const n of [0, 1, 2]) assert.equal(answerOf(q[0], { verb: 'choice', n, note: 'x' }), null)
+    for (const verb of ['approve', 'decline'] as const) assert.equal(answerOf(q[0], { verb }), null)
+  }
+  const ask = full().find((i) => i.kind === 'question')!
+  assert.ok(!wholeCardOnly(ask) && answerOf(ask, { verb: 'choice', n: 0, note: 'x' }))
 })

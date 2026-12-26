@@ -79,6 +79,7 @@ pub mod reach;
 pub mod rerun;
 pub mod revert;
 pub(crate) mod roles;
+pub(crate) mod signers;
 pub mod stray;
 mod switch;
 #[cfg(test)]

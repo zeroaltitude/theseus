@@ -144,6 +144,27 @@ pub fn choices_of(input: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The daemon's own card about something that was sent or offered (issues 160, 172, 180). It asks for a yes or a no, or, where
+/// its input has `choices`, for one of them, on every surface as an `owner_ask`'s are asked.
+pub const OWN_CARD: &str = "self.contribute.ack";
+
+/// The numbered answers of `tool`'s question, in order: an `owner_ask`'s options, or an own card's choices. None for a
+/// question that is a yes or a no.
+pub fn choices_on(tool: &str, input: &Value) -> Vec<String> {
+    match tool {
+        OWNER_ASK => choices_of(input),
+        OWN_CARD => (input["choices"].as_array().into_iter().flatten())
+            .filter_map(|c| c.as_str().map(str::to_string))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether `tool`'s question is answered with a number.
+pub fn by_number(tool: &str, input: &Value) -> bool {
+    tool == OWNER_ASK || !choices_on(tool, input).is_empty()
+}
+
 /// What an answer's option names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Choice {

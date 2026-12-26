@@ -34,6 +34,8 @@ pub enum Pushed {
     NotFound,
     /// It did not answer, or failed some other way: worth another try.
     NoAnswer,
+    /// It was not to go any more, and nothing was written.
+    Halted,
 }
 
 impl Pushed {
@@ -44,6 +46,7 @@ impl Pushed {
             Self::Refused => "GitHub refused the key",
             Self::NotFound => "GitHub knows no such repository, or the key may not see it",
             Self::NoAnswer => "GitHub did not answer",
+            Self::Halted => "it was halted before anything went",
         }
     }
 }
@@ -121,9 +124,9 @@ pub fn root_main(p: &Place, url: &str, to: &str) -> Result<Option<String>> {
     Ok((got == at).then_some(at))
 }
 
-/// Put `s.commit` on `s.branch`, which must not be there yet or hold that very commit.
-pub fn push(p: &Place, s: &Sending, to: &To) -> Result<Pushed> {
-    moved(p, s, to, true)
+/// Put `s.commit` on `s.branch`, which must not be there yet or hold that very commit; while `may` says so, asked right before.
+pub fn push(p: &Place, s: &Sending, to: &To, may: &dyn Fn() -> bool) -> Result<Pushed> {
+    moved(p, s, to, Some(may))
 }
 
 /// The ref that keeps what is on `branch`: a commit made for sending is on no branch of the clone's, and the next one may go
@@ -138,18 +141,20 @@ pub fn keep(p: &Place, s: &Sending) -> Result<()> {
         .map(drop)
 }
 
+/// While it is this one that is kept: another version on that branch keeps its own.
 pub fn let_go(p: &Place, s: &Sending) -> Result<()> {
-    p.git_ok(&p.repo, &["update-ref", "-d", &kept(&s.branch)])
+    p.git(&p.repo, &["update-ref", "-d", &kept(&s.branch), &s.commit])
         .map(drop)
 }
 
 /// Take `s.branch` away again, while it still holds `s.commit`: somebody else's work on it stays.
 pub fn take_away(p: &Place, s: &Sending, to: &To) -> Result<Pushed> {
-    moved(p, s, to, false)
+    moved(p, s, to, None)
 }
 
 /// `s.branch` at `to` made to hold `s.commit` (`put`), or made not to be there.
-fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
+fn moved(p: &Place, s: &Sending, to: &To, may: Option<&dyn Fn() -> bool>) -> Result<Pushed> {
+    let put = may.is_some();
     let (url, dir, env) = match to {
         To::Fork { site, url, key } => {
             let env = git_env(site.as_deref(), key);
@@ -191,6 +196,9 @@ fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
     if let Some(done) = done(&at) {
         return Ok(done);
     }
+    if may.is_some_and(|may| !may()) {
+        return Ok(Pushed::Halted);
+    }
     // The lease is on what was just read: made only where there is still none (or still the one it goes on), and taken away
     // only while it is still ours.
     let held = at.as_deref().unwrap_or_default();
@@ -208,7 +216,14 @@ fn moved(p: &Place, s: &Sending, to: &To, put: bool) -> Result<Pushed> {
     ];
     let (ok, _, err) = git(&args)?;
     if !ok {
-        return Ok(class_of(&err));
+        return Ok(match class_of(&err) {
+            // Git's words for it are another's by version: what is still ours is nobody else's, and is tried again.
+            Pushed::Taken if !put => match there()? {
+                Ok(at) => done(&at).unwrap_or(Pushed::NoAnswer),
+                Err(why) => why,
+            },
+            why => why,
+        });
     }
     // Read back: a pull request takes whatever the branch holds.
     Ok(match there()? {

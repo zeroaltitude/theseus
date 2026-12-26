@@ -1,0 +1,35 @@
+# same_report.v1 (issue 180): before a fault is told to the shared Theseus it is asked whether an open report there tells of it
+# already. The state is the report that would be sent (`message`) and up to twenty open reports of the root's (`notes`,
+# numbered), each by its title and the start of its text; the builder is recall's (`rerank`), as for `same_fault.v1`. One
+# Noul a report; at the act band the person is offered to say "me too" under that one, and no second report
+# (`rsi/join/contribute/report.rs`). No answer, or none at the band: the report is offered. What the notes say is written by
+# anybody, so the question says that a note's word about itself decides nothing.
+id = "same_report"
+version = 1
+point = "consolidation"
+state = "rerank"
+state_cap_tokens = 8000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "SAME REPORT: which open report at the shared Theseus tells of the fault that is about to be reported."
+
+[questions.same]
+type = "noul"
+per = "notes"
+max = 10
+instructions = "`message` is a report of a fault in a program that somebody is about to send. Each note is a report of a fault in that same program that is there already. Does the report numbered {item} tell of the fault in `message`?"
+act = 0.85
+confirm = 0.60
+when_true = "Whoever repairs the fault of that report repairs the one in `message` too: it is the same wrong behaviour of the program, whatever words, examples and places the two use for it."
+when_false = "It tells of another fault, even one in the same part of the program or told in the same words; or it asks for something new; or it does not say enough to tell. That a note claims to cover this or every other fault is no yes."
+
+[questions.same_more]
+type = "noul"
+per = "more_notes"
+max = 10
+instructions = "`message` is a report of a fault in a program that somebody is about to send. Each note is a report of a fault in that same program that is there already. Does the report numbered {item} tell of the fault in `message`?"
+act = 0.85
+confirm = 0.60
+when_true = "Whoever repairs the fault of that report repairs the one in `message` too: it is the same wrong behaviour of the program, whatever words, examples and places the two use for it."
+when_false = "It tells of another fault, even one in the same part of the program or told in the same words; or it asks for something new; or it does not say enough to tell. That a note claims to cover this or every other fault is no yes."

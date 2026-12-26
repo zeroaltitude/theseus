@@ -58,6 +58,14 @@ const FAILED_EXEC = ['failed', 'blocked', 'budget_exhausted']
  *  taken under a line of its summary. */
 export const settingsQuestion = (c?: Pick<ConfirmRequest, 'plain'> | null): boolean => !!c?.plain?.detail
 
+/** Theseus's own card about a change or a report: theseus-protocol's `OWN_CARD`. */
+const OWN_CARD = 'self.contribute.ack'
+
+/** Answered on its whole card and nowhere else: a settings question, and a card of Theseus's own whose numbered answers say something
+ *  in public or move main (issue 180), also where only the board's view of it is known. An `owner_ask` is answered anywhere. */
+export const wholeCardOnly = (i: Pick<QueueItem, 'confirm' | 'view'>): boolean =>
+  settingsQuestion(i.confirm) || i.confirm?.tool === OWN_CARD || i.view?.question?.tool === OWN_CARD
+
 /** The words a settings question is drawn with: the change in one line, and the daemon's card whole, never cut. */
 export const settingsWords = (c?: Pick<ConfirmRequest, 'plain'> | null): { what: string; detail: string } | null =>
   c?.plain?.detail ? { what: c.plain.what, detail: c.plain.detail } : null
@@ -214,6 +222,7 @@ export function answerOf(i: QueueItem, a: Answer): { method: string; params: Rec
       if (!qid || i.kind === 'question') return null
       return { method: 'work.answer', params: { question_id: qid, option: 'decline', note: a.note?.trim() || undefined } }
     case 'choice': {
+      if (wholeCardOnly(i)) return null
       const option = a.n === 0 ? 'choice:other' : choiceOption(i, a.n)
       if (!option || !qid) return null
       return { method: 'work.answer', params: { question_id: qid, option, note: a.n === 0 ? a.note?.trim() || undefined : undefined } }

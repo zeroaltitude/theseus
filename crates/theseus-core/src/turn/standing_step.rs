@@ -26,8 +26,11 @@ impl TurnRunner {
     /// Read the records of the turn's scope from memory and put their block
     /// in `spec`; `t` keeps it for the manifest and the check. A set that
     /// cannot be read is warned of and the turn goes without (the check has
-    /// nothing to hold it to).
+    /// nothing to hold it to). A session that is given its input alone has none of them, and nothing else of this install in `spec`.
     pub(super) fn stand(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
+        if self.input_alone(t.tc.session_id) {
+            return Self::alone(spec);
+        }
         (t.standing.block, t.standing.here) = self.standing_blocks(
             t.tc.session_id,
             t.tc.place().class,

@@ -14,6 +14,7 @@ use theseus_protocol::rsi::{
     SelfRetryResult,
 };
 use theseus_protocol::tasks::{TaskEvidence, TaskRecord, TaskState};
+use theseus_store::NewRecord;
 
 use super::state::State;
 use super::{aside, filed, is_open, rank, Night, Work};
@@ -34,6 +35,21 @@ impl std::fmt::Display for BadItem {
 }
 
 impl std::error::Error for BadItem {}
+
+/// `id`, just filed, ranked as the order now has it, so it shows ready at once, exactly as a retry does: its rank. Nothing is
+/// trimmed here: the night's own `Work::rank` is what holds the backlog to `backlog_max_open`.
+fn placed_now(w: &mut Work, id: &str, by: &str) -> u32 {
+    let order = open_order(w);
+    let mut night = Night::default();
+    for (i, o) in order.iter().enumerate() {
+        if let Some(m) = w.st.items.get_mut(o) {
+            m.score = rank::score(m, w.now);
+        }
+        w.set_rank(o, i as u32 + 1, by, &mut night);
+    }
+    w.touch(id);
+    (order.iter().position(|o| o == id)).map_or(0, |i| i as u32 + 1)
+}
 
 /// The open items' ids in rank order, from their scores now.
 fn open_order(w: &mut Work) -> Vec<String> {
@@ -557,6 +573,30 @@ impl Core {
         self.file_on_backlog(&finding, &title, &who.who(), None)
     }
 
+    /// Put the fault that was reported at `url` on the backlog, in the maintainer's yes to `words` on the question `asked` (issue 180). `write` writes the frame
+    /// it is given, with whatever else is to be true with it, and is told the item.
+    pub(crate) fn backlog_file_theirs(
+        &self,
+        title: &str,
+        words: &str,
+        (url, asked): (&str, &str),
+        write: impl FnOnce(String, Vec<NewRecord>) -> Result<()>,
+    ) -> Result<()> {
+        let _one = (self.rsi.backlog.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut w = self.backlog_work()?;
+        Self::ensure_parent(&mut w);
+        let item = w.file_theirs(title, words, (url, asked));
+        placed_now(&mut w, &item, "self-takes");
+        let frame = w.frame()?;
+        write(item, frame)?;
+        let rec = self.rec(None);
+        for s in w.said.drain(..) {
+            s.announce(&rec);
+        }
+        self.rsi.pipeline.kick();
+        Ok(())
+    }
+
     /// The write both filing routes share: one frame with the item, the
     /// record and the rows, under the backlog's own lock.
     fn file_on_backlog(
@@ -574,22 +614,7 @@ impl Core {
         let mut w = self.backlog_work()?;
         Self::ensure_parent(&mut w);
         let id = w.file_person(finding, title, filed_by);
-        // Ranked as the order now has it, so it shows ready at once, exactly
-        // as a retry does. Nothing is trimmed here: the night's own
-        // `Work::rank` is what holds the backlog to `backlog_max_open`.
-        let order = open_order(&mut w);
-        let mut night = Night::default();
-        for (i, o) in order.iter().enumerate() {
-            if let Some(m) = w.st.items.get_mut(o) {
-                m.score = rank::score(m, w.now);
-            }
-            w.set_rank(o, i as u32 + 1, filed_by, &mut night);
-        }
-        w.touch(&id);
-        let rank = order
-            .iter()
-            .position(|o| *o == id)
-            .map_or(0, |i| i as u32 + 1);
+        let rank = placed_now(&mut w, &id, filed_by);
         let cause = filed::cause_of(&id);
         let res = SelfFileResult {
             item: id,

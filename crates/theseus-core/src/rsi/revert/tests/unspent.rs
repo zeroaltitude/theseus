@@ -172,6 +172,46 @@ async fn a_revert_already_on_main_is_never_made_twice() {
     assert!(r.posts()[0].contains("already reverted"), "{:?}", r.posts());
 }
 
+/// Words of somebody else's commit that main took say that it undoes the join: it does not, and the join is taken back as ever.
+#[tokio::test]
+async fn a_strangers_words_undo_nothing() {
+    let r = rig(SelfMode::Act);
+    let bad = broken_join(&r);
+    let w = &r.work;
+    git(w, &["checkout", "-q", "main"]);
+    git(w, &["pull", "-q", "--ff-only"]);
+    git(w, &["checkout", "-q", "-b", "theirs"]);
+    std::fs::write(w.join("sails.txt"), "trimmed").unwrap();
+    git(w, &["add", "sails.txt"]);
+    let says = format!("Trim\n\nThis undoes the self-join {bad}.");
+    git(w, &["commit", "-q", "-m", &says]);
+    let head = git(w, &["rev-parse", "HEAD"]);
+    git(w, &["checkout", "-q", "main"]);
+    git(
+        w,
+        &[
+            "merge",
+            "-q",
+            "--no-ff",
+            "-m",
+            "Merge pull request #7",
+            "theirs",
+        ],
+    );
+    git(w, &["push", "-q", "origin", "main"]);
+    let merge = r.upstream_main();
+    r.core
+        .rec(None)
+        .record(&crate::fact::rsi_contribute::SelfTaken {
+            number: 7,
+            head,
+            merge,
+            url: "https://github.com/ship/yard/pull/7".into(),
+        });
+    let pass = r.pass().await;
+    assert_eq!(pass.reverted.len(), 1, "{pass:?} {:?}", r.posts());
+}
+
 /// A red whose revert keeps stopping is tried a few times and then said, once,
 /// as given up on: it does not hold the gate every pass for good.
 #[tokio::test]

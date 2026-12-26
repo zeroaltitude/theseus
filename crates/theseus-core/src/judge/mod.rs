@@ -150,6 +150,7 @@ pub const WIRED: &[&str] = &[
     filing::PACK,
     // Whether the shared Theseus has a fix already (issue 160): asked before one is built here.
     same_fault::PACK,
+    same_fault::REPORTS,
     // What he mentions as his own to do, and what may be done about each thing (issue 167).
     help::TODO_PACK,
     help::PACK,
@@ -183,7 +184,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 34] = [
+pub const ASKED_IN_PLACE: [&str; 35] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -206,6 +207,7 @@ pub const ASKED_IN_PLACE: [&str; 34] = [
     LOOP_PACK,
     stuck::PACK,
     same_fault::PACK,
+    same_fault::REPORTS,
     people::PACK,
     people::seen::SEEN_PACK,
     rerank::RERANK_PACK,

@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use theseus_judge::builders::{RerankInput, RerankNote, RERANK_NOTES};
 
+use crate::judge::same_fault::PACK;
 use crate::owner_note::{detailed, Kind};
 use crate::rpc::Core;
 use crate::rsi::backlog::aside::AT_ROOT;
@@ -90,7 +91,7 @@ impl Core {
                 message: format!("{}\n\n{}", t.title, t.objective),
                 notes: notes.collect(),
             };
-            let Some(same) = self.runner.judge.judge_same_fault(item, input).await else {
+            let Some(same) = self.runner.judge.judge_same_fault(PACK, item, input).await else {
                 tracing::info!(%item, "self pipeline: nobody could say whether the root has it already");
                 return Ok(false);
             };

@@ -85,7 +85,7 @@ pub async fn put_up(
     }
     let (pc, sc, to) = (p.clone(), s.clone(), w.to.clone());
     let put = blocking(move || {
-        let put = push::push(&pc, &sc, &to)?;
+        let put = push::push(&pc, &sc, &to, &|| true)?;
         if put == Pushed::Done {
             push::keep(&pc, &sc)?;
         }
@@ -152,7 +152,7 @@ pub async fn stands(
 
 impl Pull {
     /// Whether it asks for `s`, or what `s` goes on, and nothing else to come into main.
-    fn is_of(&self, l: &Road, s: &Sending) -> bool {
+    pub(super) fn is_of(&self, l: &Road, s: &Sending) -> bool {
         let (owner, branch) = self.from.split_once(':').unwrap_or_default();
         (self.head == s.commit || Some(&self.head) == s.after.as_ref())
             && self.base == "main"
@@ -223,11 +223,12 @@ pub fn ends() -> String {
     let phases = ["gate", "keel", "sign", "push", PHASE, "", "conflict"];
     let mut all = vec![End::In("(the commit)".into()).line()];
     all.extend(phases.map(|p| End::stopped(p, p == "conflict").line()));
-    all.extend([REPLACED, ASKED_AGAIN].map(|why| End::Out(why).line()));
+    all.extend([REPLACED, ASKED_AGAIN, NOT_TAKEN].map(|why| End::Out(why).line()));
     all.iter().map(|l| format!("- {l}\n")).collect()
 }
 
 pub const REPLACED: &str = "the change was made again, and a new pull request takes its place";
+pub const NOT_TAKEN: &str = "the project does not take such a change as it is";
 pub const ASKED_AGAIN: &str = "what it would do changed, and the maintainer is asked again";
 
 /// What became of `c`, as the ledger and the book say; none while it is on its way.

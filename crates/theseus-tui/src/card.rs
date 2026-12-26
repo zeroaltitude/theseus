@@ -277,6 +277,12 @@ fn ask_lines(
     refused: Option<&str>,
     out: &mut Vec<(Tag, String)>,
 ) {
+    // A card of the daemon's own says what each answer does, more than these rows hold: it says where it is answered.
+    if c.tool == theseus_protocol::work::ask::OWN_CARD {
+        out.push((Tag::Ask, confirm_head(c)));
+        out.extend(confirm_why(c));
+        return push_refusal(out, refused);
+    }
     let ask = theseus_protocol::work::ask::AskInput::parse(&c.input).ok();
     out.push((
         Tag::Ask,

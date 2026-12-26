@@ -12,7 +12,7 @@ import { cn, short } from '@/lib/format'
 import { useCalm } from '@/lib/calm'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import { changeWords } from '@/lib/taskgraph'
-import { answerOf, grantKey, settingsQuestion, type Answer, type QueueItem } from './queue'
+import { answerOf, grantKey, wholeCardOnly, type Answer, type QueueItem } from './queue'
 import type { ComingEvent } from './calendar'
 import { comingTimes, ITEM_LOOK, itemFacts, waitingFacts } from './facts'
 import type { OpsRow } from './board'
@@ -119,7 +119,7 @@ export function Answers({ i, whole, note, onNote, past }: { i: QueueItem; whole:
           {note === null ? <ActBtn verb="decline" on={on} tone="fault" onClick={() => onNote({ key: i.key, text: '' })} title="decline, with a note the model sees">n · Decline…</ActBtn> : null}
         </>}
         {choices.slice(0, 6).map((c, n) => b('choice', { verb: 'choice', n: n + 1 }, 'live', <>{n + 1} · {c}</>))}
-        {i.kind === 'question' && note === null && <ActBtn verb="choice" on={on} tone="live" onClick={() => onNote({ key: i.key, text: '' })}>Something else…</ActBtn>}
+        {i.kind === 'question' && !wholeCardOnly(i) && note === null && <ActBtn verb="choice" on={on} tone="live" onClick={() => onNote({ key: i.key, text: '' })}>Something else…</ActBtn>}
         {b('retry', { verb: 'retry' }, 'live', 'r · Retry')}
         {b('dismiss', { verb: 'dismiss' }, 'fault', 'd · Dismiss')}
         {i.kind === 'failure' && i.sessionId && <Link to={`/session/${i.sessionId}`} className="self-center text-[11.5px] text-live hover:underline">o · open</Link>}
@@ -132,7 +132,7 @@ export function Answers({ i, whole, note, onNote, past }: { i: QueueItem; whole:
           <ActBtn verb={i.kind === 'question' ? 'choice' : 'decline'} on={on} tone={i.kind === 'question' ? 'live' : 'fault'} onClick={() => {}}>{i.kind === 'question' ? 'Send' : 'Decline'}</ActBtn>
         </form>
       )}
-      {i.confirm && !whole && <span className={cn('text-[10.5px]', settingsQuestion(i.confirm) ? 'font-semibold text-wait' : 'text-ink-faint')}>{settingsQuestion(i.confirm) ? '⏎ read the whole card: it is answered there' : '⏎ the whole card'}</span>}
+      {i.confirm && !whole && <span className={cn('text-[10.5px]', wholeCardOnly(i) ? 'font-semibold text-wait' : 'text-ink-faint')}>{wholeCardOnly(i) ? '⏎ read the whole card: it is answered there' : '⏎ the whole card'}</span>}
     </div>
   )
 }

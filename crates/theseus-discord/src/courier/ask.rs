@@ -21,10 +21,10 @@ use crate::runtime::reply::answer;
 /// (a secret to keep takes a value, and no button carries one), else Approve and
 /// Decline.
 pub(crate) fn card_buttons(req: &theseus_protocol::ConfirmRequest, q: &str) -> Buttons {
-    if req.tool == theseus_protocol::work::ask::OWNER_ASK {
+    if theseus_protocol::work::ask::by_number(&req.tool, &req.input) {
         return Buttons::Ask(
             q.to_string(),
-            theseus_protocol::work::ask::choices_of(&req.input),
+            theseus_protocol::work::ask::choices_on(&req.tool, &req.input),
         );
     }
     // A secret to keep, in the owner's direct messages: a decline and the form (issue 29).

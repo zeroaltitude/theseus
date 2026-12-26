@@ -100,6 +100,8 @@ const PEOPLE_V2: &str = include_str!("../fixtures/eval/people.v2.json");
 const PEOPLE_SEEN_V1: &str = include_str!("../fixtures/eval/people_seen.v1.json");
 const RERANK_V1: &str = include_str!("../fixtures/eval/rerank.v1.json");
 const SAME_FAULT_V1: &str = include_str!("../fixtures/eval/same_fault.v1.json");
+/// Issue 180's: a fault as Theseus would report it, beside twenty reports that people wrote. Seven pairs are one fault.
+const SAME_REPORT_V1: &str = include_str!("../fixtures/eval/same_report.v1.json");
 const SAME_KIND_V1: &str = include_str!("../fixtures/eval/same_kind.v1.json");
 const SAME_THING_V1: &str = include_str!("../fixtures/eval/same_thing.v1.json");
 const TOOLS_V1: &str = include_str!("../fixtures/eval/tools.v1.json");
@@ -144,6 +146,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("recall_cross.v1", &[RECALL_CROSS_V1]),
     ("rerank.v1", &[RERANK_V1]),
     ("same_fault.v1", &[SAME_FAULT_V1]),
+    ("same_report.v1", &[SAME_REPORT_V1]),
     ("same_kind.v1", &[SAME_KIND_V1]),
     ("same_thing.v1", &[SAME_THING_V1]),
     ("security.v4", &[SECURITY_V4]),

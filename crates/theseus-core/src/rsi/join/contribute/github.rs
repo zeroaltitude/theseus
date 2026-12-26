@@ -29,6 +29,13 @@ pub struct Failed {
     pub unknown: bool,
 }
 
+impl Failed {
+    /// What was asked for is not there any more, or was moved to another place.
+    pub fn gone(&self) -> bool {
+        matches!(self.status, Some(301 | 302 | 307 | 308 | 404 | 410))
+    }
+}
+
 impl std::fmt::Display for Failed {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
@@ -102,6 +109,8 @@ pub struct Pull {
 /// The entries of one page, and the most pages of one list that are read.
 const PAGE: usize = 100;
 const PAGES: usize = 10;
+/// The most files GitHub names of one change.
+const FILES: usize = 300;
 
 /// What a comment under a pull request is called.
 pub const COMMENT: &str = "a comment";
@@ -117,13 +126,78 @@ pub struct Word {
     /// What the writer is to the repository, in GitHub's own word.
     pub standing: String,
     pub text: String,
+    /// When it was written, by GitHub's time.
+    pub at: String,
+}
+
+/// Whether `standing`, GitHub's word for what a writer is to a repository, is that of the people who keep it.
+fn keeps_it(standing: &str) -> bool {
+    matches!(standing, "OWNER" | "MEMBER" | "COLLABORATOR")
 }
 
 impl Word {
     /// Written by one of the people who keep the repository.
     pub fn of_the_root(&self) -> bool {
-        matches!(self.standing.as_str(), "OWNER" | "MEMBER" | "COLLABORATOR")
+        keeps_it(&self.standing)
     }
+}
+
+impl Entry {
+    /// Offered by one of the people who keep the repository.
+    pub fn of_the_root(&self) -> bool {
+        keeps_it(&self.standing)
+    }
+}
+
+/// An open pull request or issue of somebody's, as GitHub lists it (issue 180).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Entry {
+    pub number: u64,
+    pub url: String,
+    pub open: bool,
+    pub title: String,
+    pub text: String,
+    pub by: String,
+    /// What the writer is to the repository, in GitHub's own word.
+    pub standing: String,
+    pub touched: String,
+    /// How many put a thumb up under it.
+    pub thumbs: u64,
+    /// Of a pull request alone.
+    pub pull: Option<Offered>,
+}
+
+/// What a pull request offers, and where.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Offered {
+    pub head: String,
+    /// The branch it is to come into.
+    pub base: String,
+    /// The repository its branch is in; empty once that is gone.
+    pub from: String,
+    pub draft: bool,
+    pub merged: bool,
+}
+
+/// One file of a pull request.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Touched {
+    pub path: String,
+    /// Where it was before, when it was moved.
+    pub was: Option<String>,
+    pub added: u64,
+    pub removed: u64,
+    /// The change of it; none for what is not text, and for what GitHub finds too long to show.
+    pub patch: Option<String>,
+}
+
+/// A run of a workflow, the newest of its kind for one commit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Ran {
+    pub id: u64,
+    pub url: String,
+    /// It has come to its end: with `success`, `failure`, `action_required`, or another of GitHub's words.
+    pub ended: Option<String>,
 }
 
 /// GitHub with the person's key.
@@ -322,8 +396,13 @@ impl GitHub {
             let sep = if path.contains('?') { '&' } else { '?' };
             let path = format!("{path}{sep}per_page={PAGE}&page={page}");
             let (_, v) = self.call(Method::GET, &path, None).await?;
-            // The checks come in an object.
-            let got = v.as_array().or(v["check_runs"].as_array());
+            // Some lists come in an object.
+            let named = |k: &str| v[k].as_array();
+            let got = (v.as_array()).or_else(|| {
+                ["check_runs", "workflow_runs", "jobs"]
+                    .into_iter()
+                    .find_map(named)
+            });
             let got = got.ok_or_else(|| before("GitHub's list could not be read".into()))?;
             all.extend(got.iter().cloned());
             if got.len() < PAGE {
@@ -373,6 +452,7 @@ impl GitHub {
                     text(&v["output"]["summary"])
                 ),
                 by: name,
+                at: String::new(),
             }
         };
         let list = self.list(&path, PAGES).await?;
@@ -393,16 +473,23 @@ impl GitHub {
         Ok(list.iter().map(line).collect())
     }
 
-    /// Write `text` under the pull request `number`: the comment's id.
-    pub async fn comment(&self, root: &str, number: u64, text: &str) -> Result<u64, Failed> {
+    /// Write `text` under the pull request or issue `number`: the comment's id, and when it was written.
+    pub async fn comment(
+        &self,
+        root: &str,
+        number: u64,
+        text: &str,
+    ) -> Result<(u64, String), Failed> {
         let path = format!("/repos/{root}/issues/{number}/comments");
         let (_, v) = self
             .call(Method::POST, &path, Some(json!({"body": text})))
             .await?;
-        v["id"].as_u64().ok_or_else(|| Failed {
+        let at = v["created_at"].as_str().unwrap_or_default().to_string();
+        let id = v["id"].as_u64().ok_or_else(|| Failed {
             unknown: true,
             ..before("GitHub's answer names no comment".into())
-        })
+        })?;
+        Ok((id, at))
     }
 
     /// The pull requests of `root` that are open, then `closed` of those closed unmerged, the last touched first: each with its title
@@ -427,6 +514,132 @@ impl GitHub {
         Ok(all)
     }
 
+    /// The open pull requests of `root`, or its open issues, the oldest first.
+    pub async fn entries(&self, root: &str, pulls: bool) -> Result<Vec<Entry>, Failed> {
+        let list = if pulls { "pulls" } else { "issues" };
+        let path = format!("/repos/{root}/{list}?state=open&sort=created&direction=asc");
+        let all = self.list(&path, PAGES).await?;
+        // A pull request is an issue too, in GitHub's list of those.
+        let all = all
+            .iter()
+            .filter(|v| pulls || !v["pull_request"].is_object());
+        Ok(all.filter_map(entry_of).collect())
+    }
+
+    /// One of them, as it stands now.
+    pub async fn entry(&self, root: &str, number: u64, pull: bool) -> Result<Entry, Failed> {
+        let list = if pull { "pulls" } else { "issues" };
+        let path = format!("/repos/{root}/{list}/{number}");
+        let (_, v) = self.call(Method::GET, &path, None).await?;
+        entry_of(&v).ok_or_else(|| before("GitHub's answer names nothing of that number".into()))
+    }
+
+    /// What the commit `head` changes against main of where it left it: its files, its commits' messages, and whether that is all
+    /// of both. Asked by the commit and not by the pull request, whose writer may put another one there between two answers.
+    pub async fn change(
+        &self,
+        root: &str,
+        head: &str,
+    ) -> Result<(Vec<Touched>, Vec<String>, bool), Failed> {
+        let path = format!("/repos/{root}/compare/main...{head}?per_page={PAGE}&page=1");
+        let (_, v) = self.call(Method::GET, &path, None).await?;
+        let (Some(files), Some(commits)) = (v["files"].as_array(), v["commits"].as_array()) else {
+            return Err(before("GitHub's answer names no change".into()));
+        };
+        let of = |v: &Value| {
+            let text = |k: &str| v[k].as_str().map(str::to_string);
+            Touched {
+                path: text("filename").unwrap_or_default(),
+                was: text("previous_filename"),
+                added: v["additions"].as_u64().unwrap_or_default(),
+                removed: v["deletions"].as_u64().unwrap_or_default(),
+                patch: text("patch"),
+            }
+        };
+        let said = |v: &Value| v["commit"]["message"].as_str().map(str::to_string);
+        let messages: Vec<String> = commits.iter().filter_map(said).collect();
+        let whole =
+            files.len() < FILES && v["total_commits"].as_u64() == Some(messages.len() as u64);
+        Ok((files.iter().map(of).collect(), messages, whole))
+    }
+
+    /// What was written under the issue `number`, `since` then, by GitHub's own time.
+    pub async fn said_under(
+        &self,
+        root: &str,
+        number: u64,
+        since: Option<&str>,
+    ) -> Result<Vec<Word>, Failed> {
+        let since = since.map(|s| format!("?since={s}")).unwrap_or_default();
+        let path = format!("/repos/{root}/issues/{number}/comments{since}");
+        let list = self.list(&path, PAGES).await?;
+        Ok((list.iter()).filter_map(|v| word_of(COMMENT, v)).collect())
+    }
+
+    /// The newest run of the workflow file `file` for `commit` by the event `on`, on `branch` where one is named; none when there is
+    /// none.
+    pub async fn ran(
+        &self,
+        root: &str,
+        (file, on, branch): (&str, &str, Option<&str>),
+        commit: &str,
+    ) -> Result<Option<Ran>, Failed> {
+        let path = format!("/repos/{root}/actions/runs?event={on}&head_sha={commit}");
+        let list = self.list(&path, 1).await?;
+        let of = |v: &&Value| {
+            v["head_sha"] == commit
+                && v["event"] == on
+                && branch.is_none_or(|b| v["head_branch"] == b)
+                && v["path"].as_str().and_then(|p| p.split('@').next()) == Some(file)
+        };
+        let newest = list.iter().filter(of).max_by_key(|v| v["id"].as_u64());
+        Ok(newest.map(|v| Ran {
+            id: v["id"].as_u64().unwrap_or_default(),
+            url: v["html_url"].as_str().unwrap_or_default().into(),
+            ended: match v["status"].as_str() {
+                Some("completed") => Some(v["conclusion"].as_str().unwrap_or_default().into()),
+                // It waits for the maintainer's press, and is told either way.
+                Some("action_required") => Some("action_required".into()),
+                _ => None,
+            },
+        }))
+    }
+
+    /// The jobs of the run `id`: the name of each and what it came to, empty while it runs.
+    pub async fn jobs(&self, root: &str, id: u64) -> Result<Vec<(String, String)>, Failed> {
+        let path = format!("/repos/{root}/actions/runs/{id}/jobs?filter=latest");
+        let list = self.list(&path, PAGES).await?;
+        let of = |v: &Value| {
+            let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+            (text("name"), text("conclusion"))
+        };
+        Ok(list.iter().map(of).collect())
+    }
+
+    /// Close the pull request or issue `number` as one that is not taken.
+    pub async fn close(&self, root: &str, number: u64, pull: bool) -> Result<(), Failed> {
+        let list = if pull { "pulls" } else { "issues" };
+        let mut body = json!({"state": "closed"});
+        if !pull {
+            body["state_reason"] = json!("not_planned");
+        }
+        self.call(
+            Method::PATCH,
+            &format!("/repos/{root}/{list}/{number}"),
+            Some(body),
+        )
+        .await
+        .map(drop)
+    }
+
+    /// A thumb up under the issue `number`: asked twice, it is there once.
+    pub async fn thumb(&self, root: &str, number: u64) -> Result<(), Failed> {
+        let path = format!("/repos/{root}/issues/{number}/reactions");
+        self.call(Method::POST, &path, Some(json!({"content": "+1"})))
+            .await
+            .map(drop)
+    }
+
     /// Open an issue on `root`: its number and address.
     pub async fn open_issue(
         &self,
@@ -434,7 +647,8 @@ impl GitHub {
         title: &str,
         text: &str,
     ) -> Result<(u64, String), Failed> {
-        let body = json!({"title": title, "body": text});
+        // The label is taken from who may set one, and dropped without a word from anybody else.
+        let body = json!({"title": title, "body": text, "labels": ["fault"]});
         let (_, v) = self
             .call(Method::POST, &format!("/repos/{root}/issues"), Some(body))
             .await?;
@@ -486,6 +700,35 @@ fn pull_of(v: &Value) -> Option<Pull> {
     })
 }
 
+/// An open pull request or issue as GitHub tells of it; none when it lacks anything that is decided on.
+fn entry_of(v: &Value) -> Option<Entry> {
+    let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
+    let head = &v["head"];
+    let pull = match head.is_object() {
+        true => Some(Offered {
+            head: head["sha"].as_str()?.into(),
+            base: v["base"]["ref"].as_str()?.into(),
+            from: text(&head["repo"]["full_name"]),
+            draft: v["draft"].as_bool().unwrap_or(false),
+            merged: v["merged"].as_bool() == Some(true) || v["merged_at"].is_string(),
+        }),
+        false => None,
+    };
+    Some(Entry {
+        number: v["number"].as_u64()?,
+        url: v["html_url"].as_str()?.into(),
+        open: v["state"].as_str()? == "open",
+        title: text(&v["title"]),
+        text: text(&v["body"]),
+        // An account that was deleted is nobody's.
+        by: text(&v["user"]["login"]),
+        standing: text(&v["author_association"]),
+        touched: text(&v["updated_at"]),
+        thumbs: v["reactions"]["+1"].as_u64().unwrap_or_default(),
+        pull,
+    })
+}
+
 /// `v`, an entry of one of a pull request's lists; none for one that says nothing, or that nobody but its writer sees.
 fn word_of(what: &'static str, v: &Value) -> Option<Word> {
     use sha2::{Digest as _, Sha256};
@@ -513,6 +756,10 @@ fn word_of(what: &'static str, v: &Value) -> Option<Word> {
         by: text(&v["user"]["login"]),
         standing: text(&v["author_association"]),
         text: format!("{verdict}{at}{said}"),
+        at: match v["submitted_at"].as_str() {
+            Some(at) => at.to_string(),
+            None => text(&v["created_at"]),
+        },
     })
 }
 

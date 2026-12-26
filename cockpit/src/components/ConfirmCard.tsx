@@ -135,7 +135,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
   // A settings question: the daemon's own words, whole, in place of the call's raw arguments.
   const detail = c.plain?.detail || ''
   const d = budget || c.change || detail ? null : decisionWords(c.tool, c.input, c.reason)
-  const verb = budget ? 'Reset to $0 and continue' : c.change ? 'Accept' : 'Approve'
+  const verb = budget ? 'Reset to $0 and continue' : c.change ? 'Accept' : c.options?.some((o) => o.id.startsWith('choice:')) ? 'Choose' : 'Approve'
   const what = budget
     ? `spent ${dollars(budget.spent_usd)} of its ${dollars(budget.limit_usd)} limit; the waiting call needs ${dollars(budget.needed_usd)} more`
     : detail ? c.plain!.what : c.change ? lowerFirst(changeQuestion(c.change).split('? ')[0]) : d!.what

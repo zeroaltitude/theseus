@@ -111,6 +111,12 @@ fn answers_of(q: &ConfirmRequest) -> String {
     if q.tool == crate::ask::OWNER_ASK {
         return "one of its options, by its number from 1 (or `other` with a note)".into();
     }
+    if theseus_protocol::work::ask::by_number(&q.tool, &q.input) {
+        return format!(
+            "nothing here: {}",
+            crate::rsi::join::contribute::card::BY_PRESS
+        );
+    }
     if let Some(why) = crate::config_change::words::by_press_only(q) {
         let held = match why {
             w if w == crate::config_change::words::FLOOR_BY_PRESS => "a call held by the floor",

@@ -41,8 +41,8 @@ cat >/dev/null\n\
 printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nZml4dHVyZQ==\\n-----END PGP SIGNATURE-----\\n'\n";
 
 /// A model that answers every question on the form, and every request it saw.
-struct Says {
-    requests: Mutex<Vec<ProviderRequest>>,
+pub(crate) struct Says {
+    pub(crate) requests: Mutex<Vec<ProviderRequest>>,
 }
 
 impl Provider for Says {
@@ -154,7 +154,7 @@ impl Tests for Scripts {
 
 pub(crate) struct Rig {
     pub(crate) core: Arc<Core>,
-    says: Arc<Says>,
+    pub(crate) says: Arc<Says>,
     pub(crate) f: Fixture,
     stand: Arc<Stand>,
     _work: tempfile::TempDir,

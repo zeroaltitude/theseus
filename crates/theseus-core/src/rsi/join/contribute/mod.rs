@@ -30,6 +30,7 @@ use self::offer::Up;
 use self::road::{Road, Way};
 use self::sending::Sending;
 use super::install::Started;
+use super::takes::rules::{Rules, Touches};
 use super::{blocking, git, keel, lock, lock_dir, refused, remote_of, short, Run, Seams};
 use crate::config::contribute::Choice;
 use crate::config::self_improve::SelfInstall;
@@ -51,7 +52,7 @@ pub(in crate::rsi) mod offer;
 pub(in crate::rsi) mod ours;
 pub mod private;
 pub mod push;
-mod report;
+pub mod report;
 pub(in crate::rsi) mod road;
 pub mod sending;
 pub mod talk;
@@ -59,6 +60,8 @@ pub mod talk;
 pub(in crate::rsi) mod tests;
 #[cfg(test)]
 mod tests_ours;
+#[cfg(test)]
+mod tests_report;
 #[cfg(test)]
 mod tests_talk;
 
@@ -91,11 +94,16 @@ impl Core {
     /// root, and that is the whole pass (true); else the open pull requests are followed.
     pub(super) async fn contribute_first(self: &Arc<Self>, seams: &Seams) -> Result<bool> {
         if self.cfg.contribute.only_report {
-            self.contribute_report().await?;
+            self.contribute_reports(seams).await;
             return Ok(true);
         }
-        self.contribute_follow(theseus_protocol::now_unix_ms(), seams)
-            .await?;
+        let now = theseus_protocol::now_unix_ms();
+        self.contribute_follow(now, seams).await?;
+        // A fault that no fix came of is told where the root is somebody else's; what others tell comes to whoever keeps it.
+        match self.cfg.contribute.joins_the_root() {
+            true => self.takes_pass(now, seams).await,
+            false => self.contribute_reports(seams).await,
+        }
         Ok(false)
     }
 
@@ -229,16 +237,17 @@ impl Run<'_> {
         // A build that was handed on is looked at first: until it has come to its end, nothing else is built.
         let under_way = c.here == Step::Handed && !self.core.contribute_ran(&mut c)?;
         self.keep(&c)?;
-        let protected = match c.send.settled() && (under_way || c.here.settled()) {
-            true => String::new(),
+        let hits = match c.send.settled() && (under_way || c.here.settled()) {
+            true => vec![],
             false => {
                 let main = self.main_now(remote).await?;
-                keel::card_lines(&self.protected(&main, &self.b.head.clone()).await?)
+                self.protected(&main, &self.b.head.clone()).await?
             }
         };
+        let protected = keel::card_lines(&hits);
         let sent = match c.send.settled() {
             true => Went::On,
-            false => self.send(l, remote, &mut c, &protected).await?,
+            false => self.send(l, remote, &mut c, hits).await?,
         };
         self.keep(&c)?;
         let here = match c.here.settled() {
@@ -324,7 +333,8 @@ impl Run<'_> {
     pub(super) fn takes_over(&self, on: &Change) -> Result<()> {
         match &on.talk.answer {
             Some((Step::Asked(q), _)) => {
-                (self.core).contribute_supersede(q, "a new version of it is on its pull request")
+                let why = "a new version of it is on its pull request";
+                self.core.contribute_supersede(q, why).map(drop)
             }
             _ => Ok(()),
         }
@@ -424,13 +434,115 @@ impl Run<'_> {
         );
     }
 
+    /// What was agreed of `c` is up: written, followed and told.
+    fn went_up(&mut self, l: &Road, c: &mut Change, pull: Option<github::Pull>) -> Result<Went> {
+        c.send = Step::Done;
+        let Some(Ask::Send { sending: s, .. }) = c.agreed.clone() else {
+            return Ok(Went::On);
+        };
+        let Some(p) = pull else {
+            self.told_sent(c, &format!("It is on {}, branch {}.", l.home, s.branch));
+            return Ok(Went::On);
+        };
+        let root = l.root.clone().unwrap_or_default();
+        // How one ended is told by the hourly look, so one that ended already is written as open.
+        c.pull = Some(Opened {
+            state: PullState::Open,
+            ..Opened::of(&root, &p)
+        });
+        if let Some(on) = self.goes_on()?.filter(|_| s.after.is_some()) {
+            self.takes_over(&on)?;
+        }
+        // Written before it is told: the version before it hands the pull request over in this very frame.
+        self.keep(c)?;
+        self.core.contribute_look_soon()?;
+        let url = p.url;
+        let text = match s.after.is_some() {
+            true => format!("It is on the pull request: {url}"),
+            false => format!("It is proposed to {root}: {url}"),
+        };
+        self.told_sent(c, &text);
+        Ok(Went::On)
+    }
+
+    /// Whether the very commit that was agreed of `c` is where it was to go, and its pull request with it: looked at, and nothing is
+    /// put anywhere. The pull request, where there is to be one.
+    async fn up_already(
+        &self,
+        l: &Road,
+        w: &Way,
+        c: &Change,
+    ) -> Result<Option<Option<github::Pull>>, String> {
+        let agreed = c.agreed.as_ref().filter(|a| a.goes_by(l));
+        let (Some(Ask::Send { sending: s, .. }), Some(root)) = (agreed, &l.root) else {
+            return Ok(None);
+        };
+        if let Some(hub) = w.hub.as_ref().filter(|_| l.proposes()) {
+            let there = hub.pull_from(root, l.owner(), &s.branch).await;
+            let there = there.map_err(|e| self.core.tools.scrubber.scrub(&e.message).0)?;
+            return Ok(there
+                .filter(|p| p.is_of(l, s) && p.head == s.commit)
+                .map(Some));
+        }
+        if l.proposes() {
+            return Ok(None);
+        }
+        // Asked to push and told not to, it says whether the branch holds it already.
+        let (p, s, to) = (self.place.clone(), s.clone(), w.to.clone());
+        match blocking(move || push::push(&p, &s, &to, &|| false)).await {
+            Ok(push::Pushed::Done) => Ok(Some(None)),
+            Ok(push::Pushed::Halted | push::Pushed::Taken | push::Pushed::NotFound) => Ok(None),
+            Ok(why) => Err(why.words().into()),
+            Err(e) => Err(format!("{e:#}")),
+        }
+    }
+
+    /// The project's own list says `not` to it as it is: it stays here.
+    async fn not_taken(&mut self, l: &Road, c: &mut Change, not: &[String]) -> Result<Went> {
+        if let Step::Asked(q) = &c.send {
+            self.core.contribute_supersede(q, offer::NOT_TAKEN)?;
+        }
+        // One that was cut off may have put something up, and the book does not know: it goes away again.
+        let cut = c.send == Step::Agreed && c.agreed.is_some() && !c.gone;
+        if cut {
+            let w = match self.core.contribute_way(l, &self.place).await {
+                Ok(w) => w,
+                Err(no) => return Ok(self.waits(c, PHASE, &no.why)),
+            };
+            // What he agreed to is done already, and only the answer was lost: it stands, and is followed.
+            match self.up_already(l, &w, c).await {
+                Ok(Some(pull)) => return self.went_up(l, c, pull),
+                Ok(None) => {}
+                Err(why) => return Ok(self.waits(c, PHASE, &why)),
+            }
+            let end = offer::End::Out(offer::NOT_TAKEN);
+            let down = self.core.contribute_ended(l, &w, &self.place, c, &end);
+            if !down.await? {
+                return Ok(self.waits(c, PHASE, push::Pushed::NoAnswer.words()));
+            }
+            c.gone = true;
+        }
+        let sent = match cut {
+            true => {
+                "It was cut off on its way, and what was up of this version is taken away again."
+            }
+            false => "Nothing was sent.",
+        };
+        let not: String = not.iter().map(|l| format!("- {l}\n")).collect();
+        let text = format!(
+            "{sent} What the project's own list says of it:\n{not}You may still use it here."
+        );
+        self.not_sent(c, offer::NOT_TAKEN, &text);
+        Ok(Went::On)
+    }
+
     /// Send it: the checks, the card or the standing yes, the push and the pull request.
     async fn send(
         &mut self,
         l: &Road,
         remote: &str,
         c: &mut Change,
-        protected: &str,
+        hits: Vec<keel::Hit>,
     ) -> Result<Went> {
         if l.keep == Choice::No {
             c.send = Step::Stopped("[contribute] keep is \"no\"".into());
@@ -444,13 +556,19 @@ impl Run<'_> {
             self.not_sent(c, why, &format!("Nothing was sent. It was to go on {at}"));
             return Ok(Went::On);
         }
-        if !protected.is_empty() {
-            self.not_sent(
-                c,
-                "it touches parts of Theseus that only the project itself changes",
-                &format!("Nothing was sent. The parts:\n{protected}\nYou may still use it here."),
-            );
-            return Ok(Went::On);
+        // What is public is the root's main of now, read from the root's own address.
+        let root = l.root.clone().unwrap_or_default();
+        let url = github::git_url(self.core.cfg.contribute.git_base.as_deref(), &root);
+        let p = sending::as_sent(&self.place);
+        let Ok(main) = blocking(move || sending::root_main(&p, &url)).await else {
+            let why = format!("{root} could not be read just now");
+            return Ok(self.waits(c, PHASE, &why));
+        };
+        // Asked each time, a second try too: the project may say something else by now.
+        match self.taken_there(&main, hits).await {
+            Ok(not) if not.is_empty() => {}
+            Ok(not) => return self.not_taken(l, c, &not).await,
+            Err(e) => return Ok(self.waits(c, PHASE, &format!("{e:#}"))),
         }
         let w = match self.core.contribute_way(l, &self.place).await {
             Ok(w) => w,
@@ -466,14 +584,6 @@ impl Run<'_> {
         if agreed {
             return self.sent(l, &w, c).await;
         }
-        // What is public is the root's main of now, read from the root's own address.
-        let root = l.root.clone().unwrap_or_default();
-        let url = github::git_url(self.core.cfg.contribute.git_base.as_deref(), &root);
-        let p = sending::as_sent(&self.place);
-        let Ok(main) = blocking(move || sending::root_main(&p, &url)).await else {
-            let why = format!("{root} could not be read just now");
-            return Ok(self.waits(c, PHASE, &why));
-        };
         // The look at the guarded parts was of what the checkout calls its main: the two leave from one commit, or what
         // was looked at is not what would be sent.
         let (p, r, h, m) = (
@@ -523,6 +633,23 @@ impl Run<'_> {
         c.agree(ask);
         self.keep(c)?;
         self.sent(l, &w, c).await
+    }
+
+    /// What the project's own list says against a pull request of this change (`takes::rules`), as the root's `main` has it, which touches `hits`: nothing when it
+    /// is one the project takes.
+    async fn taken_there(&self, main: &str, hits: Vec<keel::Hit>) -> Result<Vec<String>> {
+        let (p, main, h) = (self.place.clone(), main.to_string(), self.b.head.clone());
+        blocking(move || {
+            let paths = git::paths(&p, &main, &h)?;
+            let says = Rules::at(&p, &main)?.say(&Touches {
+                paths: paths.into_iter().map(|(_, path)| path).collect(),
+                hits,
+                // What is no text is not sent whoever takes it (`sending::parts`).
+                not_text: vec![],
+            });
+            Ok(says.never.into_iter().chain(says.ask_first).collect())
+        })
+        .await
     }
 
     /// What a yes to `s` would be a yes to, whole.
@@ -630,7 +757,7 @@ impl Run<'_> {
                 Err(e) => return Ok(Err(Kept::of(&e))),
             };
             let who = (b.branch.as_str(), b.head.as_str(), b.item.as_str());
-            core.contribute_checked(&p, &main, &s, who, ours)
+            core.contribute_checked(&p, &main, &s, who)
                 .map(|r| r.map(|()| s))
         })
         .await
@@ -801,39 +928,14 @@ impl Run<'_> {
         let known = on.as_ref().and_then(|on| on.pull.as_ref());
         let known = known.or(c.pull.as_ref()).map(|p| p.number);
         let up = offer::put_up(l, w, &self.place, (&s, &body), (known, None)).await?;
-        let root = l.root.clone().unwrap_or_default();
         match up {
-            Up::There(None) => {
-                c.send = Step::Done;
-                self.told_sent(c, &format!("It is on {}, branch {}.", l.home, s.branch));
-                Ok(Went::On)
-            }
             Up::Closed(p) if s.after.is_some() => {
                 let why = "its pull request was closed meanwhile";
                 self.not_sent(c, why, &format!("Nothing was sent. It was {}", p.url));
                 Ok(Went::On)
             }
-            // How one ended is told by the hourly look, so one that ended already is written as open.
-            Up::There(Some(p)) | Up::Closed(p) => {
-                let url = p.url.clone();
-                c.pull = Some(Opened {
-                    state: PullState::Open,
-                    ..Opened::of(&root, &p)
-                });
-                c.send = Step::Done;
-                if let Some(on) = &on {
-                    self.takes_over(on)?;
-                }
-                // Written before it is told: the version before it hands the pull request over in this very frame.
-                self.keep(c)?;
-                self.core.contribute_look_soon()?;
-                let text = match s.after.is_some() {
-                    true => format!("It is on the pull request: {url}"),
-                    false => format!("It is proposed to {root}: {url}"),
-                };
-                self.told_sent(c, &text);
-                Ok(Went::On)
-            }
+            Up::There(p) => self.went_up(l, c, p),
+            Up::Closed(p) => self.went_up(l, c, Some(p)),
             Up::Branch(push::Pushed::NoAnswer) => {
                 Ok(self.waits(c, PHASE, push::Pushed::NoAnswer.words()))
             }
@@ -856,7 +958,8 @@ impl Run<'_> {
             }
             // A key that may not open one (a narrower key, a project that takes none): GitHub's own page does.
             Up::Refused(e) if matches!(e.status, Some(403 | 404 | 422)) => {
-                let page = github::compare_page(&root, l.owner(), &s.branch, &s.title, &body);
+                let root = l.root.as_deref().unwrap_or_default();
+                let page = github::compare_page(root, l.owner(), &s.branch, &s.title, &body);
                 c.send = Step::Done;
                 self.told_sent(
                     c,
@@ -1147,20 +1250,11 @@ impl Core {
         main: &str,
         s: &Sending,
         (branch, head, item): (&str, &str, &str),
-        ours: bool,
     ) -> Result<Result<(), Kept>> {
         let parts = match sending::parts(p, s) {
             Ok(parts) => parts,
             Err(e) => return Ok(Err(Kept::of(&e))),
         };
-        // Its own checks are the root's to change, and each change of them is on its card.
-        if !ours
-            && (parts.iter()).any(|(at, t)| at == sending::PATHS && t.lines().any(guarded_path))
-        {
-            return Ok(Err(Kept::Holds(
-                "it touches the project's own checks (.github)".into(),
-            )));
-        }
         // The project's own scrub and the exam rule, on the reviewed head itself, as before any push.
         let t = git::detached(p, "publish", branch, head)?;
         let cleared = tree::cleared(p, &t, branch, &|s| self.tools.scrubber.scrub(s).1);
@@ -1790,11 +1884,6 @@ async fn found_by_hand(hub: &github::GitHub, c: &mut Change) {
             ..Opened::of(root, &p)
         });
     }
-}
-
-/// Whether `path` is the project's own checks, which a contributed change leaves alone.
-fn guarded_path(path: &str) -> bool {
-    path.starts_with(".github/")
 }
 
 /// The root's own tree, read once and only when something was found: what it holds is public already.

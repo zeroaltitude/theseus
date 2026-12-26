@@ -126,6 +126,9 @@ impl Core {
         if let Some(why) = self.chat_refusal(&q.correlation_id) {
             return Err(why);
         }
+        if q.tool == theseus_protocol::work::ask::OWN_CARD {
+            return Err(crate::rsi::join::contribute::card::BY_PRESS.into());
+        }
         let a = self
             .kernel
             .action(&q.correlation_id)

@@ -474,12 +474,22 @@ impl Work {
     /// the filer.
     fn file_person(&mut self, finding: &str, title: &str, by: &str) -> String {
         let id = task_graph::id_from(&crate::new_id("x"));
+        self.file_as(id, finding, title, (by, filed::Said::Person))
+    }
+
+    fn file_as(
+        &mut self,
+        id: String,
+        finding: &str,
+        title: &str,
+        (by, said): (&str, filed::Said<'_>),
+    ) -> String {
         let cause = filed::cause_of(&id);
         let keel = filed::keel_class(title, finding);
         let mut t = task_graph::NewTask {
             id: id.clone(),
             title,
-            objective: filed::objective_of(&id, finding, by),
+            objective: said.objective_of(&id, finding, by),
             acceptance: vec![
                 "a test that fails without the fix passes with it".into(),
                 "every gate passes".into(),
@@ -502,7 +512,7 @@ impl Work {
         t.evidence.push(TaskEvidence {
             node: None,
             identity: identity.clone(),
-            note: Some(format!("filed by {by}, in their own words")),
+            note: Some(said.note(by)),
             by: by.into(),
             at_ms: self.now,
         });
@@ -534,6 +544,22 @@ impl Work {
         self.st.items.insert(id.clone(), meta);
         self.tasks.insert(id.clone(), t);
         self.touch(&id);
+        id
+    }
+
+    /// A fault that somebody outside reported to the project, which its maintainer took in (issue 180): `words` stood on his card, and are
+    /// the whole of it. It is known by the question `asked` that he answered, so that a second try makes no second item.
+    fn file_theirs(&mut self, title: &str, words: &str, (url, asked): (&str, &str)) -> String {
+        let id = task_graph::id_from(asked);
+        if !self.st.items.contains_key(&id) {
+            let id = self.file_as(
+                id.clone(),
+                words,
+                title,
+                ("the project's maintainer", filed::Said::Outside(url)),
+            );
+            debug_assert!(self.st.items.contains_key(&id));
+        }
         id
     }
 

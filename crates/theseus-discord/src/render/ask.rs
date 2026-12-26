@@ -99,11 +99,13 @@ fn card_text(body: &serde_json::Value, hunk: &str) -> String {
         if !said("why").is_empty() {
             t.push_str(&format!(" · why: {}", clip(said("why"), 200)));
         }
-        t.push_str(&format!(
-            "\n✅ {}\n❎ {}",
-            clip(said("yes"), 200),
-            clip(said("no"), 200)
-        ));
+        if body["choices"].as_array().is_none_or(Vec::is_empty) {
+            t.push_str(&format!(
+                "\n✅ {}\n❎ {}",
+                clip(said("yes"), 200),
+                clip(said("no"), 200)
+            ));
+        }
         // The approve list's clause is often the model's reason too: say it once.
         if !said("held").is_empty() && said("held") != said("why") {
             t.push_str(&format!("\n-# held because {}", clip(said("held"), 200)));
@@ -125,6 +127,8 @@ fn card_text(body: &serde_json::Value, hunk: &str) -> String {
     }
     t.push_str(match body["choices"].as_array().is_none_or(Vec::is_empty) {
         true => " · tap, or reply yes or no",
+        // Words in a chat do not answer a card of the daemon's own.
+        false if body["by_press"] == true => " · tap one",
         false => " · tap, or reply with its number",
     });
     t

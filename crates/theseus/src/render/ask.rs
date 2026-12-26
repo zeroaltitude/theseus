@@ -25,7 +25,7 @@ pub(super) fn plain_lines(out: &mut Vec<Line>, c: &ConfirmRequest) -> bool {
     for l in words.filter(|_| p.detail.is_empty()) {
         push(out, Tag::Dim, &format!("      {l}"));
     }
-    if !p.detail.is_empty() {
+    if !p.detail.is_empty() && !p.yes.is_empty() {
         push(out, Tag::Dim, &format!("      Yes: {} No: {}", p.yes, p.no));
     }
     true
@@ -84,6 +84,37 @@ mod tests {
             "{}",
             text[3]
         );
+    }
+
+    /// A numbered card of the daemon's own: all of its words, its answers by number, and the command that takes one.
+    #[test]
+    fn a_numbered_card_of_the_daemons_own_is_printed_whole() {
+        let c = theseus_protocol::ConfirmRequest {
+            correlation_id: "act_00reef".into(),
+            tool: theseus_protocol::work::ask::OWN_CARD.into(),
+            input: json!({"choices": ["Take it", "Later"]}),
+            plain: Some(theseus_protocol::PlainWords {
+                who: "Theseus".into(),
+                what: "have you decide on report #7".into(),
+                detail: "Somebody reports a fault\n\n1. Take it: the words above".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let text: Vec<String> = (super::super::confirm_lines(&c).iter())
+            .map(|l| l.text.trim().to_string())
+            .collect();
+        for want in [
+            "? Theseus wants to have you decide on report #7",
+            "Somebody reports a fault",
+            "1. Take it: the words above",
+            "1. Take it",
+            "2. Later",
+            "answer: theseus answer act_00reef <number>",
+        ] {
+            assert!(text.iter().any(|l| l == want), "{want}: {text:?}");
+        }
+        assert!(!text.iter().any(|l| l.contains("approve")), "{text:?}");
     }
 
     /// `theseus answer` words an approval (theseus-cudar): who wants to do
