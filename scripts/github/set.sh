@@ -5,8 +5,8 @@
 #   scripts/github/set.sh OWNER/NAME show     what stands there now; changes nothing
 #   scripts/github/set.sh OWNER/NAME set      sets what follows, and shows it again
 #
-# 1. main.json, a ruleset for main with nobody who may pass it by, the maintainer included: main is never deleted and never
-#    pushed over. Every road of today goes on: Theseus's joins and the project's builds push main forward by one signed
+# 1. main.json, a ruleset for main that names nobody who may pass it by: main is never deleted and never pushed over.
+#    (GitHub's pages do not say outright that this holds for the repository's administrator too: look, once it is set.) Every road of today goes on: Theseus's joins and the project's builds push main forward by one signed
 #    commit, a take does the same, and gh-pages and all other branches are not named by it.
 # 2. Somebody's first pull request waits for a press on GitHub before its checks run. This is GitHub's default and stands
 #    already; it is set again so that it is written down.
