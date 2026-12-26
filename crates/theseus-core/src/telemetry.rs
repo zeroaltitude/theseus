@@ -25,6 +25,8 @@ mod tests_calls;
 #[cfg(test)]
 mod tests_cancel;
 #[cfg(test)]
+mod tests_closed_port;
+#[cfg(test)]
 mod tests_core;
 #[cfg(test)]
 mod tests_corrections;

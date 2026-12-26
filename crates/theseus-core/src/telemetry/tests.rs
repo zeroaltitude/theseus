@@ -140,11 +140,15 @@ async fn answer(
     let _ = sock.shutdown().await;
 }
 
-/// A port nothing listens on.
+/// A port nothing listens on: bound and never listened on, so a connection is
+/// refused. The socket is kept for the life of the process. A port let go of
+/// can be handed to the next `Receiver` to start, in any test process, which
+/// would then be sent this caller's batches.
 pub(super) async fn closed_port() -> String {
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = l.local_addr().unwrap();
-    drop(l);
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    std::mem::forget(socket);
     format!("http://{addr}")
 }
 
