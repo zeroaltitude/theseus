@@ -1452,40 +1452,6 @@ cockpit_built() {
   return 1
 }
 
-# The shipped features (theseus-dr2x). scripts/build.sh builds only the five binaries an install ships, and the
-# gate tests the whole workspace; cargo unifies a dependency's features over the packages it builds, so a crate
-# outside the five that turns on a feature of a dependency the five link would give the tests a feature the install
-# lacks, and the install would be a build the gate never compiled. This compares cargo's tree (it compiles nothing:
-# about a second) of the five alone with the whole workspace's, and fails naming each package the five link that the
-# workspace builds with other features, and the features it adds. scripts/AGENTS.md ("Features") says what to do.
-features_of() {
-  cargo tree -q -e normal,build --prefix none -f '{p} {f}' "$@" | sed -E 's/ \([^)]*\)//g' | sort -u
-}
-features() {
-  local five=() p alone whole widened
-  while read -r p; do five+=(-p "$p"); done < <(scripts/build.sh --shipped)
-  alone="$(features_of "${five[@]}")"
-  whole="$(features_of --workspace)"
-  # A line is `name version features`. A package can be built twice, with two feature sets (a build dependency's
-  # and a normal one's), so a line of the workspace's that the five lack is a widening, and the features named are
-  # those no build of the package among the five has.
-  widened="$(awk '
-    NR == FNR { seen[$0] = 1; alone[$1 " " $2] = alone[$1 " " $2] "," $3; next }
-    !($0 in seen) && (($1 " " $2) in alone) {
-      split(alone[$1 " " $2], a, ","); split("", has); for (i in a) has[a[i]] = 1
-      n = split($3, w, ","); add = ""
-      for (i = 1; i <= n; i++) if (!(w[i] in has)) add = add (add == "" ? "" : ", ") w[i]
-      print "  " $1 " " $2 ": the workspace builds it with " (add == "" ? "another set of its features (" $3 ")" : add)
-    }' <(echo "$alone") <(echo "$whole"))"
-  [ -z "$widened" ] && return 0
-  echo "gate: the whole workspace widens the features of a package the five shipped binaries link, so an install"
-  echo "gate: (scripts/build.sh, the five alone) builds it without them, and the gate tests a build no install has:"
-  echo "$widened"
-  echo "gate: name the feature in the shipped crate that links the package, as theseus-discord's manifest names"
-  echo "gate: twilight-gateway's, or drop it from the crate outside the five (scripts/AGENTS.md, \"Features\")"
-  return 1
-}
-
 # The test build, the last compile before the lock: every test binary the suite runs, and the debug binaries the
 # benches run (`$debug`'s `theseusd`, `theseus-sim` and the `theseus-index` the daemon starts beside itself),
 # which cargo builds for the integration tests that run them. Until theseus-7ykr a `bench build` (`cargo build -p`
@@ -1750,7 +1716,7 @@ phase "script tests" script_tests
 # The last cheap phase: from the next one on, the gate resolves and compiles, and a disk that cannot hold it refuses here.
 phase "disk floor" disk_floor
 # The five shipped binaries get every feature the tests' build gives them (theseus-dr2x).
-phase features features
+phase features scripts/features.sh
 phase clippy cargo clippy --workspace --all-targets -q -- -D warnings
 # jev-probe and its module are behind the judge crate's `probe` feature, which the workspace build leaves off.
 phase clippy-probe cargo clippy -p theseus-judge --features probe --all-targets -q -- -D warnings

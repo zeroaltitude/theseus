@@ -1,33 +1,181 @@
 name: ci
+# What GitHub's own machines check of a change (issue 180; docs/design/taking-in.md). They cost this project nothing: standard
+# runners are free for a public repository. Nothing here is given a secret, and nothing may write: a pull request from a
+# fork runs code of anybody's. So: `pull_request`, never `pull_request_target`; no secret is named; the token reads; no
+# job keeps the token in the checkout; every job has an end; a new push ends the run before it.
+#
+# A pull request, and a branch `take/…` (the merge of one with main, made when the maintainer said yes to it), have the whole
+# gate: `check`, `guard`, the suite in parts, and `the fix taken out`. `full gate` is the one to read. A push to main has
+# `check` as before, and builds the tests once more only to keep the cache that the others start from.
 on:
   push:
-    branches: [main]
+    branches: [main, 'take/**']
   pull_request:
-# Only what passes on a stock runner (theseus-o8nk): formatting, clippy as the gate runs it, the cockpit's lint,
-# tests, and build, and cargo-deny's licences, bans, and sources. The suite needs this machine (user namespaces,
-# cgroups, a fake `op`), so it runs in the commit gate, scripts/gate.sh, and not here: 190 of the 200 runs before
-# this change failed at `cargo test`, and never reached a later step.
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+env:
+  NODE: 24.18.0
 jobs:
+  # Formatting, clippy as the gate runs it, the cockpit's lint, tests and build, cargo-deny's licences, bans and sources,
+  # and the gate's checks that compile nothing.
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       # The toolchain is the one rust-toolchain.toml pins, with its components (theseus-goa8; review 2's SC1):
       # a bare `rustup toolchain install` reads that file.
       - name: the pinned toolchain
         run: rustup toolchain install
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version: ${{ env.NODE }}
           cache: npm
           cache-dependency-path: cockpit/package-lock.json
       # The web UI, the cockpit (theseus-vm3n.6): its build is not committed, so this checks that it builds.
       - name: the cockpit lints, passes its tests, and builds
         run: cd cockpit && npm ci && npm run lint && npm test && npm run build
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fmt --all -- --check
+      - name: the checks that compile nothing
+        run: scripts/ci/ci.sh short
       - run: cargo clippy --workspace --all-targets -q -- -D warnings
-      - uses: EmbarkStudios/cargo-deny-action@v2
+      - run: cargo clippy -p theseus-judge --features probe --all-targets -q -- -D warnings
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
         with:
           command: check licenses sources bans
           rust-version: stable
+
+  # Main's copy of the guard reads the change; the change's own copy judges nothing. Nothing of the change is run.
+  guard:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: what is guarded, by main's own guard
+        run: |
+          base="$(git rev-parse 'HEAD^1')"
+          git show "$base:scripts/keel-guard.py" >"$RUNNER_TEMP/guard.py"
+          stop="$(openssl rand -hex 16)"
+          echo "::stop-commands::$stop"
+          status=0
+          python3 -I "$RUNNER_TEMP/guard.py" --repo . --base "$base" --head HEAD >"$RUNNER_TEMP/said" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/said"
+          echo "::$stop::"
+          sed 's/^/    /' "$RUNNER_TEMP/said" >>"$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  # The test programs, built once; what the parts need is one file. Then the fix is taken out and its tests run again here,
+  # where only the crates it touched have to be built again.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      planted: ${{ steps.planted.outputs.said }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: room
+        run: scripts/ci/ci.sh room
+      - name: the pinned toolchain
+        run: rustup toolchain install
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE }}
+          cache: npm
+          cache-dependency-path: cockpit/package-lock.json
+      - name: the web page that the tests read
+        run: cd cockpit && npm ci && npm run build
+      - name: nextest, by its digest
+        run: scripts/ci/ci.sh nextest
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: the test build
+        run: scripts/ci/ci.sh build "$RUNNER_TEMP/tests.tar"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref != 'refs/heads/main'
+        with:
+          name: tests
+          path: ${{ runner.temp }}/tests.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - name: the fix taken out
+        id: planted
+        if: github.event_name == 'pull_request'
+        run: |
+          status=0
+          scripts/ci/ci.sh planted || status=$?
+          echo "said=$status" >>"$GITHUB_OUTPUT"
+
+  suite:
+    if: github.ref != 'refs/heads/main'
+    needs: build
+    name: suite, part ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: room
+        run: scripts/ci/ci.sh room
+      - name: the pinned toolchain
+        run: rustup toolchain install
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE }}
+      - name: nextest, by its digest
+        run: scripts/ci/ci.sh nextest
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: tests
+          path: ${{ runner.temp }}
+      - name: its part of the suite
+        run: scripts/ci/ci.sh part "${{ matrix.part }}" 4 "$RUNNER_TEMP/tests.tar"
+
+  # Green when the change's own tests passed and one of them failed without the fix; red when that was not seen; skipped when it
+  # brings none.
+  planted:
+    name: the fix taken out
+    needs: build
+    if: github.event_name == 'pull_request' && needs.build.outputs.planted != '' && needs.build.outputs.planted != '3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          SAID: ${{ needs.build.outputs.planted }}
+        run: test "$SAID" = 0
+
+  # The one that says whether all of it held. What the change does without its fix is a question of its own.
+  all:
+    name: full gate
+    if: always() && github.ref != 'refs/heads/main'
+    needs: [check, guard, build, suite]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          CAME_TO: ${{ join(needs.*.result, ' ') }}
+        run: test "$CAME_TO" = "success success success success"

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A fault that could hurt somebody
+    url: https://github.com/zeroaltitude/theseus/security/advisories/new
+    about: Tell the maintainer alone.

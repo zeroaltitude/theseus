@@ -166,6 +166,7 @@ COMMITTED = {
     # phase below; its logic is covered by scripts/tests/test_stats.py.
     "scripts/stats.py": PASSES_PY,
     "scripts/build.sh": PASSES,
+    "scripts/features.sh": "#!/bin/bash\nexec cargo tree\n",
     "scripts/recall-tests.sh": PASSES,
     "scripts/size-step.sh": PASSES,
     "scripts/prompt-step.sh": PASSES,
@@ -207,7 +208,7 @@ class GateTree(unittest.TestCase):
             files[f"scripts/{name}"] = (HERE / name).read_text()
         for name, text in files.items():
             self.put(self.root / name, text)
-        for sh in ("gate.sh", "keel-guard.py", "shape.sh", "build.sh", "recall-tests.sh", "size-step.sh",
+        for sh in ("gate.sh", "keel-guard.py", "shape.sh", "features.sh", "build.sh", "recall-tests.sh", "size-step.sh",
                    "prompt-step.sh"):
             (self.root / "scripts" / sh).chmod(0o755)
         self.git("init", "-q", "-b", "main")

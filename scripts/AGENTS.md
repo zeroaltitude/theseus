@@ -27,6 +27,9 @@ scripts/context-ceiling.py` prints the number before you add; do not quote a hea
 including in a commit message, because it is stale by the next departure.
 
 - `gate.sh`: the commit gate. Every check must pass, and the first failure stops it.
+- `ci/` (issue 180): the same gate in pieces for GitHub's stock runners, which `.github/workflows/ci.yml` starts for a pull request and a
+  `take/…` branch. `left-out.txt` names what cannot run there; `planted.py` takes a fix out and asks its tests. Guarded: who changes it decides
+  what the public checks say. `github/`: the repository's settings that hold for everyone, and the command the maintainer sets them with.
 - `load-rig.py` (theseus-1eemp): CPU load for a measurement, that cannot outlive its caller (`PR_SET_PDEATHSIG`); every busy-loop shape starts here, never inline. Depth: `GATE.md`.
 - `smoke.sh`: an end-to-end check of a built daemon, with real secrets and real model calls.
 - `size-step.sh`, `tree-stamp.sh` (theseus-2m7jg): the binary's size check. `build.sh` runs `theseus-sim bench size --check`
@@ -137,8 +140,8 @@ including in a commit message, because it is stale by the next departure.
   `python3 scripts/context-ceiling.py` for the full headroom table.
 - `keel-ack.sh`, `tests/test_keel_ack.py` (issue 15): the owner's acknowledgement given from chat. He says yes in his
   DM; the agent runs it with his words and the message id, and it writes one empty commit of `Keel:` trailers signed
-  with the OWNER key `keel-signers` names at main, so his own device signs. With `owner none` it writes nothing and
-  exits 3. An ssh owner key signs through `keel-ssh-sign.sh` (git's ssh program for that commit only): on WSL it hands
+  with the SIGNER key `keel-signers` names at main, so his own device signs. With `signer none` it writes nothing and
+  exits 3. An ssh signer key signs through `keel-ssh-sign.sh` (git's ssh program for that commit only): on WSL it hands
   the signature to Windows' ssh-keygen, which reaches 1Password (Windows paths, files copied where Windows reads
   them, the signature copied back); elsewhere plain `ssh-keygen`. Its tests use a fake Windows program only: never
   run anything that reaches the owner's key, since an unexpected prompt on his screen is the alarm.
@@ -404,7 +407,7 @@ gate phase gone), `locked-flow` and `owner-reach`.
   summary of every gate. A caller that names a base and leaves the door to the predicate proves nothing about a
   change to `gate.sh` (found on a fleet box, 2026-11-10;
   `~/reports/theseus-105-kickoff/logistics/fleet-gate-door-fix.md`).
-- **The ack.** A finding passes only when a commit in the range, signed by the owner's key that `scripts/keel-signers`
+- **The ack.** A finding passes only when a commit in the range, signed by a signer's key that `scripts/keel-signers`
   lists at the base, carries `Keel: <rule> <path>[, <path>…] — <why>` (a path may be a glob; the gate prints the exact
   lines to fill in); a `routine` key acks nothing since issue 174. An unsigned trailer, or one signed by any other key, counts for nothing and is said so. A
   GPG signature is matched by fingerprint; an ssh one is verified against the list's own ssh keys only, never the

@@ -1,0 +1,7 @@
+# The tests that GitHub's stock runner cannot run, each by nextest's own name for it, `<binary id> <test>`, with why. They run
+# in the commit gate (scripts/gate.sh), on the project's own machines, before anything lands that Theseus or a
+# maintainer built. ci.sh leaves out exactly these, and says so in each run.
+#
+# Never run there, and so not in this list, because they are no tests of the suite: the timing benches (lifecycle, jobs,
+# herdr), which need a quiet machine; the size of an install's binary, which needs an install's build; the look for
+# private names, whose list is private.

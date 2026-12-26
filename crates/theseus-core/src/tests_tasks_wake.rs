@@ -86,8 +86,23 @@ fn first(r: &Rig) -> (Vec<String>, u64, ProviderRequest) {
         .iter()
         .map(|v: &Value| v.as_str().unwrap().to_string())
         .collect();
-    let tokens = req.census().tokens(crate::catalog::TokenRates::CLAUDE);
+    let tokens = (as_on_ten(&req).census()).tokens(crate::catalog::TokenRates::CLAUDE);
     (loaded, tokens, req)
+}
+
+/// `req` as a machine of ten CPUs sends it: one that says 4, or that a cgroup holds it to some of them, is a token or ten off.
+fn as_on_ten(req: &ProviderRequest) -> ProviderRequest {
+    const LINE: &str = "CPUs available to commands: ";
+    let mut req = req.clone();
+    for b in &mut req.system {
+        let text = b["text"].as_str().unwrap_or_default();
+        if let Some((head, (_, tail))) =
+            (text.split_once(LINE)).and_then(|(head, rest)| Some((head, rest.split_once('.')?)))
+        {
+            b["text"] = json!(format!("{head}{LINE}10.{tail}"));
+        }
+    }
+    req
 }
 
 async fn table(place: Option<&str>, input: Option<&str>) -> (Vec<String>, u64, ProviderRequest) {

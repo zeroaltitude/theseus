@@ -1,0 +1,33 @@
+name: Something is wrong
+description: Report a fault. You need no fix for it.
+labels: [fault]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Everything here is public, so leave out names, addresses, keys and words from your conversations. Make the example up.
+        If the fault could hurt people who run Theseus, use the private report instead (see CONTRIBUTING.md).
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened
+    validations:
+      required: true
+  - type: textarea
+    id: case
+    attributes:
+      label: A made-up case that shows it
+      description: The fewest steps by which somebody else would see it too.
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Which Theseus
+      description: What `theseus --version` prints, and your system.
