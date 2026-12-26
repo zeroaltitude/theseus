@@ -6,7 +6,7 @@
 
 mod common;
 
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -38,7 +38,7 @@ case "${0##*/} $*" in
 "systemctl --user show --property=ExecStart --value theseusd.service")
   line=$(sed -n 's/^ExecStart=//p' "$unit" 2>/dev/null | tail -n 1 | tr -d '"')
   [ -z "$line" ] || echo "{ path=${line%% *} ; argv[]=$line ; ignore_errors=no }" ;;
-"systemctl --user is-active theseusd.service") [ ! -f "$d/mute" ] || exit 124; up && { echo active; exit 0; }; echo inactive; exit 3 ;;
+"systemctl --user is-active theseusd.service") [ ! -f "$d/mute" ] || exit "$(cat "$d/mute")"; up && { echo active; exit 0; }; echo inactive; exit 3 ;;
 "systemctl --user restart theseusd.service")
   up && { kill "$(cat "$d/pid")"; while up; do sleep 0.05; done; }
   line=$(sed -n 's/^ExecStart=//p' "$unit" | tail -n 1)
@@ -276,11 +276,13 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
     let after = r.plan();
     assert!(!after.has_to_do(), "{after:?}");
     assert_eq!(step(&after, "service").state, State::Done);
-    // Where systemd does not say in time whether it runs, nothing is said of it, and nothing is to be stopped.
-    std::fs::write(r.at("fake/mute"), "").unwrap();
-    let (code, said) = r.init(&["--plan"]);
-    assert!(code == 1 && said.contains("did not say in time"), "{said}");
-    assert!(!said.contains("shutdown"), "{said}");
+    // Where systemd does not say whether it runs, in time or at all, that is said, and nothing is to be stopped.
+    for (code, words) in [("124", "did not say in time"), ("1", "did not say whether")] {
+        std::fs::write(r.at("fake/mute"), code).unwrap();
+        let (code, said) = r.init(&["--plan"]);
+        assert!(code == 1 && said.contains(words), "{said}");
+        assert!(!said.contains("shutdown"), "{said}");
+    }
     std::fs::remove_file(r.at("fake/mute")).unwrap();
     // Applied again it does nothing: the same process goes on.
     let pid = r.pid();
@@ -299,37 +301,32 @@ fn a_plan_that_is_applied_starts_theseus_and_asks_it_one_question() {
     assert!(r.pid() != pid && r.pid().is_some());
 }
 
-/// A network that drops what it is sent, three makers behind it: one look waits a few seconds, and not twenty for each of them.
+/// The makers are asked all at once: three that hang up only when all three are asked are all heard. Asked one after another, the
+/// first would never be.
 #[test]
-fn a_look_waits_for_no_network() {
+fn the_makers_are_asked_all_at_once() {
     if root() {
         eprintln!("skipped: it is never set up as root");
         return;
     }
-    // One that listens and takes nobody up: with its queue full, a connection is neither made nor refused.
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
-    let at = l.local_addr().unwrap();
-    let brief = std::time::Duration::from_millis(300);
-    let mut waiting = Vec::new();
-    let full = loop {
-        match TcpStream::connect_timeout(&at, brief) {
-            Ok(s) => waiting.push(s),
-            Err(e) => break e,
-        }
-        assert!(waiting.len() < 900, "the queue has no end");
-    };
-    assert_eq!(full.kind(), std::io::ErrorKind::TimedOut, "{full}");
     let mut r = Rig::new();
     common::cli_bin();
-    r.down = at.to_string();
+    r.down = l.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        let three: Vec<_> = l.incoming().take(3).collect();
+        drop(three);
+        l.incoming().for_each(drop);
+    });
     r.settings("");
-    let since = std::time::Instant::now();
     let p = r.plan();
-    let took = since.elapsed().as_secs();
     let keys = step(&p, "keys");
     assert_eq!(keys.state, State::Done, "{keys:?}");
-    assert_eq!(keys.does.matches("did not answer").count(), 3, "{keys:?}");
-    assert!((4..15).contains(&took), "{took} s");
+    assert_eq!(
+        keys.does.matches("could not be reached").count(),
+        3,
+        "{keys:?}"
+    );
 }
 
 /// A key that is a variable of the service: what this shell has says nothing of it. Where the running Theseus has none it is the

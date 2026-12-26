@@ -107,8 +107,9 @@ pub(super) struct Daemon {
 
 impl Daemon {
     pub fn asked(at: &Place, cfg: &Config, unit: &Unit) -> Result<Self> {
-        let active = service::active()?;
+        // In this order: a service that comes up between the two looks is not taken for one that was started by hand.
         let health = self_setup::theseus(cfg, &["health"]);
+        let active = service::active(health.is_some())?;
         let current = (health.as_ref()).is_some_and(|h| up_to_date(at, cfg, unit, h));
         let mut said = Self {
             health,

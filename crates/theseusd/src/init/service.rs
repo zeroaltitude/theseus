@@ -186,13 +186,18 @@ pub(super) fn gives(name: &str) -> bool {
         .any(|v| v.trim_start_matches('"').starts_with(&lead))
 }
 
-/// Whether the service runs; an error where systemd does not say, which is no word that it does not.
-pub(super) fn active() -> Result<bool> {
+/// Whether the service runs. Where a Theseus answers (`answers`) and systemd can't be asked, that is an error: whether it is the
+/// service's is not known. Where none answers it does not run, as on a machine without systemd.
+pub(super) fn active(answers: bool) -> Result<bool> {
     let o = run(&mut systemctl(&["is-active", UNIT]))?;
-    match given_up(&o) {
-        true => bail!("systemd did not say in time whether Theseus runs. Look again."),
-        false => Ok(o.status.success()),
+    if given_up(&o) {
+        bail!("systemd did not say in time whether Theseus runs. Look again.");
     }
+    // It names a state, whatever the state is; where it could not be asked, it names none.
+    if answers && o.stdout.trim_ascii().is_empty() {
+        bail!("systemd did not say whether Theseus runs: {}", why(&o));
+    }
+    Ok(o.status.success())
 }
 
 /// Whether the person's services go on when they log out: `yes` or `no`, where the system says.
