@@ -116,6 +116,9 @@ fn fixed(r: &LedgerRow, rows: &[LedgerRow]) -> String {
                     _ => {}
                 }
             }
+            "test-only" => {
+                line.push_str(", only tests changed, so the reviewer checked it by reading")
+            }
             "" => {}
             other => line.push_str(&format!(", planted revert {other}")),
         }

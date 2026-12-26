@@ -25,13 +25,19 @@ pub(crate) struct Rig {
 
 impl Rig {
     pub(crate) fn new() -> Self {
+        Self::of(4096)
+    }
+
+    /// A rig whose log rolls at `segment_bytes`. A roll syncs the segment it
+    /// leaves whatever `fsync` says, so a small one puts the disk in a long test.
+    pub(crate) fn of(segment_bytes: u64) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let store = tmp.path().join("store");
         let index = tmp.path().join("index");
         let wal = Wal::open(
             &store.join("wal"),
             WalConfig {
-                segment_bytes: 4096,
+                segment_bytes,
                 fsync: false,
                 ..WalConfig::default()
             },

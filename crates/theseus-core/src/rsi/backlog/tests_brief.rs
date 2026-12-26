@@ -19,6 +19,7 @@ fn the_rules_name_formatting_a_tests_file_and_where_to_run_tests() {
         "mod tests_<what>;",
         "weaker proof",
         "should assert what your change changes",
+        "A change to test files alone has nothing to undo: the review reads it instead",
         "cargo clippy -p <crate> --all-targets -- -D warnings",
         "the gate fails on any warning",
         "from your tree with proc.run",

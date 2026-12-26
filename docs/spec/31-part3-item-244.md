@@ -1014,8 +1014,10 @@ working, not a new fault**; the fault it names is older than the count.
 **The install's cost was measured before it was taken.** The step bumps `engine::SCHEMA_VERSION` to 2, so the first
 start after it rebuilds the whole index. `tests_files::bench_a_backfill_from_the_wals_start` walks the same path a
 rebuild takes — a fresh index, ingest from the WAL's start — over 3,000 nodes of about 400 bytes: **3,000 nodes in
-2.61 s, about 1,150 nodes/s** on a four-core VM with vectors off, one run, so BM25 and the entity ingest alone. The
-figure is in a comment on the test because nextest hides a passing test's stdout, and the only other record of it
+2.61 s, about 1,150 nodes/s** on a four-core VM with vectors off, one run, so BM25 and the entity ingest alone. That
+run used the test rig's 16 KiB batches, a commit and its fsyncs for each; the test now uses the tender's own batch
+size, which holds the whole backfill in one commit, so its time is not the disk's. The
+current figure is in a comment on the test because nextest hides a passing test's stdout, and the only other record of it
 was a `CLOUD_REPORT.md` dropped at the merge.
 
 **Divergence.** M6 §2.2 planned the index over the WAL's nodes, and said nothing about a store blob: the tender's
