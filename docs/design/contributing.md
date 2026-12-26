@@ -92,7 +92,8 @@ before it is sent is read byte for byte, with no replacement object, filter or t
 **What is never sent** is decided in `contribute_checked` and `private.rs`: a file that is not text, a secret, the project's own scrub, the
 person's own marks, and eight words in a row of what the fix was made from. What the root's tree holds already is public and no hit.
 A hit is told by its kind and place, never by its words: the card, the row and the log are read in more places than the change.
-From a fork also: a guarded part (`join/keel.rs`) and `.github/`.
+From a fork also what the project says it does not take, by its own list (`takes::rules`, read from `CONTRIBUTING.md` on the root's main):
+a guarded part (`join/keel.rs`), `.github/`, a new package. The other side of all this is [`taking-in.md`](taking-in.md).
 
 **The record.** `contribute/book.rs` holds each change by branch and head, written as each step ends, with one writer at a time and each
 writer its own fields. The queues read the ledger: `self.joined` for a change merged here; `self.contributed` for a contributor's, whose row

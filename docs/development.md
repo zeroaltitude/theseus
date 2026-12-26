@@ -327,15 +327,16 @@ other rules are about a guarded number or item in a named file, so "the file is 
 `Keel:` trailer is needed.
 
 - **The ack.** A finding passes only when a commit in the range carries a trailer
-  `Keel: <rule> <path>[, <path>…] — <why>`, signed by the owner's key in
-  `scripts/keel-signers`.
+  `Keel: <rule> <path>[, <path>…] — <why>`, signed by a signer's key in
+  `scripts/keel-signers`. That list says who may sign for this project; who owns the machine a Theseus runs on is
+  another question ([design/taking-in.md](design/taking-in.md)). Here the one signer is the owner.
   - The list is read as it is at the base, so a branch cannot list its own key.
   - An unsigned trailer, or one signed by a key the list does not name, counts for nothing. An ssh signature is
     checked against the list's own ssh keys, never the machine's allowed-signers file.
   - `python3 scripts/keel-guard.py --base <main> --head HEAD --quiet` prints the exact lines to fill in.
 - **The owner's key.** The list's `routine` line, the key the agents who build this repository sign with, acked a removed
-  test until issue 174, and acks nothing now.
-  - **`owner`** acks every rule. His key is an ssh key held by 1Password on his own desktop, which asks him to approve
+  test until issue 174, and acks nothing now. A Theseus that signs its merges with it carries the maintainer's press.
+  - **`signer`** (`owner` until issue 180, which still reads) acks every rule. His key is an ssh key held by 1Password on his own desktop, which asks him to approve
     each signature, in a vault the agents cannot read (named in the list on his word, 2026-11-14). He gives the
     signature from chat: he says yes in his DM, the agent runs `scripts/keel-ack.sh`, and his approval signs. So every
     ack needs that prompt on his screen; a prompt he did not expect is the alarm.
@@ -343,8 +344,8 @@ other rules are about a guarded number or item in a named file, so "the file is 
     `keel-ack.sh` passes as git's ssh program for that one commit, hands the signature to Windows' own ssh-keygen.
     The machine needs 1Password's ssh agent on, Windows' "OpenSSH Authentication Agent" service stopped, and Windows
     OpenSSH at `C:\Windows\System32\OpenSSH`. Elsewhere it is plain `ssh-keygen` and the operator's own agent.
-  - **`owner none`** in the list means no owner key: nothing can sign his class. The guard keeps that reading, and
-    refuses `owner none` beside an owner key.
+  - **`signer none`** in the list means no such key: nothing can sign the class. The guard keeps that reading, and
+    refuses `signer none` beside a signer's key.
 - **What the key enforces, and what it does not.** No agent's key acks anything, Theseus's own included. A change that
   touches a keel **path class** is named on the owner's publish card too (`crates/theseus-core/src/rsi/join/keel.rs`).
   No rule is exempt from the ack; every rule is the owner's to sign. Since issue 111 a self join's merge has one more

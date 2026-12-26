@@ -25,7 +25,8 @@ what was wrong and what changed, how it was checked, and which model read it, an
 
 - a change that holds a secret, or anything of your own: names, ids, e-mail addresses, your home folder, your machine's
   name, or eight words in a row from the conversation it came from. You are told what kind of thing it is and where;
-- a change to a guarded part of Theseus (its approvals, its budgets, its keel, the project's own checks). You may still use
+- a change that the project says it does not take: its list is in [CONTRIBUTING.md](../CONTRIBUTING.md), and your Theseus reads it there
+  before it sends (the guarded parts, its approvals, budgets and checks among them, and new packages). You may still use
   it here, by your own press in your private chat;
 - anything to the root's `main`. Only the people who keep the root merge.
 
@@ -76,8 +77,12 @@ are finished at a terminal, because a key is never typed in a chat.
 
 **What it needs.** A GitHub account; Linux with git, a C compiler, Python 3, Node 22 with npm; 12 GB of memory with swap and
 60 GB of free disk. On a smaller machine it offers to **only report** (`[contribute] only_report = true`): nothing is built,
-and one card at a time asks whether to tell the root about a fault. A report holds the fault's kind, how often it was
-seen and the build, and no example.
+and one card at a time asks whether to tell the root about a fault. An install that builds offers the same for a fault whose
+fix came to nothing.
+
+**A report** holds the fault's kind, how often it was seen, the build, and a made-up case that shows it. The case is made by a model
+that is given no more than the kind and the counts; the whole report is checked for your things like a
+fix, and the card shows every word of it. When an open report says the same already, the card offers a thumb up under that one instead.
 
 ### The GitHub key
 
@@ -143,7 +148,9 @@ may write to the root: `[github] token_secret`, the one the loop reads the root'
 and joins nothing until it has it.
 
 A fix that holds something of your own, by the same check as above, goes back to be written again before anything is asked. A
-change to a guarded part is named on the card, and then only your press in your private chat says yes.
+change to a guarded part is named on the card, and then only your press in your private chat says yes. That press counts where your
+clone signs with a key that is on the project's list of signers (`scripts/keel-signers` on its main). A project of your own that you made
+from Theseus has a list of its own: put your key there, in one commit on your main.
 
 `theseus self setup` says that there is nothing for it to do here. If the root turns
 out not to be yours to push to, take `repo` out of `[self]` and run the setup: it makes a fork and a clone of its own. A
@@ -154,3 +161,17 @@ the root's own.
 
 Theseus has no releases to update to: until it has, the root's `main` stands for the next release. It does not claim a fault before
 it builds the fix: two that begin on the same day may both build it.
+
+## What others offer to your project
+
+Where the root is yours, Theseus reads the pull requests and reports of other people and puts them before you: one card a day, only when there is
+something new, and after your answer the next one. It says what is offered, whether it does what it says, how the public checks came out, and what to look at
+twice. You press **Take it**, **Ask**, **Decline** or **Later**; the words that would go out under your name stand on the card.
+
+- Nothing is said, merged or closed without your press, and there is no "always".
+- What you take is merged with main, checked by the project's public gate on GitHub, signed, and then main moves to it. Until then nothing of it is
+  built or run on your machine. From then on it is Theseus's own code, which your Theseus builds and tests with all of main.
+- A report you take becomes an item of Theseus's backlog.
+- At most five are read a day, within the budget that self-improvement has. It stops with `theseus self halt`, as all of it does.
+
+It needs your key on the list of signers and a GitHub key that may write to the project. How it works is in [design/taking-in.md](design/taking-in.md).

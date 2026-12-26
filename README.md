@@ -322,6 +322,7 @@ Then talk to it: `theseus ask "Hello! What can you do?"`, `theseus tui`, or the 
   command line, with a command to see each part work.
 - **[Design documents](docs/design/)** and **[research](docs/research/)**: how each part was designed, and what it
   was measured against.
+- **[CONTRIBUTING.md](CONTRIBUTING.md)**: how to send a fix or report a fault, and what is taken and what is not.
 - **[AGENTS.md](AGENTS.md)**: the guide an AI agent reads before it changes this repository, and
   **[the working agreement](docs/working-agreement.md)**: how the work is tracked, reviewed, landed and installed.
 
