@@ -131,10 +131,12 @@ impl Port {
 
     pub(super) fn answer(&self, what: &str, yes: bool) {
         let c = self.card(what);
-        self.r
-            .core
-            .confirm_action(&c.correlation_id, yes, None, owner_in_dm())
-            .unwrap();
+        let core = &self.r.core;
+        match yes {
+            true => crate::rsi::join::tests_publish::owner_presses(core, &c.correlation_id),
+            false => core.confirm_action(&c.correlation_id, false, None, owner_in_dm()),
+        }
+        .unwrap();
     }
 
     fn fork_branches(&self) -> Vec<String> {
@@ -1010,8 +1012,10 @@ async fn a_marked_clone_pushes_no_main() {
         &place.repo,
         &["config", crate::rsi::join::git::NO_MAIN_KEY, "never"],
     );
-    let e =
-        crate::rsi::join::git::push_main(place, ("origin", "origin"), &base, &base).unwrap_err();
+    let judged = crate::owner_proof::door::judged(place, &base, &base, None, None)
+        .unwrap()
+        .unwrap();
+    let e = crate::owner_proof::door::push_main(place, ("origin", "origin"), &judged).unwrap_err();
     assert!(
         format!("{e:#}").contains("the root's main is not pushed from it"),
         "{e:#}"

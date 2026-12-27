@@ -163,6 +163,40 @@ fn holder(t: &TaskRecord) -> Option<&str> {
     })?
 }
 
+/// The one hand on an item's tree now: an attempt, from before the item is taken up until its tree is closed, or the loop as it clears
+/// that tree away. The tree is named after the item, so a second hand beside it would work in, and close, the first one's.
+pub(crate) struct Attempting(String);
+
+fn attempts() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<String>> {
+    static NOW: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    NOW.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Attempting {
+    pub(crate) fn at(item: &str) -> Result<Self, String> {
+        match attempts().insert(item.to_string()) {
+            true => Ok(Self(item.to_string())),
+            false => Err(format!(
+                "Not run: something works on {item} right now, another attempt at it or the loop as it clears the last one away: \
+                 wait for its end"
+            )),
+        }
+    }
+}
+
+/// Whether something has its hand on `item`'s tree now: nothing else may start on it until that has ended.
+pub(crate) fn attempting(item: &str) -> bool {
+    attempts().contains(item)
+}
+
+impl Drop for Attempting {
+    fn drop(&mut self) {
+        attempts().remove(&self.0);
+    }
+}
+
 /// Take `item` for this session, under the backlog's lock, so the loop cannot start it meanwhile.
 pub(crate) fn take(core: &Core, session: &str, item: &str, asked: &Asked) -> Result<(), String> {
     let _one = core

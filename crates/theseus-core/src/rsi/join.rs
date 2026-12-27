@@ -66,6 +66,7 @@ pub mod dependencies;
 pub(crate) mod fix;
 pub mod git;
 pub mod guard;
+pub mod handed;
 pub mod install;
 pub(crate) mod joining;
 pub mod keel;
@@ -238,7 +239,7 @@ impl Pass {
 }
 
 /// A green branch, as its `self.branch.built` row says it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct Built {
     item: String,
     branch: String,
@@ -581,6 +582,10 @@ struct Run<'a> {
     public: Option<String>,
     /// The change as it is on GitHub, once he said yes to it (`contribute::ours`).
     put: Option<contribute::ours::Put>,
+    /// A builder's finished branch, which is merged here in place of a change of the loop's (`handed`).
+    handed: Option<handed::Landing>,
+    /// Why this run was held, once it was.
+    held: Option<String>,
     pass: &'a mut Pass,
 }
 
@@ -610,6 +615,8 @@ impl<'a> Run<'a> {
             keel: super::tree::KeelRange::Main,
             public: None,
             put: None,
+            handed: None,
+            held: None,
             pass,
         }
     }
@@ -656,6 +663,7 @@ impl Run<'_> {
             _ => json!({}),
         };
         n["held"] = json!(true);
+        self.held = Some(why.to_string());
         self.stop(phase, why, n);
     }
 
@@ -716,7 +724,8 @@ impl Core {
                 run.installs_left(&merge, &remote_of(&self.cfg)).await?;
             }
         }
-        let mut joined_one = false;
+        // What a builder handed in goes first.
+        let mut joined_one = self.handed_first(seams, &place, &seen, &mut pass).await;
         let book = contribute::book::Book::read(&self.store)?;
         // What goes on a pull request that is open comes before what is new: a new one may wait for a place among those.
         let mut built: Vec<&Built> = seen.built.iter().collect();

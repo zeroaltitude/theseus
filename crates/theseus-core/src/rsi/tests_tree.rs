@@ -88,6 +88,9 @@ pub(super) fn fixture_full(gate: &str, may: Option<&str>) -> Fixture {
     if let Some(m) = may {
         std::fs::write(seed.join("scripts/may-build.sh"), m).unwrap();
     }
+    // Main has a guard, which finds nothing: the door pushes to no main without one (`owner_proof::door`).
+    let guard = "print('keel: tests named: 0')\n";
+    std::fs::write(seed.join("scripts/keel-guard.py"), guard).unwrap();
     std::fs::write(seed.join("README.md"), "the ship\n").unwrap();
     std::fs::write(seed.join(".gitignore"), "target\n").unwrap();
     git(&seed, &["init", "-q", "-b", "main"]);

@@ -9,7 +9,7 @@
 use super::contribute::card::NOT_THE_PRESS;
 use super::contribute::PHASE;
 use super::tests::{rig_with, Rig, PROVED, SONNET};
-use super::tests_publish::{cards, owner_in_dm};
+use super::tests_publish::{cards, owner_in_dm, owner_presses};
 use crate::config::self_improve::SelfInstall;
 use theseus_protocol::rsi::SelfMode;
 
@@ -70,7 +70,13 @@ async fn a_keel_touching_change_runs_to_the_card_and_joins_on_the_press_alone() 
         body.starts_with("Yes publishes this change to main AND installs it"),
         "{body}"
     );
-    assert!(body.contains("It touches what is protected"), "{body}");
+    assert!(
+        body.contains(
+            "It changes guarded code. Approve asks for the code from your authenticator app"
+        ),
+        "{body}"
+    );
+    assert!(c.needs_proof && c.needs_fresh_proof, "a code each time");
     assert!(body.contains("(keel): scripts/long-files.txt"), "{body}");
     assert!(
         r.posts().is_empty(),
@@ -92,10 +98,20 @@ async fn a_keel_touching_change_runs_to_the_card_and_joins_on_the_press_alone() 
     r.core.self_join_pass(&seams).await.unwrap();
     assert_eq!(r.upstream_main(), main, "a refused yes joins nothing");
 
-    // His press in the DM: the merge's gate gets the commit he pressed for as the acknowledgement, and it joins.
-    r.core
+    // Nor is his press with no code: a session of his in other hands has none. The card still waits.
+    let e = (r.core)
         .confirm_action(&c.correlation_id, true, None, owner_in_dm())
-        .unwrap();
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("authenticator"), "{e:#}");
+    r.core.self_join_pass(&seams).await.unwrap();
+    assert_eq!(
+        r.upstream_main(),
+        main,
+        "a press with no code joins nothing"
+    );
+
+    // His press in the DM with the code: the merge's gate gets the commit he pressed for as the acknowledgement, and it joins.
+    owner_presses(&r.core, &c.correlation_id).unwrap();
     let pass = r.core.self_join_pass(&seams).await.unwrap();
     assert_eq!(pass.joined.len(), 1, "{pass:?}");
     assert_ne!(r.upstream_main(), main);

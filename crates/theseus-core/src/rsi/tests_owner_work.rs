@@ -137,6 +137,26 @@ fn untouched(r: &Rig, item: &str, case: &str) {
 
 /// KEY: his ask in his own conversation reaches the loop's gate and its row, off fresh main, with none of the session's
 /// commits; main is not published to, no tree stays, and the report names his message.
+/// A second attempt at the item while one runs, from another conversation or the same: refused before it touches the first one's
+/// tree.
+#[tokio::test]
+async fn one_attempt_at_an_item_at_a_time() {
+    let r = rig(SelfMode::Act, Some("origin"));
+    let sid = his(&r);
+    task(&r, "tsk_twice", None);
+    built(&r, "hum", "hum.txt", "hum\n");
+    let first = Attempting::at("tsk_twice").unwrap();
+    let said = (r.turn(&sid, WIRE, call("tsk_twice", "hum", Some(HIS)))).await;
+    assert!(
+        said.contains("something works on tsk_twice right now"),
+        "{said}"
+    );
+    assert!(!taken(&read(&r, "tsk_twice")) && r.rows().is_empty());
+    drop(first);
+    let said = (r.turn(&sid, WIRE, call("tsk_twice", "hum", Some(HIS)))).await;
+    assert!(said.contains("the gate is green"), "{said}");
+}
+
 #[tokio::test]
 async fn his_ask_in_a_conversation_is_gated_and_waits_for_the_join() {
     let r = rig(SelfMode::Act, Some("origin"));
@@ -367,6 +387,11 @@ async fn the_loop_does_not_build_what_he_took_up() {
         at
     };
     assert_eq!(queues(), ["ready"]);
+    // While an attempt at it runs, the loop does not start it.
+    let running = Attempting::at(&item).unwrap();
+    assert!(queues().is_empty());
+    drop(running);
+    assert_eq!(queues(), ["ready"]);
     let mut t = read(&r, &item);
     t.state = TaskState::InProgress;
     t.version += 1;
@@ -401,6 +426,12 @@ async fn the_loop_does_not_build_what_he_took_up() {
         item: item.clone(),
         ..Default::default()
     };
+    // Not while his conversation's attempt at it still works in its tree: the loop would be given the same one.
+    let running = Attempting::at(&item).unwrap();
+    let why = r.core.self_retry(&back, &who).unwrap_err().to_string();
+    assert!(why.contains("something works on it right now"), "{why}");
+    assert!(taken(&read(&r, &item)) && queues().is_empty());
+    drop(running);
     r.core.self_retry(&back, &who).unwrap();
     assert!(!taken(&read(&r, &item)));
     assert_eq!(queues(), ["ready"]);

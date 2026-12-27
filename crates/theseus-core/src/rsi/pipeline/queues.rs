@@ -638,6 +638,7 @@ impl Core {
             // A finding filed from chat waits a minute after its note is written (issue 57).
             if t.state != TaskState::Proposed
                 || crate::rsi::owner_work::taken(t)
+                || crate::rsi::owner_work::attempting(&t.id)
                 || self.rsi.pipeline.chat_holds.held(t)
             {
                 continue;

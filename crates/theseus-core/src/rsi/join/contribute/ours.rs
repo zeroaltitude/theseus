@@ -76,6 +76,10 @@ pub struct Joins {
     pub installs: Installs,
 }
 
+/// Why a change gets no card at all.
+const ALONE: &str =
+    "it changes what only your 1Password signature passes, at the PC, and no press in Discord does";
+
 /// What the card says of the check for the person's own things, which it came through or was never asked.
 const CHECKED: &str = "Checked first: it holds no secret of yours, no name, id or address of yours or of somebody you know, and \
                        no eight words in a row from what the fix was made from.";
@@ -94,8 +98,8 @@ impl Joins {
         };
         let touches = match self.protected.trim().is_empty() {
             false => format!(
-                "It touches what is protected. Your yes is also the keel's acknowledgement of each of \
-                 these, for this commit only, and only as a press in your DM:\n{}",
+                "It changes guarded code. Approve asks for the code from your authenticator app; with it your yes stands \
+                 for your signature on each of these, for this commit only:\n{}",
                 self.protected.trim_end()
             ),
             true => "It touches nothing protected.".to_string(),
@@ -216,6 +220,7 @@ impl Run<'_> {
         if !self.phase(PHASE) {
             return Ok(false);
         }
+        self.pressed_or_again(&mut c, &ask)?;
         if c.agreed.as_ref() != Some(&ask) {
             // What was put up on other terms is taken down before he is asked about these.
             if c.agreed.is_some() && !c.gone {
@@ -255,6 +260,19 @@ impl Run<'_> {
             }
             None => Ok(false),
         }
+    }
+
+    /// A yes to something protected is his press with a code (build 307). One from before that is asked for again, as if it had
+    /// not been given; what is up already stays there meanwhile.
+    fn pressed_or_again(&self, c: &mut Change, ask: &Ask) -> Result<()> {
+        if let Some(commit) = c.pressed().filter(|_| c.agreed.as_ref() == Some(ask)) {
+            if let Err(why) = self.core.contribute_pressed(&c.branch, commit)? {
+                tracing::info!(branch = %c.branch, why, "self-join: his yes is asked for again");
+                c.agreed = None;
+                c.send = Step::Open;
+            }
+        }
+        Ok(())
     }
 
     /// It waits for GitHub or its key: said once in the log for each reason, and to him where it is `his` to mend.
@@ -325,7 +343,15 @@ impl Run<'_> {
         };
         // The guard reads the commit that is sent: what the builder's own commits acknowledged does not go along.
         let main = self.main_now(remote).await?;
-        let protected = keel::card_lines(&self.protected(&main, &s.commit).await?);
+        let hits = self.protected(&main, &s.commit).await?;
+        // What no press passes gets no card: a card he could press for nothing would be a trap (build 307).
+        let alone = keel::unsigned_alone(&hits).join(", ");
+        if !alone.is_empty() {
+            self.keep(c)?;
+            self.held_for_him(&format!("{ALONE}: {alone}"));
+            return Ok(None);
+        }
+        let protected = keel::card_lines(&hits);
         // His press would stand for a signer's yes, which it is only on an install whose key is on the project's list.
         if !protected.is_empty() {
             let (p, m) = (self.place.clone(), main);
@@ -476,6 +502,9 @@ impl Run<'_> {
     /// Whether all he agreed to still is so, asked under the lock before the merge is made and again once its gate is done:
     /// somebody may have closed the pull request meanwhile, or merged it, and the merge must be by the name his card showed.
     pub(in crate::rsi::join) async fn still_agreed(&mut self) -> Result<Still> {
+        if let Some(l) = &self.handed {
+            return l.still(self.core);
+        }
         // Dropped or set aside while the gate ran.
         if self.he_stopped_it()? {
             self.hold(PHASE, super::STOPPED, Value::Null);
@@ -535,6 +564,9 @@ impl Run<'_> {
     /// Whether what the commit touches is what his card named, by the guard of the `main` it is to be merged on: that may
     /// have learned more since.
     pub(in crate::rsi::join) async fn still_named(&mut self, main: &str) -> Result<bool> {
+        if let Some(l) = self.handed.clone() {
+            return self.handed_named(&l, main).await;
+        }
         let Some((commit, named)) = self.put.as_ref().and_then(|p| match &p.c.agreed {
             Some(Ask::Send { joins: Some(j), .. }) => {
                 Some((p.s.commit.clone(), j.protected.clone()))
@@ -561,6 +593,9 @@ impl Run<'_> {
 
     /// The merge main is about to be moved to, written before the push; and that its install is still to come.
     pub(in crate::rsi::join) fn tried(&mut self, t: &Tried) -> Result<()> {
+        if let Some(l) = &self.handed {
+            return l.tried(self.core, t);
+        }
         if let Some(put) = &mut self.put {
             put.c.merge = Some(t.clone());
             put.c.here = Step::Agreed;
@@ -611,6 +646,19 @@ impl Run<'_> {
             Some(Ask::Send { joins: Some(j), .. }) => j.installs,
             _ => Installs::No,
         };
+        match self.install_agreed(merge, remote, agreed).await? {
+            true => self.core.contribute_installed(&self.b.head),
+            false => Ok(()),
+        }
+    }
+
+    /// The install that `agreed` says of `merge`. False when it could not be begun just now, and is still to come.
+    pub(in crate::rsi::join) async fn install_agreed(
+        &mut self,
+        merge: &str,
+        remote: &str,
+        agreed: Installs,
+    ) -> Result<bool> {
         let agreed = match agreed {
             Installs::Yes => true,
             Installs::Asks => self.core.root_install_applies().await,
@@ -625,11 +673,9 @@ impl Run<'_> {
         let runs = self.core.runs_commit().as_deref() == Some(merge);
         if agreed && newest && !runs && !self.core.helper_asks(merge)? {
             let standing = self.core.cfg.self_improve.install.standing_ok();
-            if !self.installs(merge.to_string(), standing).await? {
-                return Ok(());
-            }
+            return self.installs(merge.to_string(), standing).await;
         }
-        self.core.contribute_installed(&self.b.head)
+        Ok(true)
     }
 
     /// What it holds that must not be public: it goes back to its builder as a review's rejection does, with the kind and

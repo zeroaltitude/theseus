@@ -717,6 +717,7 @@ async fn for_owner(
         .await
         .map_err(|e| format!("Not run: {e}"))?;
     let item = i.item.trim().to_string();
+    let _one = owner_work::Attempting::at(&item)?;
     owner_work::take(core, tc.session_id, &item, &asked)?;
     let (p, now) = (place.clone(), theseus_protocol::now_unix_ms());
     let tree = blocking(move || owner_work::tree_of(&p, &item, &head, now))

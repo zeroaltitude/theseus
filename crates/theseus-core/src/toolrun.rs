@@ -1622,6 +1622,7 @@ impl ToolRuntime {
                         g.record.clone(),
                     );
                     let mut records = vec![n.record()?];
+                    records.extend(crate::owner_acts::mark(tool.name(), &a.correlation_id)?);
                     if let Some(target) = &target {
                         let (post, more) = tc.outbox.stage(
                             tc.session_id,
