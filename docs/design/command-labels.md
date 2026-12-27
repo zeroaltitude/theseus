@@ -305,9 +305,8 @@ under 40%. Two changes, both in code, none in the pack:
   earns a notice only while `risky` is at its confirm line (0.60) or above. Under it the call is on the record alone:
   its `judge.call` row, and the digest's flagged count, which now counts every label in its act band whether he was
   told or not (`in_act_band`; it left `concealed` out under the floor before). DEFCON's `act_label` signal is made from the
-  notice's row, so a doubt that is not told raises none; and a notice he marks `wrong` or `noise` raises nothing more
-  (`defcon/marks.rs`). `secrets` and `privilege` keep their own
-  bars, since nothing is known against them.
+  notice's row, so a doubt that is not told raises none. `secrets` and `privilege` keep their own bars, since nothing is
+  known against them.
 - **Every one of these notices goes to his notify place**, `risky`'s and his own conversation's too, as an FYI that asks
   nothing: what ran, one line of why it is told, the scores last, and the same three buttons to use or to leave. With no
   notify place, or one that others see (`Lane::announced`), it is the DM's.
