@@ -366,3 +366,45 @@ async fn the_owner_changes_a_running_tasks_budget_from_a_surface() {
         (1.0, 1_000_000, 2)
     );
 }
+
+/// Build 304: a budget he accepts on the card for a pursuit is a limit he set: the pursuit stops and asks there. It is
+/// written in the frame that moves the task's limit, so no crash between the two leaves one without the other.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_yes_at_the_card_sets_a_pursuits_limit_in_the_same_frame() {
+    use theseus_store::Store as _;
+    let r = rig(false, limit_10);
+    let (sid, _) = opened(&r, 9.0).await;
+    let (rec, task) = the_task(&r);
+    let p = crate::pursuit::Pursuit {
+        session: task.session_id.clone(),
+        execution: task.id.clone(),
+        record: rec.id.clone(),
+        conversation: sid.clone(),
+        budget_micros: micros(9.0),
+        his: Some(false),
+        told: 1,
+        ..Default::default()
+    };
+    r.core.store.append(&[p.record().unwrap()]).unwrap();
+    let mode = format!("update|{}|{}|4.5|", rec.id, rec.version);
+    let (res, _) = r.turn(&sid, &mode, "half of that is plenty").await;
+    yes(&r, &res).await;
+    let now = crate::pursuit::read(&r.core.store, &p.session)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (now.budget_micros, now.is_his(), now.told),
+        (micros(4.5), true, 0)
+    );
+    let key = crate::pursuit::key(&p.session);
+    let at = |kind, key: &str| {
+        let found = r.core.store.inner().latest_by_key(kind, key).unwrap();
+        found.expect("its record").position
+    };
+    let (set, moved) = (
+        at(theseus_store::kinds::META, &key),
+        at(theseus_store::kinds::EXECUTION, &task.id),
+    );
+    // The frame: the task, its parent, the change's row, the pursuit.
+    assert_eq!(set, moved + 3, "one frame");
+}

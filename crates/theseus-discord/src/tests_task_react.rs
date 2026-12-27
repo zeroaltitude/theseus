@@ -495,7 +495,7 @@ async fn a_pursuits_line_in_the_dm_has_buttons_that_work_and_never_end_in_silenc
     until(&r, "its buttons gone", || labels(&r, &asked.id).is_empty()).await;
     // Stop asks once more, under the line; its Yes stops the task.
     let i = press_as_ana(&r, &line.id, "Stop");
-    answered(&r, &i, "Yes, just below, stops it").await;
+    answered(&r, &i, "Press Stop once more, just below").await;
     let q = r
         .posted(ANA_DM)
         .into_iter()

@@ -120,7 +120,7 @@ impl Shared {
             return "⚠️ Discord did not say which message that was, so nothing was done.".into();
         };
         match self.ask_stop(m.channel_id.get(), m.id.get(), &v).await {
-            Ok(_) => "Sure? Yes, just below, stops it.".into(),
+            Ok(_) => "Sure? Press Stop once more, just below.".into(),
             Err(words) => words,
         }
     }

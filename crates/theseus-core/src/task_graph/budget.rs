@@ -220,28 +220,26 @@ pub fn figures(text: &str) -> Vec<f64> {
     out
 }
 
-/// An open pursuit's own budget, which its notices and its stop are counted from, follows the task's in the call's frame.
-fn follow_pursuit(
+/// The task's open pursuit with the budget `to`, for the frame that moves the task's limit: the figure he accepted on the
+/// card is a limit he set (build 304). None for a task that is no pursuit.
+fn pursuit_set(
     tc: &TurnCtx<'_>,
     rec: &TaskRecord,
     to: Micros,
-    done: &mut Done<'_>,
-) -> Result<(), String> {
+) -> anyhow::Result<Option<theseus_store::NewRecord>> {
     let Some(sess) = rec.session.as_deref() else {
-        return Ok(());
+        return Ok(None);
     };
-    if let Ok(Some(mut p)) = crate::pursuit::read(tc.store, sess) {
-        if p.is_open() {
-            // The figure he accepted on the card is a limit he set (build 304).
-            p.set(to);
-            done.records.push(p.record().map_err(|e| format!("{e:#}"))?);
-        }
-    }
-    Ok(())
+    let open = crate::pursuit::read(tc.store, sess)?.filter(|p| p.is_open());
+    open.map(|mut p| {
+        p.set(to);
+        p.record()
+    })
+    .transpose()
 }
 
 /// Run the change (the harness's side), under the task's lock: the kernel's
-/// frame, and the open pursuit's budget in the call's.
+/// frame, with the open pursuit's budget in it.
 pub fn run<'a>(
     tc: &TurnCtx<'a>,
     input: &Value,
@@ -274,11 +272,12 @@ pub fn run<'a>(
                 .into(),
         );
     }
+    let pursuit = pursuit_set(tc, &rec, to).map_err(|e| format!("Not changed: {e:#}"))?;
+    let asks = pursuit.is_some();
     let changed = tc
         .kernel
-        .change_task_limit(&exec, to, correlation_id)
+        .change_task_limit_with(&exec, to, correlation_id, pursuit.into_iter().collect())
         .map_err(|e| format!("Not changed: {e:#}"))?;
-    follow_pursuit(tc, &rec, to, &mut done)?;
     let past = past_note(tc, &exec, &changed);
     done.text = match (changed.unchanged, changed.to < changed.from) {
         (true, _) => format!(
@@ -286,7 +285,7 @@ pub fn run<'a>(
             crate::task::short(&rec.session.clone().unwrap_or_default()),
             usd(changed.to)
         ),
-        (_, lowered) => change_text(&rec, &changed, lowered, &past),
+        (_, lowered) => change_text(&rec, &changed, (lowered, asks), &past),
     };
     done.meta = json!({"task": rec.id, "execution": exec, "from_usd": micros_to_usd(changed.from),
         "to_usd": micros_to_usd(changed.to), "spent_usd": micros_to_usd(changed.spent),
@@ -298,7 +297,7 @@ pub fn run<'a>(
 fn change_text(
     rec: &TaskRecord,
     c: &theseus_kernel::LimitChanged,
-    lowered: bool,
+    (lowered, asks): (bool, bool),
     past: &str,
 ) -> String {
     let short = crate::task::short(rec.session.as_deref().unwrap_or_default());
@@ -308,6 +307,10 @@ fn change_text(
             usd(c.from),
             usd(c.to),
             match c.spent > c.to {
+                true if asks => format!(
+                    " It has spent {} already, past the new budget: it stops at its next step and asks him.",
+                    usd(c.spent)
+                ),
                 true => format!(
                     " It has spent {} already, past the new budget: it notifies at its next check \
                      and goes on, and the hard multiple of the new budget still stops it.",
