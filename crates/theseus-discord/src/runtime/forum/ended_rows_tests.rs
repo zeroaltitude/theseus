@@ -239,7 +239,7 @@ async fn words_in_a_private_tasks_thread_that_others_read_are_answered_without_i
             title: "reef".into(),
         };
         let said = || -> Vec<String> {
-            let all = core.kernel.actions().unwrap().into_iter();
+            let all = core.kernel.outbox_actions().unwrap().into_iter();
             let args = all.map(|a| serde_json::to_string(&a).unwrap());
             args.filter(|a| a.contains("Your message")).collect()
         };
