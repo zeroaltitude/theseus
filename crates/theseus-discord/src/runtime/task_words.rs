@@ -11,6 +11,9 @@
 //!   a question is none. It counts in a private place alone. A task that works or waits is stopped as its Stop does; the place is closed. The first line of a
 //!   task's channel says so, and its index post in the forum takes the word too ([`Shared::index_words`]).
 //!
+//! How a task ended is said only where its end may be written (`forum/ended.rs`, [`Shared::may_tell_end`]): in a private task's
+//! place that others can read now, the answer says where the message went and no more.
+//!
 //! The conversation that started the task may have left its place (`/new`): then the one that is there now hears the message
 //! ([`Shared::hearer`]), since an answer in a conversation without a place is read by nobody.
 
@@ -92,7 +95,19 @@ impl Shared {
         let (hears, at) = self.hearer(to, channel, owner);
         let over = self.over(&to.task);
         if let Some(state) = over {
-            self.say_over(to, state, (target, at.as_deref()));
+            let channel = target.strip_prefix("discord:channel:");
+            let tells = channel
+                .and_then(|c| c.parse().ok())
+                .is_none_or(|c| self.may_tell_end(&to.task, c));
+            match tells {
+                true => self.say_over(to, state, (target, at.as_deref())),
+                // A private place's task, where others read now: how it ended is not theirs to know.
+                false => {
+                    let line =
+                        "-# ↪ Your message: sent to the conversation that started this task.";
+                    self.say_to(target, line.into(), &to.session);
+                }
+            }
             self.close_over(to, state).await;
         }
         (over.is_some(), hears)
@@ -172,7 +187,7 @@ impl Shared {
             return;
         };
         if let Next::Finish(m, mark) = self.task_threads.next(&v, None, false) {
-            self.finish_task_thread(m, mark, v).await;
+            self.end_row(m, mark, v).await;
         }
     }
 
@@ -271,6 +286,9 @@ impl Shared {
             return Some(line);
         }
         let state = self.over(&to.task)?;
+        if !self.may_tell_end(&to.task, channel) {
+            return None;
+        }
         let at = match p.parent.strip_prefix("discord:channel:") {
             Some(c) => format!("<#{c}>"),
             None => "our DM".into(),

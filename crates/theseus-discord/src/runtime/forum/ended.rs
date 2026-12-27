@@ -26,7 +26,7 @@ use theseus_protocol::work::WorkView;
 use theseus_protocol::ExecutionView;
 
 use super::{is_item_id, Forum, Post, Seen, TaskPosts, Worker};
-use crate::runtime::threads::{Made, Next, PlaceKind};
+use crate::runtime::threads::{Made, Mark, Next, PlaceKind};
 use crate::runtime::Shared;
 
 /// What the worker is told, in the order it is said.
@@ -192,6 +192,12 @@ impl Shared {
         let Next::Finish(m, mark) = self.task_threads.next(&v, None, false) else {
             return;
         };
+        self.end_row(m, mark, v).await;
+    }
+
+    /// The thread or channel `m` of the task `v`, which is over, is closed: with its end said there, or, where that may not be
+    /// written, with nothing said. A post whose forum does not stand is left for the look when it does.
+    pub(in crate::runtime) async fn end_row(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
         match self.may_say_end(&m) {
             Some(true) => self.finish_task_thread(m, mark, v).await,
             Some(false) => {
@@ -199,6 +205,30 @@ impl Shared {
                 self.close_row(m, name).await;
             }
             None => self.task_threads.settle(&m.task),
+        }
+    }
+
+    /// Whether how the task ended may be said in `channel`, a place or a post of it: as its end may be written there, and in
+    /// one no list names, only where nobody else reads.
+    pub(in crate::runtime) fn may_tell_end(&self, task: &str, channel: u64) -> bool {
+        let made = self.task_threads.all().into_iter();
+        if let Some(m) = made
+            .into_iter()
+            .find(|m| m.task == task && m.thread == channel)
+        {
+            return self.may_say_end(&m) == Some(true);
+        }
+        let post = {
+            let posts = self.task_posts.posts.lock().unwrap();
+            posts.iter().find(|p| p.post == channel).cloned()
+        };
+        match post {
+            Some(p) => {
+                let forums = self.task_posts.forums();
+                let f = forums.iter().find(|f| f.channel == p.forum);
+                f.is_some_and(|f| p.may_show(f))
+            }
+            None => self.is_private(&format!("discord:channel:{channel}")),
         }
     }
 }

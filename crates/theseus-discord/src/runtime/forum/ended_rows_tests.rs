@@ -12,7 +12,7 @@ use super::ended_tests::{ended_tasks, until};
 use super::{Forum, Origin, Post};
 use crate::runtime::task_channels::Why;
 use crate::runtime::tests_exits_r3::{parent, rig};
-use crate::runtime::threads::{Made, Next, PlaceKind};
+use crate::runtime::threads::{Joined, Made, Next, PlaceKind};
 use crate::runtime::Shared;
 
 fn row(v: &WorkView, thread: u64, kind: PlaceKind) -> Made {
@@ -166,50 +166,104 @@ async fn a_task_that_was_leaving_its_thread_has_its_channel_closed() {
     closed(&s, &fake).await;
 }
 
+/// A private place's task that is over, whose thread, or post, others can read now: its thread, open in the list yet.
+async fn read_by_others(
+    s: &Arc<Shared>,
+    core: &Arc<theseus_core::Core>,
+    in_a_forum: bool,
+) -> (WorkView, u64) {
+    let [task] = ended_tasks(core, ["act_a"]).await;
+    let v = core.work_view(&task).unwrap();
+    let made = s.guild_thread_create(42, "reef", "reef", AutoArchiveDuration::Day);
+    let made = made.await.unwrap();
+    s.task_threads.load(&core.store);
+    s.task_threads.add(row(&v, made.0, PlaceKind::Thread));
+    if in_a_forum {
+        let guild = DEFAULT_GUILD.to_string();
+        *s.task_posts.forums.lock().unwrap() = vec![Forum {
+            channel: 42,
+            guild: guild.clone(),
+            private: false,
+            default: false,
+        }];
+        s.task_posts.posts.lock().unwrap().push(Post {
+            task,
+            forum: 42,
+            post: made.0,
+            guild,
+            created_ms: 1,
+            ended_ms: None,
+            link: None,
+            bound: None,
+            read_ms: None,
+            archived_ms: None,
+            origin: Some(Origin::alone()),
+        });
+    } else {
+        core.bind_places(vec![theseus_core::places::BoundPlace {
+            target: "discord:channel:42".into(),
+            name: "reef".into(),
+            private: false,
+            ..Default::default()
+        }]);
+    }
+    (v, made.0)
+}
+
 /// A private place's task worked in a thread, or in a post, that others can read now: its place is closed here, and the name
 /// it has there does not say how it ended.
 #[tokio::test]
 async fn a_private_tasks_thread_in_a_channel_that_became_shared_is_not_renamed() {
     for in_a_forum in [false, true] {
         let (_dir, core, fake, s) = rig();
-        let [task] = ended_tasks(&core, ["act_a"]).await;
-        let v = core.work_view(&task).unwrap();
-        let made = s.guild_thread_create(42, "reef", "reef", AutoArchiveDuration::Day);
-        let made = made.await.unwrap();
-        s.task_threads.load(&core.store);
-        s.task_threads.add(row(&v, made.0, PlaceKind::Thread));
-        if in_a_forum {
-            let guild = DEFAULT_GUILD.to_string();
-            *s.task_posts.forums.lock().unwrap() = vec![Forum {
-                channel: 42,
-                guild: guild.clone(),
-                private: false,
-                default: false,
-            }];
-            s.task_posts.posts.lock().unwrap().push(Post {
-                task,
-                forum: 42,
-                post: made.0,
-                guild,
-                created_ms: 1,
-                ended_ms: None,
-                link: None,
-                bound: None,
-                read_ms: None,
-                archived_ms: None,
-                origin: Some(Origin::alone()),
-            });
-        } else {
-            core.bind_places(vec![theseus_core::places::BoundPlace {
-                target: "discord:channel:42".into(),
-                name: "reef".into(),
-                private: false,
-                ..Default::default()
-            }]);
-        }
+        let (_, thread) = read_by_others(&s, &core, in_a_forum).await;
         s.look_for_ends(None);
         until("its place is closed", || only_row(&s).ended_ms.is_some()).await;
-        let t = fake.threads().into_iter().find(|t| t.id == made.0);
+        let t = fake.threads().into_iter().find(|t| t.id == thread);
         assert_eq!(t.unwrap().names.len(), 1, "forum: {in_a_forum}");
+    }
+}
+
+/// His words there, before any look: the answer says where they went, and neither it nor the place's name says that the task is
+/// over or how. Where the owner alone reads, it says so.
+#[tokio::test]
+async fn words_in_a_private_tasks_thread_that_others_read_are_answered_without_its_end() {
+    for in_a_forum in [false, true] {
+        let (_dir, core, fake, s) = rig();
+        let (v, thread) = read_by_others(&s, &core, in_a_forum).await;
+        let target = format!("discord:channel:{thread}");
+        let to = Joined {
+            task: v.id.clone(),
+            session: v.session_id.clone().unwrap(),
+            parent_session: "ses_talk".into(),
+            title: "reef".into(),
+        };
+        let said = || -> Vec<String> {
+            let all = core.kernel.actions().unwrap().into_iter();
+            let args = all.map(|a| serde_json::to_string(&a).unwrap());
+            args.filter(|a| a.contains("Your message")).collect()
+        };
+        let (over, _) = s.told_if_over(&to, &target, (Some(42), true)).await;
+        assert!(over);
+        let first = said();
+        assert_eq!(first.len(), 1, "{first:?}");
+        assert!(first[0].contains("sent to the conversation that started this task"));
+        assert!(
+            !first[0].contains("is over") && !first[0].contains("stopped"),
+            "{first:?}"
+        );
+        assert!(only_row(&s).ended_ms.is_some(), "its place is closed");
+        let t = fake.threads().into_iter().find(|t| t.id == thread);
+        assert_eq!(t.unwrap().names.len(), 1, "forum: {in_a_forum}");
+        assert!(!s.may_tell_end(&v.id, thread));
+
+        if in_a_forum {
+            s.task_posts.forums.lock().unwrap()[0].private = true;
+            assert!(s.may_tell_end(&v.id, thread));
+            s.told_if_over(&to, &target, (Some(42), true)).await;
+            assert!(said()
+                .iter()
+                .any(|a| a.contains("This task is over: it was stopped")));
+        }
     }
 }
