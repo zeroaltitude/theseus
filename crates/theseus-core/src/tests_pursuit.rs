@@ -165,6 +165,10 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     if last.contains("PROPOSAL") {
         return Scripted::text(PROPOSAL);
     }
+    // Its conversation closes it: `shut|<id>|<version>`.
+    if let ["shut", id, v] = mode.split('|').collect::<Vec<_>>().as_slice() {
+        return close(id, v.parse().unwrap());
+    }
     match mode {
         "small" if last.contains(SMALL_YES) => open_call("t_open", SMALL_YES),
         // The model asks for $4, and for a budget whose tenfold one billed call nearly fills.
@@ -490,6 +494,28 @@ async fn the_owners_stop_closes_it_abandoned() {
         .as_str()
         .unwrap()
         .ends_with("was stopped."));
+}
+
+/// `task_close` from its conversation ends it `done`, as it was closed, and stops its run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_close_from_its_conversation_ends_it_done_and_stops_its_run() {
+    let r = rig(false, |_| {});
+    let (sid, _) = said_yes(&r, "yes").await;
+    let p = pursuits(&r).pop().unwrap();
+    let record = || graph(&r).into_iter().find(|t| t.id == p.record).unwrap();
+    let shut = format!("shut|{}|{}", p.record, record().version);
+    r.turn(&sid, &shut, "that one is done, close it").await;
+    until_within("end of the pursuit's run", 30, || {
+        exec(&r, &p).state == theseus_kernel::ExecState::Cancelled
+    })
+    .await;
+    let ended = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    assert_eq!(
+        (ended.state, ended.ended.as_deref()),
+        (State::Ended, Some("done"))
+    );
+    assert_eq!(record().state, crate::task_graph::TaskState::Done);
+    assert_eq!(rows(&r.core, "pursuit.ended").len(), 1);
 }
 
 /// The same yes opens one pursuit: a second call that quotes it is told the

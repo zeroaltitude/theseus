@@ -40,6 +40,7 @@ impl Kernel {
             Ok(Cancel {
                 to_kill: c.to_kill,
                 not_run: c.not_run,
+                ended: true,
             })
         })
     }

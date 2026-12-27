@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 use theseus_kernel::job::WrapperArgs;
-use theseus_kernel::{Accepted, Action, ActionState, Completion, Kernel, Outcome, Spool};
+use theseus_kernel::{Action, ActionState, Completion, Kernel, Outcome, Spool};
 use theseus_store::Store as _;
 use theseus_tools::{JobSpec, Tool};
 use zeroize::Zeroize;
@@ -1215,10 +1215,7 @@ impl ToolRuntime {
     fn take_with_result(&self, tc: &TurnCtx<'_>, c: &Completion, node: &Node) -> Result<bool> {
         let sid = tc.session_id;
         let accepted = tc.kernel.take_completion_with(c, vec![node.record()?])?;
-        let took = matches!(
-            accepted,
-            Accepted::Settled { .. } | Accepted::ResolvedUnknown { .. }
-        );
+        let took = accepted.wrote();
         if took {
             self.queue_content(sid, std::slice::from_ref(node));
         }

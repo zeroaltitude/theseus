@@ -53,10 +53,7 @@ impl Kernel {
                 }
             }
             let accepted = k.accept_completion(c)?;
-            if matches!(
-                accepted,
-                Accepted::Settled { .. } | Accepted::ResolvedUnknown { .. }
-            ) {
+            if accepted.wrote() {
                 k.stage(&extra)?;
             }
             Ok(accepted)
