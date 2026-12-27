@@ -60,9 +60,9 @@ async fn a_task_whose_conversation_left_its_place_still_ends_on_its_post() {
     })
     .await;
     r.say((ANA, "ana"), None, "Good morning");
+    // The new conversation takes the place, and the watch is read for it, before its first turn runs (`Place::adopt`): once
+    // that turn has answered, no place tells of the old one's task.
     replied(&r, ANA_DM, "A new day.").await;
-    // The watch is read again for the new conversation: it carries the old one no more.
-    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
     open_gate(&r);
     until(&r, "the end's name", || {
         last_name(&r, post).starts_with("✅ ")

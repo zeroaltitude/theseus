@@ -230,6 +230,7 @@ mod tests {
             bound: None,
             read_ms: None,
             archived_ms: archived,
+            origin: None,
         }
     }
 
