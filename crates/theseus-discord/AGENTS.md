@@ -365,17 +365,11 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     task's card (`task_view::post_card`, no button that acts; a link to its thread), edited on change at most once in 2 s; the six
     tags `needs you`, `running`, `done`, `failed`, `paused` (a paused task, `running` again on resume) and `stopped` (cancelled or expired) are made once if the forum lacks them, so a forum made before them gains the last two at its first use; a tag edit is made at most once in 5 minutes
     (`Pace`/`wait`) and the final state at once. The DM's board row, and a channel's, link to the task's post or thread
-    (`Parts.links`). Open posts: META `discord.task_posts`; a post is found again after a kill by its intent (`discord.post_intents`, `forum/intent.rs`); a task's thread and channel by theirs (`discord.place_intents`, `threads/intent.rs`). **An end no place tells of** (`forum/ended.rs`): a post, thread or channel still open whose
-    conversation left its place (`/new`, an unbind), or whose task ended while the daemon was down, is brought to its end after each
-    read of the watch, when the forums that stand change, as `execution.changed` says a task ended, and as whatever held its thread or
-    channel lets go of it (`Shared::release`). It edits listed open posts, each by itself, and makes none. Whose task a post shows is
-    kept with it (`Post::origin`, `forum/origin.rs`): a private place's end, or that of a row from before this was kept, is written
-    only in a forum that is the owner's alone now, whatever the forum was when the post was made. Tests: `forum.rs`'s,
-    `forum/ended_tests.rs`, `forum/ended_rows_tests.rs`, `tests_task_untold.rs` and `tests_task_threads.rs`.
-  - **The busy day** (10 tasks, 200 transitions): a thread costs one `GET` of its channel, one `POST`, one quiet notice and one
-    `PATCH` rename, so 40 requests a day; the worst minute (ten tasks started in it) is ten of each create and notice, and the
-    transitions cost no request on the thread side. On the forum side a post is written at most 30 times a minute (its card), so
-    200 transitions are at most 200 card edits in that minute and 10 tag edits over 5 minutes.
+    (`Parts.links`). Open posts: META `discord.task_posts`; a post is found again after a kill by its intent (`discord.post_intents`, `forum/intent.rs`); a task's thread and channel by theirs (`discord.place_intents`, `threads/intent.rs`). **An end no place tells of** (`forum/ended.rs`, whose head
+    says when it looks): an open post, thread or channel whose conversation left its place, or whose task ended while the daemon was
+    down, is brought to its end; none is made. Whose task a post shows is kept with it (`Post::origin`, `forum/origin.rs`): a private
+    place's end is written only in a forum that is the owner's alone now. Tests: `forum.rs`'s, `forum/ended*_tests.rs`,
+    `tests_task_untold.rs` and `tests_task_threads.rs`.
 - **A channel per task** (theseus-bh3t.1; the owner, 2026-10-17; `runtime/task_channels.rs`, `tests_task_channels.rs`, the fake's
   `fake_discord/channels.rs`). A task whose place is private (the DM, or a channel bound private) gets a private text channel
   under the bot's `⚙️ Theseus tasks` category in the one guild the bindings file trusts (`private = true`; none or several:

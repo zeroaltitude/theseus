@@ -278,3 +278,8 @@ made is withdrawn.
 no budget. A task that ended has none to change (an ask-mode task that ended at its limit is reopened with
 `execution.reopen`).
 
+**What a busy day costs on Discord** (10 tasks, 200 transitions): a thread costs one `GET` of its channel, one `POST`,
+one quiet notice and one `PATCH` rename, so 40 requests a day; the worst minute (ten tasks started in it) is ten of
+each create and notice, and the transitions cost no request on the thread side. On the forum side a post is written at
+most 30 times a minute (its card), so 200 transitions are at most 200 card edits in that minute and 10 tag edits over
+5 minutes.
