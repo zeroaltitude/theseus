@@ -64,6 +64,7 @@ mod tests_ours;
 mod tests_report;
 #[cfg(test)]
 mod tests_talk;
+pub(in crate::rsi) mod yes;
 
 /// The most pull requests of one install open at once.
 pub const MAX_OPEN: usize = 3;
@@ -582,7 +583,15 @@ impl Run<'_> {
             c.send == Step::Agreed && steps && a.still(l, &w.by)
         });
         if agreed {
-            return self.sent(l, &w, c).await;
+            if self.yes_holds(l, c)? {
+                return self.sent(l, &w, c).await;
+            }
+            // The standing yes it rested on has ended. What went out before that stays and is followed; the rest is asked.
+            match self.up_already(l, &w, c).await {
+                Ok(Some(pull)) => return self.went_up(l, c, pull),
+                Ok(None) => {}
+                Err(why) => return Ok(self.waits(c, PHASE, &why)),
+            }
         }
         // The look at the guarded parts was of what the checkout calls its main: the two leave from one commit, or what
         // was looked at is not what would be sent.
@@ -927,8 +936,11 @@ impl Run<'_> {
         let on = self.goes_on()?.filter(|_| s.after.is_some());
         let known = on.as_ref().and_then(|on| on.pull.as_ref());
         let known = known.or(c.pull.as_ref()).map(|p| p.number);
-        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, None)).await?;
+        let may = self.core.contribute_may(l, c);
+        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, None), &may).await?;
         match up {
+            // Nothing more went, and the next pass asks him.
+            Up::Branch(push::Pushed::Halted) => Ok(self.waits(c, PHASE, yes::ENDED)),
             Up::Closed(p) if s.after.is_some() => {
                 let why = "its pull request was closed meanwhile";
                 self.not_sent(c, why, &format!("Nothing was sent. It was {}", p.url));

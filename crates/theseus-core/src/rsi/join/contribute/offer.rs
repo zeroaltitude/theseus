@@ -10,7 +10,7 @@ use anyhow::Result;
 use super::book::{Book, Change, Opened, PullState};
 use super::card::Ask;
 use super::github::{Failed, Pull};
-use super::push::{self, Pushed};
+use super::push::{self, May, Pushed};
 use super::road::{Road, Way};
 use super::sending::Sending;
 use super::PHASE;
@@ -40,13 +40,15 @@ pub const TAKEN: Pushed = Pushed::Taken;
 /// The branch of `s` and its pull request with `body`, made where they are missing. What GitHub has is asked first, so
 /// that a change that ended there meanwhile gets no second branch: by the number of the one the book `known`s, else by
 /// the branch. One that was closed is opened again only when that very closing is the one to be lifted (`again`): one change,
-/// one pull request, and nobody's later word undone.
+/// one pull request, and nobody's later word undone. `may` is asked right before the branch goes and again before the pull
+/// request is opened: [`Pushed::Halted`] says that nothing more went.
 pub async fn put_up(
     l: &Road,
     w: &Way,
     p: &Place,
     (s, body): (&Sending, &str),
     (known, again): (Option<u64>, Option<&str>),
+    may: &May,
 ) -> Result<Up> {
     let hub = match (&w.hub, &l.root) {
         (Some(hub), Some(root)) if l.proposes() => Some((hub, root.as_str())),
@@ -83,9 +85,9 @@ pub async fn put_up(
             _ => {}
         }
     }
-    let (pc, sc, to) = (p.clone(), s.clone(), w.to.clone());
+    let (pc, sc, to, ask) = (p.clone(), s.clone(), w.to.clone(), may.clone());
     let put = blocking(move || {
-        let put = push::push(&pc, &sc, &to, &|| true)?;
+        let put = push::push(&pc, &sc, &to, &*ask)?;
         if put == Pushed::Done {
             push::keep(&pc, &sc)?;
         }
@@ -100,6 +102,7 @@ pub async fn put_up(
     };
     let pull = match found {
         Some(p) if p.open => Ok(p),
+        _ if !may() => return Ok(Up::Branch(Pushed::Halted)),
         Some(old) => match hub.set_pull(root, old.number, body, Some(true)).await {
             // It may not be opened any more: a new one takes its place, unless one did already.
             Err(e) if e.status == Some(422) => match hub.pull_from(root, from.0, from.1).await {

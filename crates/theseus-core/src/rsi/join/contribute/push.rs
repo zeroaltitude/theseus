@@ -51,6 +51,9 @@ impl Pushed {
     }
 }
 
+/// Whether something may still go out: asked right before each thing that does.
+pub type May = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// Where a branch goes, and with whose credential.
 #[derive(Clone)]
 pub enum To {
