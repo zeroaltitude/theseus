@@ -641,14 +641,24 @@ impl Core {
             || a.tool == crate::learning::backfill_tool::TOOL
             || a.tool == crate::import::notes_tool::TOOL
             || crate::owner_acts::of(&a.tool).is_some();
-        let held_yes = (approve && keeps_yes).then(|| {
-            self.tools.profile.keep_yes_until_bound(
-                correlation_id,
-                &a.session_id,
-                &a.execution_id,
-                &who,
-            )
-        });
+        let held_yes = match approve && keeps_yes {
+            false => None,
+            true => {
+                let lasts = std::time::Duration::from_millis(self.kernel.config().confirm_ttl_ms);
+                let ids = (&*a.session_id, &*a.execution_id);
+                let kept = self.tools.profile.keep_yes_until_bound(
+                    correlation_id,
+                    ids.0,
+                    ids.1,
+                    &who,
+                    lasts,
+                );
+                // A second press leaves the first as it is, whichever way this one would have gone.
+                Some(kept.ok_or_else(|| {
+                    anyhow::anyhow!("{correlation_id} is already approved, and about to run")
+                })?)
+            }
+        };
         let woke = self.kernel.frame(&[&a.execution_id], |k| {
             if task_lock.is_some() {
                 if let Some((records, c)) =

@@ -310,12 +310,13 @@ async fn a_failed_turns_answer_goes_where_its_reply_would_have_gone() {
 fn a_kept_yes_goes_with_its_guard_unless_bound_even_when_a_panic_unwinds() {
     let board = crate::profile_tool::Board::default();
     let who = crate::test_support::owner_cli();
+    let lasts = std::time::Duration::from_secs(900);
     // Let go: gone.
-    drop(board.keep_yes_until_bound("act_a", "ses_a", "exe_a", &who));
+    drop(board.keep_yes_until_bound("act_a", "ses_a", "exe_a", &who, lasts));
     assert!(board.take_yes("act_a").is_none());
     // A panic unwinds through the frame while the guard is held: gone.
     let fell = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _guard = board.keep_yes_until_bound("act_b", "ses_a", "exe_a", &who);
+        let _guard = board.keep_yes_until_bound("act_b", "ses_a", "exe_a", &who, lasts);
         assert_eq!(board.held_yes(), 1, "kept while the frame runs");
         panic!("the frame fell over");
     }));
@@ -324,10 +325,37 @@ fn a_kept_yes_goes_with_its_guard_unless_bound_even_when_a_panic_unwinds() {
     // Bound: it stays, and a panic after the bind leaves it, since the confirm landed.
     let fell = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         board
-            .keep_yes_until_bound("act_c", "ses_a", "exe_a", &who)
+            .keep_yes_until_bound("act_c", "ses_a", "exe_a", &who, lasts)
+            .unwrap()
             .bind();
         panic!("something after the bind fell over");
     }));
     assert!(fell.is_err());
     assert!(board.take_yes("act_c").is_some());
+}
+
+/// A second press neither replaces the first yes nor takes it away, in flight or bound; one as old as its confirm may
+/// be replaced, and the old guard then drops nothing that is not its own.
+#[test]
+fn a_second_press_leaves_the_first_yes_as_it_is() {
+    let board = crate::profile_tool::Board::default();
+    let who = |label: &str| crate::approval::Answerer {
+        label: label.into(),
+        ..crate::test_support::owner_cli()
+    };
+    let lasts = std::time::Duration::from_secs(900);
+    let keep =
+        |label: &str, lasts| board.keep_yes_until_bound("act", "ses", "exe", &who(label), lasts);
+    let first = keep("first", lasts).unwrap();
+    assert!(keep("second", lasts).is_none(), "the first is in flight");
+    first.bind();
+    assert!(keep("second", lasts).is_none(), "the first is bound");
+    assert_eq!(board.take_yes("act").unwrap().label, "first");
+
+    let old = keep("old", lasts).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    let new = keep("new", std::time::Duration::ZERO).unwrap();
+    drop(old);
+    new.bind();
+    assert_eq!(board.take_yes("act").unwrap().label, "new");
 }
