@@ -1,0 +1,110 @@
+# A builder's branch, handed in (build 307)
+
+Theseus is built by his own loop and by agents beside it, on the owner's machine. A change of the loop's own comes to the
+owner as one card. A builder's branch that touched guarded code needed his signature at his computer, and somebody to
+merge it. Now its builder hands it in, and the owner has the same one card: his press with a code from his authenticator
+app stands for his signature, wherever he is. The signature still works, and a few files take nothing else.
+
+## Handing in
+
+`theseus self hand-in FILE` (`-` reads standard input; `self.hand_in`), from a terminal of the builder's. FILE is one JSON object:
+
+| Field | What it holds |
+|---|---|
+| `name` | what the branch is called: small letters, digits, `-` and `/`, 60 at most |
+| `commit` | the commit to merge, all 40 digits |
+| `bundle` or `branch` | the commits: a git bundle in base64 (`git bundle create F origin/main..BRANCH`), or the name of the branch as it is pushed to the project |
+| `title`, `what` | the change in a line; what it does, for the owner, in a few plain sentences |
+| `guarded` | a list of `{"path", "words"}`: each guarded file that main's guard has a finding in, and what changes there |
+| `tests`, `review` | what was tested and how it came out; who reviewed it and what they said |
+| `report` | the builder's whole report. It is kept beside the loop's own reports and is not on the card |
+
+**Handing in proves nothing.** Any process that reaches the CLI may do it, an agent's too, since all it does is ask for a card.
+A job of Theseus's own may not: its changes go by the loop's road, with its review.
+
+The branch is looked at at once, and refused with the reason to whoever hands it in, with no card, when:
+
+- main holds it already, it conflicts with main, or main has changed one of the same guarded files or tests since it was cut;
+- one of its commits brings a link, another repository, a file over two megabytes, or a file that is no text;
+- the title, a message, a new author or an added line of any of its commits, a merge's own lines too, would not pass the scrubber of the
+  public repository;
+- the title or a message holds the words by which an undo is found (`undoes the self-join`);
+- a guarded file has no words in `guarded`, or `guarded` names a file it does not change;
+- it changes a file that only his signature passes (below) and is not signed for it.
+
+`theseus self handed` says how each stands. Another commit by the same name takes back the card that waits and asks anew; once
+he has said yes, the name is taken until that merge is over. The report is kept as it was handed in, with the whole list of the tests
+that the commit takes out or changes added by Theseus; a later hand-in writes another file.
+
+## The card, and his press
+
+One card in his DM: what the branch does in the builder's words, marked as the builder's; every protected thing it touches, by the
+code's own reading (`join/keel.rs`), with the builder's words for the same files beside it; the tests it takes out or changes; what
+the builder says of tests and review; and what happens after a yes.
+
+- **Something guarded, not signed**: Approve opens the form for the code from his app. The form names the change and the commit.
+- **Something guarded, and his signature is on the branch for all of it**: a plain press is enough.
+- **Nothing guarded**: a plain press.
+
+The code is asked for every time on such a card: no code from earlier today covers it. It is the same on the cards of the loop's
+own changes that name something protected ([self-one-press.md](self-one-press.md)).
+
+## After a yes
+
+The join's own steps run, with this very commit as the second parent of the merge: the lock, a fetch, main's gate on the merge,
+Theseus's signature, the door (below), the push of main under a lease, the install as `[self] install` says. When main moves
+meanwhile, the merge is made again on main of then, up to three times in one pass, and in the next pass again. When main has changed one of the same guarded files or tests,
+on a conflict, and on a red gate, nothing is merged; he is told why, and the builder reads it in `self handed`. A merge can be taken
+back by `theseus self revert`.
+
+## The door to main
+
+`crates/theseus-core/src/owner_proof/door.rs` holds the only push of the project's main in the program: the loop's own joins,
+branches handed in, strangers' changes and undos all go through it. Before a push it runs main's own guard over the very merge
+itself, whatever the gate was told, and it holds every protected file in the merge against the commit he pressed for or signed: a
+file two sides changed is refused, also where the guard has no finding in it. A main without a guard takes nothing. It takes a press
+only as `press::Pressed`, which is made from the daemon's record alone: the card named this commit, his yes to it is written, and so is
+the receipt of a good fresh code (`rpc/proof_gate.rs`). Only the check of the code itself can make that receipt, and it never holds the code.
+
+## What only his signature passes
+
+`SIGNATURE_ALONE` in `scripts/keel-guard.py`. No press acknowledges a finding in one of these, with a code or without:
+
+- `scripts/keel-signers`: who may sign;
+- `scripts/keel-guard.py`, `scripts/test_keel_guard.py`, and the lines of `scripts/gate.sh` that ask the guard;
+- `scripts/keel-ack.sh`, `scripts/keel-ssh-sign.sh`: how his signature is asked for;
+- `crates/theseus-core/src/owner_proof/`, `crates/theseus-core/src/rpc/{proof_gate,owner_proof}.rs`,
+  `crates/theseus-protocol/src/owner_proof.rs`, `crates/theseus-discord/src/runtime/proof_form.rs`: the proof itself, and the door.
+
+The reason: the secret of his app lies on the machine Theseus runs on (`owner-proof.json`), so whoever has that machine has the
+code. His signing key was never there. The guard that judges is main's copy, so a branch cannot take a file off its own list.
+
+## What it does not stop
+
+- Whoever has Theseus's account on his machine has the app's secret, the key that signs merges, and the credential that pushes
+  main. No card stops them. A gate run elsewhere on such a main still says which signature-only file changed unsigned.
+- **A change he approved is part of Theseus from then on, with all that Theseus may do.** The list and the door hold against a mistake,
+  a careless change and a change that weakens one of them in passing. They cannot hold against an approved change that was written to
+  get round them: Theseus's own code can always start git by itself, whatever file it stands in. Against that stand the review, the
+  protected files on the card, and his no. A rule outside the machine (GitHub asking for his signature on these files) would be the
+  one thing that holds there; there is none yet.
+- The builder's words on tests and review are claims. The gate on the merge is what tests it.
+
+## What still needs a terminal, and why
+
+| What | Where now | Why |
+|---|---|---|
+| A change to a file only his signature passes | the signature, at the computer that holds his key | above |
+| Pair or reset the authenticator app (`theseus owner proof enroll`, `reset`) | his own terminal | the app's secret is shown once, and must not pass through a chat |
+| Move or drop a waiting change (`self move`, `self drop`; the note of a new item has a button for the drop), take back a merge (`self revert`) | his own terminal | no card was made for them yet; nothing stands in the way of one |
+| Narrow the AWS roles (`self narrow apply`) | his own terminal | it changes what an account may do |
+| Sort old exchanges into topics (`theseus exchange topics`) | his own terminal | his decision |
+| Set up AWS or Google the first time | the terminal of the machine | the credential is made and kept there |
+| Hand a branch in | the builder's terminal | it is the builder's act, not the owner's |
+| Change the config file, install by hand, start or stop the service | the machine | they stand outside the daemon |
+
+What needs none any more: approving a guarded change, letting self-improvement go on after a halt (`self_resume`), trying a change
+again (`self_retry`), letting a paused task go on (`task_resume`), ending a standing yes, reopening work that reached its limit,
+settling a call whose cost is unknown, resetting DEFCON. `self_resume`, `self_retry` and `task_resume` take a code from his app,
+and one code covers that place for a day (`[owner_proof] window_hours`). Two older ways ask for no code and stay so: "resume self"
+typed by him or the Resume button on the note of a halt, and `unpause` from his chat.

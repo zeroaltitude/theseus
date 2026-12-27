@@ -1428,7 +1428,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   offer to the project is `join/takes/`, `docs/design/taking-in.md`: read by a turn without a tool, decided by his press, gated on
   GitHub and never run here):
   one commit made for sending, checked for anything of his own, one `self.contribute.ack` confirm card that shows all
-  of it (no authenticator code; an agent's yes refused), a `self.join.stopped {phase: "publish", numbers.parked}` row,
+  of it (a fresh authenticator code where it names something protected; an agent's yes refused), a `self.join.stopped {phase: "publish", numbers.parked}` row,
   and the join parks (`Pass::parked`: the pass's one join, reviews go on). The yes counts for exactly what its card
   named; a no writes the held row; the card never expires (`rpc::confirms::expire_questions`). After the yes: a branch,
   a pull request, and the merge below, of that commit. What the root's people say on it is read and answered on his yes
@@ -1441,6 +1441,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   hands the build and the restart to a `systemd-run --user` unit (`join/install.rs`); the new daemon's
   `self_installed_after_serving` writes `self.installed` and the notice once. Tests: `rsi/join/tests.rs` (a
   throwaway origin, a stand-in gpg, stand-in tests and reviewer), and each module's own.
+  **A branch that is handed in** (build 307; `rsi/join/handed/`, `docs/design/handed-in.md`): `intake.rs` looks at the commit and asks
+  one card (`Ask::Handed`), `land.rs` merges it with the join's own steps (`Run`). **The door to main** is `owner_proof/door.rs`: the
+  only push of main, which asks main's guard itself; `owner_proof/tests_door.rs` fails on another one, and on another file that names
+  the guard's variable. A press counts as `owner_proof::press::Pressed`, made from the record alone. `owner_proof/`, `rpc/proof_gate.rs`
+  and what else the guard's `SIGNATURE_ALONE` lists pass by the owner's signature only: put nothing there that changes often.
+  **The owner's acts** (`owner_acts/`): a model may only raise the card for one exact item; `again.rs` holds the three that take his
+  second proof (`self_resume`, `self_retry`, `task_resume`).
   **Self-narrow** (theseus-pw1q.15; `aws/narrow/`, `rsi/narrow.rs`, `fact/rsi_narrow.rs`): Theseus proposes a narrower
   policy for a hand role (`theseus-hand-owner`, `-read`) from what CloudTrail showed it calling, checks it, and sends it
   to the owner's card; an IAM change is the hard keel, so nothing applies without the owner's yes. The weekly pass

@@ -351,7 +351,9 @@ other rules are about a guarded number or item in a named file, so "the file is 
   No rule is exempt from the ack; every rule is the owner's to sign. Since issue 111 a self join's merge has one more
   form of it: the owner's own press in his DM on the publish card that named the finding, which the join's gate reads
   as `THESEUS_KEEL_PRESSED` (that merge only, files exactly as the pressed head had them;
-  [design/self-one-press.md](design/self-one-press.md)). Every other branch still needs the signed ack.
+  [design/self-one-press.md](design/self-one-press.md)). Since build 307 that press takes a fresh code from his authenticator
+  app, and a builder's branch can be handed in for the same card ([design/handed-in.md](design/handed-in.md)). Every other branch
+  needs the signed ack, and so does every change to a file of the guard's `SIGNATURE_ALONE`.
 - **Who writes a `Keel:` trailer.** The owner's key signs it: written only after he has said yes to that specific change,
   quoting the yes in the trailer's reason (`scripts/keel-ack.sh`).
   - Any edit to the guard is still `keel-file`, even one that tightens it.
@@ -708,7 +710,8 @@ its count (issue 101: directive.v3 landed on a day directive.v2's own rule had r
      of commits and files, each commit's subject, the
      size of the diff, and the `git log --patch` command that shows every commit message and every text change
      against the remote's main (a binary file is named, not shown, and a merge commit's own changes are not). A card
-     that names anything protected is answered only by the owner's own press in his DM, and that press is the keel's
+     that names anything protected is answered only by the owner's own press in his DM with a fresh code from his
+     authenticator app, and that press is the keel's
      acknowledgement for that head's merge ([design/self-one-press.md](design/self-one-press.md)). The
      join sends nothing until the owner says yes. A yes is for that commit only. A no holds the branch, and it is
      not asked about again. No answer waits, across nights and restarts. No time limit, setting, retry or restart

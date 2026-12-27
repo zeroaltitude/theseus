@@ -240,9 +240,15 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   protected thing its head touches, each keel finding included, and only his own press in his DM answers it. The join
   then runs main's gate on its merge with `THESEUS_KEEL_PRESSED` naming that head, and the guard counts the press as
   the acknowledgement for that merge alone, for files exactly as the pressed head had them. Nothing in the self loop
-  is held before that press. A session cannot make one: the daemon sets the variable only on the gate it runs on the
-  merge it is about to push ([design/self-one-press.md](design/self-one-press.md)). It does not stand in for a signed
-  ack on any other branch.
+  is held before that press. The press counts only with a fresh code from his authenticator app (build 307). A session cannot make
+  one: the daemon sets the variable only on the gate it runs on the
+  merge it is about to push ([design/self-one-press.md](design/self-one-press.md)).
+- **A builder's branch may take that road too** (build 307). Its builder hands it in (`theseus self hand-in`,
+  [design/handed-in.md](design/handed-in.md)); the owner gets one card, and his press with a code stands for his signature on that
+  commit. Theseus then gates, merges and installs it. Hand in once the review is complete and every check but the keel is green, and
+  never both hand a branch in and ask for its signature.
+- **Some files take his signature alone**, whatever he pressed: who may sign, the guard and its tests, the scripts that ask for his
+  signature, and the code of the proof (`SIGNATURE_ALONE` in `scripts/keel-guard.py`).
 - **The ack comes last, and the gate after it.** The keel guard is the gate's first phase, so no gate goes green while
   a finding is open. Finish the change first: its commits, its targeted tests and the precheck's other checks, and its
   review. Then ask. The owner's empty ack commit goes on top, its tree holding the exact bytes he is acking, and the
