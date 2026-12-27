@@ -853,3 +853,47 @@ fn the_tests_of_this_file_pass_inside_a_self_builds_view() {
         "every other test passed in the view: {tail}"
     );
 }
+
+/// The routine runner's test HOME holds the developer's build tools, which `operator_home` and a
+/// builder's `PATH` rely on. A `CARGO_HOME` that is only a cache of fetched crates, with no `bin`,
+/// is not where the tools are: linked as the test HOME's `.cargo`, it left the builder's commands
+/// with `cargo: not found`. The stand-in cargo prints where that link leads and which cache it got.
+#[test]
+fn the_test_home_has_the_tools_when_cargo_home_is_only_a_cache() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let (tools, cache) = (root.join(".cargo"), root.join("cache"));
+    std::fs::create_dir_all(tools.join("bin")).unwrap();
+    std::fs::create_dir_all(cache.join("registry")).unwrap();
+    let cargo = tools.join("bin/cargo");
+    std::fs::write(
+        &cargo,
+        "#!/bin/sh\necho \"$CARGO_HOME\"\ncd -P \"$HOME/.cargo\" && pwd\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let runner = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/routine-test.sh");
+    let ran = std::process::Command::new("bash")
+        .arg(runner)
+        .env_clear()
+        .env(
+            "PATH",
+            format!("{}/bin:/usr/local/bin:/usr/bin:/bin", tools.display()),
+        )
+        .env("HOME", &root)
+        .env("TMPDIR", &root)
+        .env("CARGO_HOME", &cache)
+        .output()
+        .unwrap();
+    let (out, err) = (
+        String::from_utf8_lossy(&ran.stdout),
+        String::from_utf8_lossy(&ran.stderr),
+    );
+    assert!(ran.status.success(), "{out}\n{err}");
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        [cache.to_str().unwrap(), tools.to_str().unwrap()],
+        "the build keeps the caller's cache, and the test HOME has the tools: {err}"
+    );
+}

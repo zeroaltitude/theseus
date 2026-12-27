@@ -56,7 +56,12 @@ routine_test() (
   # home without them is a host with no toolchain ("cargo: not found"), and the pinned-node test skips. The links
   # are relative so they resolve inside an L1 view too: it reaches host paths under its old root after pivot_root,
   # where an absolute link would point into the view's own, empty root. Nothing else of the developer's HOME is seen.
-  for tool in ".cargo=$CARGO_HOME" ".rustup=$RUSTUP_HOME" ".nvm=$dev_home/.nvm" ".npm=$dev_home/.npm"; do
+  # CARGO_HOME is not always where the tools are: a caller may point it at a cache of fetched crates alone (a self
+  # build's gate does, for a tree whose lock files had their packages fetched). Cargo itself keeps that cache;
+  # the test HOME's `.cargo`, whose `bin` the daemon under test puts on its PATH, is then the developer's own.
+  cargo_tools=$CARGO_HOME
+  if [ ! -x "$cargo_tools/bin/cargo" ] && [ -x "$dev_home/.cargo/bin/cargo" ]; then cargo_tools=$dev_home/.cargo; fi
+  for tool in ".cargo=$cargo_tools" ".rustup=$RUSTUP_HOME" ".nvm=$dev_home/.nvm" ".npm=$dev_home/.npm"; do
     if [ -d "${tool#*=}" ]; then
       ln -s "$(python3 -c 'import os, sys; print(os.path.relpath(*map(os.path.realpath, sys.argv[1:])))' \
         "${tool#*=}" "$HOME")" "$HOME/${tool%%=*}"
