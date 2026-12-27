@@ -926,7 +926,6 @@ impl crate::rpc::Core {
 
     /// [`catch_up`], once after serving, said in the log.
     pub(crate) fn pursuits_left(&self) {
-        self.stops_left();
         self.small_budgets_left();
         let held = |s: &str| self.runner.task_paused(s);
         match catch_up(&self.store, &self.kernel, &held) {

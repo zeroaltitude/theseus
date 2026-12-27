@@ -6,12 +6,17 @@ use crate::fact::limits::SpendReached;
 use crate::named_sum::{self, Passed, Raise};
 
 impl TurnRunner {
-    /// The turn a task's call takes while a sum over it is judged and the call reserved; none where nobody named one.
-    pub(super) fn sum_turn<'a>(t: &Turn<'a>) -> Option<crate::store::SessionLock<'a>> {
-        t.tc.task.as_ref()?;
-        let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten()?;
-        let (top, sums) = named_sum::over(t.tc.store, t.tc.kernel, &e).ok()?;
-        (!sums.is_empty()).then(|| t.tc.store.lock_task(&named_sum::turn_key(&top)))
+    /// The turn a task's call takes while the sums over it are judged and the call reserved: every task's of one conversation,
+    /// whether or not he has named a sum yet, so that two calls cannot both pass one he names in that moment.
+    pub(super) fn sum_turn<'a>(t: &Turn<'a>) -> Result<Option<crate::store::SessionLock<'a>>> {
+        if t.tc.task.is_none() {
+            return Ok(None);
+        }
+        let Some(e) = t.tc.kernel.execution(t.tc.execution_id)? else {
+            return Ok(None);
+        };
+        let (top, _) = named_sum::over(t.tc.store, t.tc.kernel, &e)?;
+        Ok(Some(t.tc.store.lock_task(&named_sum::turn_key(&top))))
     }
 
     /// The sum the owner named, for this task or one above it, that a call reserving `reserve` could pass. A pursuit's own is

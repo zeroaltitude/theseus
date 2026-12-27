@@ -141,10 +141,9 @@ impl Core {
                 }
                 // One whose reminder still stands says that it is over, which ends its count too: whatever closed it, a
                 // cancel, a session's end, or an answer that a kill cut off from its card.
-                if r.decode::<Noticed>().is_ok_and(|n| n.post.is_some()) {
-                    self.wait_over(question);
-                }
-                Some(key)
+                let told = r.decode::<Noticed>().is_ok_and(|n| n.post.is_some());
+                // Not written, it is kept for the next look.
+                (!told || self.wait_over(question)).then_some(key)
             })
             .collect();
         self.store.delete_meta_keys(&ended)?;
@@ -242,12 +241,13 @@ impl Core {
         )
     }
 
-    /// The question is over: its reminder, if one was posted, says so in its own message, once.
-    pub(crate) fn wait_over(&self, question: &str) {
+    /// The question is over: its reminder, if one was posted, says so in its own message, once. False when that was not
+    /// written, and its record is kept.
+    pub(crate) fn wait_over(&self, question: &str) -> bool {
         let key = format!("{NOTICED_PREFIX}{question}");
         let told: Option<Noticed> = self.store.get_meta(&key).ok().flatten();
         let Some(before) = told.and_then(|t| t.post) else {
-            return;
+            return true;
         };
         let written = (|| -> Result<()> {
             let Some(a) = self.kernel.action(question)? else {
@@ -269,7 +269,9 @@ impl Core {
         })();
         if let Err(e) = written {
             tracing::warn!(error = %format!("{e:#}"), question, "a question's reminder was not closed");
+            return false;
         }
+        true
     }
 
     /// `a`, a question past its life, told once for the life it is in. Returns

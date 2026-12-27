@@ -995,10 +995,10 @@ fn brief(p: &PendingConfirm, asked_by: WorkRef, asked_at_ms: u64) -> Question {
     } else {
         QuestionKind::Approval
     };
-    let prompt = if p.reason.is_empty() {
-        p.tool.clone()
-    } else {
-        format!("{} {}", p.tool, p.reason)
+    let prompt = match (p.reason.is_empty(), p.budget) {
+        (true, true) => "its next call could pass what it may spend".into(),
+        (true, false) => p.tool.clone(),
+        (false, _) => format!("{} {}", p.tool, p.reason),
     };
     let mut q = Question {
         id: p.correlation_id.clone(),

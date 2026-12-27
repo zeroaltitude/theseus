@@ -60,7 +60,7 @@ impl TurnRunner {
             return Ok(Called::Failed(f));
         }
         // A sum he named is judged and the call reserved in one turn, so that two tasks cannot both take the last of it.
-        let one = Self::sum_turn(t);
+        let one = Self::sum_turn(t)?;
         // A pursuit asks before it goes past its budget: a call that could is not made (issue 73). So does a task under a
         // sum of his (build 306).
         if Self::pursuit_would_pass(t, reserve) {

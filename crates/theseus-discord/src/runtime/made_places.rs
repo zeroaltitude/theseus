@@ -195,8 +195,8 @@ impl Shared {
     }
 
     /// The places tasks work in now, asked again: at each start of the gateway, which tells nothing of what changed while it was
-    /// away, and when the bindings file is read. One that others can see is shared until it is closed again. A read that failed is
-    /// tried again after [`AGAIN`], and the place stays what it was told to be meanwhile.
+    /// away, and when the bindings file is read. One that others can see is shared until it is closed again. One that cannot be
+    /// read is shared too, and asked again after [`AGAIN`](super::task_home::AGAIN) while a task works there.
     pub(super) fn check_live_places(self: &Arc<Self>) {
         let s = self.clone();
         tokio::spawn(async move {
@@ -207,15 +207,17 @@ impl Shared {
             while !left.is_empty() {
                 let mut unread = Vec::new();
                 for channel in std::mem::take(&mut left) {
-                    let Some(p) = s.made_at(channel) else {
+                    let works =
+                        (s.task_threads.made_in(channel)).is_some_and(|m| m.ended_ms.is_none());
+                    let Some(p) = s.made_at(channel).filter(|_| works) else {
                         continue;
                     };
-                    match s.made_is_private(&p).await {
-                        Some(private) => {
-                            s.task_threads.open_to_others(channel, !private);
-                            s.bind_made(&p, private);
-                        }
-                        None => unread.push(channel),
+                    let read = s.made_is_private(&p).await;
+                    let private = read.unwrap_or(false);
+                    s.task_threads.open_to_others(channel, !private);
+                    s.bind_made(&p, private);
+                    if read.is_none() {
+                        unread.push(channel);
                     }
                 }
                 left = unread;

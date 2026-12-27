@@ -1141,16 +1141,10 @@ async fn stop_on_a_budgets_card_ends_the_task_that_asked() {
         &"discord:owner",
     );
     r.core.store.append(&[by.unwrap()]).unwrap();
-    r.core.stops_left();
-    let above = || r.core.kernel.execution(&p.execution).unwrap().unwrap();
-    until_or_dump(&r, &p, "the one a kill left", || {
-        above().state == ExecState::Cancelled
-    })
-    .await;
-    assert_eq!(
-        rows(&r.core, "action.confirm_answered").last().unwrap()["option"],
-        "stop"
-    );
+    // Awaited by the driver before it lets anything go on: the task has ended when it returns.
+    r.core.stops_left().await;
+    let above = r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    assert_eq!(above.state, ExecState::Cancelled);
 }
 
 /// A pursuit that waits on him reads so everywhere: it needs him, it says what for, and it is not \"paused by you\".

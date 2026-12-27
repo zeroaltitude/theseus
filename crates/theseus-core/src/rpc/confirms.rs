@@ -1231,31 +1231,35 @@ impl Core {
         })
     }
 
-    /// His no to a task's raise ends the task, off this path: a cancel waits for what it stops. The intent, written with his
-    /// answer, goes once the task has ended.
+    /// His no to a task's raise ends the task, off this path: a cancel waits for what it stops.
     fn stop_asker(&self, execution_id: &str, by: &str) {
         let Some(core) = self.tools.jobs.core() else {
             return;
         };
         let (id, by) = (execution_id.to_string(), by.to_string());
-        tokio::spawn(async move {
-            let open =
-                (core.kernel.execution(&id).ok().flatten()).is_some_and(|e| !e.state.is_terminal());
-            if open {
-                if let Err(e) = core.cancel_execution(&id, &by).await {
-                    tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a task its owner stopped was not ended");
-                    return;
-                }
+        tokio::spawn(async move { core.stopped_by_him(&id, &by).await });
+    }
+}
+
+impl Core {
+    /// End the task he stopped at its budget's card. The intent, written with his answer, goes once the task has ended.
+    async fn stopped_by_him(self: &std::sync::Arc<Self>, id: &str, by: &str) {
+        let open =
+            (self.kernel.execution(id).ok().flatten()).is_some_and(|e| !e.state.is_terminal());
+        if open {
+            if let Err(e) = self.cancel_execution(id, by).await {
+                tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a task its owner stopped was not ended");
+                return;
             }
-            if let Err(e) = core.store.delete_meta(&format!("{STOP_PREFIX}{id}")) {
-                tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a stop's intent was not cleared");
-            }
-        });
+        }
+        if let Err(e) = self.store.delete_meta(&format!("{STOP_PREFIX}{id}")) {
+            tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a stop's intent was not cleared");
+        }
     }
 
-    /// The tasks he stopped at their budget's card that an earlier process did not come to end: ended now, before anything
-    /// can go on in them. Once, at a start.
-    pub(crate) fn stops_left(&self) {
+    /// The tasks he stopped at their budget's card that an earlier process did not come to end. The driver ends them before it
+    /// lets any continuation go, so none of them takes another step.
+    pub(crate) async fn stops_left(self: &std::sync::Arc<Self>) {
         let left = theseus_store::blocking(|| {
             theseus_store::Store::latest_with_prefix(
                 self.store.inner().as_ref(),
@@ -1263,17 +1267,17 @@ impl Core {
                 STOP_PREFIX,
             )
         });
-        match left {
-            Ok(records) => {
-                for r in records {
-                    let id = (r.key.as_deref()).and_then(|k| k.strip_prefix(STOP_PREFIX));
-                    if let (Some(id), Ok(by)) = (id, r.decode::<String>()) {
-                        self.stop_asker(id, &by);
-                    }
-                }
-            }
+        let left = match left {
+            Ok(records) => records,
             Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "the tasks he stopped were not read")
+                tracing::warn!(error = %format!("{e:#}"), "the tasks he stopped were not read");
+                return;
+            }
+        };
+        for r in left {
+            let id = (r.key.as_deref()).and_then(|k| k.strip_prefix(STOP_PREFIX));
+            if let (Some(id), Ok(by)) = (id, r.decode::<String>()) {
+                self.stopped_by_him(id, &by).await;
             }
         }
     }

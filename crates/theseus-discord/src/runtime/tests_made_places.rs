@@ -351,4 +351,25 @@ async fn a_live_channel_opened_while_nobody_looked_is_shared() {
     assert!(r.fake.put_overwrite(c, friend(0)));
     becomes(PlaceClass::Private).await;
     assert!(!s.task_threads.is_opened(c));
+    // One that Discord does not answer for is shared, not left as it was.
+    let gone = OLD + 9;
+    let m = row(gone, PlaceKind::Channel, 0, true);
+    s.task_threads.add(m.clone());
+    s.remember_place(&m, &dm, 0);
+    r.core.runner.place_rule.bind_more(BoundPlace {
+        target: target_of(gone),
+        name: "gone".into(),
+        private: true,
+        ..Default::default()
+    });
+    s.check_live_places();
+    for _ in 0..200 {
+        if r.class(gone) == PlaceClass::Shared {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(r.class(gone), PlaceClass::Shared);
+    assert!(s.task_threads.is_opened(gone));
+    assert_eq!(r.class(c), PlaceClass::Private);
 }
