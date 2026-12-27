@@ -992,6 +992,28 @@ async fn refused_redirects_keep_their_outside_attribution() {
     }
 }
 
+/// The origin of an address is asked at every hop. `blob:` holds another address, which can be another `blob:`: the
+/// answer is "none of its own", and an http address in one `blob:` still gives its own.
+#[test]
+fn an_address_inside_many_others_has_an_origin_to_ask_for() {
+    let deep = format!("{}http://site.test/", "blob:".repeat(10_000));
+    let read = std::thread::Builder::new()
+        .stack_size(2 * 1024 * 1024)
+        .spawn(move || reqwest::Url::parse(&deep).unwrap().origin().is_tuple())
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(!read);
+    let origin = |a: &str| {
+        reqwest::Url::parse(a)
+            .unwrap()
+            .origin()
+            .ascii_serialization()
+    };
+    assert_eq!(origin("blob:https://site.test/x"), "https://site.test");
+    assert_eq!(origin("http://site.test:80/a^b?c^d"), "http://site.test");
+}
+
 /// A page's text cut to what the model sees keeps its head, which stops
 /// before a known value that runs across the cut. The value is invented.
 #[test]

@@ -254,10 +254,13 @@ impl Kept {
     /// origin or one the owner agreed to; its values ones the scrubber keeps from
     /// view; its expiry within a year of now.
     fn check(&self, url: &str, reach: &Reach, now_ms: u64) -> Result<(), &'static str> {
-        if self.url != url {
+        // Compared as addresses: the settings hold the one a person wrote,
+        // the kept one was written by the URL library, whose spelling of one
+        // address may change with its version (`^`, or a bare host's `/`).
+        let server = Url::parse(url).map_err(|_| NOT_VALID)?;
+        if Url::parse(&self.url).ok().as_ref() != Some(&server) {
             return Err("the kept sign-in is for another address, so it is not used");
         }
-        let server = Url::parse(url).map_err(|_| NOT_VALID)?;
         if !discover::names_this_server(&self.resource, &server) {
             return Err(NOT_VALID);
         }

@@ -221,6 +221,45 @@ fn a_kept_file_is_checked_for_meaning_before_it_is_used() {
     assert_eq!(k.check(url, &r, 0), Ok(()));
 }
 
+/// The settings' address and the kept one are one address in either spelling,
+/// and another path, host, port, scheme or query is another address.
+#[test]
+fn a_kept_sign_in_is_for_its_address_in_either_spelling() {
+    let r = reach();
+    let is_for = |kept_url: &str, settings: &str| {
+        let mut k = kept();
+        k.url = kept_url.into();
+        k.resource = "https://docs.example.invalid".into();
+        k.check(settings, &r, 0)
+    };
+    for (a, b) in [
+        (
+            "https://docs.example.invalid/a^b",
+            "https://docs.example.invalid/a%5Eb",
+        ),
+        (
+            "https://docs.example.invalid",
+            "https://docs.example.invalid/",
+        ),
+    ] {
+        assert_eq!(is_for(a, b), Ok(()));
+        assert_eq!(is_for(b, a), Ok(()));
+    }
+    for other in [
+        "https://docs.example.invalid/a",
+        "https://docs.example.invalid/a^b/c",
+        "https://docs.example.invalid/a^b?c",
+        "https://docs.example.invalid:8443/a^b",
+        "http://docs.example.invalid/a^b",
+        "https://other.example.invalid/a^b",
+        "not an address",
+        "",
+    ] {
+        let e = is_for(other, "https://docs.example.invalid/a^b").unwrap_err();
+        assert!(e.contains("another address"), "{other}: {e}");
+    }
+}
+
 /// A kept sign-in's values are on the secret board at once; one for another
 /// address, or one that is not valid, is not used, and its values are held
 /// all the same.
