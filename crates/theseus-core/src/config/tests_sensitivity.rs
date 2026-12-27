@@ -2,7 +2,8 @@
 //! config type is walked, so a setting added without a decision fails here.
 
 use super::sensitivity::{
-    is_sensitive, ORDINARY_KEYS, ORDINARY_TABLES, ORDINARY_TABLES_MORE, SENSITIVE_TABLES,
+    is_sensitive, proof_reason, reason, NOTES_REASON, ORDINARY_KEYS, ORDINARY_TABLES,
+    ORDINARY_TABLES_MORE, SENSITIVE_TABLES,
 };
 use super::Config;
 use serde_json::Value;
@@ -286,4 +287,18 @@ fn the_addresses_keep_the_code_and_only_the_closed_lists_are_weaker_than_main() 
         .map(|(p, _)| p.join("."))
         .collect();
     assert!(weaker.is_empty(), "weaker than main: {weaker:#?}");
+}
+
+/// Whose notes come into memory every night, and how they are marked, is the owner's standing say (build 308): every key of
+/// `[import.notes]` takes his card and his code; the sync's other settings stay as they were.
+#[test]
+fn the_agents_folders_are_the_owners_say() {
+    let p = |s: &str| s.split('.').map(str::to_string).collect::<Vec<_>>();
+    for key in ["notes_dir", "sensitivity"] {
+        let path = p(&format!("import.notes.folders.wren.{key}"));
+        assert_eq!(reason(&path).as_deref(), Some(NOTES_REASON));
+        assert!(proof_reason(&path, None, None).is_some());
+    }
+    assert!(is_sensitive(&p("import.notes.folders.wren")));
+    assert!(!is_sensitive(&p("import.openclaw.sync_deadline_mins")));
 }

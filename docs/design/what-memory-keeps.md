@@ -54,7 +54,23 @@ reds so far") is called worth keeping. The set and the questions are by one hand
 
 ## An agent's notes
 
-Nothing is written without the owner's say, given in person, each time (issue 127): `theseus import notes DIR` lists the notes and writes
+**The agents' folders he names, every night** (build 308). `[import.notes.folders.<agent>]` names a folder with its agent and the
+label its notes carry; none by default, and any change of it takes his yes on the settings card: that is his standing say. The
+nightly `theseus import sync` then has the daemon read `MEMORY.md` and `memory/*.md` of each (`import/notes_sync.rs`):
+
+| What happened to the file | What memory does |
+|---|---|
+| new | brought in, one session a note, tag `notes-sync-<agent>` |
+| changed, or its folder's label changed while the file is there | the new text comes in and the older one is erased, in one frame |
+| gone | the note stays: an agent that tidies, or a copy that stopped half way, takes no memory away |
+| there, and he erased the note | it stays out, whatever the file says later |
+| there, and an earlier import holds the same text for this agent under the same file name | left as that import holds it; its label too; when it changes, the new text comes in and the older import keeps what it said then |
+
+The daemon reads the folders itself: no client sends a note, and no argument names a folder. Where the notes come from another
+machine, looking for credentials in them is that copy's work, before they travel; here a value the vault knows is masked on its
+way out, as in all of memory. The label says how private a note is; since 2026-11-22 it withholds nothing by itself.
+
+**Any other notes** are written on the owner's say, given in person, each time (issue 127): `theseus import notes DIR` lists the notes and writes
 nothing; `--write` writes them, from his own terminal alone; the `import_notes` tool does the same on his press of Approve on
 its card, which lists every note, frozen under the call's id. A file named like a key is left out by its name, and counted.
 

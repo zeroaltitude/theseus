@@ -378,10 +378,34 @@ fn ago(since_ms: u64, now_ms: u64) -> String {
 /// The second of the two lines: what the run that just ended imported, from
 /// the state it recorded. `before` is the state as it was when the run
 /// started, so the counts are this run's and not the last one's.
+#[cfg(test)]
 pub fn finished_line(
     ran: &Ran,
     before: &super::sync::SyncState,
     after: &super::sync::SyncState,
+) -> String {
+    finished_with(ran, before, after, None)
+}
+
+/// [`finished_line`], with what the run did with the agents' notes (`import::notes_sync`), when it read any.
+pub fn finished_with(
+    ran: &Ran,
+    before: &super::sync::SyncState,
+    after: &super::sync::SyncState,
+    notes: Option<&super::notes_sync::LastRun>,
+) -> String {
+    let said = notes.map_or(String::new(), |n| {
+        let trouble = n.warning().map_or(String::new(), |w| format!(" But {w}."));
+        format!(" The agents' notes: {}.{trouble}", n.words())
+    });
+    finished_sessions(ran, before, after, notes.is_some_and(|n| n.wrote())) + &said
+}
+
+fn finished_sessions(
+    ran: &Ran,
+    before: &super::sync::SyncState,
+    after: &super::sync::SyncState,
+    notes_came: bool,
 ) -> String {
     if let Some(why) = ran.why() {
         return format!("The OpenClaw sync failed: {why}. Any history already imported is kept.");
@@ -396,7 +420,10 @@ pub fn finished_line(
     let grown = after.sessions_appended;
     let msgs = after.messages;
     if new == 0 && grown == 0 && msgs == 0 {
-        return "The OpenClaw sync finished: nothing new to import.".into();
+        return match notes_came {
+            true => "The OpenClaw sync finished: no new conversation.".into(),
+            false => "The OpenClaw sync finished: nothing new to import.".into(),
+        };
     }
     let mut parts = Vec::new();
     if new > 0 {

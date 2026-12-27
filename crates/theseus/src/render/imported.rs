@@ -42,6 +42,9 @@ pub fn sync_line(s: &HealthSync) -> String {
 pub fn push_sync(o: &mut Vec<Line>, s: Option<&HealthSync>) {
     let Some(s) = s else { return };
     push(o, Tag::Plain, &sync_line(s));
+    if let Some(n) = &s.notes {
+        push(o, Tag::Plain, &format!("agents' notes: {n}"));
+    }
     if let Some(w) = &s.warn {
         push(o, Tag::Warn, &format!("⚠ import sync: {w}"));
     }
@@ -90,6 +93,14 @@ mod tests {
         assert_eq!(o.len(), 2);
         assert_eq!(o[1].text, "⚠ import sync: the last sync failed: no python3");
         assert!(matches!(o[1].tag, Tag::Warn));
+        s.notes = Some("3 new, 1 changed, 40 as they were".into());
+        let mut o = Vec::new();
+        push_sync(&mut o, Some(&s));
+        assert_eq!(o.len(), 3);
+        assert_eq!(
+            o[1].text,
+            "agents' notes: 3 new, 1 changed, 40 as they were"
+        );
         let mut none = Vec::new();
         push_sync(&mut none, None);
         assert!(none.is_empty());

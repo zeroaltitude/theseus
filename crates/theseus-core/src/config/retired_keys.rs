@@ -77,7 +77,8 @@ const BACKFILL: &str = "judging recorded history is the owner's own press each r
                         there is no standing consent to set";
 const NOTES: &str = "importing agent notes is the owner's own act each time (issue 127): `theseus import \
                      notes DIR` previews a directory and `--write` writes it from his own terminal, or the \
-                     import_notes tool's card on his press, so there is no standing switch to set";
+                     import_notes tool's card on his press; a folder to read every night is named in \
+                     `[import.notes.folders]`";
 const LSP: &str = "a language server is a service of the machine's that Theseus connects to, and never starts, \
                    stops or caps (issue 143, docs/lsp-service.md): how it runs is the service's own file's to say";
 const TOPICS: &str = "Theseus no longer suggests topics for a conversation (issue 176), so there is no topic to keep \

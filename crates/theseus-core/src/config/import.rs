@@ -18,12 +18,19 @@
 //!   the client, so it must stay well under that or it could never fire: the
 //!   range refuses anything over `MAX_SYNC_DEADLINE_MINS`.
 //!
-//! `[import.notes]`, retired (issue 127): the agent-notes import is something the owner does, each time, not a
-//! setting. `theseus import notes DIR` previews a notes directory and `--write` writes it from his own terminal; the
-//! `import_notes` tool does the same on his press of Approve (`crate::import::notes_tool`). Its two keys,
-//! `enabled` and `keep_run_state`, are in `retired_keys::RETIRED`, so a settings file that still names one loads
-//! with its warning. The table itself still parses (empty once they are taken out), so an unknown key in it still
-//! fails the load.
+//! `[import.notes.folders.<agent>]` (build 308): the folders whose notes the same nightly sync brings in, each with
+//! its agent; none by default (`crate::import::notes_sync`). Naming one is the owner's standing say for that folder, so
+//! any change here takes his yes on the settings card (`sensitivity::reason`).
+//!
+//! - `notes_dir`: the agent's folder, of which `MEMORY.md` and `memory/*.md` are read and nothing else.
+//! - `sensitivity`: the label its notes carry, one of the episode format's; `company-confidential` when unset.
+//!
+//! Any other directory's notes are something the owner does, each time (issue 127): `theseus import notes DIR` previews
+//! one and `--write` writes it from his own terminal; the `import_notes` tool does the same on his press of Approve
+//! (`crate::import::notes_tool`). The two keys `[import.notes]` had before that, `enabled` and `keep_run_state`, are in
+//! `retired_keys::RETIRED`, so a settings file that still names one loads with its warning; an unknown key still fails.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -73,14 +80,68 @@ impl Default for OpenclawSyncConfig {
     }
 }
 
-/// `[import.notes]`, retired (issue 127): empty, so a key that is not a retired one still fails the load.
+/// `[import.notes]`: the agents' folders the nightly sync reads, by agent.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct NotesImportConfig {}
+pub struct NotesImportConfig {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub folders: BTreeMap<String, NotesFolder>,
+}
+
+/// `[import.notes.folders.<agent>]`: one agent's folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotesFolder {
+    pub notes_dir: String,
+    #[serde(default = "default_sensitivity")]
+    pub sensitivity: String,
+}
+
+fn default_sensitivity() -> String {
+    "company-confidential".into()
+}
+
+/// The longest agent's name a folder is named for: it goes into an import tag.
+const MAX_AGENT: usize = 48;
 
 impl NotesImportConfig {
     pub fn is_default(&self) -> bool {
         *self == Self::default()
+    }
+
+    fn validate(&self) -> Result<()> {
+        let mut seen = BTreeSet::new();
+        for (agent, f) in &self.folders {
+            let named = !agent.is_empty()
+                && agent.len() <= MAX_AGENT
+                && (agent.bytes()).all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+            if !named {
+                bail!(
+                    "[import.notes.folders] {agent:?}: an agent's name is 1 to {MAX_AGENT} letters, digits, `.`, `_` or `-`"
+                );
+            }
+            let dir = f.notes_dir.trim().trim_end_matches('/');
+            if !(dir.starts_with('/') || dir.starts_with("~/")) {
+                bail!(
+                    "[import.notes.folders.{agent}] notes_dir is an absolute path (or ~/…), not {:?}",
+                    f.notes_dir
+                );
+            }
+            if !seen.insert(crate::config::expand(dir)) {
+                bail!(
+                    "[import.notes.folders.{agent}] notes_dir is another agent's folder too: {dir}"
+                );
+            }
+            let known = crate::import::episode::SENSITIVITIES;
+            if !known.contains(&f.sensitivity.as_str()) {
+                bail!(
+                    "[import.notes.folders.{agent}] sensitivity is one of {}, not {:?}",
+                    known.join(", "),
+                    f.sensitivity
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -106,6 +167,7 @@ impl ImportConfig {
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
+        self.notes.validate()?;
         let o = &self.openclaw;
         if let Some(d) = &o.state_dir {
             if d.trim().is_empty() || !d.starts_with('/') && !d.starts_with('~') {
@@ -203,7 +265,7 @@ mod tests {
         assert!(ImportConfig::default().is_default());
     }
 
-    /// `[import.notes]` is retired (issue 127): its table is empty, and an unknown key in it still fails.
+    /// `[import.notes]` names no folder by default (issue 127, build 308), and an unknown key in it still fails.
     #[test]
     fn the_notes_table_is_empty_and_still_strict() {
         assert!(NotesImportConfig::default().is_default());
@@ -213,5 +275,50 @@ mod tests {
         let empty: ImportConfig = toml::from_str("[notes]\n").unwrap();
         empty.validate().unwrap();
         assert!(toml::from_str::<ImportConfig>("[notes]\nenable = true\n").is_err());
+    }
+
+    /// A folder is named with its agent; its label is `company-confidential` unless it says another; and what could not
+    /// be read or told apart is refused with its reason.
+    #[test]
+    fn a_notes_folder_has_its_agent_its_path_and_its_label() {
+        let read = |t: &str| toml::from_str::<ImportConfig>(t).map_err(anyhow::Error::from);
+        let c = read(
+            "[notes.folders.wren]\nnotes_dir = \"~/agents/wren\"\n\
+             [notes.folders.finch]\nnotes_dir = \"/srv/finch\"\nsensitivity = \"personal\"\n",
+        )
+        .unwrap();
+        c.validate().unwrap();
+        assert!(!c.is_default());
+        assert_eq!(c.notes.folders["wren"].sensitivity, "company-confidential");
+        assert_eq!(c.notes.folders["finch"].sensitivity, "personal");
+        for (bad, why) in [
+            (
+                "[notes.folders.wren]\nnotes_dir = \"agents/wren\"\n",
+                "absolute path",
+            ),
+            (
+                "[notes.folders.\"a b\"]\nnotes_dir = \"/srv/a\"\n",
+                "an agent's name",
+            ),
+            (
+                "[notes.folders.wren]\nnotes_dir = \"/a\"\nsensitivity = \"mine\"\n",
+                "sensitivity is one of",
+            ),
+            (
+                "[notes.folders.a]\nnotes_dir = \"/a\"\n[notes.folders.b]\nnotes_dir = \"/a/\"\n",
+                "another agent's",
+            ),
+            (
+                "[notes.folders.wren]\nsensitivity = \"personal\"\n",
+                "notes_dir",
+            ),
+            (
+                "[notes.folders.wren]\nnotes_dir = \"/a\"\nevery = 1\n",
+                "unknown field",
+            ),
+        ] {
+            let e = read(bad).and_then(|c| c.validate()).expect_err(bad);
+            assert!(format!("{e:#}").contains(why), "{bad}: {e:#}");
+        }
     }
 }

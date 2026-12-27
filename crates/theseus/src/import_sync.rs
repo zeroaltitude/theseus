@@ -15,6 +15,8 @@
 //! - A run that fails (no Python, an unreadable store, a refused batch) is
 //!   recorded as failed with its reason, which is health's warning, and leaves the
 //!   cursor where it was; what it wrote is kept, and a rerun skips it.
+//! - The agents' notes (`[import.notes.folders]`) are not this process's: the daemon reads the folders its settings
+//!   name while it takes the run's record, and this prints what it did with them. A dry run says nothing of them.
 //! - `--dry-run` runs the exporter with no output and prints what it would read,
 //!   recording nothing.
 //! - **On demand** (theseus-ievo3, S29-1). `--request` asks the daemon to run
@@ -473,6 +475,9 @@ pub fn lines(r: &ImportSyncResult, rec: &ImportSyncRecord, rejected: &[ImportRej
     }
     if let Some(p) = &r.people {
         out.push_str(&people_line(p));
+    }
+    if let Some(n) = &s.notes {
+        out.push_str(&format!("agents' notes: {n}\n"));
     }
     if let Some(w) = &s.warn {
         out.push_str(&format!("⚠ {w}\n"));

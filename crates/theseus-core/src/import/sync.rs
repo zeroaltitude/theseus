@@ -137,6 +137,7 @@ impl SyncState {
             next_ms,
             error: self.error.clone(),
             warn,
+            notes: None,
         }
     }
 }
@@ -255,7 +256,9 @@ impl Core {
             .ok()
             .flatten()
             .unwrap_or_default();
-        let text = sync_run::finished_line(ran, before, &after);
+        // The notes this run read, when it read any: a run that recorded nothing left the last one's.
+        let notes = self.notes_last().filter(|_| after.at_ms != before.at_ms);
+        let text = sync_run::finished_with(ran, before, &after, notes.as_ref());
         if !ran.ok() {
             tracing::warn!(text, "the on-demand sync did not work");
         }
@@ -296,7 +299,11 @@ impl Core {
     /// Health's `sync`: the last run, once one has run.
     pub fn sync_health(&self, now_ms: u64) -> Option<HealthSync> {
         let state: SyncState = self.store.get_meta(STATE_KEY).ok().flatten()?;
-        Some(state.health(now_ms, self.runner.cfg.judge.learning_hour))
+        let mut h = state.health(now_ms, self.runner.cfg.judge.learning_hour);
+        if let Some(n) = self.notes_last() {
+            n.beside(&mut h);
+        }
+        Some(h)
     }
 
     /// The first frame of `import.sync.record`: the new state and the run's

@@ -24,7 +24,7 @@ export function syncWords(
   const s = h.imported?.sync
   if (!s) return null
   return {
-    line: `last ran ${when(s.at_ms)} · ${s.sessions_new} new, ${s.sessions_appended} appended, ${fmt(s.messages)} messages, ${s.rejected} refused, people ${usd(s.people_usd)} · next ${when(s.next_ms)}`,
+    line: `last ran ${when(s.at_ms)} · ${s.sessions_new} new, ${s.sessions_appended} appended, ${fmt(s.messages)} messages, ${s.rejected} refused, people ${usd(s.people_usd)}${s.notes ? ` · agents' notes: ${s.notes}` : ''} · next ${when(s.next_ms)}`,
     warn: s.warn ?? null,
   }
 }

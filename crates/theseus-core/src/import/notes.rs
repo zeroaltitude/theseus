@@ -1,4 +1,5 @@
-//! The owner's say over an agent's own notes (row B4; issue 127): none enters memory without it, given in person each
+//! The owner's say over an agent's own notes (row B4; issue 127): none enters memory without it. For the folders his
+//! settings name it stands (`notes_sync`, which the daemon reads by itself). For any other it is given in person each
 //! time: `theseus import notes --write` from his own terminal, or his press of Approve on the `import_notes` tool's card.
 //! With it every note of the directory goes in as it is. Which of them are worth keeping (a rule, how something is set up)
 //! and which only tell of one day's work, the judge says at night ([`crate::memory_pass::night`]); until issue 174's number
