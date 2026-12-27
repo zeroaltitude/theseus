@@ -595,3 +595,5 @@ pub fn closed_by_report(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_close_schema;

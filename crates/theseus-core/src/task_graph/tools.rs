@@ -373,7 +373,8 @@ pub(crate) fn close_in(input: &Value) -> Result<CloseIn, String> {
     if i.outcome == Outcome::Done && i.evidence.is_empty() {
         return Err(
             "closing a task `done` takes its evidence: at least one entry, each an \
-                    identity (a commit, a job id, a snapshot id) and, if you have it, its node"
+                    identity (a commit, a job id, a snapshot id, or a file or page that shows it) \
+                    and, if you have it, its node: `evidence`: [{\"identity\": \"commit:<sha>\"}]"
                 .into(),
         );
     }
@@ -755,10 +756,11 @@ impl Tool for TaskClose {
                 "evidence": {
                     "type": "array",
                     "maxItems": MAX_EVIDENCE,
+                    "description": "What shows it: `done` takes at least one entry, any other outcome may give [].",
                     "items": {
                         "type": "object",
                         "properties": {
-                            "identity": {"type": "string", "description": "commit:<sha>, job:<id>, snapshot:<id>, or what identifies it."},
+                            "identity": {"type": "string", "description": "commit:<sha>, job:<id>, snapshot:<id>, or what identifies it, such as a file or a page."},
                             "node": {"type": "string", "description": "The node that shows it, if you have its id."},
                             "note": {"type": "string"}
                         },
@@ -767,7 +769,9 @@ impl Tool for TaskClose {
                     }
                 }
             },
-            "required": ["id", "version", "outcome"],
+            // Asked of every close, though only `done` is refused without it (`close_in`): a schema that calls it
+            // optional invites a `done` that names none, and a tool listed in brief keeps this and not the words.
+            "required": ["id", "version", "outcome", "evidence"],
             "additionalProperties": false
         })
     }
