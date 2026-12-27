@@ -350,9 +350,9 @@ pub(crate) fn dollars(m: Micros) -> String {
     format!("${whole}.{}", &part[..kept])
 }
 
-/// The largest amount an act takes: up to it dollars and micro-dollars turn into each other exactly, so the card, the
-/// books and the row all say one figure.
-const MOST: Micros = 1 << 53;
+/// The largest amount an act takes, over a billion dollars: up to it dollars and micro-dollars turn into each other
+/// exactly, so the card, the books and the row all say one figure.
+const MOST: Micros = 1 << 50;
 
 /// Whether `usd` is an amount an act takes: at least a micro-dollar, and no more than [`MOST`].
 pub(crate) fn amount_ok(usd: f64) -> bool {

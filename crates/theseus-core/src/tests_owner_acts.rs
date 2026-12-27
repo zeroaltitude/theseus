@@ -645,6 +645,15 @@ fn amounts_are_exact() {
     ] {
         assert_eq!(crate::owner_acts::dollars(m), says);
     }
+    let most: u64 = 1 << 50;
+    for m in (1..2_000).chain(most - 100_000..=most) {
+        let usd = theseus_kernel::micros_to_usd(m);
+        assert_eq!(theseus_kernel::usd_to_micros(usd), m);
+        assert!(crate::owner_acts::amount_ok(usd));
+    }
+    for usd in [0.0, -1.0, 1e-9, 1e30, f64::NAN, f64::INFINITY] {
+        assert!(!crate::owner_acts::amount_ok(usd), "{usd}");
+    }
 }
 
 /// A reopen with no limit, or one not above what was spent, makes no card and names the figures: the amount is the

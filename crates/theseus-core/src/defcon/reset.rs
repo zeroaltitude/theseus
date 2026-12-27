@@ -1,6 +1,7 @@
 //! DEFCON's reset to normal: `defcon.ack` called with `reset: true`. The model raises the card in the owner's own
 //! private conversation; his press of Approve, judged as the acknowledgement's is (`rpc/defcon.rs`,
-//! `ack_tool::refusal`), acknowledges every open hard signal the card named and closes every open soft one raised by what was recorded up to it.
+//! `ack_tool::refusal`), acknowledges every open hard signal the card named and closes every open soft one raised by
+//! what was recorded up to it.
 //! `theseus defcon ack` and the alert card's button still touch hard signals alone; `theseus defcon ack --reset` is this
 //! reset from the owner's own terminal ([`press_now`]).
 //!
