@@ -580,6 +580,8 @@ impl Shared {
                 }
                 self.task_threads.failed(&v.id);
                 self.task_threads.chan.end(&v.id, false);
+                // A thread it was to leave is there yet, and the task may have ended.
+                self.look_for_ends(Some(&v.id));
                 return;
             }
             Err(why_not) => {
@@ -641,7 +643,7 @@ impl Shared {
             self.close_old_thread(old);
         }
         self.task_threads.chan.end(&v.id, false);
-        self.task_threads.settle(&v.id);
+        self.release(&v.id);
         // The task may have ended while the channel was made.
         self.tell_channel(p.channel, PlaceMsg::Tasks);
     }
@@ -649,7 +651,13 @@ impl Shared {
     /// A channel could not be made: a refusal for want of permission turns
     /// channels off and tells the owner once; any failure leaves the task as
     /// it was, and the next sync gives it the thread it would have had.
-    async fn channel_failed(&self, p: &Parent, v: &WorkView, why_not: Refused, guild: u64) {
+    async fn channel_failed(
+        self: &Arc<Self>,
+        p: &Parent,
+        v: &WorkView,
+        why_not: Refused,
+        guild: u64,
+    ) {
         match why_not {
             Refused::Forbidden => {
                 if self.task_threads.chan.refuse() {
@@ -666,7 +674,7 @@ impl Shared {
             }
         }
         self.task_threads.chan.end(&v.id, true);
-        self.task_threads.settle(&v.id);
+        self.release(&v.id);
         self.tell_channel(p.channel, PlaceMsg::Tasks);
     }
 
@@ -746,7 +754,8 @@ impl Shared {
                 () = tokio::time::sleep(delay) => {}
                 () = &mut stopped => return,
             }
-            shared.task_threads.settle(&task);
+            // No place may be left to hear the broadcast.
+            shared.release(&task);
             shared.broadcast(|| PlaceMsg::Tasks);
         });
     }
@@ -1126,6 +1135,8 @@ mod tests {
             |_| {},
         );
         let shared = crate::runtime::shared_for_tests(&core);
+        // Read once, at the start, before anything is added.
+        shared.task_threads.load(&core.store);
         shared.task_threads.add(Made {
             task: "exe_reef".into(),
             session: "ses_reef".into(),

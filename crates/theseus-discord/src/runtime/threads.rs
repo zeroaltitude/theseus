@@ -60,6 +60,7 @@ use twilight_model::id::marker::ChannelMarker;
 use twilight_model::id::Id;
 
 use super::default_forum::Home;
+use super::forum::Origin;
 use super::inbound::{Inbound, Pending};
 use super::task_channels::{Chan, Why};
 use super::{show, Place, PlaceMsg, Shared};
@@ -337,6 +338,13 @@ impl TaskThreads {
     /// Every thread in the list.
     pub(crate) fn all(&self) -> Vec<Made> {
         self.inner.lock().unwrap().made.clone()
+    }
+
+    /// The threads and channels still open of the tasks `wanted` says.
+    pub(super) fn open_rows(&self, wanted: impl Fn(&str) -> bool) -> Vec<Made> {
+        let i = self.inner.lock().unwrap();
+        let open = |m: &&Made| m.ended_ms.is_none() && wanted(&m.task);
+        i.made.iter().filter(open).cloned().collect()
     }
 
     /// When this binding began.
@@ -672,7 +680,14 @@ impl Shared {
         self.task_threads.running(&session, mailbox.0.clone());
         self.watch(&session).await;
         let created = match home {
-            Home::Post => self.task_posts.make(v.clone()).await,
+            Home::Post => {
+                let from = self.bound_place(&p, 0, &name);
+                let origin = Origin {
+                    private: from.private,
+                    guild: from.guild,
+                };
+                self.task_posts.make(v.clone(), origin).await
+            }
             _ => self.thread_once(p.channel, &v.id, &name).await,
         };
         match created {
@@ -738,7 +753,7 @@ impl Shared {
                     );
                     self.say_to(&p.target, started, &p.session);
                 }
-                self.task_threads.settle(&v.id);
+                self.release(&v.id);
                 // The task may have ended while the thread was made.
                 let _ = p.tx.send(PlaceMsg::Tasks);
             }
@@ -752,7 +767,7 @@ impl Shared {
     }
 
     /// A thread whose place stopped (a restart): run it again.
-    async fn revive_task_thread(self: &Arc<Self>, p: Parent, m: Made) {
+    pub(super) async fn revive_task_thread(self: &Arc<Self>, p: Parent, m: Made) {
         let mailbox = mpsc::unbounded_channel();
         self.task_threads.running(&m.session, mailbox.0.clone());
         self.watch(&m.session).await;
@@ -760,7 +775,9 @@ impl Shared {
             self.board
                 .error("task thread", Some(&m.session), format!("{e:#}"));
         }
-        self.task_threads.settle(&m.task);
+        self.release(&m.task);
+        // The task may have ended while its place was brought back.
+        let _ = p.tx.send(PlaceMsg::Tasks);
     }
 
     /// The task ended: the thread's one rename, and its place goes after the
@@ -777,6 +794,11 @@ impl Shared {
                     .error("task thread", Some(&m.session), format!("{e:#}"));
             }
         }
+        self.close_row(m, name).await;
+    }
+
+    /// The thread's row is over, under the name `name`: its guests leave it, and its place goes after the grace.
+    pub(super) async fn close_row(self: &Arc<Self>, m: Made, name: String) {
         self.end_guests(&m).await;
         self.task_threads.update(&m.task, |x| {
             x.name.clone_from(&name);

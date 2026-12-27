@@ -69,6 +69,8 @@ impl Worker {
             tags: HashMap::new(),
             failed: HashMap::new(),
             remakes: HashMap::new(),
+            over: HashMap::new(),
+            known: Vec::new(),
         }
     }
 

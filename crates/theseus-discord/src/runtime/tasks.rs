@@ -203,6 +203,12 @@ impl Tasks {
         self.future.dirty();
     }
 
+    /// The next `rewatch`, or one nobody has answered yet.
+    #[cfg(test)]
+    pub(super) async fn asked_again(&self) {
+        self.again.notified().await;
+    }
+
     /// The next reminder due today changed (theseus-j90w2): the status line
     /// says its time.
     pub fn set_reminder(&self, r: Option<u16>) {
