@@ -291,3 +291,28 @@ async fn an_accepted_change_cancelled_as_it_runs_leaves_no_proposal() {
     let now = r.task(id);
     assert_eq!((now.version, now.acceptance.len()), (1, 1));
 }
+
+/// The same when the task was changed meanwhile, so that the late call refuses its stale version: the other change stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_stale_accepted_change_cancelled_as_it_runs_leaves_no_proposal() {
+    let r = rig();
+    let c = &r.core;
+    let id = "tsk_00000000000000000000000000000091";
+    let card = asked(&r, id).await;
+    let held = c.store.lock_task(crate::project::acts::LOCK);
+    c.confirm_action(&card, true, None, "test").unwrap();
+    let a = || c.kernel.action(&card).unwrap().unwrap();
+    until("the call is out", || {
+        a().state == theseus_kernel::ActionState::Dispatched
+    })
+    .await;
+    c.cancel_execution(&a().execution_id, "test").await.unwrap();
+    let mut other = r.task(id);
+    (other.title, other.version) = ("Chart the pier".into(), 2);
+    c.store.append(&[graph::record(&other).unwrap()]).unwrap();
+    drop(held);
+    until("the late call's end", || r.task(id).proposal.is_none()).await;
+    let now = r.task(id);
+    assert_eq!((now.title.as_str(), now.version), ("Chart the pier", 2));
+    assert!(!graph::line(&now).contains("a change waits"));
+}

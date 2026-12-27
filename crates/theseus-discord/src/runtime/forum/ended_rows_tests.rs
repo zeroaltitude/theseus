@@ -267,3 +267,25 @@ async fn words_in_a_private_tasks_thread_that_others_read_are_answered_without_i
         }
     }
 }
+
+/// The same end told by a place that runs. A shared place's task ends in its thread as ever.
+#[tokio::test]
+async fn a_private_tasks_end_told_by_its_place_is_not_said_where_others_read() {
+    for (in_a_forum, private) in [(false, true), (true, true), (false, false)] {
+        let (_dir, core, fake, s) = rig();
+        let (v, thread) = read_by_others(&s, &core, in_a_forum).await;
+        s.task_threads.update(&v.id, |m| m.private = private);
+        let Next::Finish(m, mark) = s.task_threads.next(&v, None, true) else {
+            panic!("its end is not shown yet");
+        };
+        s.end_told(m, mark, v).await;
+        assert!(only_row(&s).ended_ms.is_some(), "its place is closed");
+        let t = fake.threads().into_iter().find(|t| t.id == thread).unwrap();
+        let names = if private { 1 } else { 2 };
+        assert_eq!(
+            t.names.len(),
+            names,
+            "forum: {in_a_forum}, private: {private}"
+        );
+    }
+}

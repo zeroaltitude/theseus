@@ -976,7 +976,7 @@ impl Place {
                     tokio::spawn(async move { s.revive_task_thread(p, m).await });
                 }
                 Next::Finish(m, mark) => {
-                    tokio::spawn(async move { s.finish_task_thread(m, mark, v).await });
+                    tokio::spawn(async move { s.end_told(m, mark, v).await });
                 }
             }
         }

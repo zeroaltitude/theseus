@@ -27,7 +27,7 @@ use theseus_protocol::ExecutionView;
 
 use super::{is_item_id, Forum, Post, Seen, TaskPosts, Worker};
 use crate::runtime::threads::{Made, Mark, Next, PlaceKind};
-use crate::runtime::Shared;
+use crate::runtime::{PlaceMsg, Shared};
 
 /// What the worker is told, in the order it is said.
 pub(super) enum Told {
@@ -208,6 +208,15 @@ impl Shared {
         }
     }
 
+    /// The same, told by a place that runs. A shared place's task is ended there as ever; a private one's asks first, since
+    /// the thread or post it works in may be one that others read now.
+    pub(in crate::runtime) async fn end_told(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
+        match m.private {
+            true => self.end_row(m, mark, v).await,
+            false => self.finish_task_thread(m, mark, v).await,
+        }
+    }
+
     /// Whether how the task ended may be said in `channel`, a place or a post of it: as its end may be written there, and in
     /// one no list names, only where nobody else reads.
     pub(in crate::runtime) fn may_tell_end(&self, task: &str, channel: u64) -> bool {
@@ -239,6 +248,8 @@ impl Worker {
         if self.known != forums {
             self.known = forums.to_vec();
             self.shared.look_for_ends(None);
+            // And by the places that tell of them: an end may have waited for its forum (`Shared::end_row`).
+            self.shared.broadcast(|| PlaceMsg::Tasks);
         }
     }
 

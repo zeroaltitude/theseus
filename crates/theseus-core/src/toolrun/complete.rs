@@ -116,13 +116,14 @@ impl ToolRuntime {
         (node, status): (Node, ResultStatus),
         rode: bool,
     ) -> Result<(Node, ResultStatus)> {
+        // An edit that was accepted, or refused for what the task has become meanwhile: either way it is not made any more.
+        if let Some(a) = tc.kernel.action(correlation_id)? {
+            Self::proposal_withdrawn(tc.store, &tc.rec(), &a);
+        }
         if rode {
             let why =
                 "Not applied: the call was cancelled while it ran, so nothing of it was written.";
             let node = self.not_written(tc, correlation_id, call, why)?;
-            if let Some(a) = tc.kernel.action(correlation_id)? {
-                Self::proposal_withdrawn(tc.store, &tc.rec(), &a);
-            }
             return Ok((node, ResultStatus::Cancelled));
         }
         tc.store.append(&[node.record()?])?;
