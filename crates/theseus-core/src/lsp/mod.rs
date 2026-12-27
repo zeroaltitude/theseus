@@ -43,6 +43,7 @@ mod rename;
 mod symbol;
 mod tools;
 mod txn;
+mod unoutlined;
 mod uses;
 
 use std::collections::{BTreeSet, VecDeque};

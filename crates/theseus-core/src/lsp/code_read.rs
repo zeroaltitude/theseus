@@ -343,8 +343,21 @@ impl Tool for CodeRead {
                         (at, out)
                     }
                 }
-                Some(_) => {
-                    let (at, found) = board.locate_named(&ctx, &n).await?;
+                Some(name) => {
+                    let (at, found) = match board.locate_named(&ctx, &n).await {
+                        Ok(found) => found,
+                        Err(why) => {
+                            let file = [ctx.resolve(&n.path)];
+                            let text = match n.line {
+                                None => board.from_text(&ctx, name, &file).await,
+                                Some(_) => None,
+                            };
+                            return match text {
+                                Some(out) => Ok((out, None)),
+                                None => Err(why.into()),
+                            };
+                        }
+                    };
                     let out =
                         read_located(&at.path, at.live.server(), at.live.root(), &found, &ctx);
                     (at, out)
@@ -418,7 +431,8 @@ fn gap(
 const SAME_NAME: usize = 3;
 
 /// `code.read` of `names` alone (issue 162): each found by `names`, and read. One that a few symbols have reads them all,
-/// since they are what was asked for; more are listed. What no symbol has is said, and is an error only when it is all.
+/// since they are what was asked for; more are listed. A declaration in a file its server cannot be given is read from
+/// the file's text ([`super::unoutlined`]). What no symbol has is said, and is an error only when it is all.
 async fn by_names(
     board: &Arc<Board>,
     ctx: &ToolCtx,
@@ -431,38 +445,50 @@ async fn by_names(
     let reader = board.readable(ctx);
     let (mut out, mut read) = (Vec::new(), Vec::new());
     for n in &hunt.names {
+        let unread: Vec<PathBuf> = n
+            .declared
+            .iter()
+            .filter(|p| n.defs.iter().all(|d| d.path != **p))
+            .cloned()
+            .collect();
+        let text = board.from_text(ctx, &n.name, &unread).await;
         if n.defs.is_empty() {
-            out.push(hunt.none(n));
-            continue;
-        }
-        if n.defs.len() > SAME_NAME {
+            if text.is_none() {
+                out.push(hunt.none(n));
+            }
+        } else if n.defs.len() > SAME_NAME {
             out.push(super::names::several(n));
             read.push(json!({"symbol": n.name, "places": n.defs.len()}));
-            continue;
-        }
-        for d in &n.defs {
-            // The outline is of the text it was made from: a file changed since is said to be, and never shown by its lines.
-            let lines = reader.lines(&d.path).await.unwrap_or_default();
-            if lines != *d.lines || d.sym.end >= lines.len() {
-                let (said, server) = (d.said(), &d.server);
-                out.push(format!(
-                    "{said}: changed while {server} answered: ask again"
-                ));
-                continue;
+        } else {
+            for d in &n.defs {
+                // The outline is of the text it was made from: a file changed since is said to be, and never shown by
+                // its lines.
+                let lines = reader.lines(&d.path).await.unwrap_or_default();
+                if lines != *d.lines || d.sym.end >= lines.len() {
+                    let (said, server) = (d.said(), &d.server);
+                    out.push(format!(
+                        "{said}: changed while {server} answered: ask again"
+                    ));
+                    continue;
+                }
+                let first = symbol::widen(&lines, d.sym.start, &d.path);
+                let at = Located {
+                    sym: d.sym.clone(),
+                    first,
+                    lines,
+                };
+                let one = read_located(&d.path, &d.server, &d.root, &at, ctx);
+                out.push(one.text.trim_end().to_string());
+                read.push(one.meta);
             }
-            let first = symbol::widen(&lines, d.sym.start, &d.path);
-            let at = Located {
-                sym: d.sym.clone(),
-                first,
-                lines,
-            };
-            let one = read_located(&d.path, &d.server, &d.root, &at, ctx);
-            out.push(one.text.trim_end().to_string());
-            read.push(one.meta);
+            out.extend(n.left());
+            if let [d] = &n.defs[..] {
+                out.extend(used_elsewhere(n, d, path.is_some()));
+            }
         }
-        out.extend(n.left());
-        if let [d] = &n.defs[..] {
-            out.extend(used_elsewhere(n, d, path.is_some()));
+        if let Some(t) = text {
+            out.push(t.text.trim_end().to_string());
+            read.push(t.meta);
         }
     }
     if read.is_empty() {
