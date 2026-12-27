@@ -528,6 +528,13 @@ impl Tasks {
         self.model.lock().unwrap().views.get(id).cloned()
     }
 
+    /// The sessions of the conversation the view `id` is under, as `notify_places` tells them; none when it is not held.
+    pub fn sessions_over(&self, id: &str) -> HashSet<String> {
+        let m = self.model.lock().unwrap();
+        let root = m.views.get(id).map(|v| v.root.clone());
+        sessions_of(&m, &root.into_iter().collect())
+    }
+
     /// The open question of the task `id`: its own view, which carries the
     /// options, else the task's brief.
     pub fn question_of(&self, id: &str) -> Option<theseus_protocol::work::Question> {
@@ -882,6 +889,7 @@ pub(super) async fn ask(shared: &Arc<Shared>) -> bool {
     shared.tasks.set_home(home_of(shared));
     let roots = Tasks::roots(shared);
     if roots.is_empty() {
+        shared.look_for_ends(None);
         return true;
     }
     let p = WorkWatchParams {
@@ -902,6 +910,7 @@ pub(super) async fn ask(shared: &Arc<Shared>) -> bool {
             // Every place draws again: a board pinned before a restart is
             // brought up to date, or says all clear.
             shared.broadcast(|| PlaceMsg::Tasks);
+            shared.look_for_ends(None);
             true
         }
         Err(e) => {
@@ -941,6 +950,11 @@ pub(super) fn heard(shared: &Arc<Shared>, e: &theseus_protocol::Event) -> bool {
         Event::EventsLost(_) => {
             shared.tasks.rewatch();
             true
+        }
+        // Every execution's, watched or not: a task no place tells of any more may have ended.
+        Event::ExecutionChanged(x) => {
+            shared.heard_end(x);
+            false
         }
         _ => false,
     }

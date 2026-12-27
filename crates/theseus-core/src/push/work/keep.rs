@@ -58,6 +58,15 @@ impl WorkBoard {
             )
         });
         keep.extend(over.into_iter().take(ended));
+        self.with_above(keep, seen)
+    }
+
+    /// The ids of `keep`, each with all that is above it, and with the other roles of every panel met on the way.
+    fn with_above<'a>(
+        &'a self,
+        mut keep: Vec<&'a WorkView>,
+        seen: impl Fn(&&'a WorkView) -> bool,
+    ) -> HashSet<&'a str> {
         let mut roles: HashMap<&str, Vec<&WorkView>> = HashMap::new();
         for v in self.views.values().filter(seen) {
             if let Some(p) = &v.panel {
@@ -65,7 +74,6 @@ impl WorkBoard {
             }
         }
         let mut out: HashSet<&str> = HashSet::new();
-        // Each with all that is above it, and with the other roles of every panel met on the way.
         while let Some(v) = keep.pop() {
             let mut at = Some(v);
             while let Some(x) = at {
@@ -81,7 +89,8 @@ impl WorkBoard {
     }
 
     /// The ids that leave the board of `ended` (when each ended, its id), the oldest first, so that `most` stay beside those
-    /// that are kept. A panel leaves whole, when the last of its roles would.
+    /// that are kept. A panel leaves whole, when the last of its roles would, and what one that stays hangs from stays with
+    /// it: a view takes all that is below it as it leaves, and a task that had just ended went so, its end told to no one.
     pub(super) fn leaving(&self, mut ended: Vec<(u64, String)>, most: usize) -> Vec<String> {
         if ended.len() <= most {
             return Vec::new();
@@ -90,11 +99,10 @@ impl WorkBoard {
         ended.retain(|(_, id)| !kept.contains(id.as_str()));
         ended.sort();
         let stay = ended.split_off(ended.len().saturating_sub(most));
-        let panel = |id: &str| (self.views.get(id)?.panel.as_ref()).map(|p| p.id.as_str());
-        let whole: HashSet<&str> = stay.iter().filter_map(|(_, id)| panel(id)).collect();
-        (ended.iter())
-            .filter(|(_, id)| panel(id).is_none_or(|p| !whole.contains(p)))
-            .map(|(_, id)| id.clone())
+        let stay = stay.iter().filter_map(|(_, id)| self.views.get(id));
+        let held = self.with_above(stay.collect(), |_| true);
+        (ended.into_iter().map(|(_, id)| id))
+            .filter(|id| !held.contains(id.as_str()))
             .collect()
     }
 

@@ -765,7 +765,7 @@ impl Shared {
 
     /// The task ended: the thread's one rename, and its place goes after the
     /// grace. The thread archives itself after its day of quiet.
-    async fn finish_task_thread(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
+    pub(super) async fn finish_task_thread(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
         if m.kind == PlaceKind::Channel {
             return self.finish_task_channel(m, mark, v).await;
         }

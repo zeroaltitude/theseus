@@ -20,7 +20,8 @@
 //!   most one a view a frame, kept in a ring of the last `RING` with their
 //!   positions (`notices_since`).
 //! - **Ended children** stay in a root's tree, the 50 newest ended per root;
-//!   older ones leave (`gone`) and stay counted in the root's `below`.
+//!   older ones leave (`gone`) and stay counted in the root's `below`. What a
+//!   kept one hangs from is kept with it, so an end is always told.
 //! - **No timer.** A question's reminder (rule 2 of the policy) is a view
 //!   against itself later; nothing wakes the board for it.
 
@@ -338,6 +339,32 @@ impl WorkBoard {
     }
 
     // ------------------------------------------------------------- reads
+
+    /// The view the board holds of `id`.
+    pub(super) fn view(&self, id: &str) -> Option<WorkView> {
+        self.views.get(id).cloned()
+    }
+
+    /// The view of an execution the board let go or never held, made from its records as the seed makes one. It hangs
+    /// from nothing (its root is its own), and joins no board.
+    pub(super) fn view_from_store(
+        core: &Core,
+        pos: u64,
+        e: &Execution,
+        x: ExecutionView,
+    ) -> Option<WorkView> {
+        let mut w = WorkBoard {
+            scrubber: core.tools.scrubber.clone(),
+            ..WorkBoard::default()
+        };
+        let task = crate::task_graph::of_session(&e.session_id);
+        let task = crate::task_graph::get(&core.store, &task).ok().flatten();
+        w.add_exec(core, pos, e, x, task, &mut Dirty::default());
+        let mut v = w.exec_view(&e.id)?;
+        v.position = pos;
+        v.attention = theseus_protocol::work::attention_of(&v);
+        Some(v)
+    }
 
     /// Every question open on the board, the longest waiting first. Memory
     /// only: no store read (`work-answer` resolves against these).

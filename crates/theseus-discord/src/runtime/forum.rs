@@ -54,6 +54,9 @@ use crate::render::{board_v2, task_view, v2};
 
 pub(crate) mod archive;
 mod belongs;
+mod ended;
+#[cfg(test)]
+mod ended_tests;
 mod intent;
 mod remake;
 #[cfg(test)]
@@ -264,6 +267,8 @@ pub(crate) struct TaskPosts {
     forbidden: Mutex<HashSet<u64>>,
     /// Where a task whose post was its place works now, by task.
     moved: Mutex<HashMap<String, String>>,
+    /// Tasks that ended with no place left to tell of it, for the worker (`ended.rs`).
+    ended: Mutex<HashMap<String, WorkView>>,
     /// The scheduled items' faces, for their posts' cards (`sched.rs`).
     pub(super) sched: super::sched::Sched,
     /// Posts about to be made or made and not yet recorded (`intent.rs`).
@@ -692,6 +697,7 @@ impl Worker {
     /// Do what is due; the time the next held-back write is due, if any.
     async fn drive(&mut self) -> Option<Instant> {
         let forums = self.shared.task_posts.forums();
+        self.take_ended(&forums);
         let mut next: Option<Instant> = None;
         let mut keep = |t: Option<Duration>, now: Instant| {
             if let Some(d) = t {

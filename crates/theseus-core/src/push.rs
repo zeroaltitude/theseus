@@ -638,6 +638,21 @@ impl Push {
         b.load(pos, &e, parent)
     }
 
+    /// An execution's work view: the board's, else one made from the store (`WorkBoard::view_from_store`), for a task that
+    /// ended and left the board. Blocking.
+    pub(crate) fn work_view_or_load(
+        &self,
+        core: &Core,
+        execution_id: &str,
+    ) -> Option<theseus_protocol::work::WorkView> {
+        if let Some(v) = self.work.lock().unwrap().view(execution_id) {
+            return Some(v);
+        }
+        let (pos, e) = core.kernel.execution_at(execution_id).ok()??;
+        let x = self.view_or_load(core, &e.session_id)?;
+        work::WorkBoard::view_from_store(core, pos, &e, x)
+    }
+
     /// A session's view, if the board holds one.
     pub fn view_of_session(&self, session_id: &str) -> Option<ExecutionView> {
         let b = self.board.lock().unwrap();
