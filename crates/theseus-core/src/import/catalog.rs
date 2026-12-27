@@ -269,6 +269,15 @@ impl Catalog {
 }
 
 impl Catalog {
+    /// The episodes whose place's name `is` takes, whole.
+    pub fn placed(&self, is: impl Fn(&str) -> bool) -> Vec<ImportedEpisode> {
+        let named = |r: &Row| r.texts[1].is_some_and(|t| is(&self.texts.names[t as usize]));
+        (0..self.rows.len())
+            .filter(|i| named(&self.rows[*i]))
+            .map(|i| self.episode(i))
+            .collect()
+    }
+
     /// What it holds, estimated (theseus-9lxe): each row and the text it
     /// owns, the values interned, and the orders.
     pub fn bytes(&self) -> u64 {
@@ -332,9 +341,20 @@ impl Cache {
         store: &Store,
         list: &ImportListResult,
     ) -> Result<(Arc<Catalog>, Option<f64>)> {
+        let c = self.at_unless(store, list, || false)?;
+        Ok(c.expect("nothing stops it"))
+    }
+
+    /// [`Self::at`], or None once `stopping` turns true, asked at each page a build reads (`BUILD_PAGE`).
+    pub fn at_unless(
+        &self,
+        store: &Store,
+        list: &ImportListResult,
+        stopping: impl Fn() -> bool,
+    ) -> Result<Option<(Arc<Catalog>, Option<f64>)>> {
         let version = version_of(list);
         if let Some(c) = self.kept_at(&version) {
-            return Ok((c, None));
+            return Ok(Some((c, None)));
         }
         // One build at a time: two reads at once build it once. Only this
         // lock is held while it builds, so health and the tender, which
@@ -344,18 +364,21 @@ impl Cache {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(c) = self.kept_at(&version) {
-            return Ok((c, None));
+            return Ok(Some((c, None)));
         }
         // The stale one goes before the new one is built, so the two are
         // never held at once.
         self.lock().catalog = None;
         let t0 = Instant::now();
-        let c = Arc::new(build(store, list, version)?);
+        let Some(c) = build_unless(store, list, version, stopping)? else {
+            return Ok(None);
+        };
+        let c = Arc::new(c);
         let mut kept = self.lock();
         kept.bytes = c.bytes();
         kept.catalog = Some(c.clone());
         kept.read_at = Some(Instant::now());
-        Ok((c, Some(t0.elapsed().as_secs_f64() * 1e3)))
+        Ok(Some((c, Some(t0.elapsed().as_secs_f64() * 1e3))))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Kept> {
@@ -452,6 +475,15 @@ const BUILD_PAGE: usize = 1_000;
 /// Every imported session of every tag, as rows: each session's newest
 /// record (an erase writes it again), read a page at a time.
 pub fn build(store: &Store, list: &ImportListResult, version: String) -> Result<Catalog> {
+    Ok(build_unless(store, list, version, || false)?.expect("nothing stops it"))
+}
+
+fn build_unless(
+    store: &Store,
+    list: &ImportListResult,
+    version: String,
+    stopping: impl Fn() -> bool,
+) -> Result<Option<Catalog>> {
     let mut episodes = Vec::new();
     for t in &list.tags {
         let first = episodes.len();
@@ -459,6 +491,9 @@ pub fn build(store: &Store, list: &ImportListResult, version: String) -> Result<
         let mut at: HashMap<String, usize> = HashMap::new();
         let mut after = 0;
         loop {
+            if stopping() {
+                return Ok(None);
+            }
             let page = store.scope_page(&tag_scope(&t.tag), after, BUILD_PAGE)?;
             let Some(last) = page.last() else { break };
             after = last.position;
@@ -488,7 +523,7 @@ pub fn build(store: &Store, list: &ImportListResult, version: String) -> Result<
         episodes[first..].sort_by(|a: &ImportedEpisode, b| a.session_id.cmp(&b.session_id));
     }
     episodes.shrink_to_fit();
-    Ok(Catalog::of(episodes, version))
+    Ok(Some(Catalog::of(episodes, version)))
 }
 
 /// An imported session's episode, as `import.sessions` lists it.

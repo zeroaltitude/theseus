@@ -79,7 +79,13 @@ fn token() -> String {
 }
 
 fn served(state: &Path) -> Served {
+    served_with(state, None)
+}
+
+/// [`served`], its settings naming `notes` as the folder of an agent's own notes too.
+fn served_with(state: &Path, notes: Option<&Path>) -> Served {
     let state = state.to_string_lossy().into_owned();
+    let notes = notes.map(|n| n.to_string_lossy().into_owned());
     Served::start(
         |_| {},
         move |t| {
@@ -91,6 +97,14 @@ fn served(state: &Path) -> Served {
             );
             let mut i = toml::Table::new();
             i.insert("openclaw".into(), o.into());
+            if let Some(dir) = notes {
+                let folder = [("notes_dir", dir.as_str()), ("sensitivity", "personal")]
+                    .map(|(k, v)| (k.to_string(), toml::Value::from(v)));
+                let wren: toml::Table = folder.into_iter().collect();
+                let folders = toml::Table::from_iter([("wren".to_string(), wren.into())]);
+                let named = toml::Table::from_iter([("folders".to_string(), folders.into())]);
+                i.insert("notes".into(), named.into());
+            }
             t.insert("import".into(), i.into());
         },
     )
@@ -174,6 +188,44 @@ fn a_sync_takes_what_changed_appends_what_grew_and_health_names_it() {
     assert!(
         holds(&s.path("state"), &token()),
         "the key stays as the session said it"
+    );
+}
+
+/// The agents' notes ride along (build 308): the folder the settings name is read by the daemon at the end of the run,
+/// a changed note takes the place of its older text at the next, and the run and health say so.
+#[test]
+fn a_sync_brings_in_the_notes_of_the_folders_the_settings_name() {
+    if !python3() {
+        eprintln!("skipped: no python3");
+        return;
+    }
+    let scratch = tempfile::tempdir().unwrap();
+    let oc = scratch.path().join("openclaw");
+    fixture(&["build", oc.to_str().unwrap()]);
+    let notes = scratch.path().join("wren");
+    std::fs::create_dir_all(notes.join("memory")).unwrap();
+    std::fs::write(notes.join("MEMORY.md"), "The slipway key hangs left.\n").unwrap();
+    std::fs::write(notes.join("memory/2026-12-01.md"), "Tarred the hull.\n").unwrap();
+    let s = served_with(&oc, Some(&notes));
+    let since = fixture(&["since"]);
+
+    let (code, out, err) = cli(&s, &["import", "sync", "--since", &since, "--no-people"]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(
+        out.contains("agents' notes: 2 new, 0 changed, 0 as they were\n"),
+        "{out}"
+    );
+    std::fs::write(notes.join("MEMORY.md"), "The slipway key hangs right.\n").unwrap();
+    let (code, out, err) = cli(&s, &["import", "sync", "--no-people"]);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let said = "agents' notes: 0 new, 1 changed, 1 as they were";
+    assert!(out.contains(said), "{out}");
+    let (_, health, _) = cli(&s, &["health"]);
+    assert!(health.contains(said), "{health}");
+    let (_, listed, _) = cli(&s, &["import", "list"]);
+    assert!(
+        listed.contains("notes-sync-wren: 3 sessions, 3 nodes, 1 erased; agent-notes 3"),
+        "{listed}"
     );
 }
 

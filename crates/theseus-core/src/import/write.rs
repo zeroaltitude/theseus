@@ -74,7 +74,7 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    fn new(cap: usize) -> Self {
+    pub(super) fn new(cap: usize) -> Self {
         Self {
             cap,
             ..Self::default()
@@ -86,20 +86,38 @@ impl Frame {
         self.records.push(r);
     }
 
-    fn full(&self) -> bool {
+    /// `new` episodes of `tag` written into this frame, with their `nodes`: none of either still writes the tag's counts.
+    pub(super) fn took(&mut self, tag: &str, nodes: u64, new: u64) {
+        let t = self.imported.entry(tag.to_string()).or_default();
+        t.0 += new;
+        t.1 += nodes;
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    pub(super) fn full(&self) -> bool {
         self.records.len() >= self.cap || self.bytes >= FRAME_BYTES
     }
 }
 
 /// The tags' counts as this writer moves them: read once, written with
 /// each frame.
-struct Counts<'a> {
+pub(super) struct Counts<'a> {
     store: &'a Store,
     tags: BTreeMap<String, TagCounts>,
 }
 
-impl Counts<'_> {
-    fn get(&mut self, tag: &str) -> Result<&mut TagCounts> {
+impl<'a> Counts<'a> {
+    pub(super) fn new(store: &'a Store) -> Self {
+        Self {
+            store,
+            tags: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn get(&mut self, tag: &str) -> Result<&mut TagCounts> {
         if !self.tags.contains_key(tag) {
             let c = self
                 .store
@@ -199,10 +217,7 @@ fn import_batch_cut(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let t0 = Instant::now();
     let mut out = ImportEpisodesResult::default();
-    let mut counts = Counts {
-        store,
-        tags: BTreeMap::new(),
-    };
+    let mut counts = Counts::new(store);
     // Episodes this batch took, by id, with their hash.
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut frame = Frame::new(cap);
@@ -404,7 +419,7 @@ fn digested(mut e: Episode) -> Episode {
 }
 
 /// An episode's session and its `n` nodes, in its tag's counts.
-fn count(c: &mut TagCounts, e: &Episode, n: u64) {
+pub(super) fn count(c: &mut TagCounts, e: &Episode, n: u64) {
     c.sessions += 1;
     c.nodes += n;
     *c.sources.entry(e.source.clone()).or_default() += 1;
@@ -417,7 +432,13 @@ fn count(c: &mut TagCounts, e: &Episode, n: u64) {
 
 /// An episode's records, its nodes then its session, added to `frame`:
 /// how many nodes.
-fn records_of(e: &Episode, file: &str, line: u64, frame: &mut Frame, cuts: &Cuts) -> Result<u64> {
+pub(super) fn records_of(
+    e: &Episode,
+    file: &str,
+    line: u64,
+    frame: &mut Frame,
+    cuts: &Cuts,
+) -> Result<u64> {
     let sid = session_id_of(&e.episode_id);
     let mut nodes = 0;
     let mut ids: BTreeMap<u32, String> = BTreeMap::new();
@@ -494,15 +515,15 @@ fn records_of(e: &Episode, file: &str, line: u64, frame: &mut Frame, cuts: &Cuts
 /// Whose batch a frame is part of: its file, who sent it, and the number the
 /// client gave it and its run's total (theseus-jn17m).
 #[derive(Clone, Copy)]
-struct Sent<'a> {
-    file: &'a str,
-    by: &'a str,
-    numbered: (Option<u32>, Option<u32>),
+pub(super) struct Sent<'a> {
+    pub(super) file: &'a str,
+    pub(super) by: &'a str,
+    pub(super) numbered: (Option<u32>, Option<u32>),
 }
 
 /// Write `frame` with the tags' counts it moved and each tag's batch row,
 /// and empty it.
-fn write_frame(
+pub(super) fn write_frame(
     store: &Store,
     frame: &mut Frame,
     counts: &mut Counts<'_>,
@@ -571,6 +592,37 @@ fn unerased(sessions: &BTreeMap<String, SessionRecord>) -> u64 {
                 .is_some_and(|i| i.erased.is_none() && is_imported(&r.session_id))
         })
         .count() as u64
+}
+
+/// The imported session `rec` made a tombstone in `frame` (§5.6): each of its nodes written again as erased, with
+/// `receipt`, then its record with `erased`. The nodes' ids, for the index to forget, go into `forget`; how many.
+pub(super) fn tombstone(
+    store: &Store,
+    rec: &mut SessionRecord,
+    (erased, receipt): (Erased, &str),
+    frame: &mut Frame,
+    forget: &mut Vec<String>,
+) -> Result<u64> {
+    let sid = rec.session_id.clone();
+    let imp = rec.imported.as_mut().expect("an imported session");
+    let mut nodes = 0;
+    for (_, n) in store.session_nodes_once(&sid)? {
+        if matches!(n.body, Body::Erased { .. }) {
+            continue;
+        }
+        frame.push(n.erased(erased.at_ms, receipt).record()?);
+        forget.push(n.id.clone());
+        nodes += 1;
+    }
+    // An erased session's pre-images go with it (theseus-23rk).
+    if let Err(e) = crate::rewind::forget(store, &sid) {
+        tracing::warn!(session = %sid, error = %e, "import.erase: its pre-images were not removed");
+    }
+    let tag = imp.tag.clone();
+    imp.erased = Some(erased);
+    rec.title = None;
+    frame.push(NewRecord::json(kinds::SESSION, Some(&sid), &*rec)?.scoped(&tag_scope(&tag)));
+    Ok(nodes)
 }
 
 /// The tag's counts as they stand after an erase's frame, added to it
@@ -672,31 +724,16 @@ pub(super) fn erase_in(
     let mut forget = Vec::new();
     let mut stopped = false;
     for (sid, mut rec) in sessions {
-        let Some(imp) = rec.imported.as_mut() else {
-            continue;
-        };
-        if imp.erased.is_some() || !is_imported(&sid) {
+        let held = (rec.imported.as_ref()).is_some_and(|i| i.erased.is_none());
+        if !held || !is_imported(&sid) {
             continue;
         }
-        for (_, n) in store.session_nodes_once(&sid)? {
-            if matches!(n.body, Body::Erased { .. }) {
-                continue;
-            }
-            frame.push(n.erased(now, &receipt).record()?);
-            forget.push(n.id.clone());
-            n_nodes += 1;
-        }
-        // An erased session's pre-images go with it (theseus-23rk).
-        if let Err(e) = crate::rewind::forget(store, &sid) {
-            tracing::warn!(session = %sid, error = %e, "import.erase: its pre-images were not removed");
-        }
-        imp.erased = Some(Erased {
+        let erased = Erased {
             at_ms: now,
             by: by.to_string(),
             why: why.map(str::to_string),
-        });
-        rec.title = None;
-        frame.push(NewRecord::json(kinds::SESSION, Some(&sid), &rec)?.scoped(&tag_scope(tag)));
+        };
+        n_nodes += tombstone(store, &mut rec, (erased, &receipt), &mut frame, &mut forget)?;
         n_sessions += 1;
         if frame.full() {
             counted(&mut frame, tag, &mut counts, before + n_sessions, now)?;

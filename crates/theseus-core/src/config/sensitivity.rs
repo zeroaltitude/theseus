@@ -274,6 +274,10 @@ pub fn reason(path: &[String]) -> Option<String> {
             "which service Theseus asks about your code, and which folders it answers for".into(),
         );
     }
+    // The agents' folders whose notes come into memory every night, and their label (build 308): his standing say.
+    if first == "import" && path.get(1).is_some_and(|k| k == "notes") {
+        return Some(NOTES_REASON.into());
+    }
     let known = ORDINARY_TABLES.contains(&first) || ORDINARY_TABLES_MORE.contains(&first);
     if !known {
         return Some(format!(
@@ -323,6 +327,10 @@ pub fn needs_fresh_proof(path: &[String], after: Option<&serde_json::Value>) -> 
 /// (`config_change::press`), except for `endpoint`, an address.
 pub const GITHUB_ACTS_REASON: &str =
     "the GitHub repositories Theseus may reply, resolve and comment in (issue 92)";
+
+/// Why `[import.notes]` is sensitive ([`reason`]).
+pub const NOTES_REASON: &str =
+    "whose notes come into your memory every night, and how private they are marked";
 
 /// Why a key holds text put into every prompt (`key_reason`).
 pub const PROMPT_REASON: &str = "text that is put into every prompt, or the persona that speaks";

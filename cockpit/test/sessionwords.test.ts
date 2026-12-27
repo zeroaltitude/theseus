@@ -23,6 +23,8 @@ test('the OpenClaw sync names its last run, the next, and a failed night', () =>
   })
   const failed = syncWords({ imported: { sessions: 5, erased: 0, sync: { ...sync, warn: 'the last sync failed: no python3' } } }, when)
   assert.equal(failed?.warn, 'the last sync failed: no python3')
+  const notes = syncWords({ imported: { sessions: 5, erased: 0, sync: { ...sync, notes: '3 new, 1 changed, 40 as they were' } } }, when)
+  assert.equal(notes?.line, "last ran t1 · 3 new, 12 appended, 1,480 messages, 1 refused, people $0.31 · agents' notes: 3 new, 1 changed, 40 as they were · next t2")
   // Before a run, and for an older daemon, nothing.
   assert.equal(syncWords({ imported: { sessions: 5, erased: 0 } }, when), null)
   assert.equal(syncWords({} as never, when), null)

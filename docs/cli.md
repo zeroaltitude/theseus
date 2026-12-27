@@ -279,7 +279,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`import`**: bring past history in as imported sessions (closed and private): OpenClaw, Claude Code, Codex.
   `theseus import claude-code`; `import list`, `import erase --tag TAG`.
   `theseus import notes DIR` lists an agent's notes directory and writes nothing; `--write` writes the notes, from your
-  own terminal only. The night after, the judge says which are worth keeping at hand.
+  own terminal only. The folders `[import.notes.folders]` names come in by themselves with the nightly `theseus import
+  sync`. The night after, the judge says which notes are worth keeping at hand.
 - **`retract`**: mark one node wrong: recall never serves it again. `theseus retract NODE`.
 
 ## Threads, places and projects
