@@ -391,6 +391,13 @@ impl TaskPosts {
         p.link.clone().or(Some(String::new()))
     }
 
+    /// The task whose post `channel` is.
+    pub(super) fn task_of_post(&self, channel: u64) -> Option<String> {
+        let posts = self.posts.lock().unwrap();
+        let p = posts.iter().find(|p| p.post == channel)?;
+        Some(p.task.clone())
+    }
+
     /// The scheduled items as views of their own, each with the link to its
     /// card in the task home: the worker makes and keeps their posts in the
     /// default forum, as it does a task's index card. The home is private, so

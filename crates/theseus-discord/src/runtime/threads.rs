@@ -1005,9 +1005,8 @@ impl Place {
         let _ = self.lane.send(LaneMsg::Author(m.author_id));
         let owner = self.shared.is_owner(m.author_id);
         // `close this` in the task's own place (build 306).
-        let in_place = via == "task_thread";
-        let close = owner && in_place && super::task_words::asks_to_close(&m.text);
-        let channel = in_place.then_some(m.channel.get());
+        let channel = (via == "task_thread").then_some(m.channel.get());
+        let close = owner && channel.is_some() && super::task_words::asks_to_close(&m.text);
         let running = self
             .shared
             .tasks
@@ -1028,17 +1027,12 @@ impl Place {
                 return shared.close_for_him(&to, &target, &author).await;
             }
             // One that is over is told at once: the conversation may be long in answering (build 306).
-            let over = shared.over(&to.task);
-            let (hears, heard_at) = shared.hearer(&to, channel, owner);
-            if let Some(state) = over {
-                shared.say_over(&to, state, (&target, heard_at.as_deref()));
-                shared.close_over(&to, state).await;
-            }
+            let (mut over, hears) = shared.told_if_over(&to, &target, (channel, owner)).await;
             let mut attachments = Vec::new();
             for p in pending {
                 attachments.extend(p.wait().await);
             }
-            let why = if over.is_some() {
+            let why = if over {
                 "the task is over".to_string()
             } else if running && !owner {
                 "the task is running".to_string()
@@ -1060,14 +1054,7 @@ impl Place {
                     .await;
                 let e = match r {
                     Err(e) => e,
-                    // No model said anything: the place does.
-                    Ok(r) => {
-                        let quiet = r.output.trim().is_empty().then(|| shared.kept_line(&to));
-                        if let Some(line) = quiet.flatten() {
-                            shared.say_to(&target, line, &to.session);
-                        }
-                        return;
-                    }
+                    Ok(_) => return shared.took(&to, &target, &author),
                 };
                 let class = e.data.get("class").and_then(serde_json::Value::as_str);
                 let ended = e.code == theseus_protocol::error_code::NOT_FOUND
@@ -1077,6 +1064,8 @@ impl Place {
                     shared.say_to(&target, format!("-# ⚠️ {}", e.message), &to.session);
                     return;
                 }
+                // It ended between the two.
+                (over, _) = shared.told_if_over(&to, &target, (channel, owner)).await;
                 "the task is over".to_string()
             };
             // The conversation that started the task takes the message, with
@@ -1105,7 +1094,7 @@ impl Place {
                 .call::<_, TurnSubmitResult>(theseus_protocol::method::TURN_SUBMIT, to_parent)
                 .await;
             let line = match sent {
-                Ok(_) if over.is_some() => return,
+                Ok(_) if over => return,
                 Ok(_) => format!("-# ↪ {why}: sent to the conversation that started it"),
                 Err(e) => format!("-# ⚠️ nothing took it: {}", e.message),
             };

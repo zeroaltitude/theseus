@@ -21,8 +21,8 @@ use crate::runtime::task_channels::{channel_name, qualifies, work_view, Why};
 use crate::runtime::threads::{Made, Mark, PlaceKind};
 use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, CY, LAB};
 use crate::tests_task_threads::{
-    answers, asks, gate, guild, held, model, open_gate, placed_model, said, sleeps, start,
-    task_session, tweak, until, ASK, BUOY, REEF,
+    answers, asks, gate, gate_saying, guild, held, model, open_gate, placed_model, said, sleeps,
+    start, task_session, tweak, until, ASK, BUOY, REEF,
 };
 use crate::tests_war_room::answered;
 
@@ -1039,7 +1039,7 @@ fn stands(r: &Rig, c: u64) -> (bool, String) {
     let done = categories(r).into_iter().find(|k| k.name.ends_with("done"));
     let all = r.fake.made_channels();
     let c = all.into_iter().find(|x| x.id == c).expect("the channel");
-    (done.is_some_and(|d| c.parent == Some(d.id)), c.name.clone())
+    (done.is_some_and(|d| c.parent == Some(d.id)), c.name)
 }
 
 /// The one task's execution.
@@ -1220,7 +1220,8 @@ async fn a_message_to_a_task_that_waits_at_a_budget_is_acknowledged() {
     assert!(!said(&r, c).contains("Heard, and charted."));
 }
 
-/// A message to a task that waits on his card is answered in its channel, by the task's own model, while the card still waits.
+/// A message to a task that waits on his card is answered in its channel, by the task's own model. As in every conversation it
+/// stands for his answer to the card (`toolrun/resume.rs`): the card is settled, and the model may ask again.
 #[tokio::test]
 async fn a_message_to_a_task_that_waits_on_a_card_is_answered_in_its_channel() {
     let r = rig(
@@ -1239,5 +1240,139 @@ async fn a_message_to_a_task_that_waits_on_a_card_is_answered_in_its_channel() {
         said(&r, c).contains("Heard you, and written.")
     })
     .await;
-    assert_eq!(r.core.confirm_list().unwrap().len(), 1, "it still waits");
+    until(
+        &r,
+        "no card is left that asks for what was withdrawn",
+        || live_card(&r, c).is_none(),
+    )
+    .await;
+    assert!(
+        !said(&r, c).contains("I have your message"),
+        "its model answered: the place adds nothing"
+    );
+}
+
+/// His message joins a turn that has said something already, and the next call would pass a sum of his: what the turn said
+/// before is no answer to it (review 3).
+#[tokio::test]
+async fn a_message_that_joins_a_turn_just_before_a_budget_is_acknowledged() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| {
+            let gated = vec![
+                gate_saying(dir, "Charting it now."),
+                Scripted::text("Done."),
+            ];
+            vec![(REEF, gated)]
+        },
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    let task = task_session(&r);
+    until(&r, "it has said something", || {
+        (held(&r, &task).iter()).any(|b| b.contains("Charting it now."))
+    })
+    .await;
+    r.say((ANA, "ana"), Some(c), "Is this still going?");
+    until(&r, "his message is with the running turn", || {
+        let steers = &r.core.runner.tools.job_waits.steers;
+        steers.get(&task).is_some_and(|s| s.pending())
+    })
+    .await;
+    let sum = theseus_core::named_sum::set(&r.core.store, &task, 1).unwrap();
+    r.core.store.append(&sum).unwrap();
+    open_gate(&r);
+    until(
+        &r,
+        "it asks about the sum, and the place answers him",
+        || run_of(&r).budget.question.is_some() && said(&r, c).contains("I have your message"),
+    )
+    .await;
+}
+
+/// `close this` where others can read it stops nothing, whoever writes it, as the board's Stop there (review 3).
+#[tokio::test]
+async fn close_this_does_nothing_in_a_channel_others_were_let_into() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| vec![(REEF, vec![gate(dir), Scripted::text("Charted.")])],
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    // A person lets somebody in by hand: the gateway says so.
+    let over: Vec<serde_json::Value> = [(DEFAULT_GUILD, 0, 0, VIEW_CHANNEL), (CY, 1, VIEW_CHANNEL, 0)]
+        .iter()
+        .map(|(id, kind, allow, deny)| {
+            json!({"id": id.to_string(), "type": kind, "allow": allow.to_string(), "deny": deny.to_string()})
+        })
+        .collect();
+    let now = json!({"id": c.to_string(), "type": 0, "guild_id": DEFAULT_GUILD.to_string(),
+                     "name": "reef", "position": 0, "permission_overwrites": over});
+    assert!(r.fake.gateway().unwrap().dispatch("CHANNEL_UPDATE", now));
+    let rule = &r.core.runner.place_rule;
+    let target = format!("discord:channel:{c}");
+    until(&r, "it is a shared place", || {
+        rule.class(&r.core.cfg, Some(&target)) == theseus_core::places::PlaceClass::Shared
+    })
+    .await;
+    r.say((ANA, "ana"), Some(c), "close this");
+    until(&r, "it says why not", || {
+        said(&r, c).contains("Others can see this place")
+    })
+    .await;
+    assert!(!run_of(&r).state.is_terminal(), "the task goes on");
+    assert!(!stands(&r, c).0);
+    open_gate(&r);
+}
+
+/// A task with a channel has an index post in the binding's forum: `close this` works there as in the channel.
+#[tokio::test]
+async fn close_this_in_a_tasks_index_post_closes_it_too() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| vec![(REEF, vec![gate(dir)])],
+        true,
+        |c| c.discord.forum = true,
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    until(&r, "its channel", || {
+        made(&r).iter().any(|c| c.name.contains("chart-the-reef"))
+    })
+    .await;
+    let mut all = made(&r).into_iter();
+    let c = all.rfind(|c| c.name.contains("chart-the-reef"));
+    let c = c.unwrap().id;
+    let post = || {
+        let all = r.fake.threads().into_iter();
+        all.filter(|t| t.names.iter().any(|n| n.contains("Reef-chart")))
+            .map(|t| t.id)
+            .next()
+    };
+    until(&r, "its index post", || post().is_some()).await;
+    let post = post().unwrap();
+    r.say((ANA, "ana"), Some(post), "How is it going?");
+    until(&r, "the post points at the channel", || {
+        said(&r, post).contains("This task works in")
+    })
+    .await;
+    r.say((ANA, "ana"), Some(post), "close this");
+    until(&r, "the post says it is closed", || {
+        said(&r, post).contains("Closed: I stopped this task.")
+    })
+    .await;
+    until(&r, "the channel stands under done", || stands(&r, c).0).await;
+    r.say((ANA, "ana"), Some(post), "And now?");
+    until(&r, "the post says that it is over", || {
+        let said = said(&r, post);
+        said.contains("This task is over: it was stopped. It worked in ")
+            && said.contains("Write in our DM about it.")
+    })
+    .await;
 }

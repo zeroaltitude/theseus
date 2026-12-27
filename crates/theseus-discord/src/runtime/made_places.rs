@@ -89,7 +89,7 @@ pub(super) fn message(shared: &Arc<Shared>, m: &twilight_model::channel::Message
 }
 
 impl Shared {
-    fn made_at(&self, channel: u64) -> Option<MadePlace> {
+    pub(super) fn made_at(&self, channel: u64) -> Option<MadePlace> {
         self.core.store.get_meta(&key(channel)).ok().flatten()
     }
 

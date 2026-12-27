@@ -370,39 +370,10 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     `PATCH` rename, so 40 requests a day; the worst minute (ten tasks started in it) is ten of each create and notice, and the
     transitions cost no request on the thread side. On the forum side a post is written at most 30 times a minute (its card), so
     200 transitions are at most 200 card edits in that minute and 10 tag edits over 5 minutes.
-- **A channel per task** (theseus-bh3t.1; the owner, 2026-10-17; `runtime/task_channels.rs`, `tests_task_channels.rs`, the fake's
-  `fake_discord/channels.rs`). A task whose place is private (the DM, or a channel bound private) gets a private text channel
-  under the bot's `⚙️ Theseus tasks` category in the one guild the bindings file trusts (`private = true`; none or several:
-  nothing changes) when `qualifies` says so: a plan of two steps or more, `expect = long` (`task.create`'s and the new-task
-  modal's "Expected"; a META key `task.expect.<session>`, no store format), or still working `task_channel_after_minutes`
-  after it began (one `sleep` a task from `Place::promote_later`, which sends the place its next sync and marks the task due; no
-  periodic timer). A task in a shared channel keeps its public thread, because its guests are there. The channel is a row of
-  `TaskThreads` like a thread (`Made.kind` is `Channel`; `Made.thread` holds the channel's id), so `task_message`, `join_task`
-  and the board's links work unchanged: the owner's message there steers the task. The parent gets one quiet line
-  (`📺 <#channel> · title`), the Follow mirror `-# in <#channel>`; a task that had a thread is moved (the thread says `moved
-  to`, is archived and its place goes after `GRACE`, the session's posts rebound to the channel). At the end the report is
-  said in the channel and one PATCH moves it under `⚙️ Theseus tasks · done`, names it `✅`/`❌` and replaces the whole
-  overwrite set (theseus-oejh3; the owner: access is removed for everyone but the operator): every overwrite but
-  `@everyone`'s View Channel deny, the operator's read (no Send Messages) and the bot's goes, a war-room guest's and
-  a hand-added role's included, the guest list is cleared and a later `share:` refused. A member with Administrator,
-  and the guild's owner, see every channel whatever the overwrites say: Discord allows nothing narrower; a sweep at the start and once a day deletes channels that ended `task_channel_keep_days` ago (a full done
-  category loses its oldest). A 403 turns channels off until the next start (the owner's DM gets one line naming Manage
-  Channels and Manage Roles, with the invite link of `INVITE_PERMISSIONS`); the cap and any other failure leave the task as it
-  was. Tests: `tests_task_channels.rs`, `runtime/task_channels.rs`'s timer test on the paused clock.
-- **A place made for a task is known for as long as it exists** (build 306; `runtime/made_places.rs`). META
-  `discord.made.<channel>`, written when a thread, a post or a channel is made. The lane and the routes go when the task moves
-  or ends, and a start brings back only the open ones, so the place rule called the rest shared and refused the owner's own
-  press there. Now a press, a reaction or a message from one asks what it is (`know_made_place`): private while its guild is
-  trusted, its conversation is private and nobody else can view it, shared where that cannot be read. An open question's card
-  goes with a task that moves (`Outbox::move_card`; at a start too, for one left behind), and a refused press says what to do in
-  one tap (`not_counted`). `places.rs` is as it was: `class` reads what this binding binds. Tests:
-  `runtime/tests_made_places.rs`, and the whole story in `tests_task_channels.rs`.
-- **His words in a task's place always get an answer there** (build 306; `runtime/task_words.rs`, called by `join_task`). The
-  task's model answers them. Where none will, the place does, at once: a task that is over by the kernel's word, whatever the
-  board told (how it ended, and which conversation takes the message, said before that conversation begins; a place still
-  standing as a running task's is closed too), and a turn that ended without a word at a budget or a hold. **`close this`** as
-  the whole message, from the owner, stops the task and closes its place; a channel's first line says so. That line is written
-  once, so it repeats nothing that changes later. Tests: the end of `tests_task_channels.rs`.
+- **A channel per task** (`runtime/task_channels.rs`; `docs/design/task-places.md`, moved from here in build 306): private,
+  under `⚙️ Theseus tasks`, for a task of two plan steps, `expect = long` or some minutes, where one guild is trusted whole.
+- **A task's places stay known, and always answer** (build 306; `docs/design/task-places.md`): `runtime/made_places.rs` (META
+  `discord.made.<channel>`), `runtime/task_words.rs` (`close this`, and the place's own answers).
 - **The war room** (theseus-bh3t.4, `runtime/war_room.rs`): `/task name:<task> share:<@user>` or `unshare:<@user>` (two optional USER
   options beside `name`; the owner's alone, from a private place, answered ephemerally) brings a guest into a private task's place to watch
   and comment. A task with a text channel of its own gets a member overwrite (view, send, read history; unshare deletes it); a task thread

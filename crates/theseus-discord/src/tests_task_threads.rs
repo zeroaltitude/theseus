@@ -205,6 +205,12 @@ pub(crate) fn gate(dir: &Path) -> Scripted {
     gate_capped(dir, 300)
 }
 
+/// The gate, in a call with `text` before it.
+pub(crate) fn gate_saying(dir: &Path, text: &str) -> Scripted {
+    let argv = json!({"argv": ["sh", "-c", gate_script(dir, 300)]});
+    Scripted::tools(text, &[("g1", "proc_run", argv)])
+}
+
 fn gate_capped(dir: &Path, secs: u32) -> Scripted {
     Scripted::tools(
         "",
