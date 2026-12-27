@@ -177,14 +177,13 @@ impl Tool for Ack {
     }
 
     fn description(&self) -> &'static str {
-        "Acknowledge DEFCON's open hard signals, or reset DEFCON to normal, for the owner, in his own private \
-         conversation. He gets a card \
-         that names every signal it covers (its kind, what it means, when it was raised) and the total; his own \
-         press of Approve is the acknowledgement, and Decline leaves them open. With no `signal`, every open hard \
-         signal raised before the card; with `signal`, that one; soft signals are then left to decay on their own. \
-         With `reset: true`, everything open: DEFCON goes back to 4 (normal, nominal), the hard signals acknowledged \
-         and the soft ones closed; use it when he asks to reset or clear DEFCON. It locks and unlocks nothing. Not in \
-         a task or a shared place."
+        "Reset DEFCON to normal, or acknowledge its open hard signals, for the owner, in his own private \
+         conversation. He gets a card that names every hard signal it covers (its kind, what it means, when it was \
+         raised) and the total; his own press of Approve is the act, and Decline changes nothing. With `reset: true`, \
+         everything open: DEFCON goes back to 4 (normal, nominal), the hard signals acknowledged and the soft ones \
+         closed; use it when he asks to reset or clear DEFCON. Without it, hard signals alone: with `signal`, that \
+         one, else every one raised before the card; soft ones stay open and may raise the level again. It locks and \
+         unlocks nothing. Not in a task or a shared place."
     }
 
     fn input_schema(&self) -> Value {
