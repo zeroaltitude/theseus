@@ -141,7 +141,7 @@ pub use kernel::{
 pub use locks::this_thread_holds_a_lock;
 pub use outbox::{Post, Settled, OUTBOX_TOOL};
 pub use overdraw::{default_hard_multiple, HardStop};
-pub use owner_money::held_unknown;
+pub use owner_money::{held_unknown, SeenBudget};
 pub use repeat::{Day, Every, Repeat, TimeZone};
 pub use routines::{Reschedule, RoutineDue, RoutineFired, RoutinePlan, RunPlan};
 pub use spend_window::{window_words, NoticeSpend, Rebuilt, Recent, SpendWindow};

@@ -407,8 +407,9 @@ fn the_profile_family_is_deferred_and_adds_nothing_to_a_request() {
         fam.tokens
     );
     // The menu's `profile:` line, since issue 137 (the menu names every tool a place may use that is not loaded);
-    // 191 since task.message and task.panel joined the menu (issue 148).
-    assert_eq!((dm_added, cli_added), (191, 191));
+    // 191 since task.message and task.panel joined the menu (issue 148); 207 since the menu has the `owner-acts:` line,
+    // which only a daemon with a settings file has, as it has the `profile:` one.
+    assert_eq!((dm_added, cli_added), (207, 207));
     assert!(fam.tokens > 400, "{}", fam.tokens);
 }
 

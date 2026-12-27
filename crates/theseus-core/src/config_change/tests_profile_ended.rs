@@ -310,12 +310,13 @@ async fn a_failed_turns_answer_goes_where_its_reply_would_have_gone() {
 fn a_kept_yes_goes_with_its_guard_unless_bound_even_when_a_panic_unwinds() {
     let board = crate::profile_tool::Board::default();
     let who = crate::test_support::owner_cli();
+    let until = u64::MAX;
     // Let go: gone.
-    drop(board.keep_yes_until_bound("act_a", "ses_a", "exe_a", &who));
+    drop(board.keep_yes_until_bound("act_a", "ses_a", "exe_a", &who, until));
     assert!(board.take_yes("act_a").is_none());
     // A panic unwinds through the frame while the guard is held: gone.
     let fell = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _guard = board.keep_yes_until_bound("act_b", "ses_a", "exe_a", &who);
+        let _guard = board.keep_yes_until_bound("act_b", "ses_a", "exe_a", &who, until);
         assert_eq!(board.held_yes(), 1, "kept while the frame runs");
         panic!("the frame fell over");
     }));
@@ -324,10 +325,33 @@ fn a_kept_yes_goes_with_its_guard_unless_bound_even_when_a_panic_unwinds() {
     // Bound: it stays, and a panic after the bind leaves it, since the confirm landed.
     let fell = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         board
-            .keep_yes_until_bound("act_c", "ses_a", "exe_a", &who)
+            .keep_yes_until_bound("act_c", "ses_a", "exe_a", &who, until)
             .bind();
         panic!("something after the bind fell over");
     }));
     assert!(fell.is_err());
     assert!(board.take_yes("act_c").is_some());
+}
+
+/// A yes put in another's place is its own: the old one's guard then drops nothing that is not its own. One that nothing
+/// took goes an hour after its confirm ended, by the kernel's clock, and not before.
+#[test]
+fn a_yes_in_anothers_place_is_its_own_and_goes_after_its_confirm() {
+    let board = crate::profile_tool::Board::default();
+    let who = |label: &str| crate::approval::Answerer {
+        label: label.into(),
+        ..crate::test_support::owner_cli()
+    };
+    let keep = |label: &str| board.keep_yes_until_bound("act", "ses", "exe", &who(label), 5_000);
+    let old = keep("old");
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    let new = keep("new");
+    drop(old);
+    new.bind();
+    board.prune_yes(5_000 + 3_600_000);
+    assert!(board.has_yes("act"));
+    assert_eq!(board.take_yes("act").unwrap().label, "new");
+    keep("late").bind();
+    board.prune_yes(5_000 + 3_600_001);
+    assert!(!board.has_yes("act"));
 }

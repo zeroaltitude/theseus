@@ -575,6 +575,8 @@ impl Core {
             };
             rows.push(crate::fact::row(&stop, None, None)?);
         }
+        // A standing yes replaces the one in its slot: not between another's read and its clear (`contribute_end_always`).
+        let slot = always.is_some().then(standing);
         self.kernel.frame(&[&a.execution_id], |k| {
             match approve {
                 true => k.bind_confirm(corr, OPERATOR, &proposal).map(drop)?,
@@ -585,6 +587,7 @@ impl Core {
             }
             k.stage(&rows)
         })?;
+        drop(slot);
         self.session_rec(&a.session_id).announce(&answered);
         let closed = match (approve, by) {
             (true, _) => Closed::new("approved", Some(by)),
@@ -601,8 +604,10 @@ impl Core {
         Ok(())
     }
 
-    /// End the standing yes `id`: its words, or none when it is not one of these.
+    /// End the standing yes `id`: its words, or none when it is not one of these. Read and cleared under one lock, so it
+    /// never clears a yes that took its slot since.
     pub(crate) fn contribute_end_always(&self, id: &str) -> Option<String> {
+        let _slot = standing();
         let all = Always::all(&self.store).ok()?;
         let a = all.into_iter().find(|a| a.id == id)?;
         let ended = Always {
@@ -612,6 +617,14 @@ impl Core {
         self.store.append(&[ended.row().ok()?]).ok()?;
         Some(a.words())
     }
+}
+
+/// Held while a standing yes is written or ended: its slot holds one, whichever was given last. Taken before any
+/// execution's lock, and nothing else is taken under it but the frame's own.
+pub(super) fn standing() -> std::sync::MutexGuard<'static, ()> {
+    static SLOT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SLOT.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The question as the person sees it: its card, `confirm.list`.

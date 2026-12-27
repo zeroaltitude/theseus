@@ -31,7 +31,7 @@ use crate::rsi::join::contribute::offer::{self, End, Up};
 use crate::rsi::join::contribute::ours::{Installs, Joins, Put, Undoing};
 use crate::rsi::join::contribute::road::{address, Road};
 use crate::rsi::join::contribute::sending::{self, Sending};
-use crate::rsi::join::contribute::undoing;
+use crate::rsi::join::contribute::{undoing, yes};
 use crate::rsi::join::install::Started;
 use crate::rsi::join::{blocking, git, keel, lock, lock_dir, refused, remote_of, short, TRIES};
 use crate::rsi::launch::Launcher;
@@ -362,8 +362,15 @@ impl Core {
         Book::update(&self.store, |b| b.pass(&put.c))?;
         let known = put.c.pull.as_ref().map(|p| p.number);
         let what = (&put.s, put.s.text.as_str());
-        let up =
-            offer::put_up(&put.l, &put.w, place, what, (known, put.c.again.as_deref())).await?;
+        let up = offer::put_up(
+            &put.l,
+            &put.w,
+            place,
+            what,
+            (known, put.c.again.as_deref()),
+            &yes::pressed(),
+        )
+        .await?;
         let why = match up {
             Up::There(p) => {
                 let root = put.l.root.clone().unwrap_or_default();

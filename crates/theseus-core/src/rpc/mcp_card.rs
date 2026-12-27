@@ -96,6 +96,11 @@ impl Core {
         } else if typed && crate::github_acts::is_act(&a.tool) {
             // A GitHub act speaks as the owner's account (issue 92): his press, never words.
             crate::github_acts::BY_PRESS
+        } else if typed && crate::owner_acts::of(&a.tool).is_some() {
+            // His own act by a card, and DEFCON's acknowledgement or reset: his press, never words.
+            crate::owner_acts::BY_PRESS
+        } else if typed && a.tool == crate::defcon::ack_tool::TOOL {
+            crate::defcon::ack_tool::BY_PRESS
         } else if typed && crate::config_change::words::is_settings_action(a) {
             crate::config_change::words::BY_PRESS
         } else if (typed || who.agent.is_some()) && a.tool == crate::profile_tool::HOLD {

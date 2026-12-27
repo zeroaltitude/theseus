@@ -151,8 +151,10 @@ fn the_card_reads_whole() {
             "- 1 injection: text a session read may be steering it; raised {} (45 min old)",
             t(45)
         ),
-        "Total: 1 hard, 58 soft. Approve closes exactly these. A signal raised after this card stays open, and may \
-         hold the level below 4. It unlocks nothing."
+        "Total: 1 hard, 58 soft. These counts and times are as of this card. Approve acknowledges the hard \
+         signals named here, and closes every soft signal that comes from what DEFCON had read when this card was made, \
+         even if a late result has regrouped them by then. A signal DEFCON had not read yet, though it was recorded \
+         before this card, and one raised after it, stay open and may hold the level below 4. It unlocks nothing."
             .into(),
     ];
     assert_eq!(text, want.join("\n"));
@@ -289,6 +291,144 @@ async fn the_press_closes_what_the_card_covered_and_nothing_raised_after_it() {
         assert_eq!(open_ids(&core), still, "cache lost: {lost}");
         assert_eq!(level(&core), 2);
     }
+}
+
+/// A signal recorded before the card that DEFCON had not read when the card was made: the card does not count it and says
+/// that such a one stays open, the press leaves it open, and the result says so.
+#[tokio::test]
+async fn a_signal_not_read_when_the_card_was_made_stays_open_as_the_card_says() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), reset_call());
+    soft_guarded(&core);
+    let read = open_ids(&core);
+    soft(&core, "ses_unread");
+    let (sid, res, q) = card(&core).await;
+    let body = q.preview.clone().unwrap().body;
+    assert!(
+        body.contains(&format!("Closes {} soft signals:", read.len())),
+        "{body}"
+    );
+    assert!(body.contains("had not read yet"), "{body}");
+    core.defcon_step(now());
+    let unread: Vec<String> = open_ids(&core)
+        .into_iter()
+        .filter(|id| !read.contains(id))
+        .collect();
+    assert_eq!(unread.len(), 1);
+    press(&core, res, &q, true).await;
+    assert_eq!(open_ids(&core), unread);
+    let result = said(&core, &sid).join("\n");
+    assert!(result.contains("not read yet when it was made"), "{result}");
+}
+
+/// A reset beside the owner's marks (`marks.rs`): a notice of the card that he marks wrong before the press is gone already,
+/// so the press closes the rest and names no signal that is not there; a mark not read at the press, and one made after it,
+/// open nothing again; what came after the card stays open until its own mark. The ledger alone says the same at a restart.
+#[tokio::test]
+async fn a_reset_and_the_owners_marks_go_together() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), reset_call());
+    core.defcon_step(now());
+    let notice = |core: &Core, j: &str, ses: &str| {
+        let data = json!({"by": "judge", "for_labels": true, "labels": ["self 93%"], "judgment": j, "session_id": ses});
+        write(core, LedgerKind::ToolNotified, data);
+    };
+    let mark = |core: &Core, j: &str| {
+        let who = "discord:1001 (ana)";
+        let data = json!({"judgment": j, "label": "wrong", "question": null, "source": "operator", "who": who});
+        write(core, LedgerKind::JudgeLabel, data);
+    };
+    let kinds = |core: &Core| -> Vec<String> {
+        core.defcon_step(now());
+        let open = core.runner.defcon.status().open;
+        open.into_iter().map(|s| s.kind).collect()
+    };
+    for (j, ses) in [("jdg_a", "s1"), ("jdg_b", "s1"), ("jdg_c", "s2")] {
+        notice(&core, j, ses);
+    }
+    let hard = two_hard(&core);
+    core.defcon_step(now());
+    let listed = open_ids(&core);
+    assert_eq!(
+        listed.len(),
+        6,
+        "three notices, a pair and two hard: {listed:?}"
+    );
+    let (sid, res, q) = card(&core).await;
+    let body = q.preview.clone().unwrap().body;
+    assert!(body.contains("Total: 2 hard, 4 soft."), "{body}");
+
+    // Between the card and the press: one marked and read, one raised, one marked and not read.
+    mark(&core, "jdg_b");
+    notice(&core, "jdg_d", "s3");
+    core.defcon_step(now());
+    let gone: Vec<String> = {
+        let open = open_ids(&core);
+        listed
+            .iter()
+            .filter(|id| !open.contains(id))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(gone.len(), 2, "the marked notice and its pair: {gone:?}");
+    mark(&core, "jdg_c");
+    press(&core, res, &q, true).await;
+    let row = rows(&core, "defcon.acked").pop().unwrap();
+    let ids = |k: &str| -> Vec<String> { serde_json::from_value(row[k].clone()).unwrap() };
+    assert_eq!(ids("signals").len(), hard.len());
+    assert_eq!(ids("soft").len(), 2, "what was still there: {row}");
+    assert!(ids("soft")
+        .iter()
+        .all(|id| listed.contains(id) && !gone.contains(id)));
+    let result = said(&core, &sid).join("\n");
+    assert!(
+        result.contains("2 hard signals acknowledged, 2 soft closed"),
+        "{result}"
+    );
+    assert_eq!(kinds(&core), ["act_label"], "the one raised after the card");
+    mark(&core, "jdg_a");
+    assert_eq!(kinds(&core), ["act_label"], "a mark opens nothing again");
+    let left = open_ids(&core);
+
+    drop(core);
+    for lost in [false, true] {
+        let core = rig(dir.path(), vec![]);
+        if lost {
+            core.store.delete_meta(super::CACHE_KEY).unwrap();
+        }
+        core.defcon_start(now());
+        assert_eq!(open_ids(&core), left, "cache lost: {lost}");
+        if lost {
+            mark(&core, "jdg_d");
+            assert!(kinds(&core).is_empty(), "closed by its own mark");
+        }
+    }
+}
+
+/// His marks took away all that a card listed, and the level is not normal yet: his press on it still resets the level.
+#[tokio::test]
+async fn a_card_whose_signals_his_marks_took_away_still_resets_the_level() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), reset_call());
+    core.defcon_step(now());
+    write(
+        &core,
+        LedgerKind::ToolNotified,
+        json!({"by": "judge", "for_labels": true, "labels": ["self 93%"], "judgment": "jdg_a", "session_id": "s1"}),
+    );
+    core.defcon_step(now());
+    core.defcon_apply(verdict(2), false, now());
+    let (_, res, q) = card(&core).await;
+    write(
+        &core,
+        LedgerKind::JudgeLabel,
+        json!({"judgment": "jdg_a", "label": "wrong", "question": null, "source": "operator", "who": "ana"}),
+    );
+    core.defcon_step(now());
+    assert!(open_ids(&core).is_empty());
+    assert!(level(&core) < 4, "his mark is no reset");
+    press(&core, res, &q, true).await;
+    assert_eq!(level(&core), 4);
 }
 
 /// An agent's process, a stranger in a channel, and the owner himself in a shared one.
@@ -553,6 +693,38 @@ async fn a_closed_run_of_surprises_does_not_come_back_under_another_id() {
     assert_eq!(s.signals.len(), 1);
     assert_ne!(s.signals[0].id, was[0], "the run ends at another row now");
     assert!(s.open().is_empty(), "{:?}", s.open());
+}
+
+/// The same regrouping between the card and the press: the card says its counts are its own moment's, and the press
+/// closes the run under its new id, since every row of it was recorded before the card.
+#[tokio::test]
+async fn a_run_regrouped_between_the_card_and_the_press_is_closed() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), reset_call());
+    core.defcon_step(now());
+    for id in ["c1", "c2", "c3", "c4"] {
+        let data = json!({"correlation_id": id});
+        write(&core, LedgerKind::ActionOutcomeUnknown, data);
+    }
+    core.defcon_step(now());
+    let was = open_ids(&core);
+    assert_eq!(was.len(), 1);
+    let (sid, res, q) = card(&core).await;
+    let body = q.preview.clone().unwrap().body;
+    assert!(body.contains("as of this card"), "{body}");
+    assert!(body.contains("regrouped"), "{body}");
+    write(
+        &core,
+        LedgerKind::ActionResolved,
+        json!({"correlation_id": "c1", "outcome": "succeeded"}),
+    );
+    core.defcon_step(now());
+    let regrouped = open_ids(&core);
+    assert_eq!(regrouped.len(), 1);
+    assert_ne!(regrouped, was);
+    press(&core, res, &q, true).await;
+    assert!(open_ids(&core).is_empty(), "{:?}", said(&core, &sid));
+    assert_eq!(rows(&core, "defcon.acked")[0]["soft"], json!(regrouped));
 }
 
 /// `theseus defcon ack --reset`: the same reset, judged by the acknowledgement's rule; plain `ack` leaves the soft

@@ -277,6 +277,69 @@ async fn always_answers_the_next_one_and_never_with_something_of_his_own() {
     u.p.card("send");
 }
 
+/// An answer agreed to under his standing yes for answers, not written yet when he ends that yes, is asked about, and goes on
+/// his own yes to its card. One he pressed for himself needs no other.
+#[tokio::test]
+async fn an_answer_an_ended_yes_had_agreed_to_is_asked_again() {
+    for pressed in [false, true] {
+        let u = up(false, |_| {}).await;
+        let core = u.p.r.core.clone();
+        let yes = super::book::Always {
+            id: "grt_1".into(),
+            login: "sailor".into(),
+            root: ROOT.into(),
+            answers: true,
+            ..Default::default()
+        };
+        let put = || core.store.append(&[yes.row().unwrap()]).unwrap();
+        if !pressed {
+            put();
+        }
+        u.p.hub.says(PULL, "keeper", "OWNER", "Is it fast?");
+        u.reads.say("answer", "It reads one file.");
+        // It cannot be written there: halted as it is about to go.
+        let halt = {
+            let core = core.clone();
+            move || drop(core.self_halt(&Default::default(), &owner()).unwrap())
+        };
+        if pressed {
+            u.looks().await;
+            u.p.answer("answer", true);
+            put();
+        }
+        u.p.hub.st().at = Some((format!("GET /repos/{ROOT}/pulls/{PULL}/reviews"), {
+            let left = std::sync::atomic::AtomicUsize::new(if pressed { 1 } else { 2 });
+            Arc::new(move || {
+                use std::sync::atomic::Ordering::SeqCst;
+                if left.fetch_update(SeqCst, SeqCst, |n| n.checked_sub(1)) == Ok(1) {
+                    halt();
+                }
+            })
+        }));
+        if pressed {
+            u.passes().await;
+        } else {
+            u.looks().await;
+        }
+        assert!(u.comments().is_empty());
+        assert!(
+            matches!(u.change().talk.answer, Some((Step::Agreed, _))),
+            "{:?}",
+            u.change().talk
+        );
+        assert!(core.contribute_end_always("grt_1").is_some());
+        core.self_resume(&Default::default(), &owner()).unwrap();
+        u.passes().await;
+        if !pressed {
+            assert!(u.comments().is_empty(), "{:?}", u.comments());
+            u.p.answer("answer", true);
+            u.passes().await;
+        }
+        assert!(u.p.cards().is_empty());
+        assert_eq!(u.comments().len(), 1);
+    }
+}
+
 /// What was asked for comes as one more commit on the same branch and the same pull request, after the whole road and his yes.
 /// Meanwhile a tick of the pipeline leaves its working copy alone.
 #[tokio::test]

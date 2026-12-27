@@ -82,7 +82,9 @@ private main is kept. A change in use that no longer fits stops the build and is
 
 **A standing yes**, for a contributor (`keep`/`propose = "yes"`, or the card's third button, kept in META as `book::Always` for one account, root,
 fork and set of steps) skips a card only when the review that accepted the change was given this very commit whole
-(`self.review.verdict`'s `public`). Else the card asks.
+(`self.review.verdict`'s `public`). Else the card asks. It is asked again (`contribute/yes.rs`) right before the branch goes, before the pull
+request is opened, and before an answer is written: what was agreed to under a yes that he ended since, and has not gone out, comes back
+to him as a card. His own press on a card is no standing yes, and what it agreed to still goes.
 
 **What is public is read from the root itself.** For a contributor `sending::root_main` fetches the root's main from the root's own address
 into a ref of its own; that commit, and not what the checkout calls `origin/main`, decides the parent of what is sent and what the

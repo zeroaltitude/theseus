@@ -25,6 +25,11 @@ fn now() -> u64 {
 
 /// A daemon started from a settings file (so the acts are registered), whose owner is [`OWNER`], answered by `fake`.
 fn rig_with(dir: &Path, fake: Arc<FakeProvider>) -> Arc<Core> {
+    rig_of(dir, fake, |_| {})
+}
+
+/// [`rig_with`], its settings changed by `edit` last.
+fn rig_of(dir: &Path, fake: Arc<FakeProvider>, edit: impl FnOnce(&mut Config)) -> Arc<Core> {
     let root = dir.join("work");
     std::fs::create_dir_all(&root).unwrap();
     let mut cfg = Config::example();
@@ -35,6 +40,7 @@ fn rig_with(dir: &Path, fake: Arc<FakeProvider>) -> Arc<Core> {
     cfg.places.owner = Some(vec![format!("discord:{OWNER}")]);
     cfg.config_file = Some(dir.join("theseus.toml"));
     cfg.index.enabled = false;
+    edit(&mut cfg);
     cfg.validate().unwrap();
     let store = Store::open(&dir.join("store")).unwrap();
     Core::build(crate::rpc::Parts::for_tests(cfg, fake, store)).unwrap()
@@ -323,9 +329,13 @@ struct Asked {
 
 /// A core with the case's item made, and the script that calls for it.
 fn ready(c: &Case) -> (Arc<Core>, Value, tempfile::TempDir) {
+    ready_of(c, |_| {})
+}
+
+fn ready_of(c: &Case, edit: impl FnOnce(&mut Config)) -> (Arc<Core>, Value, tempfile::TempDir) {
     let dir = crate::scratch::tempdir();
     let fake = Arc::new(FakeProvider::scripted(vec![]));
-    let core = rig_with(dir.path(), fake.clone());
+    let core = rig_of(dir.path(), fake.clone(), edit);
     let input = (c.make)(&core);
     fake.script.lock().unwrap().extend([
         Scripted::tools("On it.", &[("t1", c.wire, input.clone())]),
@@ -335,7 +345,11 @@ fn ready(c: &Case) -> (Arc<Core>, Value, tempfile::TempDir) {
 }
 
 async fn asked(c: &Case) -> Asked {
-    let (core, input, _dir) = ready(c);
+    asked_of(c, |_| {}).await
+}
+
+async fn asked_of(c: &Case, edit: impl FnOnce(&mut Config)) -> Asked {
+    let (core, input, _dir) = ready_of(c, edit);
     let sid = session(&core, &format!("dm:{OWNER}"));
     let res = owners_turn(&core, &sid, "do that one").await;
     assert_eq!(
@@ -390,6 +404,11 @@ async fn the_owners_press_does_exactly_what_the_card_said() {
             assert!(p.body.contains(&want), "{}: {want}: {}", c.wire, p.body);
         }
         a.press(true);
+        // A double press: the second is told so, and takes nothing from the first.
+        let id = &a.q.correlation_id;
+        let owner = crate::test_support::owner_cli();
+        let twice = a.core.confirm_action(id, true, None, owner).unwrap_err();
+        assert!(twice.to_string().contains("already approved"), "{twice:#}");
         let result = a.goes_on().await;
         assert!((c.done)(&a.core, &a.input), "{}: {result}", c.wire);
         let got = rows(&a.core, c.row);
@@ -398,6 +417,46 @@ async fn the_owners_press_does_exactly_what_the_card_said() {
             got[0]["by"],
             format!("the CLI by the card of {} (cli)", c.wire)
         );
+    }
+}
+
+/// The first press holds as long as the confirmation it was bound to, on the one clock that ends that confirmation: up to
+/// its end a second press changes nothing, however long the process has run since the first; past it, a second press is a
+/// new one, and the act is that one's.
+#[tokio::test]
+async fn a_second_press_waits_for_the_firsts_confirmation_to_end() {
+    use theseus_protocol::time::move_clock_to;
+    let c = settle();
+    let named = |label: &str| crate::approval::Answerer {
+        label: label.into(),
+        ..crate::test_support::owner_cli()
+    };
+    for past in [false, true] {
+        let a = asked_of(&c, |cfg| cfg.kernel.confirm_ttl_secs = 2).await;
+        let id = &a.q.correlation_id;
+        let press = |label: &str| a.core.confirm_action(id, true, None, named(label));
+        press("first").unwrap();
+        let confirm = |core: &Core| core.kernel.action(id).unwrap().unwrap().confirm.unwrap();
+        let first = confirm(&a.core);
+        if past {
+            move_clock_to(first.expires_at_ms + 1);
+            press("second").unwrap();
+            assert!(confirm(&a.core).expires_at_ms > first.expires_at_ms);
+        } else {
+            // Longer than a confirmation lasts by any other clock, and still before its end by its own.
+            std::thread::sleep(std::time::Duration::from_millis(2_100));
+            move_clock_to(first.expires_at_ms - 1_500);
+            let twice = press("second").unwrap_err();
+            assert!(twice.to_string().contains("already approved"), "{twice:#}");
+            assert_eq!(confirm(&a.core), first, "the first one's, as it was");
+            move_clock_to(first.expires_at_ms - 1_500);
+        }
+        let result = a.goes_on().await;
+        assert!((c.done)(&a.core, &a.input), "{past}: {result}");
+        let by = rows(&a.core, c.row)[0]["by"].to_string();
+        let who = if past { "second" } else { "first" };
+        assert!(by.contains(who), "{by}");
+        theseus_protocol::time::reset_clock();
     }
 }
 
@@ -436,6 +495,17 @@ async fn only_his_own_press_counts() {
             .answer_plain_act(&a.q, "yes", None, crate::test_support::owner_cli())
             .unwrap_err();
         assert!(typed.contains("a yes in words does not count"), "{typed}");
+        // And at the place an answer becomes a decision, whoever calls it.
+        let rides = crate::rpc::Rides {
+            typed: true,
+            ..Default::default()
+        };
+        let owner = crate::test_support::owner_cli();
+        let r = a
+            .core
+            .confirm_action_with(&a.q.correlation_id, true, None, owner, rides);
+        let said = r.unwrap_err().to_string();
+        assert!(said.contains("a yes in words does not count"), "{said}");
         assert_eq!(a.core.pending_confirms(&a.sid).unwrap().len(), 1);
         assert!(!(c.done)(&a.core, &a.input), "{}", c.wire);
         assert!(rows(&a.core, c.row).is_empty(), "{}", c.wire);
@@ -629,6 +699,15 @@ fn amounts_are_exact() {
     ] {
         assert_eq!(crate::owner_acts::dollars(m), says);
     }
+    let most: u64 = 1 << 50;
+    for m in (1..2_000).chain(most - 100_000..=most) {
+        let usd = theseus_kernel::micros_to_usd(m);
+        assert_eq!(theseus_kernel::usd_to_micros(usd), m);
+        assert!(crate::owner_acts::amount_ok(usd));
+    }
+    for usd in [0.0, -1.0, 1e-9, 1e30, f64::NAN, f64::INFINITY] {
+        assert!(!crate::owner_acts::amount_ok(usd), "{usd}");
+    }
 }
 
 /// A reopen with no limit, or one not above what was spent, makes no card and names the figures: the amount is the
@@ -643,6 +722,7 @@ async fn a_reopen_needs_the_owners_limit_above_what_was_spent() {
         (json!(null), "Ask the owner for its new limit"),
         (json!(8.02), "must be above what"),
         (json!(-1), "above zero"),
+        (json!(1e30), "the books can hold"),
     ] {
         let i = json!({"work": input["work"], "limit_usd": limit});
         let got = told(&core, &fake, "budget_reopen", i).await;
@@ -663,6 +743,7 @@ async fn a_settle_needs_the_owners_figure_or_his_forgiveness() {
         (json!({"call": call}), "Ask the owner what it cost"),
         (json!({"call": call, "usd": 1, "forgive": true}), "not both"),
         (json!({"call": call, "usd": 0}), "above zero"),
+        (json!({"call": call, "usd": 1e30}), "the books can hold"),
     ] {
         let got = told(&core, &fake, "spend_settle", i).await;
         assert!(got.contains(says), "{got}");

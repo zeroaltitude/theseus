@@ -145,7 +145,7 @@ impl DefconStatus {
 
 /// `defcon.ack`: the owner's press on the acknowledgement card. It clears the display, and that is all: it locks
 /// nothing and unlocks nothing. `signal` names one open hard signal (or the owner's Lock); `all` acknowledges every
-/// open hard signal the card listed; `reset` closes every open signal, the soft ones too, back to normal.
+/// open hard signal the card listed; `reset` closes every open signal the daemon has read, the soft ones too.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DefconAckParams {

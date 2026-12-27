@@ -4,9 +4,10 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use theseus_protocol::grants::{StandingGrant, KIND_GITHUB, KIND_GROUP};
+use theseus_protocol::grants::{StandingGrant, KIND_CONTRIBUTE, KIND_GITHUB, KIND_GROUP};
 
 use super::{choose, id_ok, when, Answer, Card, OwnerAct, Pressed};
+use crate::config::contribute::Choice;
 use crate::rpc::Core;
 
 pub const TOOL: &str = "grant.end";
@@ -101,6 +102,28 @@ fn look(core: &Core, input: &Value) -> Result<Card, String> {
         KIND_GITHUB => "lets GitHub review acts run without a card",
         _ => "lets Theseus contribute its own fixes without a card",
     };
+    let after = match g.kind.as_str() {
+        KIND_GROUP | KIND_GITHUB => {
+            "what it covered asks again as it did before the grant, from the next call. A call already running is not \
+             stopped, and no other grant changes."
+        }
+        _ => {
+            "what it covered asks again, and so does what was already agreed to under it and has not gone out. What you \
+             approved yourself, on its own card, still goes. What is being sent at that very moment is not stopped, what \
+             went out stays, and no other grant changes."
+        }
+    };
+    // His settings may say the same yes, and this ends no setting.
+    let settings = &core.cfg.contribute;
+    let after = match g.kind == KIND_CONTRIBUTE
+        && settings.keep == Choice::Yes
+        && settings.propose != Choice::Ask
+    {
+        true => format!(
+            "{after} Your settings ([contribute] keep and propose) send fixes with no card too, and go on doing so."
+        ),
+        false => after.to_string(),
+    };
     let scope = scope(core, g);
     let place = match g.session_id.as_str() {
         "" => "everywhere".to_string(),
@@ -109,8 +132,7 @@ fn look(core: &Core, input: &Value) -> Result<Card, String> {
     Ok(Card {
         body: format!(
             "End this standing grant now.\n- grant {id}, which {what}\n- scope: {scope}\n- it holds {place}; {}\nAfter \
-             Approve: what it covered asks again as it did before the grant, from the next call. A call already \
-             running is not stopped, and no other grant changes.",
+             Approve: {after}",
             until(g)
         ),
         facts: json!({"id": id, "kind": g.kind, "session": g.session_id, "scope": scope, "until_ms": g.until_ms}),

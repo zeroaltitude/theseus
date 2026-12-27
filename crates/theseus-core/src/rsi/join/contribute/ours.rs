@@ -16,7 +16,7 @@ use super::offer::{self, End, Up};
 use super::push::Pushed;
 use super::road::{Road, Way};
 use super::sending::{self, Sending, Unfit};
-use super::{Kept, PHASE};
+use super::{yes, Kept, PHASE};
 use crate::fact::rsi_join::{SelfJoinStopped, SelfJoined};
 use crate::rpc::Core;
 use crate::rsi::join::{blocking, git, keel, Run};
@@ -395,7 +395,15 @@ impl Run<'_> {
         let known = (c.pull.as_ref()).or(on.as_ref().and_then(|on| on.pull.as_ref()));
         let known = known.map(|p| p.number);
         let new = c.send != Step::Done;
-        let up = offer::put_up(l, w, &self.place, (&s, &body), (known, c.again.as_deref())).await?;
+        let up = offer::put_up(
+            l,
+            w,
+            &self.place,
+            (&s, &body),
+            (known, c.again.as_deref()),
+            &yes::pressed(),
+        )
+        .await?;
         let root = l.root.clone().unwrap_or_default();
         let held = match up {
             Up::There(p) => {

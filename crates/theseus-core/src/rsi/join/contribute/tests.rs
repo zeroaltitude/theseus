@@ -405,6 +405,37 @@ async fn a_guarded_part_is_not_proposed_and_is_used_only_by_his_press() {
     assert!(p.book().changes[0].built.is_some());
 }
 
+/// Ending a standing yes while another takes its slot: the end waits for the slot, finds its own gone, and says so; the
+/// new one stands.
+#[tokio::test]
+async fn ending_a_standing_yes_never_clears_its_replacement() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let core = &p.r.core;
+    let put = |id: &str| {
+        let a = super::book::Always {
+            id: id.into(),
+            root: "ship/yard".into(),
+            ..Default::default()
+        };
+        core.store.append(&[a.row().unwrap()]).unwrap();
+    };
+    put("grt_a");
+    let slot = super::card::standing();
+    let ender = {
+        let core = core.clone();
+        std::thread::spawn(move || core.grant_end("grt_a", "the owner"))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(!ender.is_finished(), "it waits for the slot");
+    put("grt_b");
+    drop(slot);
+    assert!(ender.join().unwrap().is_none());
+    let left = super::book::Always::all(&core.store).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, "grt_b");
+    assert!(crate::test_support::rows(core, "grant.ended").is_empty());
+}
+
 /// "Always" on the card: the next change goes with no card, because its review read the very text that is public. It
 /// is listed, and ended.
 #[tokio::test]
@@ -464,6 +495,183 @@ async fn always_covers_the_next_change_until_it_is_ended() {
         (1, 2),
         "it asks again"
     );
+}
+
+/// A second change agreed to under "always" and cut off on its way: its branch is up where `half`, and its pull request
+/// too where `whole`.
+async fn cut_off_under_always(half: bool, whole: bool) -> Port {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let core = p.r.core.clone();
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let c = p.card("send");
+    let g = GrantAnswer {
+        pattern: c.grant_offer.unwrap().pattern,
+    };
+    core.confirm_granting(&c.correlation_id, None, owner_in_dm(), &g)
+        .unwrap();
+    p.pass().await;
+    assert_eq!(p.hub.st().pulls.len(), 1);
+    let two = [
+        ("fix.sh", "echo coiled\n"),
+        ("tests/coil.sh", "[ \"$(bash fix.sh)\" = coiled ]\n"),
+    ];
+    p.r.seed("coil-the-ropes", &two, SONNET);
+    p.hub.st().fail_post = half && !whole;
+    p.hub.st().lose_post = whole;
+    p.pass().await;
+    assert!(p.cards().is_empty(), "no card: it went by the standing yes");
+    p
+}
+
+fn end_the_yes(core: &Core) {
+    let id = core.grants_list().grants[0].id.clone();
+    core.grant_end(&id, "the owner").unwrap();
+}
+
+/// He ends his standing yes while a change agreed to under it is not sent yet: nothing of it goes out, what was up of it is
+/// taken away, and he is asked. His own yes to that card then sends it.
+#[tokio::test]
+async fn what_an_ended_yes_had_agreed_to_is_asked_again() {
+    let p = cut_off_under_always(true, false).await;
+    assert_eq!((p.fork_branches().len(), p.hub.st().pulls.len()), (2, 1));
+    assert_eq!(p.book().changes[1].send, Step::Agreed);
+    end_the_yes(&p.r.core);
+    p.pass().await;
+    assert_eq!(
+        (p.fork_branches().len(), p.hub.st().pulls.len()),
+        (1, 1),
+        "{}",
+        p.told()
+    );
+    p.card("send");
+    p.answer("send", true);
+    p.pass().await;
+    assert_eq!((p.fork_branches().len(), p.hub.st().pulls.len()), (2, 2));
+}
+
+/// The card that ends such a yes says what follows: what was agreed to and is not out asks again, his own press stands, and
+/// settings that say the same yes go on.
+#[tokio::test]
+async fn the_card_that_ends_a_standing_yes_says_what_follows() {
+    for settings in [false, true] {
+        let p = port(|c| {
+            if settings {
+                (c.contribute.keep, c.contribute.propose) = (Choice::Yes, Choice::Yes);
+            }
+        })
+        .await;
+        let core = &p.r.core;
+        let yes = super::book::Always {
+            id: "grt_1".into(),
+            root: ROOT.into(),
+            ..Default::default()
+        };
+        core.store.append(&[yes.row().unwrap()]).unwrap();
+        let end = crate::owner_acts::grant::END;
+        let body = (end.look)(core, &json!({"id": "grt_1"})).unwrap().body;
+        for want in [
+            "so does what was already agreed to under it and has not gone out",
+            "What you approved yourself, on its own card, still goes",
+            "being sent at that very moment is not stopped",
+        ] {
+            assert!(body.contains(want), "{want}: {body}");
+        }
+        assert_eq!(body.contains("Your settings"), settings, "{body}");
+    }
+}
+
+/// What went out while the yes stood, and whose answer alone was lost, is followed and not asked about.
+#[tokio::test]
+async fn what_was_out_before_the_yes_ended_stays() {
+    let p = cut_off_under_always(true, true).await;
+    assert_eq!(p.hub.st().pulls.len(), 2);
+    assert_eq!(p.book().changes[1].send, Step::Agreed);
+    end_the_yes(&p.r.core);
+    p.pass().await;
+    assert!(p.cards().is_empty());
+    assert_eq!((p.fork_branches().len(), p.hub.st().pulls.len()), (2, 2));
+    assert_eq!(p.book().changes[1].send, Step::Done);
+}
+
+/// His own press on the very card is not the standing yes: that one ended, what he pressed for still goes.
+#[tokio::test]
+async fn his_own_press_outlives_the_yes_given_with_it() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let c = p.card("send");
+    let g = GrantAnswer {
+        pattern: c.grant_offer.unwrap().pattern,
+    };
+    p.r.core
+        .confirm_granting(&c.correlation_id, None, owner_in_dm(), &g)
+        .unwrap();
+    p.hub.st().fail_post = true;
+    p.pass().await;
+    assert_eq!(p.book().changes[0].send, Step::Agreed);
+    end_the_yes(&p.r.core);
+    p.pass().await;
+    assert!(p.cards().is_empty());
+    assert_eq!(p.hub.st().pulls.len(), 1);
+}
+
+/// The yes ends while the pass that rests on it is on its way: asked right before each thing that goes out, nothing more
+/// does, and the next pass takes what is up away and asks him.
+#[tokio::test]
+async fn a_yes_that_ends_during_the_pass_stops_it() {
+    for branch_is_up in [false, true] {
+        let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+        let core = p.r.core.clone();
+        let yes = super::book::Always {
+            id: "grt_1".into(),
+            login: "sailor".into(),
+            root: ROOT.into(),
+            fork: FORK.into(),
+            propose: true,
+            answers: false,
+        };
+        core.store.append(&[yes.row().unwrap()]).unwrap();
+        let ends = {
+            let core = core.clone();
+            move || drop(core.grant_end("grt_1", "the owner"))
+        };
+        let ender = match branch_is_up {
+            // As GitHub is asked what there is, before the branch goes.
+            false => {
+                let pulls = format!("GET /repos/{ROOT}/pulls");
+                p.hub.st().at = Some((pulls, Arc::new(ends)));
+                None
+            }
+            // Between the branch and its pull request: the fork holds the push until the yes has ended.
+            true => {
+                let (hook, dir) = (p.fork.join("hooks/post-receive"), p.fork.clone());
+                std::fs::create_dir_all(p.fork.join("hooks")).unwrap();
+                let wait = "#!/bin/sh\ntouch came\nwhile [ ! -e go ]; do sleep 0.05; done\n";
+                std::fs::write(&hook, wait).unwrap();
+                let run = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+                std::fs::set_permissions(&hook, run).unwrap();
+                Some(std::thread::spawn(move || {
+                    while !dir.join("came").exists() {
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                    ends();
+                    std::fs::write(dir.join("go"), "").unwrap();
+                }))
+            }
+        };
+        p.r.seed("trim-the-sails", PROVED, SONNET);
+        p.pass().await;
+        if let Some(e) = ender {
+            e.join().unwrap();
+        }
+        assert!(core.grants_list().grants.is_empty());
+        let there = (p.fork_branches().len(), p.hub.st().pulls.len());
+        assert_eq!(there, (usize::from(branch_is_up), 0), "{}", p.told());
+        p.pass().await;
+        assert!(p.fork_branches().is_empty() && p.hub.st().pulls.is_empty());
+        p.card("send");
+    }
 }
 
 /// An agent's process never says yes, by either button.

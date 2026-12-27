@@ -4,7 +4,7 @@
 //! when the owner's own typed input started it), or, when the turn had read outside text and the
 //! call was asked first, the owner's own yes to the hold's card. A continuation is offered
 //! nothing to read an owner's message from (`chat_acts::Board::offered`, by design), so the yes
-//! is kept at the answer (`Board::keep_yes`, the answerer `confirm_action` judged) and taken
+//! is kept at the answer (`Board::keep_yes_until_bound`, the answerer `confirm_action` judged) and taken
 //! here, once. What acts is what the card showed: the profile is read from the plan the card
 //! was made from (the action's proposal), never from what the model says after the card.
 
