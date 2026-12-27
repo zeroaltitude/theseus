@@ -357,15 +357,11 @@ impl ToolRuntime {
         input: &Value,
     ) -> (Option<UndoVerdict>, Option<AtWork>) {
         // A GitHub act carries its inverse, another act: code says so, and the pack is not asked
-        // (issue 92).
-        if let Some(v) = crate::github_acts::undo_verdict(tool.name()) {
-            return (Some(v), None);
-        }
-        // A message to a task of this conversation's loses nothing that a second one could not mend (build 306).
-        if tool.name() == crate::task::MESSAGE {
-            if let Some(v) = crate::task_message::undo_verdict(tc, input) {
-                return (Some(v), None);
-            }
+        // (issue 92). A message among his own tasks loses nothing that a second one could not mend (build 306).
+        let by_code = crate::github_acts::undo_verdict(tool.name())
+            .or_else(|| crate::task_message::undo_verdict(tool.name()));
+        if by_code.is_some() {
+            return (by_code, None);
         }
         let Some(judge) = self.judge.get().filter(|j| j.undo_on(tc.session_id)) else {
             return (None, None);

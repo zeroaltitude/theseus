@@ -419,17 +419,15 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
     })
 }
 
-/// The undo pack's verdict for a message, decided by code (build 306): it goes to a task of this conversation's own, in the
-/// house, changes nothing but what that task reads next, and a second message corrects the first. So it is not held, and he is
-/// told of it as of any call. None where it names no task this session may write to: the call says so itself.
-pub(crate) fn undo_verdict(
-    tc: &TurnCtx<'_>,
-    input: &Value,
-) -> Option<crate::judge::undo::UndoVerdict> {
-    let to = input_of(input).ok()?.to;
-    receiver(tc, &to).ok()?;
-    Some(crate::judge::undo::UndoVerdict {
-        judgment: "code:task-message".into(),
+/// What says that a message can be undone: code, not a pack.
+const JUDGMENT: &str = "code:task-message";
+
+/// The undo pack's verdict for `tool` when it is `task.message`, decided by code (build 306), and none for any other. A message
+/// goes to a task among those of the same conversation, whoever sends it: it stays in the house, changes nothing but what that
+/// task reads next, and a second one corrects the first. So it is never held, and he is told of it as of any call.
+pub(crate) fn undo_verdict(tool: &str) -> Option<crate::judge::undo::UndoVerdict> {
+    (tool == crate::task::MESSAGE).then(|| crate::judge::undo::UndoVerdict {
+        judgment: JUDGMENT.into(),
         says: crate::judge::undo::Says::Reversible,
         shape: None,
         sends: None,

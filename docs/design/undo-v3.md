@@ -130,6 +130,7 @@ replayed.
 - An answer split between the two irreversible answers, each under the bar, still lets the call run. That is the
   pack's fail-open rule, kept here deliberately (`judge/undo.rs`).
 - **A message to a task is not asked about** (build 306). `task.message` reaches only tasks of the same conversation, in
-  the house, and a second message mends the first, so code says it can be undone before the pack is asked
+  the house, whether that conversation or one of its tasks sends it, and a second message mends the first, so code says it
+  can be undone before the pack is asked
   (`task_message::undo_verdict`, as `github_acts::undo_verdict`). The pack had held three in a fortnight. The pack's
   text is as it was.
