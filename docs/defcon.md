@@ -134,12 +134,13 @@ A hard signal never decays.
   changed since (a signal raised after the press) can only worsen it. It writes `defcon.acked`.
   Soft signals stay open after it, so on a soft Guarded it lasts only until that reading: 2 to 3, and back to 2 if the
   judge reads the same signals the same way.
-- **Reset to normal** closes everything: every open hard signal is acknowledged and every open soft one closed, and
-  the level is 4. Two ways, one press rule: in the owner's private conversation he asks, and Theseus raises a card
+- **Reset to normal** closes everything DEFCON has read: every open hard signal is acknowledged and every open soft one
+  closed, and with no other open the level is 4. Two ways, one press rule: in the owner's private conversation he asks, and Theseus raises a card
   (`defcon_ack` with `reset: true`); in his own terminal, `theseus defcon ack --reset`. The card says the level before
   and after, names each hard signal, and counts the soft ones by kind with the times of the oldest and the newest. It
-  is frozen when made, and Approve closes what was recorded up to it (its counts are that moment's). A signal raised
-  after it stays open, and may hold the level below 4; the judge then reads only what is left. Decline changes
+  is frozen when made, and Approve closes what DEFCON had read by then (its counts are that moment's). A signal DEFCON
+  had not read yet, though it was recorded before the card, stays open, and so does one raised after it; either may hold
+  the level below 4. The terminal's reset closes what DEFCON has read at the press. The judge then reads only what is left. Decline changes
   nothing. There is no card when nothing is open at 4, or while the level cannot be computed. A reading of the judge that was under way at the press moves
   nothing: it read signals now closed. It writes `defcon.acked` with `reset`, the ids it closed (`signals` hard,
   `soft` soft) and `soft_through`, the ledger position that bounds the soft ones; a start reads the bound back from

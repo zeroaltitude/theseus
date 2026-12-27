@@ -180,8 +180,8 @@ impl Tool for Ack {
         "Reset DEFCON to normal, or acknowledge its open hard signals, for the owner, in his own private \
          conversation. He gets a card that names every hard signal it covers (its kind, what it means, when it was \
          raised) and the total; his own press of Approve is the act, and Decline changes nothing. With `reset: true`, \
-         everything open: DEFCON goes back to 4 (normal, nominal), the hard signals acknowledged and the soft ones \
-         closed; use it when he asks to reset or clear DEFCON. Without it, hard signals alone: with `signal`, that \
+         everything DEFCON had read when the card was made: the hard signals acknowledged and the soft ones closed, back \
+         to 4 (normal, nominal) unless one it had not read is open; use it when he asks to reset or clear DEFCON. Without it, hard signals alone: with `signal`, that \
          one, else every one raised before the card; soft ones stay open and may raise the level again. It locks and \
          unlocks nothing. Not in a task or a shared place."
     }
@@ -191,7 +191,7 @@ impl Tool for Ack {
             "type": "object",
             "properties": {
                 "signal": {"type": "string", "description": "One open hard signal's id, kind@position (such as signing_refused@1208469), as `theseus defcon` or a card lists it. Default: every open hard signal."},
-                "reset": {"type": "boolean", "description": "Reset DEFCON to 4 (normal): every open signal raised before the card, soft ones included. Not with `signal`."}
+                "reset": {"type": "boolean", "description": "Reset DEFCON to 4 (normal): every open signal DEFCON had read when the card was made, soft ones included. Not with `signal`."}
             },
             "additionalProperties": false
         })

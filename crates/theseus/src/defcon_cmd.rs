@@ -28,7 +28,8 @@ pub enum DefconCmd {
         signal: Option<String>,
         #[arg(long)]
         all: bool,
-        /// Back to 4 (normal): acknowledge every open hard signal and close every open soft one.
+        /// Back to 4 (normal): acknowledge every open hard signal and close every open soft one, of those DEFCON has
+        /// read. One it has not read yet stays open and may hold the level below 4.
         #[arg(long, conflicts_with_all = ["signal", "all"])]
         reset: bool,
     },
@@ -180,7 +181,8 @@ pub fn history_lines(steps: &[DefconStep], now: u64) -> Vec<String> {
 fn acked_lines(a: &Acked, asked_reset: bool) -> Vec<String> {
     let mut out = match &a.reset {
         Some(r) => vec![format!(
-            "Reset DEFCON from {} to {}: {} hard acknowledged, {} soft closed (it unlocked nothing).",
+            "Reset DEFCON from {} to {}: {} hard acknowledged, {} soft closed, all that DEFCON had read (it unlocked nothing). One it had \
+             not read yet stays open.",
             r.from,
             a.level,
             a.acked.len(),
@@ -316,7 +318,8 @@ mod tests {
         );
         assert_eq!(
             l,
-            "Reset DEFCON from 2 to 4: 1 hard acknowledged, 58 soft closed (it unlocked nothing)."
+            "Reset DEFCON from 2 to 4: 1 hard acknowledged, 58 soft closed, all that DEFCON had read (it unlocked nothing). \
+             One it had not read yet stays open."
         );
         let l = say(json!({"acked": [], "level": 3}), true);
         assert!(l.contains("does not know `--reset`"), "{l}");

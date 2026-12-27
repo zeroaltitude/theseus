@@ -152,9 +152,9 @@ fn the_card_reads_whole() {
             t(45)
         ),
         "Total: 1 hard, 58 soft. These counts and times are as of this card. Approve acknowledges the hard \
-         signals named here, and closes every soft signal that comes from what was recorded up to this card, even if a \
-         late result has regrouped them by then. A signal raised after this card stays open, and may hold the level \
-         below 4. It unlocks nothing."
+         signals named here, and closes every soft signal that comes from what DEFCON had read when this card was made, \
+         even if a late result has regrouped them by then. A signal DEFCON had not read yet, though it was recorded \
+         before this card, and one raised after it, stay open and may hold the level below 4. It unlocks nothing."
             .into(),
     ];
     assert_eq!(text, want.join("\n"));
@@ -291,6 +291,34 @@ async fn the_press_closes_what_the_card_covered_and_nothing_raised_after_it() {
         assert_eq!(open_ids(&core), still, "cache lost: {lost}");
         assert_eq!(level(&core), 2);
     }
+}
+
+/// A signal recorded before the card that DEFCON had not read when the card was made: the card does not count it and says
+/// that such a one stays open, the press leaves it open, and the result says so.
+#[tokio::test]
+async fn a_signal_not_read_when_the_card_was_made_stays_open_as_the_card_says() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), reset_call());
+    soft_guarded(&core);
+    let read = open_ids(&core);
+    soft(&core, "ses_unread");
+    let (sid, res, q) = card(&core).await;
+    let body = q.preview.clone().unwrap().body;
+    assert!(
+        body.contains(&format!("Closes {} soft signals:", read.len())),
+        "{body}"
+    );
+    assert!(body.contains("had not read yet"), "{body}");
+    core.defcon_step(now());
+    let unread: Vec<String> = open_ids(&core)
+        .into_iter()
+        .filter(|id| !read.contains(id))
+        .collect();
+    assert_eq!(unread.len(), 1);
+    press(&core, res, &q, true).await;
+    assert_eq!(open_ids(&core), unread);
+    let result = said(&core, &sid).join("\n");
+    assert!(result.contains("not read yet when it was made"), "{result}");
 }
 
 /// An agent's process, a stranger in a channel, and the owner himself in a shared one.
