@@ -164,9 +164,10 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
     his notify place with a Stop, and the work goes on. At ten times the budget it stops and asks, just before the
     kernel's hard multiple would end the task. `Pursuit::told`, written in the notice's own frame, is the highest
     multiple he was told of, so a restart neither repeats nor skips one;
-  - *a sum he named* (in his yes, or typed as the task's budget on a page) is a limit he set: nothing is told on the way,
-    and it stops and asks there. His sum outranks the call's `budget_usd`. A record from before this build is read from
-    his yes;
+  - *a sum he set* (named in his yes, typed as the task's budget on a page, or accepted on a budget's card) is a limit:
+    nothing is told on the way, and it stops and asks there. His sum outranks the call's `budget_usd`, and is read from
+    his whole message, whatever the model quoted (`pursuit::his_sum`). A record from before this build stops at its
+    budget as it did until the start has read whose it is (`pursuit::whose_sum`);
   - *where limits ask* (`spend_limit_mode = "ask"`) every budget asks, as before.
   The question says what was spent, what may be, and what each answer does, once: "it has spent $39.10 of the $40.00
   you allowed it, and its next step could pass that. Go on lets it spend up to $50.00; Stop ends it." Go on adds $10 to

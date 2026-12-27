@@ -286,16 +286,13 @@ pub struct Pursuit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lane: Option<String>,
     pub budget_micros: u64,
-    /// Whether the budget is a sum he named, where the work stops and asks. A record from before build 304 says
-    /// nothing, and is read from his yes ([`Pursuit::is_his`]).
+    /// Whether the budget is a sum he set, where the work stops and asks. A record from before build 304 says
+    /// nothing, and stops there as it did, until the start has read whose sum it is ([`catch_up`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub his: Option<bool>,
     /// The highest multiple of the budget he was told of.
     #[serde(default)]
     pub told: u64,
-    /// For a question about money: the most it might spend when it asked.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub asked_at_micros: Option<u64>,
     pub opened_ms: u64,
     #[serde(default)]
     pub state: State,
@@ -322,7 +319,8 @@ pub struct Pursuit {
     /// Failed turns tried again in a row (1, 5 and 15 minutes out).
     #[serde(default)]
     pub retries: u32,
-    /// What the open question asks about: `budget`, `stall`, `day` or `failed`.
+    /// What the open question asks about: `budget`, `stall`, `day` or `failed`; `set` once he set the budget himself
+    /// while it asked about it ([`Pursuit::set`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asked_for: Option<String>,
     /// The adviser's last course, for the next turn's note.
@@ -359,10 +357,18 @@ impl Pursuit {
         self.state != State::Ended
     }
 
-    /// Whether its budget is a sum the owner named.
+    /// Whether its budget is a sum the owner set.
     pub fn is_his(&self) -> bool {
-        self.his
-            .unwrap_or_else(|| named_sum(&self.yes.quote).is_some())
+        self.his.unwrap_or(true)
+    }
+
+    /// He set the budget to `to`, typed on a page or accepted on a card: a limit he set, which the multiples told of
+    /// the last one say nothing of, and which no Go on raises by itself.
+    pub fn set(&mut self, to: u64) {
+        (self.budget_micros, self.his, self.told) = (to, Some(true), 0);
+        if self.asked_for.as_deref() == Some("budget") {
+            self.asked_for = Some("set".into());
+        }
     }
 
     /// Where it stops and asks: at a sum he named, at its budget where its execution `e`'s limit asks, else at the
@@ -478,10 +484,16 @@ pub fn named_sum(quote: &str) -> Option<f64> {
     crate::task_graph::budget::figures(quote).first().copied()
 }
 
-/// The sum the owner set for the work: a bound his whole `message` states ("$40 at most"), which the model may have
-/// left out of its quote, else a sum in the words quoted. A limit he set is never lost to how he was quoted.
+/// The sum the owner set for the work: a bound his whole `message` states ("$40 at most"), else a sum in the words
+/// quoted, else the one sum his message names. A limit he set is never lost to how the model quoted him; a sum he only
+/// spoke of, taken for one, makes the work ask him sooner, and never spend more.
 pub fn his_sum(quote: &str, message: &str) -> Option<f64> {
-    crate::task_graph::budget::bounded(message).or_else(|| named_sum(quote))
+    use crate::task_graph::budget::{bounded, figures};
+    let only = || match figures(message)[..] {
+        [one] => Some(one),
+        _ => None,
+    };
+    bounded(message).or_else(|| named_sum(quote)).or_else(only)
 }
 
 /// Why an opening is refused, before anything is written: the limits, and a
@@ -799,6 +811,19 @@ pub fn catch_up(
             store.append(&[p.record()?])?;
             continue;
         }
+        if p.his.is_none() {
+            let his = whose_sum(store, &p)?;
+            // Under the task's lock, against the record as it stands, as each of its writers.
+            let _lock = store.lock_task(&p.record);
+            let Some(now) = read(store, &p.session)?.filter(Pursuit::is_open) else {
+                continue;
+            };
+            p = now;
+            if p.his.is_none() && his.is_some() {
+                p.his = his;
+                store.append(&[p.record()?])?;
+            }
+        }
         if p.state != State::InProgress {
             continue;
         }
@@ -821,6 +846,42 @@ pub fn catch_up(
         woke += 1;
     }
     Ok(woke)
+}
+
+/// Whether the budget of a pursuit from before build 304 is a sum he set: his yes names one, or its task's limit was
+/// changed since it began, which only he may do. None while the ledger's index cannot say.
+fn whose_sum(store: &Store, p: &Pursuit) -> anyhow::Result<Option<bool>> {
+    if named_sum(&p.yes.quote).is_some() {
+        return Ok(Some(true));
+    }
+    let mut before = None;
+    loop {
+        let page = theseus_store::Page {
+            kind: kinds::LEDGER,
+            tags: vec![theseus_store::pages::ledger_kind("budget.limit_changed")],
+            after: None,
+            before,
+            since_ms: Some(p.opened_ms),
+            until_ms: None,
+            limit: 256,
+        };
+        let Some(got) = store.ledger_page(&page)? else {
+            return Ok(None);
+        };
+        let rows = got
+            .records
+            .iter()
+            .filter_map(|r| r.decode::<crate::ledger::LedgerRow>().ok());
+        for r in rows {
+            if r.session_id.as_deref() == Some(p.session.as_str()) {
+                return Ok(Some(true));
+            }
+        }
+        match (got.more, got.first) {
+            (true, Some(first)) => before = Some(first),
+            _ => return Ok(Some(false)),
+        }
+    }
 }
 
 impl crate::rpc::Core {
@@ -887,7 +948,7 @@ pub fn closed_elsewhere(
 }
 
 /// The budget his Go on gives the pursuit `p` of execution `e`, when it waits because of money: none when it waits for
-/// something else, or when he gave it more room himself since it asked.
+/// something else, or when he set the budget himself since it asked.
 pub fn raise(
     p: &Pursuit,
     k: &theseus_kernel::Kernel,
@@ -896,9 +957,7 @@ pub fn raise(
     if p.state != State::WaitingHuman || p.asked_for.as_deref() != Some("budget") {
         return None;
     }
-    let b = p.bound(k, e)?;
-    let roomier = p.asked_at_micros.is_some_and(|at| b.at > at);
-    (!roomier).then(|| p.more(&b, e.budget.spent_micros))
+    Some(p.more(&p.bound(k, e)?, e.budget.spent_micros))
 }
 
 /// The owner let a waiting pursuit go on (Go on, ▶️, `task.resume`): in the
@@ -924,7 +983,7 @@ pub fn resumed(
         p.today = 0;
     }
     (p.state, p.question, p.asked_for) = (State::InProgress, None, None);
-    (p.idle, p.retries, p.asked_at_micros) = (0, 0, None);
+    (p.idle, p.retries) = (0, 0);
     let r = p.record()?;
     Ok(Some((p, r)))
 }
@@ -982,23 +1041,58 @@ mod tests {
             assert_eq!(his_sum("Please do", his), Some(40.0), "{his}");
         }
         assert_eq!(his_sum("Please do, $40", "Please do, $40"), Some(40.0));
+        // Quoted without its sum, or with no word that makes it a bound: still his.
+        assert_eq!(his_sum("Please do", "Please do, $40"), Some(40.0));
         assert_eq!(
-            his_sum("Please do", "Please do. The $12 charge is odd."),
-            None
+            his_sum("Please do", "Please do. It was $12 here and $15 there."),
+            None,
+            "two sums, and none of them a bound"
         );
         assert_eq!(his_sum("Please do", "Please do"), None);
     }
 
-    /// A record from before build 304 says nothing of whose sum its budget is: his yes says it.
+    /// A record from before build 304 says nothing of whose sum its budget is: it stops there as it did, until the
+    /// start has read it. His yes names it, or he changed it since; else it is none of his.
     #[test]
-    fn an_older_records_named_sum_stays_a_limit() {
+    fn an_older_records_sum_is_read_once_after_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
+        let mut plain = p("ses_dm", 1);
+        plain.yes.quote = "Please do".into();
+        assert!(plain.is_his(), "unread, it stops where it did");
+        let mut changed = p("ses_dm", 2);
+        changed.yes.quote = "Please do".into();
+        let row = crate::ledger::LedgerRow::new(
+            theseus_protocol::LedgerKind::BudgetLimitChanged,
+            Some(&changed.session),
+            None,
+            serde_json::json!({"limit_usd": 8.0}),
+        );
+        store.append_ledger(&row).unwrap();
+        let mut named = p("ses_dm", 3);
+        named.yes.quote = "Please do, $40".into();
+        let read = |q: &Pursuit| whose_sum(&store, q).unwrap();
+        assert_eq!(read(&plain), Some(false));
+        assert_eq!(read(&changed), Some(true));
+        assert_eq!(read(&named), Some(true));
+    }
+
+    /// A budget he sets himself while the work asks about it is what he set: Go on raises it no more.
+    #[test]
+    fn a_budget_he_sets_is_a_limit_that_go_on_does_not_raise() {
         let mut q = p("ses_dm", 1);
-        q.yes.quote = "Please do, $40".into();
-        assert!(q.is_his());
-        q.yes.quote = "Please do".into();
-        assert!(!q.is_his());
-        q.his = Some(true);
-        assert!(q.is_his());
+        (q.state, q.told, q.his) = (State::WaitingHuman, 9, Some(false));
+        q.asked_for = Some("budget".into());
+        q.set(39_000_000);
+        assert_eq!((q.budget_micros, q.told, q.is_his()), (39_000_000, 0, true));
+        assert_eq!(q.asked_for.as_deref(), Some("set"));
+        q.asked_for = Some("day".into());
+        q.set(50_000_000);
+        assert_eq!(
+            q.asked_for.as_deref(),
+            Some("day"),
+            "another question stays"
+        );
     }
 
     /// What Go on gives is always more than was spent, by $10 of room at least.
@@ -1078,6 +1172,7 @@ mod tests {
     fn the_header_says_do_not_ask_again() {
         let mut q = p("ses_dm", 1);
         q.yes.quote = "Please do".into();
+        q.his = Some(false);
         q.budget_micros = 25_000_000;
         let h = header(&q);
         assert!(h.contains("Don't ask whether to start or continue"), "{h}");
@@ -1091,7 +1186,7 @@ mod tests {
                 && !his.contains("stops nothing"),
             "{his}"
         );
-        q.his = None;
+        q.his = Some(false);
         // A note the model acts on says whose it is, in the shared words.
         assert!(
             h.ends_with(&format!("{}]", crate::content::NOT_FOR_THE_PERSON)),

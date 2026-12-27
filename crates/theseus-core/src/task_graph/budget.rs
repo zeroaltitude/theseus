@@ -232,7 +232,8 @@ fn follow_pursuit(
     };
     if let Ok(Some(mut p)) = crate::pursuit::read(tc.store, sess) {
         if p.is_open() {
-            (p.budget_micros, p.told) = (to, 0);
+            // The figure he accepted on the card is a limit he set (build 304).
+            p.set(to);
             done.records.push(p.record().map_err(|e| format!("{e:#}"))?);
         }
     }

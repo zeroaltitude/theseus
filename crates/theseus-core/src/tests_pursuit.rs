@@ -699,7 +699,6 @@ async fn at_ten_times_its_budget_it_stops_and_asks() {
     .await;
     said(&r, "of the $7.00 it may spend, 10 times its budget").await;
     assert_eq!(read().asked_for.as_deref(), Some("budget"));
-    assert_eq!(read().asked_at_micros, Some(7_000_000));
     assert_eq!(task_calls(&r), 1, "the next call could have passed it");
     assert!(
         rows(&r.core, "task.ended").is_empty(),
@@ -770,7 +769,7 @@ async fn the_sum_he_names_is_the_limit_whatever_the_call_asks_for() {
     r.core
         .task_budget(
             &theseus_protocol::ops::TaskBudgetParams {
-                task: p.session.clone(),
+                task: p.session,
                 limit_usd: 9.0,
                 author: None,
                 discord: None,
@@ -919,4 +918,44 @@ async fn a_call_that_could_pass_the_budget_is_not_made() {
         rows(&r.core, "task.ended").is_empty(),
         "it waits; it does not report"
     );
+}
+
+/// Review 1 of build 304: a budget he sets while the work waits because of money is what he set. Go on goes on with it,
+/// and raises nothing; the task's own limit and the pursuit's move in one frame.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_budget_he_sets_while_it_waits_is_kept_as_he_set_it() {
+    let r = rig(true, |_| {});
+    let p = went_ahead(&r, "tenfold").await;
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(&r, &p, "it waits on its budget", || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    let frames = theseus_store::frames_written_here();
+    let set = r
+        .core
+        .task_budget(
+            &theseus_protocol::ops::TaskBudgetParams {
+                task: p.session.clone(),
+                limit_usd: 30.0,
+                author: None,
+                discord: None,
+            },
+            &cli(),
+        )
+        .unwrap();
+    assert_eq!(
+        theseus_store::frames_written_here(),
+        frames + 1,
+        "one frame"
+    );
+    assert!(set.note.contains("waits on you still"), "{}", set.note);
+    r.model.mode("yes");
+    r.core.task_hold(&p.session, false, &cli()).unwrap();
+    let on = read();
+    assert_eq!(
+        (on.state, on.budget_micros, on.is_his()),
+        (State::InProgress, 30_000_000, true)
+    );
+    assert_eq!(exec(&r, &p).budget.limit_micros, 30_000_000);
 }

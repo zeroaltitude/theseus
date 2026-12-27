@@ -215,7 +215,6 @@ impl TurnRunner {
         let stops = matches!(r.course, Some(Course::Stop(_)));
         let ask = question_of(&p, over, idle, stops);
         if let Some((question, why)) = ask {
-            p.asked_at_micros = over.map(|(b, ..)| b.at);
             self.pursuit_waits(t, p, &question, why);
             return;
         }
@@ -480,7 +479,6 @@ impl TurnRunner {
     /// he was told of is kept in the pursuit's record, in the notice's own frame, so a restart tells nothing twice and
     /// skips nothing.
     pub(super) fn pursuit_told(
-        &self,
         t: &mut Turn<'_>,
         e: &theseus_kernel::Execution,
         session: &SessionRecord,

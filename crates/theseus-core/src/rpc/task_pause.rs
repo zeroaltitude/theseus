@@ -109,6 +109,8 @@ impl Core {
         // that read the task before it parked, cleared the hold, and woke
         // nothing was this race. A resume landing first is seen by the turn's
         // end (`end_and_wake`), which reads the hold in the same lock.
+        // A pursuit's record is written under its task's lock, before the execution's, as a cancel's is.
+        let _lock = self.pursuit_lock(&id)?;
         if !on {
             self.pursuit_raised(&session_id, found, by);
         }

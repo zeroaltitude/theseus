@@ -72,17 +72,18 @@ impl Core {
         let e = crate::task::resolve(&tasks, &p.task).map_err(crate::task::NoSuchTask)?;
         let sid = e.session_id.clone();
         let by = format!("task.budget by {}", who.label);
-        let c = self.kernel.change_task_limit(&e.id, to, &by)?;
-        let mut waits = false;
-        if let Some(mut pursuit) = crate::pursuit::read(&self.store, &sid)?.filter(|p| p.is_open())
-        {
-            waits = pursuit.state == crate::pursuit::State::WaitingHuman;
-            // A sum he names is a limit he set: the work stops and asks there (build 304).
-            if pursuit.budget_micros != to || !pursuit.is_his() {
-                (pursuit.budget_micros, pursuit.his, pursuit.told) = (to, Some(true), 0);
-                self.store.append(&[pursuit.record()?])?;
-            }
-        }
+        // The pursuit is read and written under its task's lock, as each of its writers holds it, and in the frame that
+        // moves the task's limit: a sum he names is a limit he set, and the work stops and asks there (build 304).
+        let _lock = self.pursuit_lock(&e.id)?;
+        let pursuit = crate::pursuit::read(&self.store, &sid)?.filter(|p| p.is_open());
+        let waits =
+            (pursuit.as_ref()).is_some_and(|p| p.state == crate::pursuit::State::WaitingHuman);
+        let set = pursuit.map(|mut p| {
+            p.set(to);
+            p.record()
+        });
+        let more = set.transpose()?.into_iter().collect();
+        let c = self.kernel.change_task_limit_with(&e.id, to, &by, more)?;
         let note = match (c.unchanged, c.spent > c.to) {
             _ if waits => "it waits on you still: let it go on when you like".into(),
             (true, _) => format!("it has a budget of {} already", usd(c.to)),

@@ -68,7 +68,7 @@ impl TurnRunner {
             return Ok(());
         }
         // A pursuit's budget is told in words of its own, once a multiple whatever restarts (build 304).
-        if t.tc.task.is_some() && self.pursuit_told(t, &e, session) {
+        if t.tc.task.is_some() && Self::pursuit_told(t, &e, session) {
             return Ok(());
         }
         // A conversation's limit counts its spend in the window (issue 75),
