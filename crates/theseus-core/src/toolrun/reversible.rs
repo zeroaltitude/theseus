@@ -186,8 +186,13 @@ impl ToolRuntime {
     ) -> Decided {
         // A GitHub act is the owner's too, and only in a repository he listed (issue 92).
         let github = || crate::github_acts::refusal(self.github.as_ref(), tc, tool.name(), input);
-        // So is DEFCON's acknowledgement (issue 102).
-        let defcon = || crate::defcon::ack_tool::refusal(tc, tool.name());
+        // So is DEFCON's acknowledgement (issue 102), and its reset gets no card with nothing to reset.
+        let defcon = || {
+            crate::defcon::ack_tool::refusal(tc, tool.name()).or_else(|| {
+                let core = self.config_change.core();
+                crate::defcon::reset::refusal(core.as_deref(), tool.name(), input)
+            })
+        };
         // And judging recorded history (issue 125).
         let backfill = || crate::learning::backfill_tool::refusal(tc, tool.name());
         // And importing agent notes (issue 127).

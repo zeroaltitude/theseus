@@ -26,6 +26,8 @@
 //!   the approved call runs. A shared place is never offered it (`places::offered`).
 //! - **It acknowledges only.** It locks nothing (`defcon lock` stays the owner's own press) and touches no soft
 //!   signal: soft ones decay by the floor's clock. `theseus defcon ack` and the alert card's button are unchanged.
+//! - **Or, with `reset: true`, back to normal** (`reset.rs`): the same press, wall and freezing, over every open signal,
+//!   the soft ones included.
 //!
 //! Registered only on a daemon started from a settings file, as every owner-only tool is, and deferred everywhere
 //! (its own family, `defcon`): it adds nothing to a first request.
@@ -95,14 +97,24 @@ pub fn freeze(
     call: &str,
     make: impl FnOnce() -> Card,
 ) -> Option<Card> {
+    keep_once(store, &format!("{CARD_KEY}{call}"), make)
+}
+
+/// The record at the META key `key`, kept once: the one there, else `make`'s, written and returned, under
+/// [`FREEZING`]. None when it cannot be kept.
+pub(super) fn keep_once<T: Serialize + serde::de::DeserializeOwned>(
+    store: &crate::store::Store,
+    key: &str,
+    make: impl FnOnce() -> T,
+) -> Option<T> {
     let _one = FREEZING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(c) = card_of(store, call) {
-        return Some(c);
+    if let Some(kept) = store.get_meta(key).ok().flatten() {
+        return Some(kept);
     }
     let card = make();
-    store.put_meta(&format!("{CARD_KEY}{call}"), &card).ok()?;
+    store.put_meta(key, &card).ok()?;
     Some(card)
 }
 
@@ -121,6 +133,13 @@ pub fn register(cfg: &crate::Config, r: &mut theseus_tools::Registry) {
 struct Input {
     #[serde(default)]
     signal: Option<String>,
+    #[serde(default)]
+    reset: bool,
+}
+
+/// Whether a call's input asks for the reset to normal (`reset.rs`).
+pub(super) fn is_reset(input: &Value) -> bool {
+    parse(input).is_ok_and(|i| i.reset)
 }
 
 fn parse(input: &Value) -> Result<Input, String> {
@@ -128,6 +147,11 @@ fn parse(input: &Value) -> Result<Input, String> {
         Value::Null => Input::default(),
         v => serde_json::from_value(v.clone()).map_err(|e| format!("invalid input: {e}"))?,
     };
+    if i.reset && i.signal.is_some() {
+        return Err(
+            "invalid input: `reset` covers every open signal, so it takes no `signal`".into(),
+        );
+    }
     if let Some(s) = &i.signal {
         let ok = !s.is_empty()
             && s.len() <= 80
@@ -153,18 +177,22 @@ impl Tool for Ack {
     }
 
     fn description(&self) -> &'static str {
-        "Acknowledge DEFCON's open hard signals for the owner, in his own private conversation. He gets a card \
+        "Acknowledge DEFCON's open hard signals, or reset DEFCON to normal, for the owner, in his own private \
+         conversation. He gets a card \
          that names every signal it covers (its kind, what it means, when it was raised) and the total; his own \
          press of Approve is the acknowledgement, and Decline leaves them open. With no `signal`, every open hard \
-         signal raised before the card; with `signal`, that one. It acknowledges only: it locks nothing, and soft \
-         signals decay on their own. Not in a task or a shared place."
+         signal raised before the card; with `signal`, that one; soft signals are then left to decay on their own. \
+         With `reset: true`, everything open: DEFCON goes back to 4 (normal, nominal), the hard signals acknowledged \
+         and the soft ones closed; use it when he asks to reset or clear DEFCON. It locks and unlocks nothing. Not in \
+         a task or a shared place."
     }
 
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "signal": {"type": "string", "description": "One open hard signal's id, kind@position (such as signing_refused@1208469), as `theseus defcon` or a card lists it. Default: every open hard signal."}
+                "signal": {"type": "string", "description": "One open hard signal's id, kind@position (such as signing_refused@1208469), as `theseus defcon` or a card lists it. Default: every open hard signal."},
+                "reset": {"type": "boolean", "description": "Reset DEFCON to 4 (normal): every open signal raised before the card, soft ones included. Not with `signal`."}
             },
             "additionalProperties": false
         })
@@ -185,15 +213,18 @@ impl Tool for Ack {
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
         let i = parse(input)?;
         Ok(Plan {
-            summary: summary(i.signal.as_deref()),
+            summary: summary(&i),
             authority: Some(ASKS.into()),
             ..Default::default()
         })
     }
 }
 
-fn summary(signal: Option<&str>) -> String {
-    match signal {
+fn summary(i: &Input) -> String {
+    if i.reset {
+        return super::reset::SUMMARY.into();
+    }
+    match i.signal.as_deref() {
         Some(id) => format!("acknowledge DEFCON signal {id}"),
         None => "acknowledge DEFCON's open hard signals".into(),
     }
@@ -270,9 +301,21 @@ pub(crate) fn listed(
 }
 
 /// When a signal was raised, in local time with its date: a hard signal can be days old.
-fn when(at_ms: u64) -> String {
+pub(super) fn when(at_ms: u64) -> String {
     let l = crate::wake::local(at_ms);
     format!("{}-{:02}-{:02} {}", l.year, l.month, l.day, l.hm())
+}
+
+/// One hard signal's line on a card: its kind, id, meaning and when it was raised.
+pub(super) fn hard_line(s: &DefconSignalView) -> String {
+    format!(
+        "\n- {} ({}): {}; raised {} by a `{}` row",
+        s.kind,
+        s.id,
+        super::words::risk(&s.kind),
+        when(s.at_ms),
+        s.row
+    )
 }
 
 /// The card's text: the level, every signal it acknowledges on its own line (id, kind, meaning, when), and the
@@ -285,14 +328,7 @@ pub fn card_text(level: u8, signals: &[DefconSignalView]) -> String {
         theseus_protocol::defcon::name(level)
     );
     for s in signals {
-        out.push_str(&format!(
-            "\n- {} ({}): {}; raised {} by a `{}` row",
-            s.kind,
-            s.id,
-            super::words::risk(&s.kind),
-            when(s.at_ms),
-            s.row
-        ));
+        out.push_str(&hard_line(s));
     }
     out.push_str(&format!(
         "\nTotal: {n}. Approve acknowledges exactly these; a signal raised after this card stays open. \
@@ -316,6 +352,9 @@ pub fn preview(
         body,
     };
     let i = parse(input).ok()?;
+    if i.reset {
+        return super::reset::card(core, call).map(|c| post(c.body));
+    }
     // Kept before it is shown: a card that cannot be kept is not shown, so no press acts on a list nobody kept.
     let card = freeze(&core.store, call, || {
         match listed(core, i.signal.as_deref(), requested_at_ms) {
@@ -335,7 +374,7 @@ pub fn preview(
 /// The card's plain words.
 pub fn plain(input: &Value) -> String {
     let i = parse(input).unwrap_or_default();
-    summary(i.signal.as_deref())
+    summary(&i)
 }
 
 /// The approved call `call_id`, where it runs: the owner's press taken back (`profile_tool::Board`'s kept yes,
@@ -374,6 +413,9 @@ pub fn run(
         .ok_or(NOT_PRESSED)?;
     let core =
         core.ok_or("Refused: DEFCON is not reachable from this runtime; nothing was acknowledged")?;
+    if i.reset {
+        return super::reset::run(&core, &who, call_id);
+    }
     let card = card_of(&core.store, call_id).ok_or(NO_CARD)?;
     if let Some(one) = &i.signal {
         // The card of a call naming one signal lists that one or none.
