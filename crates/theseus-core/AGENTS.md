@@ -2565,7 +2565,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the call. Layer 1 (objective, acceptance, abandoning) plans with `Plan::authority`, so the gate asks at every posture
   as the floor does: its proposal is written on the record in the asking frame, the yes applies it, a no clears it in
   the answer's frame (`confirms.rs`). A task session's running state is read from its execution (`state_now`), and its
-  report closes its record in the frame that ends it (`tools::Closing`, `turn.rs`). The view (`task_graph/view.rs`)
+  report closes its record in the frame that ends it (`tools::Closing`, `turn.rs`). A `task.close` from another session
+  cancels the task's run once its frame is written, and the cards the run had open settle with it
+  (`pursuit::closed_elsewhere`, for every task; tests in `tests_task_close.rs`). A harness call that a cancel settled
+  while it ran wrote none of its frame (`Accepted::wrote`): nothing follows from it, and its result says so
+  (`harness_late`). The view (`task_graph/view.rs`)
   is the last block of a request's last message, the conversation's breakpoint on the block before it; a test's
   stand-in that reads the last user text skips it (`view::is_view`, `view::HEAD`). Facts: `fact/task_graph.rs`.
   Tests: `tests_task_graph.rs`, `task_graph::tests`.
@@ -3166,6 +3170,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   turn fails `spend_hard_stop` with the stop's words (theseus-jse4; tests `tests_money.rs`). Still asking: a pinned limit (a place's ceiling, an MCP client's), an AWS hands group, and
   the background day caps. Under notify a task's carve is what it asked for up to the parent's whole limit, and
   speech and transcripts are not refused for the limit. The budget question's words are `turn/budget_words.rs`.
+  A task's notices go to the owner's notify place with a Stop, one of them before anything is spent, when its first call alone
+  could cost more than its budget; a sum he named (`named_sum.rs`) is asked about before the call, for the task and all below
+  it (`turn/sum_step.rs`, build 306).
   Tests: `tests_limits_notify.rs`, and the kernel's `tests_overdraw.rs`.
 - **The day ceiling** (theseus-kp20, softened by theseus-9e02; the kernel's `day_ceiling.rs` is the counter):
   `day_ceiling.rs` reads today's model spend back before serving (`read_today`: the ledger's pages by kind from local

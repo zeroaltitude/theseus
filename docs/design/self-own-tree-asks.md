@@ -84,8 +84,8 @@ registries; a shell line that edits the working copy by itself does not keep the
   read as parked again; a question whose working copy went while the daemon was down is withdrawn by the new
   daemon's first tick. Never a live question for a dead build.
 - **Reminders.** A waiting question is told at one life (`[kernel] confirm_ttl_secs`, 15 minutes) and at two
-  (`question_waits`), then once an hour, for a self build's question only; the others keep one a life. The
-  words say which change waits, what it wants, how long it has waited, how to answer and how often they come.
+  (`question_waits`), then once an hour, as every question's since build 306, in his notify place. The words say which
+  change waits, what it wants, how long it has waited and how to answer ([notify-channel.md](notify-channel.md)).
 
 ## A working copy is not removed under a live session, and a call in a gone one is no fault of the tool
 

@@ -21,8 +21,8 @@ use crate::runtime::task_channels::{channel_name, qualifies, work_view, Why};
 use crate::runtime::threads::{Made, Mark, PlaceKind};
 use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, CY, LAB};
 use crate::tests_task_threads::{
-    answers, gate, guild, held, model, open_gate, placed_model, said, sleeps, start, task_session,
-    tweak, until, ASK, BUOY, REEF,
+    answers, asks, gate, gate_saying, guild, held, model, open_gate, placed_model, said, sleeps,
+    start, task_session, tweak, until, ASK, BUOY, REEF,
 };
 use crate::tests_war_room::answered;
 
@@ -864,4 +864,515 @@ async fn an_ended_task_lists_no_guests_and_refuses_a_share() {
         .overwrites
         .iter()
         .all(|o| o.id != BEN || o.deny & SEND_MESSAGES != 0));
+}
+
+/// The rig's own change of the config, for a second run on what the first one left.
+fn tuned(c: &mut theseus_core::Config) {
+    tweak(c);
+    c.tools.defer.always_loaded.push("tasks".into());
+    c.discord.forum = false;
+    c.discord.task_home = String::new();
+    c.discord.notify_channel = String::new();
+}
+
+/// What a process that ended left on disk, but for the index, which a start builds from the log.
+fn left_on_disk(from: &std::path::Path, to: &std::path::Path) {
+    for f in std::fs::read_dir(from).unwrap().flatten() {
+        let (path, at) = (f.path(), to.join(f.file_name()));
+        if path.is_dir() {
+            std::fs::create_dir_all(&at).unwrap();
+            left_on_disk(&path, &at);
+        } else if path.is_file() && !f.file_name().to_string_lossy().contains("redb") {
+            std::fs::copy(&path, &at).unwrap();
+        }
+    }
+}
+
+/// The rig's task comes to have a plan of two steps.
+fn given_a_plan(r: &Rig) {
+    let session = task_session(r);
+    let record = theseus_core::task_graph::of_session(&session);
+    for n in 0..2 {
+        let step = theseus_core::task_graph::NewTask {
+            id: format!("tsk_step{n}"),
+            title: "Chart a side of it",
+            objective: "Chart a side of it".into(),
+            acceptance: vec![],
+            parent: Some(record.clone()),
+            deps: vec![],
+            session: None,
+            origin: theseus_core::task_graph::TaskOrigin {
+                session: session.clone(),
+                ..Default::default()
+            },
+            state: theseus_core::task_graph::TaskState::Accepted,
+        }
+        .build(theseus_protocol::now_unix_ms());
+        let rec = theseus_core::task_graph::record(&step).unwrap();
+        r.core.store.append(&[rec]).unwrap();
+    }
+}
+
+/// The message in `channel` that has a card's buttons, and those.
+fn live_card(r: &Rig, channel: u64) -> Option<(String, Vec<String>)> {
+    r.posted(channel).into_iter().find_map(|m| {
+        let ids: Vec<String> = m.buttons.iter().map(|b| b.custom_id.clone()).collect();
+        (ids.iter().any(|i| i.starts_with("wa:"))).then_some((m.id, ids))
+    })
+}
+
+/// Build 306, the morning of 2026-12-27 (07:17 to 10:16): a task asks in its thread, then it is moved to a channel of its own.
+/// The card stayed behind, the daemon started again, and the owner's own press was refused as if it came from a shared place.
+/// Now the card goes with the task, the old one says where and has no button, and a press that comes from the thread all the
+/// same, also after a start, counts as his.
+#[tokio::test]
+async fn a_moved_tasks_card_goes_with_it_and_a_press_in_its_old_thread_counts_after_a_restart() {
+    let r = rig(
+        vec![start(&[REEF]), Scripted::text("Started.")],
+        |dir| vec![(REEF, [vec![gate(dir)], asks(dir, "reef.txt")].concat())],
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), Some(LAB), ASK);
+    until(&r, "its thread", || {
+        r.fake.threads().iter().any(|t| t.parent == LAB)
+    })
+    .await;
+    let thread = r.fake.threads().remove(0).id;
+    open_gate(&r);
+    until(&r, "its card in the thread", || {
+        live_card(&r, thread).is_some()
+    })
+    .await;
+    let (old, buttons) = live_card(&r, thread).unwrap();
+    assert!(made(&r).is_empty(), "no channel yet");
+    // The task comes to have a plan of two steps: it is moved.
+    given_a_plan(&r);
+    until(&r, "its channel", || made(&r).len() == 1).await;
+    let channel = made(&r).remove(0).id;
+    until(&r, "its card in the channel", || {
+        live_card(&r, channel).is_some()
+    })
+    .await;
+    until(&r, "the old card says where it went", || {
+        let m = r.posted(thread).into_iter().find(|m| m.id == old);
+        m.is_some_and(|m| {
+            m.buttons.is_empty()
+                && m.content
+                    .contains(&format!("**Moved**: answer it in <#{channel}>"))
+        })
+    })
+    .await;
+    let waits = r.core.confirm_list().unwrap();
+    assert_eq!(waits.len(), 1, "one question, still open");
+
+    // The daemon starts again, with nothing in memory.
+    let dir = tempfile::tempdir().unwrap();
+    r.stop();
+    left_on_disk(r.dir.path(), dir.path());
+    let again = Rig::start_seeded_in(
+        dir,
+        r.fake.clone(),
+        |_, fake| {
+            let done = vec![Scripted::text("Written.")];
+            placed_model(fake, vec![Scripted::text("Noted.")], vec![(REEF, done)])
+        },
+        &bindings(true),
+        &[],
+        tuned,
+        |_| {},
+    )
+    .await;
+    assert_eq!(
+        again.core.confirm_list().unwrap().len(),
+        1,
+        "it still waits"
+    );
+    let yes = (buttons.iter())
+        .find(|b| b.ends_with("approve"))
+        .expect("an approve button");
+    let press = theseus_sim::fake_discord::Forged {
+        message: &old,
+        custom_id: yes,
+        user: (ANA, "ana"),
+        channel: Some(thread),
+    };
+    // The second run's gateway may still be on its way.
+    until(&again, "his press", || {
+        again.fake.press_forged(&press).is_ok()
+    })
+    .await;
+    until(&again, "the answer counts", || {
+        !again.ledger("action.confirm_answered").is_empty()
+    })
+    .await;
+    assert!(again.ledger("approval.refused").is_empty());
+    let row = again.ledger("action.confirm_answered").remove(0);
+    assert_eq!(row["approved"], true, "{row}");
+    until(&again, "the card in the channel is settled", || {
+        live_card(&again, channel).is_none()
+    })
+    .await;
+    let who = again
+        .core
+        .runner
+        .place_rule
+        .class(&again.core.cfg, Some(&format!("discord:channel:{thread}")));
+    assert_eq!(who, theseus_core::places::PlaceClass::Private);
+}
+
+/// The channel the task in the rig works in, once it has one.
+async fn its_channel(r: &Rig) -> u64 {
+    until(r, "a channel for the task", || made(r).len() == 1).await;
+    let c = made(r).remove(0).id;
+    let target = format!("discord:channel:{c}");
+    until(r, "the task's place runs in it", || {
+        r.core.outbox.target(&task_session(r)).as_deref() == Some(target.as_str())
+    })
+    .await;
+    c
+}
+
+/// Where the channel `c` stands: under the done category or not, and its name.
+fn stands(r: &Rig, c: u64) -> (bool, String) {
+    let done = categories(r).into_iter().find(|k| k.name.ends_with("done"));
+    let all = r.fake.made_channels();
+    let c = all.into_iter().find(|x| x.id == c).expect("the channel");
+    (done.is_some_and(|d| c.parent == Some(d.id)), c.name)
+}
+
+/// The one task's execution.
+fn run_of(r: &Rig) -> theseus_kernel::Execution {
+    r.core.kernel.tasks(None).unwrap().remove(0)
+}
+
+/// Build 306, the owner on 2026-12-27 at 13:01: he asked "Is this closable?" in the channel of a task that was over. His words
+/// went into the running turn of the conversation that had started it, and the channel said so only when that whole turn had
+/// ended, minutes later. The place answers at once now, whatever the conversation is doing.
+#[tokio::test]
+async fn words_in_an_ended_tasks_channel_are_answered_there_while_the_conversation_is_busy() {
+    let r = Rig::start_tweaked(
+        |dir, fake| {
+            let parent = vec![
+                start_long(REEF),
+                Scripted::text("Started."),
+                gate(dir),
+                Scripted::text("The tide is read."),
+            ];
+            placed_model(fake, parent, vec![(REEF, vec![gate(dir)])])
+        },
+        guild(),
+        &bindings(true),
+        &[],
+        tuned,
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    until(&r, "the first answer", || {
+        said(&r, ANA_DM).contains("Started.")
+    })
+    .await;
+    r.say((ANA, "ana"), None, "Read the tide");
+    let parent = r.core.outbox.place_session(&format!("dm:{ANA}"));
+    let parent = parent.unwrap().unwrap();
+    let rec = (r.core.store).get_session::<theseus_core::session::SessionRecord>(&parent);
+    let talk = rec.unwrap().unwrap().execution_id.unwrap();
+    until(&r, "the conversation is at work", || {
+        let e = r.core.kernel.execution(&talk).unwrap().unwrap();
+        e.state == theseus_kernel::ExecState::Running
+    })
+    .await;
+    drop(r.core.kernel.cancel_execution(&run_of(&r).id, "the web UI"));
+    r.say((ANA, "ana"), Some(c), "Is this closable?");
+    until(
+        &r,
+        "an answer in the channel, with the conversation at work",
+        || {
+            let said = said(&r, c);
+            said.contains("This task is over: it was stopped") && said.contains("our DM")
+        },
+    )
+    .await;
+    assert!(
+        !said(&r, ANA_DM).contains("The tide is read."),
+        "the conversation's turn still runs"
+    );
+    until(&r, "the channel stands under done", || stands(&r, c).0).await;
+    open_gate(&r);
+    until(&r, "his words reached the conversation", || {
+        (held(&r, &parent).iter()).any(|b| b.contains("Is this closable?"))
+    })
+    .await;
+}
+
+/// The end of a task whose conversation went on to another (`/new`) is told to no place: its channel stays among the running
+/// ones. `close this` in it closes it all the same, and says so.
+#[tokio::test]
+async fn close_this_closes_the_channel_of_a_task_whose_end_nobody_told() {
+    let r = rig(
+        vec![
+            start_long(REEF),
+            Scripted::text("Started."),
+            Scripted::text("A new day."),
+        ],
+        |dir| vec![(REEF, vec![gate(dir)])],
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    r.say((ANA, "ana"), None, "/new");
+    until(&r, "a fresh conversation", || {
+        said(&r, ANA_DM).contains("A fresh session starts here")
+    })
+    .await;
+    r.say((ANA, "ana"), None, "Good morning");
+    until(&r, "the new conversation", || {
+        said(&r, ANA_DM).contains("A new day.")
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    drop(r.core.kernel.cancel_execution(&run_of(&r).id, "the web UI"));
+    r.say((ANA, "ana"), Some(c), "Close this.");
+    until(&r, "it stands under done, with its mark", || {
+        let (done, name) = stands(&r, c);
+        done && name.starts_with("❌-")
+    })
+    .await;
+    until(&r, "it says so", || {
+        said(&r, c).contains("This task is over: it was stopped")
+    })
+    .await;
+    assert!(
+        !said(&r, c).contains("sent to the conversation"),
+        "a word to close is no message: {}",
+        said(&r, c)
+    );
+}
+
+/// `close this` in the channel of a task that waits on his card: the task is stopped, its card settles, the channel closes.
+#[tokio::test]
+async fn close_this_stops_a_task_that_waits_on_a_card_and_closes_its_channel() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| vec![(REEF, [vec![gate(dir)], asks(dir, "reef.txt")].concat())],
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    open_gate(&r);
+    until(&r, "its card in the channel", || live_card(&r, c).is_some()).await;
+    assert!(
+        said(&r, c).contains("`close this`"),
+        "the way to close it is in sight: {}",
+        said(&r, c)
+    );
+    r.say((ANA, "ana"), Some(c), "please close this channel");
+    until(&r, "the task is stopped", || {
+        run_of(&r).state == theseus_kernel::ExecState::Cancelled
+    })
+    .await;
+    until(&r, "the channel is closed and says so", || {
+        stands(&r, c).0 && said(&r, c).contains("Closed: I stopped this task")
+    })
+    .await;
+    until(&r, "no card asks any more", || {
+        live_card(&r, c).is_none() && r.core.confirm_list().unwrap().is_empty()
+    })
+    .await;
+}
+
+/// A message to a task that waits at a sum of his: no call can be made, so no model answers. The place says that it is kept.
+#[tokio::test]
+async fn a_message_to_a_task_that_waits_at_a_budget_is_acknowledged() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| {
+            let gated = vec![gate(dir), Scripted::text("Heard, and charted.")];
+            vec![(REEF, gated)]
+        },
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    let task = task_session(&r);
+    let sum = theseus_core::named_sum::set(&r.core.store, &task, 1).unwrap();
+    r.core.store.append(&sum).unwrap();
+    open_gate(&r);
+    until(&r, "it asks about the sum", || {
+        run_of(&r).budget.question.is_some() && live_card(&r, c).is_some()
+    })
+    .await;
+    r.say((ANA, "ana"), Some(c), "Is this still going?");
+    until(&r, "the place answers", || {
+        said(&r, c).contains("I have your message")
+    })
+    .await;
+    assert!(run_of(&r).budget.question.is_some(), "it still waits");
+    until(&r, "with a card to answer", || live_card(&r, c).is_some()).await;
+    assert!(!said(&r, c).contains("Heard, and charted."));
+}
+
+/// A message to a task that waits on his card is answered in its channel, by the task's own model. As in every conversation it
+/// stands for his answer to the card (`toolrun/resume.rs`): the card is settled, and the model may ask again.
+#[tokio::test]
+async fn a_message_to_a_task_that_waits_on_a_card_is_answered_in_its_channel() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| vec![(REEF, [vec![gate(dir)], asks(dir, "reef.txt")].concat())],
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    open_gate(&r);
+    until(&r, "its card in the channel", || live_card(&r, c).is_some()).await;
+    r.say((ANA, "ana"), Some(c), "What is this for?");
+    until(&r, "the answer in the channel", || {
+        said(&r, c).contains("Heard you, and written.")
+    })
+    .await;
+    until(
+        &r,
+        "no card is left that asks for what was withdrawn",
+        || live_card(&r, c).is_none(),
+    )
+    .await;
+    assert!(
+        !said(&r, c).contains("I have your message"),
+        "its model answered: the place adds nothing"
+    );
+}
+
+/// His message joins a turn that has said something already, and the next call would pass a sum of his: what the turn said
+/// before is no answer to it (review 3).
+#[tokio::test]
+async fn a_message_that_joins_a_turn_just_before_a_budget_is_acknowledged() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| {
+            let gated = vec![
+                gate_saying(dir, "Charting it now."),
+                Scripted::text("Done."),
+            ];
+            vec![(REEF, gated)]
+        },
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    let task = task_session(&r);
+    until(&r, "it has said something", || {
+        (held(&r, &task).iter()).any(|b| b.contains("Charting it now."))
+    })
+    .await;
+    r.say((ANA, "ana"), Some(c), "Is this still going?");
+    until(&r, "his message is with the running turn", || {
+        let steers = &r.core.runner.tools.job_waits.steers;
+        steers.get(&task).is_some_and(|s| s.pending())
+    })
+    .await;
+    let sum = theseus_core::named_sum::set(&r.core.store, &task, 1).unwrap();
+    r.core.store.append(&sum).unwrap();
+    open_gate(&r);
+    until(
+        &r,
+        "it asks about the sum, and the place answers him",
+        || run_of(&r).budget.question.is_some() && said(&r, c).contains("I have your message"),
+    )
+    .await;
+}
+
+/// `close this` where others can read it stops nothing, whoever writes it, as the board's Stop there (review 3).
+#[tokio::test]
+async fn close_this_does_nothing_in_a_channel_others_were_let_into() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| vec![(REEF, vec![gate(dir), Scripted::text("Charted.")])],
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    let c = its_channel(&r).await;
+    // A person lets somebody in by hand: the gateway says so.
+    let over: Vec<serde_json::Value> = [(DEFAULT_GUILD, 0, 0, VIEW_CHANNEL), (CY, 1, VIEW_CHANNEL, 0)]
+        .iter()
+        .map(|(id, kind, allow, deny)| {
+            json!({"id": id.to_string(), "type": kind, "allow": allow.to_string(), "deny": deny.to_string()})
+        })
+        .collect();
+    let now = json!({"id": c.to_string(), "type": 0, "guild_id": DEFAULT_GUILD.to_string(),
+                     "name": "reef", "position": 0, "permission_overwrites": over});
+    assert!(r.fake.gateway().unwrap().dispatch("CHANNEL_UPDATE", now));
+    let rule = &r.core.runner.place_rule;
+    let target = format!("discord:channel:{c}");
+    until(&r, "it is a shared place", || {
+        rule.class(&r.core.cfg, Some(&target)) == theseus_core::places::PlaceClass::Shared
+    })
+    .await;
+    r.say((ANA, "ana"), Some(c), "close this");
+    until(&r, "it says why not", || {
+        said(&r, c).contains("Others can see this place")
+    })
+    .await;
+    assert!(!run_of(&r).state.is_terminal(), "the task goes on");
+    assert!(!stands(&r, c).0);
+    open_gate(&r);
+}
+
+/// A task with a channel has an index post in the binding's forum: `close this` works there as in the channel.
+#[tokio::test]
+async fn close_this_in_a_tasks_index_post_closes_it_too() {
+    let r = rig(
+        vec![start_long(REEF), Scripted::text("Started.")],
+        |dir| vec![(REEF, vec![gate(dir)])],
+        true,
+        |c| c.discord.forum = true,
+    )
+    .await;
+    r.say((ANA, "ana"), None, ASK);
+    until(&r, "its channel", || {
+        made(&r).iter().any(|c| c.name.contains("chart-the-reef"))
+    })
+    .await;
+    let mut all = made(&r).into_iter();
+    let c = all.rfind(|c| c.name.contains("chart-the-reef"));
+    let c = c.unwrap().id;
+    let post = || {
+        let all = r.fake.threads().into_iter();
+        all.filter(|t| t.names.iter().any(|n| n.contains("Reef-chart")))
+            .map(|t| t.id)
+            .next()
+    };
+    until(&r, "its index post", || post().is_some()).await;
+    let post = post().unwrap();
+    r.say((ANA, "ana"), Some(post), "How is it going?");
+    until(&r, "the post points at the channel", || {
+        said(&r, post).contains("This task works in")
+    })
+    .await;
+    r.say((ANA, "ana"), Some(post), "close this");
+    until(&r, "the post says it is closed", || {
+        said(&r, post).contains("Closed: I stopped this task.")
+    })
+    .await;
+    until(&r, "the channel stands under done", || stands(&r, c).0).await;
+    r.say((ANA, "ana"), Some(post), "And now?");
+    until(&r, "the post says that it is over", || {
+        let said = said(&r, post);
+        said.contains("This task is over: it was stopped. It worked in ")
+            && said.contains("Write in our DM about it.")
+    })
+    .await;
 }

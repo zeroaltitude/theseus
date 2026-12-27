@@ -494,7 +494,7 @@ impl Core {
     /// Ask a running tender to forget `nodes` now, and say what it did. A
     /// tender that is off, down or slow is said, and its follower drops the
     /// nodes as it reads their tombstones.
-    async fn forget(&self, nodes: Vec<String>) -> String {
+    pub(crate) async fn forget(&self, nodes: Vec<String>) -> String {
         let later = "its follower drops them as it reads their tombstones";
         if nodes.is_empty() {
             return "nothing to forget".into();

@@ -24,4 +24,8 @@ error?: string,
 /**
  * A failed or a missed night, in one sentence for every surface's warning.
  */
-warn?: string, };
+warn?: string, 
+/**
+ * What the last run did with the agents' notes (`[import.notes.folders]`), in words; none while no folder is named.
+ */
+notes?: string, };

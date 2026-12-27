@@ -122,6 +122,14 @@ impl Core {
         (position, views, total)
     }
 
+    /// The work view of the execution `id` as a snapshot would give it, though the board let it go or no watch carries it:
+    /// the Discord binding asks it for a task whose post is still open there. Blocking.
+    pub fn work_view(&self, id: &str) -> Option<theseus_protocol::work::WorkView> {
+        let mut v = self.push.work_view_or_load(self, id)?;
+        self.stamp_data(std::slice::from_mut(&mut v));
+        Some(v)
+    }
+
     /// Stamp each conversation's and task's view with its data mark, read from
     /// its labels (`ContentFlags::mark`). The work board holds none (it reads no
     /// store): a snapshot and each frame it sends are stamped here as they go

@@ -135,8 +135,10 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
   // A settings question: the daemon's own words, whole, in place of the call's raw arguments.
   const detail = c.plain?.detail || ''
   const d = budget || c.change || detail ? null : decisionWords(c.tool, c.input, c.reason)
-  const verb = budget ? 'Reset to $0 and continue' : c.change ? 'Accept' : c.options?.some((o) => o.id.startsWith('choice:')) ? 'Choose' : 'Approve'
-  const what = budget
+  const verb = budget ? (budget.go_on_usd != null ? 'Go on' : 'Reset to $0 and continue') : c.change ? 'Accept' : c.options?.some((o) => o.id.startsWith('choice:')) ? 'Choose' : 'Approve'
+  const what = budget?.go_on_usd != null
+    ? `it may spend up to ${dollars(budget.go_on_usd)}`
+    : budget
     ? `spent ${dollars(budget.spent_usd)} of its ${dollars(budget.limit_usd)} limit; the waiting call needs ${dollars(budget.needed_usd)} more`
     : detail ? c.plain!.what : c.change ? lowerFirst(changeQuestion(c.change).split('? ')[0]) : d!.what
   return (
@@ -170,10 +172,10 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
           {budget && (
             <div className="mt-1 text-[12px]">
               <div className="num text-money">spent {dollars(budget.spent_usd)} of {dollars(budget.limit_usd)}; needs {dollars(budget.needed_usd)} more · lifetime {dollars(budget.lifetime_usd)}</div>
-              <div className="mt-0.5 text-[11.5px] text-ink-faint">
+              {budget.go_on_usd == null && <div className="mt-0.5 text-[11.5px] text-ink-faint">
                 Approve resets its spend to $0, and the waiting call goes on (it reserves {usd(budget.needed_usd)}). The session&rsquo;s lifetime cost,
                 {' '}{usd(budget.lifetime_usd)}, keeps counting. Decline, or send a new message, and it keeps waiting.
-              </div>
+              </div>}
             </div>
           )}
           {past !== undefined && <div className="mt-2 text-[11px] text-ink-faint">asked by {c.by}; the log shows how it was answered after this moment</div>}

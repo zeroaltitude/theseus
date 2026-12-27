@@ -165,57 +165,115 @@ pub fn walk_open(top: &File) -> std::io::Result<Walked> {
     }
     found.sort();
     for rel in found {
-        if out.notes.len() >= MAX_NOTES {
-            out.cut = true;
+        if !read_note(top, rel, &mut out) {
             break;
         }
-        if looks_like_a_secret(rel.rsplit('/').next().unwrap_or(&rel)) {
-            out.secret_name += 1;
-            continue;
-        }
-        let Ok(mut f) = open_rel(top, &rel) else {
-            out.unreadable += 1;
-            continue;
-        };
-        let Ok(md) = f.metadata() else {
-            out.unreadable += 1;
-            continue;
-        };
-        if !md.is_file() {
-            out.unreadable += 1;
-            continue;
-        }
-        if md.len() > MAX_BYTES {
-            out.too_big += 1;
-            continue;
-        }
-        let mut raw = Vec::new();
-        if (&mut f).take(MAX_BYTES + 1).read_to_end(&mut raw).is_err()
-            || raw.len() as u64 > MAX_BYTES
-        {
-            out.unreadable += 1;
-            continue;
-        }
-        let Ok(text) = String::from_utf8(raw) else {
-            out.unreadable += 1;
-            continue;
-        };
-        if text.trim().is_empty() {
-            out.empty += 1;
-            continue;
-        }
-        let mtime_ms = md
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_millis() as u64);
-        out.notes.push(Note {
-            rel,
-            text,
-            mtime_ms,
-        });
     }
     Ok(out)
+}
+
+/// The note `rel` under the open root `top`, read into `out`, or counted there as left out. False once `out` holds
+/// [`MAX_NOTES`]: nothing more is read.
+fn read_note(top: &File, rel: String, out: &mut Walked) -> bool {
+    if out.notes.len() >= MAX_NOTES {
+        out.cut = true;
+        return false;
+    }
+    if looks_like_a_secret(rel.rsplit('/').next().unwrap_or(&rel)) {
+        out.secret_name += 1;
+        return true;
+    }
+    let opened = open_rel(top, &rel).and_then(|f| f.metadata().map(|md| (f, md)));
+    let Ok((mut f, md)) = opened else {
+        out.unreadable += 1;
+        return true;
+    };
+    if !md.is_file() {
+        out.unreadable += 1;
+        return true;
+    }
+    if md.len() > MAX_BYTES {
+        out.too_big += 1;
+        return true;
+    }
+    let mut raw = Vec::new();
+    let read = (&mut f).take(MAX_BYTES + 1).read_to_end(&mut raw);
+    if read.is_err() || raw.len() as u64 > MAX_BYTES {
+        out.unreadable += 1;
+        return true;
+    }
+    let Ok(text) = String::from_utf8(raw) else {
+        out.unreadable += 1;
+        return true;
+    };
+    if text.trim().is_empty() {
+        out.empty += 1;
+        return true;
+    }
+    let mtime_ms = md
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64);
+    out.notes.push(Note {
+        rel,
+        text,
+        mtime_ms,
+    });
+    true
+}
+
+/// The file at the top of an agent's folder that [`agent_notes`] takes.
+pub const TOP_NOTE: &str = "MEMORY.md";
+/// The folder in an agent's folder whose own `*.md` files [`agent_notes`] takes, and nothing below it.
+pub const NOTES_IN: &str = "memory";
+
+/// An agent's own notes in its open folder `top`: [`TOP_NOTE`] and [`NOTES_IN`]`/*.md`, and nothing else of the folder.
+/// `guarded` names the paths (under `top`) that are not read, whatever they hold: they count as unreadable. Beside what
+/// was read, every such file's path, so a note that is there and could not be read is not taken for one that went.
+/// Neither of the two there is an error: that folder is no agent's. None once `stopping`, asked before each file.
+pub fn agent_notes(
+    top: &File,
+    guarded: impl Fn(&str) -> bool,
+    stopping: impl Fn() -> bool,
+) -> std::io::Result<Option<(Walked, Vec<String>)>> {
+    let there = |name: &str| {
+        std::fs::symlink_metadata(format!("/proc/self/fd/{}/{name}", top.as_raw_fd())).is_ok()
+    };
+    let mut found = Vec::new();
+    if there(TOP_NOTE) {
+        found.push(TOP_NOTE.to_string());
+    }
+    if there(NOTES_IN) {
+        let dir = open_in(top, NOTES_IN, true)?;
+        for e in std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))? {
+            let Ok(name) = e?.file_name().into_string() else {
+                continue;
+            };
+            // A folder, a link or a pipe of such a name is refused where it is opened (`read_note`).
+            if name.ends_with(".md") && !name.starts_with('.') {
+                found.push(format!("{NOTES_IN}/{name}"));
+            }
+        }
+    } else if found.is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("it holds neither {TOP_NOTE} nor a folder {NOTES_IN}"),
+        ));
+    }
+    found.sort();
+    let mut out = Walked::default();
+    for rel in &found {
+        if stopping() {
+            return Ok(None);
+        }
+        if guarded(rel) {
+            out.unreadable += 1;
+        } else if !read_note(top, rel.clone(), &mut out) {
+            break;
+        }
+    }
+    Ok(Some((out, found)))
 }
 
 /// The time an episode line carries: `2026-12-14T01:02:03.456Z`, UTC.
@@ -246,7 +304,6 @@ pub fn episode_id(rel: &str, text: &str) -> String {
 /// The note's episode, as the exporter writes it: one message holding the whole text, an agent's own writing,
 /// sensitivity `company-confidential`, its parent directories as topics; its hash the pipeline's.
 pub fn episode(note: &Note, tag: &str) -> Value {
-    let when = iso(note.mtime_ms);
     let topics: Vec<&str> = note
         .rel
         .split('/')
@@ -256,16 +313,42 @@ pub fn episode(note: &Note, tag: &str) -> Value {
         .into_iter()
         .rev()
         .collect();
+    let id = episode_id(&note.rel, &note.text);
+    built(note, tag, &id, (None, "company-confidential", &topics))
+}
+
+/// The note's episode as the nightly sync writes it (`notes_sync`): `agent`'s own, labelled `sensitivity`, with no topic.
+/// Its id is over the agent and `version` too, how many texts of this note there have been: a note that goes back to an
+/// older text is a new episode again, never the tombstone that text left.
+pub fn agents_episode(
+    note: &Note,
+    tag: &str,
+    (agent, sensitivity): (&str, &str),
+    version: u64,
+) -> Value {
+    let (rel, text) = (&note.rel, &note.text);
+    let of = format!("{NOTES_SOURCE}\0{agent}\0{rel}\0{version}\0{text}");
+    let id = format!("ep_{}", hex::encode(Sha256::digest(of.as_bytes())));
+    built(note, tag, &id, (Some(agent), sensitivity, &[]))
+}
+
+fn built(
+    note: &Note,
+    tag: &str,
+    id: &str,
+    (agent, sensitivity, topics): (Option<&str>, &str, &[&str]),
+) -> Value {
+    let when = iso(note.mtime_ms);
     let mut v = json!({
         "format": 1,
         "import_tag": tag,
-        "episode_id": episode_id(&note.rel, &note.text),
+        "episode_id": id,
         "source": NOTES_SOURCE,
-        "agent": Value::Null,
+        "agent": agent,
         "place": {"kind": "file", "name": note.rel, "id": Value::Null},
         "as_of": {"start": when, "end": when},
         "labels": {
-            "sensitivity": "company-confidential",
+            "sensitivity": sensitivity,
             "partner": Value::Null,
             "topic": topics,
             "book_hint": Value::Null,
@@ -275,7 +358,7 @@ pub fn episode(note: &Note, tag: &str) -> Value {
         "messages": [{
             "idx": 0,
             "time": when,
-            "author": "agent",
+            "author": agent.map_or("agent".into(), |a| format!("agent:{a}")),
             "integrity": "agent",
             "text": note.text,
             "unit": note.rel,
@@ -342,6 +425,36 @@ mod tests {
         std::fs::remove_file(notes.join("own.md")).unwrap();
         std::os::unix::fs::symlink(outside.path().join("held.md"), notes.join("own.md")).unwrap();
         assert!(open_rel(&top, "own.md").is_err());
+    }
+
+    /// An agent's folder: the two places and nothing else, a file that cannot be read still named, a guarded path unread,
+    /// and nothing at all once it is told to stop.
+    #[test]
+    fn an_agents_folder_is_its_two_places_and_ends_when_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = |s: &str| dir.path().join(s);
+        std::fs::create_dir_all(p("memory/deep")).unwrap();
+        for (at, text) in [
+            ("MEMORY.md", "Top.\n"),
+            ("NOTES.md", "Not it.\n"),
+            ("memory/a.md", "A.\n"),
+            ("memory/b.md", " \n"),
+            ("memory/c.md", "Guarded.\n"),
+            ("memory/deep/d.md", "Below.\n"),
+        ] {
+            std::fs::write(p(at), text).unwrap();
+        }
+        let (top, _) = open_root(dir.path()).unwrap();
+        let guarded = |rel: &str| rel == "memory/c.md";
+        let (w, there) = agent_notes(&top, guarded, || false).unwrap().unwrap();
+        let rels: Vec<&str> = w.notes.iter().map(|n| n.rel.as_str()).collect();
+        assert_eq!(rels, ["MEMORY.md", "memory/a.md"]);
+        assert_eq!((w.empty, w.unreadable), (1, 1));
+        assert_eq!(
+            there,
+            ["MEMORY.md", "memory/a.md", "memory/b.md", "memory/c.md"]
+        );
+        assert!(agent_notes(&top, guarded, || true).unwrap().is_none());
     }
 
     /// The episode the daemon builds reads as an episode, its hash the pipeline's, its id over its text.

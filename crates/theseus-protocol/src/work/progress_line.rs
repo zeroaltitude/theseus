@@ -127,7 +127,7 @@ pub fn cost_part(v: &WorkView) -> Option<String> {
 }
 /// The line, or `None` when no part has data.
 pub fn progress_line(v: &WorkView, now_ms: u64) -> Option<String> {
-    match (v.paused, progress_rest(v, now_ms)) {
+    match (v.at_rest(), progress_rest(v, now_ms)) {
         (true, Some(r)) => Some(format!("paused · {r}")),
         (true, None) => Some("paused".to_string()),
         (false, r) => r,

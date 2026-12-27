@@ -11,7 +11,7 @@ use super::settle::{bump, same_work};
 use super::views::blank;
 use super::*;
 
-fn frame(position: u64) -> Frame {
+pub(super) fn frame(position: u64) -> Frame {
     Frame {
         at_ms: 1_000 + position,
         committed: Instant::now(),

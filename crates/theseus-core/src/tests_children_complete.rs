@@ -246,6 +246,11 @@ const BARE: &[(&str, &str)] = &[
          words are resolved against a real tree (p5kln-location-facts)",
     ),
     ("theseus-core/src/tests_retry.rs", "test-only"),
+    (
+        "theseus-core/src/tests_task_close.rs",
+        "test-only: a sleep stands in for what a task's closed terminal left running, killed and \
+         waited for by the test; no serve path's sweep runs in it",
+    ),
     ("theseus-kernel/src/job_wait.rs", "test-only: a pidfd wait"),
     ("theseus-kernel/src/spool.rs", "test-only"),
     ("theseus-kernel/src/tests_enosys.rs", "test-only"),

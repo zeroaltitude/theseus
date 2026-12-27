@@ -83,12 +83,22 @@ pub fn lines(
                     usd(b.lifetime_usd)
                 ),
             ));
-            out.push((Tag::Dim, "  approve resets its spend to $0".to_string()));
+            let (does, keys) = match (b.go_on_usd, c.task.is_some()) {
+                (None, _) => (
+                    "  approve resets its spend to $0".to_string(),
+                    "  [y] reset and continue  [n] keep waiting",
+                ),
+                (Some(to), task) => (
+                    format!("  a yes lets it spend up to {}", usd(to)),
+                    match task {
+                        true => "  [y] go on  [n] stop the task",
+                        false => "  [y] go on  [n] keep waiting",
+                    },
+                ),
+            };
+            out.push((Tag::Dim, does));
             push_refusal(&mut out, refused);
-            out.push((
-                Tag::Plain,
-                "  [y] reset and continue  [n] keep waiting".to_string(),
-            ));
+            out.push((Tag::Plain, keys.to_string()));
         }
         // A question with options (`owner_ask`, theseus-j7cje).
         Question::Whole(c) if q.is_ask() => ask_lines(c, now_ms, refused, &mut out),

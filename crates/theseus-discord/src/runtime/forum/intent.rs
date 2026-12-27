@@ -42,7 +42,7 @@ use serde_json::Value;
 use twilight_http::request::Request;
 use twilight_http::routing::Route as HttpRoute;
 
-use super::{Post, TaskPosts, Worker};
+use super::{Origin, Post, TaskPosts, Worker};
 use crate::render::board_v2::short;
 
 /// META key of the posts being made.
@@ -56,6 +56,9 @@ pub(super) struct Intent {
     /// What the post's name holds whatever mark it takes: `<short> · `.
     pub marker: String,
     pub at_ms: u64,
+    /// Whose task it is, for the row the post gets when it is found again.
+    #[serde(default)]
+    pub origin: Option<Origin>,
 }
 
 /// How long an intent is kept: past this, a post made and not recorded has
@@ -112,7 +115,13 @@ impl TaskPosts {
     }
 
     /// The post of `task` in `forum` is about to be made: written before it.
-    pub(super) fn intend(&self, store: &theseus_core::store::Store, task: &str, forum: u64) {
+    pub(super) fn intend(
+        &self,
+        store: &theseus_core::store::Store,
+        task: &str,
+        forum: u64,
+        origin: &Origin,
+    ) {
         {
             let mut list = self.intents.lock().unwrap();
             list.retain(|i| !(i.task == task && i.forum == forum));
@@ -121,6 +130,7 @@ impl TaskPosts {
                 forum,
                 marker: marker(task),
                 at_ms: theseus_protocol::now_unix_ms(),
+                origin: Some(origin.clone()),
             });
         }
         self.save_intents(store);
@@ -192,6 +202,7 @@ impl Worker {
                     bound: None,
                     read_ms: None,
                     archived_ms: None,
+                    origin: intent.origin,
                 });
                 s.task_posts.save(&s.core.store);
             }
@@ -305,7 +316,7 @@ mod tests {
         w.slots.clear();
         w.shared
             .task_posts
-            .intend(&w.shared.core.store, TASK, FORUM);
+            .intend(&w.shared.core.store, TASK, FORUM, &Origin::alone());
     }
 
     /// The kill came after the row: the intent is only taken off.
@@ -317,7 +328,7 @@ mod tests {
         assert_eq!((posts(&r), rows(&w)), (1, 1));
         w.shared
             .task_posts
-            .intend(&w.shared.core.store, TASK, FORUM);
+            .intend(&w.shared.core.store, TASK, FORUM, &Origin::alone());
         w.slots.clear();
         w.drive().await;
         assert_eq!((posts(&r), rows(&w)), (1, 1), "no second post");
@@ -355,7 +366,7 @@ mod tests {
         let (r, mut w) = worker_over_the_fake().await;
         w.shared
             .task_posts
-            .intend(&w.shared.core.store, TASK, FORUM);
+            .intend(&w.shared.core.store, TASK, FORUM, &Origin::alone());
         tell(&mut w);
         w.drive().await;
         assert_eq!((posts(&r), rows(&w)), (1, 1));
@@ -407,6 +418,7 @@ mod tests {
             forum: 7,
             marker: marker(task),
             at_ms,
+            origin: None,
         };
         let row = |task: &str| Post {
             task: task.into(),
@@ -419,6 +431,7 @@ mod tests {
             bound: None,
             read_ms: None,
             archived_ms: None,
+            origin: None,
         };
         let kept = live(
             vec![
@@ -443,7 +456,7 @@ mod tests {
             .member_thread(FORUM, BEN, &format!("Chart the reef{}", marker(TASK)));
         w.shared
             .task_posts
-            .intend(&w.shared.core.store, TASK, FORUM);
+            .intend(&w.shared.core.store, TASK, FORUM, &Origin::alone());
         tell(&mut w);
         w.drive().await;
         let threads = r.fake.threads();

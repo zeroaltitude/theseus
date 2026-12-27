@@ -29,6 +29,8 @@
 //!   session (§5.6's erasure marker: `Body::Erased`, `ImportedFrom.erased`),
 //!   and the index forgets them; its second half (`topics::unassign`) takes
 //!   the erased sessions' memberships and the topics nothing else uses.
+//! - **The agents' notes** (`notes_sync`, build 308): the folders `[import.notes.folders]` names, read by the daemon at
+//!   the nightly sync, a changed note in place of its older text.
 //! - **The topics** (`topics::assign`, theseus-anh3): the sessions' topic
 //!   labels as the ontology's topics, a tree, and their memberships, by the
 //!   owner's `import.topics`.
@@ -42,6 +44,7 @@ pub mod catalog;
 pub mod episode;
 pub mod notes;
 pub mod notes_dir;
+pub mod notes_sync;
 pub mod notes_tool;
 pub mod people;
 pub mod sync;
@@ -61,6 +64,8 @@ mod tests_cut;
 mod tests_harness;
 #[cfg(test)]
 mod tests_notes;
+#[cfg(test)]
+mod tests_notes_sync;
 #[cfg(test)]
 mod tests_notes_tool;
 #[cfg(test)]

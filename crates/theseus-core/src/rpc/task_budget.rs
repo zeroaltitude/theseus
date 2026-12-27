@@ -73,22 +73,19 @@ impl Core {
         let sid = e.session_id.clone();
         let by = format!("task.budget by {}", who.label);
         // The pursuit is read and written under its task's lock, as each of its writers holds it, and in the frame that
-        // moves the task's limit: a sum he names is a limit he set, and the work stops and asks there (build 304).
-        let _lock = self.pursuit_lock(&e.id)?;
+        // moves the task's limit: a sum he names is a limit he set, and the work stops and asks there (build 304), a pursuit
+        // or not, with all below it (build 306).
+        let _lock = self.store.lock_task(&crate::task_graph::id_from(&e.id));
         let pursuit = crate::pursuit::read(&self.store, &sid)?.filter(|p| p.is_open());
         let waits =
             (pursuit.as_ref()).is_some_and(|p| p.state == crate::pursuit::State::WaitingHuman);
-        let set = pursuit.map(|mut p| {
-            p.set(to);
-            p.record()
-        });
-        let more = set.transpose()?.into_iter().collect();
+        let more = crate::named_sum::set(&self.store, &sid, to)?;
         let c = self.kernel.change_task_limit_with(&e.id, to, &by, more)?;
         let note = match (c.unchanged, c.spent > c.to) {
             _ if waits => "it waits on you still: let it go on when you like".into(),
             (true, _) => format!("it has a budget of {} already", usd(c.to)),
             (_, true) => format!(
-                "it has spent {} already, past the new budget: at its next check it says so, or asks where its limit asks",
+                "it has spent {} already, past the new budget: at its next step it stops and asks you",
                 usd(c.spent)
             ),
             _ if c.withdrew.is_some() => "its question about the budget is withdrawn, and it goes on".into(),

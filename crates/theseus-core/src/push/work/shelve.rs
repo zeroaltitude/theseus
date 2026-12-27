@@ -40,7 +40,7 @@ impl WorkBoard {
                 let ei = self.execs.get(&v.id)?;
                 let beside = Beside {
                     agents: ei.started.as_ref().is_some_and(|s| s.others),
-                    paused: ei.paused,
+                    paused: ei.paused && ei.x.asks.is_none(),
                     waits_ahead: ei.wakes.iter().any(|w| w.paused_at_ms.is_none()),
                     retired: ei.retired,
                     panel_lives: ei.panel.as_ref().is_some_and(|p| p.ended.is_none()),

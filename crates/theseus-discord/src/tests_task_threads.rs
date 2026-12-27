@@ -205,6 +205,12 @@ pub(crate) fn gate(dir: &Path) -> Scripted {
     gate_capped(dir, 300)
 }
 
+/// The gate, in a call with `text` before it.
+pub(crate) fn gate_saying(dir: &Path, text: &str) -> Scripted {
+    let argv = json!({"argv": ["sh", "-c", gate_script(dir, 300)]});
+    Scripted::tools(text, &[("g1", "proc_run", argv)])
+}
+
 fn gate_capped(dir: &Path, secs: u32) -> Scripted {
     Scripted::tools(
         "",
@@ -1126,6 +1132,7 @@ const UNTIL_FAMILY: &[&str] = &[
     "tests_task_owed.rs",
     "tests_task_react.rs",
     "tests_task_threads.rs",
+    "tests_task_untold.rs",
     "tests_task_watch.rs",
     "tests_walk1b.rs",
     "tests_war_room.rs",
@@ -1150,14 +1157,14 @@ const UNTIL_FAMILY: &[&str] = &[
 /// inside a `[[channel]]`, which is the channel's own class and trusts no
 /// guild.
 ///
-/// So the family splits in two by the `bindings` builder its rig uses, eight
+/// So the family splits in two by the `bindings` builder its rig uses, nine
 /// reachable and four not:
 ///
-/// - **Reachable (8)**: `tests_default_forum.rs` and `tests_task_channels.rs`,
+/// - **Reachable (9)**: `tests_default_forum.rs` and `tests_task_channels.rs`,
 ///   whose own builders write `private = true` beside `guild_id`; and
 ///   `tests_dm_flow_golden.rs`, `tests_forum_archive.rs`,
-///   `tests_notify_channel.rs`, `tests_task_home.rs`, `tests_task_owed.rs` and
-///   `tests_walk1b.rs`, which borrow the first of those and call it with
+///   `tests_notify_channel.rs`, `tests_task_home.rs`, `tests_task_owed.rs`,
+///   `tests_task_untold.rs` and `tests_walk1b.rs`, which borrow the first of those and call it with
 ///   `trusted = true`.
 /// - **Unreachable (4)**, `MECHANISM_UNREACHABLE` below: `tests_task_threads.rs`
 ///   (this module's own `bindings`, whose only `private` is inside
@@ -1257,7 +1264,7 @@ fn the_unreachable_four_are_the_family_files_that_borrow_this_modules_rig() {
         .collect();
     // Both halves counted, so an empty family cannot satisfy the bar.
     assert_eq!(MECHANISM_UNREACHABLE.len(), 4, "{MECHANISM_UNREACHABLE:?}");
-    assert_eq!(reachable.len(), 8, "{reachable:?}");
+    assert_eq!(reachable.len(), 9, "{reachable:?}");
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let read = |f: &str| std::fs::read_to_string(src.join(f)).expect("a family file");
     let mut borrowed = 0;
@@ -1300,7 +1307,7 @@ fn the_unreachable_four_are_the_family_files_that_borrow_this_modules_rig() {
         );
     }
     assert_eq!(
-        borrowed, 8,
+        borrowed, 9,
         "the scan classed {borrowed} files by their import"
     );
 }

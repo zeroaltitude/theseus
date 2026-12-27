@@ -28,6 +28,8 @@
 //! again with the step's spend and what it left. A run that failed, or asked for no
 //! people step, stops after the first.
 //!
+//! Between the two, in every run, the agents' notes the settings name (`import::notes_sync`).
+//!
 //! The whole of the daemon's half is capped on wall time
 //! (`[import.openclaw] sync_deadline_mins`, read by [`Core::sync_deadline`]),
 //! not only on the day's spend: a run that passes it stops where it is and
@@ -154,6 +156,8 @@ impl Core {
         let cap = Cap::new(within);
         let hour = self.runner.cfg.judge.learning_hour;
         let (mut state, todo) = self.sync_write(&rec, by).await?;
+        // The agents' notes (build 308), whatever became of the sessions: another road, and the settings' own say.
+        let notes = self.notes_sync(by, move || cap.passed()).await;
         let mut people: Option<SyncPeople> = None;
         if rec.error.is_none() && !rec.no_people && !todo.is_empty() {
             let p = self.sync_people(&rec, todo.clone(), by, cap).await?;
@@ -167,8 +171,12 @@ impl Core {
             people = Some(out);
         }
         let now = theseus_protocol::now_unix_ms();
+        let mut sync = state.health(now, hour);
+        if let Some(n) = notes {
+            n.beside(&mut sync);
+        }
         Ok(ImportSyncResult {
-            sync: state.health(now, hour),
+            sync,
             people,
             ms: t0.elapsed().as_secs_f64() * 1e3,
         })

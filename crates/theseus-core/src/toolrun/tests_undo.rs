@@ -506,6 +506,34 @@ async fn a_final_verdict_survives_auto_mode() {
     assert_eq!(r.jev.seen().len(), 1);
 }
 
+/// A message among his own tasks is not the pack's to judge (build 306), whoever sends it and whomever it names: a Jev that calls
+/// everything final is not asked, no card is made, and the call runs (here to be refused in words, naming no task).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_a_task_is_neither_judged_nor_asked_about() {
+    let message = |_: &Path| {
+        let words = json!({"to": "zzzzzz", "text": "Count the tide again."});
+        vec![
+            Scripted::tools("I'll tell it.", &[("c1", "task_message", words)]),
+            Scripted::text("Done."),
+        ]
+    };
+    let r = rig_scripted(FINAL, 0.95, false, |_| {}, message);
+    let sid = r.session();
+    r.turn(&sid).await;
+    assert!(r.jev.seen().is_empty(), "the pack is not asked");
+    assert!(r.rows("tool.confirm_requested").is_empty());
+    assert!(r.rows("tool.held").is_empty() && r.rows("tool.raised").is_empty());
+    let results = r.results(&sid);
+    assert_eq!(results.len(), 1, "it ran: {results:?}");
+    assert!(results[0].1.contains("no task is named"), "{results:?}");
+    let v = crate::task_message::undo_verdict(crate::task::MESSAGE).unwrap();
+    assert!(!v.holds() && !v.raises());
+    // What leaves the house is the pack's, as before.
+    for n in ["channel.post", "gmail.send", "http.request", "task.create"] {
+        assert!(crate::task_message::undo_verdict(n).is_none(), "{n}");
+    }
+}
+
 /// The card says where the call's effect goes (issue 97): with `sends` answered over its bar, the clause the owner
 /// reads is the pack's own place, and without one it is the sentence it always was.
 #[tokio::test(flavor = "multi_thread")]

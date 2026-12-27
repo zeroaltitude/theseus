@@ -77,7 +77,8 @@ pub enum ImportCmd {
     /// the people steps: the touched tags' handles, and the new messages read for people under
     /// the sweep's daily cap. State directory, the owner's sender ids and agents are `[import.openclaw]`
     /// in the config. The first run starts after the 2026-10-06 import (or --since); a nightly
-    /// systemd user timer runs it (`scripts/user-service.sh sync-timer install`).
+    /// systemd user timer runs it (`scripts/user-service.sh sync-timer install`). The same run brings in the agents'
+    /// own notes, new and changed ones, of the folders `[import.notes.folders]` names (none by default).
     Sync(crate::import_sync::SyncArgs),
     /// Import Claude Code's sessions: each session file under DIR (default
     /// ~/.claude/projects) an imported session, closed and private, its text scrubbed of secrets

@@ -180,6 +180,11 @@ pub struct ExecutionView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub retry_of: Option<String>,
+    /// What a held task waits for the owner to answer (a pursuit's question): it needs him, where a task he paused himself
+    /// asks nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub asks: Option<String>,
     /// The owner cleared it from the list at this time (`list.clear`, issue
     /// 139), and nothing has happened in it since: a surface's list leaves it
     /// out until he brings it back or it moves. Never set on a view that
@@ -476,6 +481,7 @@ const LABEL_REASON_CHARS: usize = 60;
 /// | 7 | `queued` | working | `queued`, `queued · wake` |
 /// | 8 | waiting on calls, or on input with calls still dispatched (a job its turn left running) | working | `waiting on 2 calls` |
 /// | 9 | waiting on another execution | working | `waiting on task a1b2c3` |
+/// | 9b | a task held on a question of its own | needs you | `waits on you: it has spent $9.10 of the $9.00…` |
 /// | 10 | waiting on a due time | working | `sleeping until 14:00` |
 /// | 11 | waiting on a question with none pending (a race) | needs you | `waiting on you` |
 /// | 12 | a conversation waiting on input | ready | `ready`, `ready · wake 14:00` |
@@ -547,7 +553,10 @@ fn waiting(view: &ExecutionView, hm: &dyn Fn(u64) -> String) -> (Level, String) 
         // A task that has taken no turn is a deferred one, not asleep
         // between turns (theseus-rcgph).
         Some(WaitingOn::DueAt { at_ms }) if *at_ms >= crate::task_pause::PAUSED_AT_MS => {
-            (Level::Working, "⏸ paused by you".into())
+            match &view.asks {
+                Some(q) => (Level::NeedsYou, asks_words(q)),
+                None => (Level::Working, "⏸ paused by you".into()),
+            }
         }
         Some(WaitingOn::DueAt { at_ms }) if view.kind == SessionKind::Task && view.turns == 0 => {
             (Level::Working, format!("▷ starts {}", hm(*at_ms)))
@@ -621,6 +630,15 @@ pub(crate) fn clip(s: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// A held task's question as a label says it: its first sentence, to 140 characters.
+pub(crate) fn asks_words(q: &str) -> String {
+    let first = q.split_inclusive(". ").next().unwrap_or(q).trim();
+    let first = first.trim_end_matches('.');
+    let cut: String = first.chars().take(140).collect();
+    let more = if cut.len() < first.len() { "…" } else { "" };
+    format!("waits on you: {cut}{more}")
+}
+
 /// Dollars as a label says them: `$10`, `$10.02`, and a fraction of a cent
 /// to four places (`$0.0042`).
 pub fn usd(x: f64) -> String {
@@ -667,6 +685,7 @@ mod tests {
             wake_at_ms: None,
             dismissed: false,
             retry_of: None,
+            asks: None,
             cleared_at_ms: None,
             shelf: None,
             attention: Attention {

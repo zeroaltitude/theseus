@@ -46,6 +46,8 @@ use tokio::time::Instant;
 use twilight_http::request::Request;
 use twilight_http::routing::Route as HttpRoute;
 
+use self::ended::Told;
+pub(super) use self::origin::Origin;
 use super::default_forum::{DefaultForum, Home};
 use super::threads::{task_name, Mark};
 use super::{Place, Shared};
@@ -54,7 +56,13 @@ use crate::render::{board_v2, task_view, v2};
 
 pub(crate) mod archive;
 mod belongs;
+mod ended;
+#[cfg(test)]
+mod ended_rows_tests;
+#[cfg(test)]
+mod ended_tests;
 mod intent;
+mod origin;
 mod remake;
 #[cfg(test)]
 mod remake_tests;
@@ -217,6 +225,10 @@ pub(crate) struct Post {
     pub read_ms: Option<u64>,
     #[serde(default)]
     pub archived_ms: Option<u64>,
+    /// Whose task it is: the place it came from (`origin.rs`). None on a row
+    /// written before this was kept.
+    #[serde(default)]
+    pub origin: Option<Origin>,
 }
 
 /// How long a finished task's post stays in the list for its link (the board
@@ -242,13 +254,14 @@ pub(super) struct Seen {
 /// A request for the post that is a task's place.
 struct Make {
     view: WorkView,
+    origin: Origin,
     reply: oneshot::Sender<anyhow::Result<(u64, Option<u64>)>>,
 }
 
 /// The binding's forums and posts, in `Shared`.
 #[derive(Default)]
 pub(crate) struct TaskPosts {
-    tx: OnceLock<mpsc::UnboundedSender<Seen>>,
+    tx: OnceLock<mpsc::UnboundedSender<Told>>,
     make_tx: OnceLock<mpsc::UnboundedSender<Make>>,
     forums: Mutex<Vec<Forum>>,
     pub(super) posts: Mutex<Vec<Post>>,
@@ -264,6 +277,8 @@ pub(crate) struct TaskPosts {
     forbidden: Mutex<HashSet<u64>>,
     /// Where a task whose post was its place works now, by task.
     moved: Mutex<HashMap<String, String>>,
+    /// The looks for ends no place tells of, waiting (`ended.rs`).
+    ends: Mutex<ended::Looks>,
     /// The scheduled items' faces, for their posts' cards (`sched.rs`).
     pub(super) sched: super::sched::Sched,
     /// Posts about to be made or made and not yet recorded (`intent.rs`).
@@ -286,6 +301,7 @@ impl TaskPosts {
             })
             .collect();
         *self.forums.lock().unwrap() = forums;
+        self.nudge();
     }
 
     /// The bound forums and the default one when it stands.
@@ -340,19 +356,6 @@ impl TaskPosts {
 }
 
 impl TaskPosts {
-    /// The post that is the task's place, made by the worker, the one maker
-    /// of posts: its id and its guild.
-    pub(crate) async fn make(&self, view: WorkView) -> anyhow::Result<(u64, Option<u64>)> {
-        let tx = self
-            .make_tx
-            .get()
-            .ok_or_else(|| anyhow::anyhow!("no forum worker"))?;
-        let (reply, rx) = oneshot::channel();
-        tx.send(Make { view, reply })
-            .map_err(|_| anyhow::anyhow!("the forum worker has stopped"))?;
-        rx.await?
-    }
-
     /// A task whose post was its place now works at `url`: the post stays
     /// listed and live as the task's index card, its tag following the state.
     pub(crate) fn moved(&self, task: &str, url: &str) {
@@ -360,9 +363,7 @@ impl TaskPosts {
             .lock()
             .unwrap()
             .insert(task.to_string(), url.to_string());
-        if let Some(tx) = self.tx.get() {
-            let _ = tx.send(Seen::nudge());
-        }
+        self.nudge();
     }
 
     /// The id of the task's post, whether it works there or the post is only
@@ -391,6 +392,13 @@ impl TaskPosts {
         p.link.clone().or(Some(String::new()))
     }
 
+    /// The task whose post `channel` is.
+    pub(super) fn task_of_post(&self, channel: u64) -> Option<String> {
+        let posts = self.posts.lock().unwrap();
+        let p = posts.iter().find(|p| p.post == channel)?;
+        Some(p.task.clone())
+    }
+
     /// The scheduled items as views of their own, each with the link to its
     /// card in the task home: the worker makes and keeps their posts in the
     /// default forum, as it does a task's index card. The home is private, so
@@ -401,39 +409,20 @@ impl TaskPosts {
         links: HashMap<String, String>,
         guild: &str,
     ) {
-        if let Some(tx) = self.tx.get() {
-            let _ = tx.send(Seen {
-                views,
-                private: true,
-                guild: Some(guild.to_string()),
-                links,
-                home: None,
-                homed: HashSet::new(),
-                parent: None,
-            });
-        }
+        self.tell(Told::Seen(Seen {
+            views,
+            private: true,
+            guild: Some(guild.to_string()),
+            links,
+            home: None,
+            homed: HashSet::new(),
+            parent: None,
+        }));
     }
 
     /// Tell the worker to look again (the default forum came up).
     pub(super) fn nudge(&self) {
-        if let Some(tx) = self.tx.get() {
-            let _ = tx.send(Seen::nudge());
-        }
-    }
-}
-
-impl Seen {
-    /// No tasks: the worker is woken to do what is due.
-    fn nudge() -> Self {
-        Self {
-            views: Vec::new(),
-            private: false,
-            guild: None,
-            links: HashMap::new(),
-            home: None,
-            homed: HashSet::new(),
-            parent: None,
-        }
+        self.tell(Told::Nudge);
     }
 }
 
@@ -500,6 +489,10 @@ struct Worker {
     failed: HashMap<(String, u64), Failed>,
     /// Posts found gone, per key, that are made again at a pace (`remake.rs`).
     remakes: HashMap<(String, u64), remake::Remakes>,
+    /// The posts to bring to their task's end though no place tells of it (`ended.rs`).
+    over: HashMap<(String, u64), WorkView>,
+    /// The forums that stood at the last pass.
+    known: Vec<Forum>,
 }
 
 fn digest(s: &str) -> u64 {
@@ -606,7 +599,7 @@ impl Place {
                 .collect(),
             _ => HashSet::new(),
         };
-        let _ = tx.send(Seen {
+        let _ = tx.send(Told::Seen(Seen {
             views,
             private: class == PlaceClass::Private,
             guild: s.place_bits.get(&self.key).guild,
@@ -614,7 +607,7 @@ impl Place {
             home: Some(self.tx.clone()),
             homed,
             parent: Some(self.key.clone()),
-        });
+        }));
     }
 }
 
@@ -622,7 +615,7 @@ impl Place {
 /// edits that were held back, until the daemon stops.
 async fn run(
     shared: Arc<Shared>,
-    mut rx: mpsc::UnboundedReceiver<Seen>,
+    mut rx: mpsc::UnboundedReceiver<Told>,
     mut makes: mpsc::UnboundedReceiver<Make>,
 ) {
     let core = shared.core.clone();
@@ -648,11 +641,13 @@ async fn run(
         };
         tokio::select! {
             s = rx.recv() => match s {
-                Some(s) => w.see(s),
+                Some(Told::Seen(s)) => w.see(s),
+                Some(Told::Over(v)) => w.over(*v),
+                Some(Told::Nudge) => {}
                 None => break,
             },
             Some(m) = makes.recv() => {
-                let made = w.make_post(&m.view).await;
+                let made = w.make_post(&m.view, m.origin).await;
                 let _ = m.reply.send(made);
             }
             () = sleep => {}
@@ -664,6 +659,7 @@ async fn run(
 
 impl Worker {
     fn see(&mut self, s: Seen) {
+        self.told_again(&s);
         for v in s.views {
             if self
                 .entries
@@ -692,6 +688,7 @@ impl Worker {
     /// Do what is due; the time the next held-back write is due, if any.
     async fn drive(&mut self) -> Option<Instant> {
         let forums = self.shared.task_posts.forums();
+        self.forums_moved(&forums);
         let mut next: Option<Instant> = None;
         let mut keep = |t: Option<Duration>, now: Instant| {
             if let Some(d) = t {
@@ -709,6 +706,10 @@ impl Worker {
                 {
                     continue;
                 }
+                if !self.shared.task_posts.origin_lets(&id, f) {
+                    self.slots.remove(&(id.clone(), f.channel));
+                    continue;
+                }
                 let now = Instant::now();
                 let held = self.one(&id, f).await;
                 keep(held, now);
@@ -720,6 +721,8 @@ impl Worker {
             }
         }
         self.forget_remakes();
+        let now = Instant::now();
+        keep(self.bring_ends(&forums).await, now);
         let now = Instant::now();
         for t in self.failed.values().map(|f| f.until) {
             if t > now {
@@ -855,7 +858,8 @@ impl Worker {
             return Some(t - now);
         }
         let name = post_name(&view.id, &self.shared.core.exits.text(&view.title).0);
-        if let Err(e) = self.create(key, f, view, link, name).await {
+        let origin = self.origin_of(id);
+        if let Err(e) = self.create(key, f, (view, origin), link, name).await {
             self.shared.board.error(
                 "task forum",
                 Some(&view.session_id.clone().unwrap_or_default()),
@@ -877,19 +881,28 @@ impl Worker {
     async fn one(&mut self, id: &str, f: &Forum) -> Option<Duration> {
         let key = (id.to_string(), f.channel);
         let (view, link, homed, index) = self.shown(id, f)?;
-        let ended = view.state.ended();
-        let now = Instant::now();
         if !self.slots.contains_key(&key) {
             return self
                 .without_a_slot(&key, f, (&view, link.as_deref(), homed, index))
                 .await;
         }
+        self.bring(&key, f, (view, link, homed, index)).await
+    }
+
+    /// The post `key` has, brought up to date as `one` says.
+    async fn bring(
+        &mut self,
+        key: &(String, u64),
+        f: &Forum,
+        (view, link, homed, index): (WorkView, Option<String>, bool, bool),
+    ) -> Option<Duration> {
+        let (id, ended, now) = (key.0.as_str(), view.state.ended(), Instant::now());
         // A call on the post failed: it waits out its backoff, as a create does.
-        if let Some(t) = self.failed.get(&key).map(|f| f.until).filter(|t| *t > now) {
+        if let Some(t) = self.failed.get(key).map(|f| f.until).filter(|t| *t > now) {
             return Some(t - now);
         }
         // A post the owner deleted under a live slot: every call on it failed.
-        if let Some(wait) = self.forget_if_gone(&key, ended).await {
+        if let Some(wait) = self.forget_if_gone(key, ended).await {
             return wait;
         }
         let mut held: Option<Duration> = None;
@@ -899,26 +912,26 @@ impl Worker {
             }
         };
         if index {
-            self.keep_index(&key, link.as_deref(), id);
+            self.keep_index(key, link.as_deref(), id);
         }
         // A scheduled item set again before its end was fully shown: the name
         // its end gave the post is taken off.
-        earliest(self.unmark_rearmed(&key, &view).await);
+        earliest(self.unmark_rearmed(key, &view).await);
         // The card.
         let card = self.card_of(&view, link.as_deref());
         let sent = digest(&serde_json::to_string(&card).unwrap_or_default());
-        let slot = self.slots.get(&key)?;
+        let slot = self.slots.get(key)?;
         if slot.card != Some(sent) {
             match wait(slot.card_at, self.every.card, now, ended) {
                 None => {
-                    if self.edit_card(&key, &card).await {
-                        self.failed.remove(&key);
-                        if let Some(s) = self.slots.get_mut(&key) {
+                    if self.edit_card(key, &card).await {
+                        self.failed.remove(key);
+                        if let Some(s) = self.slots.get_mut(key) {
                             s.card = Some(sent);
                             s.card_at = Some(Instant::now());
                         }
                     } else {
-                        earliest(Some(self.backed_off(&key)));
+                        earliest(Some(self.backed_off(key)));
                     }
                 }
                 w => earliest(w),
@@ -926,7 +939,7 @@ impl Worker {
         }
         // The tags.
         let want = Tag::of(&view);
-        let slot = self.slots.get(&key)?;
+        let slot = self.slots.get(key)?;
         if slot.tag != Some(want) {
             // The edits that leave `scheduled` (the item's start) or come back
             // to it (an item set again whose end was not yet fully shown, so its
@@ -937,25 +950,25 @@ impl Worker {
                     && matches!(slot.tag, Some(Tag::Done | Tag::Failed | Tag::Stopped)));
             match wait(slot.tag_at, self.every.tags, now, ended || leaving) {
                 None => {
-                    if self.set_tag(&key, f, want).await {
-                        self.failed.remove(&key);
-                        if let Some(s) = self.slots.get_mut(&key) {
+                    if self.set_tag(key, f, want).await {
+                        self.failed.remove(key);
+                        if let Some(s) = self.slots.get_mut(key) {
                             s.tag = Some(want);
                             s.tag_at = Some(Instant::now());
                         }
                     } else {
-                        earliest(Some(self.backed_off(&key)));
+                        earliest(Some(self.backed_off(key)));
                     }
                 }
                 w => earliest(w),
             }
         }
         // The name, once, at the end.
-        earliest(self.name_at_end(&key, &view, homed).await);
+        earliest(self.name_at_end(key, &view, homed).await);
         // Over, and its last state shown: the post leaves the list.
-        let slot = self.slots.get(&key)?;
+        let slot = self.slots.get(key)?;
         if ended && slot.shows_the_end(sent, want, homed) {
-            self.slots.remove(&key);
+            self.slots.remove(key);
             let s = &self.shared;
             let mut bound = None;
             for p in s.task_posts.posts.lock().unwrap().iter_mut() {
@@ -999,7 +1012,11 @@ impl Worker {
 
     /// The post that is a task's place, in the default forum: the one the list
     /// has (a restart), else made now. Its id and its guild.
-    async fn make_post(&mut self, view: &WorkView) -> anyhow::Result<(u64, Option<u64>)> {
+    async fn make_post(
+        &mut self,
+        view: &WorkView,
+        origin: Origin,
+    ) -> anyhow::Result<(u64, Option<u64>)> {
         let f = self
             .shared
             .task_posts
@@ -1016,7 +1033,7 @@ impl Worker {
                 &view.id,
                 &self.shared.core.exits.text(&view.title).0,
             );
-            self.create(&key, &f, view, None, name).await?;
+            self.create(&key, &f, (view, origin), None, name).await?;
         }
         let posts = self.shared.task_posts.posts.lock().unwrap();
         let post = posts
@@ -1382,7 +1399,7 @@ impl Worker {
         &mut self,
         key: &(String, u64),
         f: &Forum,
-        view: &WorkView,
+        (view, origin): (&WorkView, Origin),
         link: Option<&str>,
         name: String,
     ) -> anyhow::Result<()> {
@@ -1410,7 +1427,9 @@ impl Worker {
         .build()?;
         // The intent is on the list before the create goes out (`intent.rs`).
         let store = &self.shared.core.store;
-        self.shared.task_posts.intend(store, &key.0, f.channel);
+        self.shared
+            .task_posts
+            .intend(store, &key.0, f.channel, &origin);
         let sent: anyhow::Result<u64> = async {
             let made: Value = self
                 .shared
@@ -1447,6 +1466,7 @@ impl Worker {
             bound: None,
             read_ms: None,
             archived_ms: None,
+            origin: Some(origin),
         };
         let now = Instant::now();
         self.slots.insert(
@@ -1743,7 +1763,8 @@ mod tests {
             .member(BEN, "ben")
             .member(CY, "cy")
             .private_channel(LAB, "lab", &[ANA, BEN, CY])
-            .channel(FORUM, "tasks");
+            .channel(FORUM, "tasks")
+            .channel(super::ended_tests::PIER, "pier");
         let r = Rig::start_on(
             |_, _| Arc::new(FakeProvider::scripted(vec![])),
             guild,
@@ -2444,6 +2465,7 @@ mod tests {
             bound: None,
             read_ms: None,
             archived_ms: None,
+            origin: None,
         });
         shared.task_threads.add(Made {
             task: "exe_kelp".into(),

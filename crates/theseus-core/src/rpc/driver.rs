@@ -206,6 +206,24 @@ impl Core {
         id: &str,
         by: &str,
     ) -> Result<(Execution, Vec<String>, Vec<theseus_protocol::CancelVerdict>)> {
+        let cancel = self.cancel_frame(id, by)?;
+        self.cancel_backends(id, by, cancel.to_kill).await
+    }
+
+    /// `cancel_execution`, of a run that is ended only if it still goes on (a closed task's,
+    /// `pursuit::closed_elsewhere`); whether this ended it. The kernel decides under the execution's lock, so a run that
+    /// finishes as this comes is left as it finished, with what its terminals and its jobs left running. A person's
+    /// cancel ends those of a finished run too.
+    pub(crate) async fn cancel_if_open(&self, id: &str, by: &str) -> Result<bool> {
+        let cancel = self.cancel_frame(id, by)?;
+        if cancel.ended {
+            self.cancel_backends(id, by, cancel.to_kill).await?;
+        }
+        Ok(cancel.ended)
+    }
+
+    /// The cancel's own frame, and what follows from it at once: its reports sent, its questions' cards settled.
+    fn cancel_frame(&self, id: &str, by: &str) -> Result<theseus_kernel::Cancel> {
         let mut reports = Vec::new();
         let mut stopped_pursuit = None;
         // A pursuit's record closes in the cancel's frame, so its task's lock is taken first, as a turn's end
@@ -247,14 +265,28 @@ impl Core {
                     tracing::warn!(error = %format!("{e:#}"), "a cancelled question's settle was not written");
                 }
             }
+            self.wait_over(&a.correlation_id);
             // A question the operator was asked: a tool call waiting for an
             // answer, or the budget question. Each keeps its proposal.
             if a.proposal.is_some() && a.confirm.is_none() {
                 self.session_rec(&a.session_id)
                     .record(&fact::driver::QuestionCancelled { question: a, by });
             }
+            // Answered yes and not yet run, it changes the task no more than one unanswered.
+            let rec = self.session_rec(&a.session_id);
+            crate::toolrun::ToolRuntime::proposal_withdrawn(&self.store, &rec, a);
         }
-        let to_kill = cancel.to_kill;
+        Ok(cancel)
+    }
+
+    /// The rest of a cancel, once its frame is written: the backends of `to_kill` stopped, what the session's terminals
+    /// and jobs left running ended, and each call left unanswered answered.
+    async fn cancel_backends(
+        &self,
+        id: &str,
+        by: &str,
+        to_kill: Vec<String>,
+    ) -> Result<(Execution, Vec<String>, Vec<theseus_protocol::CancelVerdict>)> {
         let stopped = self
             .tools
             .stop_backends(&self.kernel, &self.store, &to_kill)

@@ -645,11 +645,18 @@ async fn a_shared_notify_place_gets_no_words_of_his_conversations() {
     );
     stage(
         &r,
+        json!({"kind": "notice", "text": "waits-of-the-reef", "announce": true, "quiet": true,
+               "purpose": "question_waiting", "correlation_id": "act_reef"}),
+    );
+    stage(
+        &r,
         json!({"kind": "initiative", "text": "morning-pier", "id": "m1"}),
     );
     landed(&r, NOTIFY, "morning-pier").await;
     landed(&r, ANA_DM, "summary-jdg_dm0002").await;
     landed(&r, ANA_DM, "budget-of-the-reef").await;
+    landed(&r, ANA_DM, "waits-of-the-reef").await;
+    assert!(!carries(&r, NOTIFY, "waits-of-the-reef"));
     assert!(!carries(&r, NOTIFY, "summary-jdg_dm0002"));
     assert!(!carries(&r, NOTIFY, "budget-of-the-reef"));
     r.stop();

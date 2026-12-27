@@ -559,9 +559,17 @@ fn option(id: &str, label: &str, style: Style, takes_note: bool, effect: &str) -
     }
 }
 
+/// A budget question that a raise answers (`input.call.raise`): what a yes lets it spend, in dollars, and whether a task asks,
+/// which a no ends. None for one that a reset to $0 answers.
+pub fn raise_in(input: &serde_json::Value) -> Option<(f64, bool)> {
+    let r = &input["call"]["raise"];
+    let to = r["to_micros"].as_u64()?;
+    Some((to as f64 / 1e6, r["task"].as_bool().unwrap_or(false)))
+}
+
 /// A question's answers, worded once for every surface: an approval gives
 /// approve and decline with a note, and the floor marks approve as dangerous; a budget
-/// question gives reset and decline; a task change accept and decline; an
+/// question gives reset and decline, or go on and stop where no reset could help; a task change accept and decline; an
 /// extension ack and decline; an `ask` its choices, then something else.
 pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
     let decline = |effect: &str| option("decline", "Decline", Style::Plain, true, effect);
@@ -575,6 +583,21 @@ pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
             let mut out = vec![option("approve", "Approve", style, false, "the call runs")];
             out.push(decline("the call does not run"));
             out
+        }
+        QuestionKind::Budget if q.input.as_ref().and_then(raise_in).is_some() => {
+            let (to, task) = q.input.as_ref().and_then(raise_in).unwrap_or_default();
+            let go = option(
+                "go_on",
+                "Go on",
+                Style::Primary,
+                false,
+                &format!("it may spend up to {}, and the call runs", usd(to)),
+            );
+            let no = match task {
+                true => option("stop", "Stop", Style::Danger, false, "the task ends"),
+                false => decline("it keeps waiting"),
+            };
+            vec![go, no]
         }
         QuestionKind::Budget => vec![
             option(
@@ -710,7 +733,14 @@ fn work_level_and_label(v: &WorkView) -> (Level, String) {
             Some("budget_exhausted") => (Level::NeedsYou, "budget exhausted".into()),
             Some("failed") => (Level::NeedsYou, reason("failed")),
             Some(_) => (Level::NeedsYou, reason("blocked")),
-            None => (Level::NeedsYou, "waiting on you".into()),
+            // A held task that asks says what for (`ExecutionView::asks`).
+            None => (
+                Level::NeedsYou,
+                match v.why.as_deref().filter(|_| v.paused) {
+                    Some(q) => crate::push::asks_words(q),
+                    None => "waiting on you".into(),
+                },
+            ),
         },
         WorkState::Running => (
             Level::Working,
@@ -819,6 +849,13 @@ fn state_of(state: &str, waiting_on: Option<&WaitingOn>, outstanding: u32) -> Wo
 }
 
 impl WorkView {
+    /// Held by the owner himself: what a surface calls `paused`, whatever question stood open when he held it. A pursuit that
+    /// waits for his answer is held too (`paused`, so its Go on is a resume), with no question of its own in the view, and it
+    /// is he who is waited for.
+    pub fn at_rest(&self) -> bool {
+        self.paused && (self.state != WorkState::NeedsYou || self.question.is_some())
+    }
+
     /// A reference to this work, as a notice names it.
     pub fn work_ref(&self) -> WorkRef {
         WorkRef {
@@ -844,6 +881,9 @@ impl WorkView {
             SessionKind::Task => WorkKind::Task,
         };
         let mut state = state_of(&x.state, x.waiting_on.as_ref(), x.outstanding);
+        if x.asks.is_some() && state == WorkState::Waiting {
+            state = WorkState::NeedsYou;
+        }
         if !x.pending.is_empty() && state != WorkState::Failed {
             state = WorkState::NeedsYou;
         }
@@ -899,7 +939,7 @@ impl WorkView {
             eta: None,
             forecast: None,
             below: None,
-            why: x.why.clone(),
+            why: x.asks.clone().or_else(|| x.why.clone()),
             report,
             woke: None,
             expect: None,
@@ -911,7 +951,7 @@ impl WorkView {
             purpose: None,
             next_at_ms: None,
             series: None,
-            paused: false,
+            paused: x.asks.is_some(),
             routine: None,
             watch: None,
             project: None,
@@ -955,10 +995,10 @@ fn brief(p: &PendingConfirm, asked_by: WorkRef, asked_at_ms: u64) -> Question {
     } else {
         QuestionKind::Approval
     };
-    let prompt = if p.reason.is_empty() {
-        p.tool.clone()
-    } else {
-        format!("{} {}", p.tool, p.reason)
+    let prompt = match (p.reason.is_empty(), p.budget) {
+        (true, true) => "its next call could pass what it may spend".into(),
+        (true, false) => p.tool.clone(),
+        (false, _) => format!("{} {}", p.tool, p.reason),
     };
     let mut q = Question {
         id: p.correlation_id.clone(),

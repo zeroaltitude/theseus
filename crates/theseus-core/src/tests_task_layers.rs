@@ -196,3 +196,123 @@ async fn a_proposal_never_writes_over_an_act() {
     let now = r.task(id);
     assert_eq!((now.title.as_str(), now.version), ("Chart the pier", 2));
 }
+
+/// A question that a cancel settles leaves no proposal behind it on the task it asked about, whosever task that is; a newer
+/// proposal, which waits on another card, stays.
+#[tokio::test]
+async fn a_cancelled_question_takes_its_own_proposal_with_it_and_no_newer() {
+    let r = rig();
+    let c = &r.core;
+    let id = "tsk_00000000000000000000000000000091";
+    let old = TASK_BEFORE_MODEL_MARK.as_bytes().to_vec();
+    let old = NewRecord::bytes(kinds::TASK, Some(id), old);
+    c.store.append(&[old]).unwrap();
+    for newer in [false, true] {
+        let s = session(c);
+        r.calls(&[(
+            "task_update",
+            json!({"id": id, "version": 1, "patch": {"acceptance": ["the pier has a depth too"]}}),
+        )]);
+        turn(c, &s, "change what it takes").await;
+        let card = c.confirm_list().unwrap().pop().unwrap().correlation_id;
+        let mut t = r.task(id);
+        assert_eq!(t.proposal.as_ref().unwrap().card, card);
+        if newer {
+            t.proposal.as_mut().unwrap().card = "act_newer".into();
+            c.store.append(&[graph::record(&t).unwrap()]).unwrap();
+        }
+        let exec = c.kernel.action(&card).unwrap().unwrap().execution_id;
+        c.cancel_execution(&exec, "test").await.unwrap();
+        let now = r.task(id);
+        assert_eq!(now.version, 1);
+        let left = now.proposal.as_ref().map(|p| p.card.as_str());
+        assert_eq!(left, newer.then_some("act_newer"));
+        assert_eq!(graph::line(&now).contains("a change waits"), newer);
+        let told = rows(c, "task.updated");
+        assert_eq!(told.len(), 1, "for the first alone: {told:?}");
+        assert_eq!(told[0].data["fields"], "proposal");
+    }
+}
+
+/// The question of a task's changed acceptance, asked by a turn of a new conversation: its card.
+async fn asked(r: &crate::tests_task_graph::Rig, id: &str) -> String {
+    let old = TASK_BEFORE_MODEL_MARK.as_bytes().to_vec();
+    let old = NewRecord::bytes(kinds::TASK, Some(id), old);
+    r.core.store.append(&[old]).unwrap();
+    let s = session(&r.core);
+    r.calls(&[(
+        "task_update",
+        json!({"id": id, "version": 1, "patch": {"acceptance": ["the pier has a depth too"]}}),
+    )]);
+    turn(&r.core, &s, "change what it takes").await;
+    let card = r.core.confirm_list().unwrap().pop().unwrap().correlation_id;
+    assert_eq!(r.task(id).proposal.unwrap().card, card);
+    card
+}
+
+/// He accepted the change, and the run is cancelled before the call goes out: the change is not made, and its proposal waits
+/// for nobody.
+#[tokio::test]
+async fn an_accepted_change_that_a_cancel_overtook_leaves_no_proposal() {
+    let r = rig();
+    let id = "tsk_00000000000000000000000000000091";
+    let card = asked(&r, id).await;
+    let a = r.core.kernel.action(&card).unwrap().unwrap();
+    // Nothing else runs between the two on this test's one thread.
+    r.core.confirm_action(&card, true, None, "test").unwrap();
+    r.core
+        .cancel_execution(&a.execution_id, "test")
+        .await
+        .unwrap();
+    let now = r.task(id);
+    assert_eq!((now.version, &now.proposal), (1, &None));
+    assert!(!graph::line(&now).contains("a change waits"));
+    assert_eq!(rows(&r.core, "task.updated").len(), 1);
+}
+
+/// The same when the call was out already, and waits for the task's lock as the cancel comes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn an_accepted_change_cancelled_as_it_runs_leaves_no_proposal() {
+    let r = rig();
+    let c = &r.core;
+    let id = "tsk_00000000000000000000000000000091";
+    let card = asked(&r, id).await;
+    let held = c.store.lock_task(crate::project::acts::LOCK);
+    c.confirm_action(&card, true, None, "test").unwrap();
+    let a = || c.kernel.action(&card).unwrap().unwrap();
+    until("the call is out", || {
+        a().state == theseus_kernel::ActionState::Dispatched
+    })
+    .await;
+    c.cancel_execution(&a().execution_id, "test").await.unwrap();
+    assert!(r.task(id).proposal.is_some(), "the call is running yet");
+    drop(held);
+    until("the late call's end", || r.task(id).proposal.is_none()).await;
+    let now = r.task(id);
+    assert_eq!((now.version, now.acceptance.len()), (1, 1));
+}
+
+/// The same when the task was changed meanwhile, so that the late call refuses its stale version: the other change stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_stale_accepted_change_cancelled_as_it_runs_leaves_no_proposal() {
+    let r = rig();
+    let c = &r.core;
+    let id = "tsk_00000000000000000000000000000091";
+    let card = asked(&r, id).await;
+    let held = c.store.lock_task(crate::project::acts::LOCK);
+    c.confirm_action(&card, true, None, "test").unwrap();
+    let a = || c.kernel.action(&card).unwrap().unwrap();
+    until("the call is out", || {
+        a().state == theseus_kernel::ActionState::Dispatched
+    })
+    .await;
+    c.cancel_execution(&a().execution_id, "test").await.unwrap();
+    let mut other = r.task(id);
+    (other.title, other.version) = ("Chart the pier".into(), 2);
+    c.store.append(&[graph::record(&other).unwrap()]).unwrap();
+    drop(held);
+    until("the late call's end", || r.task(id).proposal.is_none()).await;
+    let now = r.task(id);
+    assert_eq!((now.title.as_str(), now.version), ("Chart the pier", 2));
+    assert!(!graph::line(&now).contains("a change waits"));
+}

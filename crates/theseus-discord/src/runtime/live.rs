@@ -558,6 +558,7 @@ impl Shared {
         // The announcement channel, once the places stand: a new trusted guild
         // (a server move) drops the old one's and looks in the new (issue 122).
         self.want_notify_channel();
+        self.check_live_places();
         let guilds = guilds::guild_ids(new).unwrap_or_default();
         self.refresh_bot_roles(&guilds).await;
         self.board.update(|s| {
@@ -662,6 +663,8 @@ impl Shared {
             });
             (place, sid)
         };
+        // An end told to the place just before it went reached nobody: the watch is read again without it.
+        self.tasks.rewatch();
         if let Some(tx) = place {
             let _ = tx.send(PlaceMsg::Unbind);
         }
@@ -784,6 +787,28 @@ impl Shared {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A place that leaves asks for the watch again, without it: a task's end told to it just before is then looked for
+    /// (`forum::ended`), not left to a place that is gone.
+    #[tokio::test]
+    async fn an_unbound_place_has_the_watch_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let secrets = theseus_core::secrets::SecretBoard::empty();
+        let core = crate::runtime::tests::core_with(dir.path(), secrets, |_| {});
+        let shared = crate::runtime::shared_for_tests(&core);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        shared
+            .routes
+            .lock()
+            .unwrap()
+            .enrol("channel:42", "ses_reef", tx.clone());
+        shared.routes.lock().unwrap().by_channel.insert(42, tx);
+        shared.unbind("channel:42", "#reef").await;
+        assert!(shared.routes.lock().unwrap().by_session.is_empty());
+        let asked = shared.tasks.asked_again();
+        let asked = tokio::time::timeout(std::time::Duration::from_secs(5), asked).await;
+        assert!(asked.is_ok(), "the watch is not read again");
+    }
 
     /// A TOML error's caret drawing is left out of health's one line.
     #[test]

@@ -442,6 +442,15 @@ pub fn all(store: &Store) -> anyhow::Result<Vec<Pursuit>> {
         .collect())
 }
 
+/// What the held task `e` waits for its owner to answer, when it is a pursuit that asked; none for a task he paused himself.
+pub fn asks(store: &Store, e: &theseus_kernel::Execution) -> Option<String> {
+    if e.kind != theseus_kernel::SessionKind::Task || !crate::task::parked_on_hold(e) {
+        return None;
+    }
+    let p = read(store, &e.session_id).ok().flatten()?;
+    p.question.filter(|_| p.state == State::WaitingHuman)
+}
+
 /// The open ones.
 pub fn open(store: &Store) -> anyhow::Result<Vec<Pursuit>> {
     Ok(all(store)?.into_iter().filter(Pursuit::is_open).collect())
@@ -898,8 +907,26 @@ impl crate::rpc::Core {
         Ok(pursued.then(|| self.store.lock_task(&crate::task_graph::id_from(id))))
     }
 
+    /// Tasks that wait on a budget question of before build 306 which nobody needs to answer now go on.
+    fn small_budgets_left(&self) {
+        match self.kernel.questions_let_go(true) {
+            Ok(tasks) if tasks.is_empty() => {}
+            Ok(tasks) => {
+                tracing::info!(
+                    tasks = tasks.len(),
+                    "tasks that waited on their own small budget go on"
+                );
+                self.admission.notify_waiters();
+            }
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the tasks waiting on their budget were not read")
+            }
+        }
+    }
+
     /// [`catch_up`], once after serving, said in the log.
     pub(crate) fn pursuits_left(&self) {
+        self.small_budgets_left();
         let held = |s: &str| self.runner.task_paused(s);
         match catch_up(&self.store, &self.kernel, &held) {
             Ok(0) => {}
@@ -912,25 +939,21 @@ impl crate::rpc::Core {
     }
 }
 
-/// `task_close` on a pursuit's record from another session (its
-/// conversation): the record is closed, and its session is cancelled too, off
-/// the tool's frame (a cancel takes the task's lock and its own frame). The
-/// cancel finds the pursuit's record closed and leaves it as it is. A pursuit
-/// that closes itself is not cancelled: its turn reports.
+/// `task_close` on a task's record from another session (its conversation):
+/// the record is closed, and its run, when it has not ended, is cancelled too,
+/// off the tool's frame (a cancel takes the task's lock and its own frame). So
+/// a closed task asks nothing: the cancel settles the cards its run had open,
+/// a budget question's among them. It finds the record closed and leaves it as
+/// it is. So for every task, a pursuit or not. A task that closes itself is not
+/// cancelled: its turn reports. A run that has ended, or ends before the cancel
+/// comes to it, is left as it ended, and what it left running with it.
 pub fn closed_elsewhere(
     core: Option<std::sync::Arc<crate::rpc::Core>>,
     tc: &crate::toolrun::TurnCtx<'_>,
     changes: &[(&'static str, crate::fact::task_graph::Change)],
 ) {
     for (_, c) in changes.iter().filter(|(verb, _)| *verb == "closed") {
-        let Some(session) = c.task.session.as_deref().filter(|s| *s != tc.session_id) else {
-            continue;
-        };
-        if !read(tc.store, session)
-            .ok()
-            .flatten()
-            .is_some_and(|p| p.is_open())
-        {
+        if c.task.session.as_deref() == Some(tc.session_id) {
             continue;
         }
         let (Some(core), Some(exec)) = (core.clone(), crate::task_graph::execution_of(&c.task))
@@ -939,9 +962,9 @@ pub fn closed_elsewhere(
         };
         let by = format!("task_close by {}", tc.session_id);
         tokio::spawn(async move {
-            if let Err(e) = core.cancel_execution(&exec, &by).await {
+            if let Err(e) = core.cancel_if_open(&exec, &by).await {
                 tracing::warn!(error = %format!("{e:#}"), execution_id = %exec,
-                    "a closed pursuit's session was not stopped");
+                    "a closed task's run was not stopped");
             }
         });
     }

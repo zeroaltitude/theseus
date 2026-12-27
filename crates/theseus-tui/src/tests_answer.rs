@@ -37,6 +37,7 @@ async fn y_on_a_budget_question_sends_its_first_option() {
             limit_usd: 10.0,
             needed_usd: 0.5,
             lifetime_usd: 42.0,
+            go_on_usd: None,
         });
         q.options = q.question(QuestionKind::Budget, true).options;
     });

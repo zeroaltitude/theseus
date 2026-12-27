@@ -2018,7 +2018,8 @@ impl ToolRuntime {
 
     /// A harness call's result node, in its completion's frame; a task
     /// edit's records ride in the same frame, and its task locks are held
-    /// until it is written (39a).
+    /// until it is written (39a). A cancel that settled the call while it ran
+    /// writes none of it, and nothing follows from it (`harness_late`).
     fn harness_done(
         &self,
         tc: &TurnCtx<'_>,
@@ -2085,11 +2086,19 @@ impl ToolRuntime {
                 None => json!({"duration_ms": dur, "meta": meta}),
             }),
         };
+        let rode = !edit.records.is_empty();
         let mut records = vec![node.record()?];
         records.append(&mut edit.records);
-        tc.kernel.accept_completion_with(&c, records)?;
+        let wrote = tc.kernel.accept_completion_with(&c, records)?.wrote();
         drop(edit.locks);
-        self.changes_made(tc, &edit.changes, &edit.posts);
+        let (node, status) = match wrote {
+            true => (node, status),
+            false => self.harness_late(tc, correlation_id, call, (node, status), rode)?,
+        };
+        // Changes that no record rode with, their tool wrote itself.
+        if wrote || !rode {
+            self.changes_made(tc, &edit.changes, &edit.posts);
+        }
         Self::announce_end(tc, &node);
         // A harness tool's result is an item like any other tool's
         // (theseus-sh1n3): this site wrote one and queued nothing, so a

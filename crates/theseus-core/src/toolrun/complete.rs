@@ -5,9 +5,9 @@
 use anyhow::Result;
 use theseus_kernel::{Accepted, Completion};
 
-use super::{ToolRuntime, TurnCtx};
+use super::{ResultNode, ToolRuntime, TurnCtx};
 use crate::fact;
-use crate::node::Node;
+use crate::node::{Node, ResultStatus};
 use crate::policy::Posture;
 use crate::provider::ToolUse;
 
@@ -84,7 +84,7 @@ impl ToolRuntime {
 
     /// What follows a harness tool's changes to the task graph, once its frame is written and its locks let
     /// go: its posts sent, the claims noted, the changes announced, a project's reminders and a plan's moves; and `task_close`
-    /// on a pursuit from its conversation stops its session too (issue 73, Phase 2).
+    /// on a task from another session stops its run too, with the cards it had open (`pursuit::closed_elsewhere`).
     pub(super) fn changes_made(
         &self,
         tc: &TurnCtx<'_>,
@@ -103,6 +103,68 @@ impl ToolRuntime {
             core.plan_followed(changes);
         }
         self.plan_moved(tc, changes);
+    }
+
+    /// The result of a harness call whose completion was not written, a cancel having settled the call while it ran: the
+    /// call's own cannot be stopped. What rode in the frame did not happen, and the result says so. A call with nothing
+    /// riding was refused or did its work itself, so its result is what it said, as a late in-process one's is.
+    pub(super) fn harness_late(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        call: &ToolUse,
+        (node, status): (Node, ResultStatus),
+        rode: bool,
+    ) -> Result<(Node, ResultStatus)> {
+        // An edit that was accepted, or refused for what the task has become meanwhile: either way it is not made any more.
+        if let Some(a) = tc.kernel.action(correlation_id)? {
+            Self::proposal_withdrawn(tc.store, &tc.rec(), &a);
+        }
+        if rode {
+            let why =
+                "Not applied: the call was cancelled while it ran, so nothing of it was written.";
+            let node = self.not_written(tc, correlation_id, call, why)?;
+            return Ok((node, ResultStatus::Cancelled));
+        }
+        tc.store.append(&[node.record()?])?;
+        Ok((node, status))
+    }
+
+    /// The change of a task that the call `a` asked about will not be made: a cancel settled the call, asked, approved or
+    /// already running. Its proposal goes, in a frame after the cancel's, whose calls are known only once it is written
+    /// (`task_graph::tools::withdrawn`).
+    pub(crate) fn proposal_withdrawn(
+        store: &crate::store::Store,
+        rec: &fact::Rec<'_>,
+        a: &theseus_kernel::Action,
+    ) {
+        match crate::task_graph::tools::withdrawn(store, rec, a) {
+            Ok(None) => {}
+            Ok(Some(c)) => fact::task_graph::announce(rec, "updated", &c),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "a cancelled call's proposal was not cleared");
+            }
+        }
+    }
+
+    /// The result of a call a cancel settled while it ran, whose frame was not written: `why`, on a frame of its own.
+    pub(super) fn not_written(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        call: &ToolUse,
+        why: &str,
+    ) -> Result<Node> {
+        let (_, tool) = self.tool_of(call);
+        let node = self.result_node(
+            tc,
+            ResultNode {
+                correlation_id: Some(correlation_id),
+                ..ResultNode::new(&call.id, &tool, ResultStatus::Cancelled, why)
+            },
+        );
+        tc.store.append(&[node.record()?])?;
+        Ok(node)
     }
 
     pub(super) fn announce_end(tc: &TurnCtx<'_>, node: &Node) {

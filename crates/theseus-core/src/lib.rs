@@ -91,6 +91,7 @@ pub mod mcp_server;
 pub mod memory_lookup;
 pub mod memory_pass;
 pub mod moved;
+pub mod named_sum;
 pub mod names;
 pub mod narrative;
 pub mod native;

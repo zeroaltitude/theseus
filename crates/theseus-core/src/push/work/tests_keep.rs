@@ -217,3 +217,41 @@ fn finished_tasks_not_reviewed_come_as_asked() {
     assert_eq!(ids(&w, 1), ["exe_home", "exe_2"]);
     assert_eq!(ids(&w, 9), ["exe_home", "exe_1", "exe_2"]);
 }
+
+/// A task's end is told though the one it hangs from ended long before. While the child waited it held its parent on the
+/// board; the step that ended it let the parent go with everything under it, so the child left in the very step it ended
+/// and every surface that follows the board kept its last word, "needs you".
+#[test]
+fn a_child_that_ends_long_after_its_parent_does_not_leave_the_board_in_that_step() {
+    let mut w = home();
+    put(&mut w, "exe_a", Some("exe_home"), WorkState::Done, |v| {
+        v.ended_at_ms = Some(10)
+    });
+    put(&mut w, "exe_b", Some("exe_a"), WorkState::Cancelled, |v| {
+        v.ended_at_ms = Some(9_000)
+    });
+    for n in 0..60u64 {
+        let id = format!("exe_n{n:03}");
+        put(&mut w, &id, Some("exe_home"), WorkState::Done, |v| {
+            v.ended_at_ms = Some(100 + n)
+        });
+    }
+    let (mut gone, mut before) = (Vec::new(), std::collections::HashMap::new());
+    let f = super::tests::frame(9_000);
+    let changed = ["exe_b".to_string()].into();
+    w.prune(&f, &changed, &mut gone, &mut before);
+    assert!(w.views.contains_key("exe_b"), "the end is told: {gone:?}");
+    assert!(w.views.contains_key("exe_a"), "with what it hangs from");
+    // The 49 newest others stay beside it; the older leave, and the two do when they are the oldest.
+    let left: Vec<&str> = gone.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(left.len(), 11, "{left:?}");
+    for n in 60..120u64 {
+        let id = format!("exe_n{n:03}");
+        put(&mut w, &id, Some("exe_home"), WorkState::Done, |v| {
+            v.ended_at_ms = Some(10_000 + n)
+        });
+    }
+    let changed = ["exe_n119".to_string()].into();
+    w.prune(&f, &changed, &mut gone, &mut before);
+    assert!(!w.views.contains_key("exe_a") && !w.views.contains_key("exe_b"));
+}

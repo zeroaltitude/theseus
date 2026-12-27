@@ -60,6 +60,7 @@ use twilight_model::id::marker::ChannelMarker;
 use twilight_model::id::Id;
 
 use super::default_forum::Home;
+use super::forum::Origin;
 use super::inbound::{Inbound, Pending};
 use super::task_channels::{Chan, Why};
 use super::{show, Place, PlaceMsg, Shared};
@@ -243,6 +244,8 @@ pub(crate) struct TaskThreads {
     started_ms: OnceLock<u64>,
     /// What task channels need beside the rows (theseus-bh3t.1).
     pub(super) chan: Chan,
+    /// The channels others were found to see (`made_places.rs`): shared, whatever their conversation is.
+    opened: Mutex<HashSet<u64>>,
     /// The places being made: written before a create, off once its row is.
     intents: Mutex<Vec<intent::Intent>>,
 }
@@ -298,6 +301,20 @@ impl TaskThreads {
         !self.inner.lock().unwrap().off.contains(&channel)
     }
 
+    /// Others can see `channel` (or no longer can).
+    pub(super) fn open_to_others(&self, channel: u64, open: bool) {
+        let mut o = self.opened.lock().unwrap();
+        if open {
+            o.insert(channel);
+        } else {
+            o.remove(&channel);
+        }
+    }
+
+    pub(super) fn is_opened(&self, channel: u64) -> bool {
+        self.opened.lock().unwrap().contains(&channel)
+    }
+
     /// `channel` is a task's thread.
     pub(crate) fn is_thread(&self, channel: u64) -> bool {
         self.inner.lock().unwrap().threads.contains(&channel)
@@ -337,6 +354,13 @@ impl TaskThreads {
     /// Every thread in the list.
     pub(crate) fn all(&self) -> Vec<Made> {
         self.inner.lock().unwrap().made.clone()
+    }
+
+    /// The threads and channels still open of the tasks `wanted` says.
+    pub(super) fn open_rows(&self, wanted: impl Fn(&str) -> bool) -> Vec<Made> {
+        let i = self.inner.lock().unwrap();
+        let open = |m: &&Made| m.ended_ms.is_none() && wanted(&m.task);
+        i.made.iter().filter(open).cloned().collect()
     }
 
     /// When this binding began.
@@ -538,7 +562,7 @@ impl Shared {
         BoundPlace {
             target: format!("discord:channel:{thread}"),
             name: name.to_string(),
-            private: class == PlaceClass::Private,
+            private: class == PlaceClass::Private && !self.task_threads.is_opened(thread),
             guild: bits.guild,
             ceiling: bits.ceiling,
             persona: rule.persona_of(&p.target),
@@ -596,6 +620,7 @@ impl Shared {
                 self.retire_later(m.task.clone());
             }
         }
+        self.revive_made_places();
         self.sweep_task_channels();
         self.revive_task_home();
         self.revive_card_places();
@@ -672,7 +697,14 @@ impl Shared {
         self.task_threads.running(&session, mailbox.0.clone());
         self.watch(&session).await;
         let created = match home {
-            Home::Post => self.task_posts.make(v.clone()).await,
+            Home::Post => {
+                let from = self.bound_place(&p, 0, &name);
+                let origin = Origin {
+                    private: from.private,
+                    guild: from.guild,
+                };
+                self.task_posts.make(v.clone(), origin).await
+            }
             _ => self.thread_once(p.channel, &v.id, &name).await,
         };
         match created {
@@ -696,6 +728,11 @@ impl Shared {
                 self.task_threads.save(&self.core.store);
                 self.task_threads
                     .relieve(&self.core.store, &v.id, PlaceKind::Thread);
+                let under = match home {
+                    Home::Post => self.task_posts.default.forum().map_or(0, |f| f.channel),
+                    _ => p.channel,
+                };
+                self.remember_place(&m, &p.target, under);
                 if let Err(e) = self
                     .core
                     .outbox
@@ -738,7 +775,7 @@ impl Shared {
                     );
                     self.say_to(&p.target, started, &p.session);
                 }
-                self.task_threads.settle(&v.id);
+                self.release(&v.id);
                 // The task may have ended while the thread was made.
                 let _ = p.tx.send(PlaceMsg::Tasks);
             }
@@ -752,7 +789,7 @@ impl Shared {
     }
 
     /// A thread whose place stopped (a restart): run it again.
-    async fn revive_task_thread(self: &Arc<Self>, p: Parent, m: Made) {
+    pub(super) async fn revive_task_thread(self: &Arc<Self>, p: Parent, m: Made) {
         let mailbox = mpsc::unbounded_channel();
         self.task_threads.running(&m.session, mailbox.0.clone());
         self.watch(&m.session).await;
@@ -760,12 +797,14 @@ impl Shared {
             self.board
                 .error("task thread", Some(&m.session), format!("{e:#}"));
         }
-        self.task_threads.settle(&m.task);
+        self.release(&m.task);
+        // The task may have ended while its place was brought back.
+        let _ = p.tx.send(PlaceMsg::Tasks);
     }
 
     /// The task ended: the thread's one rename, and its place goes after the
     /// grace. The thread archives itself after its day of quiet.
-    async fn finish_task_thread(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
+    pub(super) async fn finish_task_thread(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
         if m.kind == PlaceKind::Channel {
             return self.finish_task_channel(m, mark, v).await;
         }
@@ -777,6 +816,11 @@ impl Shared {
                     .error("task thread", Some(&m.session), format!("{e:#}"));
             }
         }
+        self.close_row(m, name).await;
+    }
+
+    /// The thread's row is over, under the name `name`: its guests leave it, and its place goes after the grace.
+    pub(super) async fn close_row(self: &Arc<Self>, m: Made, name: String) {
         self.end_guests(&m).await;
         self.task_threads.update(&m.task, |x| {
             x.name.clone_from(&name);
@@ -932,7 +976,7 @@ impl Place {
                     tokio::spawn(async move { s.revive_task_thread(p, m).await });
                 }
                 Next::Finish(m, mark) => {
-                    tokio::spawn(async move { s.finish_task_thread(m, mark, v).await });
+                    tokio::spawn(async move { s.end_told(m, mark, v).await });
                 }
             }
         }
@@ -982,6 +1026,9 @@ impl Place {
         );
         let _ = self.lane.send(LaneMsg::Author(m.author_id));
         let owner = self.shared.is_owner(m.author_id);
+        // `close this` in the task's own place (build 306).
+        let channel = (via == "task_thread").then_some(m.channel.get());
+        let close = owner && channel.is_some() && super::task_words::asks_to_close(&m.text);
         let running = self
             .shared
             .tasks
@@ -998,11 +1045,18 @@ impl Place {
         let parent_origin = origin.clone();
         let pending: Vec<Pending> = m.files.into_iter().collect();
         tokio::spawn(async move {
+            if close {
+                return shared.close_for_him(&to, &target, &author).await;
+            }
+            // One that is over is told at once: the conversation may be long in answering (build 306).
+            let (mut over, hears) = shared.told_if_over(&to, &target, (channel, owner)).await;
             let mut attachments = Vec::new();
             for p in pending {
                 attachments.extend(p.wait().await);
             }
-            let why = if running && !owner {
+            let why = if over {
+                "the task is over".to_string()
+            } else if running && !owner {
                 "the task is running".to_string()
             } else {
                 let to_task = TurnSubmitParams {
@@ -1020,7 +1074,10 @@ impl Place {
                 let r = rpc
                     .call::<_, TurnSubmitResult>(theseus_protocol::method::TURN_SUBMIT, to_task)
                     .await;
-                let Err(e) = r else { return };
+                let e = match r {
+                    Err(e) => e,
+                    Ok(_) => return shared.took(&to, &target, &author),
+                };
                 let class = e.data.get("class").and_then(serde_json::Value::as_str);
                 let ended = e.code == theseus_protocol::error_code::NOT_FOUND
                     || class.is_some_and(|c| c.starts_with("execution_"));
@@ -1029,6 +1086,8 @@ impl Place {
                     shared.say_to(&target, format!("-# ⚠️ {}", e.message), &to.session);
                     return;
                 }
+                // It ended between the two.
+                (over, _) = shared.told_if_over(&to, &target, (channel, owner)).await;
                 "the task is over".to_string()
             };
             // The conversation that started the task takes the message, with
@@ -1042,7 +1101,7 @@ impl Place {
                 )
             );
             let to_parent = TurnSubmitParams {
-                session_id: Some(to.parent_session.clone()),
+                session_id: Some(hears),
                 input: said,
                 author: Some(author),
                 attachments,
@@ -1057,6 +1116,7 @@ impl Place {
                 .call::<_, TurnSubmitResult>(theseus_protocol::method::TURN_SUBMIT, to_parent)
                 .await;
             let line = match sent {
+                Ok(_) if over => return,
                 Ok(_) => format!("-# ↪ {why}: sent to the conversation that started it"),
                 Err(e) => format!("-# ⚠️ nothing took it: {}", e.message),
             };

@@ -111,7 +111,7 @@ pub fn reminder_options() -> Vec<AnswerOption> {
 pub fn approves(option: &str) -> bool {
     matches!(
         option,
-        "approve" | "approve_grant" | "reset" | "accept" | "ack"
+        "approve" | "approve_grant" | "reset" | "go_on" | "accept" | "ack"
     )
 }
 

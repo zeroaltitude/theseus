@@ -313,6 +313,18 @@ struct Index {
     counts: BTreeMap<String, Counts>,
 }
 
+impl Index {
+    /// The settle of card `post` of question `q` is written: none waits for one, unless the question has another card since
+    /// (it moved, [`Outbox::move_card`]). A settle that names no card is the question's.
+    fn card_settled(&mut self, q: &str, post: &Value) {
+        let another =
+            (self.cards.get(q)).is_some_and(|c| post.as_str().is_some_and(|p| p != c.post));
+        if !another {
+            self.cards.remove(q);
+        }
+    }
+}
+
 /// A binding's settles, on two axes (theseus-vug). The outcome says whether
 /// the delivery attempt ended in an error, which is what health has always
 /// counted; the delivery receipt says whether anything reached the channel,
@@ -673,14 +685,14 @@ impl Outbox {
                 }
                 "settle" => {
                     if let Some(q) = body["question"].as_str() {
-                        settled_cards.push(q.to_string());
+                        settled_cards.push((q.to_string(), body["card"].clone()));
                     }
                 }
                 _ => {}
             }
         }
-        for q in settled_cards {
-            ix.cards.remove(&q);
+        for (q, card) in settled_cards {
+            ix.card_settled(&q, &card);
         }
         self.read_meta_into(&mut ix)?;
         tracing::info!(
@@ -1018,9 +1030,7 @@ impl Outbox {
                             },
                         );
                     }
-                    "settle" => {
-                        ix.cards.remove(q);
-                    }
+                    "settle" => ix.card_settled(q, &body["card"]),
                     _ => {}
                 }
             }
@@ -1105,6 +1115,72 @@ impl Outbox {
         }
         self.post(&card.session_id, &card.execution_id, &card.target, body)
             .map(Some)
+    }
+
+    /// The questions of `session` that wait on a card, each with the place its card stands in.
+    pub fn cards_of(&self, session: &str) -> Vec<(String, String)> {
+        let cards: Vec<(String, String)> = self
+            .with(|ix| {
+                (ix.cards.iter())
+                    .filter(|(_, c)| c.session_id == session)
+                    .map(|(q, c)| (q.clone(), c.target.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        (cards.into_iter())
+            .filter(|(q, _)| {
+                let asked = self.kernel.action(q).ok().flatten();
+                asked.is_some_and(|a| Closed::of(&a).is_none())
+            })
+            .collect()
+    }
+
+    /// The card of `question` as it was posted: its place, and what Discord made of it (its messages); none before it is.
+    pub fn card_posted(&self, question: &str) -> Option<(String, Value)> {
+        let post = self.with(|ix| ix.cards.get(question).map(|c| c.post.clone()));
+        let a = self.kernel.outbox_action(&post.ok()??).ok()??;
+        Some((target_of(&a).to_string(), a.detail?))
+    }
+
+    /// The place the card of `question` stands in, while it waits.
+    pub fn card_place(&self, question: &str) -> Option<String> {
+        self.with(|ix| ix.cards.get(question).map(|c| c.target.clone()))
+            .ok()
+            .flatten()
+    }
+
+    /// The card of the open question `question` stands at `to` from now (build 306): a card there, and the one before it
+    /// settled as moved, saying `place`, without buttons. In one frame, so there is never a question with no card, and never
+    /// two that ask. False when it has none, or it stands there already.
+    pub fn move_card(&self, question: &str, to: &str, place: &str) -> Result<bool> {
+        let Some(card) = self.with(|ix| ix.cards.get(question).cloned())? else {
+            return Ok(false);
+        };
+        let was = self.kernel.outbox_action(&card.post)?;
+        let Some(body) = was
+            .filter(|a| kind_of(a) == "card")
+            .map(|a| body_of(&a).clone())
+        else {
+            return Ok(false);
+        };
+        if card.target == to {
+            return Ok(false);
+        }
+        let how = Closed {
+            how: "moved".into(),
+            by: None,
+            note: Some(place.into()),
+        };
+        let (session, execution) = (card.session_id.as_str(), card.execution_id.as_str());
+        let settle =
+            json!({"kind": "settle", "question": question, "card": card.post, "closed": how});
+        let (old, mut frame) = self.stage(session, execution, &card.target, settle)?;
+        let (new, more) = self.stage(session, execution, to, body)?;
+        frame.extend(more);
+        self.store.append(&frame)?;
+        self.posted(&old);
+        self.posted(&new);
+        Ok(true)
     }
 
     /// Every card whose question no longer waits gets its settle: a close no
@@ -1764,7 +1840,6 @@ mod tests {
         "retract.rs",
         "rpc/disk_watch.rs",
         "rpc/plan.rs",
-        "rpc/question_waits.rs",
         "rpc/routines_watch.rs",
         "rsi/digest.rs",
         "rsi/digest/notice.rs",

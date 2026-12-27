@@ -189,9 +189,9 @@ fn text(out: &std::process::Output) -> String {
 
 /// A budget question, which spends money: a real CLI answer from a process
 /// with no terminal is refused, with the words, and the question stays open;
-/// the same answer from a terminal resets the spend.
+/// the same answer from a terminal lets the call go on.
 #[test]
-fn a_cli_answer_with_no_terminal_is_refused_for_a_spend_limit_and_a_terminal_resets_it() {
+fn a_cli_answer_with_no_terminal_is_refused_for_a_spend_limit_and_a_terminal_lets_it_go_on() {
     let r = Rig::start(0.001);
     let res = r.turn("hello");
     assert_eq!(res["stop_reason"], "budget", "{res}\n{}", r.s.log());
@@ -214,13 +214,13 @@ fn a_cli_answer_with_no_terminal_is_refused_for_a_spend_limit_and_a_terminal_res
         std::slice::from_ref(&q),
         "the question stays open"
     );
-    assert!(r.ledger("budget.reset").is_empty());
+    assert!(r.ledger("budget.limit_changed").is_empty());
 
     let (ok, out) = r.on_a_terminal(&r.cli_args(&["answer", &q, "reset", "--no-wait"]));
     assert!(ok, "{out}\n{}", r.s.log());
-    let reset = r.ledger("budget.reset");
-    assert_eq!(reset.len(), 1, "{reset:?}");
-    assert_eq!(reset[0]["by"], "the CLI");
+    let raised = r.ledger("budget.limit_changed");
+    assert_eq!(raised.len(), 1, "{raised:?}");
+    assert_eq!(raised[0]["by"], "the CLI");
 }
 
 /// An ordinary approval is an agent's to answer: it runs, the ledger and the

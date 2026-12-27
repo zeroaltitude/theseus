@@ -154,8 +154,41 @@ fn task_turn(req: &ProviderRequest, mode: &str) -> Scripted {
     }
 }
 
+/// The brief of a task the pursuit makes, with a budget one call's worst case is past.
+const CHILD_BRIEF: &str = "CHILDBRIEF Check the tide card for the Wrenfield lane.";
+
+/// The pursuit's first turn starts that task, its call billed `output` tokens; its later ones do nothing.
+fn starts_a_child(req: &ProviderRequest, output: u64) -> Scripted {
+    if req.messages.iter().any(|m| m["role"] == "assistant") {
+        return Scripted::text("The check is under way.");
+    }
+    let quote = "the tide card for the Wrenfield lane";
+    let call = json!({"brief": CHILD_BRIEF, "title": "Tide check", "budget_usd": 0.5, "wake_parent": true,
+        "fidelity_ack": true, "arrangement": {"pieces": [{"quote": quote, "role": "objective"}]}});
+    Scripted::Billed {
+        usage: theseus_protocol::Usage {
+            input_tokens: 1_000,
+            output_tokens: output,
+            ..Default::default()
+        },
+        then: Box::new(Scripted::tools(
+            "Having it checked.",
+            &[("t_child", "task_create", call)],
+        )),
+    }
+}
+
 fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     let (first, last) = (first_user(req), last_user(req));
+    if first.contains("CHILDBRIEF") {
+        return Scripted::text("Checked: the card is right.");
+    }
+    if first.contains("TASKBRIEF") && mode == "child" {
+        return starts_a_child(req, 1_000);
+    }
+    if first.contains("TASKBRIEF") && mode == "child_late" {
+        return starts_a_child(req, 300_000);
+    }
     if first.contains("TASKBRIEF") {
         return task_turn(req, mode);
     }
@@ -165,11 +198,16 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     if last.contains("PROPOSAL") {
         return Scripted::text(PROPOSAL);
     }
+    // Its conversation closes it: `shut|<id>|<version>`.
+    if let ["shut", id, v] = mode.split('|').collect::<Vec<_>>().as_slice() {
+        return close(id, v.parse().unwrap());
+    }
     match mode {
         "small" if last.contains(SMALL_YES) => open_call("t_open", SMALL_YES),
         // The model asks for $4, and for a budget whose tenfold one billed call nearly fills.
         "over" if last.contains(PLAIN_YES) => open_with("t_open", PLAIN_YES, Some(4.0)),
         "tenfold" if last.contains(PLAIN_YES) => open_with("t_open", PLAIN_YES, Some(0.7)),
+        "child" if last.contains(PLAIN_YES) => open_with("t_open", PLAIN_YES, Some(9.0)),
         // It asks for less than his sum: his sum is what counts.
         "less" if last.contains(YES) => open_with("t_open", YES, Some(1.5)),
         "again" => open_call("t_again", YES),
@@ -490,6 +528,28 @@ async fn the_owners_stop_closes_it_abandoned() {
         .as_str()
         .unwrap()
         .ends_with("was stopped."));
+}
+
+/// `task_close` from its conversation ends it `done`, as it was closed, and stops its run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_close_from_its_conversation_ends_it_done_and_stops_its_run() {
+    let r = rig(false, |_| {});
+    let (sid, _) = said_yes(&r, "yes").await;
+    let p = pursuits(&r).pop().unwrap();
+    let record = || graph(&r).into_iter().find(|t| t.id == p.record).unwrap();
+    let shut = format!("shut|{}|{}", p.record, record().version);
+    r.turn(&sid, &shut, "that one is done, close it").await;
+    until_within("end of the pursuit's run", 30, || {
+        exec(&r, &p).state == theseus_kernel::ExecState::Cancelled
+    })
+    .await;
+    let ended = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    assert_eq!(
+        (ended.state, ended.ended.as_deref()),
+        (State::Ended, Some("done"))
+    );
+    assert_eq!(record().state, crate::task_graph::TaskState::Done);
+    assert_eq!(rows(&r.core, "pursuit.ended").len(), 1);
 }
 
 /// The same yes opens one pursuit: a second call that quotes it is told the
@@ -988,4 +1048,183 @@ async fn a_budget_he_sets_while_it_waits_is_kept_as_he_set_it() {
         (State::InProgress, 30_000_000, true)
     );
     assert_eq!(exec(&r, &p).budget.limit_micros, 30_000_000);
+}
+
+/// The task a pursuit started, once it is there.
+async fn child(r: &Rig, p: &Pursuit) -> theseus_kernel::Execution {
+    let kids = || r.core.kernel.tasks(Some(&p.execution)).unwrap();
+    until_or_dump(r, p, "the task it starts", || !kids().is_empty()).await;
+    kids().remove(0)
+}
+
+/// Build 306, the morning of 2026-12-27: a pursuit nobody named a sum for makes a task with a small budget, and that task's
+/// first call could alone cost more. It waited for hours on a card whose one button could not help. Now it goes on, he is
+/// told once, where he is told things, what the figure is, and the pursuit is not stopped for what the task only held.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_small_budget_far_down_only_notifies_and_the_work_goes_on() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "child", PLAIN_YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    assert_eq!((p.budget_micros, p.is_his()), (9_000_000, false));
+    let kid = child(&r, &p).await;
+    assert_eq!(kid.budget.limit_micros, 500_000);
+    let now = || r.core.kernel.execution(&kid.id).unwrap().unwrap();
+    until_or_dump(&r, &p, "its end", || now().state == ExecState::Complete).await;
+    let planned = rows(&r.core, "action.planned");
+    let most = (planned.iter())
+        .filter(|a| a["tool"] == "provider.messages" && a["execution_id"] == kid.id.as_str())
+        .filter_map(|a| a["reserved_usd"].as_f64())
+        .fold(0.0, f64::max);
+    assert!(
+        most > 0.5,
+        "its call could cost more than its budget: {most}"
+    );
+    assert!(rows(&r.core, "budget.asked").is_empty(), "nobody was asked");
+    let told: Vec<Value> = lines(&r)
+        .into_iter()
+        .filter(|l| l["pursuit"] == kid.id.as_str())
+        .collect();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let text = told[0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("ℹ️ FYI · \"Tide check\" began with a small budget of $0.50\nIts first call could cost up to $"),
+        "{text}"
+    );
+    assert!(
+        text.contains("the most it can cost") && text.contains("It stops by itself at $5.00."),
+        "{text}"
+    );
+    assert_eq!(
+        (&told[0]["announce"], &told[0]["buttons"]),
+        (&json!(true), &json!(["stop"]))
+    );
+    let on = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    assert_eq!(on.state, State::InProgress, "{on:?}");
+}
+
+/// The other side of it: a sum he did name holds the task under it too. Its call is not made, the card says whose sum it is
+/// and offers what helps, and his yes gives exactly that: the pursuit's sum, still his, and the call goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sum_he_named_holds_the_tasks_below_it_and_his_yes_raises_it() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "child_late", YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    let kid = child(&r, &p).await;
+    let now = || r.core.kernel.execution(&kid.id).unwrap().unwrap();
+    until_or_dump(&r, &p, "its question", || now().budget.question.is_some()).await;
+    let calls = || {
+        (r.model.requests.lock().unwrap().iter())
+            .filter(|q| first_user(q).contains("CHILDBRIEF"))
+            .count()
+    };
+    assert_eq!(calls(), 0, "no call past his sum");
+    let q = r.core.confirm_list().unwrap().remove(0);
+    let words = q.reason.clone();
+    assert!(
+        words.starts_with("\"Tide check\" waits on you: its next call, to ")
+            && words.contains(
+                "\"Tide card\", which it is part of, may spend the $4.00 you allowed it, with $"
+            )
+            && words.contains(
+                "Go on lets \"Tide card\" spend up to $14.00. Stop ends \"Tide check\" alone."
+            ),
+        "{words}"
+    );
+    let ids: Vec<(&str, &str)> = (q.options.iter())
+        .map(|o| (o.id.as_str(), o.label.as_str()))
+        .collect();
+    assert_eq!(
+        ids,
+        [("go_on", "Go on"), ("stop", "Stop")],
+        "nothing that cannot help"
+    );
+    assert_eq!(q.budget.as_ref().unwrap().go_on_usd, Some(14.0));
+    r.core
+        .confirm_action(&q.correlation_id, true, None, "discord:owner")
+        .unwrap();
+    until_or_dump(&r, &p, "its end", || now().state == ExecState::Complete).await;
+    let on = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    assert_eq!((on.budget_micros, on.is_his()), (14_000_000, true));
+    // The pursuit waited for the same money: that yes is its Go on too.
+    until_or_dump(&r, &p, "the pursuit goes on", || {
+        let p = pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+        p.state == State::InProgress
+    })
+    .await;
+    let answered = rows(&r.core, "action.confirm_answered");
+    assert_eq!(answered.last().unwrap()["option"], "go_on");
+    assert!(now().budget.resets == 0, "nothing was reset");
+    let fyi = |l: &Value| {
+        l["text"]
+            .as_str()
+            .is_some_and(|t| t.contains("small budget"))
+    };
+    assert!(
+        !lines(&r).iter().any(fyi),
+        "he answered for this call: no notice after it"
+    );
+}
+
+/// Stop is Stop: the task that asked ends, and the work above it does not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_on_a_budgets_card_ends_the_task_that_asked() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "child_late", YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    let kid = child(&r, &p).await;
+    let now = || r.core.kernel.execution(&kid.id).unwrap().unwrap();
+    until_or_dump(&r, &p, "its question", || now().budget.question.is_some()).await;
+    let q = r.core.confirm_list().unwrap().remove(0);
+    r.core
+        .confirm_action(&q.correlation_id, false, None, "discord:owner")
+        .unwrap();
+    until_or_dump(&r, &p, "its end", || now().state == ExecState::Cancelled).await;
+    let above = r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    assert!(!above.state.is_terminal());
+    // His word is kept until the task has ended, and a start that finds it ends the task.
+    let intent = format!("task.stop.{}", kid.id);
+    let kept = || r.core.store.get_meta::<String>(&intent).unwrap();
+    until_or_dump(&r, &p, "the intent to go", || kept().is_none()).await;
+    let by = theseus_store::NewRecord::json(
+        theseus_store::kinds::META,
+        Some(&format!("task.stop.{}", p.execution)),
+        &"discord:owner",
+    );
+    r.core.store.append(&[by.unwrap()]).unwrap();
+    // Awaited by the driver before it lets anything go on: the task has ended when it returns.
+    r.core.stops_left().await;
+    let above = r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    assert_eq!(above.state, ExecState::Cancelled);
+}
+
+/// A pursuit that waits on him reads so everywhere: it needs him, it says what for, and it is not \"paused by you\".
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pursuit_that_waits_on_him_is_in_needs_you_and_says_what_for() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "small", SMALL_YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(&r, &p, "it waits", || read().state == State::WaitingHuman).await;
+    let e = || r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    until_or_dump(&r, &p, "its park", || crate::task::parked_on_hold(&e())).await;
+    let view = crate::push::view_asking(&r.core.store, &e(), vec![], None, (0, 0));
+    assert_eq!(view.attention.level, theseus_protocol::Level::NeedsYou);
+    let label = &view.attention.label;
+    assert!(
+        label.starts_with("waits on you: it has spent ") && label.contains("$1.00 you allowed it"),
+        "{label}"
+    );
+    let w = theseus_protocol::work::WorkView::from_execution(&view);
+    assert_eq!(w.state, theseus_protocol::work::WorkState::NeedsYou);
+    // Paused by himself, it asks nothing.
+    r.core.task_hold(&p.session, false, &cli()).unwrap();
+    assert_eq!(pursuit::asks(&r.core.store, &e()), None);
 }

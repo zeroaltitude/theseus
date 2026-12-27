@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use anyhow::Result;
 use serde_json::{json, Value};
-use theseus_kernel::{Accepted, Completion, Outcome};
+use theseus_kernel::{Completion, Outcome};
 use theseus_protocol::LedgerKind;
 use theseus_store::pages::ledger_kind_session;
 use theseus_store::{kinds, Page};
@@ -117,10 +117,10 @@ impl ToolRuntime {
         let c = completion(correlation_id, tool, &node, started, &meta, t0);
         let mut frame = vec![node.record()?];
         frame.append(&mut records);
-        if !written(&tc.kernel.accept_completion_with(&c, frame)?) {
+        if !tc.kernel.accept_completion_with(&c, frame)?.wrote() {
             // A cancel settled it while it ran: the frame, the post with it,
             // was not written.
-            return self.not_moved(tc, correlation_id, tool, call, "posted");
+            return self.not_moved(tc, correlation_id, call, "posted");
         }
         tc.outbox.posted(&post);
         tc.rec().announce(&posted);
@@ -139,19 +139,11 @@ impl ToolRuntime {
         &self,
         tc: &TurnCtx<'_>,
         correlation_id: &str,
-        tool: &dyn Tool,
         call: &ToolUse,
         what: &str,
     ) -> Result<CallOutcome> {
-        let text = format!("Not {what}: the call was cancelled while it ran, so nothing moved.");
-        let node = self.result_node(
-            tc,
-            ResultNode {
-                correlation_id: Some(correlation_id),
-                ..ResultNode::new(&call.id, tool.name(), ResultStatus::Cancelled, text)
-            },
-        );
-        tc.store.append(&[node.record()?])?;
+        let why = format!("Not {what}: the call was cancelled while it ran, so nothing moved.");
+        let node = self.not_written(tc, correlation_id, call, &why)?;
         Self::announce_end(tc, &node);
         Ok(CallOutcome::Done {
             status: ResultStatus::Cancelled,
@@ -236,15 +228,6 @@ fn completion(
         cost_micros: None,
         detail: Some(json!({"duration_ms": t0.elapsed().as_millis() as u64, "meta": meta})),
     }
-}
-
-/// Whether the kernel wrote a completion's frame: only when it settled the
-/// action, or resolved an unknown one.
-fn written(a: &Accepted) -> bool {
-    matches!(
-        a,
-        Accepted::Settled { .. } | Accepted::ResolvedUnknown { .. }
-    )
 }
 
 /// Who answered the question `correlation_id` asked, and through what, from

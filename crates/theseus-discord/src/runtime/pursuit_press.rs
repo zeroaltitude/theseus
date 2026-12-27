@@ -73,6 +73,19 @@ pub(crate) fn buttons<S: AsRef<str>>(execution: &str, shown: &[S]) -> Vec<Compon
     }
 }
 
+/// The two answers of a budget question that a raise answers (build 306), in the words of its card: the ids are any
+/// question's (`confirm:`), so a press is answered as any card's.
+pub(crate) fn go_on_buttons(question: &str, task: bool) -> Vec<Component> {
+    let no = if task { "Stop" } else { "Decline" };
+    vec![Component::ActionRow(ActionRow {
+        id: None,
+        components: vec![
+            super::confirm_button(question, "approve", "Go on", ButtonStyle::Primary),
+            super::confirm_button(question, "decline", no, ButtonStyle::Danger),
+        ],
+    })]
+}
+
 pub(crate) fn parse(custom_id: &str) -> Option<(Verb, String)> {
     let (name, id) = custom_id.strip_prefix(PREFIX)?.split_once(':')?;
     let (_, verb, ..) = CONTROLS.iter().find(|(n, ..)| *n == name)?;
@@ -148,7 +161,12 @@ impl Shared {
         let r = match done {
             Ok(r) => r,
             Err(e) if e.code == theseus_protocol::error_code::REFUSED => {
-                return format!("🔐 That did not count: {}.", e.message);
+                let short = theseus_core::task::short(task);
+                let verb = if pause { "pause" } else { "resume" };
+                return format!(
+                    "🔐 That did not count: {}. From your own terminal: `theseus task {verb} {short}`.",
+                    e.message
+                );
             }
             Err(e) => return format!("⚠️ {}", e.message),
         };

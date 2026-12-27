@@ -102,38 +102,6 @@ impl Core {
         item_of(&tasks, session).map(|t| t.title.clone())
     }
 
-    /// The reminder of a waiting self build's question: what builds, what it wants, how long it has
-    /// waited, how to answer, and how often it will be told again.
-    pub(crate) fn build_wait_words(
-        &self,
-        a: &Action,
-        title: &str,
-        waited_ms: u64,
-        told: u64,
-        life_ms: u64,
-    ) -> String {
-        let what = self.what_of(a).unwrap_or_else(|| format!("`{}`", a.tool));
-        let pace = match told {
-            0 | 1 => format!(
-                "Theseus will remind you once more in {}, then once an hour.",
-                crate::rpc::waited_words(life_ms)
-            ),
-            _ => "Theseus will remind you once an hour from here.".to_string(),
-        };
-        let said = format!(
-            "⏳ *{title}*, a change Theseus is building for itself, waits for you: it wants to {what}. It has waited {}, and \
-             goes on when you answer its card. {pace}",
-            crate::rpc::waited_words(waited_ms),
-        );
-        crate::owner_note::detailed(
-            &said,
-            &[&format!(
-                "`theseus answer {}`",
-                crate::task::short(&a.correlation_id)
-            )],
-        )
-    }
-
     /// The words of `a`, as the card says what it wants.
     pub(super) fn parked_words(&self, a: &Action) -> String {
         let what = self.what_of(a).unwrap_or_else(|| a.tool.clone());

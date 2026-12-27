@@ -613,7 +613,7 @@ fn live_row(v: &WorkView, tag: &str, now_ms: u64, at: bool, width: usize) -> (St
     };
     let word = match v.state {
         s if v.dismissed => format!("{}, dismissed", s.as_str()),
-        s if v.paused && !s.ended() => "paused".into(),
+        s if v.at_rest() && !s.ended() => "paused".into(),
         s => s.as_str().into(),
     };
     let mut text = format!(

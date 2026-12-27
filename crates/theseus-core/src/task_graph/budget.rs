@@ -6,9 +6,9 @@
 //!
 //! **The change** is the kernel's (`Kernel::change_task_limit`): the task's
 //! limit, its parent's carve and one `budget.limit_changed` row with the old
-//! and new figures, in one frame. An open pursuit of the task keeps its own
-//! budget (`pursuit.budget_micros`, what it is told and bounded by), which follows in
-//! the same frame. The task's notice thresholds follow the new limit
+//! and new figures, in one frame. The figure he accepts is a sum he named: a
+//! pursuit's budget (`pursuit.budget_micros`) or the task's own record
+//! (`named_sum.rs`) says so in the same frame, and the work stops and asks there. The task's notice thresholds follow the new limit
 //! (`SpendMarks`, which re-arms when a limit moves).
 
 use serde::Deserialize;
@@ -220,24 +220,6 @@ pub fn figures(text: &str) -> Vec<f64> {
     out
 }
 
-/// The task's open pursuit with the budget `to`, for the frame that moves the task's limit: the figure he accepted on the
-/// card is a limit he set (build 304). None for a task that is no pursuit.
-fn pursuit_set(
-    tc: &TurnCtx<'_>,
-    rec: &TaskRecord,
-    to: Micros,
-) -> anyhow::Result<Option<theseus_store::NewRecord>> {
-    let Some(sess) = rec.session.as_deref() else {
-        return Ok(None);
-    };
-    let open = crate::pursuit::read(tc.store, sess)?.filter(|p| p.is_open());
-    open.map(|mut p| {
-        p.set(to);
-        p.record()
-    })
-    .transpose()
-}
-
 /// Run the change (the harness's side), under the task's lock: the kernel's
 /// frame, with the open pursuit's budget in it.
 pub fn run<'a>(
@@ -272,11 +254,13 @@ pub fn run<'a>(
                 .into(),
         );
     }
-    let pursuit = pursuit_set(tc, &rec, to).map_err(|e| format!("Not changed: {e:#}"))?;
-    let asks = pursuit.is_some();
+    // The figure he accepted on the card is a limit he set (build 304), in the frame that moves the task's.
+    let session = rec.session.as_deref().unwrap_or_default();
+    let his =
+        crate::named_sum::set(tc.store, session, to).map_err(|e| format!("Not changed: {e:#}"))?;
     let changed = tc
         .kernel
-        .change_task_limit_with(&exec, to, correlation_id, pursuit.into_iter().collect())
+        .change_task_limit_with(&exec, to, correlation_id, his)
         .map_err(|e| format!("Not changed: {e:#}"))?;
     let past = past_note(tc, &exec, &changed);
     done.text = match (changed.unchanged, changed.to < changed.from) {
@@ -285,7 +269,7 @@ pub fn run<'a>(
             crate::task::short(&rec.session.clone().unwrap_or_default()),
             usd(changed.to)
         ),
-        (_, lowered) => change_text(&rec, &changed, (lowered, asks), &past),
+        (_, lowered) => change_text(&rec, &changed, lowered, &past),
     };
     done.meta = json!({"task": rec.id, "execution": exec, "from_usd": micros_to_usd(changed.from),
         "to_usd": micros_to_usd(changed.to), "spent_usd": micros_to_usd(changed.spent),
@@ -297,7 +281,7 @@ pub fn run<'a>(
 fn change_text(
     rec: &TaskRecord,
     c: &theseus_kernel::LimitChanged,
-    (lowered, asks): (bool, bool),
+    lowered: bool,
     past: &str,
 ) -> String {
     let short = crate::task::short(rec.session.as_deref().unwrap_or_default());
@@ -307,13 +291,8 @@ fn change_text(
             usd(c.from),
             usd(c.to),
             match c.spent > c.to {
-                true if asks => format!(
-                    " It has spent {} already, past the new budget: it stops at its next step and asks him.",
-                    usd(c.spent)
-                ),
                 true => format!(
-                    " It has spent {} already, past the new budget: it notifies at its next check \
-                     and goes on, and the hard multiple of the new budget still stops it.",
+                    " It has spent {} already, past the new budget: it stops at its next step and asks him.",
                     usd(c.spent)
                 ),
                 false => String::new(),

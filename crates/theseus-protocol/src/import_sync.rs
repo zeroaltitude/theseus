@@ -151,6 +151,10 @@ pub struct HealthSync {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub warn: Option<String>,
+    /// What the last run did with the agents' notes (`[import.notes.folders]`), in words; none while no folder is named.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub notes: Option<String>,
 }
 
 /// `import.sync.request`'s answer (theseus-ievo3, S29-1): a run of its own, or

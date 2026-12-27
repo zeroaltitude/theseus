@@ -415,7 +415,7 @@ fn an_execution_seed_does_not_swallow_an_actions_cancel() {
         let execs = if cold { vec![] } else { vec![(30, e.clone())] };
         let mut board = seed_from(&core, execs, vec![(10, a.clone())]).unwrap();
         if cold {
-            board.load(30, &e, None).unwrap();
+            board.load(30, &e, None, None).unwrap();
         }
         assert_eq!(board.questions, 1);
         let mut cancelled = a.clone();

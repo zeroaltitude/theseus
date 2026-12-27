@@ -67,6 +67,21 @@ impl Kernel {
         by: &str,
         more: Vec<NewRecord>,
     ) -> Result<LimitChanged> {
+        let changed = self.change_limit(task_id, to, by, more)?;
+        // A task below that asked about this sum goes on with it (build 306).
+        if changed.to > changed.from {
+            self.questions_let_go(false)?;
+        }
+        Ok(changed)
+    }
+
+    fn change_limit(
+        &self,
+        task_id: &str,
+        to: Micros,
+        by: &str,
+        more: Vec<NewRecord>,
+    ) -> Result<LimitChanged> {
         self.require_accepting()?;
         if to == 0 {
             bail!("a task's budget is more than $0");
