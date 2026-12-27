@@ -1840,7 +1840,6 @@ mod tests {
         "retract.rs",
         "rpc/disk_watch.rs",
         "rpc/plan.rs",
-        "rpc/question_waits.rs",
         "rpc/routines_watch.rs",
         "rsi/digest.rs",
         "rsi/digest/notice.rs",

@@ -73,8 +73,8 @@ async fn a_question_at_twice_its_life_is_still_pending_and_never_declined() {
     assert!(r.core.kernel.pending_confirms().unwrap().is_empty());
 }
 
-/// One notice at one life and one at two, naming the question and the wait;
-/// none between, and none a minute.
+/// One notice at one life, one at two, then one an hour, naming who waits, what for and how long; none between, and none a
+/// minute. Each goes to the notify place and writes over the one before it (build 306).
 #[tokio::test]
 async fn a_waiting_question_notices_once_a_life_not_once_a_sweep() {
     let (r, _, corr, planned, ttl) = write_waits().await;
@@ -84,8 +84,17 @@ async fn a_waiting_question_notices_once_a_life_not_once_a_sweep() {
     let first = waiting(&r);
     assert_eq!(first.len(), 1, "{first:?}");
     let text = first[0]["text"].as_str().unwrap();
-    assert!(text.contains("fs.write"), "{text}");
-    assert!(text.contains("15 minutes"), "{text}");
+    assert!(
+        text.starts_with("⏳ ") && text.contains(" has waited 15 minutes for your answer: may it "),
+        "{text}"
+    );
+    assert!(text.contains("note.txt") && text.contains("?"), "{text}");
+    assert!(
+        text.lines().next().unwrap().chars().count() < 200,
+        "short: {text}"
+    );
+    assert_eq!(first[0]["announce"], true, "the notify place, not his DM");
+    assert_eq!(first[0]["waits"], Value::Null);
     assert_eq!(first[0]["correlation_id"], corr.as_str());
     assert_eq!(first[0]["quiet"], true, "inform: never a ping");
     // A sweep every minute through the second life notices nothing more.
@@ -101,6 +110,47 @@ async fn a_waiting_question_notices_once_a_life_not_once_a_sweep() {
     assert!(both[1]["text"].as_str().unwrap().contains("30 minutes"));
     r.core.expire_questions(planned + 2 * ttl + 1_000);
     assert_eq!(waiting(&r).len(), 2, "not again within the life");
+    // Then once an hour, not once a life.
+    let hour = 3_600_000;
+    r.core.expire_questions(planned + 2 * ttl + hour - 1);
+    assert_eq!(waiting(&r).len(), 2, "within the hour");
+    r.core.expire_questions(planned + 2 * ttl + hour);
+    let third = waiting(&r);
+    assert_eq!(third.len(), 3);
+    assert!(
+        third[2]["text"]
+            .as_str()
+            .unwrap()
+            .contains("1 hour 30 minutes"),
+        "{third:?}"
+    );
+    let posts: Vec<String> = (r.core.kernel.outbox_actions().unwrap().iter())
+        .filter(|a| crate::outbox::body_of(a)["purpose"] == "question_waiting")
+        .map(|a| a.correlation_id.clone())
+        .collect();
+    assert_eq!(
+        third[2]["waits"],
+        posts[1].as_str(),
+        "it writes over the last one"
+    );
+    // Answered: the reminder says so, once.
+    r.core.confirm_action(&corr, true, None, "test").unwrap();
+    let over = |r: &Rig| {
+        (r.core.kernel.outbox_actions().unwrap().iter())
+            .map(|a| crate::outbox::body_of(a).clone())
+            .filter(|b| b["purpose"] == "question_over")
+            .collect::<Vec<_>>()
+    };
+    let done = over(&r);
+    assert_eq!(done.len(), 1, "{done:?}");
+    assert_eq!(done[0]["waits"], posts[2].as_str());
+    assert!(
+        done[0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("-# No longer waiting: "),
+        "{done:?}"
+    );
 }
 
 /// A budget question neither expires nor gains the notice: it holds until it

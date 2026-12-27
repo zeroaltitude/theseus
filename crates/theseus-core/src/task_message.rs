@@ -419,6 +419,25 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
     })
 }
 
+/// The undo pack's verdict for a message, decided by code (build 306): it goes to a task of this conversation's own, in the
+/// house, changes nothing but what that task reads next, and a second message corrects the first. So it is not held, and he is
+/// told of it as of any call. None where it names no task this session may write to: the call says so itself.
+pub(crate) fn undo_verdict(
+    tc: &TurnCtx<'_>,
+    input: &Value,
+) -> Option<crate::judge::undo::UndoVerdict> {
+    let to = input_of(input).ok()?.to;
+    receiver(tc, &to).ok()?;
+    Some(crate::judge::undo::UndoVerdict {
+        judgment: "code:task-message".into(),
+        says: crate::judge::undo::Says::Reversible,
+        shape: None,
+        sends: None,
+        p: 1.0,
+        floored: false,
+    })
+}
+
 /// The messages this turn has sent: its `task.message` calls that were answered as sent (a refused one is no
 /// message).
 fn sent_this_turn(tc: &TurnCtx<'_>) -> usize {

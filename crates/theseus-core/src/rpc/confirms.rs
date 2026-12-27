@@ -734,6 +734,7 @@ impl Core {
         if let Err(e) = self.outbox.closed(question, how) {
             tracing::warn!(error = %format!("{e:#}"), question, "the card's settle was not written");
         }
+        self.wait_over(question);
     }
 
     /// The driver's tick (theseus-830): the questions are read once after
@@ -1095,12 +1096,12 @@ impl Core {
         via: &str,
     ) -> Result<theseus_protocol::ActionConfirmResult> {
         let correlation_id = q.correlation_id.as_str();
-        // The answer and its row in one frame, a kernel transaction, as a
         let raise = crate::named_sum::Raise::of_question(q);
         if let Some(r) = raise.as_ref().filter(|_| approve) {
             return self.answer_raise(q, r, note, by, via);
         }
         let stops = raise.is_some_and(|r| r.task);
+        // The answer and its row in one frame, a kernel transaction, as a
         // tool call's answer is (theseus-jj9f).
         let fact = fact::answer::BudgetAnswered {
             question: q,
@@ -1140,8 +1141,8 @@ impl Core {
                     .as_ref()
                     .is_some_and(|p| !p.args["call"]["brake"].is_null()),
             }),
-            None => rec.record(&fact::answer::ResetDeclined { by }),
             None if stops => self.stop_asker(q, by),
+            None => rec.record(&fact::answer::ResetDeclined { by }),
         }
         // Its row rode in the answer's frame.
         rec.announce(&fact);
@@ -1165,7 +1166,6 @@ impl Core {
             resumes: approve,
         })
     }
-}
 
     /// His yes to a raise (build 306): the figure he read, in one frame with his answer and, for a sum of his, the record that
     /// says so, under that task's lock as each of its writers holds it.
@@ -1239,6 +1239,7 @@ impl Core {
             }
         });
     }
+}
 
 impl Core {
     /// Say what following the spend limit did (theseus-3pj, the kernel's

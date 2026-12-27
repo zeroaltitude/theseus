@@ -361,6 +361,12 @@ impl ToolRuntime {
         if let Some(v) = crate::github_acts::undo_verdict(tool.name()) {
             return (Some(v), None);
         }
+        // A message to a task of this conversation's loses nothing that a second one could not mend (build 306).
+        if tool.name() == crate::task::MESSAGE {
+            if let Some(v) = crate::task_message::undo_verdict(tc, input) {
+                return (Some(v), None);
+            }
+        }
         let Some(judge) = self.judge.get().filter(|j| j.undo_on(tc.session_id)) else {
             return (None, None);
         };

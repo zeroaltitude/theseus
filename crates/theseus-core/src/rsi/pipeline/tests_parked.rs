@@ -367,8 +367,11 @@ async fn a_self_builds_reminders_come_twice_a_life_apart_and_then_once_an_hour()
     for i in 0..4 {
         let t = text(i);
         assert!(t.contains(&title), "{t}");
-        assert!(t.contains(", waits for you: "), "{t}");
-        assert!(t.contains("it wants to "), "{t}");
+        assert!(
+            t.contains(", a change Theseus builds for itself, has waited "),
+            "{t}"
+        );
+        assert!(t.contains(" for your answer: may it "), "{t}");
         assert!(t.contains("`true`"), "{t}");
         assert!(
             t.contains(&format!(
@@ -378,12 +381,6 @@ async fn a_self_builds_reminders_come_twice_a_life_apart_and_then_once_an_hour()
             "{t}"
         );
     }
-    assert!(
-        text(0).contains("once more in 15 minutes, then once an hour"),
-        "{}",
-        text(0)
-    );
-    assert!(text(3).contains("once an hour from here"), "{}", text(3));
     assert!(text(3).contains("2 hours 30 minutes"), "{}", text(3));
 }
 
