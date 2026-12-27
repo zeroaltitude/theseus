@@ -912,36 +912,36 @@ impl crate::rpc::Core {
     }
 }
 
-/// `task_close` on a pursuit's record from another session (its
-/// conversation): the record is closed, and its session is cancelled too, off
-/// the tool's frame (a cancel takes the task's lock and its own frame). The
-/// cancel finds the pursuit's record closed and leaves it as it is. A pursuit
-/// that closes itself is not cancelled: its turn reports.
+/// `task_close` on a task's record from another session (its conversation):
+/// the record is closed, and its run, when it has not ended, is cancelled too,
+/// off the tool's frame (a cancel takes the task's lock and its own frame). So
+/// a closed task asks nothing: the cancel settles the cards its run had open,
+/// a budget question's among them. It finds the record closed and leaves it as
+/// it is. So for every task, a pursuit or not. A task that closes itself is not
+/// cancelled: its turn reports.
 pub fn closed_elsewhere(
     core: Option<std::sync::Arc<crate::rpc::Core>>,
     tc: &crate::toolrun::TurnCtx<'_>,
     changes: &[(&'static str, crate::fact::task_graph::Change)],
 ) {
     for (_, c) in changes.iter().filter(|(verb, _)| *verb == "closed") {
-        let Some(session) = c.task.session.as_deref().filter(|s| *s != tc.session_id) else {
-            continue;
-        };
-        if !read(tc.store, session)
-            .ok()
-            .flatten()
-            .is_some_and(|p| p.is_open())
-        {
+        if c.task.session.as_deref() == Some(tc.session_id) {
             continue;
         }
         let (Some(core), Some(exec)) = (core.clone(), crate::task_graph::execution_of(&c.task))
         else {
             continue;
         };
+        // One that cannot be read is tried, and the cancel says why it was not stopped.
+        if matches!(tc.kernel.execution(&exec), Ok(e) if e.as_ref().is_none_or(|e| e.state.is_terminal()))
+        {
+            continue;
+        }
         let by = format!("task_close by {}", tc.session_id);
         tokio::spawn(async move {
             if let Err(e) = core.cancel_execution(&exec, &by).await {
                 tracing::warn!(error = %format!("{e:#}"), execution_id = %exec,
-                    "a closed pursuit's session was not stopped");
+                    "a closed task's run was not stopped");
             }
         });
     }

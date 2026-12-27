@@ -84,7 +84,7 @@ impl ToolRuntime {
 
     /// What follows a harness tool's changes to the task graph, once its frame is written and its locks let
     /// go: its posts sent, the claims noted, the changes announced, a project's reminders and a plan's moves; and `task_close`
-    /// on a pursuit from its conversation stops its session too (issue 73, Phase 2).
+    /// on a task from another session stops its run too, with the cards it had open (`pursuit::closed_elsewhere`).
     pub(super) fn changes_made(
         &self,
         tc: &TurnCtx<'_>,
