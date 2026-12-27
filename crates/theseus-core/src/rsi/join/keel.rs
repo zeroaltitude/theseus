@@ -191,10 +191,11 @@ pub const CLASSES: &[Class] = &[
     },
     Class {
         name: "defcon",
-        why: "DEFCON's signal classifier, its floor and its judge's pack (design question 8)",
+        why: "DEFCON's signal classifier, its floor, what the owner's marks close and its judge's pack (design question 8)",
         paths: &[
             "crates/theseus-core/src/defcon/signals.rs",
             "crates/theseus-core/src/defcon/floor.rs",
+            "crates/theseus-core/src/defcon/marks.rs",
             "crates/theseus-judge/packs/defcon.v1.toml",
         ],
     },

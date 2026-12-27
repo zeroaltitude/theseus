@@ -195,9 +195,10 @@ A hard signal never decays.
 
 ## The keel
 
-The signal classifier (`defcon/signals.rs`), the floor and the rules that move the display (`defcon/floor.rs`), and
-the pack (`crates/theseus-judge/packs/defcon.v1.toml`) are keel: a change needs the owner's acknowledgement. The
-nightly learning loop leaves the pack alone; a rewording of it lands only with the owner's keel acknowledgement.
+The signal classifier (`defcon/signals.rs`), the floor and the rules that move the display (`defcon/floor.rs`), what the
+owner's marks close (`defcon/marks.rs`), and the pack (`crates/theseus-judge/packs/defcon.v1.toml`) are keel: a change
+needs the owner's acknowledgement. The nightly learning loop leaves the pack alone; a rewording of it lands only with the
+owner's keel acknowledgement.
 
 ## Honest gaps
 
