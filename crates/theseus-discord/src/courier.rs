@@ -1865,7 +1865,8 @@ impl Lane {
         }
         // Words of his own conversations, and buttons that count from a private place alone: a shared notify place
         // gets none of them (build 304).
-        let his = body["kind"] == "jev_notice" || body["pursuit"].is_string();
+        let his =
+            body["kind"] == "jev_notice" || body["pursuit"].is_string() || waits_of(body).is_some();
         if his && !self.notices_private(dm.0, &dm.1) {
             return dm;
         }

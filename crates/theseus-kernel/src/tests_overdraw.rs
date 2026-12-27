@@ -329,12 +329,23 @@ fn what_is_in_flight_counts_calls_and_no_carve() {
         .task;
     let now = |id: &str| w.kernel.execution(id).unwrap().unwrap();
     assert_eq!(now(&root.id).budget.reserved_micros, 90_000);
-    assert_eq!(w.kernel.in_flight(&now(&root.id)), 0, "a carve alone");
+    assert_eq!(w.kernel.owed(&now(&root.id)).total(), 0, "a carve alone");
     let tg = w.kernel.admit(&t.id).unwrap();
     plan(&w, &tg, PROVIDER_TOOL, 7_000).unwrap();
     plan(&w, &g, PROVIDER_TOOL, 2_000).unwrap();
-    assert_eq!(w.kernel.in_flight(&now(&root.id)), 9_000);
-    assert_eq!(w.kernel.in_flight(&now(&t.id)), 7_000);
+    assert_eq!(w.kernel.owed(&now(&root.id)).total(), 9_000);
+    assert_eq!(w.kernel.owed(&now(&t.id)).total(), 7_000);
+    // A call whose cost nobody knows is still owed, by the task that made it and by all above it, also once it has ended.
+    let a = plan(&w, &tg, PROVIDER_TOOL, 4_000).unwrap();
+    w.kernel
+        .authorize(&a.correlation_id, &proposal(PROVIDER_TOOL), None)
+        .unwrap();
+    w.kernel.dispatch(&a.correlation_id, None).unwrap();
+    w.kernel
+        .accept_completion(&completion(&a.correlation_id, Outcome::Unknown, None))
+        .unwrap();
+    let owed = w.kernel.owed(&now(&root.id));
+    assert_eq!((owed.in_flight, owed.unknown), (9_000, 4_000));
 }
 
 /// His yes to more than a reset could give: the task's limit goes up to the sum he saw, its spend stays, its parent's
@@ -452,4 +463,45 @@ fn a_question_that_nothing_needs_is_withdrawn_and_its_task_goes_on() {
         .unwrap();
     assert_eq!(now(&under).state, ExecState::Queued);
     assert!(w.kernel.questions_let_go(true).unwrap().is_empty());
+}
+
+/// One yes to a sum that two tasks asked about lets both go on.
+#[test]
+fn a_raise_lets_every_task_that_asked_about_that_sum_go_on() {
+    let w = world_with(notifying(100_000_000));
+    let (_, _, g) = following(&w);
+    let open = |g: &TurnGuard, want| {
+        w.kernel
+            .open_task(g, &new_id("act"), want, None, false, |_| Ok(vec![]))
+            .unwrap()
+            .task
+    };
+    let up = open(&g, 9_000_000);
+    let ug = w.kernel.admit(&up.id).unwrap();
+    let asked: Vec<(String, String)> = (0..2)
+        .map(|_| {
+            let t = open(&ug, 3_000_000);
+            let tg = w.kernel.admit(&t.id).unwrap();
+            let call = serde_json::json!({"raise": {"of": up.id, "to_micros": 19_000_000, "at_micros": 9_000_000, "his": true}});
+            let q = w.kernel.ask_budget_for(&tg, 5_610_340, call).unwrap();
+            let wake = Wake::Budget {
+                correlation_id: q.correlation_id.clone(),
+            };
+            w.kernel.end_turn(tg, TurnEnd::Wait { wake }).unwrap();
+            (t.id, q.correlation_id)
+        })
+        .collect();
+    w.kernel
+        .raise_for(&asked[0].1, (&up.id, 19_000_000), "the owner", vec![])
+        .unwrap();
+    for (t, _) in &asked {
+        let t = w.kernel.execution(t).unwrap().unwrap();
+        assert_eq!(t.state, ExecState::Queued);
+    }
+    let other = w.kernel.action(&asked[1].1).unwrap().unwrap();
+    assert_eq!(
+        other.state,
+        ActionState::Cancelled,
+        "withdrawn, not answered"
+    );
 }

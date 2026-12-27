@@ -115,10 +115,18 @@ impl Kernel {
         Ok(())
     }
 
-    /// What calls in flight hold of `e` and of every task below it: its own reservations and theirs, but no carve. A carve
-    /// is not spent and may never be (build 306): a task that has not begun holds one, and nothing of it is spend.
-    pub fn in_flight(&self, e: &Execution) -> Micros {
-        calls_held(&e.budget).saturating_add(self.in_flight_below(e, &e.id))
+    /// What calls in flight hold of `e` and of every task below it, and apart from that what calls cut short there may have
+    /// cost, which nobody knows. No carve is in either (build 306): it is not spent and may never be, and a task that has not
+    /// begun holds one. Both are owed, so a sum is judged on them with what is spent.
+    pub fn owed(&self, e: &Execution) -> Owed {
+        let below = self.task_tree(&e.id).unwrap_or_default();
+        let all = || std::iter::once(e).chain(below.iter());
+        Owed {
+            in_flight: all()
+                .map(|x| calls_held(&x.budget))
+                .fold(0, Micros::saturating_add),
+            unknown: (all().map(|x| x.budget.held_unknown_micros)).fold(0, Micros::saturating_add),
+        }
     }
 
     /// What the tasks below `above` (but `except`, whose calls the caller
@@ -157,6 +165,19 @@ impl Kernel {
             needed: need,
             window_ms: self.limit_window_ms(x),
         })))
+    }
+}
+
+/// What an execution and the tasks below it owe besides what they have spent ([`Kernel::owed`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Owed {
+    pub in_flight: Micros,
+    pub unknown: Micros,
+}
+
+impl Owed {
+    pub fn total(self) -> Micros {
+        self.in_flight.saturating_add(self.unknown)
     }
 }
 

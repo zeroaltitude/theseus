@@ -246,6 +246,19 @@ impl Kernel {
         by: &str,
         more: Vec<NewRecord>,
     ) -> Result<Execution> {
+        let raised = self.raise_one(correlation_id, (of, to), by, more)?;
+        // Another task that asked about the same sum goes on with it.
+        self.questions_let_go(false)?;
+        Ok(raised)
+    }
+
+    fn raise_one(
+        &self,
+        correlation_id: &str,
+        (of, to): (&str, Micros),
+        by: &str,
+        more: Vec<NewRecord>,
+    ) -> Result<Execution> {
         let asked = self
             .action(correlation_id)?
             .ok_or_else(|| KernelError::UnknownAction(correlation_id.into()))?;

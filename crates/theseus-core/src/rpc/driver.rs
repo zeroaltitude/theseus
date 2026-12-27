@@ -247,6 +247,7 @@ impl Core {
                     tracing::warn!(error = %format!("{e:#}"), "a cancelled question's settle was not written");
                 }
             }
+            self.wait_over(&a.correlation_id);
             // A question the operator was asked: a tool call waiting for an
             // answer, or the budget question. Each keeps its proposal.
             if a.proposal.is_some() && a.confirm.is_none() {

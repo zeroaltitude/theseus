@@ -58,8 +58,15 @@ pub struct Passed {
     pub of: Execution,
     pub at: Micros,
     pub spent: Micros,
-    /// What calls under way hold of it.
-    pub held: Micros,
+    /// What calls under way hold of it, and what calls cut short may have cost.
+    pub owed: theseus_kernel::Owed,
+}
+
+impl Passed {
+    /// What is gone of the sum, or may be.
+    pub fn used(&self) -> Micros {
+        self.spent.saturating_add(self.owed.total())
+    }
 }
 
 /// `e` and every execution above it, nearest first.
@@ -96,21 +103,32 @@ pub(crate) fn over(
     Ok((top, out))
 }
 
-/// The nearest of `sums` that `need` more could pass.
+/// The nearest of `sums` that `need` more could pass. A call settles under no lock of ours, so what is owed is read before what
+/// is spent: a settle between the two is counted twice and never missed, and a sum that seems passed is read once more.
 pub(crate) fn passed(
     kernel: &Kernel,
     sums: Vec<(Execution, Micros)>,
     need: Micros,
-) -> Option<Passed> {
-    sums.into_iter().find_map(|(of, at)| {
-        let (spent, held) = (of.budget.spent_micros, kernel.in_flight(&of));
-        (spent.saturating_add(held).saturating_add(need) > at).then_some(Passed {
-            of,
+) -> anyhow::Result<Option<Passed>> {
+    let judged = |of: &Execution, at: Micros| -> anyhow::Result<Option<Passed>> {
+        let owed = kernel.owed(of);
+        let of = kernel.execution(&of.id)?.unwrap_or_else(|| of.clone());
+        let p = Passed {
             at,
-            spent,
-            held,
-        })
-    })
+            spent: of.budget.spent_micros,
+            owed,
+            of,
+        };
+        Ok((p.used().saturating_add(need) > at).then_some(p))
+    };
+    for (of, at) in sums {
+        if judged(&of, at)?.is_some() {
+            if let Some(p) = judged(&of, at)? {
+                return Ok(Some(p));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// A budget question whose yes is a raise: what the question's action keeps (`args.call.raise`), so that what he reads is

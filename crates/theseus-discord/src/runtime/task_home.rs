@@ -241,6 +241,7 @@ impl Shared {
             *d.wanted.lock().unwrap() = None;
         }
         self.register_task_homes();
+        self.check_live_places();
         ready(self);
         self.want_notify_channel();
     }

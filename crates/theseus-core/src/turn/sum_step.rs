@@ -26,7 +26,7 @@ impl TurnRunner {
         let (_, mut sums) = named_sum::over(t.tc.store, t.tc.kernel, &e)?;
         let own = crate::pursuit::read(t.tc.store, t.tc.session_id)?.is_some_and(|p| p.is_open());
         sums.retain(|(x, _)| !(own && x.id == e.id));
-        Ok(named_sum::passed(t.tc.kernel, sums, reserve))
+        named_sum::passed(t.tc.kernel, sums, reserve)
     }
 
     /// The raise a question asks for where a reset could not help: his sum (`passed`), or the asking execution's own limit.
@@ -54,11 +54,11 @@ impl TurnRunner {
         let above = (p.of.id != t.tc.execution_id).then(|| Self::called(t, &p.of.session_id));
         Some(Raise {
             of: p.of.id.clone(),
-            to_micros: named_sum::up_to(p.at, p.spent.saturating_add(p.held), needed),
+            to_micros: named_sum::up_to(p.at, p.used(), needed),
             at_micros: p.at,
             spent_micros: p.spent,
-            held_micros: p.held,
-            unknown_micros: 0,
+            held_micros: p.owed.in_flight,
+            unknown_micros: p.owed.unknown,
             his: true,
             above,
             task,

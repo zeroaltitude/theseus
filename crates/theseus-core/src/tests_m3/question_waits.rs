@@ -261,3 +261,30 @@ async fn a_retired_sessions_held_question_ends_and_frees_its_reservation() {
     assert!(waiting(&r).is_empty(), "an ended question is not noticed");
     assert!(r.core.confirm_list().unwrap().is_empty());
 }
+
+/// A question that nobody answered but that is over, its work cancelled: its reminder says so, also when what closed it left
+/// the reminder to the sweep.
+#[tokio::test]
+async fn a_cancelled_questions_reminder_says_it_is_over() {
+    let over = |r: &Rig| {
+        (r.core.kernel.outbox_actions().unwrap().iter())
+            .filter(|a| crate::outbox::body_of(a)["purpose"] == "question_over")
+            .count()
+    };
+    let (r, _, corr, planned, ttl) = write_waits().await;
+    r.core.expire_questions(planned + ttl);
+    let exec = r.core.kernel.action(&corr).unwrap().unwrap().execution_id;
+    r.core.cancel_execution(&exec, "test").await.unwrap();
+    assert_eq!(over(&r), 1);
+    r.core.expire_questions(planned + 2 * ttl);
+    assert_eq!(over(&r), 1, "once");
+
+    let (r, _, corr, planned, ttl) = write_waits().await;
+    r.core.expire_questions(planned + ttl);
+    // Closed in the kernel alone, as an answer a kill cut off.
+    let by = "the operator";
+    r.core.kernel.decline_action(&corr, by, "no").unwrap();
+    assert_eq!(over(&r), 0);
+    r.core.expire_questions(planned + ttl + 1_000);
+    assert_eq!(over(&r), 1);
+}

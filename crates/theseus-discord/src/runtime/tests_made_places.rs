@@ -309,3 +309,46 @@ async fn a_refused_press_takes_the_card_where_it_counts() {
         "{other}"
     );
 }
+
+/// A place its task still works in, opened to someone while the daemon was away: read at the gateway's start, it is shared,
+/// and stays so when its actor starts and tells the rule its conversation's class; closed again, it is private.
+#[tokio::test]
+async fn a_live_channel_opened_while_nobody_looked_is_shared() {
+    let r = rig();
+    let s = &r.shared;
+    let view = work_view("exe_reef", "running");
+    let c = (s.task_channel_create(DEFAULT_GUILD, "reef", &view).await).unwrap();
+    let dm = format!("discord:dm:{OWNER}");
+    let m = row(c, PlaceKind::Channel, 0, true);
+    s.task_threads.load(&r.core.store);
+    s.task_threads.add(m.clone());
+    s.remember_place(&m, &dm, 0);
+    r.core.runner.place_rule.bind_more(BoundPlace {
+        target: target_of(c),
+        name: "reef".into(),
+        private: true,
+        ..Default::default()
+    });
+    let becomes = async |want: PlaceClass| {
+        s.check_live_places();
+        for _ in 0..200 {
+            if r.class(c) == want {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        panic!("it never was {want:?}");
+    };
+    let friend = |allow| Overwrite {
+        id: FRIEND,
+        kind: 1,
+        allow,
+        deny: 0,
+    };
+    assert!(r.fake.put_overwrite(c, friend(VIEW)));
+    becomes(PlaceClass::Shared).await;
+    assert!(s.task_threads.is_opened(c), "its actor's start keeps it so");
+    assert!(r.fake.put_overwrite(c, friend(0)));
+    becomes(PlaceClass::Private).await;
+    assert!(!s.task_threads.is_opened(c));
+}

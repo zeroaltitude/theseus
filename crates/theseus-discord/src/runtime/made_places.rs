@@ -14,7 +14,7 @@
 //!   channel of its own, and a post in the binding's forum, are read from Discord, by the channel's own overwrites. What cannot
 //!   be read is shared. A person the owner brought in himself (`/task share:`) is his own word, and changes nothing.
 //! - **Opened to others while it lives**: the gateway's word of it (CHANNEL_UPDATE) makes it shared at once, and private again
-//!   when it is closed again.
+//!   when it is closed again; what changed while the gateway was away is read when it is back ([`Shared::check_live_places`]).
 //! - **Open questions go with the task** ([`Shared::bring_cards`]): the card stands where the task works now, and the old one
 //!   says so without buttons; the same at a start, for a card a build before this one left behind.
 //! - **A press that did not count** says what to do in one tap ([`Shared::not_counted`]).
@@ -159,39 +159,76 @@ impl Shared {
         viewable_by_others(c, &guild.to_string(), &known, self.bot_id())
     }
 
-    /// Whether `p` is private now.
-    async fn made_is_private(&self, p: &MadePlace) -> bool {
+    /// Whether `p` is private now; none when Discord did not say who sees it.
+    async fn made_is_private(&self, p: &MadePlace) -> Option<bool> {
         let (rule, cfg) = (&self.core.runner.place_rule, &self.core.cfg);
         let private = |t: &str| rule.class(cfg, Some(t)) == PlaceClass::Private;
         if !p.private || !self.place_bits.trusts(&p.guild.to_string()) || !private(&p.parent) {
-            return false;
+            return Some(false);
         }
         // A thread is as visible as the channel it is in.
         if p.kind == PlaceKind::Thread && self.place_bits.has(&format!("channel:{}", p.under)) {
-            return private(&target_of(p.under));
+            return Some(private(&target_of(p.under)));
         }
         let (holder, guests) = match p.kind {
             PlaceKind::Channel => (p.channel, self.guests_of(&p.task)),
             PlaceKind::Thread => (p.under, vec![]),
         };
         if holder == 0 {
-            return false;
+            return Some(false);
         }
         let read = async {
             let c = self.http.channel(Id::new(holder)).await?.model().await?;
             anyhow::Ok(serde_json::to_value(&c)?)
         };
         match read.await {
-            Ok(c) => !self.open_to_others(&c, p.guild, &guests),
+            Ok(c) => Some(!self.open_to_others(&c, p.guild, &guests)),
             Err(e) => {
                 self.board.error(
                     "task place",
                     Some(&p.session),
                     format!("who sees it was not read: {e:#}"),
                 );
-                false
+                None
             }
         }
+    }
+
+    /// The places tasks work in now, asked again: at each start of the gateway, which tells nothing of what changed while it was
+    /// away, and when the bindings file is read. One that others can see is shared until it is closed again. A read that failed is
+    /// tried again after [`AGAIN`], and the place stays what it was told to be meanwhile.
+    pub(super) fn check_live_places(self: &Arc<Self>) {
+        let s = self.clone();
+        tokio::spawn(async move {
+            let mut left: Vec<u64> = (s.task_threads.all().into_iter())
+                .filter(|m| m.private && m.ended_ms.is_none())
+                .map(|m| m.thread)
+                .collect();
+            while !left.is_empty() {
+                let mut unread = Vec::new();
+                for channel in std::mem::take(&mut left) {
+                    let Some(p) = s.made_at(channel) else {
+                        continue;
+                    };
+                    match s.made_is_private(&p).await {
+                        Some(private) => {
+                            s.task_threads.open_to_others(channel, !private);
+                            s.bind_made(&p, private);
+                        }
+                        None => unread.push(channel),
+                    }
+                }
+                left = unread;
+                if left.is_empty() {
+                    return;
+                }
+                let stopped = s.core.outbox.stopped();
+                tokio::select! {
+                    () = tokio::time::sleep(super::task_home::AGAIN) => {}
+                    () = stopped => return,
+                }
+            }
+        });
     }
 
     /// Tell the place rule what the made place `p` is.
@@ -207,14 +244,15 @@ impl Shared {
         });
     }
 
-    /// Something came from `channel`: when it is a place made for a task and no lane runs it, the place rule is told what it is
-    /// now. The place, if it is one.
+    /// Something came from `channel`: when it is a place made for a task and no task works there, the place rule is told what it
+    /// is now, also while a lane still says a last word in it. The place, if it is one.
     pub(super) async fn know_made_place(&self, channel: u64, guild: u64) -> Option<MadePlace> {
-        if self.binds(&target_of(channel)) {
+        if self.binds(&target_of(channel)) && self.task_threads.made_in(channel).is_some() {
             return None;
         }
         let p = self.made_at(channel).filter(|p| p.guild == guild)?;
-        let private = self.made_is_private(&p).await;
+        // What cannot be read is shared.
+        let private = self.made_is_private(&p).await.unwrap_or(false);
         self.bind_made(&p, private);
         Some(p)
     }
@@ -391,12 +429,13 @@ impl Shared {
     }
 
     /// A made place changed or went, by the gateway's word.
-    pub(super) fn made_place_seen(&self, event: &twilight_gateway::Event) {
+    pub(super) fn made_place_seen(self: &Arc<Self>, event: &twilight_gateway::Event) {
         use twilight_gateway::Event;
         let (channel, now) = match event {
             Event::ChannelUpdate(c) => (c.id.get(), serde_json::to_value(&c.0).ok()),
             Event::ChannelDelete(c) => return self.forget_made_place(c.id.get()),
             Event::ThreadDelete(t) => return self.forget_made_place(t.id.get()),
+            Event::Ready(_) => return self.check_live_places(),
             _ => return,
         };
         let live = self.task_threads.made_in(channel).is_some();
@@ -408,7 +447,9 @@ impl Shared {
         };
         let parent = (self.core.runner.place_rule).class(&self.core.cfg, Some(&p.parent));
         let open = now.is_none_or(|c| self.open_to_others(&c, p.guild, &self.guests_of(&p.task)));
-        self.bind_made(&p, p.private && !open && parent == PlaceClass::Private);
+        let private = p.private && !open && parent == PlaceClass::Private;
+        self.task_threads.open_to_others(channel, !private);
+        self.bind_made(&p, private);
     }
 
     /// Whether the press `i` on question `corr` was refused (`e`): then the card keeps its buttons for an answer that counts, or

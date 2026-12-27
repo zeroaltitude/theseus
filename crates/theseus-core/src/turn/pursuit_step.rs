@@ -209,10 +209,10 @@ impl TurnRunner {
         p.advice = r.course.and_then(advice_of);
         let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
         let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
-        let held = e.as_ref().map_or(0, |e| t.tc.kernel.in_flight(e));
+        let owed = (e.as_ref()).map_or_else(Default::default, |e| t.tc.kernel.owed(e));
         let over = (e.and_then(|e| p.bound(t.tc.kernel, &e)))
             .filter(|b| spent >= b.at || stop == pursuit::BUDGET_STOP);
-        let over = over.map(|b| (b, (spent, Self::guessed(&t.tc), held)));
+        let over = over.map(|b| (b, (spent, Self::guessed(&t.tc), owed)));
         let stops = matches!(r.course, Some(Course::Stop(_)));
         let ask = question_of(&p, over, idle, stops);
         if let Some((question, why)) = ask {
@@ -434,10 +434,14 @@ impl TurnRunner {
             return false;
         }
         let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
-        // Spent, and what calls under way could cost, its tasks' too. What a task of its holds and has not spent is no spend
+        // Spent, and what calls under way could cost or calls cut short may have, its tasks' too: what is owed is read first,
+        // so that a call which settles meanwhile is not missed. What a task of its holds and has not spent is no spend
         // (build 306): a pursuit stopped at $3 of $9 for a carve nobody had touched.
         let held = e.as_ref().map_or(0, |e| {
-            (e.budget.spent_micros).saturating_add(t.tc.kernel.in_flight(e))
+            let owed = t.tc.kernel.owed(e).total();
+            let now = t.tc.kernel.execution(&e.id).ok().flatten();
+            now.map_or(e.budget.spent_micros, |x| x.budget.spent_micros)
+                .saturating_add(owed)
         });
         let most = held.saturating_add(reserve);
         let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();

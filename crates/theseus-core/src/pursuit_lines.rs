@@ -96,18 +96,31 @@ pub fn past_budget_words(
     )
 }
 
-/// What was spent, what of it is a guess, and what calls under way below it could still cost.
-pub type Spend = (Micros, Micros, Micros);
+/// What was spent, what of it is a guess, and what is owed besides (`Kernel::owed`).
+pub type Spend = (Micros, Micros, theseus_kernel::Owed);
 
 /// What `p` waits for when it stopped at `b`, the most it may spend: the figures, what is spent apart from what is only held,
 /// and what each answer does.
-pub fn spent_words(p: &Pursuit, b: &Bound, (spent, guessed, held): Spend) -> String {
+pub fn spent_words(p: &Pursuit, b: &Bound, (spent, guessed, owed): Spend) -> String {
     let (s, at) = (usd(spent), usd(b.at));
-    let close = match (spent < b.at, held) {
-        (true, 0) => ", and its next step could pass that".to_string(),
-        (true, h) => format!(
-            ". Calls under way in its tasks could cost up to {} more, and with its next step that could pass it",
-            usd(h)
+    let mut more_owed = Vec::new();
+    if owed.in_flight > 0 {
+        more_owed.push(format!(
+            "calls under way in its tasks could cost up to {} more",
+            usd(owed.in_flight)
+        ));
+    }
+    if owed.unknown > 0 {
+        more_owed.push(format!(
+            "a call that was cut short may have cost up to {}, which nobody knows",
+            usd(owed.unknown)
+        ));
+    }
+    let close = match (spent < b.at, more_owed.is_empty()) {
+        (true, true) => ", and its next step could pass that".to_string(),
+        (true, false) => format!(
+            "; {}, and with its next step that could pass it",
+            more_owed.join(", and ")
         ),
         (false, _) => String::new(),
     };
@@ -259,7 +272,10 @@ mod tests {
     fn a_limit_that_asks_says_each_answer_once() {
         let words = |b: Bound, budget, spent, guessed| {
             let p = tide(budget);
-            line(&p, &Line::Waits(&spent_words(&p, &b, (spent, guessed, 0))))
+            line(
+                &p,
+                &Line::Waits(&spent_words(&p, &b, (spent, guessed, Default::default()))),
+            )
         };
         let his = Bound {
             at: 40 * D,
@@ -286,8 +302,19 @@ mod tests {
             of: BoundOf::His,
         };
         assert_eq!(
-            spent_words(&p, &nine, (3_040_000, 0, 5_610_340)),
-            "it has spent $3.04 of the $9.00 you allowed it. Calls under way in its tasks could cost up to $5.61 more, and \
+            spent_words(
+                &p,
+                &nine,
+                (
+                    3_040_000,
+                    0,
+                    theseus_kernel::Owed {
+                        in_flight: 5_610_340,
+                        unknown: 0
+                    }
+                )
+            ),
+            "it has spent $3.04 of the $9.00 you allowed it; calls under way in its tasks could cost up to $5.61 more, and \
              with its next step that could pass it. Go on lets it spend up to $19.00; Stop ends it."
         );
         let ten = Bound {

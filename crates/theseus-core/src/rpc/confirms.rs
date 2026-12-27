@@ -1128,6 +1128,10 @@ impl Core {
                 }
             };
             k.stage(std::slice::from_ref(&answered))?;
+            if stops {
+                // His word outlives this process: a start ends the task if this one does not come to it.
+                k.stage(&[stop_intent(&q.execution_id, by)?])?;
+            }
             Ok(reset)
         })?;
         let rec = self.session_rec(&q.session_id);
@@ -1141,7 +1145,7 @@ impl Core {
                     .as_ref()
                     .is_some_and(|p| !p.args["call"]["brake"].is_null()),
             }),
-            None if stops => self.stop_asker(q, by),
+            None if stops => self.stop_asker(&q.execution_id, by),
             None => rec.record(&fact::answer::ResetDeclined { by }),
         }
         // Its row rode in the answer's frame.
@@ -1227,17 +1231,51 @@ impl Core {
         })
     }
 
-    /// His no to a task's raise ends the task, off this path: a cancel waits for what it stops.
-    fn stop_asker(&self, q: &theseus_kernel::Action, by: &str) {
+    /// His no to a task's raise ends the task, off this path: a cancel waits for what it stops. The intent, written with his
+    /// answer, goes once the task has ended.
+    fn stop_asker(&self, execution_id: &str, by: &str) {
         let Some(core) = self.tools.jobs.core() else {
             return;
         };
-        let (id, by) = (q.execution_id.clone(), by.to_string());
+        let (id, by) = (execution_id.to_string(), by.to_string());
         tokio::spawn(async move {
-            if let Err(e) = core.cancel_execution(&id, &by).await {
-                tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a task its owner stopped was not ended");
+            let open =
+                (core.kernel.execution(&id).ok().flatten()).is_some_and(|e| !e.state.is_terminal());
+            if open {
+                if let Err(e) = core.cancel_execution(&id, &by).await {
+                    tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a task its owner stopped was not ended");
+                    return;
+                }
+            }
+            if let Err(e) = core.store.delete_meta(&format!("{STOP_PREFIX}{id}")) {
+                tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a stop's intent was not cleared");
             }
         });
+    }
+
+    /// The tasks he stopped at their budget's card that an earlier process did not come to end: ended now, before anything
+    /// can go on in them. Once, at a start.
+    pub(crate) fn stops_left(&self) {
+        let left = theseus_store::blocking(|| {
+            theseus_store::Store::latest_with_prefix(
+                self.store.inner().as_ref(),
+                theseus_store::kinds::META,
+                STOP_PREFIX,
+            )
+        });
+        match left {
+            Ok(records) => {
+                for r in records {
+                    let id = (r.key.as_deref()).and_then(|k| k.strip_prefix(STOP_PREFIX));
+                    if let (Some(id), Ok(by)) = (id, r.decode::<String>()) {
+                        self.stop_asker(id, &by);
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the tasks he stopped were not read")
+            }
+        }
     }
 }
 
@@ -1507,4 +1545,15 @@ pub(super) fn call_of(
 pub(crate) fn budget_turn(q: &Action) -> Option<String> {
     let turn = q.proposal.as_ref()?.args["call"]["turn_id"].as_str();
     turn.map(String::from)
+}
+
+/// The META family of his Stop at a budget's card, by the task's execution, until the task has ended.
+const STOP_PREFIX: &str = "task.stop.";
+
+fn stop_intent(execution_id: &str, by: &str) -> Result<theseus_store::NewRecord> {
+    theseus_store::NewRecord::json(
+        theseus_store::kinds::META,
+        Some(&format!("{STOP_PREFIX}{execution_id}")),
+        &by,
+    )
 }

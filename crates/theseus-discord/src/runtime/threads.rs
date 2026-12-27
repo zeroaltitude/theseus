@@ -243,6 +243,8 @@ pub(crate) struct TaskThreads {
     started_ms: OnceLock<u64>,
     /// What task channels need beside the rows (theseus-bh3t.1).
     pub(super) chan: Chan,
+    /// The channels others were found to see (`made_places.rs`): shared, whatever their conversation is.
+    opened: Mutex<HashSet<u64>>,
     /// The places being made: written before a create, off once its row is.
     intents: Mutex<Vec<intent::Intent>>,
 }
@@ -296,6 +298,20 @@ impl TaskThreads {
 
     pub(super) fn enabled(&self, channel: u64) -> bool {
         !self.inner.lock().unwrap().off.contains(&channel)
+    }
+
+    /// Others can see `channel` (or no longer can).
+    pub(super) fn open_to_others(&self, channel: u64, open: bool) {
+        let mut o = self.opened.lock().unwrap();
+        if open {
+            o.insert(channel);
+        } else {
+            o.remove(&channel);
+        }
+    }
+
+    pub(super) fn is_opened(&self, channel: u64) -> bool {
+        self.opened.lock().unwrap().contains(&channel)
     }
 
     /// `channel` is a task's thread.
@@ -538,7 +554,7 @@ impl Shared {
         BoundPlace {
             target: format!("discord:channel:{thread}"),
             name: name.to_string(),
-            private: class == PlaceClass::Private,
+            private: class == PlaceClass::Private && !self.task_threads.is_opened(thread),
             guild: bits.guild,
             ceiling: bits.ceiling,
             persona: rule.persona_of(&p.target),

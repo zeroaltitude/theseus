@@ -1131,6 +1131,22 @@ async fn stop_on_a_budgets_card_ends_the_task_that_asked() {
     until_or_dump(&r, &p, "its end", || now().state == ExecState::Cancelled).await;
     let above = r.core.kernel.execution(&p.execution).unwrap().unwrap();
     assert!(!above.state.is_terminal());
+    // His word is kept until the task has ended, and a start that finds it ends the task.
+    let intent = format!("task.stop.{}", kid.id);
+    let kept = || r.core.store.get_meta::<String>(&intent).unwrap();
+    until_or_dump(&r, &p, "the intent to go", || kept().is_none()).await;
+    let by = theseus_store::NewRecord::json(
+        theseus_store::kinds::META,
+        Some(&format!("task.stop.{}", p.execution)),
+        &"discord:owner",
+    );
+    r.core.store.append(&[by.unwrap()]).unwrap();
+    r.core.stops_left();
+    let above = || r.core.kernel.execution(&p.execution).unwrap().unwrap();
+    until_or_dump(&r, &p, "the one a kill left", || {
+        above().state == ExecState::Cancelled
+    })
+    .await;
     assert_eq!(
         rows(&r.core, "action.confirm_answered").last().unwrap()["option"],
         "stop"

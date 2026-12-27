@@ -2178,7 +2178,7 @@ impl TurnRunner {
                     break;
                 }
                 Called::SumReached(p, needed) => {
-                    let left = p.at.saturating_sub(p.spent.saturating_add(p.held));
+                    let left = p.at.saturating_sub(p.used());
                     self.ask_budget(t, session, Some(&p), (needed, left, p.spent, p.at))?;
                     t.record(&fact::turn::LoopEndedOnBudget {
                         turn_id: t.tc.turn_id,

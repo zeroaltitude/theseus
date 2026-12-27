@@ -133,8 +133,19 @@ impl Core {
             .inner()
             .latest_with_prefix(kinds::META, NOTICED_PREFIX)?
             .into_iter()
-            .filter_map(|r| r.key)
-            .filter(|k| !live.contains(&k[NOTICED_PREFIX.len()..]))
+            .filter_map(|r| {
+                let key = r.key.clone()?;
+                let question = &key[NOTICED_PREFIX.len()..];
+                if live.contains(question) {
+                    return None;
+                }
+                // One whose reminder still stands says that it is over, which ends its count too: whatever closed it, a
+                // cancel, a session's end, or an answer that a kill cut off from its card.
+                if r.decode::<Noticed>().is_ok_and(|n| n.post.is_some()) {
+                    self.wait_over(question);
+                }
+                Some(key)
+            })
             .collect();
         self.store.delete_meta_keys(&ended)?;
         Ok(ended.len())
