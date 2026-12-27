@@ -13,4 +13,6 @@
 #            itself. A Theseus that signs with it is one of the project's own: there the maintainer's press on a card stands
 #            for his acknowledgement, and there other people's pull requests are read (crates/theseus-core/src/rsi/signers.rs).
 routine gpg 7CA7E3202D474BBA01DAF25477592FB1C703882E
+# The key the project's own Theseus signs its merges on main with, in its own clone; the line above is the key of the agents who build it.
+routine gpg E8A58041BE6C336521D66C7877D7DDC08A20B548
 signer ssh ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKJLnP38/9FKytUKXVuiXt2A4hwRfjT1UR7lUGmroy8
