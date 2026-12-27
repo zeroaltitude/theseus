@@ -41,11 +41,24 @@ The owner's press (issue 111): the self loop's join asks the owner one card befo
 card names every protected thing the change touches. When he answers it yes by his own press in his DM, the daemon runs
 main's gate on the join's merge with THESEUS_KEEL_PRESSED=<the head he pressed for>. A finding then passes as
 acknowledged by that press when the range is that merge (HEAD a merge whose first parent is the range's base and whose
-second parent IS the pressed head) and the finding's file is at the head exactly as the pressed head had it. A press
+second parent IS the pressed head) and the finding's file is at the head exactly as the pressed head had it. The daemon
+counts his press only with a fresh code from his authenticator app (`owner_proof/press.rs`). A press
 for any other commit, outside a merge, or for a file the merge holds otherwise counts for nothing, and says why. Only
 the daemon sets the variable, after reading the owner's yes for that head from its own record (an answer that is not
 his press in the DM is refused there for such a card); a process that sets it on a gate it runs itself judges nothing
 that is published. Every finding the press acknowledges is printed, as a signed ack's is.
+
+What no press acknowledges (SIGNATURE_ALONE, the owner's word of 2026-12-27): who may sign, this guard and how the gate asks it,
+the scripts his signature is asked with, and the code of the press's own proof. The code of his app is checked with a secret
+that lies on the machine the self loop runs on; his signing key was never there. So these pass by a signed `Keel:` trailer and
+by nothing else. Each that is still open is printed once more, for the join to read:
+
+    keel: only a signature: <path>
+
+Each changed file that a signer's trailer names, as it was when he signed, is printed too, whether or not a rule found it: what
+the join asks a code for is what his signature does not name.
+
+    keel: signed: <path>
 
 (`--` or ` - ` may stand for the dash; a path may be a glob). A line whose rule is not one of the rules below, whose
 path holds a space, or that is no trailer (a `Keel:` line above the message's last paragraph, which git never reads)
@@ -221,9 +234,30 @@ KEEL_FILES = (
     "crates/theseus-core/src/defcon/floor.rs",
     "crates/theseus-core/src/defcon/marks.rs",
     "crates/theseus-judge/packs/defcon.v1.toml",
+    # How the owner's signature is asked for, and the proof that his press needs: see SIGNATURE_ALONE.
+    "scripts/keel-ack.sh",
+    "scripts/keel-ssh-sign.sh",
+    "crates/theseus-core/src/rpc/proof_gate.rs",
+    "crates/theseus-core/src/rpc/owner_proof.rs",
+    "crates/theseus-protocol/src/owner_proof.rs",
+    "crates/theseus-discord/src/runtime/proof_form.rs",
 )
 # scripts/ci/: what the public checks of a pull request run (issue 180): who changes them decides what those say.
-KEEL_PREFIXES = ("crates/theseus-exam/exam/", "scripts/ci/")
+KEEL_PREFIXES = ("crates/theseus-exam/exam/", "scripts/ci/", "crates/theseus-core/src/owner_proof/")
+# What only the owner's signature passes, never his press (build 307): a path, or a directory ending in `/`. In
+# scripts/gate.sh it is what the `keel-file` rule finds there: the lines that ask this guard, and a phase gone.
+SIGNATURE_ALONE = (
+    "scripts/keel-signers",
+    "scripts/keel-guard.py",
+    "scripts/test_keel_guard.py",
+    "scripts/keel-ack.sh",
+    "scripts/keel-ssh-sign.sh",
+    "crates/theseus-core/src/owner_proof/",
+    "crates/theseus-core/src/rpc/proof_gate.rs",
+    "crates/theseus-core/src/rpc/owner_proof.rs",
+    "crates/theseus-protocol/src/owner_proof.rs",
+    "crates/theseus-discord/src/runtime/proof_form.rs",
+)
 # The locked DM task flow's golden (theseus-s1hgd): the directory, so a second golden is held when it is born and no
 # list of files can fall behind. A test holds the golden test's own path inside it.
 LOCKED_FLOW_PREFIXES = ("crates/theseus-discord/src/golden/",)
@@ -1734,10 +1768,17 @@ def pressed_head(repo, base, head_commit):
     return sha, None
 
 
+def signature_alone(f):
+    """Whether only a signature passes `f`."""
+    if f.path == "scripts/gate.sh":
+        return f.rule == "keel-file"
+    return any(f.path == p or (p.endswith("/") and f.path.startswith(p)) for p in SIGNATURE_ALONE)
+
+
 def press_acks(f, sha, tree):
-    """Whether the owner's press for `sha` acknowledges `f`: the file is at the head exactly as the pressed head had
-    it, so what he was shown is what is judged."""
-    return tree.blob(f"{sha}:{f.path}") == tree.new(f.path)
+    """Whether the owner's press for `sha` acknowledges `f`: a press may, and the file is at the head exactly as the
+    pressed head had it, so what he was shown is what is judged."""
+    return not signature_alone(f) and tree.blob(f"{sha}:{f.path}") == tree.new(f.path)
 
 
 def acked(f, ack_list, tree):
@@ -1777,6 +1818,8 @@ def main(argv=None):
             passed = [f for f in findings if acked(f, ack_list, tree)]
             pressed = [f for f in findings if f not in passed and press and press_acks(f, press, tree)]
             open_ = [f for f in findings if f not in passed and f not in pressed]
+            signed = [p for p in paths if any(acked(Finding(rule, p, 1, "", ""), [(rule, globs, sha)], tree)
+                                              for rule, globs, sha in ack_list)]
         finally:
             tree.close()
     except GuardError as e:
@@ -1788,6 +1831,8 @@ def main(argv=None):
     print(f"keel: tests named: {len(tests)}")
     for f in passed:
         print(f"keel: acked: {f}")
+    for path in signed:
+        print(f"keel: signed: {path}")
     for f in pressed:
         print(f"keel: acked by the owner's press on the publish card for {press[:10]}: {f}")
     if press_refused:
@@ -1802,6 +1847,8 @@ def main(argv=None):
     print(f"keel: {len(open_)} changes of a guarded file, a budget or a ceiling ({how}, {base[:10]}):")
     for f in open_:
         print(f"  {f}")
+    for path in sorted({f.path for f in open_ if signature_alone(f)}):
+        print(f"keel: only a signature: {path}")
     groups = defaultdict(list)
     for f in open_:
         if f.path not in groups[f.rule]:
