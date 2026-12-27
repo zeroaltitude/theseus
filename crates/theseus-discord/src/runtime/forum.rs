@@ -699,6 +699,10 @@ impl Worker {
                 {
                     continue;
                 }
+                if !self.shared.task_posts.origin_lets(&id, f) {
+                    self.slots.remove(&(id.clone(), f.channel));
+                    continue;
+                }
                 let now = Instant::now();
                 let held = self.one(&id, f).await;
                 keep(held, now);

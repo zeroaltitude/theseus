@@ -434,6 +434,49 @@ async fn a_place_that_became_private_makes_its_posts_private() {
     assert_eq!(kept(&r.core)[0]["origin"]["private"], json!(true));
 }
 
+/// The place and the forum became shared after the post was made for a private task: the place tells of the task again,
+/// and nothing of it is written in the forum, by the slot at hand or by one a start takes up; no other forum that others
+/// read gets a post of it either. The owner's own forum goes on.
+#[tokio::test]
+async fn a_private_tasks_post_is_not_written_where_others_read_now() {
+    let (r, mut w) = worker_over_the_fake().await;
+    r.fake.set_forum(PIER);
+    let [task] = ended_tasks(&r.core, ["act_a"]).await;
+    let stand = |w: &Worker, forums: &[Forum]| {
+        *w.shared.task_posts.forums.lock().unwrap() = forums.to_vec();
+    };
+    w.see(waits(&r.core, &task, true));
+    w.drive().await;
+    let now = |w: &Worker| face(&r.fake, &post(&w.shared, &r.fake, &task, FORUM));
+    let was = now(&w);
+    let told_over = |w: &mut Worker| {
+        let mut s = waits(&r.core, &task, false);
+        s.views = vec![r.core.work_view(&task).unwrap()];
+        w.see(s);
+    };
+    let shared = [forum(FORUM, false), forum(PIER, false)];
+    stand(&w, &shared);
+    told_over(&mut w);
+    let writes = r.fake.seen().len();
+    w.drive().await;
+    let mut again = worker_on(shared_over(&r));
+    again.shared.task_posts.load(&r.core.store);
+    stand(&again, &shared);
+    told_over(&mut again);
+    again.drive().await;
+    again.drive().await;
+    let since: Vec<_> = r.fake.seen().split_off(writes);
+    assert!(since.iter().all(|s| s.method == "GET"), "{since:?}");
+    assert_eq!((now(&again), made_in(&r.fake, PIER)), (was, 0));
+    assert!(again.slots.is_empty() && again.entries.is_empty());
+
+    stand(&again, &[forum(FORUM, true)]);
+    told_over(&mut again);
+    again.drive().await;
+    again.drive().await;
+    assert!(says_the_end(&again.shared, &r.fake, &task, FORUM));
+}
+
 /// Nothing is held for a post whose forum does not stand, and what is asked while a look goes on is one more look.
 #[tokio::test]
 async fn nothing_is_held_for_a_forum_that_is_gone_and_looks_are_one() {

@@ -270,23 +270,12 @@ impl Core {
             if a.proposal.is_some() && a.confirm.is_none() {
                 self.session_rec(&a.session_id)
                     .record(&fact::driver::QuestionCancelled { question: a, by });
-                self.proposal_withdrawn(a);
             }
+            // Answered yes and not yet run, it changes the task no more than one unanswered.
+            let rec = self.session_rec(&a.session_id);
+            crate::toolrun::ToolRuntime::proposal_withdrawn(&self.store, &rec, a);
         }
         Ok(cancel)
-    }
-
-    /// The change of a task that the cancelled question `a` asked about waits for nobody now: its proposal goes, in a frame
-    /// after the cancel's, whose questions are known only once it is written (`task_graph::tools::withdrawn`).
-    fn proposal_withdrawn(&self, a: &theseus_kernel::Action) {
-        let rec = self.session_rec(&a.session_id);
-        match crate::task_graph::tools::withdrawn(&self.store, &rec, a) {
-            Ok(None) => {}
-            Ok(Some(c)) => fact::task_graph::announce(&rec, "updated", &c),
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "a cancelled question's proposal was not cleared");
-            }
-        }
     }
 
     /// The rest of a cancel, once its frame is written: the backends of `to_kill` stopped, what the session's terminals

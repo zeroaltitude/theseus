@@ -40,6 +40,15 @@ impl Post {
 }
 
 impl TaskPosts {
+    /// Whether what the posts of the task `id` keep of the place it came from lets it be shown in `f`. A place that is
+    /// shared now may tell of a task that was a private one's: nothing of it is written or made where others read. A row
+    /// that keeps nothing says nothing here: the place that runs is asked alone, as before.
+    pub(super) fn origin_lets(&self, id: &str, f: &Forum) -> bool {
+        let posts = self.posts.lock().unwrap();
+        let mut kept = posts.iter().filter(|p| p.task == id && p.origin.is_some());
+        kept.all(|p| p.may_show(f))
+    }
+
     /// The post that is the task's place, made by the worker, the one maker
     /// of posts: its id and its guild.
     pub(crate) async fn make(

@@ -120,10 +120,30 @@ impl ToolRuntime {
             let why =
                 "Not applied: the call was cancelled while it ran, so nothing of it was written.";
             let node = self.not_written(tc, correlation_id, call, why)?;
+            if let Some(a) = tc.kernel.action(correlation_id)? {
+                Self::proposal_withdrawn(tc.store, &tc.rec(), &a);
+            }
             return Ok((node, ResultStatus::Cancelled));
         }
         tc.store.append(&[node.record()?])?;
         Ok((node, status))
+    }
+
+    /// The change of a task that the call `a` asked about will not be made: a cancel settled the call, asked, approved or
+    /// already running. Its proposal goes, in a frame after the cancel's, whose calls are known only once it is written
+    /// (`task_graph::tools::withdrawn`).
+    pub(crate) fn proposal_withdrawn(
+        store: &crate::store::Store,
+        rec: &fact::Rec<'_>,
+        a: &theseus_kernel::Action,
+    ) {
+        match crate::task_graph::tools::withdrawn(store, rec, a) {
+            Ok(None) => {}
+            Ok(Some(c)) => fact::task_graph::announce(rec, "updated", &c),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "a cancelled call's proposal was not cleared");
+            }
+        }
     }
 
     /// The result of a call a cancel settled while it ran, whose frame was not written: `why`, on a frame of its own.
