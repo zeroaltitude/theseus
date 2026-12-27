@@ -557,7 +557,8 @@ async fn a_long_result_laid_in_the_view_holds_a_value_whole_or_not_at_all() {
                     ..Default::default()
                 },
             );
-            c.context.working_window_tokens = Some(40_000);
+            // 40,000 left no room past the request's fixed blocks (`room::tests::SMALL`): the head is what is tested.
+            c.context.working_window_tokens = Some(48_000);
             c.tools.result_max_chars = 1_000_000;
             c.tools.large_payload_chars = 0;
         },
