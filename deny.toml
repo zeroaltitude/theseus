@@ -149,6 +149,23 @@ ignore = [
     # the AWS SDK's dependency to replace, not ours; fluvio-wasm-timer pulls it too, under openmls under songbird, the
     # voice stack's. Drop when they stop using it.
     { id = "RUSTSEC-2026-0441", reason = "pin-utils 0.1.1 unmaintained, no patch: pulled by aws-smithy-http and aws-smithy-types (the SDK's dependency to replace) and fluvio-wasm-timer (songbird's openmls), not ours (4vsrz)" },
+    # Build 303 (2026-12-27), the four of zip 8.6.0 since: patched only in zip 9, which candle-core 0.11.0 does not take.
+    # theseus-files, which reads the files people give, has zip 9.0.5, past all four. theseus-index loads its model from a
+    # safetensors file with a pinned hash and calls neither of candle's zip readers (npy.rs, pickle.rs). candle-core 0.11.1
+    # takes zip 9, but candle's version is in every stored vector's stamp (`embedder::ENGINE`), so that bump makes every
+    # vector anew and is a change of its own. All eight zip lines here go with it.
+    { id = "RUSTSEC-2026-0545", reason = "zip 8.6.0 AES entries: only with its `aes-crypto` feature, which candle-core, its only user, leaves off (303)" },
+    { id = "RUSTSEC-2026-0546", reason = "zip 8.6.0 extract() through symlinks: candle-core, its only user, never extracts (303)" },
+    { id = "RUSTSEC-2026-0547", reason = "zip 8.6.0 legacy decoders: only with its `legacy-zip` feature, which candle-core, its only user, leaves off (303)" },
+    { id = "RUSTSEC-2026-0548", reason = "zip 8.6.0 ZipStreamReader: candle-core, its only user, never reads a zip as a stream (303)" },
+    # curve25519-dalek 4.1.4, which the lock has, carries the fix ("Security: Fix the AVX-512 IFMA backend", its
+    # changelog); the advisory names 5.1.0 alone as patched. Its AVX-512 code is compiled by a nightly compiler only, and
+    # rust-toolchain.toml pins a stable one. It comes through DAVE's stack (ed25519-dalek 2, x25519-dalek 2 under openmls
+    # and hpke-rs), whose one ciphersuite is P-256. Drop when the advisory lists 4.1.4, or with that stack's bump to 5.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512: fixed in the lock's 4.1.4, which the advisory does not list; that backend needs a nightly compiler (303)" },
+    # chrono has no successor release. Only serde-aux asks for it, by a default feature, under the vendored songbird,
+    # which uses none of serde-aux's date readers. Drop when the vendored manifest turns that feature off.
+    { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, not vulnerable; a default feature of serde-aux, under songbird, whose dates nothing reads (303)" },
 ]
 
 [sources]
