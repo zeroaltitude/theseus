@@ -146,7 +146,7 @@ impl DefconTender {
             .clone()
     }
 
-    pub(super) fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -588,7 +588,7 @@ impl Core {
     /// Ask the judge over the open signals and apply its reading (or its silence).
     pub(crate) async fn defcon_read(self: &Arc<Self>, now: u64) {
         let t = &self.runner.defcon;
-        let (input, newest, permit) = {
+        let (input, newest, permit, through) = {
             let mut s = t.lock();
             // The first reading after the acknowledgement takes its permit, whatever it finds.
             let permit = s.ack_permit.take();
@@ -597,6 +597,7 @@ impl Core {
                 input_of(&open, now),
                 open.iter().map(|x| x.at_ms).max().unwrap_or(0),
                 permit,
+                s.closed_through,
             )
         };
         t.owed.store(false, Ordering::SeqCst);
@@ -618,8 +619,10 @@ impl Core {
             t.unanswered.store(0, Ordering::SeqCst);
         }
         let c = self.clone();
-        let _ =
-            tokio::task::spawn_blocking(move || c.defcon_apply_bound(verdict, permit, now)).await;
+        let _ = tokio::task::spawn_blocking(move || {
+            c.defcon_apply_bound(verdict, permit, through, now)
+        })
+        .await;
     }
 
     /// The judge's answer: `defcon.v1`, or a test's scripted one.
@@ -652,19 +655,37 @@ impl Core {
         now: u64,
     ) {
         let permit = after_ack.then(|| self.runner.defcon.lock().open_ids());
-        self.defcon_apply_bound(verdict, permit, now);
+        let through = self.runner.defcon.lock().closed_through;
+        self.defcon_apply_bound(verdict, permit, through, now);
     }
 
     /// A reading applied under the rules: it can only worsen the display, unless it was made after the owner's
-    /// acknowledgement over exactly the signals open after it (`permit`), with the level computable.
+    /// acknowledgement over exactly the signals open after it (`permit`), with the level computable. `through` is the
+    /// reset's bound when the reading began: a reading the owner's reset overtook read signals he has closed, so it moves
+    /// nothing and only its row is written.
     pub(crate) fn defcon_apply_bound(
         &self,
         verdict: Option<crate::judge::defcon::DefconVerdict>,
         permit: Option<Vec<String>>,
+        through: u64,
         now: u64,
     ) {
         let t = &self.runner.defcon;
         let mut s = t.lock();
+        if s.closed_through != through {
+            let fact = json!({"from": s.level, "to": s.level, "floor": s.floor(),
+                "outcome": "the owner reset DEFCON during the reading", "after_ack": false,
+                "judged": verdict.as_ref().map(|v| v.level),
+                "pack": crate::judge::defcon::PACK,
+                "judgment": verdict.as_ref().map(|v| v.judgment.clone())});
+            let read = Move {
+                fact,
+                kind: theseus_protocol::LedgerKind::DefconRead,
+                worse: None,
+            };
+            self.defcon_write(&s, vec![read], now);
+            return;
+        }
         let after_ack = s.problem.is_none() && permit.as_ref().is_some_and(|p| *p == s.open_ids());
         let (hard, soft, fl, ids, empty) = {
             let open = s.open();
@@ -948,6 +969,85 @@ impl Core {
         Ok(acked)
     }
 
+    /// The owner's reset to normal, after the press was judged his (`reset.rs`): of the hard signals its card named
+    /// (`hard`) those still open are acknowledged, and every open soft one raised by a row up to `through` is closed, in
+    /// one `defcon.acked` row. The level is the floor's own reading of what is left. It locks and unlocks nothing.
+    /// Refused while the level cannot be computed. With nothing left to close and the level normal, nothing is written.
+    pub(crate) fn defcon_reset(
+        &self,
+        hard: &[String],
+        through: u64,
+        by: &str,
+        via: &str,
+        now: u64,
+    ) -> Result<super::reset::Closed> {
+        let t = &self.runner.defcon;
+        anyhow::ensure!(
+            t.started(),
+            "DEFCON has not read its signals yet since the daemon started"
+        );
+        let mut s = t.lock();
+        if let Some(why) = &s.problem {
+            anyhow::bail!("DEFCON's level cannot be computed now ({why})");
+        }
+        let before = s.clone();
+        let was_open = s.open_ids();
+        for id in hard.iter().filter(|id| was_open.contains(id)) {
+            s.acked.insert(id.clone());
+        }
+        s.closed_through = s.closed_through.max(through);
+        let left = s.open_ids();
+        let (hard, soft): (Vec<String>, Vec<String>) = was_open
+            .into_iter()
+            .filter(|id| !left.contains(id))
+            .partition(|id| hard.contains(id));
+        let from = s.level;
+        let any_open = !left.is_empty();
+        let to = floor::reading(None, s.floor(), any_open);
+        let closed = super::reset::Closed {
+            hard,
+            soft,
+            from,
+            level: to,
+        };
+        if closed.hard.is_empty() && closed.soft.is_empty() && (any_open || from == to) {
+            // Everything the card covered was closed since: the display is what the signals still open make it.
+            *s = before;
+            return Ok(super::reset::Closed {
+                level: from,
+                ..closed
+            });
+        }
+        s.level = to;
+        s.last_step_ms = now;
+        // The concern and who read it were of the signals just closed.
+        s.concern = None;
+        s.reading = Reading::Code;
+        // A reading owed over exactly what is left, as after an acknowledgement.
+        s.ack_permit = any_open.then_some(left);
+        let fact = json!({"reset": true, "signals": closed.hard, "soft": closed.soft,
+            "soft_through": s.closed_through, "all": true, "by": by, "via": via, "from": from, "to": to,
+            "hard": s.checkpoint()});
+        // Written under the state's lock; the display moves only once the row is written.
+        let written =
+            row_record(theseus_protocol::LedgerKind::DefconAcked, &fact).and_then(|row| {
+                let cache = NewRecord::json(kinds::META, Some(CACHE_KEY), &s.cache(now))?;
+                self.store.append(&[row, cache])
+            });
+        if let Err(e) = written {
+            *s = before;
+            return Err(e);
+        }
+        t.publish(&s, now);
+        drop(s);
+        if any_open {
+            // The owed reading runs at once, not at the next minute's slot.
+            t.last_judge_ms.store(0, Ordering::SeqCst);
+        }
+        t.wake.notify_one();
+        Ok(closed)
+    }
+
     /// The owner's Lock, after the press was judged his: a `defcon.locked` row, which is the `owner_lock` signal
     /// (floor 1) until he acknowledges it. It closes nothing.
     pub(crate) fn defcon_lock(&self, by: &str, via: &str) -> Result<()> {
@@ -1040,7 +1140,7 @@ fn read_window(store: &crate::store::Store, now: u64) -> Result<Option<Window>> 
     }))
 }
 
-/// What the start takes from DEFCON's own rows: the acknowledged signals, and, when the cache is lost, the newest
+/// What the start takes from DEFCON's own rows: the acknowledged signals, the resets' bound, and, when the cache is lost, the newest
 /// move's level (so a lost cache cannot improve the display; the newest DEFCON row's when the window holds none)
 /// and the clocks' last steps.
 fn restore(s: &mut State, own: &[Row], newest: Option<&Row>, cache_lost: bool) {
@@ -1052,6 +1152,10 @@ fn restore(s: &mut State, own: &[Row], newest: Option<&Row>, cache_lost: bool) {
             .filter_map(Value::as_str)
         {
             s.acked.insert(id.to_string());
+        }
+        // A reset's bound on the soft signals it closed: read from its row whether or not the cache is there.
+        if let Some(through) = r.data["soft_through"].as_u64() {
+            s.closed_through = s.closed_through.max(through);
         }
     }
     if !cache_lost {
@@ -1070,7 +1174,8 @@ fn restore(s: &mut State, own: &[Row], newest: Option<&Row>, cache_lost: bool) {
     s.last_clear_ms = own
         .iter()
         .filter(step)
-        .filter(|r| r.data["to"] == 4)
+        // A reset closes by its bound, never by its time: a signal raised between its card and its press stays open.
+        .filter(|r| r.data["to"] == 4 && r.data["soft_through"].is_null())
         .map(|r| r.at_ms)
         .max()
         .unwrap_or(0);
@@ -1105,7 +1210,12 @@ fn step_why(r: &Row) -> String {
         },
         "defcon.decayed" => "soft signals quiet long enough".into(),
         "defcon.acked" => format!(
-            "acknowledged by {}",
+            "{} by {}",
+            if r.data["reset"] == true {
+                "reset to normal"
+            } else {
+                "acknowledged"
+            },
             r.data["by"]
                 .as_str()
                 .unwrap_or("the owner")

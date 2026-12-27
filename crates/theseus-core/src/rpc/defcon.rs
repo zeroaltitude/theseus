@@ -22,6 +22,22 @@ use crate::approval::{Answerer, Refusal};
 pub struct DefconAckResult {
     pub acked: Vec<String>,
     pub level: u8,
+    /// The soft signals still open after it: the judge reads them again, and may raise the level.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub soft_open: usize,
+    /// For a reset to normal: the level before it, and the soft signals it closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reset: Option<DefconResetResult>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct DefconResetResult {
+    pub from: u8,
+    pub soft_closed: usize,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 fn refused(r: Refusal) -> RpcFailure {
@@ -154,6 +170,9 @@ impl Core {
         conn: Conn<'_>,
     ) -> Result<DefconAckResult, RpcFailure> {
         let who = conn.answerer(p.author.clone(), p.discord.clone());
+        if p.reset {
+            return self.rpc_defcon_reset(&p, &who).await;
+        }
         let what = match (&p.signal, p.signals.len()) {
             (_, n) if n > 0 => format!(
                 "the acknowledgement of the {n} DEFCON signal{} the owner was shown",
@@ -196,6 +215,39 @@ impl Core {
         Ok(DefconAckResult {
             acked,
             level: self.runner.defcon.snapshot().mark.level,
+            soft_open: self.runner.defcon.lock().counts().1,
+            reset: None,
+        })
+    }
+
+    /// `defcon.ack` with `reset` (`theseus defcon ack --reset`): the owner's press, judged as any acknowledgement, over
+    /// every signal the tender has read.
+    pub(crate) async fn rpc_defcon_reset(
+        self: &std::sync::Arc<Self>,
+        p: &DefconAckParams,
+        who: &Answerer,
+    ) -> Result<DefconAckResult, RpcFailure> {
+        if p.signal.is_some() || !p.signals.is_empty() {
+            return Err(RpcFailure::invalid(anyhow::anyhow!(
+                "a reset covers every open signal: name none with it"
+            )));
+        }
+        self.judge_defcon_press(who, "the reset of DEFCON to normal", false)?;
+        let (by, via) = (who.who(), who.via());
+        let core = self.clone();
+        let closed =
+            tokio::task::spawn_blocking(move || crate::defcon::reset::press_now(&core, &by, &via))
+                .await
+                .map_err(|e| RpcFailure::new(error_code::INTERNAL, e.to_string()))?
+                .map_err(RpcFailure::invalid)?;
+        Ok(DefconAckResult {
+            level: closed.level,
+            soft_open: self.runner.defcon.lock().counts().1,
+            reset: Some(DefconResetResult {
+                from: closed.from,
+                soft_closed: closed.soft.len(),
+            }),
+            acked: closed.hard,
         })
     }
 

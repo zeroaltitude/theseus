@@ -344,7 +344,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`defcon`**: DEFCON, the Theseus-wide alert (4 normal, 3 Watch, 2 Guarded, 1 Locked; lower is worse; a notice
   only, which closes nothing). `theseus defcon` prints the level, who read it, its meaning and risks, the open signals
   and the newest steps; `defcon history` the steps alone; `defcon ack [SIGNAL]` acknowledges one open hard signal, or
-  every one with no id (it clears the display, and that is all); `defcon lock` is your Lock (DEFCON 1 until you
+  every one with no id (it clears the display, and that is all; soft signals stay open, and it says how many);
+  `defcon ack --reset` closes the soft ones too, back to 4 (normal); `defcon lock` is your Lock (DEFCON 1 until you
   acknowledge it). `ack` and `lock` are yours alone, refused inside a job. See [defcon.md](defcon.md).
 - **`health`**: server health: version, live profile, providers, sessions, turns, errors, token totals. `theseus health`.
   Its `secrets` line also says the daemon's own vault reads today (`vault today: 9 runs of op, 14 entries read (automatic
