@@ -596,6 +596,7 @@ impl Shared {
                 self.retire_later(m.task.clone());
             }
         }
+        self.revive_made_places();
         self.sweep_task_channels();
         self.revive_task_home();
         self.revive_card_places();
@@ -696,6 +697,11 @@ impl Shared {
                 self.task_threads.save(&self.core.store);
                 self.task_threads
                     .relieve(&self.core.store, &v.id, PlaceKind::Thread);
+                let under = match home {
+                    Home::Post => self.task_posts.default.forum().map_or(0, |f| f.channel),
+                    _ => p.channel,
+                };
+                self.remember_place(&m, &p.target, under);
                 if let Err(e) = self
                     .core
                     .outbox

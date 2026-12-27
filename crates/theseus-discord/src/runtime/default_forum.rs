@@ -186,6 +186,12 @@ struct Record {
     wanted: String,
 }
 
+/// The forum as it was found last.
+pub(super) fn recorded(store: &theseus_core::store::Store) -> Option<u64> {
+    let r: Option<Record> = store.get_meta(RECORD_KEY).ok().flatten();
+    r.map(|r| r.channel)
+}
+
 /// A Discord id: 15 to 21 digits.
 fn is_id(s: &str) -> bool {
     (15..=21).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit())

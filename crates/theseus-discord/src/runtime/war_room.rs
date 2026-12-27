@@ -107,7 +107,7 @@ impl Shared {
     }
 
     /// The people the owner shared the task with.
-    fn guests_of(&self, task: &str) -> Vec<u64> {
+    pub(super) fn guests_of(&self, task: &str) -> Vec<u64> {
         let got = self.core.store.get_meta(&guests_key(task));
         got.ok().flatten().unwrap_or_default()
     }

@@ -95,6 +95,7 @@ mod inbound;
 mod jev;
 mod live;
 mod live_board;
+mod made_places;
 pub(crate) mod notify_channel;
 mod orders;
 mod place_in;
@@ -1217,6 +1218,9 @@ impl Shared {
         if m.author.id.get() == self.bot_id() || (bot && m.webhook_id.is_some()) {
             return;
         }
+        if made_places::message(&self, m) {
+            return; // from a place a task has left (build 306)
+        }
         if !bot {
             // A person wrote, an answer to a card too: the bots' run starts again.
             self.bots.person_wrote(m.channel_id.get());
@@ -1312,11 +1316,7 @@ impl Shared {
         let channel = i.channel.as_ref().map(|c| c.id.get());
         // Its place is found as a message's is (theseus-e89), so a command in
         // a guild channel never acts on a DM.
-        let found = self.routes.lock().unwrap().resolve(
-            channel,
-            i.guild_id.is_some(),
-            user.as_ref().map(|(u, _)| *u),
-        );
+        let found = self.route_of(&i).await;
         let Some(Resolved {
             place: tx, allowed, ..
         }) = found
@@ -1407,28 +1407,11 @@ impl Shared {
                         },
                     )
                     .await;
-                if let Err(e) = &r {
-                    if e.code == theseus_protocol::error_code::REFUSED {
-                        // The answer did not count: the card keeps its
-                        // buttons for one that does, and only the presser
-                        // is told why.
-                        self.core.binding_ledger(
-                            LedgerKind::DiscordConfirm,
-                            None,
-                            json!({"correlation_id": corr, "approve": approve, "by": who, "ok": false, "refused": true, "error": e.message}),
-                        );
-                        let why = e.data.get("why").and_then(Value::as_str);
-                        self.followup(
-                            &i,
-                            &format!(
-                                "🔐 Your answer did not count: {}. It keeps waiting for an \
-                                 answer that does.",
-                                why.unwrap_or(&e.message)
-                            ),
-                        )
-                        .await;
-                        return;
-                    }
+                if self
+                    .press_refused(&i, r.as_ref().err(), (&corr, approve, &who))
+                    .await
+                {
+                    return;
                 }
                 let line = i
                     .message

@@ -1100,6 +1100,8 @@ pub fn settled(closed: &Closed, line: &str, budget: bool) -> String {
         "approved" if !note.is_empty() => format!("✅ **Approved** by {by}, {note} · {line}"),
         "approved" => format!("✅ **Approved** by {by} · {line}"),
         "answered" | "asked_expired" => ask::settled(closed, line),
+        // The task it belongs to works elsewhere now, and its card went with it.
+        "moved" => format!("↪️ **Moved**: answer it in {note} · {line}"),
         "withdrawn" => format!("↩️ **Withdrawn**: {note} · {line}"),
         "ended" => format!("⏹️ **Closed**: the session's work ended · {line}"),
         // `/stop` (W1): the question closed, and the conversation goes on.

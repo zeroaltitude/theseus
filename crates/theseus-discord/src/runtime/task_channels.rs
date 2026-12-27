@@ -302,7 +302,7 @@ impl Shared {
     }
 
     /// The owners' ids on Discord.
-    fn owner_ids(&self) -> Vec<u64> {
+    pub(super) fn owner_ids(&self) -> Vec<u64> {
         let owners = self.core.runner.place_rule.owners(&self.core.cfg);
         owners
             .iter()
@@ -459,6 +459,7 @@ impl Shared {
             }
         }
         self.end_guests(m).await;
+        self.forget_made_place(m.thread);
         self.task_threads.chan.forget(&m.task);
         self.task_threads.drop_made(&m.task);
         self.task_threads.save(&self.core.store);
@@ -636,7 +637,10 @@ impl Shared {
             format!("📺 <#{channel}> · {}", clip(&v.title)),
             &p.session,
         );
+        self.remember_place(&m, &p.target, 0);
         if let Some(old) = from {
+            // What waits for his answer goes with the task: its card stands here, and the old one says where (build 306).
+            self.bring_cards(&session, channel);
             self.say_pointer(old.thread, format!("-# moved to <#{channel}>"), &session);
             self.close_old_thread(old);
         }

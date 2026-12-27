@@ -476,16 +476,9 @@ impl Place {
             Err(e) if e.code == theseus_protocol::error_code::REFUSED => {
                 // The answer did not count: the card keeps its buttons, and
                 // only the presser is told why.
-                let why = e.data.get("why").and_then(Value::as_str);
-                s.followup(
-                    &p.i,
-                    &format!(
-                        "🔐 Your answer did not count: {}. It keeps waiting for an answer that \
-                         does.",
-                        why.unwrap_or(&e.message)
-                    ),
-                )
-                .await;
+                let user = p.i.author().map(|u| u.id.get());
+                let words = s.not_counted(&e, question, user);
+                s.followup(&p.i, &words).await;
             }
             Err(e) => s.followup(&p.i, &format!("⚠️ Could not answer: {e}")).await,
             Ok(done) => {

@@ -389,6 +389,14 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   category loses its oldest). A 403 turns channels off until the next start (the owner's DM gets one line naming Manage
   Channels and Manage Roles, with the invite link of `INVITE_PERMISSIONS`); the cap and any other failure leave the task as it
   was. Tests: `tests_task_channels.rs`, `runtime/task_channels.rs`'s timer test on the paused clock.
+- **A place made for a task is known for as long as it exists** (build 306; `runtime/made_places.rs`). META
+  `discord.made.<channel>`, written when a thread, a post or a channel is made. The lane and the routes go when the task moves
+  or ends, and a start brings back only the open ones, so the place rule called the rest shared and refused the owner's own
+  press there. Now a press, a reaction or a message from one asks what it is (`know_made_place`): private while its guild is
+  trusted, its conversation is private and nobody else can view it, shared where that cannot be read. An open question's card
+  goes with a task that moves (`Outbox::move_card`; at a start too, for one left behind), and a refused press says what to do in
+  one tap (`not_counted`). `places.rs` is as it was: `class` reads what this binding binds. Tests:
+  `runtime/tests_made_places.rs`, and the whole story in `tests_task_channels.rs`.
 - **The war room** (theseus-bh3t.4, `runtime/war_room.rs`): `/task name:<task> share:<@user>` or `unshare:<@user>` (two optional USER
   options beside `name`; the owner's alone, from a private place, answered ephemerally) brings a guest into a private task's place to watch
   and comment. A task with a text channel of its own gets a member overwrite (view, send, read history; unshare deletes it); a task thread

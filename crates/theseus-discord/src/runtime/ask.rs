@@ -253,6 +253,7 @@ impl Shared {
         who: &str,
         discord: Option<DiscordOrigin>,
     ) {
+        let asked = question.clone();
         let r = self
             .rpc
             .call::<_, WorkAnswerResult>(
@@ -285,13 +286,10 @@ impl Shared {
             Err(e) => (
                 InteractionResponseType::ChannelMessageWithSource,
                 InteractionResponseData {
-                    content: Some(format!(
-                        "🔐 Your answer did not count: {}",
-                        e.data
-                            .get("why")
-                            .and_then(serde_json::Value::as_str)
-                            .unwrap_or(&e.message)
-                    )),
+                    content: Some(match e.code == theseus_protocol::error_code::REFUSED {
+                        true => self.not_counted(&e, &asked, i.author().map(|u| u.id.get())),
+                        false => format!("⚠️ Your answer was not taken: {}", e.message),
+                    }),
                     flags: Some(MessageFlags::EPHEMERAL),
                     allowed_mentions: Some(AllowedMentions::default()),
                     ..Default::default()

@@ -21,8 +21,8 @@ use crate::runtime::task_channels::{channel_name, qualifies, work_view, Why};
 use crate::runtime::threads::{Made, Mark, PlaceKind};
 use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, CY, LAB};
 use crate::tests_task_threads::{
-    answers, gate, guild, held, model, open_gate, placed_model, said, sleeps, start, task_session,
-    tweak, until, ASK, BUOY, REEF,
+    answers, asks, gate, guild, held, model, open_gate, placed_model, said, sleeps, start,
+    task_session, tweak, until, ASK, BUOY, REEF,
 };
 use crate::tests_war_room::answered;
 
@@ -864,4 +864,160 @@ async fn an_ended_task_lists_no_guests_and_refuses_a_share() {
         .overwrites
         .iter()
         .all(|o| o.id != BEN || o.deny & SEND_MESSAGES != 0));
+}
+
+/// The rig's own change of the config, for a second run on what the first one left.
+fn tuned(c: &mut theseus_core::Config) {
+    tweak(c);
+    c.tools.defer.always_loaded.push("tasks".into());
+    c.discord.forum = false;
+    c.discord.task_home = String::new();
+    c.discord.notify_channel = String::new();
+}
+
+/// What a process that ended left on disk, but for the index, which a start builds from the log.
+fn left_on_disk(from: &std::path::Path, to: &std::path::Path) {
+    for f in std::fs::read_dir(from).unwrap().flatten() {
+        let (path, at) = (f.path(), to.join(f.file_name()));
+        if path.is_dir() {
+            std::fs::create_dir_all(&at).unwrap();
+            left_on_disk(&path, &at);
+        } else if path.is_file() && !f.file_name().to_string_lossy().contains("redb") {
+            std::fs::copy(&path, &at).unwrap();
+        }
+    }
+}
+
+/// The rig's task comes to have a plan of two steps.
+fn given_a_plan(r: &Rig) {
+    let session = task_session(r);
+    let record = theseus_core::task_graph::of_session(&session);
+    for n in 0..2 {
+        let step = theseus_core::task_graph::NewTask {
+            id: format!("tsk_step{n}"),
+            title: "Chart a side of it",
+            objective: "Chart a side of it".into(),
+            acceptance: vec![],
+            parent: Some(record.clone()),
+            deps: vec![],
+            session: None,
+            origin: theseus_core::task_graph::TaskOrigin {
+                session: session.clone(),
+                ..Default::default()
+            },
+            state: theseus_core::task_graph::TaskState::Accepted,
+        }
+        .build(theseus_protocol::now_unix_ms());
+        let rec = theseus_core::task_graph::record(&step).unwrap();
+        r.core.store.append(&[rec]).unwrap();
+    }
+}
+
+/// The message in `channel` that has a card's buttons, and those.
+fn live_card(r: &Rig, channel: u64) -> Option<(String, Vec<String>)> {
+    r.posted(channel).into_iter().find_map(|m| {
+        let ids: Vec<String> = m.buttons.iter().map(|b| b.custom_id.clone()).collect();
+        (ids.iter().any(|i| i.starts_with("wa:"))).then_some((m.id, ids))
+    })
+}
+
+/// Build 306, the morning of 2026-12-27 (07:17 to 10:16): a task asks in its thread, then it is moved to a channel of its own.
+/// The card stayed behind, the daemon started again, and the owner's own press was refused as if it came from a shared place.
+/// Now the card goes with the task, the old one says where and has no button, and a press that comes from the thread all the
+/// same, also after a start, counts as his.
+#[tokio::test]
+async fn a_moved_tasks_card_goes_with_it_and_a_press_in_its_old_thread_counts_after_a_restart() {
+    let r = rig(
+        vec![start(&[REEF]), Scripted::text("Started.")],
+        |dir| vec![(REEF, [vec![gate(dir)], asks(dir, "reef.txt")].concat())],
+        true,
+        |_| {},
+    )
+    .await;
+    r.say((ANA, "ana"), Some(LAB), ASK);
+    until(&r, "its thread", || {
+        r.fake.threads().iter().any(|t| t.parent == LAB)
+    })
+    .await;
+    let thread = r.fake.threads().remove(0).id;
+    open_gate(&r);
+    until(&r, "its card in the thread", || {
+        live_card(&r, thread).is_some()
+    })
+    .await;
+    let (old, buttons) = live_card(&r, thread).unwrap();
+    assert!(made(&r).is_empty(), "no channel yet");
+    // The task comes to have a plan of two steps: it is moved.
+    given_a_plan(&r);
+    until(&r, "its channel", || made(&r).len() == 1).await;
+    let channel = made(&r).remove(0).id;
+    until(&r, "its card in the channel", || {
+        live_card(&r, channel).is_some()
+    })
+    .await;
+    until(&r, "the old card says where it went", || {
+        let m = r.posted(thread).into_iter().find(|m| m.id == old);
+        m.is_some_and(|m| {
+            m.buttons.is_empty()
+                && m.content
+                    .contains(&format!("**Moved**: answer it in <#{channel}>"))
+        })
+    })
+    .await;
+    let waits = r.core.confirm_list().unwrap();
+    assert_eq!(waits.len(), 1, "one question, still open");
+
+    // The daemon starts again, with nothing in memory.
+    let dir = tempfile::tempdir().unwrap();
+    r.stop();
+    left_on_disk(r.dir.path(), dir.path());
+    let again = Rig::start_seeded_in(
+        dir,
+        r.fake.clone(),
+        |_, fake| {
+            let done = vec![Scripted::text("Written.")];
+            placed_model(fake, vec![Scripted::text("Noted.")], vec![(REEF, done)])
+        },
+        &bindings(true),
+        &[],
+        tuned,
+        |_| {},
+    )
+    .await;
+    assert_eq!(
+        again.core.confirm_list().unwrap().len(),
+        1,
+        "it still waits"
+    );
+    let yes = (buttons.iter())
+        .find(|b| b.ends_with("approve"))
+        .expect("an approve button");
+    let press = theseus_sim::fake_discord::Forged {
+        message: &old,
+        custom_id: yes,
+        user: (ANA, "ana"),
+        channel: Some(thread),
+    };
+    // The second run's gateway may still be on its way.
+    until(&again, "his press", || {
+        again.fake.press_forged(&press).is_ok()
+    })
+    .await;
+    until(&again, "the answer counts", || {
+        !again.ledger("action.confirm_answered").is_empty()
+    })
+    .await;
+    assert!(again.ledger("approval.refused").is_empty());
+    let row = again.ledger("action.confirm_answered").remove(0);
+    assert_eq!(row["approved"], true, "{row}");
+    until(&again, "the card in the channel is settled", || {
+        live_card(&again, channel).is_none()
+    })
+    .await;
+    let who = again
+        .core
+        .runner
+        .place_rule
+        .class(&again.core.cfg, Some(&format!("discord:channel:{thread}")));
+    assert_eq!(who, theseus_core::places::PlaceClass::Private);
 }

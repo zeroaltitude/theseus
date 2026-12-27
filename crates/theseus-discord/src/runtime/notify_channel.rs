@@ -212,6 +212,7 @@ impl Shared {
     pub(super) fn gateway_seen(self: &Arc<Self>, event: &twilight_gateway::Event) {
         use twilight_gateway::Event;
         self.voice.gateway(event);
+        self.made_place_seen(event);
         let (id, json) = match event {
             Event::ChannelUpdate(c) => (c.id.get(), serde_json::to_value(&c.0).ok()),
             Event::ChannelDelete(c) => (c.id.get(), None),
@@ -353,14 +354,7 @@ impl Shared {
 
     /// The same judgment, the bot known.
     fn private_by(&self, c: &Value, guild: &str, id: u64) -> bool {
-        let owners: Vec<u64> = self
-            .core
-            .runner
-            .place_rule
-            .owners(&self.core.cfg)
-            .iter()
-            .filter_map(|o| o.strip_prefix("discord:")?.parse().ok())
-            .collect();
+        let owners = self.owner_ids();
         let shared_place = self.binds(&target_of(id)) && !self.is_private(&target_of(id));
         !shared_place && !viewable_by_others(c, guild, &owners, self.bot_id())
     }
