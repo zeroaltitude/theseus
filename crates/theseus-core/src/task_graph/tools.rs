@@ -18,7 +18,8 @@
 //!   on the record (`proposed`, `task.change_proposed`); the operator's yes
 //!   runs the call, which applies it in one frame (`task.change_accepted`),
 //!   and a no clears it and leaves the task (`declined`,
-//!   `task.change_declined`), as an expiry does (`task.change_expired`).
+//!   `task.change_declined`), as an expiry does (`task.change_expired`)
+//!   and a cancel of the asking run (`withdrawn`, `task.updated`).
 //!   Who may answer is who may answer any call: the owner, from a private
 //!   place (`judge_act`), and the CLI refuses inside a job. On a task whose
 //!   layer 1 the model wrote (a plan item, a split's child), the harness drops
@@ -1633,7 +1634,7 @@ pub fn declined(
     rec: &crate::fact::Rec<'_>,
     a: &theseus_kernel::Action,
 ) -> anyhow::Result<Option<(Vec<NewRecord>, Change)>> {
-    cleared(store, rec, a, "change_declined")
+    cleared(store, rec, a, "change_declined", json!({}))
 }
 
 /// An expired layer-1 question (`task.change_expired`, theseus-ext.10): its
@@ -1645,7 +1646,26 @@ pub fn expired(
     rec: &crate::fact::Rec<'_>,
     a: &theseus_kernel::Action,
 ) -> anyhow::Result<Option<(Vec<NewRecord>, Change)>> {
-    cleared(store, rec, a, "change_expired")
+    cleared(store, rec, a, "change_expired", json!({}))
+}
+
+/// The proposal of a layer-1 question that a cancel settled unanswered, cleared under the task's lock in a frame of its own:
+/// the task's record is otherwise as it was (`task.updated`, whose `fields` is `proposal`). Matched to its card, as a
+/// decline's is, so a newer proposal on the task stays. The change to announce, if there was one.
+pub fn withdrawn(
+    store: &crate::store::Store,
+    rec: &crate::fact::Rec<'_>,
+    a: &theseus_kernel::Action,
+) -> anyhow::Result<Option<Change>> {
+    let Some(_lock) = lock_for_answer(store, a) else {
+        return Ok(None);
+    };
+    let how = json!({"fields": "proposal", "withdrawn": true});
+    let Some((records, c)) = cleared(store, rec, a, "updated", how)? else {
+        return Ok(None);
+    };
+    store.append(&records)?;
+    Ok(Some(c))
 }
 
 fn cleared(
@@ -1653,6 +1673,7 @@ fn cleared(
     rec: &crate::fact::Rec<'_>,
     a: &theseus_kernel::Action,
     verb: &str,
+    mut detail: Value,
 ) -> anyhow::Result<Option<(Vec<NewRecord>, Change)>> {
     let Some(p) = &a.proposal else {
         return Ok(None);
@@ -1674,11 +1695,12 @@ fn cleared(
         return Ok(None);
     }
     t.proposal = None;
+    detail["card"] = json!(a.correlation_id);
     let c = Change {
         session_id: a.session_id.clone(),
         task: t.clone(),
         from: None,
-        detail: json!({"card": a.correlation_id}),
+        detail,
     };
     let records = vec![record(&t)?, facts::row_of(rec, verb, &c)?];
     Ok(Some((records, c)))

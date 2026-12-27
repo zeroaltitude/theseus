@@ -146,7 +146,10 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   `abandoned` in the cancel's own frame, under the task's lock: its record, its graph record (a cancel alone leaves
   a task reading `suspended`) and its `pursuit.ended` row. `task_close` on any task, a pursuit or not, from another
   session stops its run too (spawned after the tool's frame), and the cards the run had open are settled with it; a
-  task that closes itself is not cancelled, its turn reports.
+  task that closes itself is not cancelled, its turn reports. A run that has ended, or ends before that cancel comes to
+  it, is left as it ended, with what it left running (`Core::cancel_if_open`). A `task_close` whose own caller was
+  cancelled while it ran closes nothing and stops nothing. Not repaired: a daemon that dies between the close's frame
+  and the cancel leaves the run and its cards open beside a closed record.
 - **After a restart.** Its wakes, record and execution are in the WAL. Once after serving (off the start path), a
   pursuit in progress whose task is parked on input with nothing to wake it gets its next turn, and a record still
   open beside a task that ended is closed as the task ended (`catch_up`), so it backs no promise and holds no slot.

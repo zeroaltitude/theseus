@@ -2556,7 +2556,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the answer's frame (`confirms.rs`). A task session's running state is read from its execution (`state_now`), and its
   report closes its record in the frame that ends it (`tools::Closing`, `turn.rs`). A `task.close` from another session
   cancels the task's run once its frame is written, and the cards the run had open settle with it
-  (`pursuit::closed_elsewhere`, for every task; tests in `tests_task_close.rs`). The view (`task_graph/view.rs`)
+  (`pursuit::closed_elsewhere`, for every task; tests in `tests_task_close.rs`). A harness call that a cancel settled
+  while it ran wrote none of its frame (`Accepted::wrote`): nothing follows from it, and its result says so
+  (`harness_late`). The view (`task_graph/view.rs`)
   is the last block of a request's last message, the conversation's breakpoint on the block before it; a test's
   stand-in that reads the last user text skips it (`view::is_view`, `view::HEAD`). Facts: `fact/task_graph.rs`.
   Tests: `tests_task_graph.rs`, `task_graph::tests`.

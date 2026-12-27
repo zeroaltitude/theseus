@@ -196,3 +196,40 @@ async fn a_proposal_never_writes_over_an_act() {
     let now = r.task(id);
     assert_eq!((now.title.as_str(), now.version), ("Chart the pier", 2));
 }
+
+/// A question that a cancel settles leaves no proposal behind it on the task it asked about, whosever task that is; a newer
+/// proposal, which waits on another card, stays.
+#[tokio::test]
+async fn a_cancelled_question_takes_its_own_proposal_with_it_and_no_newer() {
+    let r = rig();
+    let c = &r.core;
+    let id = "tsk_00000000000000000000000000000091";
+    let old = TASK_BEFORE_MODEL_MARK.as_bytes().to_vec();
+    let old = NewRecord::bytes(kinds::TASK, Some(id), old);
+    c.store.append(&[old]).unwrap();
+    for newer in [false, true] {
+        let s = session(c);
+        r.calls(&[(
+            "task_update",
+            json!({"id": id, "version": 1, "patch": {"acceptance": ["the pier has a depth too"]}}),
+        )]);
+        turn(c, &s, "change what it takes").await;
+        let card = c.confirm_list().unwrap().pop().unwrap().correlation_id;
+        let mut t = r.task(id);
+        assert_eq!(t.proposal.as_ref().unwrap().card, card);
+        if newer {
+            t.proposal.as_mut().unwrap().card = "act_newer".into();
+            c.store.append(&[graph::record(&t).unwrap()]).unwrap();
+        }
+        let exec = c.kernel.action(&card).unwrap().unwrap().execution_id;
+        c.cancel_execution(&exec, "test").await.unwrap();
+        let now = r.task(id);
+        assert_eq!(now.version, 1);
+        let left = now.proposal.as_ref().map(|p| p.card.as_str());
+        assert_eq!(left, newer.then_some("act_newer"));
+        assert_eq!(graph::line(&now).contains("a change waits"), newer);
+        let told = rows(c, "task.updated");
+        assert_eq!(told.len(), 1, "for the first alone: {told:?}");
+        assert_eq!(told[0].data["fields"], "proposal");
+    }
+}

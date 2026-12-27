@@ -288,6 +288,21 @@ pub enum Accepted {
     },
 }
 
+impl Accepted {
+    /// Whether the records given with the completion (`accept_completion_with`, `take_completion_with`) were written:
+    /// only when this call settled the action, or resolved an unknown one. On any other answer nothing that rode in the
+    /// frame happened, so the caller announces and does nothing that follows from it.
+    pub fn wrote(&self) -> bool {
+        match self {
+            Self::Settled { .. } | Self::ResolvedUnknown { .. } => true,
+            Self::DuplicateNoop { .. }
+            | Self::Taken { .. }
+            | Self::Quarantined { .. }
+            | Self::LateAfterCancel { .. } => false,
+        }
+    }
+}
+
 /// How a held turn ends. The Advancer decides; the kernel records.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "end")]
@@ -380,6 +395,9 @@ pub struct Cancel {
     /// (theseus-w98): tool calls, those waiting for the operator among them,
     /// and the budget question.
     pub not_run: Vec<Action>,
+    /// Whether this call ended the execution, as decided under its lock: false when it had ended already, and then
+    /// nothing was written.
+    pub ended: bool,
 }
 
 /// What a cancel ended, for the records its caller writes in the cancel's

@@ -918,7 +918,8 @@ impl crate::rpc::Core {
 /// a closed task asks nothing: the cancel settles the cards its run had open,
 /// a budget question's among them. It finds the record closed and leaves it as
 /// it is. So for every task, a pursuit or not. A task that closes itself is not
-/// cancelled: its turn reports.
+/// cancelled: its turn reports. A run that has ended, or ends before the cancel
+/// comes to it, is left as it ended, and what it left running with it.
 pub fn closed_elsewhere(
     core: Option<std::sync::Arc<crate::rpc::Core>>,
     tc: &crate::toolrun::TurnCtx<'_>,
@@ -932,14 +933,9 @@ pub fn closed_elsewhere(
         else {
             continue;
         };
-        // One that cannot be read is tried, and the cancel says why it was not stopped.
-        if matches!(tc.kernel.execution(&exec), Ok(e) if e.as_ref().is_none_or(|e| e.state.is_terminal()))
-        {
-            continue;
-        }
         let by = format!("task_close by {}", tc.session_id);
         tokio::spawn(async move {
-            if let Err(e) = core.cancel_execution(&exec, &by).await {
+            if let Err(e) = core.cancel_if_open(&exec, &by).await {
                 tracing::warn!(error = %format!("{e:#}"), execution_id = %exec,
                     "a closed task's run was not stopped");
             }
