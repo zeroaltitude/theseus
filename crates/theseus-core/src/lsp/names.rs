@@ -135,6 +135,8 @@ pub(super) struct Named {
     pub asked: usize,
     /// The walk stopped at a bound before it had looked at every file.
     pub cut: bool,
+    /// The files that textually declare it, the likeliest first ([`super::unoutlined`]).
+    pub declared: Vec<PathBuf>,
 }
 
 impl Named {
@@ -145,6 +147,11 @@ impl Named {
             lines: hits.iter().map(|h| h.lines).sum(),
             files: hits.len(),
             cut,
+            declared: hits
+                .iter()
+                .filter(|h| h.rank == Rank::Declared)
+                .map(|h| h.path.clone())
+                .collect(),
             ..Default::default()
         }
     }
@@ -257,6 +264,13 @@ fn rank_of(line: &str, word: &str, part: bool) -> Option<Rank> {
             }
         })
         .min()
+}
+
+/// Whether `line` declares `word`, as its words alone tell it: a comment's line declares nothing.
+pub(super) fn declares(line: &str, word: &str) -> bool {
+    let t = line.trim_start();
+    !["//", "/*", "* ", "# "].iter().any(|c| t.starts_with(c))
+        && rank_of(line, word, false) == Some(Rank::Declared)
 }
 
 /// What a walk looks for, and what ends it early: its bounds, or its call's end.
