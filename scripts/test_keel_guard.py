@@ -1654,6 +1654,11 @@ class SealedWatch(Case):
                 self.assertRegex(out, rf"{path}:\d+: keel-file: ")
                 self.assertIn(f"Keel: keel-file {path}", out)
 
+    def test_defcons_classifier_floor_marks_and_pack_are_watched(self):
+        for want in (self.CORE + "defcon/signals.rs", self.CORE + "defcon/floor.rs", self.CORE + "defcon/marks.rs",
+                     "crates/theseus-judge/packs/defcon.v1.toml"):
+            self.assertIn(want, self.mod.KEEL_FILES)
+
     def test_a_file_added_under_the_exam_set_is_a_finding(self):
         self.assertCaught("keel-file", "crates/theseus-exam/exam/exam-v3.toml",
                           {"crates/theseus-exam/exam/exam-v3.toml": "name = 'v3'\n"})

@@ -368,9 +368,11 @@ async fn the_shapes_he_marked_wrong_are_on_the_record_and_not_told() {
         let p = posts(c, "jev_notice").pop().unwrap();
         assert_eq!(p["labels"], json!([format!("{label} 93%")]), "{p}");
         assert_eq!(p["announce"], true, "{p}");
-        // What is told raises its signal.
-        let signals = (open(c).iter()).filter(|k| *k == "act_label").count();
-        assert_eq!(signals, n + 1, "{label}");
+        // What is told raises its signal, and his mark on it closes it.
+        assert_eq!(open(c), ["act_label"], "{label}");
+        let judgment = p["judgment"].as_str().unwrap();
+        crate::tests_notices::label(c, judgment, "wrong").unwrap();
+        assert_eq!(open(c), Vec::<String>::new(), "{label}");
     }
     // `secrets` and `privilege` keep their own bars, whatever the risk.
     for (n, label) in ["secrets", "privilege"].into_iter().enumerate() {

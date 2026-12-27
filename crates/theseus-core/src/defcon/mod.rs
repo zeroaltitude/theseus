@@ -3,6 +3,7 @@
 //! any level. No new config key.
 //!
 //! - **Signals** (`signals.rs`, keel): deterministic code classifies ledger rows into hard and soft signals.
+//! - **The owner's marks** (`marks.rs`): a notice he marked `wrong` or `noise` raises nothing more.
 //! - **The floor and the moves** (`floor.rs`, keel): every rule that moves the displayed level.
 //! - **The judge**, `defcon.v1` (`judge/defcon.rs`): reads the open signals as fixed words and numbers, and answers
 //!   a level and a concern; no text. Asked on a new signal (at most once a minute), after an acknowledgement, and at
@@ -16,6 +17,7 @@
 
 pub mod ack_tool;
 pub mod floor;
+pub mod marks;
 pub mod reset;
 pub mod signals;
 mod tend;
@@ -228,8 +230,8 @@ impl State {
         }
     }
 
-    /// Take the rows (ledger order, already filtered to the classifier's kinds), dropping what is older than the
-    /// window, and classify again.
+    /// Take the rows (ledger order, already filtered to the classifier's kinds and the owner's marks), dropping what
+    /// is older than the window and the notices he marked wrong (`marks.rs`), and classify again.
     pub fn take(&mut self, rows: Vec<Row>, now: u64) {
         // The open hard signals now are kept, so a row leaving the window never drops one.
         let held: Vec<Signal> = self
@@ -243,12 +245,17 @@ impl State {
                 self.kept.push(h);
             }
         }
+        // A mark is written after its notice, so the notice is among these rows or was taken before them.
+        let dismissed = marks::dismissed(&rows);
         for r in rows {
             self.cursor = self.cursor.max(r.position);
-            self.rows.push(r);
+            if r.kind != marks::ROW {
+                self.rows.push(r);
+            }
         }
         let since = now.saturating_sub(WINDOW_MS);
-        self.rows.retain(|r| r.at_ms >= since);
+        self.rows
+            .retain(|r| r.at_ms >= since && !marks::rests_on(r, &dismissed));
         self.signals = signals::classify(&self.rows);
         // A kept hard signal whose row has left the window still holds, until it is acknowledged.
         for k in &self.kept {

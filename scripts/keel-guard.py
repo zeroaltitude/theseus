@@ -215,9 +215,11 @@ KEEL_FILES = (
     # DEFCON (issue 87, the signed work-hosts design, question 8): the signal classifier that decides what is a hard
     # or a soft signal, the floor and every rule that moves the displayed level, and the judge's pack, which the
     # nightly learning loop leaves alone. Loosening any of them is how the display could be shown better than the
-    # rows say; each is the owner's to change.
+    # rows say; each is the owner's to change. marks.rs says which of his own marks take a notice's row out before the
+    # classifier reads it: it lowers what is counted, as those two could.
     "crates/theseus-core/src/defcon/signals.rs",
     "crates/theseus-core/src/defcon/floor.rs",
+    "crates/theseus-core/src/defcon/marks.rs",
     "crates/theseus-judge/packs/defcon.v1.toml",
 )
 # scripts/ci/: what the public checks of a pull request run (issue 180): who changes them decides what those say.

@@ -123,7 +123,12 @@ impl Default for DefconTender {
     }
 }
 
-/// Whether a ledger row's payload is of a kind the classifier reads: a look at its first bytes, on the committing
+/// The rows the tender reads: the classifier's, and the owner's marks on the notices some of them are.
+fn read_kinds() -> impl Iterator<Item = &'static str> {
+    signals::ROWS.iter().copied().chain([super::marks::ROW])
+}
+
+/// Whether a ledger row's payload is of a kind the tender reads: a look at its first bytes, on the committing
 /// thread, as `push::work::wanted` looks.
 pub fn watched(payload: &[u8]) -> bool {
     let head = &payload[..payload.len().min(160)];
@@ -132,9 +137,7 @@ pub fn watched(payload: &[u8]) -> bool {
         return false;
     };
     let rest = &head[at + KEY.len()..];
-    signals::ROWS
-        .iter()
-        .any(|k| rest.starts_with(k.as_bytes()) && rest.get(k.len()) == Some(&b'"'))
+    read_kinds().any(|k| rest.starts_with(k.as_bytes()) && rest.get(k.len()) == Some(&b'"'))
 }
 
 impl DefconTender {
@@ -508,7 +511,7 @@ impl Core {
         }
         self.defcon_retry(now);
         let cursor = t.lock().cursor;
-        let fresh = match read_after(&self.store, signals::ROWS, cursor, None) {
+        let fresh = match read_after(&self.store, &read_kinds().collect::<Vec<_>>(), cursor, None) {
             Ok(Some(r)) => r,
             failed => {
                 // Not a quiet interval: the cursor and the state stay, nothing decays or improves, the display
@@ -1117,7 +1120,7 @@ struct Window {
 /// [`Window`]; `None` while the index's shape is built.
 fn read_window(store: &crate::store::Store, now: u64) -> Result<Option<Window>> {
     let since = Some(now.saturating_sub(WINDOW_MS));
-    let Some(sig) = read_after(store, signals::ROWS, 0, since)? else {
+    let Some(sig) = read_after(store, &read_kinds().collect::<Vec<_>>(), 0, since)? else {
         return Ok(None);
     };
     let Some(own) = read_after(store, OWN, 0, since)? else {
