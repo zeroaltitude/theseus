@@ -4,10 +4,10 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use theseus_kernel::{terms, usd_to_micros, ExecState, Execution, Micros};
+use theseus_kernel::{terms, usd_to_micros, ExecState, Execution, Micros, SeenBudget};
 use theseus_protocol::money::ExecutionReopenParams;
 
-use super::{choose, dollars, id_ok, Answer, Card, OwnerAct, Pressed};
+use super::{amount_ok, choose, dollars, id_ok, Answer, Card, OwnerAct, Pressed};
 use crate::rpc::Core;
 
 pub const TOOL: &str = "budget.reopen";
@@ -53,8 +53,11 @@ fn parse(input: &Value) -> Result<Input, String> {
         v => serde_json::from_value(v.clone()).map_err(|e| format!("invalid input: {e}"))?,
     };
     i.work.as_deref().map_or(Ok(()), |id| id_ok("work", id))?;
-    if i.limit_usd.is_some_and(|u| !(u.is_finite() && u > 0.0)) {
-        return Err("invalid input: `limit_usd` is a dollar amount above zero".into());
+    if i.limit_usd.is_some_and(|u| !amount_ok(u)) {
+        return Err(
+            "invalid input: `limit_usd` is a dollar amount above zero, and one the books can hold"
+                .into(),
+        );
     }
     Ok(i)
 }
@@ -176,8 +179,17 @@ fn act(core: &Core, input: &Value, pressed: &Pressed) -> Answer {
         execution_id,
         limit_usd,
     };
+    let read = |k: &str| {
+        pressed.facts[k]
+            .as_u64()
+            .ok_or("Refused: the card's figures cannot be read; nothing changed")
+    };
+    let seen = SeenBudget {
+        spent: read("spent")?,
+        limit: read("was")?,
+    };
     let r = core
-        .execution_reopen_by(&p, &pressed.who, &pressed.by())
+        .execution_reopen_by(&p, &pressed.who, &pressed.by(), Some(seen))
         .map_err(|e| format!("Refused: {e:#}; nothing changed"))?;
     let m = |usd: f64| dollars(usd_to_micros(usd));
     Ok((

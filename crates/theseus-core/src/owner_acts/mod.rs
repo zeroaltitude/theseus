@@ -5,7 +5,7 @@
 //!   that cannot be done is refused with the reason; neither makes a card.
 //! - **The card is frozen when it is made** ([`Card`]): its words, and the facts they were drawn from, are kept under
 //!   the call's id before it is shown. Where the approved call runs, the facts are read again; if any has moved, nothing
-//!   is done and the refusal says so.
+//!   is done and the refusal says so. A reopen's figures are checked once more under the kernel's lock.
 //! - **The press is his** ([`crate::rpc::Core::judge_owner_act_card`]): Approve counts only from the owner in person, as
 //!   DEFCON's card does (`places::owner_in_person_of`): never an agent's or a job's process, a channel, or a yes in
 //!   words ([`BY_PRESS`]). It asks at every posture ([`asks`]).
@@ -86,6 +86,8 @@ pub struct Card {
 /// The owner's press, on an act's card.
 pub struct Pressed {
     pub who: Answerer,
+    /// The facts of the card he pressed ([`Card::facts`]), for an act that checks them again under its own lock.
+    pub facts: Value,
     wire: &'static str,
 }
 
@@ -293,7 +295,12 @@ pub fn run(
             now.body, a.wire
         ));
     }
-    (a.act)(&core, input, &Pressed { who, wire: a.wire })
+    let pressed = Pressed {
+        who,
+        facts: card.facts,
+        wire: a.wire,
+    };
+    (a.act)(&core, input, &pressed)
 }
 
 impl Core {
@@ -341,6 +348,15 @@ pub(crate) fn dollars(m: Micros) -> String {
     let kept = part.trim_end_matches('0').len().max(2);
     // plain cut: six ASCII digits
     format!("${whole}.{}", &part[..kept])
+}
+
+/// The largest amount an act takes: up to it dollars and micro-dollars turn into each other exactly, so the card, the
+/// books and the row all say one figure.
+const MOST: Micros = 1 << 53;
+
+/// Whether `usd` is an amount an act takes: at least a micro-dollar, and no more than [`MOST`].
+pub(crate) fn amount_ok(usd: f64) -> bool {
+    usd.is_finite() && (1..=MOST).contains(&theseus_kernel::usd_to_micros(usd))
 }
 
 /// The most items a call that named none is told of.

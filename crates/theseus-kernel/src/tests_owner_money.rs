@@ -2,6 +2,7 @@
 //! ended at its dollar limit, and settling or forgiving a call whose spend is held as unknown.
 
 use crate::kernel::*;
+use crate::owner_money::SeenBudget;
 use crate::tests::{dispatched, rows, running, world, World};
 use crate::types::*;
 
@@ -75,6 +76,27 @@ fn an_execution_at_its_limit_reopens_with_a_new_limit() {
             .contains("only an execution that ended at its dollar limit"),
         "{err:#}"
     );
+}
+
+/// A reopen on figures the owner read is held to them under the lock: a bill booked since, or another limit, refuses it
+/// though the new limit is still above the spend, and nothing is written.
+#[test]
+fn a_reopen_on_a_cards_figures_is_refused_once_they_moved() {
+    let w = world();
+    let e = exhausted(&w, 1_000, 1_200);
+    let k = &w.kernel;
+    let on = |spent, limit| {
+        k.reopen_exhausted_seen(&e.id, 5_000, "the owner", Some(SeenBudget { spent, limit }))
+    };
+    for (spent, limit) in [(1_000, 1_000), (1_200, 900)] {
+        let err = on(spent, limit).unwrap_err().to_string();
+        assert!(err.contains("changed since the card was made"), "{err}");
+    }
+    let still = k.execution(&e.id).unwrap().unwrap();
+    assert_eq!(still.state, ExecState::BudgetExhausted);
+    assert_eq!(still.budget.limit_micros, 1_000);
+    assert!(rows(&w, &e.session_id, "budget.reopened").is_empty());
+    assert_eq!(on(1_200, 1_000).unwrap().budget.limit_micros, 5_000);
 }
 
 /// A call held as unknown spend is settled at its cost: the held amount is released into it, the row says

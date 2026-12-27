@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use theseus_kernel::{held_unknown, terms, usd_to_micros, Action, ActionState, PROVIDER_TOOL};
 use theseus_protocol::money::ActionSettleParams;
 
-use super::{choose, dollars, id_ok, when, Answer, Card, OwnerAct, Pressed};
+use super::{amount_ok, choose, dollars, id_ok, when, Answer, Card, OwnerAct, Pressed};
 use crate::rpc::Core;
 
 pub const TOOL: &str = "spend.settle";
@@ -59,11 +59,9 @@ fn parse(input: &Value) -> Result<Input, String> {
     if i.usd.is_some() && i.forgive {
         return Err("invalid input: give `usd` or `forgive`, not both".into());
     }
-    if i.usd
-        .is_some_and(|u| !(u.is_finite() && usd_to_micros(u) > 0))
-    {
+    if i.usd.is_some_and(|u| !amount_ok(u)) {
         return Err(
-            "invalid input: `usd` is a dollar amount above zero; `forgive` counts the call as nothing"
+            "invalid input: `usd` is a dollar amount above zero, and one the books can hold; `forgive` counts the call as nothing"
                 .into(),
         );
     }

@@ -28,10 +28,29 @@ pub fn held_unknown(a: &Action) -> Option<Micros> {
     (held && a.reserved_micros > 0).then_some(a.reserved_micros)
 }
 
+/// The figures the owner read on a card before he pressed: what the work had spent, and its limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeenBudget {
+    pub spent: Micros,
+    pub limit: Micros,
+}
+
 impl Kernel {
     /// Reopen an execution that ended at its dollar limit with the new limit `to`, which must be
     /// above what it has spent. It waits on input; its limit is pinned to the owner's.
     pub fn reopen_exhausted(&self, execution_id: &str, to: Micros, by: &str) -> Result<Execution> {
+        self.reopen_exhausted_seen(execution_id, to, by, None)
+    }
+
+    /// [`Self::reopen_exhausted`], held under the lock to the figures the owner `seen` on his card: a late bill
+    /// booked since refuses it, and nothing is written.
+    pub fn reopen_exhausted_seen(
+        &self,
+        execution_id: &str,
+        to: Micros,
+        by: &str,
+        seen: Option<SeenBudget>,
+    ) -> Result<Execution> {
         self.require_accepting()?;
         let _w = self.lock_family(execution_id)?;
         let mut e = self
@@ -41,6 +60,20 @@ impl Kernel {
             bail!(
                 "{execution_id} is {}: only an execution that ended at its dollar limit can be reopened",
                 e.state.as_str()
+            );
+        }
+        let now = SeenBudget {
+            spent: e.budget.spent_micros,
+            limit: e.budget.limit_micros,
+        };
+        if let Some(seen) = seen.filter(|s| *s != now) {
+            bail!(
+                "this changed since the card was made: {execution_id} had spent {} against {}, and has now spent {} \
+                 against {}",
+                usd(seen.spent),
+                usd(seen.limit),
+                usd(now.spent),
+                usd(now.limit)
             );
         }
         if to <= e.budget.spent_micros {
@@ -100,6 +133,10 @@ impl Kernel {
             .execution(&a.execution_id)?
             .ok_or_else(|| KernelError::UnknownExecution(a.execution_id.clone()))?;
         let spent_before = e.budget.spent_micros;
+        // The books' sums saturate: a cost they cannot hold would be written as one amount and counted as another.
+        if spent_before.checked_add(cost).is_none() {
+            bail!("{} is more than the books can hold", usd(cost));
+        }
         crate::earlier::resolve_in(&mut e.budget, &a, Some(cost));
         e.updated_at_ms = self.now_ms();
         // The call now reads as counted at `cost`, as an earlier process's booked call does: a result

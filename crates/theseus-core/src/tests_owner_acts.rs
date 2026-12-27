@@ -390,6 +390,11 @@ async fn the_owners_press_does_exactly_what_the_card_said() {
             assert!(p.body.contains(&want), "{}: {want}: {}", c.wire, p.body);
         }
         a.press(true);
+        // A double press: the second is told so, and takes nothing from the first.
+        let id = &a.q.correlation_id;
+        let owner = crate::test_support::owner_cli();
+        let twice = a.core.confirm_action(id, true, None, owner).unwrap_err();
+        assert!(twice.to_string().contains("already approved"), "{twice:#}");
         let result = a.goes_on().await;
         assert!((c.done)(&a.core, &a.input), "{}: {result}", c.wire);
         let got = rows(&a.core, c.row);
@@ -436,6 +441,17 @@ async fn only_his_own_press_counts() {
             .answer_plain_act(&a.q, "yes", None, crate::test_support::owner_cli())
             .unwrap_err();
         assert!(typed.contains("a yes in words does not count"), "{typed}");
+        // And at the place an answer becomes a decision, whoever calls it.
+        let rides = crate::rpc::Rides {
+            typed: true,
+            ..Default::default()
+        };
+        let owner = crate::test_support::owner_cli();
+        let r = a
+            .core
+            .confirm_action_with(&a.q.correlation_id, true, None, owner, rides);
+        let said = r.unwrap_err().to_string();
+        assert!(said.contains("a yes in words does not count"), "{said}");
         assert_eq!(a.core.pending_confirms(&a.sid).unwrap().len(), 1);
         assert!(!(c.done)(&a.core, &a.input), "{}", c.wire);
         assert!(rows(&a.core, c.row).is_empty(), "{}", c.wire);
@@ -643,6 +659,7 @@ async fn a_reopen_needs_the_owners_limit_above_what_was_spent() {
         (json!(null), "Ask the owner for its new limit"),
         (json!(8.02), "must be above what"),
         (json!(-1), "above zero"),
+        (json!(1e30), "the books can hold"),
     ] {
         let i = json!({"work": input["work"], "limit_usd": limit});
         let got = told(&core, &fake, "budget_reopen", i).await;
@@ -663,6 +680,7 @@ async fn a_settle_needs_the_owners_figure_or_his_forgiveness() {
         (json!({"call": call}), "Ask the owner what it cost"),
         (json!({"call": call, "usd": 1, "forgive": true}), "not both"),
         (json!({"call": call, "usd": 0}), "above zero"),
+        (json!({"call": call, "usd": 1e30}), "the books can hold"),
     ] {
         let got = told(&core, &fake, "spend_settle", i).await;
         assert!(got.contains(says), "{got}");
