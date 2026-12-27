@@ -382,6 +382,95 @@ async fn a_surprise_goes_when_its_unknowns_are_settled_and_a_hard_signal_stays()
     assert_eq!(level(&core), 2);
 }
 
+/// A judge's notice for `self`, and a mark on it by `source`, as the ledger holds them.
+fn noticed(core: &Core, judgment: &str) {
+    write(
+        core,
+        theseus_protocol::LedgerKind::ToolNotified,
+        Some("s1"),
+        json!({"by": "judge", "for_labels": true, "labels": ["self 93%"], "judgment": judgment, "session_id": "s1"}),
+    );
+}
+
+fn marked(core: &Core, judgment: &str, label: &str, source: &str, who: &str) {
+    write(
+        core,
+        theseus_protocol::LedgerKind::JudgeLabel,
+        Some("s1"),
+        json!({"judgment": judgment, "label": label, "question": null, "source": source, "who": who}),
+    );
+}
+
+/// Build 304: a notice the owner marks `wrong` or `noise` raises nothing more: its signal closes, and the pair that
+/// rested on it. A mark of `right`, one that is not his, and one on one question close nothing; a hard signal holds
+/// whatever he marks, and so does the level, which his acknowledgement and the clock alone improve. A restart reads the
+/// same from the ledger.
+#[tokio::test]
+async fn a_notice_he_marks_wrong_closes_the_signals_made_from_it() {
+    let dir = crate::scratch::tempdir();
+    let t0 = now();
+    let open = |core: &Core| -> Vec<String> {
+        core.defcon_step(t0);
+        let s = core.runner.defcon.status();
+        s.open.into_iter().map(|x| x.kind).collect()
+    };
+    {
+        let core = rig(dir.path());
+        core.defcon_step(t0);
+        noticed(&core, "jdg_a");
+        noticed(&core, "jdg_b");
+        assert_eq!(open(&core), ["act_label", "act_label", "act_labels_paired"]);
+        core.defcon_apply(Some(verdict(2)), false, t0);
+        for (label, source, who) in [
+            ("right", "operator", "discord:1001 (ana)"),
+            ("wrong", "system", "the harness"),
+            ("wrong", "operator", "agent:a job"),
+        ] {
+            marked(&core, "jdg_b", label, source, who);
+        }
+        write(
+            &core,
+            theseus_protocol::LedgerKind::JudgeLabel,
+            Some("s1"),
+            json!({"judgment": "jdg_b", "label": false, "question": "self", "source": "operator", "who": "ana"}),
+        );
+        assert_eq!(
+            open(&core).len(),
+            3,
+            "none of these is his word that it was wrong"
+        );
+        marked(&core, "jdg_b", "wrong", "operator", "discord:1001 (ana)");
+        assert_eq!(open(&core), ["act_label"], "jdg_a's own, and no pair");
+        write(
+            &core,
+            theseus_protocol::LedgerKind::SigningRefused,
+            None,
+            json!({"request": "EXPORT_KEY"}),
+        );
+        marked(&core, "jdg_a", "noise", "operator", "discord:1001 (ana)");
+        assert_eq!(
+            open(&core),
+            ["signing_refused"],
+            "a hard signal is his to acknowledge"
+        );
+        assert_eq!(level(&core), 2);
+    }
+    let core = rig(dir.path());
+    assert_eq!(open(&core), ["signing_refused"], "after a restart too");
+}
+
+/// A mark wakes the tender as a signal's own row does.
+#[test]
+fn the_owners_mark_wakes_the_tender() {
+    let row = LedgerRow::new(
+        theseus_protocol::LedgerKind::JudgeLabel,
+        None,
+        None,
+        json!({"judgment": "jdg_a", "label": "wrong"}),
+    );
+    assert!(super::watched(&serde_json::to_vec(&row).unwrap()));
+}
+
 /// At start the display serves the worse of the cache and the recomputed floor, so a lost cache cannot improve it;
 /// a failed recomputation serves 2 and says why.
 #[tokio::test]

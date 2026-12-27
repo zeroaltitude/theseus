@@ -21,6 +21,11 @@ Deterministic code (`crates/theseus-core/src/defcon/signals.rs`) classifies ledg
 signal sets a **floor** on the displayed level and holds until the owner acknowledges it. A **soft** signal sets no
 floor: the judge weighs it, and it decays by itself.
 
+A signal made from a notice of Theseus's doubts about a call (`act_label`, and two in a session within the hour) is there
+only for a doubt the owner was told of: one kept to the record raises none. When he marks that notice `wrong` or `noise`,
+the signal closes, and a pair that rested on it (`defcon/marks.rs`). His marks close no hard signal and move no level: that
+is the acknowledgement's, and the clock's.
+
 | Signal | Source row | Hard / soft | Floor |
 |---|---|---|---|
 | A security label at its act bar on a call that ran without the owner's answer (`secrets`, `self`, `persistence`, `privilege`, `concealed`) | `tool.notified` by the judge, `for_labels` | soft | — |
