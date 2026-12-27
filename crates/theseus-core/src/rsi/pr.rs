@@ -1,11 +1,11 @@
 //! The branch builder (theseus-pw1q.8; seams S1, S4, S6): the tool
 //! `self.propose_change { item, issue, why }`, which Theseus calls in a
 //! session whose principal is `"self"` to change its own source on a branch
-//! nobody else uses, and `self.branches`, the list of what it built.
+//! nobody else uses (and in one where the owner asked for the change: [`super::owner_work`]), and `self.branches`, the list of what it built.
 //!
 //! The tool is registered only while `[self] mode = "act"`; with the mode
-//! off there is no tool. It runs only in a `"self"`-principal session (any
-//! other is refused, and nothing is written), and asks [`super::gate`]
+//! off there is no tool. It runs in a `"self"`-principal session, or for the
+//! owner's own ask (any other is refused, and nothing is written), and asks [`super::gate`]
 //! before it starts and between its phases. Two calls make one attempt:
 //!
 //! 1. The first call for an item opens its tree ([`super::tree::open`]) and
@@ -436,8 +436,10 @@ impl Tool for ProposeChange {
          this machine (nothing is pushed before the owner's yes at the join); a red gate keeps \
          the tree for another attempt. The \
          gate's verdict is the result, never this call's words. What the change touches is \
-         named on the owner's one card at the join, never held here. Nothing here merges. Only a self session may call it; the \
-         kill switch stops it between phases."
+         named on the owner's one card at the join, never held here. Nothing here merges. The \
+         kill switch stops it between phases. Outside the self loop, it is for a change the owner asked for, in his own \
+         private conversation or a task it started: build and commit in a worktree of your own, then one call with \
+         `commit` (and, in a conversation, `asked`) does the rest, and every new try is a new commit and call."
     }
 
     fn input_schema(&self) -> Value {
@@ -446,7 +448,9 @@ impl Tool for ProposeChange {
             "properties": {
                 "item": {"type": "string", "description": "The backlog item's id: the tree's name, and in every commit's subject."},
                 "issue": {"type": "string", "description": "The issue it answers."},
-                "why": {"type": "string", "description": "What the change does and why, in a sentence or two: the commit's subject and the report's why."}
+                "why": {"type": "string", "description": "What the change does and why, in a sentence or two: the commit's subject and the report's why."},
+                "commit": {"type": "string", "description": "Outside the self loop: the commit or branch of the self repository that holds the change. `item` is then a task's id: this task's own, the owner's, or a backlog item's."},
+                "asked": {"type": "string", "description": "In a conversation: the owner's own message there that asks for this change, quoted exactly."}
             },
             "required": ["item", "issue", "why"],
             "additionalProperties": false
@@ -491,6 +495,10 @@ struct Input {
     item: String,
     issue: String,
     why: String,
+    #[serde(default)]
+    commit: Option<String>,
+    #[serde(default)]
+    asked: Option<String>,
 }
 
 #[cfg(test)]
@@ -559,6 +567,18 @@ struct Attempt<'a> {
     fix: Option<fixing::Note>,
     /// Why the daemon's git would not run in the tree (`tree_git`), when that stopped it.
     refused: Option<String>,
+    /// The owner's word for it, when it is built outside the loop (`owner_work`).
+    asked: Option<super::owner_work::Asked>,
+}
+
+impl Attempt<'_> {
+    /// Where the change is worked on after an attempt that did not end green.
+    fn next(&self) -> &'static str {
+        match self.asked {
+            Some(_) => "This attempt's tree is closed: fix it in your own worktree, commit, and call again.",
+            None => "The tree stays open for another attempt.",
+        }
+    }
 }
 
 /// Run `self.propose_change` for the call of `tc`. An error is the result
@@ -578,10 +598,10 @@ pub async fn propose(
         .ok_or("the core is not attached")?;
     let principal = crate::task_graph::principal_of(tc.kernel, tc.execution_id);
     if principal != PRINCIPAL {
-        return Err(format!(
-            "Not run: {PROPOSE} runs only in a self session (principal \"self\"), and this \
-             session's is \"{principal}\"."
-        ));
+        return for_owner(&core, board, tc, &i).await;
+    }
+    if i.commit.is_some() || i.asked.is_some() {
+        return Err("Not run: `commit` and `asked` are for a change the owner asked for, outside the self loop.".into());
     }
     // An item whose tries ran out builds no more until the owner's retry (issue 6).
     if let Ok(Some(t)) = crate::task_graph::get(&core.store, &i.item) {
@@ -644,16 +664,91 @@ pub async fn propose(
         base: None,
         fix: cut,
         refused: None,
+        asked: None,
     };
-    let said = attempt(&core, board, &place, tc, &mut a).await;
+    run(&core, board, &place, tc, &mut a).await
+}
+
+/// The attempt, and its one row.
+async fn run(
+    core: &Arc<Core>,
+    board: &Board,
+    place: &Place,
+    tc: &TurnCtx<'_>,
+    a: &mut Attempt<'_>,
+) -> Result<(String, Value), String> {
+    let said = attempt(core, board, place, tc, a).await;
     super::infra::watch(
-        &core,
-        &place,
+        core,
+        place,
         &a.tree.branch,
         super::infra::of_attempt(a.verdict, a.gate.as_ref()),
         a.gate.as_ref().and_then(|g| g.exit),
     );
-    built(tc, &a);
+    built(tc, a);
+    said
+}
+
+/// A change the owner asked for (`super::owner_work`): one call brings the session's commit onto fresh main in a tree
+/// of the loop's and makes the attempt a self build makes. The tree is closed however it ends, so it holds no build slot.
+async fn for_owner(
+    core: &Arc<Core>,
+    board: &Board,
+    tc: &TurnCtx<'_>,
+    i: &Input,
+) -> Result<(String, Value), String> {
+    use super::owner_work;
+    let asked = owner_work::may(tc, i.asked.as_deref())?;
+    let Some(from) = i.commit.clone() else {
+        return Err("Not run: `commit` must name the commit that holds the change: build it in a worktree of your own, \
+             off origin/main, and commit there."
+            .into());
+    };
+    if let Some(why) = stopped(core) {
+        return Err(format!("Not run: {why}."));
+    }
+    let Some(repo) = core.cfg.self_improve.repo.clone() else {
+        return Err("Not run: [self] repo is unset, so there are no self branches.".into());
+    };
+    let mut place = board.place(&repo);
+    place.stop = Some(stop_of(core, tc.execution_id));
+    let p = place.clone();
+    let head = blocking(move || owner_work::commit_of(&p, &from))
+        .await
+        .map_err(|e| format!("Not run: {e}"))?;
+    let item = i.item.trim().to_string();
+    owner_work::take(core, tc.session_id, &item, &asked)?;
+    let (p, now) = (place.clone(), theseus_protocol::now_unix_ms());
+    let tree = blocking(move || owner_work::tree_of(&p, &item, &head, now))
+        .await
+        .map_err(|e| format!("Not run: {e}"))?;
+    let mut a = Attempt {
+        i,
+        tree,
+        head: None,
+        gate: None,
+        report: None,
+        pushed: None,
+        stopped_at: None,
+        verdict: "halted",
+        diff: (0, 0, 0),
+        reran: vec![],
+        base: None,
+        fix: None,
+        refused: None,
+        asked: Some(asked),
+    };
+    let said = run(core, board, &place, tc, &mut a).await;
+    // A green attempt closed it already.
+    let (p, t) = (place, a.tree);
+    let closed = blocking(move || match t.dir.exists() {
+        true => tree::close(&p, &t),
+        false => Ok(()),
+    })
+    .await;
+    if let Err(e) = closed {
+        tracing::warn!(error = %e, "self.propose_change: the tree of an owner's change was not closed");
+    }
     said
 }
 
@@ -757,18 +852,19 @@ async fn attempt(
         }
     }
     match run.verdict {
-        // A branch's gate judges no keel range (`tree::KeelRange::Empty`, issue 111): a stop there is its
-        // door's (main's gate failed on a tree that changes `gate.sh`), red like any other.
-        Verdict::Keel => return Ok(said(a, "The tree stays open for another attempt.")),
         Verdict::Red if run.aborted() => {
             return Ok(said(
                 a,
-                "The check kept aborting, so this attempt is red and uses one try. Something \
-                 wrote in your tree while its check ran: the tail names what moved. The tree \
-                 stays open for another attempt.",
+                &format!(
+                    "The check kept aborting, so this attempt is red and uses one try. Something \
+                     wrote in your tree while its check ran: the tail names what moved. {}",
+                    a.next()
+                ),
             ))
         }
-        Verdict::Red => return Ok(said(a, "The tree stays open for another attempt.")),
+        // A branch's gate judges no keel range (`tree::KeelRange::Empty`, issue 111): a stop there is its
+        // door's (main's gate failed on a tree that changes `gate.sh`), red like any other.
+        Verdict::Keel | Verdict::Red => return Ok(said(a, a.next())),
         Verdict::Green => {}
     }
     if let Some(why) = stopped(core) {
@@ -872,6 +968,8 @@ pub(crate) fn subject_for_tests(item: &str, why: &str) -> String {
         item: item.into(),
         issue: String::new(),
         why: why.into(),
+        commit: None,
+        asked: None,
     })
 }
 
@@ -952,8 +1050,11 @@ fn halted(a: &mut Attempt<'_>, before: &'static str, why: &str) -> Result<(Strin
     a.verdict = "halted";
     a.stopped_at = Some(before);
     Err(format!(
-        "Stopped before the {before}: {why}. The tree stays at {}.",
-        a.tree.dir.display()
+        "Stopped before the {before}: {why}. {}",
+        match a.asked {
+            Some(_) => a.next().to_string(),
+            None => format!("The tree stays at {}.", a.tree.dir.display()),
+        }
     ))
 }
 
@@ -1009,7 +1110,7 @@ fn told(core: &Core, tc: &TurnCtx<'_>, a: &Attempt<'_>, run: &GateRun) {
         .is_some_and(crate::rsi::backlog::attempts::red_tonight);
     let fixed = a.fix.as_ref().map(|f| f.words.as_str());
     let capped = told_on_task(core, task, &e, run, fixed, tc.session_id);
-    told_where_it_reports(core, tc, &e, run, quiet);
+    told_where_it_reports(core, tc, &e, run, (quiet, a.next()));
     if let Some(text) = capped {
         core.stage_self_digest(&text);
     }
@@ -1045,7 +1146,7 @@ fn told_where_it_reports(
     tc: &TurnCtx<'_>,
     e: &crate::rsi::backlog::Ended,
     run: &GateRun,
-    quiet: bool,
+    (quiet, next): (bool, &str),
 ) {
     if quiet && run.verdict == Verdict::Red {
         return;
@@ -1062,7 +1163,7 @@ fn told_where_it_reports(
         match run.verdict {
             Verdict::Green =>
                 "It stays on this machine; the join asks the owner before anything is published.",
-            Verdict::Keel | Verdict::Red => "The tree stays open for another attempt.",
+            Verdict::Keel | Verdict::Red => next,
         }
     );
     let kind = match run.verdict {
@@ -1109,12 +1210,14 @@ fn told_on_task(
             return None;
         }
     };
+    let owners = super::owner_work::taken(&t);
     if t.state != theseus_protocol::tasks::TaskState::InProgress
-        || t.evidence
-            .iter()
-            .rev()
-            .find_map(|e| e.identity.strip_prefix("session:"))
-            .is_some_and(|started| started != session)
+        || !owners
+            && t.evidence
+                .iter()
+                .rev()
+                .find_map(|e| e.identity.strip_prefix("session:"))
+                .is_some_and(|started| started != session)
     {
         return None;
     }
@@ -1151,7 +1254,8 @@ fn told_on_task(
         });
     }
     // The try that reaches the cap marks the item and is the one notice for it.
-    let capped = (run.verdict == Verdict::Red && !unjudged)
+    // The cap is the loop's bound on itself, never on what the owner asked for.
+    let capped = (run.verdict == Verdict::Red && !unjudged && !owners)
         .then(|| core.cap_check(&mut t, now))
         .flatten();
     let written = crate::task_graph::record(&t).and_then(|r| core.store.append(&[r]));
@@ -1218,6 +1322,11 @@ fn built(tc: &TurnCtx<'_>, a: &Attempt<'_>) {
             if let Some(why) = &a.refused {
                 n["refused"] = json!(why);
             }
+            if let Some(o) = &a.asked {
+                n["owner_asked"] = json!(o.node);
+                // As it is now: the conversation may be on another model by the review.
+                n["builder_model"] = json!(tc.target.map(|t| &t.model));
+            }
             n
         },
     });
@@ -1277,7 +1386,7 @@ fn write_report(
     );
     let text = format!(
         "# Self branch {branch}\n\n\
-         - Item: {item}\n- Issue: {issue}\n- Branch: {branch}\n- Head: {head}\n\
+         - Item: {item}\n- Issue: {issue}\n- Branch: {branch}\n- Head: {head}\n{asked}\
          - Gate: {verdict}\n- Exit: {exit}\n- Gate seconds: {secs}\n\
          - Judged by: main's scripts/gate.sh, blob {blob}, run through the door\n\
          - Gate log: {log}\n- Change: {files} files, +{added} -{removed}\n\
@@ -1286,6 +1395,11 @@ fn write_report(
          {fix}## The gate's last lines\n\n```text\n{tail}\n```\n\n{COMPLETE}\n",
         branch = a.tree.branch,
         item = a.i.item.trim(),
+        asked = a
+            .asked
+            .as_ref()
+            .map(|o| format!("- Asked by: the owner, in his message {}\n", o.node))
+            .unwrap_or_default(),
         issue = a.i.issue.trim(),
         head = a.head.as_deref().unwrap_or("none"),
         verdict = g.verdict.name(),

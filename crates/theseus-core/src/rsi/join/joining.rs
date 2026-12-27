@@ -487,13 +487,18 @@ impl Run<'_> {
             self.b.branch,
             &self.b.head[..self.b.head.len().min(12)]
         );
-        let dropped = prior + 1 >= MAX_CONFLICTS;
-        let brought = if dropped {
+        // The owner's own change stays with the session that has it: never dropped, and no tree is made for the loop.
+        let owners = self.owners();
+        let dropped = !owners && prior + 1 >= MAX_CONFLICTS;
+        let brought = if dropped || owners {
             None
         } else {
             self.main_into_tree(remote).await
         };
         let mut text = match (dropped, &brought) {
+            _ if owners => {
+                crate::rsi::owner_work::back_card(&self.b.branch, &item, "no longer fits main", why)
+            }
             (true, _) => conflict_dropped_card(&self.b.branch, &item, why),
             (false, Some(_)) => moved::moved_card(&self.b.branch, &item, why),
             (false, None) => conflict_card(&self.b.branch, &item, why),
@@ -507,12 +512,14 @@ impl Run<'_> {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(mut task) = crate::task_graph::get(&self.core.store, &item)? {
                 let now = theseus_protocol::now_unix_ms();
-                task.state = if dropped {
-                    TaskState::Failed
-                } else {
-                    TaskState::Proposed
-                };
-                task.session = None;
+                if !owners {
+                    task.state = if dropped {
+                        TaskState::Failed
+                    } else {
+                        TaskState::Proposed
+                    };
+                    task.session = None;
+                }
                 task.version += 1;
                 task.updated_at_ms = now;
                 task.evidence.push(TaskEvidence {

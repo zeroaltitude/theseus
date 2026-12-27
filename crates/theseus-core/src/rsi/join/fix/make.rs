@@ -11,7 +11,7 @@ use super::bounds::{self, Change, Refusal, State};
 use super::{ApproveAsk, FixAsk, Fixer, Point};
 use crate::fact::rsi_fix::{Made as MadeRow, Moved, NoFix, Refused, Started, Verdict};
 use crate::rpc::Core;
-use crate::rsi::join::reviewing::{builder_target, not_independent, reviewer_for};
+use crate::rsi::join::reviewing::{builder_model, builder_target, not_independent, reviewer_for};
 use crate::rsi::join::{blocking, git};
 use crate::rsi::tree::{self, Place, Tree};
 
@@ -151,7 +151,7 @@ impl Job<'_> {
             .place
             .git_ok(&self.tree.dir, &["rev-parse", "HEAD"])
             .map_err(|e| format!("a fix could not start: {e:#}"))?;
-        let who = reviewer_for(self.core, self.builder, self.why).await;
+        let who = reviewer_for(self.core, builder_model(self.core, self.builder), self.why).await;
         if let Some(why) = who.refusal.clone() {
             return Err(self.not_independent(&before, why));
         }

@@ -730,6 +730,7 @@ pub fn create<'a>(
     // What it goes under is read, and the run opened, under the lock a plan is ended under (issue 157).
     let plan_lock = tc.store.lock_task(crate::project::acts::LOCK);
     let graph = graph_record(tc, &i, &own, &pieces, &title, &task_session)?;
+    let yes_node = yes.as_ref().map(|y| y.node.clone());
     let pursuit = yes.map(|yes| crate::pursuit::Pursuit {
         session: task_session.clone(),
         execution: task_ids(open_id).0,
@@ -762,6 +763,11 @@ pub fn create<'a>(
         wake_parent: i.wake_parent,
         start_at_ms: start,
         helper: helper.map(str::to_string),
+    };
+    // A check builds nothing: it gets no leave to propose a change (`rsi::owner_work`).
+    let owners = |session: &str| match check {
+        Some(_) => Ok(None),
+        None => crate::rsi::owner_work::grant(tc, session, &pieces, yes_node.as_deref()),
     };
     let opened = tc
         .kernel
@@ -889,6 +895,7 @@ pub fn create<'a>(
                 records.push(p.record()?);
                 records.extend(crate::pursuit::plan_records(tc, p, &i.plan, call_id)?);
             }
+            records.extend(owners(&task.session_id)?);
             records.extend(expect_record(&task.session_id, i.expect)?);
             if let Some(due) = start {
                 let d = crate::task_start::Deferred {

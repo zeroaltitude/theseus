@@ -70,6 +70,7 @@ pub mod narrow;
 pub(crate) mod own_removals;
 pub(crate) mod own_state;
 pub(crate) mod own_tree;
+pub(crate) mod owner_work;
 pub mod pause;
 pub mod pause_tool;
 pub mod pipeline;

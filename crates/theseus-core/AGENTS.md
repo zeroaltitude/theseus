@@ -1320,6 +1320,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `.drift`: old rows still read and nothing shows them) went with them; `[self.sealed]`'s keys and `[self] sealed_dir`
   load as retired. The self-exams keep their keyed split, and the half meant for the sets is dropped unreviewed, as
   before. Main's keel guard still holds the old paths (`rsi/join/keel.rs`'s `SEALED_PATHS`).
+- **A change the owner asked for, outside the loop** (`rsi/owner_work.rs`, `docs/design/self-owner-asked.md`):
+  `self.propose_change` also takes `{ commit, asked }` from his own private turn, or a task it started (a grant in the
+  frame that opens it). The commit is squashed onto fresh main in a tree of the loop's, then the attempt is a self
+  build's. An item with `owner-asked:` evidence is in none of the loop's build queues; `self retry` gives it back.
 - **The self backlog** (theseus-pw1q.7; `rsi/backlog.rs` and `rsi/backlog/`): the nightly read (`backlog_night`; its
   tender, `backlog_after_serving`, runs an hour after consolidation, only with `[self] mode = "act"`) asks `rsi::gate`
   first and between its phases, reads the last day's ledger by kind (failed calls and turns, provider errors, invalid
