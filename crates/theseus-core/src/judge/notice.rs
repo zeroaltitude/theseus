@@ -16,7 +16,8 @@
 //! - **Off the call's path.** The gate's spawned task posts it once the
 //!   judgments land, beside the running call: one frame holding the post to
 //!   the owner (`Outbox::stage_to_operator`, kind `jev_notice`, which the
-//!   Discord binding posts to the owner's DM alone, never a shared place)
+//!   Discord binding posts in the owner's notify place, or his DM when he has none, never a shared place:
+//!   build 304, the owner's word of 2026-12-27)
 //!   and its `tool.notified` row (`by: judge`, keyed `notice_<judgment>`,
 //!   scoped `judge:security`); then `judge.noticed` to the turn's clients.
 //! - **The brake** ([`Brake`]): the `security` pack's rollback rules, from
@@ -140,17 +141,6 @@ pub fn flagged(call: &GateCall, judgments: &[Judgment]) -> Option<JudgeNoticed> 
         labels: super::labels::words(&raised),
         for_labels,
     })
-}
-
-/// Whether a flagged call ran in the background (issue 105; the owner's rule of 2026-12-11, "the distinction
-/// should be 'async, timed, scheduled' vs conversational"): a task's call, or the self loop's (its execution's
-/// principal is `self`: its item builds, its fixes and its reviews). Its notice is an announcement, an FYI in
-/// the notify place (`"announce": true`); a call in the owner's own conversation keeps the DM
-/// (`"announce": false`). The label buttons work in both: the notify place is private.
-fn background(core: &crate::rpc::Core, call: &GateCall) -> bool {
-    call.task
-        || crate::task_graph::principal_of(&core.kernel, &call.execution_id)
-            == crate::rsi::SELF_PRINCIPAL
 }
 
 /// A pause of the notices, as its row and META mark keep it.
@@ -585,7 +575,7 @@ impl JudgeService {
             "summary": n.summary, "percent": n.percent, "reasons": n.reasons, "line": n.line(),
             "call": n.correlation_id, "task": notice.task, "labels": n.labels,
             "for_labels": n.for_labels,
-            crate::outbox::ANNOUNCE_KEY: background(&core, call)});
+            crate::outbox::ANNOUNCE_KEY: true});
         let written = (|| -> anyhow::Result<()> {
             let (a, mut frame) = core
                 .outbox
@@ -844,7 +834,7 @@ pub(crate) fn paused_text(why: &str, labels: bool) -> String {
         ),
         true => (
             "Theseus asks for no more labels today",
-            "Its warnings of risky calls go on, and the questions start again tomorrow.",
+            "Its warnings of risky calls go on, and these notes start again tomorrow.",
         ),
     };
     let said = format!("The most a day may bring is reached: {why}.");

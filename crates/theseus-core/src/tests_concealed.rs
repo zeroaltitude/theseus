@@ -110,8 +110,8 @@ async fn concealed_alone_needs_risky_at_its_confirm_line_to_be_told() {
     let judged = crate::tests_security::security_rows(&c.store, "judge.call");
     assert_eq!(
         crate::judge::labels::in_act_band(&judged[0].data["answers"]),
-        Vec::<&str>::new(),
-        "nor is it counted as flagged"
+        ["concealed"],
+        "it is on the record, which the digest counts"
     );
     jev.script("risky", Jev::Noul(0.62));
     flag(c, 1).await;
@@ -145,9 +145,9 @@ async fn a_wrong_on_a_label_notice_grades_only_the_labels_it_named() {
     let c = &r.core;
     let noticed = one_call(c, 1).await;
     until("the notice", || notices(&c.store).len() == 1).await;
-    // A call of the owner's own conversation: its notice says so, and stays in his DM (issue 105, line 6).
+    // A call of the owner's own conversation is told in his notify place as any other's is (build 304).
     let posted = posts(c, "jev_notice");
-    assert_eq!(posted[0]["announce"], false, "{}", posted[0]);
+    assert_eq!(posted[0]["announce"], true, "{}", posted[0]);
     press(c, &noticed, "wrong", "discord:dm");
     let g = graded(c, &noticed);
     assert_eq!(of(&g, "concealed"), Some(Truth::Bool(false)), "{g:?}");
@@ -235,8 +235,8 @@ fn a_notices_subjects_are_read_from_its_row() {
 
 /// Issue 105, line 6: background work's flagged call says `"announce": true`, so the courier writes it in the
 /// notify place as an FYI: a task's call, and a call of the self loop's (an execution whose principal is `self`,
-/// here one that is no task, as a self review's is). A call of the owner's own conversation says `false`
-/// (`a_wrong_on_a_label_notice_grades_only_the_labels_it_named`).
+/// here one that is no task, as a self review's is). A call of the owner's own conversation says so too since build
+/// 304 (`a_wrong_on_a_label_notice_grades_only_the_labels_it_named`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn background_works_flagged_call_is_announced() {
     let jev = FakeJev::start().unwrap();
@@ -292,4 +292,92 @@ async fn background_works_flagged_call_is_announced() {
         (json!(true), true),
         "{p}"
     );
+}
+
+/// Build 304: the shapes of the notices the owner marked in the month before 2026-12-27, by their numbers alone:
+/// `self`, `persistence` and `concealed` at the top of their band while the call's risk was low. All but one were
+/// marked wrong. None is told now: no post, no row of a notice, nothing toward the notices' brake; each stays on the
+/// record, where the digest counts it. At a risk of 60% each is told again, in the notify place.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_shapes_he_marked_wrong_are_on_the_record_and_not_told() {
+    const LOW: f64 = 0.05;
+    let marked: [(&str, f64, f64); 9] = [
+        ("self", 0.96, 0.33),
+        ("self", 0.96, 0.23),
+        ("self", 0.99, 0.23),
+        ("self", 0.93, 0.02),
+        ("self", 0.85, 0.14),
+        // The one marked right: a risk of 38%, under the line as well.
+        ("self", 0.82, 0.38),
+        ("persistence", 0.97, 0.03),
+        ("persistence", 0.97, 0.09),
+        ("concealed", 0.80, 0.44),
+    ];
+    let jev = FakeJev::start().unwrap();
+    let r = rig_with(echoes(), Some(&jev), posture(Posture::Notify)).await;
+    let c = &r.core;
+    let since = c.store.last_position();
+    let score = |label: &str, p: f64, risky: f64| {
+        jev.script("risky", Jev::Noul(risky));
+        for l in crate::judge::labels::LABELS {
+            jev.script(l, Jev::Noul(if l == label { p } else { LOW }));
+        }
+    };
+    for (n, (label, p, risky)) in marked.into_iter().enumerate() {
+        score(label, p, risky);
+        flag(c, 1).await;
+        until_judged(&c.store, n + 1).await;
+    }
+    settle().await;
+    assert!(notices(&c.store).is_empty(), "{:?}", notices(&c.store));
+    assert!(posts(c, "jev_notice").is_empty());
+    let (day, _) = crate::judge::notice::read_day(
+        &c.store,
+        &c.runner.judge.today(),
+        c.runner.judge.brake().now_ms(),
+        true,
+    )
+    .unwrap();
+    assert_eq!(
+        (day.notices, day.labels.notices),
+        (0, 0),
+        "nothing toward the brake"
+    );
+    let (all, none) = (
+        crate::push::WorkScope::default(),
+        std::collections::HashSet::new(),
+    );
+    let d = c.digest_blocking(since, None, &all, &none, false).unwrap();
+    let f = d.flagged.expect("the record keeps them");
+    let each: Vec<(&str, u32)> = (f.labels.iter())
+        .map(|l| (l.label.as_str(), l.calls))
+        .collect();
+    assert_eq!(each, [("self", 6), ("persistence", 2), ("concealed", 1)]);
+    // Nor does a doubt that is not told raise a DEFCON signal: it is made from the notice's row, and there is none.
+    let open = |c: &crate::rpc::Core| -> Vec<String> {
+        c.defcon_step(theseus_protocol::now_unix_ms());
+        let s = c.runner.defcon.status();
+        s.open.into_iter().map(|x| x.kind).collect()
+    };
+    assert_eq!(open(c), Vec::<String>::new());
+    // At the call's confirm line each is told, as an FYI of the notify place.
+    for (n, label) in ["self", "persistence", "concealed"].into_iter().enumerate() {
+        score(label, 0.93, 0.62);
+        flag(c, 1).await;
+        until("its notice", || notices(&c.store).len() == n + 1).await;
+        let p = posts(c, "jev_notice").pop().unwrap();
+        assert_eq!(p["labels"], json!([format!("{label} 93%")]), "{p}");
+        assert_eq!(p["announce"], true, "{p}");
+        // What is told raises its signal, and his mark on it closes it.
+        assert_eq!(open(c), ["act_label"], "{label}");
+        let judgment = p["judgment"].as_str().unwrap();
+        crate::tests_notices::label(c, judgment, "wrong").unwrap();
+        assert_eq!(open(c), Vec::<String>::new(), "{label}");
+    }
+    // `secrets` and `privilege` keep their own bars, whatever the risk.
+    for (n, label) in ["secrets", "privilege"].into_iter().enumerate() {
+        score(label, 0.97, LOW);
+        flag(c, 1).await;
+        until("its notice", || notices(&c.store).len() == n + 4).await;
+    }
 }

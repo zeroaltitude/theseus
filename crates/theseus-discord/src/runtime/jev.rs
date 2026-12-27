@@ -1,9 +1,8 @@
-//! Jev's live notices (step 24's notices, theseus-0j2.13): the owner's DM
-//! gets the security pack's notice after an open call it was sure was risky
-//! (or, issue 72, after a call whose label it was sure of: its own words),
-//! with three buttons, `right`, `wrong` and `noise`; a background task's or
-//! the self loop's call (issue 105) gets it as an FYI in the notify place,
-//! with the same buttons. A press is
+//! Jev's live notices (step 24's notices, theseus-0j2.13): the owner's notify
+//! place, or his DM when he has none, gets the security pack's notice after an
+//! open call it was sure was risky (or, issue 72, after a call whose label it
+//! was sure of: its own words), an FYI whatever ran the call (build 304),
+//! with three buttons, `right`, `wrong` and `noise`. A press is
 //! `judge.label` on the whole judgment, as the presser, with the place it
 //! came from, so the core judges it as it judges the cockpit's label: the
 //! owner, from a private place. A counted press shows on the notice (the
@@ -71,25 +70,44 @@ pub(crate) fn parse(custom_id: &str) -> Option<(String, String)> {
         .then(|| (label.to_string(), judgment.to_string()))
 }
 
-/// The notice's words, from the core's `jev_notice` post. A background call's notice (a task's or the self
-/// loop's, `"announce": true`, issue 105) is an FYI, which the courier writes in the notify place; one from the
-/// owner's own conversation is an Alert in his DM, as before.
+/// What each label says of a call, for the notice's second line.
+const MAY: [(&str, &str); 5] = [
+    ("secrets", "read a secret"),
+    ("self", "touch Theseus's own files or settings"),
+    ("persistence", "leave something that runs again by itself"),
+    ("privilege", "run with raised rights"),
+    ("concealed", "hide what it runs"),
+];
+
+/// Why a notice was sent, in one short line: what its labels say of the call, or that it may be risky.
+fn doubt(body: &Value) -> String {
+    let labels = body["labels"]
+        .as_array()
+        .filter(|_| body["for_labels"] == true);
+    let may: Vec<&str> = (labels.into_iter().flatten())
+        .filter_map(|l| l.as_str()?.split_whitespace().next())
+        .filter_map(|id| MAY.iter().find(|(l, _)| *l == id).map(|(_, w)| *w))
+        .collect();
+    match may.is_empty() {
+        true => "It may have been risky.".into(),
+        false => format!("It may {}.", may.join(", and ")),
+    }
+}
+
+/// The notice's words, from the core's `jev_notice` post: an FYI, which asks nothing (build 304). What ran, why it
+/// is told, and the numbers last. The buttons are there for him to use or to leave.
 pub(crate) fn notice_text(body: &Value) -> String {
     let s = |k: &str| body[k].as_str().unwrap_or("");
-    let kind = match theseus_core::outbox::announces(body) {
-        true => theseus_core::owner_note::Kind::Fyi,
-        false => theseus_core::owner_note::Kind::Alert,
-    };
     let task = body["task"].as_str();
     let who = match task {
         Some(_) => "A task did something Theseus was unsure of",
         None => "Theseus did something it was unsure of",
     };
     let said = theseus_core::owner_note::note(
-        kind,
+        theseus_core::owner_note::Kind::Fyi,
         who,
         &format!("> {}", s("summary")),
-        "It had run before the doubt came. Were you right to be told? The buttons teach it.",
+        &doubt(body),
     );
     theseus_core::owner_note::detailed(
         &said,
