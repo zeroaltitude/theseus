@@ -22,6 +22,10 @@ use crate::{Config, Core};
 
 const OUTPUT: u32 = 2_000;
 const WINDOW: u64 = 80_000;
+/// A small window, for the cases where one result must be laid as its head. A request here with that result at
+/// its least head is about 33,900 tokens at the estimate's upper bound, all that a window of 40,000 leaves, so
+/// one more sentence in a tool's schema failed them: what they test is the head laid, not the window.
+const SMALL: u64 = 48_000;
 /// The lines of each log, after its first: about 10,000 characters, a result well over what clearing leaves
 /// whole.
 const LINES: usize = 150;
@@ -540,7 +544,7 @@ fn short_json(v: &Value) -> String {
 async fn one_result_larger_than_the_window_is_laid_as_its_head_and_the_turn_answers() {
     let script = vec![reads(0), Scripted::text(DONE)];
     let r = rig_tweaked(1, script, (None, 200_000), |c| {
-        c.context.working_window_tokens = Some(40_000);
+        c.context.working_window_tokens = Some(SMALL);
     });
     let root = r.core.runner.cfg.tools.projects_dir.clone().unwrap();
     let path = std::path::Path::new(&root).join("logs/keeper-000.txt");
@@ -555,7 +559,7 @@ async fn one_result_larger_than_the_window_is_laid_as_its_head_and_the_turn_answ
         "with its line: {result}"
     );
     assert!(!result.contains(end(0).trim()), "not the whole");
-    every_send_within(&r, 40_000);
+    every_send_within(&r, SMALL);
 }
 
 /// Two room episodes in one real turn: the window's large earlier exchanges make the first call over, and
@@ -621,7 +625,7 @@ async fn a_turn_that_lowered_slot_g_then_needs_clearing_still_answers() {
 async fn after_a_head_cut_the_next_short_message_answers_with_the_old_result_as_its_receipt() {
     let r = crate::tests_places::rig_setup_scripted(
         |c| {
-            c.context.working_window_tokens = Some(40_000);
+            c.context.working_window_tokens = Some(SMALL);
             c.catalog.insert(
                 SONNET.into(),
                 crate::catalog::CatalogRow {
