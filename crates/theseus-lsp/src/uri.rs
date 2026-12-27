@@ -43,4 +43,19 @@ mod tests {
         assert_eq!(normalize("file:///srv/ledger%20app/src/r%c3%a4kna.py"), u);
         assert_eq!(normalize("untitled:Untitled-1"), "untitled:Untitled-1");
     }
+
+    /// A character one side writes as it is and the other as an escape: one document, whichever spelling came.
+    #[test]
+    fn a_character_escaped_or_not_is_one_document() {
+        for (c, escaped) in [('^', "%5E"), ('|', "%7C"), ('[', "%5B"), ('`', "%60")] {
+            let p = PathBuf::from(format!("/srv/a{c}b/tide.rs"));
+            let plain = format!("file:///srv/a{c}b/tide.rs");
+            let quoted = format!("file:///srv/a{escaped}b/tide.rs");
+            let ours = from_path(&p).unwrap();
+            for uri in [&plain, &quoted, &ours] {
+                assert_eq!(to_path(uri).unwrap(), p, "{uri}");
+                assert_eq!(normalize(uri), ours, "{uri}");
+            }
+        }
+    }
 }
