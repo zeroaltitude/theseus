@@ -74,7 +74,7 @@ pub mod clock_step;
 pub(crate) mod close_out_step;
 mod content_step;
 pub mod delay_step;
-pub(crate) use budget_words::{budget_question, lower_cap, Kept};
+pub(crate) use budget_words::{asker, budget_question, lower_cap, Kept};
 #[cfg(test)]
 pub(crate) use calls::call_result;
 mod compile_step;
@@ -138,6 +138,7 @@ mod steer_step;
 pub(crate) mod stop_step;
 mod stopping_step;
 mod subagent_step;
+mod sum_step;
 mod surface_step;
 mod target;
 pub(crate) mod tier;
@@ -553,6 +554,9 @@ enum Called {
     /// A pursuit's call whose reservation would take it past its budget: not
     /// made; the turn ends, and its end asks the owner (issue 73, Phase 2).
     PursuitSpent,
+    /// A call that could pass a sum the owner named, for the task or for one above it, and what it reserves: not made; the
+    /// turn asks him and parks (build 306).
+    SumReached(Box<crate::named_sum::Passed>, Micros),
 }
 
 /// A model call a `/stop` cut (theseus-yey): who stopped it, whether its
@@ -2007,7 +2011,7 @@ impl TurnRunner {
             }
             // A hands group over the session's budget asks as a model call does.
             if let Some(o) = self.tools.hands_over_budget(t.tc.execution_id) {
-                self.ask_budget(t, session, o.needed, o.available, o.spent, o.limit)?;
+                self.ask_budget(t, session, None, (o.needed, o.available, o.spent, o.limit))?;
                 break;
             }
             // A job that ended since the last loop: its result, before the
@@ -2083,7 +2087,7 @@ impl TurnRunner {
             let said_before = (t.output.len(), t.said.len());
             self.spend_checked(t, session)?;
             let on = routed_to.as_deref().unwrap_or(provider);
-            let called = self.call_model(t, on, &compiled, i).await;
+            let called = self.call_model(t, (on, session), &compiled, i).await;
             self.self_settled(t, &called);
             let called = called?;
             // A multiple the call's settle crossed, whatever its outcome (theseus-jse4).
@@ -2165,7 +2169,17 @@ impl TurnRunner {
                         });
                         return Ok(Next::Fail(Self::over_limit(t, needed, limit)));
                     }
-                    self.ask_budget(t, session, needed, available, spent, limit)?;
+                    self.ask_budget(t, session, None, (needed, available, spent, limit))?;
+                    t.record(&fact::turn::LoopEndedOnBudget {
+                        turn_id: t.tc.turn_id,
+                        index: i,
+                    });
+                    t.record(&fact::turn::LoopCut { decision: "budget" });
+                    break;
+                }
+                Called::SumReached(p, needed) => {
+                    let left = p.at.saturating_sub(p.used());
+                    self.ask_budget(t, session, Some(&p), (needed, left, p.spent, p.at))?;
                     t.record(&fact::turn::LoopEndedOnBudget {
                         turn_id: t.tc.turn_id,
                         index: i,
@@ -2176,7 +2190,7 @@ impl TurnRunner {
                 Called::Braked(b) => {
                     let (spent, line) = (b.spent, b.line);
                     t.braked = Some(b);
-                    self.ask_budget(t, session, 0, 0, spent, line)?;
+                    self.ask_budget(t, session, None, (0, 0, spent, line))?;
                     t.record(&fact::turn::LoopEndedOnBudget {
                         turn_id: t.tc.turn_id,
                         index: i,

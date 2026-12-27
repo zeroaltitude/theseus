@@ -825,8 +825,15 @@ impl Core {
                 .as_ref()
                 .map(|e| theseus_kernel::micros_to_usd(e.budget.limit_micros));
         }
-        let view = (e.as_ref())
-            .map(|e| crate::push::view(e, asks, i.parent_session_id.clone(), 0, e.updated_at_ms));
+        let view = (e.as_ref()).map(|e| {
+            crate::push::view_asking(
+                &self.store,
+                e,
+                asks,
+                i.parent_session_id.clone(),
+                (0, e.updated_at_ms),
+            )
+        });
         i.attention = view.as_ref().map(|v| v.attention.clone());
         // Busy: it runs or is queued, or it waits on the owner, so it reads
         // live whatever its age (theseus-emqx).
@@ -916,12 +923,12 @@ impl Core {
             info.panel = crate::task_panel::part_of(&self.store, &e.session_id);
             info.started = crate::started::of(self, e);
             let parent = Some(info.parent_session_id.clone()).filter(|p| !p.is_empty());
-            let view = crate::push::view(e, asks, parent, 0, e.updated_at_ms);
+            let view = crate::push::view_asking(&self.store, e, asks, parent, (0, e.updated_at_ms));
             info.shelf = crate::shelves::of_execution(
                 &view,
                 crate::shelves::Beside {
                     agents: info.started.as_ref().is_some_and(|s| s.others),
-                    paused: self.runner.task_paused(&e.session_id),
+                    paused: view.asks.is_none() && self.runner.task_paused(&e.session_id),
                     panel_lives: info.panel.as_ref().is_some_and(|p| p.ended.is_none()),
                     ..Default::default()
                 },

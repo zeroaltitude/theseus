@@ -419,6 +419,23 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
     })
 }
 
+/// What says that a message can be undone: code, not a pack.
+const JUDGMENT: &str = "code:task-message";
+
+/// The undo pack's verdict for `tool` when it is `task.message`, decided by code (build 306), and none for any other. A message
+/// goes to a task among those of the same conversation, whoever sends it: it stays in the house, changes nothing but what that
+/// task reads next, and a second one corrects the first. So it is never held, and he is told of it as of any call.
+pub(crate) fn undo_verdict(tool: &str) -> Option<crate::judge::undo::UndoVerdict> {
+    (tool == crate::task::MESSAGE).then(|| crate::judge::undo::UndoVerdict {
+        judgment: JUDGMENT.into(),
+        says: crate::judge::undo::Says::Reversible,
+        shape: None,
+        sends: None,
+        p: 1.0,
+        floored: false,
+    })
+}
+
 /// The messages this turn has sent: its `task.message` calls that were answered as sent (a refused one is no
 /// message).
 fn sent_this_turn(tc: &TurnCtx<'_>) -> usize {

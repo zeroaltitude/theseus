@@ -48,7 +48,7 @@ function costPart(v: WorkView): string | undefined {
 export function progressLine(v: WorkView, nowMs: number): string | undefined {
   const p = v.progress
   const parts = [
-    v.paused ? 'paused' : undefined,
+    v.paused && (v.state !== 'needs_you' || v.question) ? 'paused' : undefined,
     p && p.steps_total > 0 ? `step ${Math.min(p.steps_done + 1, p.steps_total)} of ${p.steps_total}` : undefined,
     costPart(v),
     timeLeft(v, nowMs),

@@ -3320,12 +3320,12 @@ fn over_limit_rig() -> Rig {
 }
 
 /// A call whose reservation alone is bigger than the whole limit asks once,
-/// and its question says so: both figures, and the two remedies (a higher
-/// `spend_limit_usd`, a lower `max_output_tokens` on the profile it runs on).
-/// Every surface that shows the question again (`confirm.list`, the card)
+/// and its question says so: both figures, that the call's is the most and
+/// not a price, and what each answer does; no reset, which could not help
+/// (build 306). Every surface that shows the question again (`confirm.list`, the card)
 /// says the same, and the `budget.asked` row marks it `exceeds_limit`.
 #[tokio::test]
-async fn a_call_over_the_whole_limit_asks_once_and_names_the_remedies() {
+async fn a_call_over_the_whole_limit_asks_once_and_offers_what_helps() {
     let r = over_limit_rig();
     let (sid, mut rx) = watched_session(&r);
     let res = turn(&r.core, Some(&sid), "hello").await;
@@ -3338,31 +3338,23 @@ async fn a_call_over_the_whole_limit_asks_once_and_names_the_remedies() {
     let asked = sent(&mut rx, theseus_protocol::notify::CONFIRM_REQUESTED);
     assert_eq!(asked.len(), 1, "asked once: {asked:?}");
     let req: theseus_protocol::ConfirmRequest = serde_json::from_value(asked[0].clone()).unwrap();
-    let target = r
-        .core
-        .runner
-        .resolve_target(&r.core.live_profile().0, None, None, None)
-        .unwrap();
+    let d = |m: u64| crate::owner_note::money(theseus_kernel::micros_to_usd(m));
     for part in [
         format!(
-            "alone reserves {}: more than its whole {} limit",
-            crate::narrative::dollars(needed),
-            crate::narrative::dollars(limit)
+            "its next call, to claude-sonnet-5-6, could cost up to {}",
+            d(needed)
         ),
-        "cannot make it fit".to_string(),
-        format!(
-            "Raise `[kernel] spend_limit_usd` above {}",
-            crate::narrative::dollars(needed)
-        ),
-        format!(
-            "lower `max_output_tokens` under `[profiles.{}]` (now {})",
-            target.profile,
-            crate::narrative::thousands(u64::from(target.max_tokens))
-        ),
-        "does not ask again".to_string(),
+        format!("it may spend {}, with nothing spent", d(limit)),
+        "That is the most the call can cost; only what it really costs counts.".to_string(),
+        "Go on lets it spend up to $11.00. Decline leaves it waiting.".to_string(),
     ] {
         assert!(req.reason.contains(&part), "{part:?} in {:?}", req.reason);
     }
+    assert!(
+        !req.reason.contains("eset"),
+        "no word of a reset: {}",
+        req.reason
+    );
     let pending = r.core.pending_confirms(&sid).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].reason, req.reason, "the card says the same");
@@ -3371,8 +3363,8 @@ async fn a_call_over_the_whole_limit_asks_once_and_names_the_remedies() {
     assert_eq!(rows[0]["exceeds_limit"], json!(true));
 }
 
-/// An approved reset cannot make such a call fit, so it does not bring the
-/// same question back: the retry tries the call once, and when it still does
+/// A question a build before 306 left open: an approved reset cannot make
+/// such a call fit, so it does not bring the same question back: the retry tries the call once, and when it still does
 /// not fit the turn fails (`over_limit`) with the figures and the remedies,
 /// asks nothing, and the session waits on its next input.
 #[tokio::test]
@@ -3386,6 +3378,14 @@ async fn an_approved_reset_of_a_call_over_the_whole_limit_does_not_ask_again() {
         res.awaiting_confirm.clone().unwrap(),
     );
     let _ = sent(&mut rx, theseus_protocol::notify::CONFIRM_REQUESTED);
+    // As a build before 306 asked it: its yes was a reset.
+    let mut old = r.core.kernel.action(&q).unwrap().unwrap();
+    old.proposal.as_mut().unwrap().args["call"]
+        .as_object_mut()
+        .unwrap()
+        .remove("raise");
+    let rec = theseus_store::NewRecord::json(theseus_store::kinds::ACTION, Some(&q), &old).unwrap();
+    r.core.store.append(&[rec.scoped(&old.session_id)]).unwrap();
     let ans = r
         .core
         .confirm_action(&q, true, None, "discord:zeroaltitude")
@@ -3458,22 +3458,18 @@ async fn failing_turn(core: &Arc<Core>, sid: &str, input: &str) -> anyhow::Error
         .expect_err("the turn fails")
 }
 
-/// 6g6's question, in its words: what the call reserves, the limit, what is
-/// held for calls whose cost is unknown, that a reset leaves it held, the
-/// remedies, and that approving does not ask again.
+/// 6g6's question, in its words: what the call could cost, what it may spend, what a call cut short may have cost, and
+/// what a yes gives.
 fn says_why_a_reset_will_not_do(reason: &str, needed: u64, limit: u64, held: u64) {
-    let dollars = crate::narrative::dollars;
+    let d = |m: u64| crate::owner_note::money(theseus_kernel::micros_to_usd(m));
     for part in [
-        format!("which reserves {}", dollars(needed)),
-        format!("Of its {} limit", dollars(limit)),
-        format!("{} is held for calls whose cost is unknown", dollars(held)),
-        "a reset leaves it held".to_string(),
+        format!("could cost up to {}", d(needed)),
+        format!("it may spend {}, with ", d(limit)),
         format!(
-            "Raise `[kernel] spend_limit_usd` above {}",
-            dollars(needed + held)
+            "up to {} in a call that was cut short, whose cost nobody knows",
+            d(held)
         ),
-        "lower `max_output_tokens` under `[profiles.".to_string(),
-        "does not ask again".to_string(),
+        "Go on lets it spend up to $12.00.".to_string(),
     ] {
         assert!(reason.contains(&part), "{part:?} in {reason:?}");
     }
@@ -3490,7 +3486,6 @@ fn says_why_a_reset_will_not_do(reason: &str, needed: u64, limit: u64, held: u64
 /// asks nothing, where the same question came back after every approval.
 #[tokio::test]
 async fn a_reset_that_cannot_free_what_is_held_unknown_asks_once_and_does_not_loop() {
-    use theseus_kernel::{ExecState, Wake};
     let r = rig_with(
         vec![
             Scripted::Fail(crate::provider::ProviderError::Truncated { elapsed_ms: 5 }),
@@ -3537,7 +3532,6 @@ async fn a_reset_that_cannot_free_what_is_held_unknown_asks_once_and_does_not_lo
     assert_eq!(asked.len(), 1, "asked once: {asked:?}");
     let req: theseus_protocol::ConfirmRequest = serde_json::from_value(asked[0].clone()).unwrap();
     says_why_a_reset_will_not_do(&req.reason, needed, b.limit_micros, held);
-    let dollars = crate::narrative::dollars;
     assert_eq!(r.core.pending_confirms(&sid).unwrap()[0].reason, req.reason);
     let rows = ledgered(&r, "budget.asked");
     assert_eq!(rows.len(), 1);
@@ -3550,51 +3544,21 @@ async fn a_reset_that_cannot_free_what_is_held_unknown_asks_once_and_does_not_lo
         json!(theseus_kernel::micros_to_usd(held))
     );
 
-    // An approved reset tries the call once more and, when it still does not
-    // fit, ends the turn instead of asking the same question again.
+    // His yes gives what it says, so the call goes out: no second question, and nothing reset.
     r.core
         .confirm_action(&q, true, None, "discord:zeroaltitude")
         .unwrap();
-    let err = r
-        .core
-        .continue_execution(&exec)
-        .await
-        .expect_err("the retry fails instead of asking");
-    let te = err
-        .downcast_ref::<crate::turn::TurnError>()
-        .unwrap_or_else(|| panic!("a turn failure: {err:#}"));
-    assert_eq!(te.class, "over_limit");
-    let why = format!("{:#}", te.source);
-    for part in [
-        "a reset cannot make it fit".to_string(),
-        format!("{} is held for calls whose cost is unknown", dollars(held)),
-        "and a reset leaves it held".to_string(),
-        format!(
-            "Raise `[kernel] spend_limit_usd` above {}",
-            dollars(needed + held)
-        ),
-    ] {
-        assert!(why.contains(&part), "{part:?} in {why:?}");
-    }
-    assert_eq!(r.fake.requests().len(), 1, "only the cut call ran");
+    let _ = r.core.continue_execution(&exec).await;
+    assert_eq!(r.fake.requests().len(), 2, "the waiting call ran");
     assert!(
         sent(&mut rx, theseus_protocol::notify::CONFIRM_REQUESTED).is_empty(),
         "no second question"
     );
     assert_eq!(ledgered(&r, "budget.asked").len(), 1);
-    let over = ledgered(&r, "budget.over_limit");
-    assert_eq!(over.len(), 1);
-    assert_eq!(
-        over[0]["held_usd"],
-        json!(theseus_kernel::micros_to_usd(held))
-    );
-    assert!(r.core.pending_confirms(&sid).unwrap().is_empty());
+    assert!(ledgered(&r, "budget.over_limit").is_empty());
     let e = r.core.kernel.execution(&exec).unwrap().unwrap();
-    assert_eq!(
-        (e.state, e.wake.clone(), e.budget.question.clone()),
-        (ExecState::Waiting, Some(Wake::Input), None)
-    );
-    // The held amount is still held: a reset does not release it.
+    assert_eq!((e.budget.limit_micros, e.budget.resets), (12_000_000, 0));
+    // The held amount is still held.
     assert_eq!(e.budget.held_unknown_micros, held);
 }
 
@@ -5573,8 +5537,12 @@ async fn the_budget_question_follows_the_same_rule() {
         (Some(true), Some(true))
     );
     let x = r.core.kernel.execution(&exec).unwrap().unwrap();
-    assert_eq!((x.budget.spent_micros, x.budget.resets), (0, 1));
-    assert_eq!(ledgered(&r, "budget.reset")[0]["by"], "the CLI");
+    assert_eq!((x.budget.limit_micros, x.budget.resets), (12_000_000, 0));
+    let raised = ledgered(&r, "budget.limit_changed");
+    assert_eq!(
+        (&raised[0]["by"], &raised[0]["why"]),
+        (&json!("the CLI"), &json!("owner_answer"))
+    );
 }
 
 // ---------------------------------------------------------------- should have asked (theseus-sgh)

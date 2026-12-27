@@ -8,8 +8,11 @@
 //!
 //! What still asks: every other reservation (an AWS hands group's), and a
 //! limit its opener or a place named (`Budget::pinned`: an MCP client's
-//! session, a place's ceiling). A task notifies when its parent does: its
-//! carve is pinned, but it is the parent's limit, divided.
+//! session, a place's ceiling). A task notifies when what it hangs from at
+//! the top does, however deep it is (build 306): its carve is pinned, but it
+//! is that limit, divided, and nobody named the figure. A sum the owner named
+//! is the core's to hold (`crate`'s caller, `turn/sum_step.rs`): there a call
+//! asks before it is planned, for the task and for all below it.
 //!
 //! **The hard multiple** (theseus-jse4): a limit that notifies still stops a
 //! stuck loop. At `KernelConfig::spend_hard_multiple` times it (`[kernel]
@@ -26,11 +29,11 @@ use crate::types::*;
 
 impl Kernel {
     /// Whether `e`'s spend limit notifies instead of asking: the config says
-    /// so, and its limit is the config's, or it is a task whose parent's is,
-    /// or whose parent is a routine (theseus-pvm5c): a run nobody is awake for
-    /// never waits on a question. The routine's month is held where the run is
-    /// carved from it (`routines.rs`), and a run still stops at the hard
-    /// multiple.
+    /// so, and its limit is the config's, or it is a task and what it hangs
+    /// from at the top has such a limit or is a routine (theseus-pvm5c): a run
+    /// nobody is awake for never waits on a question. The routine's month is
+    /// held where the run is carved from it (`routines.rs`), and a run still
+    /// stops at the hard multiple.
     pub fn overdraws(&self, e: &Execution) -> bool {
         if !self.config().spend_limit_notify {
             return false;
@@ -45,9 +48,22 @@ impl Kernel {
         }
     }
 
-    /// Whether the limit of a task under `parent` notifies, asked before the task is there (issue 163): the one rule for both.
+    /// Whether the limit of a task under `parent` notifies, asked before the task is there (issue 163): the one rule for
+    /// both. A task above it is a limit divided again, so the rule goes up to what is no task (build 306); a chain that
+    /// cannot be read to its top asks.
     pub fn task_overdraws(&self, parent: &Execution) -> bool {
-        self.config().spend_limit_notify && (!parent.budget.pinned || parent.is_routine())
+        if !self.config().spend_limit_notify {
+            return false;
+        }
+        let mut seen = std::collections::HashSet::from([parent.id.clone()]);
+        let mut top = parent.clone();
+        while let (Some(p), SessionKind::Task) = (top.parent.clone(), top.kind) {
+            match self.execution(&p) {
+                Ok(Some(above)) if seen.insert(p) => top = above,
+                _ => return false,
+            }
+        }
+        !top.budget.pinned || top.is_routine()
     }
 
     /// Whether a reservation for `tool` may pass `e`'s limit: a provider
@@ -65,8 +81,7 @@ impl Kernel {
     /// notifies counts the task's settled spend as its own (`carry`), and a
     /// provider call whose reservation would take any of them past its own
     /// multiple is refused, with that execution's figures, whether or not the
-    /// task itself notifies (a task of a task asks at its own limit, which may
-    /// be a thousand times the conversation's). What is in flight under that
+    /// task itself notifies. What is in flight under that
     /// execution counts: its own calls, and those of every task below it. What
     /// a task's carve holds is not a call in flight: it is spend as the task
     /// spends it, so a big carve does not stop the parent's own calls.
@@ -98,6 +113,20 @@ impl Kernel {
             at = above.parent;
         }
         Ok(())
+    }
+
+    /// What calls in flight hold of `e` and of every task below it, and apart from that what calls cut short there may have
+    /// cost, which nobody knows. No carve is in either (build 306): it is not spent and may never be, and a task that has not
+    /// begun holds one. Both are owed, so a sum is judged on them with what is spent.
+    pub fn owed(&self, e: &Execution) -> Owed {
+        let below = self.task_tree(&e.id).unwrap_or_default();
+        let all = || std::iter::once(e).chain(below.iter());
+        Owed {
+            in_flight: all()
+                .map(|x| calls_held(&x.budget))
+                .fold(0, Micros::saturating_add),
+            unknown: (all().map(|x| x.budget.held_unknown_micros)).fold(0, Micros::saturating_add),
+        }
     }
 
     /// What the tasks below `above` (but `except`, whose calls the caller
@@ -136,6 +165,19 @@ impl Kernel {
             needed: need,
             window_ms: self.limit_window_ms(x),
         })))
+    }
+}
+
+/// What an execution and the tasks below it owe besides what they have spent ([`Kernel::owed`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Owed {
+    pub in_flight: Micros,
+    pub unknown: Micros,
+}
+
+impl Owed {
+    pub fn total(self) -> Micros {
+        self.in_flight.saturating_add(self.unknown)
     }
 }
 

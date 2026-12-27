@@ -1,6 +1,7 @@
 //! A loop's provider call: the request it builds, the budget question, and what settles the call: the answer, the
 //! files it accepted or hid, and an overflowed or refused one.
 
+use super::budget_words::asker;
 use super::*;
 
 /// One attempt at the provider call, with the provider's substitution reading the call as it is
@@ -23,7 +24,7 @@ impl TurnRunner {
     pub(super) async fn call_model(
         &self,
         t: &mut Turn<'_>,
-        provider: &dyn Provider,
+        (provider, session): (&dyn Provider, &SessionRecord),
         compiled: &Compiled,
         i: u32,
     ) -> Result<Called> {
@@ -58,9 +59,15 @@ impl TurnRunner {
         if let Err(f) = self.self_reserved(t, reserve) {
             return Ok(Called::Failed(f));
         }
-        // A pursuit asks before it goes past its budget: a call that could is not made (issue 73).
+        // A sum he named is judged and the call reserved in one turn, so that two tasks cannot both take the last of it.
+        let one = Self::sum_turn(t)?;
+        // A pursuit asks before it goes past its budget: a call that could is not made (issue 73). So does a task under a
+        // sum of his (build 306).
         if Self::pursuit_would_pass(t, reserve) {
             return Ok(Called::PursuitSpent);
+        }
+        if let Some(p) = Self::sum_passed(t, reserve)? {
+            return Ok(Called::SumReached(Box::new(p), reserve));
         }
         // It never needs a confirm, so its plan, authorization, and dispatch
         // are one frame, with the loop's rows in front (theseus-qa0), and
@@ -117,6 +124,10 @@ impl TurnRunner {
                 }));
             }
         };
+        drop(one);
+        if i == 0 {
+            self.first_call_told(t, session, reserve)?;
+        }
         // The plan frame is durable: the new system blocks' syncs start now,
         // beside the request, not before it (theseus-nsp9l.4).
         Self::start_keeping(t);
@@ -321,16 +332,30 @@ impl TurnRunner {
         &self,
         t: &mut Turn<'_>,
         session: &SessionRecord,
-        needed: Micros,
-        available: Micros,
-        spent: Micros,
-        limit: Micros,
+        passed: Option<&crate::named_sum::Passed>,
+        (needed, available, spent, limit): (Micros, Micros, Micros, Micros),
     ) -> Result<()> {
         // A helper at its carve ends and reports; nobody answers its question.
         if helper_step::at_carve(t) {
             return Ok(());
         }
-        let call = Self::budget_call(t);
+        let mut call = Self::budget_call(t);
+        let kept = Kept::of(t.tc.kernel, t.tc.execution_id);
+        // Where a reset to $0 could not let the call go, what is asked is a raise that does (build 306).
+        let raise = match call["brake"].is_null() {
+            true => Self::raise_asked(t, passed, (needed, spent, limit), kept),
+            false => None,
+        };
+        let go_on = raise.as_ref().map(|r| micros_to_usd(r.to_micros));
+        if let Some(r) = &raise {
+            call["raise"] = json!(r);
+            let told = super::sum_step::small_key(t.tc.session_id);
+            t.tc.store.defer(theseus_store::NewRecord::json(
+                theseus_store::kinds::META,
+                Some(&told),
+                &true,
+            )?)?;
+        }
         let q =
             t.tc.kernel
                 .ask_budget_for(t.tc.guard, needed, call.clone())?;
@@ -349,20 +374,20 @@ impl TurnRunner {
             t.tc.posts.lock().unwrap().push(post);
         }
         let lifetime = session.cost_usd + t.cost.unwrap_or(0.0);
-        let who = match session.task {
-            Some(_) => format!("Task {}", crate::task::short(t.tc.session_id)),
-            None => "This session".to_string(),
-        };
-        let kept = Kept::of(t.tc.kernel, t.tc.execution_id);
+        let who = asker(session, raise.is_some());
         // `spent` is what the limit judged: a conversation's in its window (issue 75); the
         // question's words are the owner-locked card's, as they were.
         let question = budget_question(&who, spent, limit, needed, kept, &call);
+        let mut input = json!({"spent_usd": micros_to_usd(spent), "limit_usd": micros_to_usd(limit), "needed_usd": micros_to_usd(needed), "available_usd": micros_to_usd(available), "model": t.target.model});
+        if let Some(r) = &raise {
+            input["call"] = json!({"raise": r});
+        }
         let req = crate::rpc::offer(ConfirmRequest {
             correlation_id: q.correlation_id.clone(),
             session_id: t.tc.session_id.into(),
             execution_id: t.tc.execution_id.into(),
             tool: BUDGET_TOOL.into(),
-            input: json!({"spent_usd": micros_to_usd(spent), "limit_usd": micros_to_usd(limit), "needed_usd": micros_to_usd(needed), "available_usd": micros_to_usd(available), "model": t.target.model}),
+            input,
             resource: None,
             reason: question,
             by: OPERATOR.into(),
@@ -374,6 +399,7 @@ impl TurnRunner {
                 limit_usd: micros_to_usd(limit),
                 needed_usd: micros_to_usd(needed),
                 lifetime_usd: lifetime,
+                go_on_usd: go_on,
             }),
             task: crate::task::task_ref(session),
             change: None,

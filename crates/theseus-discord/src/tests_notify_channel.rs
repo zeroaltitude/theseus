@@ -442,3 +442,58 @@ async fn a_live_change_of_the_trusted_guild_stands_the_channel_down() {
     );
     r.stop();
 }
+
+/// Build 306: the reminders of one question are one message in the notify place, written over; its end says so there too, and
+/// another question's is another message.
+#[tokio::test]
+async fn a_questions_reminders_are_one_message_kept_up_to_date() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    let reminder = |q: &str, purpose: &str, text: &str, before: Option<&str>| {
+        let body = json!({"kind": "notice", "text": text, "quiet": true, "announce": true,
+            "purpose": purpose, "correlation_id": q, "waits": before});
+        r.core
+            .outbox
+            .to_operator(None, body)
+            .unwrap()
+            .correlation_id
+    };
+    let now = |text: &str| r.posted(notify).iter().any(|m| m.content.contains(text));
+    let first = reminder("act_a", "question_waiting", "⏳ waited 15 minutes", None);
+    until(&r, "waited 15 minutes", || now("waited 15 minutes")).await;
+    let second = reminder(
+        "act_a",
+        "question_waiting",
+        "⏳ waited 30 minutes",
+        Some(&first),
+    );
+    until(&r, "waited 30 minutes", || now("waited 30 minutes")).await;
+    reminder(
+        "act_b",
+        "question_waiting",
+        "⏳ another waited 15 minutes",
+        None,
+    );
+    until(&r, "another waited", || now("another waited")).await;
+    reminder(
+        "act_a",
+        "question_over",
+        "-# No longer waiting",
+        Some(&second),
+    );
+    until(&r, "No longer waiting", || now("No longer waiting")).await;
+    let said: Vec<String> = (r.posted(notify).into_iter())
+        .map(|m| m.content)
+        .filter(|c| c.contains("waited") || c.contains("waiting"))
+        .collect();
+    assert_eq!(
+        said,
+        ["-# No longer waiting", "⏳ another waited 15 minutes"],
+        "one each"
+    );
+    assert!(!r
+        .posted(ANA_DM)
+        .iter()
+        .any(|m| m.content.contains("waited")));
+    r.stop();
+}

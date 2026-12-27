@@ -192,7 +192,7 @@ impl Core {
 
     /// `task_hold`'s read and writes, inside the execution's frame: whether it
     /// changed anything.
-    fn hold_in_frame(
+    pub(super) fn hold_in_frame(
         &self,
         k: &theseus_kernel::Kernel,
         id: &str,

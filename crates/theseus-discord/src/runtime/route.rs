@@ -175,6 +175,9 @@ impl Shared {
         if r.user_id.get() == self.bot_id() {
             return;
         }
+        if let Some(g) = r.guild_id {
+            self.know_made_place(r.channel_id.get(), g.get()).await;
+        }
         if self.task_reaction(&r).await {
             return;
         }

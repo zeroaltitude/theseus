@@ -41,6 +41,9 @@ pub(crate) fn card_buttons(req: &theseus_protocol::ConfirmRequest, q: &str) -> B
     {
         return Buttons::Decline(q.to_string());
     }
+    if req.budget.as_ref().is_some_and(|b| b.go_on_usd.is_some()) {
+        return Buttons::GoOn(q.to_string(), req.task.is_some());
+    }
     if req.change.is_some() {
         Buttons::Accept(q.to_string())
     } else if let Some(o) = &req.grant_offer {

@@ -274,7 +274,7 @@ pub fn activity(v: &WorkView, kids: &[&WorkView], now_ms: u64, clock: fn(u64) ->
         .filter(|c| !c.is_empty())
     });
     let mut parts = Vec::new();
-    if v.paused {
+    if v.at_rest() {
         parts.push("paused".to_string());
     }
     parts.push(s);

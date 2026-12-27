@@ -27,6 +27,7 @@ impl TurnRunner {
         t.retry_over_limit = settled.iter().any(|a| {
             a.tool == BUDGET_TOOL
                 && a.state == ActionState::Succeeded
+                && crate::named_sum::Raise::of_question(a).is_none()
                 && a.proposal.as_ref().is_some_and(|p| {
                     let needed = p.args["needed_micros"].as_u64().unwrap_or(0);
                     t.tc.kernel

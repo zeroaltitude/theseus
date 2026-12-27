@@ -241,6 +241,7 @@ impl Shared {
             *d.wanted.lock().unwrap() = None;
         }
         self.register_task_homes();
+        self.check_live_places();
         ready(self);
         self.want_notify_channel();
     }
@@ -617,6 +618,14 @@ impl Shared {
             guild: bits.guild,
             ceiling: bits.ceiling,
         });
+        // A task's work id is its session's, by another name.
+        let task = session.replacen("ses_", "exe_", 1);
+        self.remember_post(
+            (&task, session),
+            post,
+            &parent,
+            class == PlaceClass::Private,
+        );
         if let Err(e) = self
             .core
             .outbox

@@ -78,6 +78,8 @@ pub enum Buttons {
     Keep,
     /// Approve and Decline for this correlation id.
     Confirm(String),
+    /// Go on, and Stop for a task (Decline for a conversation), for a budget question that a raise answers (build 306).
+    GoOn(String, bool),
     /// Decline alone, for a question the daemon offers no yes to: one that
     /// takes a value, which no button carries (a secret to keep, issue 29).
     Decline(String),
@@ -1007,6 +1009,24 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
             Route::Dm { place, .. } => format!("For {place}. "),
             _ => String::new(),
         };
+        // A raise is the answer, and its words say what each button does (build 306).
+        if let Some(to) = b.go_on_usd {
+            return CardText {
+                content: format!(
+                    "{BUDGET_ASK}{}\n-# {asked_for}{}",
+                    clip(&req.reason, 700),
+                    also.trim_start()
+                )
+                .trim_end_matches("\n-# ")
+                .to_string(),
+                line: match req.input["call"]["raise"]["above"].as_str() {
+                    Some(t) => format!("\"{t}\" may spend up to {}", dollars(to)),
+                    None => format!("{task}it may spend up to {}", dollars(to)),
+                },
+                budget: true,
+                more: Vec::new(),
+            };
+        }
         return CardText {
             content: format!(
                 "{BUDGET_ASK}{}\n-# {asked_for}Approve resets its spend to $0 and the waiting \
@@ -1080,6 +1100,8 @@ pub fn settled(closed: &Closed, line: &str, budget: bool) -> String {
         "approved" if !note.is_empty() => format!("✅ **Approved** by {by}, {note} · {line}"),
         "approved" => format!("✅ **Approved** by {by} · {line}"),
         "answered" | "asked_expired" => ask::settled(closed, line),
+        // The task it belongs to works elsewhere now, and its card went with it.
+        "moved" => format!("↪️ **Moved**: answer it in {note} · {line}"),
         "withdrawn" => format!("↩️ **Withdrawn**: {note} · {line}"),
         "ended" => format!("⏹️ **Closed**: the session's work ended · {line}"),
         // `/stop` (W1): the question closed, and the conversation goes on.

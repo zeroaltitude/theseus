@@ -251,6 +251,14 @@ struct Write {
     ping: bool,
 }
 
+/// The question whose reminder `body` is, or its end.
+fn waits_of(body: &Value) -> Option<&str> {
+    let purpose = body["purpose"].as_str()?;
+    matches!(purpose, "question_waiting" | "question_over")
+        .then(|| body["correlation_id"].as_str())
+        .flatten()
+}
+
 /// Whether `w` is a question waiting on the owner: a card with an answer's
 /// buttons, the needs-you post, a V2 question card, or the burst summary that
 /// says how many wait. The ping window does not hold these back.
@@ -258,6 +266,7 @@ fn asks(w: &Write) -> bool {
     matches!(
         w.buttons,
         Buttons::Confirm(_)
+            | Buttons::GoOn(..)
             | Buttons::Decline(_)
             | Buttons::KeepForm(_)
             | Buttons::Card(..)
@@ -996,6 +1005,11 @@ impl Lane {
                     Event::Note
                 };
                 let mut w = text(t, format!("note:{corr}"), channel, reply_to, event);
+                // A question's reminders are one message, written over (build 306).
+                if let Some(q) = waits_of(&body) {
+                    w.key = format!("waits:{q}");
+                    self.find_reminder(&w.key, body["waits"].as_str());
+                }
                 if met {
                     let answers = crate::runtime::horizon_answers(&body);
                     if !answers.is_empty() {
@@ -1391,6 +1405,21 @@ impl Lane {
             .iter()
             .find(|a| kind_of(a) == "settle" && body_of(a)["question"] == question)
             .and_then(|a| serde_json::from_value(body_of(a)["closed"].clone()).ok())
+    }
+
+    /// The message of a question's reminder, by the post `before` that wrote it last, when this lane has lost it (a restart).
+    fn find_reminder(&mut self, key: &str, before: Option<&str>) {
+        if self.msgs.contains_key(key) {
+            return;
+        }
+        let post = before.and_then(|b| self.shared.core.kernel.outbox_action(b).ok().flatten());
+        let detail = post.and_then(|a| a.detail).unwrap_or_default();
+        let m = &detail["messages"][0];
+        let id = |k: &str| m[k].as_str().and_then(|s| s.parse::<u64>().ok());
+        if let (Some(channel), Some(message)) = (id("channel"), id("id")) {
+            self.touch(key);
+            self.msgs.insert(key.to_string(), (channel, message));
+        }
     }
 
     /// How a card's question closed: each message its card posted, edited,
@@ -1836,7 +1865,8 @@ impl Lane {
         }
         // Words of his own conversations, and buttons that count from a private place alone: a shared notify place
         // gets none of them (build 304).
-        let his = body["kind"] == "jev_notice" || body["pursuit"].is_string();
+        let his =
+            body["kind"] == "jev_notice" || body["pursuit"].is_string() || waits_of(body).is_some();
         if his && !self.notices_private(dm.0, &dm.1) {
             return dm;
         }
@@ -2114,7 +2144,7 @@ impl Lane {
             LedgerKind::DiscordMessageOut,
             None,
             json!({"place": self.label, "target": self.target, "message_id": m.id.to_string(), "channel": channel.to_string(), "part": key, "ping": ping, "held": wants && !ping,
-                   "chars": content.chars().count(), "buttons": matches!(buttons, Buttons::Confirm(_) | Buttons::Decline(_) | Buttons::Accept(_)),
+                   "chars": content.chars().count(), "buttons": matches!(buttons, Buttons::Confirm(_) | Buttons::GoOn(..) | Buttons::Decline(_) | Buttons::Accept(_)),
                    "menu": matches!(buttons, Buttons::ShouldHaveAsked(_)), "mentions": mentioned}),
         );
         Ok((m.id.get(), m.content))

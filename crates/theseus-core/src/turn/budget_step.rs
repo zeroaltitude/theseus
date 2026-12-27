@@ -88,18 +88,29 @@ impl TurnRunner {
             return Ok(());
         };
         let window_ms = k.limit_window_ms(&e);
-        let text = spend_notice(
-            &Self::who(t),
-            Crossing {
-                spent,
-                limit,
-                multiple,
-                window_ms,
-                hard: k.config().spend_hard_multiple,
-            },
-            t.tc.session_id,
-        );
-        let posted = self.notice(t, &text)?;
+        let crossing = Crossing {
+            spent,
+            limit,
+            multiple,
+            window_ms,
+            hard: k.config().spend_hard_multiple,
+        };
+        // A task's budget is told where a pursuit's is, his notify place, with Stop under it (build 306).
+        let to_him = self.tells_him(t);
+        let (text, posted) = match to_him {
+            true => {
+                let short = crate::task::short(t.tc.session_id);
+                let text =
+                    sum_step::task_spent_words(&Self::called(t, t.tc.session_id), &short, crossing);
+                let posted = Self::task_told(t, &text)?;
+                (text, posted)
+            }
+            false => {
+                let text = spend_notice(&Self::who(t), crossing, t.tc.session_id);
+                let posted = self.notice(t, &text)?;
+                (text, posted)
+            }
+        };
         t.record(&SpendReached {
             spent,
             limit,
@@ -196,7 +207,13 @@ impl TurnRunner {
             .get_session::<crate::session::SessionRecord>(sid)
             .ok())
         .flatten()
-        .and_then(|r| r.label.or(r.title));
+        .and_then(|r| {
+            if t.tc.task.is_some() {
+                r.title.or(r.label)
+            } else {
+                r.label.or(r.title)
+            }
+        });
         let (kind, short) = match t.tc.task {
             Some(_) => ("task", crate::task::short(sid)),
             None => ("conversation", crate::narrative::short(sid)),
@@ -259,7 +276,7 @@ impl TurnRunner {
                 .get_session::<crate::session::SessionRecord>(t.tc.session_id)
                 .ok()
                 .flatten()
-                .and_then(|r| r.label.or(r.title))
+                .and_then(|r| r.title.or(r.label))
                 .map_or_else(|| "This task".to_string(), |n| format!("*{n}*")),
             None => "This conversation".to_string(),
         }

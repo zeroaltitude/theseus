@@ -558,6 +558,7 @@ impl Shared {
         // The announcement channel, once the places stand: a new trusted guild
         // (a server move) drops the old one's and looks in the new (issue 122).
         self.want_notify_channel();
+        self.check_live_places();
         let guilds = guilds::guild_ids(new).unwrap_or_default();
         self.refresh_bot_roles(&guilds).await;
         self.board.update(|s| {

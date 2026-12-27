@@ -734,15 +734,16 @@ async fn an_archived_index_card_still_takes_its_final_tag() {
     .await;
 }
 
-/// A message in an index card starts nothing and is answered by a line.
+/// A message in an index card starts nothing and is answered by a line, which knows that the task is over (build 306).
 async fn a_message_in_the_card_starts_nothing(r: &Rig, card: u64, link: &str) {
     let before = r.ledger("discord.message.in").len();
     let sessions = r.core.kernel.tasks(None).unwrap().len();
     r.say((ANA, "ana"), Some(card), "hello card");
     until(r, "the pointer line", || {
         r.posted(card).iter().any(|m| {
-            m.content
-                .contains(&format!("-# This task works in {link}."))
+            m.content.contains(&format!(
+                "-# This task is over: it is done. It worked in {link}. Write in "
+            ))
         })
     })
     .await;

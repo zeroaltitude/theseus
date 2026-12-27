@@ -105,6 +105,8 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   anyway, `KernelError::HardStop`, nothing written (theseus-jse4); a task's call is held to every execution above it
   that notifies as well, since its own limit may be past its parent's, and a task's carve is not a call in flight
   (`calls_held`). Tests: `tests_overdraw.rs`.
+  Since build 306 a task's limit notifies as what it hangs from at the top does, at every depth (`task_overdraws` walks
+  up), and `Kernel::in_flight` is what calls under way hold of an execution and all below it, no carve among it.
 - `task_limit.rs` (issue 90): `Kernel::change_task_limit`, a running task's budget raised or lowered in one frame: the
   task's limit, its parent's carve (what the task can still spend), and one `budget.limit_changed` row (old and new
   limit, `by`, the carve before and after). Under a limit that asks a raise needs the parent's room; a cut below the
@@ -142,7 +144,9 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   (`reset_budget`) resumes it, spend kept and window empty. Only `PROVIDER_TOOL` counts: an AWS hand and a task's carve
   never, and a task's carry to its parent adds nothing **to the day's total**. The core holds its own calls with `hold_call`/`Hold` (or by
   amount, `settle_part`), books late costs (`book`), and seeds the day at the start (`seed`: spend, the refusal's time,
-  the warned level). `budget_question.rs` is the budget question, moved out of kernel.rs whole. Tests:
+  the warned level). `budget_question.rs` is the budget question, moved out of kernel.rs whole;
+  its yes is a reset (`reset_budget`), or, where `args.call.raise` says so, a raise of the limit it names, the asker's or one
+  above it (`raise_for`, build 306); `questions_let_go` withdraws those nothing stops any more, after a raise and at a start. Tests:
   `tests_day_ceiling.rs` (stop), `tests_runaway.rs` (notify, the runaway line, the brake).
 - `spool.rs` (completions on disk, one sync each: a start finishes a rename a crash cut short, and takes a
   completion its action settled already as a no-op, theseus-yxiv), `redact.rs` (a job's output copy: the cap and

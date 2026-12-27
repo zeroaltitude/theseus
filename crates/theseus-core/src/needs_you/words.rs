@@ -116,7 +116,13 @@ pub fn words(asked: Option<String>, req: &ConfirmRequest, who: &str) -> (Questio
                     d(b.spent_usd),
                     d(b.limit_usd)
                 ),
-                "Yes resets its spend to $0 and the call runs.".into(),
+                match (b.go_on_usd, req.task.is_some()) {
+                    (None, _) => "Yes resets its spend to $0 and the call runs.".into(),
+                    (Some(to), true) => {
+                        format!("Yes lets it spend up to {}; no stops the task.", d(to))
+                    }
+                    (Some(to), false) => format!("Yes lets it spend up to {}.", d(to)),
+                },
             )
         }
         QuestionKind::Change => Words::of(
@@ -218,6 +224,7 @@ mod tests {
             limit_usd: 10.0,
             needed_usd: 4.0,
             lifetime_usd: 12.0,
+            go_on_usd: None,
         });
         spend.tool = theseus_kernel::BUDGET_TOOL.into();
         let (kind, w) = words(None, &spend, "task 7f3a2c");

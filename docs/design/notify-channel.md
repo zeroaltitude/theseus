@@ -117,6 +117,17 @@ Unchanged, in the DM:
 The borderline cases, with the reading applied, are listed on issue 100. The owner corrects any of them with one
 line: the kind's head, or the post's `announce` key.
 
+## A question that waits (build 306)
+
+The reminder that a question waits for the owner's answer (`rpc/question_waits.rs`), a self build's included, says
+`"announce": true`: his notify place, and his DM where he has none. The card he answers stays where it is, and the
+reminder links to it. It says who waits, how long, and for what in a few words, never the call's whole text.
+
+- **When:** at one life of a question (`[kernel] confirm_ttl_secs`, 15 minutes), at two, and then once an hour.
+- **One message a question.** Each reminder writes over the one before it: the courier knows it by its key
+  (`waits:<question>`), and after a restart by the post before, which the body names (`waits`). When the question is
+  over the same message says so.
+
 ## Jev's flagged call, and a task's budget (issue 105, build 304)
 
 A flagged-call notice (`jev_notice`) says `"announce": true` whatever ran the call. Issue 105 moved those of a task and the

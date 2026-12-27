@@ -111,9 +111,11 @@ export function cardFacts(r: OpsRow, now: number): CardFacts {
   const cost = v?.cost ?? (info ? { spent_usd: info.spent_usd, limit_usd: info.limit_usd } : undefined)
   const q = v?.question
   const isTask = r.kind === 'task'
+  // A pursuit held on its own question waits for him: it is not paused by him.
+  const held = r.paused && (r.column !== 'needs' || q != null || done)
   return {
-    pill: r.paused ? '⏸ paused' : r.state ?? '—',
-    paused: r.paused,
+    pill: held ? '⏸ paused' : r.state ?? '—',
+    paused: held,
     title: fullName(r),
     href: r.sessionId ? `/session/${r.sessionId}` : undefined,
     place: r.place,
@@ -128,7 +130,8 @@ export function cardFacts(r: OpsRow, now: number): CardFacts {
     activity: ago(r.activityMs, now),
     waitsOn: living && info?.waiting_on ? `waits on ${info.waiting_on}` : undefined,
     open: r.sessionId ? (living ? 'open · join' : 'open') : undefined,
-    pause: isTask && living && r.column !== 'needs' && r.column !== 'scheduled' ? (r.paused ? 'Resume' : 'Pause') : undefined,
+    // A held task that waits for an answer is let go on from here too: that is the answer.
+    pause: isTask && living && (r.column !== 'needs' || r.paused) && r.column !== 'scheduled' ? (r.paused ? 'Resume' : 'Pause') : undefined,
     stop: isTask && living ? 'Stop' : undefined,
     approvals: r.column === 'needs' && !done,
     question: r.column === 'needs' && q ? `${q.prompt}${q.choices?.length ? ` · ${q.choices.join(' · ')}` : ''}` : undefined,

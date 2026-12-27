@@ -104,6 +104,7 @@ fn exec(
         wake_at_ms: wake_at,
         dismissed: false,
         retry_of: None,
+        asks: None,
         cleared_at_ms: None,
         shelf: None,
         attention: Attention {
@@ -393,4 +394,46 @@ fn a_task_is_joinable_until_it_ends() {
         super::task_redirect_line("Sound the north channel", "a1b2c3", "the task is over"),
         "[Written to the task “Sound the north channel” (…a1b2c3), and the task is over] "
     );
+}
+
+/// Build 306: a task held on a question of its own needs him and says what for, in both views; one he paused himself is at
+/// rest, and one he paused while a card stood open still reads paused.
+#[test]
+fn a_held_task_that_asks_needs_him_and_a_paused_one_does_not() {
+    let held = Some(WaitingOn::DueAt {
+        at_ms: crate::task_pause::PAUSED_AT_MS,
+    });
+    let mut x = exec(
+        SessionKind::Task,
+        "waiting",
+        held,
+        vec![],
+        0,
+        None,
+        None,
+        None,
+    );
+    assert_eq!(x.attention.label, "⏸ paused by you");
+    x.asks = Some("it has spent $9.10 of the $9.00 you allowed it. Go on lets it spend up to $19.00; Stop ends it.".into());
+    x.attention = attention(&x, &utc_hm);
+    let words = "waits on you: it has spent $9.10 of the $9.00 you allowed it";
+    assert_eq!(
+        (x.attention.level, x.attention.label.as_str()),
+        (Level::NeedsYou, words)
+    );
+    let mut w = WorkView::from_execution(&x);
+    assert_eq!(attention_of(&w).label, words);
+    assert!(w.state == crate::work::WorkState::NeedsYou && w.paused && !w.at_rest());
+    let q = WorkView::from_execution(&exec(
+        SessionKind::Task,
+        "waiting",
+        None,
+        vec![budget_ask()],
+        0,
+        None,
+        None,
+        None,
+    ));
+    w.question = q.question;
+    assert!(w.at_rest(), "he paused it with a card open");
 }

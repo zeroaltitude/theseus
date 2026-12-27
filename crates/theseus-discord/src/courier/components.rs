@@ -10,6 +10,7 @@ use crate::runtime::{asked_controls, confirm_buttons, consent};
 pub(super) fn of(buttons: &Buttons) -> Vec<Component> {
     match buttons {
         Buttons::Confirm(corr) => confirm_buttons(corr),
+        Buttons::GoOn(corr, task) => crate::runtime::pursuit_press::go_on_buttons(corr, *task),
         Buttons::Decline(corr) => crate::runtime::decline_buttons(corr),
         Buttons::KeepForm(corr) => crate::runtime::keep_form::buttons(corr),
         Buttons::Ask(corr, choices) => crate::runtime::ask_buttons(corr, choices),

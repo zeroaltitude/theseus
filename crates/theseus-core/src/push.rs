@@ -139,6 +139,7 @@ pub fn view(
             .min(),
         dismissed: e.dismissal().is_some(),
         retry_of: e.retry_of.clone(),
+        asks: None,
         cleared_at_ms: None,
         shelf: None,
         attention: Attention {
@@ -147,6 +148,20 @@ pub fn view(
             since_ms: at_ms,
         },
     };
+    v.attention = attention(&v, &hm);
+    v
+}
+
+/// [`view`], with what a held pursuit asks its owner (build 306): it reads the pursuit's record, of a held task alone.
+pub fn view_asking(
+    store: &crate::store::Store,
+    e: &Execution,
+    pending: Vec<PendingConfirm>,
+    parent_session_id: Option<String>,
+    (position, at_ms): (u64, u64),
+) -> ExecutionView {
+    let mut v = view(e, pending, parent_session_id, position, at_ms);
+    v.asks = crate::pursuit::asks(store, e);
     v.attention = attention(&v, &hm);
     v
 }
@@ -634,8 +649,9 @@ impl Push {
             .execution_at(rec.execution_id.as_deref()?)
             .ok()??;
         let parent = parent_session(core, &e);
+        let asks = crate::pursuit::asks(&core.store, &e);
         let mut b = self.board.lock().unwrap();
-        b.load(pos, &e, parent)
+        b.load(pos, &e, parent, asks)
     }
 
     /// An execution's work view: the board's, else one made from the store (`WorkBoard::view_from_store`), for a task that

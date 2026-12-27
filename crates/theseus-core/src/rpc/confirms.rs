@@ -182,6 +182,14 @@ impl Core {
         let needed = usd(b.question_needs_micros);
         // What the limit counts: a conversation's spend in its window (issue 75).
         let spent = self.kernel.limit_spent(&e);
+        let call = (q.proposal.as_ref())
+            .map(|p| p.args["call"].clone())
+            .unwrap_or_default();
+        let raise = crate::named_sum::Raise::of_call(&call);
+        let mut input = json!({"spent_usd": usd(spent), "limit_usd": usd(b.limit_micros), "needed_usd": needed});
+        if let Some(r) = &raise {
+            input["call"] = json!({"raise": r});
+        }
         Some(super::answer::offer(ConfirmRequest {
             needs_proof: false,
             needs_fresh_proof: false,
@@ -191,13 +199,10 @@ impl Core {
             execution_id: e.id.clone(),
             turn_id: budget_turn(q),
             tool: BUDGET_TOOL.into(),
-            input: json!({"spent_usd": usd(spent), "limit_usd": usd(b.limit_micros), "needed_usd": needed}),
+            input,
             resource: None,
             reason: crate::turn::budget_question(
-                &match &session.task {
-                    Some(_) => format!("Task {}", crate::task::short(&session.session_id)),
-                    None => "This session".to_string(),
-                },
+                &crate::turn::asker(session, raise.is_some()),
                 spent,
                 b.limit_micros,
                 b.question_needs_micros,
@@ -205,10 +210,7 @@ impl Core {
                     reserved: b.reserved_micros,
                     unknown: b.held_unknown_micros,
                 },
-                &q.proposal
-                    .as_ref()
-                    .map(|p| p.args["call"].clone())
-                    .unwrap_or_default(),
+                &call,
             ),
             by: OPERATOR.into(),
             requested_at_ms: q.planned_at_ms,
@@ -219,6 +221,7 @@ impl Core {
                 limit_usd: usd(b.limit_micros),
                 needed_usd: needed,
                 lifetime_usd: session.cost_usd,
+                go_on_usd: raise.map(|r| usd(r.to_micros)),
             }),
             task: crate::task::task_ref(session),
             change: None,
@@ -744,6 +747,7 @@ impl Core {
         if let Err(e) = self.outbox.closed(question, how) {
             tracing::warn!(error = %format!("{e:#}"), question, "the card's settle was not written");
         }
+        self.wait_over(question);
     }
 
     /// The driver's tick (theseus-830): the questions are read once after
@@ -1105,6 +1109,11 @@ impl Core {
         via: &str,
     ) -> Result<theseus_protocol::ActionConfirmResult> {
         let correlation_id = q.correlation_id.as_str();
+        let raise = crate::named_sum::Raise::of_question(q);
+        if let Some(r) = raise.as_ref().filter(|_| approve) {
+            return self.answer_raise(q, r, note, by, via);
+        }
+        let stops = raise.is_some_and(|r| r.task);
         // The answer and its row in one frame, a kernel transaction, as a
         // tool call's answer is (theseus-jj9f).
         let fact = fact::answer::BudgetAnswered {
@@ -1113,10 +1122,7 @@ impl Core {
             note,
             by,
             via,
-            option: Some(super::answer::option_id(
-                theseus_protocol::work::QuestionKind::Budget,
-                approve,
-            )),
+            option: Some(super::answer::budget_option(q, approve)),
         };
         let answered = fact::row(&fact, Some(&q.session_id), None)?;
         let reset = self.kernel.frame(&[&q.execution_id], |k| {
@@ -1126,12 +1132,19 @@ impl Core {
                     k.decline_action(
                         correlation_id,
                         by,
-                        note.unwrap_or("the operator declined the reset"),
+                        note.unwrap_or(match stops {
+                            true => "the operator stopped the task",
+                            false => "the operator declined the reset",
+                        }),
                     )?;
                     None
                 }
             };
             k.stage(std::slice::from_ref(&answered))?;
+            if stops {
+                // His word outlives this process: a start ends the task if this one does not come to it.
+                k.stage(&[stop_intent(&q.execution_id, by)?])?;
+            }
             Ok(reset)
         })?;
         let rec = self.session_rec(&q.session_id);
@@ -1145,13 +1158,21 @@ impl Core {
                     .as_ref()
                     .is_some_and(|p| !p.args["call"]["brake"].is_null()),
             }),
+            None if stops => self.stop_asker(&q.execution_id, by),
             None => rec.record(&fact::answer::ResetDeclined { by }),
         }
         // Its row rode in the answer's frame.
         rec.announce(&fact);
         self.card_closed(
             correlation_id,
-            Closed::new(if approve { "approved" } else { "declined" }, Some(by)),
+            Closed::new(
+                match (approve, stops) {
+                    (true, _) => "approved",
+                    (false, true) => "stopped",
+                    (false, false) => "declined",
+                },
+                Some(by),
+            ),
         );
         self.admission.notify_waiters();
         Ok(theseus_protocol::ActionConfirmResult {
@@ -1161,6 +1182,123 @@ impl Core {
             execution_id: q.execution_id.clone(),
             resumes: approve,
         })
+    }
+
+    /// His yes to a raise (build 306): the figure he read, in one frame with his answer and, for a sum of his, the record that
+    /// says so, under that task's lock as each of its writers holds it.
+    fn answer_raise(
+        &self,
+        q: &theseus_kernel::Action,
+        r: &crate::named_sum::Raise,
+        note: Option<&str>,
+        by: &str,
+        via: &str,
+    ) -> Result<theseus_protocol::ActionConfirmResult> {
+        let correlation_id = q.correlation_id.as_str();
+        let fact = fact::answer::BudgetAnswered {
+            question: q,
+            approve: true,
+            note,
+            by,
+            via,
+            option: Some(super::answer::budget_option(q, true)),
+        };
+        let mut more = vec![fact::row(&fact, Some(&q.session_id), None)?];
+        let _lock = self.store.lock_task(&crate::task_graph::id_from(&r.of));
+        let of = self
+            .kernel
+            .execution(&r.of)?
+            .ok_or_else(|| anyhow::anyhow!("{} is not there any more", r.of))?;
+        // A pursuit's own budget follows its task's limit whoever asked, and one that waits for the same money goes on too.
+        let p = crate::pursuit::read(&self.store, &of.session_id)?.filter(|p| p.is_open());
+        let pursued = p.is_some();
+        let waits = p.is_some_and(|p| p.asked_for.as_deref() == Some("budget"));
+        if r.his || pursued {
+            more.extend(crate::named_sum::set(
+                &self.store,
+                &of.session_id,
+                r.to_micros,
+            )?);
+        }
+        self.kernel
+            .raise_for(correlation_id, (&r.of, r.to_micros), by, more)?;
+        if waits {
+            self.kernel
+                .frame(&[&r.of], |k| self.hold_in_frame(k, &r.of, false, by))?;
+        }
+        let rec = self.session_rec(&q.session_id);
+        rec.record(&fact::answer::SpendRaised {
+            by,
+            to: r.to_micros,
+            above: r.above.as_deref(),
+        });
+        rec.announce(&fact);
+        self.card_closed(correlation_id, Closed::new("approved", Some(by)));
+        self.admission.notify_waiters();
+        Ok(theseus_protocol::ActionConfirmResult {
+            correlation_id: correlation_id.into(),
+            approved: true,
+            session_id: q.session_id.clone(),
+            execution_id: q.execution_id.clone(),
+            resumes: true,
+        })
+    }
+
+    /// His no to a task's raise ends the task, off this path: a cancel waits for what it stops.
+    fn stop_asker(&self, execution_id: &str, by: &str) {
+        let Some(core) = self.tools.jobs.core() else {
+            return;
+        };
+        let (id, by) = (execution_id.to_string(), by.to_string());
+        tokio::spawn(async move { core.stopped_by_him(&id, &by).await });
+    }
+}
+
+impl Core {
+    /// End the task he stopped at its budget's card. The intent, written with his answer, goes once the task has ended.
+    async fn stopped_by_him(self: &std::sync::Arc<Self>, id: &str, by: &str) {
+        let open =
+            (self.kernel.execution(id).ok().flatten()).is_some_and(|e| !e.state.is_terminal());
+        if open {
+            if let Err(e) = self.cancel_execution(id, by).await {
+                tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a task its owner stopped was not ended");
+                return;
+            }
+        }
+        if let Err(e) = self.store.delete_meta(&format!("{STOP_PREFIX}{id}")) {
+            tracing::warn!(error = %format!("{e:#}"), execution_id = %id, "a stop's intent was not cleared");
+        }
+    }
+
+    /// What the driver sees to at a start before its first continuation: the tasks he had stopped end first (build 306).
+    pub(crate) async fn before_any_step(self: &std::sync::Arc<Self>) {
+        self.stops_left().await;
+        self.plans_settled().await;
+    }
+
+    /// The tasks he stopped at their budget's card that an earlier process did not come to end. The driver ends them before it
+    /// lets any continuation go, so none of them takes another step.
+    pub(crate) async fn stops_left(self: &std::sync::Arc<Self>) {
+        let left = theseus_store::blocking(|| {
+            theseus_store::Store::latest_with_prefix(
+                self.store.inner().as_ref(),
+                theseus_store::kinds::META,
+                STOP_PREFIX,
+            )
+        });
+        let left = match left {
+            Ok(records) => records,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the tasks he stopped were not read");
+                return;
+            }
+        };
+        for r in left {
+            let id = (r.key.as_deref()).and_then(|k| k.strip_prefix(STOP_PREFIX));
+            if let (Some(id), Ok(by)) = (id, r.decode::<String>()) {
+                self.stopped_by_him(id, &by).await;
+            }
+        }
     }
 }
 
@@ -1430,4 +1568,15 @@ pub(super) fn call_of(
 pub(crate) fn budget_turn(q: &Action) -> Option<String> {
     let turn = q.proposal.as_ref()?.args["call"]["turn_id"].as_str();
     turn.map(String::from)
+}
+
+/// The META family of his Stop at a budget's card, by the task's execution, until the task has ended.
+const STOP_PREFIX: &str = "task.stop.";
+
+fn stop_intent(execution_id: &str, by: &str) -> Result<theseus_store::NewRecord> {
+    theseus_store::NewRecord::json(
+        theseus_store::kinds::META,
+        Some(&format!("{STOP_PREFIX}{execution_id}")),
+        &by,
+    )
 }

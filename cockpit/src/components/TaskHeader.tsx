@@ -35,7 +35,7 @@ export function TaskHeader({ s, task, view, parentTitle, lastTurn, tabs = [] }: 
       </Link>
       <span className="min-w-0 truncate text-[13px] font-medium text-ink">⚙ {task.title}</span>
       <StatePill state={view?.state ?? s.execution_state} />
-      {view?.paused && <Pill tone="wait" title="held by the owner: resume lets it go on">⏸ paused</Pill>}
+      {view?.paused && (view.state !== 'needs_you' || view.question) && <Pill tone="wait" title="held by the owner: resume lets it go on">⏸ paused</Pill>}
       {line && <span className="num text-[11.5px] text-ink" data-testid="progress-line">{line}</span>}
       {view?.doing && <span className="num truncate text-[11.5px] text-ink-dim">{view.doing.label}</span>}
       <span className="num text-[11.5px] text-money">{usd(s.cost_usd)}{s.limit_usd != null ? ` / ${usd(s.limit_usd)}` : ''}</span>

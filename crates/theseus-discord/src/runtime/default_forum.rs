@@ -186,6 +186,12 @@ struct Record {
     wanted: String,
 }
 
+/// The forum as it was found last.
+pub(super) fn recorded(store: &theseus_core::store::Store) -> Option<u64> {
+    let r: Option<Record> = store.get_meta(RECORD_KEY).ok().flatten();
+    r.map(|r| r.channel)
+}
+
 /// A Discord id: 15 to 21 digits.
 fn is_id(s: &str) -> bool {
     (15..=21).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_digit())
@@ -477,10 +483,21 @@ impl Place {
         } else {
             format!("-# This task works in {link}.")
         };
-        let http = self.shared.http.clone();
+        let shared = self.shared.clone();
+        let (owner, by) = (
+            shared.is_owner(m.author_id),
+            format!("discord:{}", m.author),
+        );
+        let close = super::task_words::asks_to_close(&m.text);
         tokio::spawn(async move {
+            let told = match owner {
+                true => shared.index_words(channel.get(), &by, close).await,
+                false => None,
+            };
+            let line = told.unwrap_or(line);
             let none = twilight_model::channel::message::AllowedMentions::default();
-            let sent = http
+            let sent = shared
+                .http
                 .create_message(channel)
                 .content(&line)
                 .flags(MessageFlags::SUPPRESS_NOTIFICATIONS)

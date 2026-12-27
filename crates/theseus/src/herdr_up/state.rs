@@ -432,7 +432,7 @@ impl Follower {
         let mut spend = 0.0;
         for t in self.tasks.values() {
             spend += t.spent;
-            if !t.ended() && t.last.as_ref().is_some_and(|v| v.paused) {
+            if !t.ended() && t.last.as_ref().is_some_and(|v| v.at_rest()) {
                 c.paused += 1;
             }
             match t.level {

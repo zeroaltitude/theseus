@@ -155,6 +155,30 @@ impl Fact for SpendReset<'_> {
     }
 }
 
+/// A yes let the waiting call go on by raising what it, or a task above it, may spend (build 306); the spend stays.
+pub struct SpendRaised<'a> {
+    pub by: &'a str,
+    pub to: Micros,
+    /// The title of the task above whose sum it was.
+    pub above: Option<&'a str>,
+}
+
+impl Fact for SpendRaised<'_> {
+    fn narrate(&self, say: &mut Say<'_>) {
+        let whose = self
+            .above
+            .map_or_else(|| "It".to_string(), |t| format!("\"{t}\""));
+        say.line(
+            Approval,
+            format!(
+                "{whose} may spend up to {}, by {}; going on.",
+                narrative::dollars(self.to),
+                by_words(self.by)
+            ),
+        );
+    }
+}
+
 /// The reset was declined: the session keeps waiting on its budget, and its
 /// next message asks again.
 pub struct ResetDeclined<'a> {
