@@ -148,6 +148,11 @@ pub(super) struct RouteState {
     /// The tools the turn may be offered, where something narrowed them (issue 132, `narrow_step`): set where its
     /// tools settle, read by the calls (`not_offered`) and `theseus why`.
     pub(super) allowed: Option<crate::tool_allow::Allowed>,
+    /// The wire names of the narrowed set's tools as its request carries them, for the turn's row; empty: not narrowed.
+    pub(super) narrowed: Vec<String>,
+    /// The turn's verdict says its work is code (`tier::is_coding`), whenever it landed: the code tools that only read
+    /// are offered (`defer_step`).
+    pub(super) code_work: bool,
 }
 
 /// What the context fit weighs a pick against (issue 131): the first compile's request at its upper bound
@@ -1586,7 +1591,7 @@ impl TurnRunner {
         (again, relaid): ((bool, Option<&'static str>, Option<&Overflowed>), bool),
         i: u32,
     ) -> Result<Result<Compiled, Failure>> {
-        let behind = self.tools_behind(t) || self.picks_behind(t);
+        let behind = self.tools_behind(t) || self.picks_behind(t) || self.code_behind(t, spec);
         if !relaid && !behind {
             return Self::keep_first(t, session, compiled, spec, i);
         }

@@ -64,6 +64,9 @@ struct Convo {
     /// `lsp::coding`): from its next turn on its place is a coding place, and
     /// stays one while its notes are kept.
     coding: bool,
+    /// The conversation has read a code file (`lsp::coding::reading_call`): the code tools that only read load for
+    /// it. Kept as long as `coding` is.
+    reading: bool,
     /// The tools the conversation loaded one by one (issue 137), in the order it loaded them: listed in full by a
     /// request without the provider's tool search, surfaced by a reference with it. Kept beside the compilations'
     /// record (`Manifest::appended`, `referenced`), which a restart reads instead.
@@ -499,11 +502,18 @@ impl Board {
 
     /// A call the request offered, with its input: one that edits code or
     /// builds makes the conversation's place a coding place (build 263), from
-    /// its next turn on. Once one, always one while the notes are kept.
+    /// its next turn on. Once one, always one while the notes are kept. One that reads code is noted beside it.
     pub fn coded(&self, session: &str, wire: &str, input: &Value) {
         if crate::lsp::coding::coding_call(wire, input) {
             self.st().convo(session).coding = true;
+        } else if crate::lsp::coding::reading_call(wire, input) {
+            self.st().convo(session).reading = true;
         }
+    }
+
+    /// Whether the conversation has read a code file (`coded`).
+    pub fn reading(&self, session: &str) -> bool {
+        self.st().convos.get(session).is_some_and(|c| c.reading)
     }
 
     /// Whether the conversation has edited code or run a build (`coded`).

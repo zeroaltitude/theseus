@@ -329,6 +329,8 @@ mod tests_code_pointers;
 #[cfg(test)]
 mod tests_code_read_gap;
 #[cfg(test)]
+mod tests_code_read_offer;
+#[cfg(test)]
 mod tests_coding_hint;
 #[cfg(test)]
 mod tests_coding_offer;

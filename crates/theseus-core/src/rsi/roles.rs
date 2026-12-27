@@ -16,8 +16,9 @@
 //!   - an approver: no tool but its form (it is given the fix's diff; a tool would only reach beyond it); an answerer, a taker and
 //!     a teller the same;
 //!   - each of the three: the form it answers with (`crate::verdict_form`);
-//!   - a reviewer: the read-only file and git tools, and `proc.run` with `job.*`, which its
-//!     instructions use for a checkout and a build under its own scratch.
+//!   - a reviewer: the read-only file and git tools, the code tools that only read (`crate::lsp::READS`: none that
+//!     renames or replaces), and `proc.run` with `job.*`, which its instructions use for a checkout and a build under
+//!     its own scratch.
 //! - **What the builder's verb does.** `self.propose_change` refuses the session of every role but a
 //!   builder's before anything else (`rsi::pr::propose`), whatever it was offered.
 //!
@@ -71,6 +72,7 @@ const FIXER_TOOLS: &[&str] = &[
     crate::view::history::HISTORY_TOOL,
     crate::verdict_form::TOOL,
 ];
+/// A reviewer's, beside the code tools that only read (`crate::lsp::READS`).
 const REVIEWER_TOOLS: &[&str] = &[
     "fs.read",
     "fs.list",
@@ -104,8 +106,12 @@ static TAKER: LazyLock<Ceiling> =
     LazyLock::new(|| ceiling("a taker's session", &[crate::verdict_form::TOOL]));
 static TELLER: LazyLock<Ceiling> =
     LazyLock::new(|| ceiling("a teller's session", &[crate::verdict_form::TOOL]));
-static REVIEWER: LazyLock<Ceiling> =
-    LazyLock::new(|| ceiling("a reviewer's session", REVIEWER_TOOLS));
+static REVIEWER: LazyLock<Ceiling> = LazyLock::new(|| {
+    ceiling(
+        "a reviewer's session",
+        &[REVIEWER_TOOLS, &crate::lsp::READS].concat(),
+    )
+});
 
 impl Role {
     /// As a person reads it.

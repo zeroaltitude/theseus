@@ -86,6 +86,19 @@ pub const NAMES: [&str; 11] = [
     "code.replace",
 ];
 
+/// Those of [`NAMES`] that only read and answer: what a turn that reads code is offered, a reviewer's included. Not
+/// `lsp.rename.plan`, which changes nothing itself but is of use only to `lsp.rename`.
+pub const READS: [&str; 8] = [
+    "code.read",
+    "lsp.calls",
+    "lsp.definition",
+    "lsp.diagnostics",
+    "lsp.hover",
+    "lsp.implementations",
+    "lsp.references",
+    "lsp.symbols",
+];
+
 /// The words a result from a loading server carries, in every tool.
 pub const LOADING: &str = "index still loading: answers may be partial";
 

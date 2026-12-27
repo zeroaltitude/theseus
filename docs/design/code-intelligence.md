@@ -64,6 +64,14 @@ servers, and of a server in a self build's tree, went with that code; what follo
   its result the `tool_reference`s alone. The turn's `tools.used` row says each was loaded `by: coding`, and the turns
   after carry them from the session's loads, so nothing loads twice.
 
+  **Work that only reads code is offered the tools that only read** (`lsp::READS`, eight of the eleven; since
+  2026-12-27). Until then a question about code met them only after an edit or a build. They load the same way when the
+  turn's verdict says its work is code (`tier::is_coding`; the tools settle again if it landed after they had), and at
+  the next request after a call that read a code file (`lsp::coding::reading_call`: a file read, a search or a git read
+  that names one; a shell command that reads one does not count). An edit or a build later loads the rest. They are
+  7,270 bytes, about 3,000 tokens, once a conversation loads them; a conversation that is not about code sends what it
+  did. A self reviewer's ceiling lists the same eight (`rsi::roles`), and its brief says to give them its checkout's path.
+
 ## Item 2: what a server costs
 
 **Measured** (rust-analyzer 1.98.1; `initialize` is milliseconds everywhere):

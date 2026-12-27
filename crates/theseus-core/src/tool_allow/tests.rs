@@ -64,7 +64,9 @@ fn a_refusal_names_the_set_and_why() {
         a.refusal("proc.run"),
         "proc.run is not offered in this turn: it was offered fs.read only (the profile gpt_oss's `tools`)"
     );
+    // The set names what the turn's request held, not a read tool its place has not.
     let r = Allowed::within(None, READS, By::Reads).unwrap();
+    let r = r.held(&defs(), canonical);
     assert_eq!(
         r.refusal("fs.write"),
         "fs.write is not offered in this turn: it was offered fs.grep, fs.list, fs.read only (Jev's judgment that \
@@ -73,12 +75,22 @@ fn a_refusal_names_the_set_and_why() {
     );
 }
 
+/// The file reads, the conversation's history and the code tools that only read; each is read class, and of the code
+/// tools the ones left out write, but for the rename's plan.
 #[test]
-fn the_read_set_is_the_owners_default_and_holds_no_shell() {
-    assert_eq!(READS, ["fs.grep", "fs.list", "fs.read"]);
+fn the_read_set_only_reads_and_holds_no_shell() {
+    let mut want = vec!["context.history", "fs.grep", "fs.list", "fs.read"];
+    want.extend(crate::lsp::READS);
+    want.sort();
+    assert_eq!(READS, want);
     let reg = theseus_tools::default_registry();
-    for n in READS {
+    for n in ["fs.grep", "fs.list", "fs.read"] {
         let t = reg.get(n).unwrap_or_else(|| panic!("{n} is a tool"));
         assert_eq!(t.class(), theseus_tools::ToolClass::Read, "{n} only reads");
     }
+    let mut left: Vec<&str> = (crate::lsp::NAMES.into_iter())
+        .filter(|n| !READS.contains(n))
+        .collect();
+    left.sort();
+    assert_eq!(left, ["code.replace", "lsp.rename", "lsp.rename.plan"]);
 }

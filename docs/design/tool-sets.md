@@ -57,11 +57,16 @@ fetches a page or looks at a picture. `needs_tools` stays the no-match: an unsur
 | Jev's `tools` answer (at its 0.60 bar) | what the turn is offered |
 |---|---|
 | `no_tools`, history `none`/`recent` | nothing: a quick reply (issue 131, unchanged) |
-| `reads` | **the read set: `fs.read`, `fs.list`, `fs.grep`** (`tool_allow::READS`) |
+| `reads` | **the read set** (`tool_allow::READS`): `fs.read`, `fs.list`, `fs.grep`; `context.history`; and the code tools that only read (`lsp::READS`) |
 | `needs_tools`, or no answer at the bar | the whole set |
 
-- **The read set is the owner's call; this build's default is `fs.read`, `fs.list` and `fs.grep`.** A shell is not in
-  it, even for a listing: `proc.run` runs anything. `fs.glob` and `fs.stat` also only read and could be added.
+- **The read set is the owner's call.** It was `fs.read`, `fs.list` and `fs.grep` alone, which took the code tools from
+  questions about code and the history from questions about what was said, though both are answered by reading. Since
+  2026-12-27 it holds those too, where the place has them. A shell is not in it, even for a listing: `proc.run` runs
+  anything. `fs.glob` and `fs.stat` also only read and could be added.
+- **What that costs a `reads` request**: `context.history` is 1,248 bytes of definition and the eight code tools 7,270,
+  beside the three file tools' 3,086: about 3,500 tokens more at 2.4 bytes a token (about 500 with no language server).
+- The turn's `tools.used` row lists a narrowed set under `narrowed`, since such a turn loads and defers nothing.
 - **Only where it saves**, as for a quick reply: on a switch to another model, or on the session's own model when its
   cache is cold. On a warm stay the request keeps its whole set, since dropping tools would change the cached prefix
   and write it again.

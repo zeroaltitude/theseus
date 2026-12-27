@@ -116,7 +116,9 @@ pub fn prompt(a: &Ask) -> String {
          directory is yours for this review and is removed when you have answered, so there is \
          nothing to clean up. Take the checkout from the self repository (`git -C {repo} worktree \
          add --detach {scratch}/tree {head}`) and point any build at `{scratch}/target`. Your commands' `TMPDIR` is `{scratch}/tmp`. Add no \
-         worktree to any other checkout, and write nothing under the self trees directory.",
+         worktree to any other checkout, and write nothing under the self trees directory. The code tools \
+         (`code_read`, `lsp_references` and the other `lsp_` ones) look in another checkout unless told: give \
+         each the `path` of a file or folder in `{scratch}/tree`.",
         crate::check::render(&[], Some(&claim)),
         proof = a.proof,
         verdicts = match a.offer_fix {

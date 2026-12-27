@@ -38,6 +38,9 @@ struct Said<'a> {
     /// The place is a coding place (build 263): the `code` family is listed in brief, outside the
     /// deferral as a terse group is. The view the spec's catalog was built for says it.
     coding: bool,
+    /// The work is about code though nothing was edited or built: a code file was read here, or the turn's verdict says
+    /// so. The code tools that only read load.
+    reads_code: bool,
     /// Jev's picks for the message (issue 137, `turn::picks_step`), most probable first.
     picks: &'a [(String, f64)],
     /// The turn is Theseus's own self-improvement pipeline's (`is_self`): it loads the `self` family, which those
@@ -57,9 +60,37 @@ fn self_loads(self_run: bool, known: &BTreeSet<String>) -> BTreeSet<String> {
         .collect()
 }
 
-/// The `code` family's tools of a place's deferrable catalog, sorted by wire name, unless the family is loaded whole
-/// already (issue 142): what coding work loads tool by tool.
-fn coding_loads(deferrable: &[serde_json::Value], loaded: &BTreeSet<String>) -> Vec<String> {
+/// Which of the `code` family's tools a turn loads by rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CodeSet {
+    /// Those that only read (`lsp::READS`): work about code in which nothing was edited or built.
+    Reads,
+    /// All of them: coding work, and a self run (whose role's ceiling has taken out what it may not use).
+    All,
+}
+
+impl CodeSet {
+    /// The set for a turn that is `coding` work (or a self run), or else only `reads` code.
+    fn of(coding: bool, reads: bool) -> Option<Self> {
+        match (coding, reads) {
+            (true, _) => Some(Self::All),
+            (false, true) => Some(Self::Reads),
+            (false, false) => None,
+        }
+    }
+
+    fn has(self, wire: &str) -> bool {
+        self == Self::All || (crate::lsp::READS.iter()).any(|n| theseus_tools::wire_name(n) == wire)
+    }
+}
+
+/// The `code` family's tools of a place's deferrable catalog that `set` holds, sorted by wire name, unless the family is
+/// loaded whole already (issue 142): what work on code loads tool by tool.
+fn coding_loads(
+    deferrable: &[serde_json::Value],
+    loaded: &BTreeSet<String>,
+    set: CodeSet,
+) -> Vec<String> {
     let code = tools_defer::terse::CODING;
     if loaded.contains(code) {
         return Vec::new();
@@ -67,7 +98,7 @@ fn coding_loads(deferrable: &[serde_json::Value], loaded: &BTreeSet<String>) -> 
     let mut out: Vec<String> = deferrable
         .iter()
         .filter_map(|d| d["name"].as_str())
-        .filter(|w| tools_defer::family::of_wire(w) == code)
+        .filter(|w| tools_defer::family::of_wire(w) == code && set.has(w))
         .map(String::from)
         .collect();
     out.sort();
@@ -191,6 +222,7 @@ impl TurnRunner {
             noticed: t.continuation || t.self_authored,
             acting: true,
             coding: t.tc.coding,
+            reads_code: self.reads_code(t),
             picks: &chosen,
             self_run: t.self_authored,
         };
@@ -201,6 +233,26 @@ impl TurnRunner {
             .defer
             .is_some()
             .then(|| ceiling.unwrap_or(self.cfg.tools.defer.admit_ceiling));
+    }
+
+    /// Whether the turn's work is about code, edited or not: its verdict says so, or its session has read a code file.
+    fn reads_code(&self, t: &Turn<'_>) -> bool {
+        t.route.code_work
+            || t.route.injection.as_ref().is_some_and(|b| b.coding)
+            || self.tools.defer.reading(t.tc.session_id)
+    }
+
+    /// Whether the turn's verdict said its work is code after its tools had settled, and some of the code tools that
+    /// only read are not loaded yet: they settle again, as for a deeper ceiling (`tier`'s `tools_behind`). False once the
+    /// session has them, so a conversation about code settles twice once.
+    pub(super) fn code_behind(&self, t: &Turn<'_>, spec: &RequestSpec) -> bool {
+        let Some(d) = spec.defer.as_ref().filter(|_| self.reads_code(t)) else {
+            return false;
+        };
+        let deferrable = self.tools.terse().deferrable(&spec.tools);
+        coding_loads(&deferrable, &d.loaded, CodeSet::Reads)
+            .iter()
+            .any(|w| !d.loads.has(w))
     }
 
     /// This turn's new picks (issue 137): with the provider's tool search, the harness's `tools_find` pair that
@@ -314,6 +366,7 @@ impl TurnRunner {
     pub(crate) fn deferral(&self, sid: &str, task: bool, spec: &RequestSpec) -> Option<Deferral> {
         let said = Said {
             coding: self.view_of(sid).coding,
+            reads_code: self.tools.defer.reading(sid),
             ..Said::acting()
         };
         self.deferral_in(sid, self.place_kind(sid, task), spec, said)
@@ -335,6 +388,7 @@ impl TurnRunner {
         // A fresh session's first request is never a coding place's: nothing has been edited yet.
         let said = Said {
             coding: fresh.is_none() && self.view_of(sid).coding,
+            reads_code: fresh.is_none() && self.tools.defer.reading(sid),
             ..Said::default()
         };
         self.deferral_in(sid, kind, spec, said)
@@ -394,6 +448,7 @@ impl TurnRunner {
             noticed,
             acting,
             coding,
+            reads_code,
             picks,
             self_run,
         }: Said<'_>,
@@ -505,7 +560,7 @@ impl TurnRunner {
             .then(|| tools_defer::family::TASKS.to_string())
             .into_iter()
             .collect();
-        let coded = coding || self_run;
+        let coded = CodeSet::of(coding || self_run, reads_code);
         let loads = self.loads_in(sid, (mechanism, acting, coded), &loaded, &deferrable, picks);
         Some(Deferral {
             mechanism,
@@ -548,7 +603,7 @@ impl TurnRunner {
     fn loads_in(
         &self,
         sid: &str,
-        (mechanism, acting, coded): (Mechanism, bool, bool),
+        (mechanism, acting, coded): (Mechanism, bool, Option<CodeSet>),
         loaded: &BTreeSet<String>,
         deferrable: &[serde_json::Value],
         picks: &[(String, f64)],
@@ -581,9 +636,10 @@ impl TurnRunner {
         loads.picks = new;
         // Coding work loads the `code` tools in full, by rule and not by a pick (issue 142): a conversation that
         // edited a code file or ran a build or a test (`lsp::coding`), and a self build from its first request. Each
-        // loads as a pick does (appended, or surfaced by reference), so the cached front holds and it stays loaded.
-        if coded {
-            for w in coding_loads(deferrable, loaded) {
+        // loads as a pick does (appended, or surfaced by reference), so the cached front holds and it stays loaded. Work
+        // that only reads code loads those that only read.
+        if let Some(set) = coded {
+            for w in coding_loads(deferrable, loaded, set) {
                 if loads.has(&w) {
                     continue;
                 }
@@ -645,24 +701,27 @@ impl TurnRunner {
     /// Only where the place rule makes a coding place now (a private place, `ceiling.rs`'s `view_of`). A turn that
     /// began as one, or a self build, loaded them at its start (`loads_in`); the next turn's spec carries them from
     /// the session's loads, so nothing loads twice.
+    ///
+    /// A call that only read a code file loads those that only read, the same way; an edit or a build later in the turn
+    /// loads the rest.
     pub(super) fn defer_coded(&self, t: &mut Turn<'_>, spec: &mut RequestSpec) {
         let sid = t.tc.session_id;
-        if t.tc.coding
-            || t.self_authored
-            || spec.defer.as_ref().is_none_or(|d| d.resolved)
-            || !self.tools.defer.coding(sid)
-        {
+        if t.tc.coding || t.self_authored || spec.defer.as_ref().is_none_or(|d| d.resolved) {
             return;
         }
+        let board = &self.tools.defer;
+        let Some(set) = CodeSet::of(board.coding(sid), board.reading(sid)) else {
+            return;
+        };
         let deferrable = self.tools.terse().deferrable(&spec.tools);
         let Some(d) = spec.defer.as_mut() else {
             return;
         };
-        let new: Vec<String> = coding_loads(&deferrable, &d.loaded)
+        let new: Vec<String> = coding_loads(&deferrable, &d.loaded, set)
             .into_iter()
             .filter(|w| !d.loads.has(w))
             .collect();
-        if new.is_empty() || !self.view_of(sid).coding {
+        if new.is_empty() || self.view_of(sid).class != crate::places::PlaceClass::Private {
             return;
         }
         let at = t.loops;
@@ -796,6 +855,7 @@ impl TurnRunner {
             && turn.used.is_empty()
             && turn.searches.is_empty()
             && turn.loads.is_empty()
+            && t.route.narrowed.is_empty()
         {
             return turn.raised;
         }
@@ -808,7 +868,11 @@ impl TurnRunner {
         );
         board.emit("missed", turn.kind, turn.misses.iter().map(|m| &m.family));
         board.emit("unused", turn.kind, &turn.unused);
-        t.record(&ToolsUsed { turn: &turn });
+        let narrowed = std::mem::take(&mut t.route.narrowed);
+        t.record(&ToolsUsed {
+            turn: &turn,
+            narrowed: &narrowed,
+        });
         for s in &turn.searches {
             t.record(&ToolsSearched {
                 place: turn.kind,
