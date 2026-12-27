@@ -79,7 +79,7 @@ pub(crate) fn scheduled_words(v: &WorkView) -> String {
 }
 
 fn state_words(v: &WorkView) -> String {
-    if v.paused && !v.state.ended() {
+    if v.at_rest() && !v.state.ended() {
         return "⏸ paused".to_string();
     }
     if waits_to_start(v) {

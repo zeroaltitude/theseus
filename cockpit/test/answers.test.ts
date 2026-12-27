@@ -16,6 +16,11 @@ test('a floor question\'s approve is drawn as a danger', () => {
   assert.equal(buttonsOf(c)[0].tone, 'fault')
 })
 
+test('a budget question a raise answers is Go on and Stop, and Stop is drawn as one (build 306)', () => {
+  const c = ask({ task: { task_id: 'ses_a', short: 'a1b2c3' }, budget: { spent_usd: 0, limit_usd: 3, needed_usd: 5.6, lifetime_usd: 0, go_on_usd: 13 }, options: [opt('go_on', 'Go on', false, 'primary'), opt('stop', 'Stop', false, 'danger')] })
+  assert.deepEqual(buttonsOf(c).map((b) => [b.id, b.label, b.tone]), [['go_on', 'Go on', 'ok'], ['stop', 'Stop', 'fault']])
+})
+
 test('no button is drawn for a connection that may not answer', () => {
   const c = ask({ may_answer: false, options: [opt('approve', 'Approve'), opt('decline', 'Decline')] })
   assert.equal(mayAnswer(c), false)

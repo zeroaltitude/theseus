@@ -347,6 +347,7 @@ pub fn view(
         wake_at_ms: None,
         dismissed: false,
         retry_of: None,
+        asks: None,
         cleared_at_ms: None,
         shelf: None,
         attention: Attention {
@@ -1492,6 +1493,7 @@ async fn a_budget_question_says_what_approving_does() {
             limit_usd: 10.0,
             needed_usd: 0.5,
             lifetime_usd: 42.0,
+            go_on_usd: None,
         });
         w.board["confirms"] = json!([q]);
         let mut spec = view(

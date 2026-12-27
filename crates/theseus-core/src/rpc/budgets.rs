@@ -118,7 +118,10 @@ impl Core {
             limit_from: limit_from.into(),
             limit_by,
             mode: Some(
-                match self.kernel.overdraws(e) {
+                // A sum the owner named is where it asks, whatever its limit would do.
+                match self.kernel.overdraws(e)
+                    && crate::named_sum::of(&self.store, &e.session_id)?.is_none()
+                {
                     true => "notify",
                     false => "ask",
                 }

@@ -11,7 +11,7 @@ use theseus_protocol::list_clear::{ClearMark, CLEARED_PREFIX};
 use theseus_protocol::{attention, ExecutionView, GateDecision, Level, PendingConfirm};
 use theseus_store::{kinds, Store as _};
 
-use super::{hm, pending_of, view, Frame};
+use super::{hm, pending_of, view, view_asking, Frame};
 use crate::ledger::LedgerRow;
 use crate::node::{Body, Node};
 use crate::Core;
@@ -192,12 +192,12 @@ fn seed_refs(
             .as_deref()
             .and_then(|x| session_of.get(x))
             .map(|s| s.to_string());
-        let mut v = view(
+        let mut v = view_asking(
+            &core.store,
             e,
             entry.pending.clone(),
             parent,
-            entry.seed_pos,
-            e.updated_at_ms,
+            (entry.seed_pos, e.updated_at_ms),
         );
         v.outstanding = tool_calls(e, &mut entry.models);
         v.attention = attention(&v, &hm);
@@ -223,6 +223,7 @@ impl Board {
         pos: u64,
         e: &Execution,
         parent: Option<String>,
+        asks: Option<String>,
     ) -> Option<ExecutionView> {
         let entry = self.entries.entry(e.id.clone()).or_default();
         if let Some(v) = &entry.view {
@@ -234,6 +235,7 @@ impl Board {
         entry.exec_pos = pos;
         entry.seed_pos = entry.seed_pos.max(pos);
         let mut v = view(e, entry.pending.clone(), parent, pos, e.updated_at_ms);
+        v.asks = asks;
         v.outstanding = tool_calls(e, &mut entry.models);
         v.attention = attention(&v, &hm);
         v.cleared_at_ms = cleared_at(&self.marks, pos, &v);
@@ -388,12 +390,12 @@ impl Board {
             };
             let mut new = match (latest, &entry.view) {
                 (Some(e), old) => {
-                    let mut v = view(
+                    let mut v = view_asking(
+                        &core.store,
                         e,
                         entry.pending.clone(),
                         parent.or_else(|| old.as_ref().and_then(|o| o.parent_session_id.clone())),
-                        f.position,
-                        f.at_ms,
+                        (f.position, f.at_ms),
                     );
                     v.outstanding = tool_calls(e, &mut entry.models);
                     // A view still queued keeps the why it had, unless

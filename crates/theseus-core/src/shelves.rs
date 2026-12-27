@@ -199,7 +199,7 @@ pub(crate) fn of_view(v: &WorkView, under_working: bool) -> Option<Shelf> {
         part: v.kind == WorkKind::System
             || ends.is_some()
             || (v.kind == WorkKind::Job && under_working),
-        held: v.paused,
+        held: v.at_rest(),
         ended: ends,
         working: v.state.working() && !timed,
         scheduled: timed,

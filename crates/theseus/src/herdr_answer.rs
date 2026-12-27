@@ -126,8 +126,8 @@ pub struct Key {
 /// choice or a snooze is its number.
 fn key_of(option: &str, position: usize) -> char {
     match option {
-        "approve" | "reset" | "accept" | "ack" | "done" => 'y',
-        "decline" => 'n',
+        "approve" | "reset" | "go_on" | "accept" | "ack" | "done" => 'y',
+        "decline" | "stop" => 'n',
         _ => char::from_digit((position + 1).min(9) as u32, 10).unwrap_or('1'),
     }
 }

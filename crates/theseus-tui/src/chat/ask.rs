@@ -534,8 +534,13 @@ fn more_words(more: usize) -> String {
 
 /// `y yes · n no · v whole call · esc type`, with the question's extra keys.
 fn keys_line(q: &ConfirmRequest, more: usize) -> String {
-    let yes = if q.budget.is_some() { "reset" } else { "yes" };
-    let mut line = format!("  y {yes} · n no, say what instead · v whole call");
+    let raise = q.budget.as_ref().is_some_and(|b| b.go_on_usd.is_some());
+    let mut line = match (raise, q.budget.is_some()) {
+        (true, _) if q.task.is_some() => "  y go on · n stop the task · v whole call".to_string(),
+        (true, _) => "  y go on · n keep waiting · v whole call".to_string(),
+        (false, true) => "  y reset · n no, say what instead · v whole call".to_string(),
+        (false, false) => "  y yes · n no, say what instead · v whole call".to_string(),
+    };
     line.push_str(&more_words(more));
     line.push_str(" · esc type");
     line

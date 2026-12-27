@@ -3,7 +3,8 @@
 /**
  * What a budget question asks about (theseus-0sg): the session reached its
  * spend limit. Approving resets `spent_usd` to $0 and the waiting call
- * proceeds; the session's lifetime cost keeps counting.
+ * proceeds; the session's lifetime cost keeps counting. Where a reset could
+ * not make the call fit, approving gives it `go_on_usd` to spend instead.
  */
 export type BudgetAsk = { spent_usd: number, limit_usd: number, 
 /**
@@ -13,4 +14,8 @@ needed_usd: number,
 /**
  * The session's lifetime cost, resets included.
  */
-lifetime_usd: number, };
+lifetime_usd: number, 
+/**
+ * What a yes lets it spend, where that is the answer and not a reset.
+ */
+go_on_usd?: number, };

@@ -313,6 +313,52 @@ fn a_budget_question_asks_with_buttons_and_says_what_each_answer_does() {
     }
 }
 
+/// A budget question that a raise answers (build 306): the card is its words, which say what each button does, and nothing
+/// about a reset; it closes by saying what was given, or that its task was stopped.
+#[test]
+fn a_budget_question_a_raise_answers_says_what_was_given() {
+    let ask = |above: Option<&str>| {
+        json!({"correlation_id": "act_b", "session_id": "s", "execution_id": "e", "tool": "budget.reset",
+            "input": {"call": {"raise": {"above": above}}}, "by": "operator", "requested_at_ms": 1, "expires_at_ms": 0,
+            "task": {"task_id": "ses_a1b2c3", "short": "a1b2c3"},
+            "reason": "\"Tide check\" waits on you: its next call could cost up to $5.61. Go on lets it spend up to $13.00. Stop ends it.",
+            "budget": {"spent_usd": 0.0, "limit_usd": 3.0, "needed_usd": 5.61, "lifetime_usd": 0.0, "go_on_usd": 13.0}})
+    };
+    let own = card(&request(ask(None)), &Route::Here, ELSEWHERE);
+    assert!(
+        own.content
+            .contains("Stop ends it.\n-# You can also answer"),
+        "{}",
+        own.content
+    );
+    assert!(!own.content.contains("eset"), "{}", own.content);
+    let yes = settled(
+        &Closed::new("approved", Some("discord:ana")),
+        &own.line,
+        true,
+    );
+    assert_eq!(
+        yes,
+        "✅ **Approved** by discord:ana · task `a1b2c3`: it may spend up to $13"
+    );
+    let no = settled(
+        &Closed::new("stopped", Some("discord:ana")),
+        &own.line,
+        true,
+    );
+    assert!(
+        no.starts_with("⏹️ **Not run**: discord:ana stopped"),
+        "{no}"
+    );
+    let above = card(&request(ask(Some("Tide card"))), &Route::Here, "");
+    assert_eq!(above.line, "\"Tide card\" may spend up to $13");
+    assert!(
+        above.content.ends_with("Stop ends it."),
+        "{}",
+        above.content
+    );
+}
+
 #[test]
 fn a_confirm_gets_buttons_and_loses_them_when_answered() {
     let mut r = Renderer::default();

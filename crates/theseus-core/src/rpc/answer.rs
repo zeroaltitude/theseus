@@ -65,6 +65,15 @@ pub(crate) fn offer(mut req: ConfirmRequest) -> ConfirmRequest {
     req
 }
 
+/// The option an answer to the budget question `q` is: go on or stop where a raise answers it, else reset or decline.
+pub(crate) fn budget_option(q: &Action, approve: bool) -> &'static str {
+    match (crate::named_sum::Raise::of_question(q), approve) {
+        (Some(_), true) => "go_on",
+        (Some(r), false) if r.task => "stop",
+        _ => option_id(QuestionKind::Budget, approve),
+    }
+}
+
 /// The option an answer is, as `confirm.resolved` carries it.
 pub(crate) fn option_id(kind: QuestionKind, approve: bool) -> &'static str {
     match (kind, approve) {
@@ -336,7 +345,15 @@ impl Core {
         if p.option == theseus_protocol::grants::APPROVE_GRANT && kind == QuestionKind::Approval {
             return self.answer_granting(p, who, conn, a);
         }
-        let Some(chosen) = options.iter().find(|o| o.id == p.option) else {
+        // A surface that knows only a yes and a no (a reply in words, a terminal's keys) means this question's two answers.
+        let raised =
+            kind == QuestionKind::Budget && crate::named_sum::Raise::of_question(a).is_some();
+        let wanted = match p.option.as_str() {
+            "reset" | "approve" if raised => budget_option(a, true),
+            "decline" if raised => budget_option(a, false),
+            said => said,
+        };
+        let Some(chosen) = options.iter().find(|o| o.id == wanted) else {
             return Err(invalid(format!(
                 "`{}` is not an answer to this question; the answers are: {}",
                 p.option,
@@ -372,7 +389,7 @@ impl Core {
             .resumes
             .then(|| self.work_ref_of(&done.execution_id, &done.session_id));
         // A declined budget question resumes nothing: the session waits on it.
-        let detail = (kind == QuestionKind::Budget && !approve)
+        let detail = (kind == QuestionKind::Budget && !approve && chosen.id != "stop")
             .then(|| {
                 format!(
                     "{} keeps waiting on its budget; a new message asks again",
@@ -542,7 +559,10 @@ impl Core {
             asked_by: self.work_ref_of(&a.execution_id, &a.session_id),
             prompt: a.tool.clone(),
             detail: None,
-            input: None,
+            // Which answers a budget question has stands in what it asks.
+            input: (a.proposal.as_ref())
+                .filter(|_| kind == QuestionKind::Budget)
+                .map(|p| p.args.clone()),
             options: Vec::new(),
             on_expiry: None,
             expires_at_ms: None,

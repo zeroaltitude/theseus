@@ -50,7 +50,10 @@ impl Core {
             };
             let asks = pending.get(&e.id).cloned().unwrap_or_default();
             let mut info = self.execution_info(e);
-            info.attention = Some(crate::push::view(e, asks, parent, 0, e.updated_at_ms).attention);
+            info.attention = Some(
+                crate::push::view_asking(&self.store, e, asks, parent, (0, e.updated_at_ms))
+                    .attention,
+            );
             executions.push(info);
         }
         Ok(ExecutionListResult {

@@ -173,6 +173,20 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   you allowed it, and its next step could pass that. Go on lets it spend up to $50.00; Stop ends it." Go on adds $10 to
   the budget (so $100 of room at ten times), always enough to go on, and raises the task's own limit with it. A budget
   he changed himself while it waited is left as he set it.
+- **What counts, and what is below it** (build 306). A pursuit is stopped by what it and its tasks have spent and what
+  their calls under way could cost (`Kernel::in_flight`), never by a budget one of its tasks holds and has not touched.
+  The tasks it makes have budgets nobody named, so those only notify too, however deep (`Kernel::overdraws` goes up to
+  what is no task). **A sum he named holds everything below it** (`named_sum.rs`): a call of a task of the pursuit's that
+  could pass it is not made, and that task's card says whose sum it is. The same goes for any task whose budget he set
+  on the budget page or accepted on a card (META `task.sum.<session>`), a pursuit or not.
+- **The answers help** (build 306). Where a reset to $0 could not make the call fit, the question's yes is a raise, to
+  the sum it says: *Go on*, and *Stop* for a task, *Decline* for a conversation (`args.call.raise`,
+  `Kernel::raise_for`). Raised in another way meanwhile (his Go on to the pursuit, the budget page), the question is
+  withdrawn and the task goes on (`Kernel::questions_let_go`, also once at a start).
+- **A first call that alone could cost more than the budget** goes on, with one notice in his notify place that says
+  what the figure is: the most the call can cost, not its price (`turn/sum_step.rs`).
+- **While it waits on him** its views say so: `needs_you`, with the question's first sentence, and not "paused by you"
+  (`ExecutionView::asks`). Its hold is the same one, so a resume is the Go on.
 - **A cost nobody knows is told apart.** A call that a restart cut is booked at its reservation, the most it can have
   cost (`theseus-kernel`'s `earlier.rs`), and that counts against every limit, since the money stops must hold. But it is
   no known cost, so the notice and the question both say how much of the spend it is (`Kernel::guessed_spend`).

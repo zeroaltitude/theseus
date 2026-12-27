@@ -286,7 +286,7 @@ impl Rig {
 /// and the question stays open; the same answer from the owner's own client
 /// resets the spend, and is the owner's.
 #[test]
-fn a_web_answer_from_an_agents_process_is_refused_for_a_spend_limit_and_the_owners_resets_it() {
+fn a_web_answer_from_an_agents_process_is_refused_for_a_spend_limit_and_the_owners_lets_it_go_on() {
     let r = Rig::start(0.001);
     let res = r.turn("hello");
     assert_eq!(res["stop_reason"], "budget", "{res}\n{}", r.s.log());
@@ -319,7 +319,7 @@ fn a_web_answer_from_an_agents_process_is_refused_for_a_spend_limit_and_the_owne
     assert_eq!(refused.len(), 1, "{refused:?}\n{}", r.s.log());
     assert_eq!(refused[0]["by"], format!("agent:{HOST}"));
     assert_eq!(refused[0]["via"], "web");
-    assert!(r.ledger("budget.reset").is_empty());
+    assert!(r.ledger("budget.limit_changed").is_empty());
 
     // The owner's own browser answers it.
     let mut owner = r.owner();
@@ -336,8 +336,8 @@ fn a_web_answer_from_an_agents_process_is_refused_for_a_spend_limit_and_the_owne
             json!({"correlation_id": q, "approve": true, "option": "reset"}),
         )
         .expect("the owner's own web client");
-    let reset = r.ledger("budget.reset");
-    assert_eq!(reset.len(), 1, "{reset:?}\n{}", r.s.log());
-    assert_eq!(reset[0]["by"], "the web UI");
+    let raised = r.ledger("budget.limit_changed");
+    assert_eq!(raised.len(), 1, "{raised:?}\n{}", r.s.log());
+    assert_eq!(raised[0]["by"], "the web UI");
     assert_eq!(r.ledger("approval.refused").len(), 1);
 }

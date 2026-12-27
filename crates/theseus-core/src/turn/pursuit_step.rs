@@ -209,9 +209,10 @@ impl TurnRunner {
         p.advice = r.course.and_then(advice_of);
         let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
         let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
+        let held = e.as_ref().map_or(0, |e| t.tc.kernel.in_flight(e));
         let over = (e.and_then(|e| p.bound(t.tc.kernel, &e)))
             .filter(|b| spent >= b.at || stop == pursuit::BUDGET_STOP);
-        let over = over.map(|b| (b, spent, Self::guessed(&t.tc)));
+        let over = over.map(|b| (b, (spent, Self::guessed(&t.tc), held)));
         let stops = matches!(r.course, Some(Course::Stop(_)));
         let ask = question_of(&p, over, idle, stops);
         if let Some((question, why)) = ask {
@@ -433,10 +434,10 @@ impl TurnRunner {
             return false;
         }
         let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
+        // Spent, and what calls under way could cost, its tasks' too. What a task of its holds and has not spent is no spend
+        // (build 306): a pursuit stopped at $3 of $9 for a carve nobody had touched.
         let held = e.as_ref().map_or(0, |e| {
-            e.budget
-                .spent_micros
-                .saturating_add(e.budget.reserved_micros)
+            (e.budget.spent_micros).saturating_add(t.tc.kernel.in_flight(e))
         });
         let most = held.saturating_add(reserve);
         let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
@@ -538,18 +539,18 @@ impl TurnRunner {
 }
 
 /// The one named question a driven turn's end asks the owner, and what it is
-/// about, if any: the most it may spend reached (`over`: the bound, the spend,
-/// and what of it is a guess), its day's turns spent, or no progress (`idle`
+/// about, if any: the most it may spend reached (`over`: the bound, and the
+/// spend, what of it is a guess, and what calls under way hold), its day's turns spent, or no progress (`idle`
 /// turns in a row, or the adviser's stop, `stops`). Each answer is named once,
 /// and the line's buttons are the answers.
 fn question_of(
     p: &Pursuit,
-    over: Option<(Bound, Micros, Micros)>,
+    over: Option<(Bound, crate::pursuit_lines::Spend)>,
     idle: u32,
     stops: bool,
 ) -> Option<(String, &'static str)> {
-    if let Some((b, spent, guessed)) = over {
-        let q = crate::pursuit_lines::spent_words(p, &b, (spent, guessed));
+    if let Some((b, spend)) = over {
+        let q = crate::pursuit_lines::spent_words(p, &b, spend);
         return Some((q, "budget"));
     }
     if p.today >= MAX_DRIVEN_A_DAY {

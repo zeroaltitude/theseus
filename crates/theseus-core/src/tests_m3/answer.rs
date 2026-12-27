@@ -128,20 +128,20 @@ async fn confirm_list_carries_the_asking_turn() {
 /// the call proceeds; `decline` leaves the session waiting. An approval's
 /// option is not a budget's.
 #[tokio::test]
-async fn a_budget_questions_options_reset_it_or_decline_it() {
+async fn a_budget_questions_options_do_what_can_help() {
     let r = over_limit_rig();
     let res = turn(&r.core, None, "hello").await;
     assert_eq!(res.stop_reason, "budget", "{res:?}");
     let q = r.core.confirm_list().unwrap().remove(0);
     assert_eq!(
         q.options.iter().map(|o| o.id.as_str()).collect::<Vec<_>>(),
-        ["reset", "decline"]
+        ["go_on", "decline"]
     );
-    let e = cli_answer(&r, &q.correlation_id, "approve")
+    let e = cli_answer(&r, &q.correlation_id, "stop")
         .await
-        .expect_err("approve is not a budget's answer");
+        .expect_err("a conversation is not stopped by its budget's answer");
     assert_eq!(e.code, error_code::INVALID_PARAMS, "{e:?}");
-    assert!(e.message.contains("reset, decline"), "{}", e.message);
+    assert!(e.message.contains("go_on, decline"), "{}", e.message);
     let done = cli_answer(&r, &q.correlation_id, "decline").await.unwrap();
     assert_eq!(done["option"], "decline");
     assert!(done.get("resumes").is_none(), "nothing resumes: {done}");
@@ -158,11 +158,12 @@ async fn a_budget_questions_options_reset_it_or_decline_it() {
     let exec = res.execution_id.unwrap();
     let q = r.core.confirm_list().unwrap().remove(0);
     let done = cli_answer(&r, &q.correlation_id, "reset").await.unwrap();
-    assert_eq!(done["option"], "reset");
+    // A surface that knows a plain yes alone means this question's.
+    assert_eq!(done["option"], "go_on");
     assert_eq!(done["resumes"]["id"], exec.as_str());
-    assert_eq!(confirm_rows(&r)[0]["option"], "reset");
+    assert_eq!(confirm_rows(&r)[0]["option"], "go_on");
     let e = r.core.kernel.execution(&exec).unwrap().unwrap();
-    assert_eq!(e.budget.resets, 1);
+    assert_eq!((e.budget.resets, e.budget.limit_micros), (0, 11_000_000));
 }
 
 /// An option the question lacks is refused with the valid ones, and the

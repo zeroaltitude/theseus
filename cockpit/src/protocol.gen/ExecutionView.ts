@@ -79,6 +79,11 @@ dismissed?: boolean,
  */
 retry_of?: string, 
 /**
+ * What a held task waits for the owner to answer (a pursuit's question): it needs him, where a task he paused himself
+ * asks nothing.
+ */
+asks?: string, 
+/**
  * The owner cleared it from the list at this time (`list.clear`, issue
  * 139), and nothing has happened in it since: a surface's list leaves it
  * out until he brings it back or it moves. Never set on a view that

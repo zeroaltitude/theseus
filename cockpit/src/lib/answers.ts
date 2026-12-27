@@ -17,7 +17,7 @@ export function legacyOptions(c: ConfirmRequest): AnswerOption[] {
 
 /** The tone of a button: a decline is a fault's, and the rest approve. */
 export function toneOf(o: AnswerOption): Tone {
-  if (o.id === 'decline') return 'fault'
+  if (o.id === 'decline' || o.id === 'stop') return 'fault'
   return o.style === 'danger' ? 'fault' : 'ok'
 }
 

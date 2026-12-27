@@ -143,6 +143,11 @@ impl WorkBoard {
         v.forum_url = self.task_links.as_ref().and_then(|f| f(id));
         v.expect = ei.expect;
         v.paused = ei.paused;
+        // A pursuit held on its question: what it asks, for the label every surface shows.
+        if let Some(q) = &ei.x.asks {
+            v.why = Some(q.clone());
+            v.paused = true;
+        }
         if ei.pursuit && v.purpose.is_none() {
             v.purpose = Some(crate::pursuit::PURPOSE.into());
         }
@@ -152,7 +157,8 @@ impl WorkBoard {
         Some(v)
     }
 
-    /// An execution that waits on an `owner_ask` carries that question whole:
+    /// An execution that waits on an `owner_ask`, or on a budget question that
+    /// a raise answers (build 306), carries that question whole:
     /// `from_execution` only knows a pending call in brief (an approval with
     /// approve and decline), which would hide the choices from every reader
     /// of the task's own view (`theseus tasks`, the board's needs-you row).
@@ -163,7 +169,11 @@ impl WorkBoard {
         let Some(ai) = self
             .acts
             .get(id)
-            .filter(|ai| ai.a.awaits_confirm() && crate::ask::input_of(&ai.a).is_some())
+            .filter(|ai| ai.a.awaits_confirm())
+            .filter(|ai| {
+                crate::ask::input_of(&ai.a).is_some()
+                    || crate::named_sum::Raise::of_question(&ai.a).is_some()
+            })
         else {
             return;
         };
@@ -563,7 +573,14 @@ fn question_words(ai: &ActIn, cuts: &Cuts) -> (String, String) {
         .proposal
         .as_ref()
         .map_or_else(|| a.tool.clone(), |p| p.tool.clone());
-    let prompt = if a.tool == BUDGET_TOOL {
+    let prompt = if let Some(r) = crate::named_sum::Raise::of_question(a) {
+        let whose = r
+            .above
+            .as_deref()
+            .map_or_else(|| "it".into(), |t| format!("\"{t}\""));
+        let to = crate::owner_note::money(theseus_kernel::micros_to_usd(r.to_micros));
+        line(&format!("may {whose} spend up to {to}?"), cuts)
+    } else if a.tool == BUDGET_TOOL {
         "reset the session's spend".to_string()
     } else if let Some(i) = crate::ask::input_of(a) {
         line(&i.question, cuts)

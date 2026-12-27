@@ -266,6 +266,7 @@ fn asks(w: &Write) -> bool {
             | Buttons::Accept(_)
     ) || matches!(&w.buttons, Buttons::Pursuit(_, shown) if shown.iter().any(|c| c == crate::runtime::pursuit_press::ANSWER))
         || w.key.starts_with("needs-you:")
+            | Buttons::GoOn(..)
         || v2::question_of(&w.key).is_some()
 }
 
@@ -2114,7 +2115,7 @@ impl Lane {
             LedgerKind::DiscordMessageOut,
             None,
             json!({"place": self.label, "target": self.target, "message_id": m.id.to_string(), "channel": channel.to_string(), "part": key, "ping": ping, "held": wants && !ping,
-                   "chars": content.chars().count(), "buttons": matches!(buttons, Buttons::Confirm(_) | Buttons::Decline(_) | Buttons::Accept(_)),
+                   "chars": content.chars().count(), "buttons": matches!(buttons, Buttons::Confirm(_) | Buttons::GoOn(..) | Buttons::Decline(_) | Buttons::Accept(_)),
                    "menu": matches!(buttons, Buttons::ShouldHaveAsked(_)), "mentions": mentioned}),
         );
         Ok((m.id.get(), m.content))
