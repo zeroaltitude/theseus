@@ -1,7 +1,7 @@
 //! `theseus defcon` (issue 87): DEFCON, Theseus-wide and notify only. `theseus defcon` prints the level, who read
 //! it, its meaning and risks, the open signals and the newest steps; `defcon history` the steps alone;
 //! `defcon ack [SIGNAL] [--all]` is the owner's acknowledgement (no SIGNAL acknowledges every open hard signal): it
-//! clears the display and locks nothing; `defcon lock` is the owner's Lock, which sets the display to 1 until he
+//! clears the display and locks nothing; with `--reset` it closes the soft signals too, back to normal; `defcon lock` is the owner's Lock, which sets the display to 1 until he
 //! acknowledges it and closes nothing. `ack` and `lock` are the owner's presses: in `client::OPERATORS`, so a job's
 //! shell is refused before anything is sent, and the daemon judges them again (the owner in person, never an
 //! agent's or a job's process).
@@ -22,11 +22,16 @@ pub enum DefconCmd {
     /// The steps alone: each worsening, decay, acknowledgement and Lock, the newest first.
     History,
     /// Acknowledge an open hard signal (its id, as `theseus defcon` lists it), or every open one with no id or
-    /// with `--all`. It clears the display, and that is all: nothing is locked or unlocked.
+    /// with `--all`. It clears the display, and that is all: nothing is locked or unlocked. Soft signals stay open
+    /// and may raise the level again; `--reset` closes them too.
     Ack {
         signal: Option<String>,
         #[arg(long)]
         all: bool,
+        /// Back to 4 (normal): acknowledge every open hard signal and close every open soft one, of those DEFCON has
+        /// read. One it has not read yet stays open and may hold the level below 4.
+        #[arg(long, conflicts_with_all = ["signal", "all"])]
+        reset: bool,
     },
     /// The owner's Lock: DEFCON 1 until you acknowledge it. A notice only: it closes nothing.
     Lock,
@@ -38,6 +43,17 @@ struct Acked {
     #[serde(default)]
     acked: Vec<String>,
     level: u8,
+    #[serde(default)]
+    soft_open: usize,
+    #[serde(default)]
+    reset: Option<Reset>,
+}
+
+/// What a reset did beside the hard signals.
+#[derive(Deserialize)]
+struct Reset {
+    from: u8,
+    soft_closed: usize,
 }
 
 pub async fn run(conn: &mut Conn, json: bool, cmd: Option<DefconCmd>) -> Result<()> {
@@ -57,14 +73,15 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: Option<DefconCmd>) -> Result<
                 Ok(())
             })
         }
-        Some(DefconCmd::Ack { signal, all }) => {
+        Some(DefconCmd::Ack { signal, all, reset }) => {
             let params = match (&signal, all) {
+                _ if reset => json!({"reset": true}),
                 (Some(id), false) => json!({"signal": id}),
                 _ => json!({"all": true}),
             };
             let v = conn.request(method::DEFCON_ACK, params).await?;
             output(json, v, |a: Acked| {
-                println!("{}", ack_line(&a.acked, a.level));
+                println!("{}", acked_lines(&a, reset).join("\n"));
                 Ok(())
             })
         }
@@ -159,6 +176,38 @@ pub fn history_lines(steps: &[DefconStep], now: u64) -> Vec<String> {
         .collect()
 }
 
+/// What `defcon ack` prints: the reset or the acknowledgement, then the soft signals left open. A daemon that
+/// answers `--reset` with no reset is older than it, and only acknowledged.
+fn acked_lines(a: &Acked, asked_reset: bool) -> Vec<String> {
+    let mut out = match &a.reset {
+        Some(r) => vec![format!(
+            "Reset DEFCON from {} to {}: {} hard acknowledged, {} soft closed, all that DEFCON had read (it unlocked nothing). One it had \
+             not read yet stays open.",
+            r.from,
+            a.level,
+            a.acked.len(),
+            r.soft_closed
+        )],
+        None => vec![ack_line(&a.acked, a.level)],
+    };
+    if asked_reset && a.reset.is_none() {
+        out.push(
+            "This daemon does not know `--reset`: it only acknowledged the hard signals.".into(),
+        );
+    } else if a.soft_open > 0 {
+        let n = a.soft_open;
+        out.push(format!(
+            "{n} soft signal{} still open and may raise the level again{}",
+            if n == 1 { " is" } else { "s are" },
+            match a.reset {
+                Some(_) => ".",
+                None => "; `theseus defcon ack --reset` closes them too.",
+            }
+        ));
+    }
+    out
+}
+
 /// What an acknowledgement printed.
 pub fn ack_line(acked: &[String], level: u8) -> String {
     match acked.len() {
@@ -250,6 +299,30 @@ mod tests {
         );
         assert!(l.contains("soft (old) aws_runaway@1"), "{l}");
         assert!(l.contains("  soft aws_runaway@9"), "{l}");
+    }
+
+    /// Plain `ack` says the soft signals it leaves open; `--reset` says what it closed, and an older daemon's answer to
+    /// it is not read as a reset.
+    #[test]
+    fn the_ack_says_what_stays_open_and_the_reset_what_it_closed() {
+        let say = |v, reset| acked_lines(&serde_json::from_value(v).unwrap(), reset).join("\n");
+        let l = say(json!({"acked": [], "level": 3, "soft_open": 58}), false);
+        assert!(
+            l.contains("58 soft signals are still open and may raise the level again"),
+            "{l}"
+        );
+        assert!(l.contains("theseus defcon ack --reset"), "{l}");
+        let l = say(
+            json!({"acked": ["a@1"], "level": 4, "reset": {"from": 2, "soft_closed": 58}}),
+            true,
+        );
+        assert_eq!(
+            l,
+            "Reset DEFCON from 2 to 4: 1 hard acknowledged, 58 soft closed, all that DEFCON had read (it unlocked nothing). \
+             One it had not read yet stays open."
+        );
+        let l = say(json!({"acked": [], "level": 3}), true);
+        assert!(l.contains("does not know `--reset`"), "{l}");
     }
 
     #[test]

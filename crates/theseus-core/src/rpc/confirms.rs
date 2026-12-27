@@ -455,6 +455,8 @@ impl Core {
         self.judge_history_card(&who, &a, approve)?;
         // And a write of agent notes into memory (issue 127).
         self.judge_notes_card(&who, &a, approve)?;
+        // And his acts by a card (`owner_acts`).
+        self.judge_owner_act_card(&who, &a, approve)?;
         // And typing into a Rex pane (issue 83).
         self.judge_rex_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
@@ -637,15 +639,10 @@ impl Core {
         let keeps_yes = a.tool == crate::profile_tool::HOLD
             || a.tool == crate::defcon::ack_tool::TOOL
             || a.tool == crate::learning::backfill_tool::TOOL
-            || a.tool == crate::import::notes_tool::TOOL;
-        let held_yes = (approve && keeps_yes).then(|| {
-            self.tools.profile.keep_yes_until_bound(
-                correlation_id,
-                &a.session_id,
-                &a.execution_id,
-                &who,
-            )
-        });
+            || a.tool == crate::import::notes_tool::TOOL
+            || crate::owner_acts::of(&a.tool).is_some();
+        let board = &self.tools.profile;
+        let mut held_yes = None;
         let woke = self.kernel.frame(&[&a.execution_id], |k| {
             if task_lock.is_some() {
                 if let Some((records, c)) =
@@ -657,7 +654,23 @@ impl Core {
             }
             match &proposal {
                 Some(p) => {
-                    k.bind_confirm(correlation_id, OPERATOR, p)?;
+                    // A second press leaves the first as it is while the first's confirm holds: read under the lock, by
+                    // the clock the call will be held to.
+                    let first = k.action(correlation_id)?.and_then(|a| a.confirm);
+                    let holds = first.is_some_and(|c| !c.expired(k.now_ms()));
+                    if keeps_yes && holds && board.has_yes(correlation_id) {
+                        anyhow::bail!("{correlation_id} is already approved, and about to run");
+                    }
+                    let until = k.bind_confirm(correlation_id, OPERATOR, p)?.confirm;
+                    if keeps_yes {
+                        held_yes = Some(board.keep_yes_until_bound(
+                            correlation_id,
+                            &a.session_id,
+                            &a.execution_id,
+                            &who,
+                            until.map_or(0, |c| c.expires_at_ms),
+                        ));
+                    }
                 }
                 None => {
                     k.decline_action(
@@ -762,8 +775,8 @@ impl Core {
         // Raised first: a question asked while these are read lowers it
         // again, so none is missed.
         self.tools.question_due.store(u64::MAX, SeqCst);
-        // A hold's yes nobody took goes with its hour (issue 28).
-        self.tools.profile.prune_yes();
+        // A hold's yes nobody took goes an hour after its confirm (issue 28).
+        self.tools.profile.prune_yes(now);
         let pending = match self.kernel.pending_confirms() {
             Ok(p) => p,
             Err(e) => {

@@ -77,7 +77,10 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
 - **`wait`**: block until a session needs you, settles or ends, then print its state and questions; the daemon owns the
   wait. `theseus wait SESSION --until blocked`; `wait --any`.
 - **`budgets`**: where the money is: each open session's limit and its source, spent, reserved, held and available, each
-  task's carve, and the totals. `theseus budgets`.
+  task's carve, and the totals. `theseus budgets`. `budgets reopen EXECUTION --limit DOLLARS` reopens work that ended at
+  its limit; from your own private conversation, ask: a card shows both limits, and your press of Approve reopens it.
+  `budgets settle CALL --usd DOLLARS` and `budgets forgive CALL` count a call whose spend is unknown; asked for there, a
+  card shows what is held and what it will count as.
   `theseus budgets --by day|place|session|model|person|topic [--since T] [--until T] [--session S] [-n N]` reports what the
   sessions' turns cost in a window, grouped, from the daemon's one aggregation (`ledger.spend`), which the agent's
   `look.theseus spend` reads too: live spend only (an imported session has no cost recorded, never zero), and its total is
@@ -245,7 +248,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   `standing`.
 - **`grants`**: the groups of similar calls and the GitHub act grants you allowed, standing now, each with its id,
   its conversation, what it allows and the time left. `theseus grants`; `theseus grants end ID` ends one at once
-  (refused inside a job). A restart ends them all (issue 98, `docs/design/call-groups.md`).
+  (refused inside a job). A restart ends them all (issue 98, `docs/design/call-groups.md`). From your own private
+  conversation, ask: a card names the grant, and your press of Approve ends it.
 - **`told`**: undo an act Theseus did without asking, from its note. `theseus told undo POST` (the note's
   full post id) is what the note's "Undo:" line names when the act has no command of its own; it goes
   through the same door as the note's Undo button. Yours alone, refused inside a job.
@@ -344,7 +348,9 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`defcon`**: DEFCON, the Theseus-wide alert (4 normal, 3 Watch, 2 Guarded, 1 Locked; lower is worse; a notice
   only, which closes nothing). `theseus defcon` prints the level, who read it, its meaning and risks, the open signals
   and the newest steps; `defcon history` the steps alone; `defcon ack [SIGNAL]` acknowledges one open hard signal, or
-  every one with no id (it clears the display, and that is all); `defcon lock` is your Lock (DEFCON 1 until you
+  every one with no id (it clears the display, and that is all; soft signals stay open, and it says how many);
+  `defcon ack --reset` closes the soft ones too, back to 4 (normal): all that DEFCON has read, so a signal it has not read yet
+  stays open; `defcon lock` is your Lock (DEFCON 1 until you
   acknowledge it). `ack` and `lock` are yours alone, refused inside a job. See [defcon.md](defcon.md).
 - **`health`**: server health: version, live profile, providers, sessions, turns, errors, token totals. `theseus health`.
   Its `secrets` line also says the daemon's own vault reads today (`vault today: 9 runs of op, 14 entries read (automatic

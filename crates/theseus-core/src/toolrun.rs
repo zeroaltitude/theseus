@@ -1966,6 +1966,10 @@ impl ToolRuntime {
             crate::import::notes_tool::TOOL => {
                 self.import_notes_tool(tc, correlation_id, call, ran_at)
             }
+            // An owner's act, on his own press of its card (`owner_acts`).
+            t if crate::owner_acts::of(t).is_some() => {
+                self.owner_act_tool(tc, correlation_id, call, (t, ran_at))
+            }
             // A running task's budget, on the owner's yes (issue 90).
             crate::task_graph::tools::UPDATE
                 if crate::task_graph::budget::is_budget(&call.input) =>
@@ -2262,6 +2266,7 @@ pub fn build_runtime(
         crate::learning::backfill_tool::register(cfg, &mut r);
         // Importing agent notes, a tool with his press each time (issue 127).
         crate::import::notes_tool::register(cfg, &mut r);
+        crate::owner_acts::register(cfg, &mut r);
         crate::rex::tools::register(cfg, &mut r);
         r.register(Arc::new(crate::glide::ChannelPost));
         // The files people gave the session (theseus-c9l6).

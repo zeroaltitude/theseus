@@ -171,6 +171,9 @@ pub fn by_press_only(q: &theseus_protocol::ConfirmRequest) -> Option<&'static st
     } else if crate::rex::is_act(&q.tool) {
         // Typing into the owner's terminal panes (issue 83).
         Some(crate::rex::tools::BY_PRESS)
+    } else if crate::owner_acts::of(&q.tool).is_some() {
+        // The owner's acts by a card (`owner_acts`).
+        Some(crate::owner_acts::BY_PRESS)
     } else if q.floor {
         Some(FLOOR_BY_PRESS)
     } else {

@@ -733,6 +733,10 @@ impl Core {
                 if refused(self).is_some() {
                     return Ok(());
                 }
+                // Agreed to by his standing yes, which he ended since: he is asked.
+                if !self.contribute_yes_holds(&c.branch, ask, false)? {
+                    return self.contribute_ask_to(c, ask.clone());
+                }
                 match to.hub.comment(&p.root, p.number, text).await {
                     Ok((id, _)) => id,
                     Err(e) if matches!(e.status, Some(403 | 404 | 410 | 422)) => {

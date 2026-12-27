@@ -21,10 +21,36 @@ use theseus_protocol::LedgerKind;
 use crate::kernel::{action_record, exec_record, Kernel, KernelError};
 use crate::types::*;
 
+/// What `a` holds as unknown spend, which the owner may settle: none when its outcome is known, or it is counted
+/// already, or it reserved nothing.
+pub fn held_unknown(a: &Action) -> Option<Micros> {
+    let held = a.state == ActionState::OutcomeUnknown && !crate::earlier::booked(a);
+    (held && a.reserved_micros > 0).then_some(a.reserved_micros)
+}
+
+/// The figures the owner read on a card before he pressed: what the work had spent, and its limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeenBudget {
+    pub spent: Micros,
+    pub limit: Micros,
+}
+
 impl Kernel {
     /// Reopen an execution that ended at its dollar limit with the new limit `to`, which must be
     /// above what it has spent. It waits on input; its limit is pinned to the owner's.
     pub fn reopen_exhausted(&self, execution_id: &str, to: Micros, by: &str) -> Result<Execution> {
+        self.reopen_exhausted_seen(execution_id, to, by, None)
+    }
+
+    /// [`Self::reopen_exhausted`], held under the lock to the figures the owner `seen` on his card: a late bill
+    /// booked since refuses it, and nothing is written.
+    pub fn reopen_exhausted_seen(
+        &self,
+        execution_id: &str,
+        to: Micros,
+        by: &str,
+        seen: Option<SeenBudget>,
+    ) -> Result<Execution> {
         self.require_accepting()?;
         let _w = self.lock_family(execution_id)?;
         let mut e = self
@@ -34,6 +60,20 @@ impl Kernel {
             bail!(
                 "{execution_id} is {}: only an execution that ended at its dollar limit can be reopened",
                 e.state.as_str()
+            );
+        }
+        let now = SeenBudget {
+            spent: e.budget.spent_micros,
+            limit: e.budget.limit_micros,
+        };
+        if let Some(seen) = seen.filter(|s| *s != now) {
+            bail!(
+                "this changed since the card was made: {execution_id} had spent {} against {}, and has now spent {} \
+                 against {}",
+                usd(seen.spent),
+                usd(seen.limit),
+                usd(now.spent),
+                usd(now.limit)
             );
         }
         if to <= e.budget.spent_micros {
@@ -82,19 +122,28 @@ impl Kernel {
             }
             .into());
         }
-        if crate::earlier::booked(&a) || a.reserved_micros == 0 {
+        // A reservation of nothing holds nothing to release.
+        let Some(held) = held_unknown(&a) else {
             bail!(
                 "{correlation_id}'s spend is not held as unknown: it is counted already, or was settled, so there is nothing to settle"
             );
-        }
-        // A reservation of nothing holds nothing to release, as above.
-
-        let held = a.reserved_micros;
+        };
         let day = crate::day_ceiling::Effect::resolved(&a, Some(cost));
         let mut e = self
             .execution(&a.execution_id)?
             .ok_or_else(|| KernelError::UnknownExecution(a.execution_id.clone()))?;
         let spent_before = e.budget.spent_micros;
+        // The books' sums saturate: a cost they cannot hold would be written as one amount and counted as another. It is
+        // carried into every execution above (`carry_to_parent`), so each total it raises must hold it, or none is.
+        for id in self.family(&e.id)? {
+            let spent = self.execution(&id)?.map_or(0, |e| e.budget.spent_micros);
+            if spent.checked_add(cost).is_none() {
+                bail!(
+                    "{} is more than the books can hold on top of what {id} has spent",
+                    usd(cost)
+                );
+            }
+        }
         crate::earlier::resolve_in(&mut e.budget, &a, Some(cost));
         e.updated_at_ms = self.now_ms();
         // The call now reads as counted at `cost`, as an earlier process's booked call does: a result

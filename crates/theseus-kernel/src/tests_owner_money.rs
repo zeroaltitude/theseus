@@ -2,6 +2,7 @@
 //! ended at its dollar limit, and settling or forgiving a call whose spend is held as unknown.
 
 use crate::kernel::*;
+use crate::owner_money::SeenBudget;
 use crate::tests::{dispatched, rows, running, world, World};
 use crate::types::*;
 
@@ -75,6 +76,27 @@ fn an_execution_at_its_limit_reopens_with_a_new_limit() {
             .contains("only an execution that ended at its dollar limit"),
         "{err:#}"
     );
+}
+
+/// A reopen on figures the owner read is held to them under the lock: a bill booked since, or another limit, refuses it
+/// though the new limit is still above the spend, and nothing is written.
+#[test]
+fn a_reopen_on_a_cards_figures_is_refused_once_they_moved() {
+    let w = world();
+    let e = exhausted(&w, 1_000, 1_200);
+    let k = &w.kernel;
+    let on = |spent, limit| {
+        k.reopen_exhausted_seen(&e.id, 5_000, "the owner", Some(SeenBudget { spent, limit }))
+    };
+    for (spent, limit) in [(1_000, 1_000), (1_200, 900)] {
+        let err = on(spent, limit).unwrap_err().to_string();
+        assert!(err.contains("changed since the card was made"), "{err}");
+    }
+    let still = k.execution(&e.id).unwrap().unwrap();
+    assert_eq!(still.state, ExecState::BudgetExhausted);
+    assert_eq!(still.budget.limit_micros, 1_000);
+    assert!(rows(&w, &e.session_id, "budget.reopened").is_empty());
+    assert_eq!(on(1_200, 1_000).unwrap().budget.limit_micros, 5_000);
 }
 
 /// A call held as unknown spend is settled at its cost: the held amount is released into it, the row says
@@ -179,4 +201,48 @@ fn forgiving_counts_it_as_nothing_and_says_so() {
     let row = rows(&w, &e.session_id, "action.resolved");
     assert_eq!(row[0]["forgiven"], true);
     assert_eq!(row[0]["held_usd"], micros_to_usd(300));
+}
+
+/// A task's settled spend is the spend of every execution above it. Where one of them could not hold it, however far up,
+/// nothing at all is written; a cost they all hold is settled into each.
+#[test]
+fn a_settle_no_execution_above_could_hold_changes_nothing() {
+    let w = world();
+    let (_, mut top, g) = running(&w);
+    drop(g);
+    let (_, mut middle, g) = running(&w);
+    drop(g);
+    let (_, e, g) = running(&w);
+    let a = dispatched(&w, &g, "proc.run", 200);
+    w.kernel
+        .mark_unknown(&a.correlation_id, "connection lost")
+        .unwrap();
+    drop(g);
+    let get = |id: &str| w.kernel.execution(id).unwrap().unwrap();
+    top = get(&top.id);
+    middle = get(&middle.id);
+    let mut task = get(&e.id);
+    (top.budget.spent_micros, middle.budget.spent_micros) = (Micros::MAX - 100, 7);
+    middle.parent = Some(top.id.clone());
+    task.parent = Some(middle.id.clone());
+    let put = [&top, &middle, &task].map(|e| exec_record(e).unwrap());
+    w.kernel.store().append(&put).unwrap();
+
+    let frames = || w.kernel.store().stats().unwrap().frames_appended;
+    let was = frames();
+    let err = w
+        .kernel
+        .settle_held_spend(&a.correlation_id, 101, "the owner")
+        .unwrap_err();
+    assert!(err.to_string().contains("more than the books"), "{err:#}");
+    assert_eq!(frames(), was, "nothing was written");
+    for e in [&top, &middle, &task] {
+        assert_eq!(&get(&e.id), e);
+    }
+
+    w.kernel
+        .settle_held_spend(&a.correlation_id, 100, "the owner")
+        .unwrap();
+    let spent = [&top, &middle, &task].map(|e| get(&e.id).budget.spent_micros);
+    assert_eq!(spent, [Micros::MAX, 107, 100]);
 }

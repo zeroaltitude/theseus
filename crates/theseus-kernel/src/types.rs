@@ -676,6 +676,13 @@ pub struct ConfirmBinding {
     pub expires_at_ms: u64,
 }
 
+impl ConfirmBinding {
+    /// Whether it has ended at `now_ms`, on the kernel's clock: the one reading of it, for whoever asks.
+    pub fn expired(&self, now_ms: u64) -> bool {
+        self.expires_at_ms < now_ms
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Action {
     pub correlation_id: CorrelationId,

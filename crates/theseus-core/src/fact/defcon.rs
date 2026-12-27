@@ -40,7 +40,8 @@ defcon_fact!(
     DefconDecayed
 );
 defcon_fact!(
-    /// The owner's acknowledgement: `{signals, all, by, via, from, to}`.
+    /// The owner's acknowledgement: `{signals, all, by, via, from, to}`; his reset to normal adds `{reset: true, soft,
+    /// soft_through}`: the soft signals it closed, and the ledger position that bounds them.
     DefconAcked,
     DefconAcked
 );

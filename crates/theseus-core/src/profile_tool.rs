@@ -287,7 +287,7 @@ pub struct Board {
     /// kept with its session, so a turn that ends without posting is swept (`forget`).
     answers: std::sync::Mutex<std::collections::HashMap<String, Held>>,
     /// Who pressed the owner's yes on a hold's card (or on `defcon.ack`'s, issue 102), by the
-    /// call's id, until the approved call runs and takes it (`keep_yes`, `take_yes`): in memory
+    /// call's id, until the approved call runs and takes it (`keep_yes_until_bound`, `take_yes`): in memory
     /// only, so a restart between the yes and the call leaves the call refused, which is the way
     /// to fail.
     yes: std::sync::Mutex<std::collections::HashMap<String, Pressed>>,
@@ -307,6 +307,8 @@ struct Pressed {
     /// The confirm the yes answers has been bound (`bind_yes`): until then a turn that arrives
     /// after the yes may not have seen the confirm, so it does not drop the yes.
     bound: bool,
+    /// When its confirm ends, on the kernel's clock.
+    until_ms: u64,
     at: std::time::Instant,
 }
 
@@ -315,13 +317,15 @@ struct Pressed {
 pub(crate) struct KeptYes<'a> {
     board: &'a Board,
     call: String,
+    /// When its press was kept: which entry is its own.
+    at: std::time::Instant,
     bound: bool,
 }
 
 impl KeptYes<'_> {
     /// The confirm is bound: the yes stays, for the call to take.
     pub(crate) fn bind(mut self) {
-        self.board.bind_yes(&self.call);
+        self.board.bind_own(&self.call, self.at);
         self.bound = true;
     }
 }
@@ -329,13 +333,14 @@ impl KeptYes<'_> {
 impl Drop for KeptYes<'_> {
     fn drop(&mut self) {
         if !self.bound {
-            self.board.drop_yes(&self.call);
+            self.board.drop_own(&self.call, self.at);
         }
     }
 }
 
-/// How long a yes that no call took is kept: past it the entry is dropped, as the next yes is kept.
-const YES_KEPT: std::time::Duration = std::time::Duration::from_secs(3_600);
+/// How long after its confirm has ended a yes that no call took is still kept: a call authorized just in time may be about
+/// to take it.
+const YES_KEPT_MS: u64 = 3_600_000;
 
 impl Board {
     /// A call of `turn`, in `session`, got `answer`: the turn posts it to its place, in order,
@@ -405,13 +410,13 @@ impl Board {
             .retain(|_, p| p.execution != execution);
     }
 
-    /// The driver's tick: a yes older than [`YES_KEPT`] that nothing took (its execution ended some
-    /// other way) is dropped, whether or not another is kept.
-    pub(crate) fn prune_yes(&self) {
+    /// The driver's tick, at `now_ms` on the kernel's clock: a yes whose confirm ended [`YES_KEPT_MS`] ago and that nothing
+    /// took (its execution ended some other way) is dropped, whether or not another is kept.
+    pub(crate) fn prune_yes(&self, now_ms: u64) {
         self.yes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(|_, p| p.at.elapsed() < YES_KEPT);
+            .retain(|_, p| now_ms <= p.until_ms.saturating_add(YES_KEPT_MS));
     }
 
     /// How many yes entries are kept (a test reads it).
@@ -432,56 +437,87 @@ impl Board {
             .len()
     }
 
-    /// The owner's yes to the card of the hold `call` was pressed by `who`: kept for the call.
+    /// A yes put here with no press, which nothing ends (a press goes through
+    /// [`keep_yes_until_bound`](Self::keep_yes_until_bound)).
+    #[cfg(test)]
     pub(crate) fn keep_yes(&self, call: &str, session: &str, execution: &str, who: &Answerer) {
-        let mut yes = self
-            .yes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        yes.retain(|_, p| p.at.elapsed() < YES_KEPT);
-        yes.insert(
-            call.to_string(),
-            Pressed {
-                who: who.clone(),
-                session: session.to_string(),
-                execution: execution.to_string(),
-                bound: false,
-                at: std::time::Instant::now(),
-            },
-        );
+        let kept = self.keep_yes_until_bound(call, session, execution, who, u64::MAX);
+        std::mem::forget(kept);
     }
 
-    /// [`keep_yes`](Self::keep_yes), held by a guard: from here until [`KeptYes::bind`] the yes goes
+    /// Whether a yes is kept for `call`, taken by nothing yet.
+    pub(crate) fn has_yes(&self, call: &str) -> bool {
+        self.yes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(call)
+    }
+
+    /// The owner's yes to `call`'s card, pressed by `who`, held by a guard: from here until [`KeptYes::bind`] the yes goes
     /// when the guard does, whether the answer returned an error, a panic unwound through it, or
-    /// the caller simply let go. It only ever removes a yes sooner.
+    /// the caller simply let go. It only ever removes a yes sooner, and only its own.
+    ///
+    /// `until_ms` is the end of the confirm it was given with. It takes the place of any yes kept for the call, so the caller
+    /// asks first whether that one's confirm still holds (`Core::confirm_action_with`, under the execution's lock).
     pub(crate) fn keep_yes_until_bound(
         &self,
         call: &str,
         session: &str,
         execution: &str,
         who: &Answerer,
+        until_ms: u64,
     ) -> KeptYes<'_> {
-        self.keep_yes(call, session, execution, who);
+        let at = std::time::Instant::now();
+        self.yes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                call.to_string(),
+                Pressed {
+                    who: who.clone(),
+                    session: session.to_string(),
+                    execution: execution.to_string(),
+                    bound: false,
+                    until_ms,
+                    at,
+                },
+            );
         KeptYes {
             board: self,
             call: call.to_string(),
+            at,
             bound: false,
         }
     }
 
     /// The confirm the yes answers is bound: a turn that arrives from now on has seen it.
-    pub(crate) fn bind_yes(&self, call: &str) {
+    fn bind_own(&self, call: &str, at: std::time::Instant) {
         if let Some(p) = self
             .yes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get_mut(call)
+            .filter(|p| p.at == at)
         {
             p.bound = true;
         }
     }
 
-    /// The yes was not taken (its answer failed): it is not kept.
+    /// The yes kept at `at` was not taken (its answer failed): it is not kept.
+    fn drop_own(&self, call: &str, at: std::time::Instant) {
+        self.yes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|c, p| c != call || p.at != at);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bind_yes(&self, call: &str) {
+        let at = self.yes.lock().unwrap().get(call).map(|p| p.at);
+        at.into_iter().for_each(|at| self.bind_own(call, at));
+    }
+
+    #[cfg(test)]
     pub(crate) fn drop_yes(&self, call: &str) {
         self.take_yes(call);
     }

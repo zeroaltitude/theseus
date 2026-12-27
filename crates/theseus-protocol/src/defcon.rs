@@ -145,7 +145,7 @@ impl DefconStatus {
 
 /// `defcon.ack`: the owner's press on the acknowledgement card. It clears the display, and that is all: it locks
 /// nothing and unlocks nothing. `signal` names one open hard signal (or the owner's Lock); `all` acknowledges every
-/// open hard signal the card listed.
+/// open hard signal the card listed; `reset` closes every open signal the daemon has read, the soft ones too.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct DefconAckParams {
@@ -154,6 +154,10 @@ pub struct DefconAckParams {
     pub signal: Option<String>,
     #[serde(default)]
     pub all: bool,
+    /// The owner's reset to normal: every open signal the daemon has read, hard and soft. Not with `signal` or `signals`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(optional, as = "Option<bool>"))]
+    pub reset: bool,
     /// The hard signals a surface listed and the owner pressed for (the cockpit's Policy view): exactly these are
     /// acknowledged, and the press fails, writing nothing, if any of them is no longer an open hard signal.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

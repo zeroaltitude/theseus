@@ -18,6 +18,7 @@
 pub mod ack_tool;
 pub mod floor;
 pub mod marks;
+pub mod reset;
 pub mod signals;
 mod tend;
 #[cfg(test)]
@@ -30,6 +31,8 @@ mod tests_core;
 mod tests_first_read;
 #[cfg(test)]
 mod tests_recovery;
+#[cfg(test)]
+mod tests_reset;
 #[cfg(test)]
 mod tests_start_phase;
 pub mod words;
@@ -124,6 +127,9 @@ pub struct State {
     /// The ids of acknowledged hard signals.
     pub acked: HashSet<String>,
     pub last_clear_ms: u64,
+    /// The owner's newest reset (`reset.rs`) closed every soft signal raised by a row up to this ledger position. Read
+    /// back from the reset's own row at start, so the cache does not keep it.
+    pub closed_through: u64,
     pub last_step_ms: u64,
     /// The newest ledger position read.
     pub cursor: u64,
@@ -260,7 +266,8 @@ impl State {
         self.signals.sort_by_key(|x| x.at_ms);
     }
 
-    /// The open signals: hard ones not acknowledged, and soft ones since the last step that closed them.
+    /// The open signals: hard ones not acknowledged, and soft ones since the last step that closed them and not closed
+    /// by the owner's reset.
     pub fn open(&self) -> Vec<&Signal> {
         self.signals
             .iter()
@@ -268,10 +275,15 @@ impl State {
                 if s.hard {
                     !self.acked.contains(&s.id)
                 } else {
-                    s.at_ms > self.last_clear_ms
+                    s.at_ms > self.last_clear_ms && !self.reset_closed(s)
                 }
             })
             .collect()
+    }
+
+    /// Whether the owner's reset closed `s`, a soft signal: the row its id names is one the reset's card covered.
+    fn reset_closed(&self, s: &Signal) -> bool {
+        self.closed_through > 0 && position(&s.id).is_some_and(|p| p <= self.closed_through)
     }
 
     /// The floor the open signals set.
@@ -342,6 +354,11 @@ impl State {
             problem: self.problem.clone(),
         }
     }
+}
+
+/// The ledger position of the row that raised the signal `id` (`kind@position`).
+fn position(id: &str) -> Option<u64> {
+    id.rsplit_once('@')?.1.parse().ok()
 }
 
 /// Whether `s` is a soft signal too old for the shown count at `now` (issue 109). A hard signal is never old.

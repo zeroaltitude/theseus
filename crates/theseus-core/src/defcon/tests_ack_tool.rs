@@ -19,19 +19,19 @@ use crate::turn::TurnRequest;
 use crate::{Config, Core};
 
 /// The owner's Discord id, as `[places] owner` names it.
-const OWNER: u64 = 900_000_000_000_000_007;
+pub(super) const OWNER: u64 = 900_000_000_000_000_007;
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     theseus_protocol::now_unix_ms()
 }
 
 /// A daemon started from a settings file (so the tool is registered), whose owner is [`OWNER`], with `script`.
-fn rig(dir: &Path, script: Vec<Scripted>) -> Arc<Core> {
+pub(super) fn rig(dir: &Path, script: Vec<Scripted>) -> Arc<Core> {
     rig_with(dir, Arc::new(FakeProvider::scripted(script)))
 }
 
 /// [`rig`], answered by `fake`.
-fn rig_with(dir: &Path, fake: Arc<FakeProvider>) -> Arc<Core> {
+pub(super) fn rig_with(dir: &Path, fake: Arc<FakeProvider>) -> Arc<Core> {
     let root = dir.join("work");
     std::fs::create_dir_all(&root).unwrap();
     let mut cfg = Config::example();
@@ -48,21 +48,21 @@ fn rig_with(dir: &Path, fake: Arc<FakeProvider>) -> Arc<Core> {
 }
 
 /// One call of `defcon_ack` with `input`, then a closing line.
-fn call(input: Value) -> Vec<Scripted> {
+pub(super) fn call(input: Value) -> Vec<Scripted> {
     vec![
         Scripted::tools("On it.", &[("t1", "defcon_ack", input)]),
         Scripted::text("Done."),
     ]
 }
 
-fn write(core: &Core, kind: LedgerKind, data: Value) {
+pub(super) fn write(core: &Core, kind: LedgerKind, data: Value) {
     core.store
         .append_ledger(&LedgerRow::new(kind, None, None, data))
         .unwrap();
 }
 
 /// The tool results of `sid`, for a failure's message.
-fn said(core: &Core, sid: &str) -> Vec<String> {
+pub(super) fn said(core: &Core, sid: &str) -> Vec<String> {
     core.store
         .session_nodes(sid)
         .unwrap()
@@ -74,12 +74,12 @@ fn said(core: &Core, sid: &str) -> Vec<String> {
         .collect()
 }
 
-fn rows(core: &Core, kind: &str) -> Vec<Value> {
+pub(super) fn rows(core: &Core, kind: &str) -> Vec<Value> {
     crate::test_support::rows(core, kind)
 }
 
 /// A conversation bound to `place`.
-fn session(core: &Core, place: &str) -> String {
+pub(super) fn session(core: &Core, place: &str) -> String {
     let r = SessionRecord::new(SessionKind::Conversation, None);
     core.store.put_session(&r.session_id, &r).unwrap();
     core.outbox.bind_place(place, &r.session_id).unwrap();
@@ -87,7 +87,7 @@ fn session(core: &Core, place: &str) -> String {
 }
 
 /// The owner's own turn in `sid`, typed in person.
-async fn owners_turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResult {
+pub(super) async fn owners_turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResult {
     let mark = crate::view_gate::test_mark(&core.runner, sid, true);
     turn_as(core, sid, input, |s| {
         s.with_arrival(Some(mark)).from_owner(true)
@@ -96,7 +96,7 @@ async fn owners_turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResu
 }
 
 /// A turn in `sid` whose input arrives as `sink` says.
-async fn turn_as(
+pub(super) async fn turn_as(
     core: &Arc<Core>,
     sid: &str,
     input: &str,
@@ -126,7 +126,7 @@ async fn turn_as(
 
 /// Two hard signals (a refused passphrase request, a quarantined completion) and a refused `GETINFO`, which is
 /// none: the open hard ids, oldest first.
-fn two_hard(core: &Core) -> Vec<String> {
+pub(super) fn two_hard(core: &Core) -> Vec<String> {
     core.defcon_step(now());
     write(
         core,
@@ -468,7 +468,7 @@ fn two_first_drawings_of_a_card_get_the_same_frozen_card() {
 }
 
 /// The call refused in a turn, before any card: nothing waits, nothing is acknowledged, and the result says why.
-fn refused_here(core: &Core, sid: &str, res: &TurnSubmitResult, says: &str, who: &str) {
+pub(super) fn refused_here(core: &Core, sid: &str, res: &TurnSubmitResult, says: &str, who: &str) {
     assert_ne!(res.stop_reason, "awaiting_confirm", "{who}: {res:?}");
     assert!(
         core.pending_confirms(sid).unwrap().is_empty(),
