@@ -21,6 +21,13 @@ use theseus_protocol::LedgerKind;
 use crate::kernel::{action_record, exec_record, Kernel, KernelError};
 use crate::types::*;
 
+/// What `a` holds as unknown spend, which the owner may settle: none when its outcome is known, or it is counted
+/// already, or it reserved nothing.
+pub fn held_unknown(a: &Action) -> Option<Micros> {
+    let held = a.state == ActionState::OutcomeUnknown && !crate::earlier::booked(a);
+    (held && a.reserved_micros > 0).then_some(a.reserved_micros)
+}
+
 impl Kernel {
     /// Reopen an execution that ended at its dollar limit with the new limit `to`, which must be
     /// above what it has spent. It waits on input; its limit is pinned to the owner's.
@@ -82,14 +89,12 @@ impl Kernel {
             }
             .into());
         }
-        if crate::earlier::booked(&a) || a.reserved_micros == 0 {
+        // A reservation of nothing holds nothing to release.
+        let Some(held) = held_unknown(&a) else {
             bail!(
                 "{correlation_id}'s spend is not held as unknown: it is counted already, or was settled, so there is nothing to settle"
             );
-        }
-        // A reservation of nothing holds nothing to release, as above.
-
-        let held = a.reserved_micros;
+        };
         let day = crate::day_ceiling::Effect::resolved(&a, Some(cost));
         let mut e = self
             .execution(&a.execution_id)?

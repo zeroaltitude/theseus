@@ -199,12 +199,18 @@ impl ToolRuntime {
         let notes = || crate::import::notes_tool::refusal(tc, tool.name());
         // And the Rex tools, which reach the owner's own terminal panes (issue 83).
         let rex = || crate::rex::tools::refusal(tc, tool.name());
+        // And his acts by a card's press: a grant ended, money settled (`owner_acts`).
+        let acts = || {
+            let core = self.config_change.core();
+            crate::owner_acts::refusal(core.as_deref(), tc, tool.name(), input)
+        };
         if let Some(why) = crate::sudo::refusal(tc, tool.name())
             .or_else(github)
             .or_else(defcon)
             .or_else(backfill)
             .or_else(notes)
             .or_else(rex)
+            .or_else(acts)
         {
             return Decided::Stopped {
                 why,
@@ -218,6 +224,7 @@ impl ToolRuntime {
                 let d = crate::defcon::ack_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::learning::backfill_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::import::notes_tool::asks(tool.name(), d, &plan.summary);
+                let d = crate::owner_acts::asks(tool.name(), d, &plan.summary);
                 let d = crate::rex::tools::asks(tool.name(), d, &plan.summary);
                 // Unless the owner's own `notify` line for the act tells it, and the floor is clear (issue 138).
                 let d = self.rex_posture(tc, tool.name(), input, &plan.summary, d);

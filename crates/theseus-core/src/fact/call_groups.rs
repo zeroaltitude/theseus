@@ -58,7 +58,7 @@ impl Fact for GroupCovered<'_> {
 pub struct GrantEnded<'a> {
     pub id: &'a str,
     pub session: &'a str,
-    /// `group` or `github`.
+    /// `group`, `github` or `contribute`, whose `session` is empty.
     pub kind: &'a str,
     pub words: &'a str,
     pub by: &'a str,
