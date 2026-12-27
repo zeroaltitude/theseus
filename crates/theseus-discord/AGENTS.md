@@ -397,6 +397,12 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   goes with a task that moves (`Outbox::move_card`; at a start too, for one left behind), and a refused press says what to do in
   one tap (`not_counted`). `places.rs` is as it was: `class` reads what this binding binds. Tests:
   `runtime/tests_made_places.rs`, and the whole story in `tests_task_channels.rs`.
+- **His words in a task's place always get an answer there** (build 306; `runtime/task_words.rs`, called by `join_task`). The
+  task's model answers them. Where none will, the place does, at once: a task that is over by the kernel's word, whatever the
+  board told (how it ended, and which conversation takes the message, said before that conversation begins; a place still
+  standing as a running task's is closed too), and a turn that ended without a word at a budget or a hold. **`close this`** as
+  the whole message, from the owner, stops the task and closes its place; a channel's first line says so. That line is written
+  once, so it repeats nothing that changes later. Tests: the end of `tests_task_channels.rs`.
 - **The war room** (theseus-bh3t.4, `runtime/war_room.rs`): `/task name:<task> share:<@user>` or `unshare:<@user>` (two optional USER
   options beside `name`; the owner's alone, from a private place, answered ephemerally) brings a guest into a private task's place to watch
   and comment. A task with a text channel of its own gets a member overwrite (view, send, read history; unshare deletes it); a task thread

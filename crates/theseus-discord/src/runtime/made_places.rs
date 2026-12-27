@@ -81,7 +81,8 @@ pub(super) fn message(shared: &Arc<Shared>, m: &twilight_model::channel::Message
     tokio::spawn(async move {
         s.know_made_place(channel, guild).await;
         if !s.heard(&m) {
-            s.point_on(channel).await;
+            let close = super::task_words::asks_to_close(&m.content);
+            s.point_on(channel, close).await;
         }
     });
     true
@@ -90,6 +91,11 @@ pub(super) fn message(shared: &Arc<Shared>, m: &twilight_model::channel::Message
 impl Shared {
     fn made_at(&self, channel: u64) -> Option<MadePlace> {
         self.core.store.get_meta(&key(channel)).ok().flatten()
+    }
+
+    /// The place of the conversation the made place `channel` came from.
+    pub(super) fn made_from(&self, channel: u64) -> Option<String> {
+        self.made_at(channel).map(|p| p.parent)
     }
 
     /// The place `m` was made for a task of the conversation at `parent`, in the channel (or forum) `under`.
@@ -298,8 +304,8 @@ impl Shared {
         })
     }
 
-    /// His words in a place no task works in any more: where to say them.
-    async fn point_on(&self, channel: u64) {
+    /// His words in a place no task works in any more: where to say them, or, to a word to `close` it, that it is.
+    async fn point_on(&self, channel: u64, close: bool) {
         let Some(p) = self.made_at(channel) else {
             return;
         };
@@ -309,6 +315,7 @@ impl Shared {
             p.parent.strip_prefix("discord:channel:"),
         ) {
             (Some(c), _) => format!("-# This task works in <#{c}> now: it hears you there."),
+            (None, _) if close => "-# This is closed already: no task works here any more.".into(),
             (None, Some(c)) => {
                 format!("-# No task works here any more. Write in <#{c}>, where it was started.")
             }

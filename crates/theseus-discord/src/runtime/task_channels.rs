@@ -622,11 +622,11 @@ impl Shared {
             self.board
                 .error("task channel", Some(&session), format!("{e:#}"));
         }
-        let origin = if p.threads {
-            format!("-# ↩ from <#{}>", p.channel)
-        } else {
-            "-# ↩ from the DM".to_string()
+        let origin = match p.threads {
+            true => format!("-# ↩ from <#{}>", p.channel),
+            false => "-# ↩ from the DM".to_string(),
         };
+        let origin = format!("{origin} · {}", super::task_words::CLOSE_HINT);
         let first = match why {
             Why::Promoted => summary(&self.core.exits, &v, &origin),
             Why::Steps | Why::Long => origin,
@@ -811,8 +811,9 @@ fn summary(exits: &theseus_core::exits::Exits, v: &WorkView, origin: &str) -> St
         return String::new();
     };
     let mut t = format!("{origin}\n**{}**", clip(&v.title));
-    if let Some(d) = &v.doing {
-        t.push_str(&format!("\n-# {}", d.label));
+    // This line is written once: what it waits for stands on its card, which comes along (build 306).
+    if let Some(d) = v.doing.as_ref().filter(|_| v.question.is_none()) {
+        t.push_str(&format!("\n-# as it moved here: {}", d.label));
     }
     if let Some(line) = v.progress.as_ref().and_then(Progress::line) {
         t.push_str(&format!("\n{}", clip(&line)));

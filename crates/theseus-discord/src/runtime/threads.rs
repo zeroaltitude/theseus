@@ -787,7 +787,7 @@ impl Shared {
 
     /// The task ended: the thread's one rename, and its place goes after the
     /// grace. The thread archives itself after its day of quiet.
-    async fn finish_task_thread(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
+    pub(super) async fn finish_task_thread(self: &Arc<Self>, m: Made, mark: Mark, v: WorkView) {
         if m.kind == PlaceKind::Channel {
             return self.finish_task_channel(m, mark, v).await;
         }
@@ -1004,6 +1004,10 @@ impl Place {
         );
         let _ = self.lane.send(LaneMsg::Author(m.author_id));
         let owner = self.shared.is_owner(m.author_id);
+        // `close this` in the task's own place (build 306).
+        let in_place = via == "task_thread";
+        let close = owner && in_place && super::task_words::asks_to_close(&m.text);
+        let channel = in_place.then_some(m.channel.get());
         let running = self
             .shared
             .tasks
@@ -1020,11 +1024,23 @@ impl Place {
         let parent_origin = origin.clone();
         let pending: Vec<Pending> = m.files.into_iter().collect();
         tokio::spawn(async move {
+            if close {
+                return shared.close_for_him(&to, &target, &author).await;
+            }
+            // One that is over is told at once: the conversation may be long in answering (build 306).
+            let over = shared.over(&to.task);
+            let (hears, heard_at) = shared.hearer(&to, channel, owner);
+            if let Some(state) = over {
+                shared.say_over(&to, state, (&target, heard_at.as_deref()));
+                shared.close_over(&to, state).await;
+            }
             let mut attachments = Vec::new();
             for p in pending {
                 attachments.extend(p.wait().await);
             }
-            let why = if running && !owner {
+            let why = if over.is_some() {
+                "the task is over".to_string()
+            } else if running && !owner {
                 "the task is running".to_string()
             } else {
                 let to_task = TurnSubmitParams {
@@ -1042,7 +1058,17 @@ impl Place {
                 let r = rpc
                     .call::<_, TurnSubmitResult>(theseus_protocol::method::TURN_SUBMIT, to_task)
                     .await;
-                let Err(e) = r else { return };
+                let e = match r {
+                    Err(e) => e,
+                    // No model said anything: the place does.
+                    Ok(r) => {
+                        let quiet = r.output.trim().is_empty().then(|| shared.kept_line(&to));
+                        if let Some(line) = quiet.flatten() {
+                            shared.say_to(&target, line, &to.session);
+                        }
+                        return;
+                    }
+                };
                 let class = e.data.get("class").and_then(serde_json::Value::as_str);
                 let ended = e.code == theseus_protocol::error_code::NOT_FOUND
                     || class.is_some_and(|c| c.starts_with("execution_"));
@@ -1064,7 +1090,7 @@ impl Place {
                 )
             );
             let to_parent = TurnSubmitParams {
-                session_id: Some(to.parent_session.clone()),
+                session_id: Some(hears),
                 input: said,
                 author: Some(author),
                 attachments,
@@ -1079,6 +1105,7 @@ impl Place {
                 .call::<_, TurnSubmitResult>(theseus_protocol::method::TURN_SUBMIT, to_parent)
                 .await;
             let line = match sent {
+                Ok(_) if over.is_some() => return,
                 Ok(_) => format!("-# ↪ {why}: sent to the conversation that started it"),
                 Err(e) => format!("-# ⚠️ nothing took it: {}", e.message),
             };

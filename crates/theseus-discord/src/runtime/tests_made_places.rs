@@ -373,3 +373,63 @@ async fn a_live_channel_opened_while_nobody_looked_is_shared() {
     assert!(s.task_threads.is_opened(gone));
     assert_eq!(r.class(c), PlaceClass::Private);
 }
+
+/// The owner's words in a place whose task is long over: where to write, and to a word to close it, that it is closed.
+#[tokio::test]
+async fn words_in_a_place_no_task_works_in_say_where_to_write_or_that_it_is_closed() {
+    let r = rig();
+    let s = &r.shared;
+    let made = row(OLD, PlaceKind::Thread, LAB, true);
+    s.remember_place(&made, &target_of(LAB), LAB);
+    let said = || {
+        let all = r.fake.all_messages().into_iter();
+        let here: Vec<String> = all
+            .filter(|m| m.channel == OLD.to_string())
+            .map(|m| m.content)
+            .collect();
+        here.last().cloned().unwrap_or_default()
+    };
+    s.point_on(OLD, false).await;
+    assert_eq!(
+        said(),
+        format!("-# No task works here any more. Write in <#{LAB}>, where it was started.")
+    );
+    s.point_on(OLD, true).await;
+    assert_eq!(
+        said(),
+        "-# This is closed already: no task works here any more."
+    );
+}
+
+/// A message for a task that is over goes to the conversation that started it; when that one left its place, to the one there
+/// now; and to the one in the owner's DM only when they are his own words.
+#[tokio::test]
+async fn a_message_for_a_task_that_is_over_goes_to_a_conversation_that_has_a_place() {
+    let r = rig();
+    let s = &r.shared;
+    let to = crate::runtime::threads::Joined {
+        task: "exe_reef".into(),
+        session: "ses_reef".into(),
+        parent_session: "ses_parent".into(),
+        title: "reef".into(),
+    };
+    let nobody = ("ses_parent".to_string(), None);
+    assert_eq!(s.hearer(&to, Some(OLD), true), nobody);
+    let bind = |place: String, session: &str| r.core.outbox.bind_place(&place, session).unwrap();
+    bind(format!("dm:{OWNER}"), "ses_dm");
+    let dm = Some(format!("discord:dm:{OWNER}"));
+    assert_eq!(s.hearer(&to, Some(OLD), true), ("ses_dm".into(), dm));
+    assert_eq!(
+        s.hearer(&to, Some(OLD), false),
+        nobody,
+        "a guest's words are never put in his DM"
+    );
+    let made = row(OLD, PlaceKind::Thread, HALL, false);
+    s.remember_place(&made, &target_of(HALL), HALL);
+    bind(format!("channel:{HALL}"), "ses_hall");
+    let hall = ("ses_hall".to_string(), Some(target_of(HALL)));
+    assert_eq!(s.hearer(&to, Some(OLD), false), hall);
+    bind(format!("channel:{LAB}"), "ses_parent");
+    let own = ("ses_parent".to_string(), Some(target_of(LAB)));
+    assert_eq!(s.hearer(&to, Some(OLD), true), own);
+}
