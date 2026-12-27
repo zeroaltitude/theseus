@@ -15,10 +15,14 @@
 //! - [`footing`]: what an approved answer rested on, said on its settled card.
 //! - [`windows`]: a good code covers the place it came from for a while, and
 //!   the seam a question's answer is judged by (`Proofs::required_and_given`).
+//! - [`press`]: a press with a fresh code on a card of a change, which stands for his signature.
+//! - [`door`]: the one place that moves the project's main, and what it asks main's guard first.
 
+pub mod door;
 pub mod file;
 pub mod footing;
 pub mod marks;
+pub mod press;
 pub mod proofs;
 pub mod totp;
 pub mod windows;
@@ -34,6 +38,12 @@ pub(crate) mod stand_in;
 
 #[cfg(test)]
 mod tests_floor;
+
+#[cfg(test)]
+mod tests_door;
+
+#[cfg(test)]
+mod tests_press;
 
 #[cfg(test)]
 mod tests_answer;
