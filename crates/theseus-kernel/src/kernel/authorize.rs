@@ -144,7 +144,7 @@ impl Kernel {
                     }
                     .into())
                 }
-                Some(c) if c.expires_at_ms < self.now_ms() => {
+                Some(c) if c.expired(self.now_ms()) => {
                     return Err(KernelError::ConfirmInvalidated {
                         reason: "confirmation expired".into(),
                     }
