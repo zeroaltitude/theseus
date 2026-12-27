@@ -1,7 +1,8 @@
 //! `task.budget { task, limit_usd }` (issue 40): the owner gives a running task another budget from a surface, up or
 //! down, with no model turn. The change is the kernel's (`Kernel::change_task_limit`, issue 90): the limit, the
 //! parent's carve and one `budget.limit_changed` row, in one frame. `task.update` makes the same change on his
-//! yes at a card (`task_graph/budget.rs`), and like there an open pursuit's own budget follows.
+//! yes at a card (`task_graph/budget.rs`), and like there an open pursuit's own budget follows: here he named it, so it is
+//! a limit he set, where the pursuit stops and asks.
 //!
 //! **Authority** is the owner's in person: `task.start`'s rule (`Act::Task`: a private place) and, since this is his money, no
 //! agent's process behind the connection, whatever its surface (`owner_in_person_of`), as an agent's answer to a budget
@@ -72,14 +73,18 @@ impl Core {
         let sid = e.session_id.clone();
         let by = format!("task.budget by {}", who.label);
         let c = self.kernel.change_task_limit(&e.id, to, &by)?;
+        let mut waits = false;
         if let Some(mut pursuit) = crate::pursuit::read(&self.store, &sid)?.filter(|p| p.is_open())
         {
-            if pursuit.budget_micros != to {
-                pursuit.budget_micros = to;
+            waits = pursuit.state == crate::pursuit::State::WaitingHuman;
+            // A sum he names is a limit he set: the work stops and asks there (build 304).
+            if pursuit.budget_micros != to || !pursuit.is_his() {
+                (pursuit.budget_micros, pursuit.his, pursuit.told) = (to, Some(true), 0);
                 self.store.append(&[pursuit.record()?])?;
             }
         }
         let note = match (c.unchanged, c.spent > c.to) {
+            _ if waits => "it waits on you still: let it go on when you like".into(),
             (true, _) => format!("it has a budget of {} already", usd(c.to)),
             (_, true) => format!(
                 "it has spent {} already, past the new budget: at its next check it says so, or asks where its limit asks",

@@ -68,6 +68,8 @@ impl Shared {
             self.ask_details(i, &q, discord).await;
         } else if let Some(press) = super::failed_task::parse(custom_id) {
             self.failed_task_press(i, press, discord).await;
+        } else if let Some((verb, task)) = super::pursuit_press::parse(custom_id) {
+            self.pursuit_press(i, verb, &task, who, discord).await;
         } else {
             return false;
         }

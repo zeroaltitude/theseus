@@ -26,7 +26,7 @@ impl Fact for PursuitOpened<'_> {
         say.line(
             Context,
             format!(
-                "Context: pursuing \"{}\" on the owner's yes, up to {}.",
+                "Context: pursuing \"{}\" on the owner's yes, with a budget of {}.",
                 self.pursuit.title,
                 self.pursuit.budget()
             ),

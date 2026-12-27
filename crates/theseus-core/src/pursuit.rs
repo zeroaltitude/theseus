@@ -7,9 +7,15 @@
 //!   message, and that message must be the owner's (`exchange::mark`): the yes
 //!   on the record is provable, not the model's say-so ([`yes_of`]). The task
 //!   carries its brief, the plan (`plan`, recorded as plan items under its own
-//!   record), the lane (`lane`), and its budget: `budget_usd`, else a sum the
-//!   yes names ("Please do, $40"), else the task default (a quarter of what
+//!   record), the lane (`lane`), and its budget: a sum his yes names ("Please
+//!   do, $40"), else `budget_usd`, else the task default (a quarter of what
 //!   the conversation has left). Its first line names the budget and the lane.
+//! - **The budget tells; a limit he set asks** (build 304). A budget he did not
+//!   name follows the house's own rule for limits (`[kernel] spend_limit_mode`,
+//!   `spend_limit_hard_multiple`): one notice in his notify place as it is
+//!   spent and one at each further multiple, the work going on, and it stops
+//!   and asks at the hard multiple. A sum he named is a limit he set: it stops
+//!   and asks there ([`Pursuit::bound`]).
 //! - **The record.** META `pursuit.<task session>` ([`Pursuit`]): the yes and
 //!   the reply it answered, the scope, the lane, the budget, and the driver's
 //!   counters. META means no store-format step.
@@ -60,7 +66,7 @@ pub const LINE_PACE_MS: u64 = 5 * 60_000;
 /// boundary (`turn/pursuit_step.rs`): no call is made past it.
 pub const BUDGET_STOP: &str = "pursuit_budget";
 
-/// What the owner's ▶️ adds to a pursuit that spent its budget.
+/// What the owner's Go on adds to the budget of a pursuit that stopped at the most it may spend.
 pub const MORE_MICROS: u64 = 10_000_000;
 /// When a failed turn is tried again: 1, 5 and 15 minutes out.
 pub const RETRY_MS: [u64; 3] = [60_000, 300_000, 900_000];
@@ -217,7 +223,10 @@ pub fn plan_records(
 /// After the open: its row, and its first line to the conversation.
 pub fn opened(tc: &crate::toolrun::TurnCtx<'_>, p: &Pursuit) {
     tc.record(&crate::fact::pursuit::PursuitOpened { pursuit: p });
-    crate::pursuit_lines::stage(tc.outbox, tc.store, p, &Line::Opened);
+    let e = tc.kernel.execution(&p.execution).ok().flatten();
+    let bound = e.and_then(|e| p.bound(tc.kernel, &e));
+    let asks = bound.is_some_and(|b| b.at <= p.budget_micros);
+    crate::pursuit_lines::stage(tc.outbox, tc.store, p, &Line::Opened { asks });
 }
 
 /// The owner's yes, as the pursuit holds it.
@@ -230,6 +239,9 @@ pub struct Yes {
     /// The reply it answered: the agent's message before it, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<String>,
+    /// The sum his message set for the work, when it names one ([`his_sum`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sum_micros: Option<u64>,
 }
 
 /// Where a pursuit is. Its task's state reads from its execution as any
@@ -274,6 +286,16 @@ pub struct Pursuit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lane: Option<String>,
     pub budget_micros: u64,
+    /// Whether the budget is a sum he named, where the work stops and asks. A record from before build 304 says
+    /// nothing, and is read from his yes ([`Pursuit::is_his`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub his: Option<bool>,
+    /// The highest multiple of the budget he was told of.
+    #[serde(default)]
+    pub told: u64,
+    /// For a question about money: the most it might spend when it asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_at_micros: Option<u64>,
     pub opened_ms: u64,
     #[serde(default)]
     pub state: State,
@@ -314,9 +336,73 @@ pub struct Pursuit {
     pub line_ms: u64,
 }
 
+/// The most a pursuit may spend before it stops and asks him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Bound {
+    pub at: u64,
+    pub of: BoundOf,
+}
+
+/// What a [`Bound`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundOf {
+    /// The sum he named.
+    His,
+    /// The budget itself, where limits ask (`spend_limit_mode = "ask"`).
+    Budget,
+    /// This many times the budget, where limits notify.
+    Times(u64),
+}
+
 impl Pursuit {
     pub fn is_open(&self) -> bool {
         self.state != State::Ended
+    }
+
+    /// Whether its budget is a sum the owner named.
+    pub fn is_his(&self) -> bool {
+        self.his
+            .unwrap_or_else(|| named_sum(&self.yes.quote).is_some())
+    }
+
+    /// Where it stops and asks: at a sum he named, at its budget where its execution `e`'s limit asks, else at the
+    /// hard multiple of its budget; nowhere with none set. The kernel ends a task at that multiple of the task's own
+    /// limit, so a pursuit whose limit is the lower of the two asks there, before the kernel refuses.
+    pub fn bound(
+        &self,
+        k: &theseus_kernel::Kernel,
+        e: &theseus_kernel::Execution,
+    ) -> Option<Bound> {
+        let budget = self.budget_micros;
+        if self.is_his() {
+            return Some(Bound {
+                at: budget,
+                of: BoundOf::His,
+            });
+        }
+        if !k.overdraws(e) {
+            return Some(Bound {
+                at: budget,
+                of: BoundOf::Budget,
+            });
+        }
+        let n = k.config().spend_hard_multiple;
+        (n > 0).then(|| Bound {
+            at: budget.min(e.budget.limit_micros).saturating_mul(n),
+            of: BoundOf::Times(n),
+        })
+    }
+
+    /// The budget his Go on gives it when it stopped at `b` with `spent` spent: [`MORE_MICROS`] more, and always
+    /// enough to go on.
+    pub fn more(&self, b: &Bound, spent: u64) -> u64 {
+        match b.of {
+            BoundOf::His | BoundOf::Budget => {
+                self.budget_micros.max(spent).saturating_add(MORE_MICROS)
+            }
+            BoundOf::Times(n) => (self.budget_micros.saturating_add(MORE_MICROS))
+                .max(spent.saturating_add(MORE_MICROS).div_ceil(n.max(1))),
+        }
     }
 
     /// Its META record.
@@ -387,15 +473,15 @@ pub fn going_here(store: &Store, session: &str) -> anyhow::Result<Vec<Pursuit>> 
     Ok(here)
 }
 
-/// A sum the owner's yes names, in dollars: "Please do, $40" is 40.
+/// A sum the owner's yes names, in dollars: "Please do, $40" is 40, "40 dollars" too.
 pub fn named_sum(quote: &str) -> Option<f64> {
-    let at = quote.find('$')?;
-    let digits: String = quote[at + 1..]
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    let usd: f64 = digits.trim_end_matches('.').parse().ok()?;
-    (usd.is_finite() && usd > 0.0).then_some(usd)
+    crate::task_graph::budget::figures(quote).first().copied()
+}
+
+/// The sum the owner set for the work: a bound his whole `message` states ("$40 at most"), which the model may have
+/// left out of its quote, else a sum in the words quoted. A limit he set is never lost to how he was quoted.
+pub fn his_sum(quote: &str, message: &str) -> Option<f64> {
+    crate::task_graph::budget::bounded(message).or_else(|| named_sum(quote))
 }
 
 /// Why an opening is refused, before anything is written: the limits, and a
@@ -491,8 +577,16 @@ pub fn yes_of(
         true => piece.first_line.trim().to_string(),
         false => approval.trim().to_string(),
     };
+    let message = match store.get_node(&piece.node) {
+        Ok(Some((_, n))) => match n.body {
+            crate::node::Body::UserMessage { text, .. } => text,
+            _ => String::new(),
+        },
+        _ => String::new(),
+    };
     Ok(Yes {
         node: piece.node,
+        sum_micros: his_sum(&quote, &message).map(theseus_kernel::usd_to_micros),
         quote,
         at_ms: piece.at_ms,
         proposal,
@@ -512,6 +606,10 @@ pub fn header(p: &Pursuit) -> String {
         .scope
         .as_deref()
         .map_or(String::new(), |s| format!(" It does not cover: \"{s}\"."));
+    let money = match p.is_his() {
+        true => ", or spending past the budget; ask",
+        false => ". Passing the budget stops nothing: he is told, so don't ask about it. Ask",
+    };
     // The words come from a macro, so the lane and the scope are passed, not
     // captured: `format!` cannot capture names in a string a macro made.
     format!(
@@ -519,7 +617,7 @@ pub fn header(p: &Pursuit) -> String {
             "[The harness: this task pursues work the owner said yes to ({} {}, \"{}\"). Budget: {}.{}{} \
              Don't ask whether to start or continue. Ask only about what the yes did not cover \
              (merging, installing and restarting stay the owner's), a choice that changes what is \
-             built, or spending past the budget; ask with `owner_ask`, as one named question. When \
+             built{} with `owner_ask`, as one named question. When \
              the work is done, close your own task with `task_close` and its evidence; if it cannot \
              be done, close it `abandoned` and say why. ",
             crate::content::not_for_the_person!(),
@@ -531,6 +629,7 @@ pub fn header(p: &Pursuit) -> String {
         p.budget(),
         lane,
         scope,
+        money,
     )
 }
 
@@ -556,7 +655,10 @@ pub fn wake_note(p: &Pursuit, spent_micros: u64) -> String {
 /// What a line to the conversation says, by what happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Line<'a> {
-    Opened,
+    /// It began; `asks` when it stops and asks at its budget, instead of telling him and going on.
+    Opened {
+        asks: bool,
+    },
     Item,
     Waits(&'a str),
     Resumed,
@@ -572,28 +674,44 @@ impl Line<'_> {
     /// Whether the line goes without a ping: all but one that waits on the
     /// owner or ends the pursuit (the design's pacing: only those two ping).
     pub fn quiet(&self) -> bool {
-        matches!(self, Line::Opened | Line::Item | Line::Resumed)
+        matches!(self, Line::Opened { .. } | Line::Item | Line::Resumed)
+    }
+
+    /// The controls under the line, by name (the Discord binding's buttons). The words of a line name a control only
+    /// to say what it does.
+    pub fn controls(&self) -> &'static [&'static str] {
+        match self {
+            Line::Opened { .. } => &["pause", "stop"],
+            Line::Waits(_) => &["answer", "stop"],
+            _ => &[],
+        }
     }
 }
 
 /// A line to the conversation about pursuit `p`.
 pub fn line(p: &Pursuit, what: &Line<'_>) -> String {
-    let name = format!("▶ {} \"{}\"", p.short(), p.title);
+    let who = format!("{} \"{}\"", p.short(), p.title);
+    let name = format!("▶ {who}");
     match what {
-        Line::Opened => {
+        Line::Opened { asks } => {
             let lane = p
                 .lane
                 .as_deref()
                 .map_or(String::new(), |l| format!(", in {l}"));
+            let money = match asks {
+                true => format!("It stops and asks you at {}.", p.budget()),
+                false => format!(
+                    "Its budget is {}: past that you are told, and it goes on.",
+                    p.budget()
+                ),
+            };
             format!(
-                "{name}: pursuing it on your yes (\"{}\"), up to {}{lane}. ⏸ pauses it; 🛑 to \
-                 stop it.",
+                "{name}: pursuing it on your yes (\"{}\"){lane}. {money}",
                 crate::scrub::safe::head(&p.yes.quote, 60).0,
-                p.budget()
             )
         }
         Line::Item => format!("{name}: {} of {} plan items done.", p.items_done, p.items),
-        Line::Waits(q) => format!("{name} waits on you: {q} ▶️ keeps it going; 🛑 to stop it."),
+        Line::Waits(q) => format!("✋ {who} waits on you: {q}"),
         Line::Resumed => format!("{name}: going on."),
         Line::Ended(how) => format!("{name} {how}."),
     }
@@ -768,24 +886,45 @@ pub fn closed_elsewhere(
     }
 }
 
-/// The owner let a waiting pursuit go on (▶️, `task.resume`): in the
-/// resume's frame, its record `in_progress` again with a fresh count, and,
-/// when it waited on its budget, $10 more ([`MORE_MICROS`]) from that moment
-/// (review R1). None for a task that is no waiting pursuit.
-pub fn resumed(store: &Store, session: &str) -> anyhow::Result<Option<(Pursuit, NewRecord)>> {
+/// The budget his Go on gives the pursuit `p` of execution `e`, when it waits because of money: none when it waits for
+/// something else, or when he gave it more room himself since it asked.
+pub fn raise(
+    p: &Pursuit,
+    k: &theseus_kernel::Kernel,
+    e: &theseus_kernel::Execution,
+) -> Option<u64> {
+    if p.state != State::WaitingHuman || p.asked_for.as_deref() != Some("budget") {
+        return None;
+    }
+    let b = p.bound(k, e)?;
+    let roomier = p.asked_at_micros.is_some_and(|at| b.at > at);
+    (!roomier).then(|| p.more(&b, e.budget.spent_micros))
+}
+
+/// The owner let a waiting pursuit go on (Go on, ▶️, `task.resume`): in the
+/// resume's frame, its record `in_progress` again with a fresh count, and, when
+/// it waited because of money, the budget `to` ([`raise`]) from that moment
+/// (review R1), with `spent` spent: the multiples of it that are behind are told
+/// no more. None for a task that is no waiting pursuit.
+pub fn resumed(
+    store: &Store,
+    session: &str,
+    (to, spent): (Option<u64>, u64),
+) -> anyhow::Result<Option<(Pursuit, NewRecord)>> {
     let Some(mut p) = read(store, session)?.filter(|p| p.state == State::WaitingHuman) else {
         return Ok(None);
     };
-    if p.asked_for.as_deref() == Some("budget") {
-        p.budget_micros = p.budget_micros.saturating_add(MORE_MICROS);
+    if let Some(to) = to {
+        p.budget_micros = to;
+        p.told = spent / to.max(1);
     }
-    // The day's question: ▶️ grants the day's turns afresh, else the next turn's end (the record is `InProgress`
+    // The day's question: Go on grants the day's turns afresh, else the next turn's end (the record is `InProgress`
     // now, so the driven turn's own resume branch no longer fires) asks the same question again (review B1).
     if p.asked_for.as_deref() == Some("day") {
         p.today = 0;
     }
     (p.state, p.question, p.asked_for) = (State::InProgress, None, None);
-    (p.idle, p.retries) = (0, 0);
+    (p.idle, p.retries, p.asked_at_micros) = (0, 0, None);
     let r = p.record()?;
     Ok(Some((p, r)))
 }
@@ -826,6 +965,59 @@ mod tests {
         assert_eq!(named_sum("Please do"), None);
         assert_eq!(named_sum("$ is fine"), None);
         assert_eq!(named_sum("$0"), None);
+        assert_eq!(named_sum("yes, 40 dollars"), Some(40.0));
+    }
+
+    /// The limit he set is read from his whole message, however the model quoted it; a figure he only talks about is
+    /// none, unless it stands in the words quoted as his yes.
+    #[test]
+    fn a_limit_he_set_is_found_whatever_was_quoted() {
+        for his in [
+            "Please do. $40 at most.",
+            "Please do, up to $40",
+            "Please do, but don't spend more than $40",
+            "Please do. Budget is 40 dollars.",
+            "Please do, no more than $40; last time it was $12",
+        ] {
+            assert_eq!(his_sum("Please do", his), Some(40.0), "{his}");
+        }
+        assert_eq!(his_sum("Please do, $40", "Please do, $40"), Some(40.0));
+        assert_eq!(
+            his_sum("Please do", "Please do. The $12 charge is odd."),
+            None
+        );
+        assert_eq!(his_sum("Please do", "Please do"), None);
+    }
+
+    /// A record from before build 304 says nothing of whose sum its budget is: his yes says it.
+    #[test]
+    fn an_older_records_named_sum_stays_a_limit() {
+        let mut q = p("ses_dm", 1);
+        q.yes.quote = "Please do, $40".into();
+        assert!(q.is_his());
+        q.yes.quote = "Please do".into();
+        assert!(!q.is_his());
+        q.his = Some(true);
+        assert!(q.is_his());
+    }
+
+    /// What Go on gives is always more than was spent, by $10 of room at least.
+    #[test]
+    fn go_on_always_gives_room_to_go_on() {
+        let mut q = p("ses_dm", 1);
+        q.budget_micros = 10_000_000;
+        let his = Bound {
+            at: 10_000_000,
+            of: BoundOf::His,
+        };
+        assert_eq!(q.more(&his, 9_100_000), 20_000_000);
+        assert_eq!(q.more(&his, 31_000_000), 41_000_000);
+        let ten = Bound {
+            at: 100_000_000,
+            of: BoundOf::Times(10),
+        };
+        assert_eq!(q.more(&ten, 98_000_000), 20_000_000);
+        assert_eq!(q.more(&ten, 300_000_000) * 10, 310_000_000);
     }
 
     #[test]
@@ -855,18 +1047,30 @@ mod tests {
         q.yes.quote = "Please do".into();
         q.budget_micros = 25_000_000;
         q.lane = Some("~/lanes/tide on feat/tide".into());
-        let opened = line(&q, &Line::Opened);
+        let opened = line(&q, &Line::Opened { asks: false });
         assert!(
             opened.contains("\"Please do\"") && opened.contains("$25.00"),
             "{opened}"
         );
-        assert!(opened.contains("~/lanes/tide on feat/tide") && opened.contains("🛑"));
+        assert!(opened.contains("~/lanes/tide on feat/tide") && opened.contains("it goes on"));
+        assert_eq!(Line::Opened { asks: false }.controls(), ["pause", "stop"]);
+        let asks = line(&q, &Line::Opened { asks: true });
+        assert!(asks.ends_with("It stops and asks you at $25.00."), "{asks}");
         (q.items_done, q.items) = (2, 4);
         assert!(line(&q, &Line::Item).ends_with("2 of 4 plan items done."));
-        assert!(line(&q, &Line::Waits("Keep going or stop?")).contains("waits on you"));
+        let waits = line(&q, &Line::Waits("Go on, or stop?"));
+        assert_eq!(
+            waits,
+            format!(
+                "✋ {} \"Tide card 1\" waits on you: Go on, or stop?",
+                q.short()
+            )
+        );
+        assert_eq!(Line::Waits("").controls(), ["answer", "stop"]);
+        assert!(Line::Item.controls().is_empty() && Line::Ended("is done").controls().is_empty());
         assert!(Line::Item.paced() && !Line::Waits("").paced() && !Line::Ended("is done").paced());
         // Only a line that waits on the owner, or ends it, pings.
-        assert!(Line::Opened.quiet() && Line::Item.quiet() && Line::Resumed.quiet());
+        assert!(Line::Opened { asks: true }.quiet() && Line::Item.quiet() && Line::Resumed.quiet());
         assert!(!Line::Waits("").quiet() && !Line::Ended("is done").quiet());
     }
 
@@ -878,6 +1082,16 @@ mod tests {
         let h = header(&q);
         assert!(h.contains("Don't ask whether to start or continue"), "{h}");
         assert!(h.contains("\"Please do\"") && h.contains("$25.00"), "{h}");
+        // A budget he did not name is no question for him; a limit he set is.
+        assert!(h.contains("Passing the budget stops nothing"), "{h}");
+        q.his = Some(true);
+        let his = header(&q);
+        assert!(
+            his.contains("or spending past the budget; ask with `owner_ask`")
+                && !his.contains("stops nothing"),
+            "{his}"
+        );
+        q.his = None;
         // A note the model acts on says whose it is, in the shared words.
         assert!(
             h.ends_with(&format!("{}]", crate::content::NOT_FOR_THE_PERSON)),
@@ -917,11 +1131,15 @@ mod tests {
             q.session
         };
         let day = waiting(1, "day");
-        let (on, _) = resumed(&store, &day).unwrap().expect("a waiting pursuit");
+        let (on, _) = resumed(&store, &day, (None, 0))
+            .unwrap()
+            .expect("a waiting pursuit");
         assert_eq!((on.state, on.today), (State::InProgress, 0), "{on:?}");
         assert!(on.asked_for.is_none() && on.question.is_none(), "{on:?}");
         let idle = waiting(2, "idle");
-        let (on, _) = resumed(&store, &idle).unwrap().expect("a waiting pursuit");
+        let (on, _) = resumed(&store, &idle, (None, 0))
+            .unwrap()
+            .expect("a waiting pursuit");
         assert_eq!(on.today, MAX_DRIVEN_A_DAY, "{on:?}");
     }
 }

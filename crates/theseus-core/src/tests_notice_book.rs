@@ -23,6 +23,20 @@ fn rules() -> Vec<(String, String)> {
         .collect()
 }
 
+fn past_budget() -> String {
+    let p = crate::pursuit::Pursuit {
+        session: "ses_reef".into(),
+        title: "Chart the reef".into(),
+        budget_micros: 10_000_000,
+        ..Default::default()
+    };
+    let bound = crate::pursuit::Bound {
+        at: 100_000_000,
+        of: crate::pursuit::BoundOf::Times(10),
+    };
+    crate::pursuit_lines::past_budget_words(&p, (31_200_000, 4_411_912), 3, Some(bound))
+}
+
 fn turns() -> Vec<(&'static str, String)> {
     use crate::turn::budget_step::{loops_notice, spend_notice, Crossing};
     let crossing = |window_ms| Crossing {
@@ -49,6 +63,7 @@ fn turns() -> Vec<(&'static str, String)> {
             "a task past its budget",
             spend_notice("*Chart the reef*", crossing(0), "ses_reef"),
         ),
+        ("a pursuit past its budget", past_budget()),
         (
             "a long turn",
             loops_notice("*Chart the reef*", 50, 50, "sonnet", "ses_reef"),

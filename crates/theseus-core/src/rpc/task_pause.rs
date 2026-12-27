@@ -109,6 +109,9 @@ impl Core {
         // that read the task before it parked, cleared the hold, and woke
         // nothing was this race. A resume landing first is seen by the turn's
         // end (`end_and_wake`), which reads the hold in the same lock.
+        if !on {
+            self.pursuit_raised(&session_id, found, by);
+        }
         let changed = self
             .kernel
             .frame(&[&id], |k| self.hold_in_frame(k, &id, on, by))?;
@@ -132,6 +135,20 @@ impl Core {
             paused: on,
             changed,
         })
+    }
+
+    /// His Go on gives a pursuit that waits because of money more of it ([`crate::pursuit::raise`]): the task's own
+    /// limit first, in a frame of its own (it takes the locks of every execution above), so the kernel's hard multiple
+    /// is never under the pursuit's. Where the raise finds no room (a limit that asks), the kernel asks for itself.
+    fn pursuit_raised(&self, session: &str, e: &Execution, by: &str) {
+        let to = (crate::pursuit::read(&self.store, session).ok().flatten())
+            .and_then(|p| crate::pursuit::raise(&p, &self.kernel, e))
+            .filter(|to| *to > e.budget.limit_micros);
+        let Some(to) = to else { return };
+        let by = format!("task.resume by {by}");
+        if let Err(e) = self.kernel.change_task_limit(&e.id, to, &by) {
+            tracing::warn!(error = %format!("{e:#}"), session, "a pursuit's task kept its limit as it goes on");
+        }
     }
 
     /// A hold on the run of a task that is Theseus's is a pause of that task, and so is its end: his own act, made first.
@@ -217,7 +234,11 @@ impl Core {
         let mut records = vec![meta, row];
         // A pursuit waiting on the owner goes on from his ▶️, in this frame (issue 73, Phase 2).
         let pursued = match on {
-            false => crate::pursuit::resumed(&self.store, &e.session_id)?,
+            false => {
+                let p = crate::pursuit::read(&self.store, &e.session_id)?;
+                let to = p.and_then(|p| crate::pursuit::raise(&p, k, &e));
+                crate::pursuit::resumed(&self.store, &e.session_id, (to, e.budget.spent_micros))?
+            }
             true => None,
         };
         let pursued = pursued.map(|(p, r)| {

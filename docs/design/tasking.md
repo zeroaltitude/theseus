@@ -112,19 +112,20 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   the record is provable, not the model's say-so. A shared place, a pursuit opening a pursuit, a fourth open pursuit
   in one conversation or a seventh in all are refused with the reason; the same yes quoted again is told the pursuit
   it opened, and a yes whose pursuit ended opens no other (a new pursuit needs a new yes). `plan` becomes plan items under the pursuit's record, in the frame that opens it; `lane` and `scope`
-  ride its record. The budget is `budget_usd`, else a sum the yes names ("Please do, $40"), else the task default
-  (a quarter of what the conversation has left). The brief opens with the yes and the rule: don't ask whether to
+  ride its record. The budget is a sum his yes names ("Please do, $40", and a bound anywhere in that message, "$40 at
+  most", even when the model did not quote it), else `budget_usd`, else the task default (a quarter of what the
+  conversation has left). The brief opens with the yes and the rule: don't ask whether to
   start or continue; ask only about what the yes did not cover (merging, installing, restarting), a choice that
-  changes what is built, or spend past the budget, with `owner_ask`.
+  changes what is built, or spend past a limit he set, with `owner_ask`.
 - **The record:** META `pursuit.<task session>` (no store-format step): the yes and the reply it answered, scope,
   lane, budget, state (`in_progress`, `waiting_human`, `ended`), and the driver's counters.
 - **The driver.** A pursuit's turn that would end and report (nothing to wait on) is decided at its end, with the
   turn's guard held, just before `task_end`:
   1. it closed itself (`task_close` on its own record: done, or abandoned, which reads `failed`): it reports, once;
-  2. it spent its budget: it waits on the owner ("▶️ adds $10 and goes on; 🛑 stops it"). It asks before it goes
-     past the budget: a call whose reservation (its worst case) could carry the spend past it is not made, and at each
-     loop boundary, where a held task parks, a pursuit whose spend reached its budget stops (`pursuit_budget`). The
-     kernel's own carve and hard multiple stand beside it, as for any task;
+  2. it spent the most it may spend ("The budget", below): it waits on the owner. It asks before it goes past that: a
+     call whose reservation (its worst case) could carry the spend past it is not made, and at each loop boundary, where a
+     held task parks, a pursuit whose spend reached it stops (`pursuit_budget`). The kernel's own carve and hard multiple
+     stand beside it, as for any task;
   3. its 40 driven turns of the day are spent, or 3 idle turns in a row, or delay.v1's adviser (asked on the second
      idle turn, `DelayKind::Pursuit`) said stop: it waits on one named question;
   4. otherwise a one-shot wake on its own execution, 60 s out after a turn that moved (a plan item closed, a file
@@ -136,8 +137,8 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   record as it stands and written at once: a Stop that landed meanwhile (its cancel closes the pursuit under the same
   lock) wins, and nothing is written over it.
 - **Waiting on the owner** is the task hold (`task.paused.<session>`): his ▶️ (`task.resume`) goes on, in the
-  resume's own frame: the record is `in_progress` again with a fresh count, and after a budget question $10 more, from
-  that moment (`pursuit::resumed`). His 🛑 stops it. The board shows it paused,
+  resume's own frame: the record is `in_progress` again with a fresh count, and after a question about money with more
+  of it, from that moment (`pursuit::resumed`, `pursuit::raise`). His 🛑 stops it. The board shows it paused,
   and the line names the question. (A real `owner_ask` card raised by the harness, which would read
   `waiting_human` on the board, needs a node-less card in the confirm path and the answer delivered as a node:
   not built.)
@@ -151,12 +152,31 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
 - **What the owner sees.** One line to the conversation per change of state (opened with its budget and lane, an
   item done at most one per 5 minutes, waiting on you, going on, done, stopped; only waiting and ending ping, the
   rest are `quiet`), each a `notice` that
-  names the task's work, so ⏸, ▶️ and 🛑 on it act on the task (`fold_note.rs` registers it). Its task view says
+  names the task's work and the controls it carries. The Discord binding draws those as buttons that hold the task's id
+  (`runtime/pursuit_press.rs`): Pause and Stop under the first line, Go on and Stop under one that waits. ⏸, ▶️ and 🛑 as
+  reactions act on the task too. Its task view says
   `purpose: pursuit`: the agenda keeps it (`▶ Tide card · 2 of 4 done · next: …`), `theseus status` counts
   `▶ N pursuing`, and the driver's own wakes are on no list (`wake::is_pursuit`). A promise of its conversation
   while it goes on is backed by it (`pursuit::driving`).
+- **The budget** (build 304, the owner's word of 2026-12-27: a low budget only notifies). It follows the house's rule for every limit (`[kernel] spend_limit_mode`, `spend_limit_hard_multiple`), and a sum he named is the
+  exception (`Pursuit::bound`):
+  - *a budget he did not name* tells him: one notice as the spend reaches it and one at each further multiple, an FYI in
+    his notify place with a Stop, and the work goes on. At ten times the budget it stops and asks, just before the
+    kernel's hard multiple would end the task. `Pursuit::told`, written in the notice's own frame, is the highest
+    multiple he was told of, so a restart neither repeats nor skips one;
+  - *a sum he named* (in his yes, or typed as the task's budget on a page) is a limit he set: nothing is told on the way,
+    and it stops and asks there. His sum outranks the call's `budget_usd`. A record from before this build is read from
+    his yes;
+  - *where limits ask* (`spend_limit_mode = "ask"`) every budget asks, as before.
+  The question says what was spent, what may be, and what each answer does, once: "it has spent $39.10 of the $40.00
+  you allowed it, and its next step could pass that. Go on lets it spend up to $50.00; Stop ends it." Go on adds $10 to
+  the budget (so $100 of room at ten times), always enough to go on, and raises the task's own limit with it. A budget
+  he changed himself while it waited is left as he set it.
+- **A cost nobody knows is told apart.** A call that a restart cut is booked at its reservation, the most it can have
+  cost (`theseus-kernel`'s `earlier.rs`), and that counts against every limit, since the money stops must hold. But it is
+  no known cost, so the notice and the question both say how much of the spend it is (`Kernel::guessed_spend`).
 - **Rows:** `pursuit.opened`, `pursuit.driven` (progress, idle, items, next turn, the adviser's course),
-  `pursuit.asked`, `pursuit.ended`.
+  `pursuit.asked`, `pursuit.ended`; a budget's notice is `budget.reached`, as any task's.
 - **Not built here:** the "listed, nothing runs it" label for plan items, the cockpit's ▶ row, the Discord board's
   ▶ mark, and a `blocked` state; Phase 3's inbound yes. The re-ask check is Phase 3's, below.
 
@@ -237,7 +257,7 @@ down, on a task with a session that has not ended (`Kernel::change_task_limit`: 
 parent's carve, and one `budget.limit_changed` row with the old and the new limit, `by` the call, and what it did to
 the carve). Lowering below what the task has spent is allowed: nothing stops, the next check notifies once, and the hard
 multiple of the new limit still applies. Under a limit that asks, a raise needs the room in the parent and is refused
-with the figures. An open pursuit's own budget (the figure it stops and asks at) follows in the same frame. The task's
+with the figures. An open pursuit's own budget follows in the same frame. The task's
 notice thresholds follow the new limit: `SpendMarks` remembers the limit each mark was made under, so a moved limit
 re-arms the notices against the whole spend.
 

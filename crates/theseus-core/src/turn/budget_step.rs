@@ -17,6 +17,9 @@
 //! A multiple is noticed at the check after the settle that crossed it: each
 //! loop's start and its call's settle, whatever the call's outcome, against
 //! the spend the last check saw (`SpendMarks`).
+//!
+//! A pursuit's budget has a notice of its own (`pursuit_step.rs`,
+//! `pursuit_told`), in the owner's notify place.
 
 use super::*;
 use crate::config::MaxLoopsMode;
@@ -62,6 +65,10 @@ impl TurnRunner {
             return Ok(());
         };
         if !t.tc.kernel.overdraws(&e) {
+            return Ok(());
+        }
+        // A pursuit's budget is told in words of its own, once a multiple whatever restarts (build 304).
+        if t.tc.task.is_some() && self.pursuit_told(t, &e, session) {
             return Ok(());
         }
         // A conversation's limit counts its spend in the window (issue 75),

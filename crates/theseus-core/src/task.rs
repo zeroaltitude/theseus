@@ -698,12 +698,12 @@ pub fn create<'a>(
         },
         None => None,
     };
-    let named = yes
-        .as_ref()
-        .and_then(|y| crate::pursuit::named_sum(&y.quote));
-    let want = match i.budget_usd.or(named) {
-        Some(b) => usd_to_micros(b),
-        None => default_carve(tc.kernel, &parent),
+    // A sum his yes names is a limit he set: the work gets that, whatever the call asked for (build 304).
+    let named = yes.as_ref().and_then(|y| y.sum_micros);
+    let want = match (named, i.budget_usd) {
+        (Some(his), _) => his,
+        (None, Some(b)) => usd_to_micros(b),
+        (None, None) => default_carve(tc.kernel, &parent),
     };
     let now = tc.kernel.now_ms();
     let start = match (&i.start_at, &i.start_after) {
@@ -740,6 +740,7 @@ pub fn create<'a>(
         scope: i.scope.clone(),
         lane: i.lane.clone(),
         budget_micros: want,
+        his: Some(named.is_some()),
         opened_ms: now,
         items: i.plan.iter().filter(|s| !s.trim().is_empty()).count() as u32,
         day: crate::pursuit::day_of(now),

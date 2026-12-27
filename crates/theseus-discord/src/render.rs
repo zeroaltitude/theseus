@@ -107,6 +107,8 @@ pub enum Buttons {
     Told(String),
     /// A failed task's report (issue 163): Try again, with these dollars (0: what it had), and Let it go, for this execution.
     FailedTask(String, u64),
+    /// A pursuit's line (issue 73): its controls by name (`runtime/pursuit_press.rs`), for this execution.
+    Pursuit(String, Vec<String>),
     /// A new persona's card (theseus-utfnl): Write its soul and Decline, for this persona.
     PersonaSoul(String),
     /// An MCP server's sign-in card (issue 59): Sign in and Sign out, for this server.

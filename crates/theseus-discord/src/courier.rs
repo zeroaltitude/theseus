@@ -24,6 +24,7 @@
 pub(crate) mod ask;
 mod board;
 mod catchup;
+mod components;
 pub(crate) mod fold_note;
 mod held;
 mod mcp_note;
@@ -56,7 +57,7 @@ use twilight_model::id::Id;
 
 use crate::policy::{self, Event};
 use crate::render::{self, Buttons, NoticeCard, Op, Route};
-use crate::runtime::{asked_button, asked_controls, confirm_buttons, consent, Shared};
+use crate::runtime::{asked_button, consent, Shared};
 pub(crate) use mcp_note::mcp_note;
 
 /// How long Discord is taken to honor a nonce. Past it, a create sent again
@@ -263,7 +264,8 @@ fn asks(w: &Write) -> bool {
             | Buttons::Ask(..)
             | Buttons::ConfirmGrant(..)
             | Buttons::Accept(_)
-    ) || w.key.starts_with("needs-you:")
+    ) || matches!(&w.buttons, Buttons::Pursuit(_, shown) if shown.iter().any(|c| c == crate::runtime::pursuit_press::ANSWER))
+        || w.key.starts_with("needs-you:")
         || v2::question_of(&w.key).is_some()
 }
 
@@ -1832,6 +1834,12 @@ impl Lane {
         if !theseus_core::outbox::announces(body) {
             return dm;
         }
+        // Words of his own conversations, and buttons that count from a private place alone: a shared notify place
+        // gets none of them (build 304).
+        let his = body["kind"] == "jev_notice" || body["pursuit"].is_string();
+        if his && !self.notices_private(dm.0, &dm.1) {
+            return dm;
+        }
         let to = self.notices_place(dm.clone());
         if to.0 != dm.0 {
             self.notices.dm = Some(dm);
@@ -2071,40 +2079,7 @@ impl Lane {
         if !ping {
             body["flags"] = json!(policy::SUPPRESS_NOTIFICATIONS);
         }
-        let comps = match buttons {
-            Buttons::Confirm(corr) => confirm_buttons(corr),
-            Buttons::Decline(corr) => crate::runtime::decline_buttons(corr),
-            Buttons::KeepForm(corr) => crate::runtime::keep_form::buttons(corr),
-            Buttons::Ask(corr, choices) => crate::runtime::ask_buttons(corr, choices),
-            Buttons::Card(corr, choices) => crate::runtime::card_buttons(corr, choices),
-            Buttons::ConfirmGrant(corr, o) => crate::runtime::grant::grant_buttons(corr, o),
-            Buttons::Accept(corr) => crate::runtime::accept_buttons(corr),
-            Buttons::ShouldHaveAsked(options) => asked_controls(options),
-            Buttons::JevLabel(j, labels) => crate::runtime::jev_buttons(j, *labels),
-            Buttons::Reminder(wake) => crate::runtime::remind_buttons(wake),
-            Buttons::Horizon(wake, answers) => crate::runtime::horizon_buttons(wake, answers),
-            Buttons::OntoUndo(write) => crate::runtime::onto_buttons(write),
-            Buttons::Told(post) => crate::runtime::told_buttons(post),
-            Buttons::FailedTask(id, usd) => crate::runtime::failed_task::buttons(id, *usd),
-            Buttons::PersonaSoul(key) => crate::runtime::persona_soul::buttons(key),
-            Buttons::McpSignIn(server) => crate::runtime::mcp_sign_in::buttons(server),
-            Buttons::Proposal(p) => crate::runtime::proposal_press::buttons(p),
-            Buttons::Consent(kind) => consent::card_buttons(kind),
-            Buttons::SelfNote(items) => crate::runtime::self_note::buttons(items),
-            Buttons::SelfResume => crate::runtime::self_note::resume_buttons(),
-            Buttons::ContentRemove(s, f) => crate::runtime::content::buttons(s, f),
-            Buttons::Defcon(ms) => crate::runtime::defcon::buttons(*ms),
-            Buttons::Again(q) => crate::runtime::again_buttons(q),
-            Buttons::Standing(mode, id, wide) => crate::runtime::capture_buttons(mode, id, *wide),
-            Buttons::CardQuestion(ask, id) => crate::runtime::card_question::buttons(ask, id),
-            Buttons::Plan(id, asks) => crate::runtime::plan_buttons(id, asks),
-            Buttons::Sources(session, srcs, offer) => {
-                crate::runtime::source_buttons(session, srcs, offer.as_deref())
-            }
-            Buttons::Fold(f) => crate::runtime::fold::buttons(f),
-            Buttons::FoldNote(p, open) => crate::runtime::fold::note_buttons(p, *open),
-            Buttons::Clear | Buttons::Keep | Buttons::V2 => vec![],
-        };
+        let comps = components::of(buttons);
         if !comps.is_empty() {
             body["components"] = serde_json::to_value(&comps).unwrap_or_default();
         }
@@ -2157,43 +2132,8 @@ impl Lane {
         }
         let none = AllowedMentions::default();
         let comps = match buttons {
-            Buttons::Confirm(corr) => Some(confirm_buttons(corr)),
-            Buttons::Decline(corr) => Some(crate::runtime::decline_buttons(corr)),
-            Buttons::KeepForm(corr) => Some(crate::runtime::keep_form::buttons(corr)),
-            Buttons::Ask(corr, choices) => Some(crate::runtime::ask_buttons(corr, choices)),
-            Buttons::Card(corr, choices) => Some(crate::runtime::card_buttons(corr, choices)),
-            Buttons::ConfirmGrant(corr, o) => Some(crate::runtime::grant::grant_buttons(corr, o)),
-            Buttons::Accept(corr) => Some(crate::runtime::accept_buttons(corr)),
-            Buttons::ShouldHaveAsked(options) => Some(asked_controls(options)),
-            Buttons::JevLabel(j, labels) => Some(crate::runtime::jev_buttons(j, *labels)),
-            Buttons::Reminder(wake) => Some(crate::runtime::remind_buttons(wake)),
-            Buttons::Horizon(wake, answers) => Some(crate::runtime::horizon_buttons(wake, answers)),
-            Buttons::OntoUndo(write) => Some(crate::runtime::onto_buttons(write)),
-            Buttons::Told(post) => Some(crate::runtime::told_buttons(post)),
-            Buttons::FailedTask(id, n) => Some(crate::runtime::failed_task::buttons(id, *n)),
-            Buttons::PersonaSoul(key) => Some(crate::runtime::persona_soul::buttons(key)),
-            Buttons::McpSignIn(server) => Some(crate::runtime::mcp_sign_in::buttons(server)),
-            Buttons::Proposal(p) => Some(crate::runtime::proposal_press::buttons(p)),
-            Buttons::Consent(kind) => Some(consent::card_buttons(kind)),
-            Buttons::SelfNote(items) => Some(crate::runtime::self_note::buttons(items)),
-            Buttons::SelfResume => Some(crate::runtime::self_note::resume_buttons()),
-            Buttons::ContentRemove(s, f) => Some(crate::runtime::content::buttons(s, f)),
-            Buttons::Defcon(ms) => Some(crate::runtime::defcon::buttons(*ms)),
-            Buttons::Again(q) => Some(crate::runtime::again_buttons(q)),
-            Buttons::Standing(mode, id, wide) => {
-                Some(crate::runtime::capture_buttons(mode, id, *wide))
-            }
-            Buttons::CardQuestion(ask, id) => Some(crate::runtime::card_question::buttons(ask, id)),
-            Buttons::Plan(id, asks) => Some(crate::runtime::plan_buttons(id, asks)),
-            Buttons::Sources(session, srcs, offer) => Some(crate::runtime::source_buttons(
-                session,
-                srcs,
-                offer.as_deref(),
-            )),
-            Buttons::Fold(f) => Some(crate::runtime::fold::buttons(f)),
-            Buttons::FoldNote(p, open) => Some(crate::runtime::fold::note_buttons(p, *open)),
-            Buttons::Clear => Some(vec![]),
             Buttons::Keep | Buttons::V2 => None,
+            b => Some(components::of(b)),
         };
         let mut req = self
             .shared

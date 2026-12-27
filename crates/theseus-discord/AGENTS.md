@@ -83,8 +83,8 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   loop's text; a DM's is always the bold name, under the tag. A reply to a message this binding posted counts as a reply
   to the bot even when a webhook wrote it. Tests: `tests_gateway/threads.rs`; the stand-in's threads, webhooks and
   `command` are `theseus_sim::fake_discord`.
-  Jev's live notices (`runtime/jev.rs`, theseus-0j2.13): the operator lane posts a `jev_notice` to the owner's DM
-  alone (`Lane::owner_dm`: never `to_operator`'s fallback, which may be a shared place) with right / wrong / noise,
+  Jev's live notices (`runtime/jev.rs`, theseus-0j2.13): the operator lane posts a `jev_notice` in his private notify
+  place, else his DM (never `to_operator`'s fallback, which may be a shared place), with right / wrong / noise,
   each a `judge.label` with the presser's `DiscordOrigin`, which the core judges (the owner, from a private place).
   A refused press tells the presser alone; a counted one comes back as the core's `jev_labeled` post, which edits
   the notice and clears its buttons. `judge.noticed` draws nothing in a place.
@@ -523,8 +523,8 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   question and 👀 starts a Follow mirror (neither calls the core), and the task 🔁's fallback begins runs its own turns as
   any task does. Which message carries a task (`task_of_message`): any message in a task's thread or channel
   (`TaskThreads::made_in`), a Follow mirror (`Follows::task_of`), and a task's first message in its thread and its report
-  line, which `TaskMsgs` keeps by message (256, oldest dropped). The board is one message for every task and `/task` Details
-  is ephemeral, so those stay buttons.
+  line, which `TaskMsgs` keeps by message (256, oldest dropped), else the post that wrote it (`posted_about`, so a restart
+  loses none). The board and `/task` Details stay buttons, as a pursuit's lines do (`runtime/pursuit_press.rs`).
   - **Pre-added, and tapped by hand.** `controls()` returns a fixed `[&str; 4]`: ⏸ (▶️ in its place while the task is
     paused), 🛑, 👀, 📌, nothing at all once the task has ended. `add_controls` puts them on, in that order, one request each,
     in a spawned task (the client's own rate limit, off every lane), on a task's first message in its thread (`threads.rs`
@@ -533,14 +533,13 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     task, `flip_controls` takes the other of the pair off and puts this one on, on every message that carries the task's
     controls. **The owner taps 🔁 and 👎 by hand: the module adds neither**, so a message shows four
     controls and the other two are known from this guide. (The pre-add is the bot's own reaction; `on_reaction` ignores the bot's own.)
-  - **What each calls.** ⏸ / ▶️ `task.pause` / `task.resume` (`TaskPauseParams`; ✅ even if the task was already in that
-    state, the pair flips only when the core says it `changed`). 🛑 **no call**: it posts the board's own Stop question
+  - **What each calls.** ⏸ / ▶️ `task.pause` / `task.resume` (`TaskPauseParams`; ✅ and the flipped pair only when the
+    core says it `changed`, else "Nothing changed"). 🛑 **no call**: it posts the board's own Stop question
     (`task_view::confirm_stop`, Components V2, a quiet reply to the reacted message) and answers an ended task with `…has
     ended already.`; the Yes and No are the board's `tb:yes:` and `tb:no:` buttons, so only Yes stops the task and no ✅ is
     added at the tap. 🔁 on a failed, cancelled or done task `task.retry` (`TaskRetryParams`, by the execution id); a
     cancelled or done one the core refuses is begun again from its brief as a task of its own (`task.start`, `brief_of`, the
-    harness's header cut off), and a failed one's refusal is a refusal; on a task that is still going it is taken and does
-    nothing. 👀 no call to the core: `follow_in_dm` opens the owner's DM and starts a Follow mirror of the task there
+    harness's header cut off), and a failed one's refusal is a refusal; one still going is told so. 👀 no call to the core: `follow_in_dm` opens the owner's DM and starts a Follow mirror of the task there
     (`follow`). 📌 `project.create` (the task's title, its brief as the objective) then `Core::project_pin` of the task's
     conversation; one already in a project is refused with `📌 It is in project …`. 👎 `task.not_this`, only on a
     self-started task: see the next entry, which this one does not repeat.
@@ -549,14 +548,14 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     (4) the message's place session; (5) 👍/👎 on a reply, `initiative.rate`; (6) ⬆️/⬇️, `route.correct` `stronger`/`cheaper`;
     (7) a persona's emoji, `route.correct` to `persona:<key>`. **`task_reaction` answers false** (and the reaction goes on to
     (3)) for an emoji that is no control (`Verb::of`, which ignores the variation selector), for a message that carries no
-    task, and for a 👎 on a task the owner asked for (`started_itself`); everything else it takes, so it answers true even
+    task (his ⏸ ▶️ 🛑 🔁 on the bot's own is told), and for a 👎 on a task the owner asked for (`started_itself`); everything else it takes, so it answers true even
     when it does nothing.
   - **A guest, a shared place.** The reactor must be one of `place_rule.owners` **and** the place (`place_of`: the DM, or
     `discord:channel:<id>`) private. Anyone else's tap, or a tap in a shared place, is one `tracing::debug!` line and nothing
     else: no call, no ✅, no reply, and it is still taken, so no other reader sees it (a guest's 👎 on a self-started task
-    never reaches the reply rating). A task the work model no longer shows is taken and ignored.
+    never reaches the reply rating).
   - **What the presser sees.** ✅ on the reacted message when the call went through; nothing for a 🛑 (its question is the
-    answer) or for a 🔁 on a task still going; on a refusal or an error one quiet reply to that message (`⚠️ <the core's
+    answer); on a refusal, a change of nothing or an error one quiet reply to that message (`⚠️ <the core's
     words>`, no ping, no mention), with the task unchanged.
   - Tests: `tests_task_react.rs` (included as `tests_task_threads::react`): the four pre-added in order
     (`the_bot_adds_the_controls_to_a_tasks_first_message_in_order`), pause, the flip and resume

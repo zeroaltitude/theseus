@@ -33,7 +33,9 @@ use anyhow::Result;
 use serde_json::{json, Value};
 
 use crate::kernel::{Evidence, Kernel, KernelError};
-use crate::types::{micros_to_usd, Action, Budget, CorrelationId, ExecutionId, Micros};
+use crate::types::{
+    micros_to_usd, Action, ActionState, Budget, CorrelationId, ExecutionId, Micros,
+};
 
 /// The reason an earlier process's in-process call is marked unknown: its
 /// completion's producer is `reconciler:in_process_before_restart`.
@@ -86,6 +88,19 @@ pub(crate) fn resolve_in(b: &mut Budget, a: &Action, cost: Option<Micros>) {
     b.spent_micros = b
         .spent_micros
         .saturating_add(cost.unwrap_or(a.reserved_micros));
+}
+
+impl Kernel {
+    /// How much of an execution's spend is a guess: the reservations booked for calls an earlier process left, the
+    /// most each can have cost, and not a cost anyone knows. One the owner has settled since is no guess.
+    pub fn guessed_spend(&self, execution_id: &str) -> Result<Micros> {
+        let left = self.unsettled_actions(execution_id)?;
+        Ok((left.iter())
+            .filter(|a| a.state == ActionState::OutcomeUnknown && booked(a))
+            .filter(|a| (a.detail.as_ref()).is_none_or(|d| d.get("settled_by_owner").is_none()))
+            .map(|a| a.reserved_micros)
+            .fold(0, Micros::saturating_add))
+    }
 }
 
 /// What startup's scan noted of the dispatched actions an earlier process
