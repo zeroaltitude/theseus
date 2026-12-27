@@ -405,6 +405,37 @@ async fn a_guarded_part_is_not_proposed_and_is_used_only_by_his_press() {
     assert!(p.book().changes[0].built.is_some());
 }
 
+/// Ending a standing yes while another takes its slot: the end waits for the slot, finds its own gone, and says so; the
+/// new one stands.
+#[tokio::test]
+async fn ending_a_standing_yes_never_clears_its_replacement() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let core = &p.r.core;
+    let put = |id: &str| {
+        let a = super::book::Always {
+            id: id.into(),
+            root: "ship/yard".into(),
+            ..Default::default()
+        };
+        core.store.append(&[a.row().unwrap()]).unwrap();
+    };
+    put("grt_a");
+    let slot = super::card::standing();
+    let ender = {
+        let core = core.clone();
+        std::thread::spawn(move || core.grant_end("grt_a", "the owner"))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(!ender.is_finished(), "it waits for the slot");
+    put("grt_b");
+    drop(slot);
+    assert!(ender.join().unwrap().is_none());
+    let left = super::book::Always::all(&core.store).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].id, "grt_b");
+    assert!(crate::test_support::rows(core, "grant.ended").is_empty());
+}
+
 /// "Always" on the card: the next change goes with no card, because its review read the very text that is public. It
 /// is listed, and ended.
 #[tokio::test]
