@@ -99,6 +99,19 @@ class RoutineTest(unittest.TestCase):
         self.assertNotIn(".theseus", seen["home_names"])
         self.assertTrue(all(d.is_dir() for d in tools.values()), "the cleanup removed the links, not the tools")
 
+    def test_a_cargo_home_of_packages_alone_leaves_the_test_home_the_toolchain(self):
+        # The build reads its packages from CARGO_HOME; a program under test finds cargo under its HOME.
+        installed = self.tmp / ".cargo" / "bin" / "cargo"
+        installed.parent.mkdir(parents=True)
+        installed.write_text("#!/bin/sh\n")
+        installed.chmod(0o755)
+        (self.tmp / "build cache" / "vendor").mkdir(parents=True)
+        result = self.run_it()
+        self.assertEqual(result.returncode, 100, result.stderr)
+        seen = json.loads(result.stdout)
+        self.assertEqual(seen["links"][".cargo"][1], str((self.tmp / ".cargo").resolve()))
+        self.assertEqual(seen["cargo"], self.env["CARGO_HOME"])
+
     def test_no_arguments_runs_the_workspace_without_a_filter(self):
         result = self.run_it()
         self.assertEqual(result.returncode, 100, result.stderr)
