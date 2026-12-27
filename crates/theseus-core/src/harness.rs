@@ -137,9 +137,7 @@ pub async fn drive(core: Arc<Core>) {
     let mut unlisted = Unlisted::default();
     // An earlier process's provider calls, unknown at the first tick (theseus-m9iy).
     core.mark_earlier_calls();
-    // Then the tasks the owner had stopped, before any of them can go on (build 306).
-    core.stops_left().await;
-    core.plans_settled().await;
+    core.before_any_step().await;
     // The stop's wake reaches only a parked driver; a busy one reads its mark (theseus-jtrc).
     while !core.outbox.stopping() {
         tokio::select! {

@@ -1257,6 +1257,12 @@ impl Core {
         }
     }
 
+    /// What the driver sees to at a start before its first continuation: the tasks he had stopped end first (build 306).
+    pub(crate) async fn before_any_step(self: &std::sync::Arc<Self>) {
+        self.stops_left().await;
+        self.plans_settled().await;
+    }
+
     /// The tasks he stopped at their budget's card that an earlier process did not come to end. The driver ends them before it
     /// lets any continuation go, so none of them takes another step.
     pub(crate) async fn stops_left(self: &std::sync::Arc<Self>) {
