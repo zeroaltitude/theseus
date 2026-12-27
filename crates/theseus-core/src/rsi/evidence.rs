@@ -13,7 +13,9 @@
 //!   is refused a look into the store itself (`rsi::own_state`).
 //!
 //! Nothing here writes, runs or reaches past `<state>/self/{reports,gates}`:
-//! a name is a plain file name there. Only a self session may call it.
+//! a name is a plain file name there, or the full path of a file directly in
+//! one of the two (a brief and a `self.propose_change` result name their
+//! files so). Only a self session may call it.
 //! `briefing` is the same reports, as the paths a brief hands an item.
 
 use std::path::{Path, PathBuf};
@@ -71,7 +73,7 @@ impl Tool for Evidence {
                 "since_hours": {"type": "number", "description": "How far back to start, in hours (default 24)."},
                 "until_hours": {"type": "number", "description": "How far back to stop, in hours (default 0, now)."},
                 "item": {"type": "string", "description": "The backlog item's id, for its reports."},
-                "name": {"type": "string", "description": "One report or gate file, by the name a listing gave."},
+                "name": {"type": "string", "description": "One report or gate file: the name a listing gave, or the full path a brief or a result gave."},
                 "limit": {"type": "integer", "description": "Rows listed, at most 50 (default 20)."}
             },
             "required": ["kind"],
@@ -182,9 +184,25 @@ fn listing(what: &str, found: &[(PathBuf, u64)], limit: usize) -> String {
     out
 }
 
-/// One file of `dir`, by name, cut at `MAX_BYTES` on a character boundary.
-fn one(dir: &Path, name: &str) -> Result<String, String> {
-    let p = dir.join(plain_name(name)?);
+/// The file `name` asks for: a plain name in `dir`, or a full path of a file
+/// directly in one of `held`, the folders the tool reads.
+fn file_of(dir: &Path, held: [&Path; 2], name: &str) -> Result<PathBuf, String> {
+    let asked = Path::new(name);
+    if asked.is_absolute() {
+        let parent = asked.parent().and_then(|p| p.canonicalize().ok());
+        let home = held
+            .into_iter()
+            .find(|d| parent.is_some() && d.canonicalize().ok() == parent);
+        if let (Some(home), Some(file)) = (home, asked.file_name().and_then(|f| f.to_str())) {
+            return Ok(home.join(plain_name(file)?));
+        }
+    }
+    Ok(dir.join(plain_name(name)?))
+}
+
+/// One file, as [`file_of`] finds it, cut at `MAX_BYTES` on a character boundary.
+fn one(dir: &Path, held: [&Path; 2], name: &str) -> Result<String, String> {
+    let p = file_of(dir, held, name)?;
     let bytes = std::fs::read(&p).map_err(|_| format!("`{name}` is not in the listing"))?;
     let text = String::from_utf8_lossy(&bytes);
     let (head, cut) = crate::scrub::safe::head(&text, MAX_BYTES);
@@ -204,6 +222,9 @@ pub fn run(
     let i = input_of(input)?;
     let limit = i.limit.unwrap_or(20).clamp(1, MAX_LISTED);
     let (reports, gates) = (state.join("self/reports"), state.join("self/gates"));
+    let held = [reports.as_path(), gates.as_path()];
+    // A blank `name` is a field filled with nothing: the listing.
+    let name = i.name.as_deref().filter(|n| !n.trim().is_empty());
     let text = match i.kind.as_str() {
         "cause" => {
             let hours = |h: Option<f64>, d: f64| (h.unwrap_or(d).max(0.0) * 3_600_000.0) as u64;
@@ -226,13 +247,13 @@ pub fn run(
         "action" => action::look(store, i.action.as_deref().unwrap_or_default())?,
         "reports" => {
             let slug = tree::slug(i.item.as_deref().unwrap_or_default());
-            match i.name.as_deref() {
-                Some(n) => one(&reports, n)?,
+            match name {
+                Some(n) => one(&reports, held, n)?,
                 None => listing("reports", &files(&reports, &slug), limit),
             }
         }
-        _ => match i.name.as_deref() {
-            Some(n) => one(&gates, n)?,
+        _ => match name {
+            Some(n) => one(&gates, held, n)?,
             None => listing("gate files", &files(&gates, ""), limit),
         },
     };
@@ -262,3 +283,5 @@ pub fn briefing(state: &Path, item: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_by_path;
