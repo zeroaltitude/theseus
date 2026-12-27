@@ -106,6 +106,7 @@ pub mod outbox;
 pub mod outputs;
 pub mod owed_call;
 pub mod own_bench;
+pub mod owner_acts;
 pub mod owner_note;
 pub mod owner_proof;
 mod pace;
@@ -602,6 +603,8 @@ mod tests_own_file;
 mod tests_own_file_accept;
 #[cfg(test)]
 mod tests_own_file_start;
+#[cfg(test)]
+mod tests_owner_acts;
 #[cfg(test)]
 mod tests_owner_note;
 #[cfg(test)]

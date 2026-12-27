@@ -114,6 +114,10 @@ impl ToolRuntime {
                 asked.0,
                 asked.1,
             ),
+            // An owner's act: the exact item, and what his press does to it (`owner_acts`).
+            t if crate::owner_acts::of(t).is_some() => {
+                crate::owner_acts::preview(self.config_change.core().as_deref(), t, input, asked.0)
+            }
             // A Rex call: the exact text, the pane and the server (issue 83).
             t if crate::rex::is_tool(t) => {
                 let core = self.config_change.core();

@@ -190,6 +190,11 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "owner-runs",
         "the owner's own runs, each on his press of a card that says what it does: judge his recorded history with a classification, import a notes directory into memory",
     ),
+    // The owner's acts that were his terminal's alone (`owner_acts`), each on his own press.
+    (
+        "owner-acts",
+        "the owner's own acts, each on his press of a card that names the exact item: end a standing grant early",
+    ),
 ];
 
 /// What `mcp:<server>` holds.
@@ -221,6 +226,8 @@ pub fn of_wire(wire: &str) -> String {
         "judge_backfill" => "owner-runs",
         // Importing agent notes, the owner's press each time (issue 127): deferred everywhere.
         "import_notes" => "owner-runs",
+        // The owner's acts by his own press of a card: deferred everywhere.
+        "grant_end" => "owner-acts",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -439,6 +446,7 @@ mod tests {
             ("defcon_ack", "defcon"),
             ("judge_backfill", "owner-runs"),
             ("import_notes", "owner-runs"),
+            ("grant_end", "owner-acts"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),

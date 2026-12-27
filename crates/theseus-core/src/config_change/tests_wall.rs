@@ -76,6 +76,8 @@ const CALLERS: &[(&str, &[&str])] = &[
         &["profile.ask", "profile.hold", "profile.run"],
     ),
     ("proposals_offer.rs", &["ontology.proposals_offer"]),
+    // The owner's acts, each on his press of a card.
+    ("owner_acts/mod.rs", &["grant.end"]),
     // The Rex tools, the owner's own terminal panes (issue 83).
     (
         "rex/tools.rs",
@@ -108,6 +110,11 @@ const OWN_RIGS: &[(&str, &str)] = &[
     (
         "import.notes",
         "import::tests_notes_tool::only_the_owners_own_private_turn_may_call_it",
+    ),
+    // Refused at the gate, before any card, as `defcon.ack` is.
+    (
+        "grant.end",
+        "tests_owner_acts::only_the_owners_own_private_turn_may_ask",
     ),
     // Refused at the gate, before any card, as `proc.sudo` is (issue 83).
     (

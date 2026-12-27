@@ -90,6 +90,7 @@ pub const PLACED: &[(&str, Source)] = &[
     ("look.*", S::Theseus),
     ("mcp.*", S::Theseus),
     ("ontology.*", S::Theseus),
+    ("grant.*", S::Theseus),
     ("plan.*", S::Theseus),
     ("profile.*", S::Theseus),
     ("project.*", S::Theseus),

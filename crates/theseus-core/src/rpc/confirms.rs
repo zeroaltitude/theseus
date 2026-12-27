@@ -455,6 +455,8 @@ impl Core {
         self.judge_history_card(&who, &a, approve)?;
         // And a write of agent notes into memory (issue 127).
         self.judge_notes_card(&who, &a, approve)?;
+        // And his acts by a card (`owner_acts`).
+        self.judge_owner_act_card(&who, &a, approve)?;
         // And typing into a Rex pane (issue 83).
         self.judge_rex_card(&who, &a, approve)?;
         // An answer to a question whose self build ended is late: recorded, and nothing else.
@@ -637,7 +639,8 @@ impl Core {
         let keeps_yes = a.tool == crate::profile_tool::HOLD
             || a.tool == crate::defcon::ack_tool::TOOL
             || a.tool == crate::learning::backfill_tool::TOOL
-            || a.tool == crate::import::notes_tool::TOOL;
+            || a.tool == crate::import::notes_tool::TOOL
+            || crate::owner_acts::of(&a.tool).is_some();
         let held_yes = (approve && keeps_yes).then(|| {
             self.tools.profile.keep_yes_until_bound(
                 correlation_id,
