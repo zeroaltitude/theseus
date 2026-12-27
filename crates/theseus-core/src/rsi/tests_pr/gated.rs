@@ -9,6 +9,8 @@ fn input() -> Input {
         item: "x1".into(),
         issue: "theseus-sail1".into(),
         why: "Trim the sails.".into(),
+        commit: None,
+        asked: None,
     }
 }
 
@@ -32,6 +34,7 @@ fn open(i: &Input) -> Attempt<'_> {
         reran: vec![],
         base: None,
         refused: None,
+        asked: None,
     }
 }
 

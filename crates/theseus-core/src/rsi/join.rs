@@ -104,6 +104,8 @@ mod tests_moved;
 #[cfg(test)]
 pub(crate) mod tests_notify;
 #[cfg(test)]
+mod tests_owner_asked;
+#[cfg(test)]
 mod tests_planted;
 #[cfg(test)]
 mod tests_planted_killed;
@@ -245,6 +247,8 @@ struct Built {
     cost_usd: f64,
     why: String,
     session: Option<String>,
+    /// The model that built it, where its row says so (a session outside the loop may change model since).
+    model: Option<String>,
     at_ms: u64,
     /// This head is a fix's, made at review and approved (issue 36): what the fresh review is
     /// told of it. A second `fix` at it is a reject.
@@ -432,6 +436,7 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
                     cost_usd: d["cost_usd"].as_f64().unwrap_or(0.0),
                     why: s(d, "why"),
                     session: r.session_id.clone(),
+                    model: d["numbers"]["builder_model"].as_str().map(str::to_string),
                     at_ms: r.at_unix_ms,
                     fixed: None,
                 });
