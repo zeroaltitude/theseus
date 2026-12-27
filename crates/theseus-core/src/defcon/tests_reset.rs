@@ -151,8 +151,10 @@ fn the_card_reads_whole() {
             "- 1 injection: text a session read may be steering it; raised {} (45 min old)",
             t(45)
         ),
-        "Total: 1 hard, 58 soft. Approve closes exactly these. A signal raised after this card stays open, and may \
-         hold the level below 4. It unlocks nothing."
+        "Total: 1 hard, 58 soft. These counts and times are as of this card. Approve acknowledges the hard \
+         signals named here, and closes every soft signal that comes from what was recorded up to this card, even if a \
+         late result has regrouped them by then. A signal raised after this card stays open, and may hold the level \
+         below 4. It unlocks nothing."
             .into(),
     ];
     assert_eq!(text, want.join("\n"));
@@ -553,6 +555,38 @@ async fn a_closed_run_of_surprises_does_not_come_back_under_another_id() {
     assert_eq!(s.signals.len(), 1);
     assert_ne!(s.signals[0].id, was[0], "the run ends at another row now");
     assert!(s.open().is_empty(), "{:?}", s.open());
+}
+
+/// The same regrouping between the card and the press: the card says its counts are its own moment's, and the press
+/// closes the run under its new id, since every row of it was recorded before the card.
+#[tokio::test]
+async fn a_run_regrouped_between_the_card_and_the_press_is_closed() {
+    let dir = crate::scratch::tempdir();
+    let core = rig(dir.path(), reset_call());
+    core.defcon_step(now());
+    for id in ["c1", "c2", "c3", "c4"] {
+        let data = json!({"correlation_id": id});
+        write(&core, LedgerKind::ActionOutcomeUnknown, data);
+    }
+    core.defcon_step(now());
+    let was = open_ids(&core);
+    assert_eq!(was.len(), 1);
+    let (sid, res, q) = card(&core).await;
+    let body = q.preview.clone().unwrap().body;
+    assert!(body.contains("as of this card"), "{body}");
+    assert!(body.contains("regrouped"), "{body}");
+    write(
+        &core,
+        LedgerKind::ActionResolved,
+        json!({"correlation_id": "c1", "outcome": "succeeded"}),
+    );
+    core.defcon_step(now());
+    let regrouped = open_ids(&core);
+    assert_eq!(regrouped.len(), 1);
+    assert_ne!(regrouped, was);
+    press(&core, res, &q, true).await;
+    assert!(open_ids(&core).is_empty(), "{:?}", said(&core, &sid));
+    assert_eq!(rows(&core, "defcon.acked")[0]["soft"], json!(regrouped));
 }
 
 /// `theseus defcon ack --reset`: the same reset, judged by the acknowledgement's rule; plain `ack` leaves the soft
