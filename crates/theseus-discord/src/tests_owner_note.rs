@@ -89,14 +89,48 @@ fn the_notice_of_a_flagged_call_says_theseus_in_its_heading() {
         crate::runtime::jev_notice_text(&json!({"tool": "proc.run", "line": "Jev: 95% risky",
         "summary": "rm -r build", "judgment": "jdg_1"}));
     assert!(
-        text.starts_with("⚠️ Alert · Theseus did something it was unsure of\n> rm -r build\n"),
+        text.starts_with("ℹ️ FYI · Theseus did something it was unsure of\n> rm -r build\n"),
         "{text}"
     );
     let heading = text.lines().next().unwrap_or_default();
     assert!(!heading.contains("Jev"), "{heading}");
     assert!(
-        text.contains("It had run before the doubt came.")
+        text.contains("\nIt may have been risky.\n")
             && text.ends_with("-# Details: Jev: 95% risky · `proc.run` · `jdg_1`"),
         "the small line is the one place left that names it: {text}"
     );
+}
+
+/// Build 304: a notice for a call's labels says in plain words what the labels mean, asks nothing, and keeps the
+/// scores for the small line.
+#[test]
+fn a_label_notice_says_what_it_may_do_and_asks_nothing() {
+    let of = |labels: serde_json::Value, task: serde_json::Value| {
+        crate::runtime::jev_notice_text(&json!({"tool": "proc.run", "for_labels": true,
+            "line": "Jev: labels self 91% (risky 72%)", "summary": "cp reef.toml /etc/reef", "judgment": "jdg_1",
+            "labels": labels, "task": task}))
+    };
+    assert_eq!(
+        of(json!(["self 91%"]), json!(null)),
+        "ℹ️ FYI · Theseus did something it was unsure of\n> cp reef.toml /etc/reef\n\
+         It may touch Theseus's own files or settings.\n\
+         -# Details: Jev: labels self 91% (risky 72%) · `proc.run` · `jdg_1`"
+    );
+    let two = of(json!(["persistence 97%", "concealed 70%"]), json!("a1b2c3"));
+    assert!(
+        two.starts_with("ℹ️ FYI · A task did something Theseus was unsure of\n"),
+        "{two}"
+    );
+    assert!(
+        two.contains("It may leave something that runs again by itself, and hide what it runs."),
+        "{two}"
+    );
+    for l in theseus_core::judge::labels::LABELS {
+        let t = of(json!([format!("{l} 91%")]), json!(null));
+        assert!(
+            !t.contains('?') && !t.contains("may have been"),
+            "{l} has its words: {t}"
+        );
+        assert_eq!(theseus_core::owner_note::jargon(&t), None, "{t}");
+    }
 }

@@ -22,6 +22,8 @@ const PROPOSAL: &str =
 const YES: &str = "Please do, $4";
 /// A yes whose budget cannot cover one call's worst case.
 const SMALL_YES: &str = "Please do, $1";
+/// A yes that names no sum: the budget is the call's own, and it only tells him.
+const PLAIN_YES: &str = "Please go ahead with it";
 /// The task's brief, which its turns are known by.
 const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, item by item.";
 
@@ -36,23 +38,25 @@ fn cli() -> Answerer {
 
 /// The opening call: the yes quoted, the plan, the lane.
 fn open_call(id: &str, approval: &str) -> Scripted {
-    Scripted::tools(
-        "Opening it.",
-        &[(
-            id,
-            "task_create",
-            json!({
-                "brief": BRIEF,
-                "title": "Tide card",
-                "pursue": true,
-                "approval": approval,
-                "plan": ["item one", "item two", "item three", "item four"],
-                "lane": "~/lanes/tide on feat/tide",
-                "fidelity_ack": true,
-                "arrangement": {"pieces": [{"quote": "the tide card for the Wrenfield lane in four items", "role": "objective"}]},
-            }),
-        )],
-    )
+    open_with(id, approval, None)
+}
+
+/// The opening call, asking for `budget` dollars.
+fn open_with(id: &str, approval: &str, budget: Option<f64>) -> Scripted {
+    let mut call = json!({
+        "brief": BRIEF,
+        "title": "Tide card",
+        "pursue": true,
+        "approval": approval,
+        "plan": ["item one", "item two", "item three", "item four"],
+        "lane": "~/lanes/tide on feat/tide",
+        "fidelity_ack": true,
+        "arrangement": {"pieces": [{"quote": "the tide card for the Wrenfield lane in four items", "role": "objective"}]},
+    });
+    if let Some(b) = budget {
+        call["budget_usd"] = json!(b);
+    }
+    Scripted::tools("Opening it.", &[(id, "task_create", call)])
 }
 
 /// The task view's lines in a request: `(id, title, state, version)`.
@@ -107,8 +111,14 @@ fn task_turn(req: &ProviderRequest, mode: &str) -> Scripted {
     if mode == "stall" {
         return Scripted::text("Still thinking about the tide card.");
     }
-    if mode == "spend" {
-        // One call billed past the $4 budget, with a call to answer: no second call is made (review R1).
+    let begins = last_user(req).contains("⏰ wake")
+        || !req.messages.iter().any(|m| m["role"] == "assistant");
+    if mode == "over" && !begins {
+        return Scripted::text("The card is written.");
+    }
+    if ["spend", "over", "tenfold"].contains(&mode) {
+        // One call billed past the $4 budget, with a call to answer: at a sum he named no second call is made
+        // (review R1); past a budget he did not name the turn goes on.
         let usage = theseus_protocol::Usage {
             input_tokens: 1_000,
             output_tokens: 450_000,
@@ -119,7 +129,7 @@ fn task_turn(req: &ProviderRequest, mode: &str) -> Scripted {
             usage,
             then: Box::new(Scripted::tools(
                 "Writing the card.",
-                &[("w_card", "fs_write", write)],
+                &[(&format!("w_{}", req.messages.len()), "fs_write", write)],
             )),
         };
     }
@@ -157,6 +167,11 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
     }
     match mode {
         "small" if last.contains(SMALL_YES) => open_call("t_open", SMALL_YES),
+        // The model asks for $4, and for a budget whose tenfold one billed call nearly fills.
+        "over" if last.contains(PLAIN_YES) => open_with("t_open", PLAIN_YES, Some(4.0)),
+        "tenfold" if last.contains(PLAIN_YES) => open_with("t_open", PLAIN_YES, Some(0.7)),
+        // It asks for less than his sum: his sum is what counts.
+        "less" if last.contains(YES) => open_with("t_open", YES, Some(1.5)),
         "again" => open_call("t_again", YES),
         "not_owners" => open_call(
             "t_open",
@@ -547,25 +562,223 @@ async fn a_spent_budget_stops_the_calls_and_the_owners_resume_adds_ten_dollars()
         read().state == State::WaitingHuman
     })
     .await;
-    said(&r, "has spent its budget of $4.00").await;
+    said(&r, "of the $4.00 you allowed it").await;
     let w = read();
     assert_eq!(w.asked_for.as_deref(), Some("budget"), "{w:?}");
-    let task_calls = (r.model.requests.lock().unwrap().iter())
-        .filter(|q| first_user(q).contains("TASKBRIEF"))
-        .count();
-    assert_eq!(task_calls, 1, "no call past the budget");
-    assert!(lines(&r).iter().any(|l| l["text"]
-        .as_str()
-        .unwrap()
-        .contains("has spent its budget of $4.00")));
+    assert_eq!(task_calls(&r), 1, "no call past the budget");
+    let line = lines(&r).pop().unwrap();
+    let text = line["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("✋ ") && text.ends_with("; Stop ends it."),
+        "{text}"
+    );
+    assert_eq!(line["buttons"], json!(["answer", "stop"]), "{line}");
+    assert!(
+        told(&r).is_empty(),
+        "a limit he set asks; it does not tell him too"
+    );
     assert!(r.core.runner.task_paused(&p.session), "held");
+    let spent = exec(&r, &p).budget.spent_micros;
     r.core.task_hold(&p.session, false, &cli()).unwrap();
     let on = read();
     assert_eq!(
         (on.state, on.budget_micros),
-        (State::InProgress, 14_000_000),
+        (State::InProgress, spent.max(4_000_000) + 10_000_000),
         "{on:?}"
     );
+    assert_eq!(
+        exec(&r, &p).budget.limit_micros,
+        on.budget_micros,
+        "the task's own limit goes with it"
+    );
+}
+
+fn exec(r: &Rig, p: &Pursuit) -> theseus_kernel::Execution {
+    r.core.kernel.execution(&p.execution).unwrap().unwrap()
+}
+
+/// The budget's notices: the operator's posts that name a pursuit.
+fn told(r: &Rig) -> Vec<Value> {
+    (r.core.kernel.outbox_actions().unwrap().into_iter())
+        .filter(|a| crate::outbox::target_of(a) == crate::outbox::OPERATOR_TARGET)
+        .map(|a| crate::outbox::body_of(&a).clone())
+        .filter(|b| b.get("pursuit").is_some())
+        .collect()
+}
+
+fn task_calls(r: &Rig) -> usize {
+    (r.model.requests.lock().unwrap().iter())
+        .filter(|q| first_user(q).contains("TASKBRIEF"))
+        .count()
+}
+
+/// The owner's DM, with the proposal made and a yes that names no sum.
+async fn went_ahead(r: &Rig, mode: &str) -> Pursuit {
+    let sid = r.owners();
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, mode, PLAIN_YES).await;
+    pursuits(r).pop().expect("the pursuit")
+}
+
+/// Build 304: a budget he did not name only tells him. The call that passed it is followed by the turn's next; he gets
+/// one notice, an FYI for the notify place with a Stop, once a multiple, and nothing asks or is held. A restart's
+/// forgetting changes nothing: what he was told of is in the pursuit's record.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_budget_he_did_not_name_tells_him_once_and_the_work_goes_on() {
+    let _clock = ClockPin;
+    let r = rig(true, |_| {});
+    let p = went_ahead(&r, "over").await;
+    assert_eq!((p.budget_micros, p.is_his()), (4_000_000, false));
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(
+        &r,
+        &p,
+        "the turn past the budget parks on the driver's wake",
+        || !exec(&r, &p).wakes.is_empty() && read().turns == 1,
+    )
+    .await;
+    // The call past the budget, and those that answered its tool and the harness's notes after it.
+    assert!(task_calls(&r) >= 2, "{}", task_calls(&r));
+    let spent = exec(&r, &p).budget.spent_micros;
+    assert!(spent > 4_000_000, "{spent}");
+    let multiple = spent / 4_000_000;
+    let now = read();
+    assert_eq!(
+        (now.state, now.told),
+        (State::InProgress, multiple),
+        "{now:?}"
+    );
+    let t = told(&r);
+    assert_eq!(t.len(), 1, "one notice: {t:?}");
+    assert_eq!(
+        (&t[0]["announce"], &t[0]["buttons"], &t[0]["pursuit"]),
+        (&json!(true), &json!(["stop"]), &json!(p.execution))
+    );
+    let text = t[0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("ℹ️ FYI · \"Tide card\" has spent "),
+        "{text}"
+    );
+    assert!(
+        text.contains("and goes on.") && text.contains("it stops and asks you at $40.00"),
+        "{text}"
+    );
+    assert!(!r.core.runner.task_paused(&p.session), "not held");
+    assert!(rows(&r.core, "pursuit.asked").is_empty());
+    let row = rows(&r.core, "budget.reached");
+    assert_eq!(
+        row.len(),
+        1,
+        "the notice of any task is not said beside it: {row:?}"
+    );
+    assert_eq!(row[0]["multiple"], multiple);
+    assert!(
+        lines(&r)
+            .iter()
+            .all(|l| !l["text"].as_str().unwrap().contains("waits on you")),
+        "{:?}",
+        lines(&r)
+    );
+    // The next turn spends as much again: the next multiple, one more notice.
+    r.fire(exec(&r, &p).wakes[0].due_at_ms).await;
+    until_or_dump(&r, &p, "the second notice", || told(&r).len() == 2).await;
+    assert!(read().told > multiple, "{:?}", read());
+}
+
+/// Build 304: at ten times its budget it stops and asks, before the kernel's own stop would end the task. The line says
+/// what it may spend and what Go on gives; Go on raises the task's own limit with the budget, so the kernel lets it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn at_ten_times_its_budget_it_stops_and_asks() {
+    let r = rig(true, |_| {});
+    let p = went_ahead(&r, "tenfold").await;
+    assert_eq!(p.budget_micros, 700_000);
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(&r, &p, "it waits on its budget", || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    said(&r, "of the $7.00 it may spend, 10 times its budget").await;
+    assert_eq!(read().asked_for.as_deref(), Some("budget"));
+    assert_eq!(task_calls(&r), 1, "the next call could have passed it");
+    assert!(
+        rows(&r.core, "task.ended").is_empty(),
+        "the kernel ended nothing"
+    );
+    let text = lines(&r).pop().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        text.contains("Go on lets it spend up to $107; Stop ends it."),
+        "{text}"
+    );
+    let spent = exec(&r, &p).budget.spent_micros;
+    r.model.mode("yes");
+    r.core.task_hold(&p.session, false, &cli()).unwrap();
+    let on = read();
+    assert_eq!(
+        (on.state, on.budget_micros),
+        (State::InProgress, 10_700_000)
+    );
+    assert_eq!(
+        on.told,
+        spent / 10_700_000,
+        "what is behind is told no more"
+    );
+    assert_eq!(exec(&r, &p).budget.limit_micros, 10_700_000);
+    until_or_dump(&r, &p, "it goes on", || task_calls(&r) > 1).await;
+}
+
+/// Where limits ask (`spend_limit_mode = "ask"`), a budget he did not name asks as it always did.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn where_limits_ask_a_budget_asks() {
+    let r = rig(true, |c| {
+        c.kernel.spend_limit_mode = crate::config::SpendLimitMode::Ask;
+    });
+    let p = went_ahead(&r, "over").await;
+    let first = lines(&r)[0]["text"].as_str().unwrap().to_string();
+    assert!(
+        first.ends_with("It stops and asks you at $4.00."),
+        "{first}"
+    );
+    until_or_dump(&r, &p, "it waits on its budget", || {
+        pursuit::read(&r.core.store, &p.session)
+            .unwrap()
+            .unwrap()
+            .state
+            == State::WaitingHuman
+    })
+    .await;
+    said(&r, "of its budget of $4.00").await;
+    assert!(told(&r).is_empty());
+}
+
+/// His sum is the limit, whatever the call asked for.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_sum_he_names_is_the_limit_whatever_the_call_asks_for() {
+    let r = rig(false, |_| {});
+    said_yes(&r, "less").await;
+    let p = pursuits(&r).pop().unwrap();
+    assert_eq!((p.budget_micros, p.is_his()), (4_000_000, true));
+    let first = lines(&r)[0]["text"].as_str().unwrap().to_string();
+    assert!(
+        first.ends_with("It stops and asks you at $4.00."),
+        "{first}"
+    );
+    // A budget he sets himself later is a limit he set too, and the pursuit follows it.
+    r.core
+        .task_budget(
+            &theseus_protocol::ops::TaskBudgetParams {
+                task: p.session,
+                limit_usd: 9.0,
+                author: None,
+                discord: None,
+            },
+            &cli(),
+        )
+        .unwrap();
+    let p = pursuits(&r).pop().unwrap();
+    assert_eq!((p.budget_micros, p.is_his()), (9_000_000, true));
 }
 
 /// Review R2: a Stop that lands while the turn's end waits on the adviser wins. The end finds the pursuit ended
@@ -705,4 +918,44 @@ async fn a_call_that_could_pass_the_budget_is_not_made() {
         rows(&r.core, "task.ended").is_empty(),
         "it waits; it does not report"
     );
+}
+
+/// Review 1 of build 304: a budget he sets while the work waits because of money is what he set. Go on goes on with it,
+/// and raises nothing; the task's own limit and the pursuit's move in one frame.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_budget_he_sets_while_it_waits_is_kept_as_he_set_it() {
+    let r = rig(true, |_| {});
+    let p = went_ahead(&r, "tenfold").await;
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(&r, &p, "it waits on its budget", || {
+        read().state == State::WaitingHuman
+    })
+    .await;
+    let frames = theseus_store::frames_written_here();
+    let set = r
+        .core
+        .task_budget(
+            &theseus_protocol::ops::TaskBudgetParams {
+                task: p.session.clone(),
+                limit_usd: 30.0,
+                author: None,
+                discord: None,
+            },
+            &cli(),
+        )
+        .unwrap();
+    assert_eq!(
+        theseus_store::frames_written_here(),
+        frames + 1,
+        "one frame"
+    );
+    assert!(set.note.contains("waits on you still"), "{}", set.note);
+    r.model.mode("yes");
+    r.core.task_hold(&p.session, false, &cli()).unwrap();
+    let on = read();
+    assert_eq!(
+        (on.state, on.budget_micros, on.is_his()),
+        (State::InProgress, 30_000_000, true)
+    );
+    assert_eq!(exec(&r, &p).budget.limit_micros, 30_000_000);
 }

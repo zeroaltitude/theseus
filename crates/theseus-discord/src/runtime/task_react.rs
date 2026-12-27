@@ -24,7 +24,13 @@
 //! - **Pre-added controls**: the bot adds ⏸ 🛑 👀 📌 (▶️ in place of ⏸ while
 //!   paused) on a task's first message and its Follow mirror, in order, on the
 //!   client's own rate limit and off every lane; the pair flips when a
-//!   reaction pauses or resumes. A child of `runtime`.
+//!   reaction pauses or resumes. A pursuit's line carries buttons instead
+//!   (`pursuit_press.rs`), and its reactions act all the same.
+//! - **Never in silence** (build 304): `TaskMsgs` lives as long as the process,
+//!   so a control on an older message is looked up by the post that wrote it
+//!   ([`posted_about`]), and one that still names no task, changes nothing, or
+//!   comes too late is answered in one quiet line that says so. A child of
+//!   `runtime`.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -97,8 +103,8 @@ impl Verb {
 pub(crate) struct TaskMsgs {
     /// `(message, task)`: a report line, or a message given controls.
     by_message: Mutex<VecDeque<(u64, String)>>,
-    /// `(outbox key, task)`: a post whose message is to carry controls.
-    expecting: Mutex<VecDeque<(String, String)>>,
+    /// `(outbox key, task, controls)`: a post about a task, and whether its message is to carry controls.
+    expecting: Mutex<VecDeque<(String, String, bool)>>,
     /// `(task, channel, message)`: the messages that carry the controls.
     controls: Mutex<VecDeque<(String, u64, u64)>>,
 }
@@ -114,7 +120,12 @@ fn push<T>(q: &Mutex<VecDeque<T>>, v: T) {
 impl TaskMsgs {
     /// The post under `key` is a task's first message: its controls go on it.
     pub(crate) fn expect(&self, key: String, task: &str) {
-        push(&self.expecting, (key, task.to_string()));
+        push(&self.expecting, (key, task.to_string(), true));
+    }
+
+    /// The post under `key` is about a task: a reaction on it acts on the task, and the bot adds none of its own.
+    pub(crate) fn about(&self, key: String, task: &str) {
+        push(&self.expecting, (key, task.to_string(), false));
     }
 
     /// A write landed as `message` under `key`. The task it gives controls to,
@@ -125,11 +136,11 @@ impl TaskMsgs {
             return None;
         }
         let mut e = self.expecting.lock().unwrap_or_else(|e| e.into_inner());
-        let at = e.iter().position(|(k, _)| k == key)?;
-        let (_, task) = e.remove(at)?;
+        let at = e.iter().position(|(k, ..)| k == key)?;
+        let (_, task, controls) = e.remove(at)?;
         drop(e);
         push(&self.by_message, (message, task.clone()));
-        Some(task)
+        controls.then_some(task)
     }
 
     fn task_of(&self, message: u64) -> Option<String> {
@@ -164,6 +175,44 @@ fn controls(v: &WorkView, paused: bool) -> [&'static str; 4] {
     })
 }
 
+/// The task the post of Discord message `message` is about, from the outbox's own records: a pursuit's line or a
+/// task's report, however long ago it was written and whichever process wrote it.
+fn posted_about(kernel: &theseus_kernel::Kernel, message: u64) -> Option<String> {
+    let id = message.to_string();
+    let posts = kernel.outbox_actions().ok()?;
+    let post = posts.iter().rev().find(|a| {
+        let messages = a.detail.as_ref().and_then(|d| d["messages"].as_array());
+        messages.is_some_and(|m| m.iter().any(|m| m["id"] == id.as_str()))
+    })?;
+    let body = theseus_core::outbox::body_of(post);
+    let task = match body["kind"].as_str() {
+        Some("report") => &body["execution_id"],
+        _ => &body["pursuit"],
+    };
+    task.as_str().map(str::to_string)
+}
+
+/// What a control that names no task is answered with.
+const NO_TASK: &str =
+    "I can't tell which task that message is about, so nothing was done. `/tasks` shows them, each with its buttons.";
+
+/// What a control on a task that is on no list any more is answered with.
+pub(super) const NOT_LISTED: &str =
+    "That task is not on my list any more, so nothing was done. `/tasks` shows the ones that are.";
+
+/// What a control on a task that ended is answered with.
+pub(super) fn ended_already(title: &str) -> String {
+    format!("**{}** has ended already.", clip(title.trim(), 80))
+}
+
+/// What a hold (`pause`) or its release that changed nothing is answered with.
+pub(super) fn unchanged(pause: bool) -> String {
+    match pause {
+        true => "Nothing changed: it was paused already.".into(),
+        false => "Nothing changed: it was going on already.".into(),
+    }
+}
+
 fn unicode(name: &str) -> RequestReactionType<'_> {
     RequestReactionType::Unicode { name }
 }
@@ -175,9 +224,19 @@ impl Shared {
         self.replies.noted(message, key);
         if let Some(task) = self.replies.tasks().landed(message, key) {
             // A shared place has no use for them: nobody's tap would act.
-            if self.is_private(&format!("discord:channel:{channel}")) {
+            if self.is_private(&self.place_at(channel)) {
                 self.add_controls(channel, message, task);
             }
+        }
+    }
+
+    /// The place whose messages are in `channel`, as the bindings name it: a DM is its user's, never a channel's.
+    fn place_at(&self, channel: u64) -> String {
+        let routes = self.routes.lock().unwrap_or_else(|e| e.into_inner());
+        let dm = routes.dm_channel.iter().find(|(_, c)| **c == channel);
+        match dm {
+            Some((user, _)) => format!("discord:dm:{user}"),
+            None => format!("discord:channel:{channel}"),
         }
     }
 
@@ -223,25 +282,42 @@ impl Shared {
             return false;
         };
         let (channel, message) = (r.channel_id.get(), r.message_id.get());
-        let Some(task) = self.task_of_message(channel, message) else {
-            return false;
-        };
-        // 👎 is a control only on a task that started itself: elsewhere it is
-        // a rating, which the next reader takes.
-        if verb == Verb::NotThis && !self.started_itself(&task) {
-            return false;
-        }
         let owner = self
             .core
             .runner
             .place_rule
             .owners(&self.core.cfg)
             .contains(&format!("discord:{}", r.user_id));
-        if !owner || !self.is_private(&place_of(r)) {
+        let his = owner && self.is_private(&place_of(r));
+        let task = match self.task_of_message(channel, message) {
+            Some(t) => t,
+            // These four are no one's ordinary reaction: on a message of the bot's, he means a task.
+            None => {
+                let means = matches!(verb, Verb::Pause | Verb::Resume | Verb::Stop | Verb::Retry);
+                let ours = r.message_author_id.is_none_or(|a| a.get() == self.bot_id());
+                if !(his && means && ours) {
+                    return false;
+                }
+                let kernel = self.core.kernel.clone();
+                let read = tokio::task::spawn_blocking(move || posted_about(&kernel, message));
+                let Some(task) = read.await.ok().flatten() else {
+                    self.quiet(channel, message, NO_TASK).await;
+                    return true;
+                };
+                task
+            }
+        };
+        // 👎 is a control only on a task that started itself: elsewhere it is
+        // a rating, which the next reader takes.
+        if verb == Verb::NotThis && !self.started_itself(&task) {
+            return false;
+        }
+        if !his {
             tracing::debug!(user = %r.user_id, channel, ?verb, "a task control from a guest or a shared place: nothing");
             return true;
         }
         let Some(v) = self.tasks.view(&task) else {
+            self.quiet(channel, message, NOT_LISTED).await;
             return true;
         };
         let origin = DiscordOrigin {
@@ -292,6 +368,9 @@ impl Shared {
         by: &str,
         discord: DiscordOrigin,
     ) -> Result<bool, String> {
+        if v.state.ended() {
+            return Err(ended_already(&v.title));
+        }
         let m = if pause {
             method::TASK_PAUSE
         } else {
@@ -303,15 +382,16 @@ impl Shared {
             discord: Some(discord),
         };
         let r: TaskPauseResult = self.rpc.call(m, p).await.map_err(|e| format!("⚠️ {e}"))?;
-        if r.changed {
-            self.flip_controls(&v.id, pause).await;
+        if !r.changed {
+            return Err(unchanged(pause));
         }
+        self.flip_controls(&v.id, pause).await;
         Ok(true)
     }
 
     /// The pair on every message that carries the task's controls: ▶️ while
     /// it is paused, ⏸ while it works.
-    async fn flip_controls(&self, task: &str, paused: bool) {
+    pub(super) async fn flip_controls(&self, task: &str, paused: bool) {
         let (gone, come) = if paused {
             (PAUSE, RESUME)
         } else {
@@ -362,14 +442,16 @@ impl Shared {
 
     /// 🛑: the board's own Stop question, as a message in the place; its Yes
     /// and No are the buttons the board's view has.
-    async fn ask_stop(&self, channel: u64, message: u64, v: &WorkView) -> Result<bool, String> {
+    pub(super) async fn ask_stop(
+        &self,
+        channel: u64,
+        message: u64,
+        v: &WorkView,
+    ) -> Result<bool, String> {
         let v = crate::render::leaving::copy(&self.core.exits, v)
             .ok_or("Could not display this task.")?;
         if v.state.ended() {
-            return Err(format!(
-                "**{}** has ended already.",
-                clip(v.title.trim(), 80)
-            ));
+            return Err(ended_already(&v.title));
         }
         let body = json!({"flags": v2::IS_COMPONENTS_V2 | MessageFlags::SUPPRESS_NOTIFICATIONS.bits(),
             "components": task_view::confirm_stop(&v), "allowed_mentions": {"parse": []},
@@ -396,7 +478,7 @@ impl Shared {
             v.state,
             WorkState::Failed | WorkState::Cancelled | WorkState::Done
         ) {
-            return Ok(false);
+            return Err("It has not ended, so there is nothing to try again.".into());
         }
         let p = TaskRetryParams {
             limit_usd: None,

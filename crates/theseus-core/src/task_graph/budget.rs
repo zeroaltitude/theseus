@@ -7,7 +7,7 @@
 //! **The change** is the kernel's (`Kernel::change_task_limit`): the task's
 //! limit, its parent's carve and one `budget.limit_changed` row with the old
 //! and new figures, in one frame. An open pursuit of the task keeps its own
-//! budget (`pursuit.budget_micros`, where it stops to ask), which follows in
+//! budget (`pursuit.budget_micros`, what it is told and bounded by), which follows in
 //! the same frame. The task's notice thresholds follow the new limit
 //! (`SpendMarks`, which re-arms when a limit moves).
 
@@ -120,9 +120,17 @@ pub fn change_of(
 /// that makes it a bound ("for $40 at most", "up to $40", "a budget of $40"). "The $40 charge" is a thing he talks about.
 pub fn caps(his: &str, to: Micros) -> bool {
     let [f] = figures(his)[..] else { return false };
-    if usd_to_micros(f) != to || negated(his) {
-        return false;
-    }
+    usd_to_micros(f) == to && !negated(his) && bound_in(his, &[]).is_some()
+}
+
+/// The first sum in `his` that he makes a bound, in dollars, refusals included ("don't spend more than $40"): a limit he
+/// set is one however he said it.
+pub fn bounded(his: &str) -> Option<f64> {
+    bound_in(his, &["than", "over", "past", "exceed", "above"])
+}
+
+/// The first figure in `his` with a word right beside it that makes it a bound, or one of `also` before it.
+fn bound_in(his: &str, also: &[&str]) -> Option<f64> {
     let low = his.to_lowercase();
     let w: Vec<&str> = (low.split_whitespace())
         .map(|x| x.trim_matches(|c: char| !(c.is_alphanumeric() || c == '$')))
@@ -133,7 +141,7 @@ pub fn caps(his: &str, to: Micros) -> bool {
             "most" | "max" | "maximum" | "budget" | "limit" | "cap" | "spend" | "tops" | "under"
         )
     };
-    w.iter().enumerate().any(|(at, x)| {
+    w.iter().enumerate().find_map(|(at, x)| {
         let digits = x.trim_start_matches('$');
         let bare = digits.len() == x.len();
         let unit = |u: &&str| matches!(*u, "dollars" | "dollar" | "usd" | "bucks");
@@ -141,13 +149,26 @@ pub fn caps(his: &str, to: Micros) -> bool {
         if !digits.starts_with(|c: char| c.is_ascii_digit())
             || (bare && !w.get(at + 1).is_some_and(unit))
         {
-            return false;
+            return None;
         }
         let before = &w[at.saturating_sub(2)..at];
-        before == ["up", "to"]
+        let bound = before == ["up", "to"]
             || before.iter().any(bounds)
-            || w.iter().skip(end).take(2).any(bounds)
+            || before.last().is_some_and(|b| also.contains(b))
+            || w.iter().skip(end).take(2).any(bounds);
+        bound.then(|| amount(digits)).flatten()
     })
+}
+
+/// The amount `s` starts with: `1,000.50`.
+fn amount(s: &str) -> Option<f64> {
+    let digits: String = s
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
+        .filter(|c| *c != ',')
+        .collect();
+    let n: f64 = digits.trim_end_matches('.').parse().ok()?;
+    (n.is_finite() && n > 0.0).then_some(n)
 }
 
 /// Whether a message refuses anything: a negation, a stop, a swap.
@@ -183,18 +204,9 @@ fn negated(text: &str) -> bool {
 /// The dollar figures a message names: `$18`, `$1,000.50`, `18 dollars`,
 /// `18 usd`.
 pub fn figures(text: &str) -> Vec<f64> {
-    let number = |s: &str| -> Option<f64> {
-        let digits: String = s
-            .chars()
-            .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
-            .filter(|c| *c != ',')
-            .collect();
-        let n: f64 = digits.trim_end_matches('.').parse().ok()?;
-        (n.is_finite() && n > 0.0).then_some(n)
-    };
     let mut out = Vec::new();
     for part in text.split('$').skip(1) {
-        out.extend(number(part));
+        out.extend(amount(part));
     }
     let words: Vec<&str> = text.split_whitespace().collect();
     for w in words.windows(2) {
@@ -202,33 +214,32 @@ pub fn figures(text: &str) -> Vec<f64> {
             .trim_matches(|c: char| !c.is_alphanumeric())
             .to_lowercase();
         if matches!(unit.as_str(), "dollars" | "dollar" | "usd" | "bucks") {
-            out.extend(number(w[0].trim_start_matches('~')));
+            out.extend(amount(w[0].trim_start_matches('~')));
         }
     }
     out
 }
 
-/// An open pursuit's own budget, the figure it stops and asks at, follows the task's in the call's frame.
-fn follow_pursuit(
+/// The task's open pursuit with the budget `to`, for the frame that moves the task's limit: the figure he accepted on the
+/// card is a limit he set (build 304). None for a task that is no pursuit.
+fn pursuit_set(
     tc: &TurnCtx<'_>,
     rec: &TaskRecord,
     to: Micros,
-    done: &mut Done<'_>,
-) -> Result<(), String> {
+) -> anyhow::Result<Option<theseus_store::NewRecord>> {
     let Some(sess) = rec.session.as_deref() else {
-        return Ok(());
+        return Ok(None);
     };
-    if let Ok(Some(mut p)) = crate::pursuit::read(tc.store, sess) {
-        if p.is_open() {
-            p.budget_micros = to;
-            done.records.push(p.record().map_err(|e| format!("{e:#}"))?);
-        }
-    }
-    Ok(())
+    let open = crate::pursuit::read(tc.store, sess)?.filter(|p| p.is_open());
+    open.map(|mut p| {
+        p.set(to);
+        p.record()
+    })
+    .transpose()
 }
 
 /// Run the change (the harness's side), under the task's lock: the kernel's
-/// frame, and the open pursuit's budget in the call's.
+/// frame, with the open pursuit's budget in it.
 pub fn run<'a>(
     tc: &TurnCtx<'a>,
     input: &Value,
@@ -261,11 +272,12 @@ pub fn run<'a>(
                 .into(),
         );
     }
+    let pursuit = pursuit_set(tc, &rec, to).map_err(|e| format!("Not changed: {e:#}"))?;
+    let asks = pursuit.is_some();
     let changed = tc
         .kernel
-        .change_task_limit(&exec, to, correlation_id)
+        .change_task_limit_with(&exec, to, correlation_id, pursuit.into_iter().collect())
         .map_err(|e| format!("Not changed: {e:#}"))?;
-    follow_pursuit(tc, &rec, to, &mut done)?;
     let past = past_note(tc, &exec, &changed);
     done.text = match (changed.unchanged, changed.to < changed.from) {
         (true, _) => format!(
@@ -273,7 +285,7 @@ pub fn run<'a>(
             crate::task::short(&rec.session.clone().unwrap_or_default()),
             usd(changed.to)
         ),
-        (_, lowered) => change_text(&rec, &changed, lowered, &past),
+        (_, lowered) => change_text(&rec, &changed, (lowered, asks), &past),
     };
     done.meta = json!({"task": rec.id, "execution": exec, "from_usd": micros_to_usd(changed.from),
         "to_usd": micros_to_usd(changed.to), "spent_usd": micros_to_usd(changed.spent),
@@ -285,7 +297,7 @@ pub fn run<'a>(
 fn change_text(
     rec: &TaskRecord,
     c: &theseus_kernel::LimitChanged,
-    lowered: bool,
+    (lowered, asks): (bool, bool),
     past: &str,
 ) -> String {
     let short = crate::task::short(rec.session.as_deref().unwrap_or_default());
@@ -295,6 +307,10 @@ fn change_text(
             usd(c.from),
             usd(c.to),
             match c.spent > c.to {
+                true if asks => format!(
+                    " It has spent {} already, past the new budget: it stops at its next step and asks him.",
+                    usd(c.spent)
+                ),
                 true => format!(
                     " It has spent {} already, past the new budget: it notifies at its next check \
                      and goes on, and the hard multiple of the new budget still stops it.",

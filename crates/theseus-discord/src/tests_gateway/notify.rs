@@ -543,12 +543,11 @@ async fn async_notes_go_to_the_notify_thread_and_conversational_ones_stay_in_the
     r.stop();
 }
 
-/// Issue 105: a flagged call's notice from a background task or the self loop says `"announce": true` (the
-/// core's `judge::notice`), so it goes to the notify thread as an FYI, with its label buttons, and a press
-/// there counts as the owner's, from a private place, and edits the notice. A notice for a call in his own
-/// conversation (`"announce": false`) stays in his DM as an Alert.
+/// Issue 105 and build 304: a flagged call's notice, whatever ran the call, a task, the self loop or his own
+/// conversation, goes to the notify thread as an FYI that asks nothing, with its label buttons, and a press
+/// there counts as the owner's, from a private place, and edits the notice. None is in his DM.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_work_there() {
+async fn a_flagged_calls_notice_goes_to_the_notify_thread_and_its_buttons_work_there() {
     // The judge on, against a fake Jev, so the gate pack stands live and a label's press edits its notice.
     let jev = theseus_judge::fake::FakeJev::start().unwrap();
     let base = jev.base();
@@ -564,38 +563,30 @@ async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_wor
     stage_jev_notice(&r, "jdg_bg0001", true);
     stage_jev_notice(&r, "jdg_dm0001", false);
     landed(&r, NOTIFY, "summary-jdg_bg0001").await;
-    landed(&r, ANA_DM, "summary-jdg_dm0001").await;
-    assert!(
-        !carries(&r, ANA_DM, "summary-jdg_bg0001"),
-        "a background call's notice is not in the DM"
-    );
-    assert!(
-        !carries(&r, NOTIFY, "summary-jdg_dm0001"),
-        "a conversation's notice stays in the DM"
-    );
+    landed(&r, NOTIFY, "summary-jdg_dm0001").await;
+    for j in ["jdg_bg0001", "jdg_dm0001"] {
+        assert!(
+            !carries(&r, ANA_DM, &format!("summary-{j}")),
+            "{j}: no notice gums up the DM"
+        );
+    }
     let bg = r
         .posted(NOTIFY)
         .into_iter()
         .find(|m| m.versions[0].contains("summary-jdg_bg0001"))
         .unwrap();
     let dm = r
-        .posted(ANA_DM)
+        .posted(NOTIFY)
         .into_iter()
         .find(|m| m.versions[0].contains("summary-jdg_dm0001"))
         .unwrap();
     use theseus_core::owner_note::{kind_of, Kind};
-    assert_eq!(
-        kind_of(&bg.versions[0]),
-        Some(Kind::Fyi),
-        "{}",
-        bg.versions[0]
-    );
-    assert_eq!(
-        kind_of(&dm.versions[0]),
-        Some(Kind::Alert),
-        "{}",
-        dm.versions[0]
-    );
+    for m in [&bg, &dm] {
+        let text = &m.versions[0];
+        assert_eq!(kind_of(text), Some(Kind::Fyi), "{text}");
+        assert!(!text.contains('?'), "it asks nothing: {text}");
+        assert!(text.contains("It may hide what it runs."), "{text}");
+    }
     let labels: Vec<&str> = bg.buttons.iter().map(|b| b.label.as_str()).collect();
     assert_eq!(
         labels,
@@ -627,21 +618,54 @@ async fn a_background_calls_notice_goes_to_the_notify_thread_and_its_buttons_wor
     r.stop();
 }
 
+/// Build 304: with a notify place others see too, a flagged call's notice and a pursuit's budget notice keep his DM:
+/// they hold words of his conversations, and their buttons count from a private place alone. What announces and holds
+/// neither goes there as ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shared_notify_place_gets_no_words_of_his_conversations() {
+    let shared = file(true).replace(
+        "users = [\"{ANA}\"]\nprivate = true\nnotify"
+            .replace("{ANA}", &ANA.to_string())
+            .as_str(),
+        &format!("users = [\"{ANA}\"]\nprivate = false\nnotify"),
+    );
+    assert!(
+        shared.contains("private = false\nnotify = true"),
+        "{shared}"
+    );
+    let r = Rig::start_tweaked(model, guild(), &shared, &[], |c| {
+        c.places.owner = Some(vec![format!("discord:{ANA}")]);
+    })
+    .await;
+    stage_jev_notice(&r, "jdg_dm0002", false);
+    stage(
+        &r,
+        json!({"kind": "notice", "text": "budget-of-the-reef", "announce": true,
+               "pursuit": "exe_reef", "buttons": ["stop"]}),
+    );
+    stage(
+        &r,
+        json!({"kind": "initiative", "text": "morning-pier", "id": "m1"}),
+    );
+    landed(&r, NOTIFY, "morning-pier").await;
+    landed(&r, ANA_DM, "summary-jdg_dm0002").await;
+    landed(&r, ANA_DM, "budget-of-the-reef").await;
+    assert!(!carries(&r, NOTIFY, "summary-jdg_dm0002"));
+    assert!(!carries(&r, NOTIFY, "budget-of-the-reef"));
+    r.stop();
+}
+
 /// A flagged call's notice as the core stages it (`judge::notice::post_notice`): the `jev_notice` post, for
-/// labels (`concealed`), saying `announce` as the core does for background work, and its `tool.notified` row in
+/// labels (`concealed`), of a task's call or of his own conversation's, and its `tool.notified` row in
 /// the same frame, which a press finds the judgment by. Its summary is `summary-<judgment>`.
-fn stage_jev_notice(r: &Rig, judgment: &str, announce: bool) {
+fn stage_jev_notice(r: &Rig, judgment: &str, task: bool) {
     use theseus_core::ledger::LedgerRow;
     use theseus_protocol::LedgerKind;
-    let task = if announce {
-        json!("a1b2c3")
-    } else {
-        json!(null)
-    };
+    let task = if task { json!("a1b2c3") } else { json!(null) };
     let body = json!({"kind": "jev_notice", "judgment": judgment, "tool": "proc.run",
            "summary": format!("summary-{judgment}"), "percent": 65, "reasons": [],
            "line": "Jev: labels concealed 91% (risky 65%)", "call": format!("act_{judgment}"), "task": task,
-           "labels": ["concealed 91%"], "for_labels": true, "announce": announce});
+           "labels": ["concealed 91%"], "for_labels": true, "announce": true});
     let (a, mut frame) = r.core.outbox.stage_to_operator(None, body).unwrap();
     let row = LedgerRow::new(
         LedgerKind::ToolNotified,

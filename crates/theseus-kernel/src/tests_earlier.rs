@@ -145,6 +145,11 @@ fn a_reset_frees_what_an_earlier_processs_call_was_booked() {
     );
     assert_eq!(booked.budget.available(), 60_000);
     assert_eq!(
+        w.kernel.guessed_spend(&e.id).unwrap(),
+        40_000,
+        "all of it is a guess, and reads as one"
+    );
+    assert_eq!(
         booked.budget.available_after_reset(),
         100_000,
         "a reset can free all of it"
@@ -187,6 +192,11 @@ fn an_overdue_mark_still_holds_its_reservation_as_unknown() {
         ),
         (0, 0, 300),
         "held as unknown, not booked"
+    );
+    assert_eq!(
+        w.kernel.guessed_spend(&e.id).unwrap(),
+        0,
+        "it is no spend, so none of the spend is a guess"
     );
     let a = w.kernel.action(&call.correlation_id).unwrap().unwrap();
     assert_eq!((a.state, a.detail), (ActionState::OutcomeUnknown, None));

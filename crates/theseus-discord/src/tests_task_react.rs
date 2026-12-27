@@ -377,3 +377,199 @@ async fn in_a_shared_channel_a_tap_on_a_tasks_thread_does_nothing() {
     assert!(!r.fake.reactions(&first).contains(&DONE.to_string()));
     assert_eq!(paused_key(&r), None);
 }
+
+/// A pursuit's line as the core posts it, about the working task, in ana's DM: its message.
+async fn line_in_dm(r: &Rig, text: &str, controls: &[&str]) -> theseus_sim::fake_discord::Msg {
+    let body = serde_json::json!({"kind": "notice", "text": text, "pursuit": exec_id(r), "quiet": true,
+        "buttons": controls});
+    let target = format!("discord:dm:{ANA}");
+    r.core
+        .outbox
+        .post(&task_session(r), "", &target, body)
+        .unwrap();
+    let find = || {
+        r.posted(ANA_DM)
+            .into_iter()
+            .find(|m| m.content.contains(text))
+    };
+    until(r, "the line in the DM", || find().is_some()).await;
+    find().unwrap()
+}
+
+/// A pursuit's line an earlier process wrote: its message is in the DM and its post is settled in the record, and this
+/// process remembers nothing of it.
+async fn line_of_an_earlier_process(r: &Rig, text: &str) -> theseus_sim::fake_discord::Msg {
+    let dm = format!("discord:dm:{ANA}");
+    let note = serde_json::json!({"kind": "notice", "text": text, "quiet": true});
+    r.core.outbox.post(&task_session(r), "", &dm, note).unwrap();
+    let find = || {
+        r.posted(ANA_DM)
+            .into_iter()
+            .find(|m| m.content.contains(text))
+    };
+    until(r, "its message", || find().is_some()).await;
+    let m = find().unwrap();
+    let body =
+        serde_json::json!({"kind": "notice", "text": text, "pursuit": exec_id(r), "quiet": true});
+    let (post, frame) = r
+        .core
+        .outbox
+        .stage(&task_session(r), "", &dm, body)
+        .unwrap();
+    r.core.store.append(&frame).unwrap();
+    r.core.outbox.dispatch(&post.correlation_id).unwrap();
+    let detail =
+        serde_json::json!({"messages": [{"key": "note:old", "channel": m.channel, "id": m.id}]});
+    r.core
+        .outbox
+        .settle(
+            &post.correlation_id,
+            theseus_kernel::Outcome::Succeeded,
+            theseus_protocol::outbox::Receipt::Posted,
+            Some(m.id.clone()),
+            detail,
+            "discord",
+        )
+        .unwrap();
+    m
+}
+
+fn press_as_ana(r: &Rig, message: &str, button: &str) -> String {
+    let p = Pressed {
+        message,
+        button,
+        user: ANA,
+        name: "ana",
+    };
+    r.fake.press(&p).unwrap()
+}
+
+/// What only the presser of `interaction` was told.
+fn answer(r: &Rig, interaction: &str) -> Option<String> {
+    (r.fake.replies().into_iter().rev())
+        .filter(|x| x.interaction.as_deref() == Some(interaction))
+        .find_map(|x| x.content.filter(|c| !c.is_empty()))
+}
+
+async fn answered(r: &Rig, interaction: &str, words: &str) {
+    until(r, words, || {
+        answer(r, interaction).is_some_and(|c| c.contains(words))
+    })
+    .await;
+}
+
+fn labels(r: &Rig, message: &str) -> Vec<String> {
+    let m = r.posted(ANA_DM).into_iter().find(|m| m.id == message);
+    m.map_or(vec![], |m| {
+        m.buttons.iter().map(|b| b.label.clone()).collect()
+    })
+}
+
+/// Build 304: a pursuit's line in the DM carries buttons. Before, its controls were emoji in its words: the binding
+/// added none to a message of the DM, whose channel it took for a guild's. Each press acts, is answered, and leaves
+/// the buttons of what the task does now; one that changes nothing says so.
+#[tokio::test]
+async fn a_pursuits_line_in_the_dm_has_buttons_that_work_and_never_end_in_silence() {
+    let (r, _t, _) = working().await;
+    let line = line_in_dm(&r, "reef-line-one", &["pause", "stop"]).await;
+    assert_eq!(labels(&r, &line.id), ["Pause", "Stop"]);
+    let i = press_as_ana(&r, &line.id, "Pause");
+    answered(&r, &i, "Paused").await;
+    assert_eq!(paused_key(&r), Some(true));
+    until(&r, "Go on in Pause's place", || {
+        labels(&r, &line.id) == ["Go on", "Stop"]
+    })
+    .await;
+    // An older copy of the same press: nothing to change, and it says so.
+    let other = line_in_dm(&r, "reef-line-two", &["pause", "stop"]).await;
+    let i = press_as_ana(&r, &other.id, "Pause");
+    answered(&r, &i, "Nothing changed: it was paused already.").await;
+    let i = press_as_ana(&r, &line.id, "Go on");
+    answered(&r, &i, "It goes on.").await;
+    assert_eq!(paused_key(&r), Some(false));
+    // The answer to a question, pressed when the task goes on already: said, and the question's buttons go.
+    let asked = line_in_dm(&r, "reef-line-three", &["answer", "stop"]).await;
+    assert_eq!(labels(&r, &asked.id), ["Go on", "Stop"]);
+    let i = press_as_ana(&r, &asked.id, "Go on");
+    answered(&r, &i, "Nothing changed: it was going on already.").await;
+    until(&r, "its buttons gone", || labels(&r, &asked.id).is_empty()).await;
+    // Stop asks once more, under the line; its Yes stops the task.
+    let i = press_as_ana(&r, &line.id, "Stop");
+    answered(&r, &i, "Press Stop once more, just below").await;
+    let q = r
+        .posted(ANA_DM)
+        .into_iter()
+        .find(|m| m.content.contains("Stop **Reef"))
+        .expect("the question");
+    assert_ne!(state(&r), "cancelled", "the question stops nothing");
+    press_as_ana(&r, &q.id, &format!("tb:yes:{}", exec_id(&r)));
+    until(&r, "the task cancelled", || state(&r) == "cancelled").await;
+    // Too late: said, and the buttons go.
+    let i = press_as_ana(&r, &other.id, "Stop");
+    answered(&r, &i, "It has ended already").await;
+    until(&r, "no buttons are left", || {
+        labels(&r, &other.id).is_empty()
+    })
+    .await;
+}
+
+/// Build 304: his reactions on a line of the DM act on its task, also when the process that wrote the line is gone:
+/// the task is found by the post's own record. One that changes nothing, comes on a message of no task, or comes too
+/// late is answered in one line.
+#[tokio::test]
+async fn a_reaction_on_an_older_line_finds_its_task_and_one_that_cannot_says_so() {
+    let (r, _t, _) = working().await;
+    // A line this process knows: buttons, no reactions of the bot's, and his own reaction acts.
+    let known = line_in_dm(&r, "reef-line-known", &["pause", "stop"]).await;
+    react(&r, ANA, ANA_DM, &known.id, PAUSE);
+    until(&r, "the hold", || paused_key(&r) == Some(true)).await;
+    react(&r, ANA, ANA_DM, &known.id, RESUME);
+    until(&r, "it goes on", || paused_key(&r) == Some(false)).await;
+    assert!(
+        !r.fake.reactions(&known.id).contains(&STOP.to_string()),
+        "buttons, not the bot's own reactions"
+    );
+    let line = line_of_an_earlier_process(&r, "reef-line-old").await;
+    react(&r, ANA, ANA_DM, &line.id, PAUSE);
+    until(&r, "the hold", || paused_key(&r) == Some(true)).await;
+    until(&r, "the tap acknowledged", || {
+        r.fake.reactions(&line.id).contains(&DONE.to_string())
+    })
+    .await;
+    let said = |words: &str| {
+        (r.posted(ANA_DM).iter())
+            .filter(|m| m.content.contains(words) && m.reply_to.is_some())
+            .count()
+    };
+    react(&r, ANA, ANA_DM, &line.id, PAUSE);
+    until(&r, "nothing changed", || {
+        said("Nothing changed: it was paused already.") == 1
+    })
+    .await;
+    // A message of the bot's that is about no task.
+    let body = serde_json::json!({"kind": "notice", "text": "tide-is-out", "quiet": true});
+    let dm = format!("discord:dm:{ANA}");
+    r.core
+        .outbox
+        .post(&task_session(&r), "", &dm, body)
+        .unwrap();
+    let plain = || {
+        r.posted(ANA_DM)
+            .into_iter()
+            .find(|m| m.content.contains("tide-is-out"))
+    };
+    until(&r, "a plain note", || plain().is_some()).await;
+    react(&r, ANA, ANA_DM, &plain().unwrap().id, RESUME);
+    until(&r, "it says why nothing happened", || {
+        said("I can't tell which task that message is about") == 1
+    })
+    .await;
+    // His own message, and an ordinary emoji on the bot's: neither is a control.
+    react(&r, ANA, ANA_DM, "123456789012345678", STOP);
+    react(&r, ANA, ANA_DM, &plain().unwrap().id, FOLLOW);
+    react(&r, ANA, ANA_DM, &line.id, RESUME);
+    until(&r, "it goes on", || paused_key(&r) == Some(false)).await;
+    quiet().await;
+    assert_eq!(said("I can't tell which task"), 1);
+    open_gate(&r);
+}

@@ -5,11 +5,15 @@
 //!
 //! 1. **It closed itself** (`task_close` on its own record, done or failed):
 //!    it ends, and its turn reports, once.
-//! 2. **Its day is spent** ([`MAX_DRIVEN_A_DAY`] driven turns): it waits on one
+//! 2. **The most it may spend is reached** ([`Pursuit::bound`]: a sum he named,
+//!    or the hard multiple of its budget): it waits on one question to the
+//!    owner. A budget he did not name only tells him, at each multiple, and the
+//!    work goes on ([`TurnRunner::pursuit_told`]; build 304).
+//! 3. **Its day is spent** ([`MAX_DRIVEN_A_DAY`] driven turns): it waits on one
 //!    question to the owner.
-//! 3. **No progress** ([`MAX_IDLE`] idle turns in a row, or delay.v1's adviser
+//! 4. **No progress** ([`MAX_IDLE`] idle turns in a row, or delay.v1's adviser
 //!    says stop on the second): it waits on one named question to the owner.
-//! 4. **Otherwise** the harness sets a one-shot wake on its execution
+//! 5. **Otherwise** the harness sets a one-shot wake on its execution
 //!    ([`NEXT_MS`] after a turn that moved, [`IDLE_NEXT_MS`] after one that did
 //!    not), and the task parks on it (37b) instead of reporting. The wake's
 //!    turn reads [`pursuit::wake_note`]: the yes, the plan done, the budget,
@@ -28,8 +32,10 @@
 
 use super::delay_step::{Course, Delay, DelayKind, Signal};
 use super::*;
+use crate::fact::limits::SpendReached;
 use crate::pursuit::{
-    self, Line, Pursuit, State, ASK_AT_IDLE, IDLE_NEXT_MS, MAX_DRIVEN_A_DAY, MAX_IDLE, NEXT_MS,
+    self, Bound, Line, Pursuit, State, ASK_AT_IDLE, IDLE_NEXT_MS, MAX_DRIVEN_A_DAY, MAX_IDLE,
+    NEXT_MS,
 };
 
 /// What the read before `finish` found of the turn's pursuit.
@@ -201,9 +207,11 @@ impl TurnRunner {
         (p.turns, p.today, p.idle) = (p.turns + 1, p.today + 1, idle);
         (p.items_done, p.items) = (r.items_done, r.items);
         p.advice = r.course.and_then(advice_of);
-        let spent = (t.tc.kernel.execution(t.tc.execution_id).ok().flatten())
-            .map_or(0, |e| e.budget.spent_micros);
-        let over = spent >= p.budget_micros || stop == pursuit::BUDGET_STOP;
+        let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
+        let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
+        let over = (e.and_then(|e| p.bound(t.tc.kernel, &e)))
+            .filter(|b| spent >= b.at || stop == pursuit::BUDGET_STOP);
+        let over = over.map(|b| (b, spent, Self::guessed(&t.tc)));
         let stops = matches!(r.course, Some(Course::Stop(_)));
         let ask = question_of(&p, over, idle, stops);
         if let Some((question, why)) = ask {
@@ -214,11 +222,8 @@ impl TurnRunner {
         let set = crate::wake::set_for_pursuit(&t.tc, due, &pursuit::wake_note(&p, spent));
         let Ok(set) = set else {
             // No wake could be set (its execution's wakes are full): it waits on the owner.
-            let question = format!(
-                "\"{}\" could not set its next turn. Keep going, or stop?",
-                p.title
-            );
-            self.pursuit_waits(t, p, &question, "failed");
+            let question = "its next turn could not be set. Go on, or stop?";
+            self.pursuit_waits(t, p, question, "failed");
             return;
         };
         p.next_at_ms = Some(set.wake.due_at_ms);
@@ -355,8 +360,7 @@ impl TurnRunner {
             }
         }
         let question = format!(
-            "\"{}\" failed ({class}){}. Keep going, or stop?",
-            p.title,
+            "its last turn failed ({class}){}. Go on, or stop?",
             if p.retries > 0 {
                 format!(" after {} tries", p.retries + 1)
             } else {
@@ -421,7 +425,7 @@ impl TurnRunner {
     }
 
     /// Whether a pursuit's next call, reserving `reserve` (its worst case),
-    /// could take its spend past its budget: then the call is not made, and the
+    /// could take its spend past the most it may spend ([`Pursuit::bound`]): then the call is not made, and the
     /// turn's end asks the owner first (the design: "it stops and asks before
     /// going past it"; review R1). A task's turn alone reads the record.
     pub(super) fn pursuit_would_pass(t: &Turn<'_>, reserve: u64) -> bool {
@@ -429,7 +433,7 @@ impl TurnRunner {
             return false;
         }
         let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
-        let held = e.map_or(0, |e| {
+        let held = e.as_ref().map_or(0, |e| {
             e.budget
                 .spent_micros
                 .saturating_add(e.budget.reserved_micros)
@@ -437,24 +441,24 @@ impl TurnRunner {
         let most = held.saturating_add(reserve);
         let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
         match read.filter(Pursuit::is_open) {
-            Some(p) => most > p.budget_micros,
+            Some(p) => (e.and_then(|e| p.bound(t.tc.kernel, &e))).is_some_and(|b| most > b.at),
             // Looking into a task has a small budget of its own, and it is no pursuit that asks for more (issue 167).
             None => crate::project::look::over(t.tc.store, t.tc.session_id, most),
         }
     }
 
-    /// A pursuit's turn stops at a loop boundary once its budget is spent, so
+    /// A pursuit's turn stops at a loop boundary once the most it may spend is spent, so
     /// no call starts past it (review R1); the turn's end then asks the owner
     /// (`pursue`). A task's turn alone reads the pursuit's record.
     pub(super) fn pursuit_spent(t: &mut Turn<'_>) -> bool {
         if t.tc.task.is_none() {
             return false;
         }
-        let spent = (t.tc.kernel.execution(t.tc.execution_id).ok().flatten())
-            .map_or(0, |e| e.budget.spent_micros);
+        let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
+        let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
         let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
         let over = match read.filter(Pursuit::is_open) {
-            Some(p) => spent >= p.budget_micros,
+            Some(p) => (e.and_then(|e| p.bound(t.tc.kernel, &e))).is_some_and(|b| spent >= b.at),
             // The run of a task that is Theseus's has that task's budget, and what an earlier try left of it.
             None => crate::project::drive::spent(t.tc.store, t.tc.session_id, spent),
         };
@@ -463,37 +467,104 @@ impl TurnRunner {
         }
         over
     }
+
+    /// What of the task's spend is a guess, said beside its figures (`Kernel::guessed_spend`).
+    fn guessed(tc: &TurnCtx<'_>) -> Micros {
+        tc.kernel.guessed_spend(tc.execution_id).unwrap_or(0)
+    }
+
+    /// A pursuit's check of its spend in the place of a task's own (`spend_checked`): whether `e`'s session is an open
+    /// pursuit. As its spend reaches its budget, or a further multiple of it, one notice in the owner's notify place
+    /// (his DM when he has none), and the work goes on. None at a sum he named, nor at the bound: there it asks. What
+    /// he was told of is kept in the pursuit's record, in the notice's own frame, so a restart tells nothing twice and
+    /// skips nothing.
+    pub(super) fn pursuit_told(
+        t: &mut Turn<'_>,
+        e: &theseus_kernel::Execution,
+        session: &SessionRecord,
+    ) -> bool {
+        let store = t.tc.store;
+        let read =
+            || (pursuit::read(store, t.tc.session_id).ok().flatten()).filter(Pursuit::is_open);
+        let Some(p) = read() else { return false };
+        let spent = e.budget.spent_micros;
+        let news = |p: &Pursuit| {
+            let multiple = spent.checked_div(p.budget_micros).unwrap_or(0);
+            let bound = p.bound(t.tc.kernel, e);
+            let asks = p.is_his() || bound.is_some_and(|b| spent >= b.at);
+            (!asks && multiple > p.told).then_some((multiple, bound))
+        };
+        if news(&p).is_none() {
+            return true;
+        }
+        let lock = store.lock_task(&p.record);
+        let Some(mut p) = read() else { return true };
+        let Some((multiple, bound)) = news(&p) else {
+            return true;
+        };
+        let text = crate::pursuit_lines::past_budget_words(
+            &p,
+            (spent, Self::guessed(&t.tc)),
+            multiple,
+            bound,
+        );
+        p.told = multiple;
+        let written = (|| -> Result<()> {
+            let (post, mut frame) = t.tc.outbox.stage_to_operator(
+                Some(&p.conversation),
+                json!({"kind": "notice", "text": text, "pursuit": p.execution, "buttons": ["stop"], crate::outbox::ANNOUNCE_KEY: true}),
+            )?;
+            frame.push(p.record()?);
+            store.append(&frame)?;
+            t.tc.outbox.posted(&post);
+            Ok(())
+        })();
+        drop(lock);
+        if let Err(e) = written {
+            tracing::warn!(error = %format!("{e:#}"), session = %p.session, "a pursuit's budget notice was not written");
+            return true;
+        }
+        t.record(&SpendReached {
+            spent,
+            limit: p.budget_micros,
+            multiple,
+            window_hours: 0,
+            lifetime_usd: session.cost_usd + t.cost.unwrap_or(0.0),
+            posted: true,
+            text: &text,
+        });
+        true
+    }
 }
 
 /// The one named question a driven turn's end asks the owner, and what it is
-/// about, if any: its budget spent (`over`), its day's turns spent, or no
-/// progress (`idle` turns in a row, or the adviser's stop, `stops`).
-fn question_of(p: &Pursuit, over: bool, idle: u32, stops: bool) -> Option<(String, &'static str)> {
-    if over {
-        let q = format!(
-            "\"{}\" has spent its budget of {}. ▶️ adds $10 and goes on; 🛑 stops it.",
-            p.title,
-            p.budget()
-        );
+/// about, if any: the most it may spend reached (`over`: the bound, the spend,
+/// and what of it is a guess), its day's turns spent, or no progress (`idle`
+/// turns in a row, or the adviser's stop, `stops`). Each answer is named once,
+/// and the line's buttons are the answers.
+fn question_of(
+    p: &Pursuit,
+    over: Option<(Bound, Micros, Micros)>,
+    idle: u32,
+    stops: bool,
+) -> Option<(String, &'static str)> {
+    if let Some((b, spent, guessed)) = over {
+        let q = crate::pursuit_lines::spent_words(p, &b, (spent, guessed));
         return Some((q, "budget"));
     }
     if p.today >= MAX_DRIVEN_A_DAY {
-        let q = format!(
-            "\"{}\" has run {MAX_DRIVEN_A_DAY} turns today. Keep going, or stop?",
-            p.title
-        );
+        let q = format!("it has run {MAX_DRIVEN_A_DAY} turns today. Go on, or stop?");
         return Some((q, "day"));
     }
     if idle >= MAX_IDLE || stops {
         let why = match stops {
             true => "the adviser judged it stuck",
-            false => "no progress in 3 turns",
+            false => "3 turns that moved nothing",
         };
-        let q = format!(
-            "\"{}\" has made no progress ({why}). Keep going, or stop?",
-            p.title
-        );
-        return Some((q, "stall"));
+        return Some((
+            format!("it has made no progress ({why}). Go on, or stop?"),
+            "stall",
+        ));
     }
     None
 }

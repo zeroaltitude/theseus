@@ -131,13 +131,18 @@ impl Shared {
 
     /// The pressed message as it is, its buttons gone.
     async fn without_buttons(&self, i: &Interaction) {
+        self.with_buttons(i, &[]).await;
+    }
+
+    /// The pressed message as it is, with `buttons` in the place of its own.
+    pub(super) async fn with_buttons(&self, i: &Interaction, buttons: &[Component]) {
         let Some(m) = &i.message else { return };
         let edit = self
             .http
             .update_message(m.channel_id, m.id)
-            .components(Some(&[]));
+            .components(Some(buttons));
         if let Err(e) = edit.await {
-            tracing::warn!(error = %e, "a failed task's buttons were not taken away");
+            tracing::warn!(error = %e, "a pressed message's buttons were not changed");
         }
     }
 }

@@ -55,6 +55,18 @@ impl Kernel {
     /// the task and every execution above it; nothing is written when it
     /// refuses.
     pub fn change_task_limit(&self, task_id: &str, to: Micros, by: &str) -> Result<LimitChanged> {
+        self.change_task_limit_with(task_id, to, by, vec![])
+    }
+
+    /// [`Kernel::change_task_limit`], with `more` of the caller's records in the same frame, and in a frame of their
+    /// own when the task has that limit already.
+    pub fn change_task_limit_with(
+        &self,
+        task_id: &str,
+        to: Micros,
+        by: &str,
+        more: Vec<NewRecord>,
+    ) -> Result<LimitChanged> {
         self.require_accepting()?;
         if to == 0 {
             bail!("a task's budget is more than $0");
@@ -81,6 +93,9 @@ impl Kernel {
             .ok_or_else(|| KernelError::UnknownExecution(parent_id.clone()))?;
         let from = task.budget.limit_micros;
         if to == from {
+            if !more.is_empty() {
+                self.commit(&more)?;
+            }
             return Ok(LimitChanged {
                 spent: task.budget.spent_micros,
                 past_parent: to > parent.budget.limit_micros,
@@ -143,6 +158,7 @@ impl Kernel {
         let (followed, rows) = self.limit_to_by(&mut task, to, now, "task_update", Some(extra))?;
         let mut frame: Vec<NewRecord> = vec![exec_record(&task)?, exec_record(&parent)?];
         frame.extend(rows);
+        frame.extend(more);
         self.commit(&frame)?;
         Ok(LimitChanged {
             spent: task.budget.spent_micros,

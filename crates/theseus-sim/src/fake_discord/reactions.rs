@@ -7,7 +7,7 @@ use std::net::TcpStream;
 
 use serde_json::json;
 
-use super::{reply_empty, seen, FakeDiscord, DEFAULT_GUILD};
+use super::{reply_empty, seen, FakeDiscord, BOT_ID, DEFAULT_GUILD};
 
 /// The emoji a route names, its percent escapes undone.
 fn decoded(s: &str) -> String {
@@ -49,15 +49,20 @@ impl FakeDiscord {
 
     /// `user` reacts to `message` in `channel` with `emoji`: the gateway's
     /// `MESSAGE_REACTION_ADD`, in a guild channel or, for a DM, with no guild.
+    /// It names the message's author, as Discord does: the bot for one of its
+    /// own, `user` for a message the bot never wrote.
     pub fn react(&self, user: u64, channel: u64, message: &str, emoji: &str) -> Result<(), String> {
         let gw = self.gateway.get().ok_or("the fake serves no gateway")?;
-        let guild = {
+        let (guild, author) = {
             let st = self.state.lock().unwrap();
-            (!st.dms.contains_key(&channel))
-                .then(|| st.guild.as_ref().map_or(DEFAULT_GUILD, |g| g.id))
+            let guild = (!st.dms.contains_key(&channel))
+                .then(|| st.guild.as_ref().map_or(DEFAULT_GUILD, |g| g.id));
+            let ours = st.messages.iter().any(|m| m.id == message);
+            (guild, if ours { BOT_ID } else { user })
         };
         let mut d = json!({"user_id": user.to_string(), "channel_id": channel.to_string(),
-            "message_id": message, "emoji": {"id": null, "name": emoji}, "burst": false});
+            "message_id": message, "emoji": {"id": null, "name": emoji}, "burst": false,
+            "message_author_id": author.to_string()});
         if let Some(g) = guild {
             d["guild_id"] = json!(g.to_string());
         }

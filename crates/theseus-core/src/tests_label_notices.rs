@@ -252,7 +252,7 @@ async fn the_label_notices_brake_is_their_own_and_never_pauses_risky() {
 async fn noise_on_label_notices_pauses_them_alone_and_a_restart_keeps_it() {
     let jev = FakeJev::start().unwrap();
     jev.script("risky", Jev::Noul(0.10));
-    jev.script("self", Jev::Noul(0.95));
+    jev.script("secrets", Jev::Noul(0.95));
     let dir = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let server = Arc::new(crate::web::tests::serve().await);

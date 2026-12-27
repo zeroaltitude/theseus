@@ -251,7 +251,7 @@ one fix to how the owner's presses are read:
   at resolve time, so the presses already stored read right and no row is rewritten. The CLI's and the cockpit's
   whole-judgment labels keep grading every question.
 
-And where the notice goes: a background task's or the self loop's flagged call (its execution's principal is `self`)
+(Until build 304, below.) And where the notice goes: a background task's or the self loop's flagged call (its execution's principal is `self`)
 is an FYI in the notify place, with the same buttons; a call in the owner's own conversation stays an Alert in his DM
 (`"announce"` on the `jev_notice` body; [notify-channel.md](notify-channel.md)).
 
@@ -292,3 +292,27 @@ label asks about, and, through the floor, decode-then-run lines whose decoded te
 The other twelve questions are v5's word for word and scored the same within run-to-run noise. The real notices'
 states hold the owner's session text and were not sent to Jev again; the synthetic owner shapes stood in for them
 (v5 rated them up to 0.84, as high as the real ones).
+
+## Build 304: told only when the call itself looks risky, and never in the conversation
+
+The owner asked for fewer of these questions, and for the notify place instead of the conversation (2026-12-27). In the
+month before it, every notice was a label's, none was `risky`'s, and
+he had marked them: `self` wrong 30 times and right once, `concealed` wrong 14 times, `persistence` wrong 3 times.
+`secrets` and `privilege` had told him of nothing. Nearly all of the wrong ones were calls Jev itself held at a risk
+under 40%. Two changes, both in code, none in the pack:
+
+- **The risk floor of issue 105 holds `self` and `persistence` too** (`judge::labels::NEEDS_RISK`): a label of these three
+  earns a notice only while `risky` is at its confirm line (0.60) or above. Under it the call is on the record alone:
+  its `judge.call` row, and the digest's flagged count, which now counts every label in its act band whether he was
+  told or not (`in_act_band`; it left `concealed` out under the floor before). DEFCON's `act_label` signal is made from the
+  notice's row, so a doubt that is not told raises none; and a notice he marks `wrong` or `noise` raises nothing more
+  (`defcon/marks.rs`). `secrets` and `privilege` keep their own
+  bars, since nothing is known against them.
+- **Every one of these notices goes to his notify place**, `risky`'s and his own conversation's too, as an FYI that asks
+  nothing: what ran, one line of why it is told, the scores last, and the same three buttons to use or to leave. With no
+  notify place, or one that others see (`Lane::announced`), it is the DM's.
+
+What it would have done to that month: of the notices whose scores the record still holds, one is left, a `task.close`
+at a risk of 78%, which he had marked wrong as well; and the one marked right, a risk of 38%, would not have been told. The
+brake's counts and the learning loop read what they read before: a call that is not told adds nothing to the day, and a
+press on one that is grades its labels.

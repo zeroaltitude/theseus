@@ -238,10 +238,17 @@ impl Lane {
         a: &Action,
         w: &Write,
     ) -> Result<Option<(u64, u64)>, SendErr> {
-        // A pursuit's line (issue 73): the owner's ⏸, ▶️ and 🛑 on it act on its task (`task_react`).
+        // A pursuit's line (issue 73): its controls are buttons that hold its task's id (`pursuit_press`), and the
+        // owner's ⏸, ▶️ and 🛑 on it act on that task too (`task_react`).
+        let mut own = w.clone();
         if let Some(task) = body_of(a)["pursuit"].as_str() {
-            self.shared.replies.tasks().expect(w.key.clone(), task);
+            self.shared.replies.tasks().about(w.key.clone(), task);
+            let shown = crate::runtime::pursuit_press::shown(body_of(a));
+            if !shown.is_empty() {
+                own.buttons = Buttons::Pursuit(task.to_string(), shown);
+            }
         }
+        let w = &own;
         let channel = self.effective(w);
         if !self.may_fold(a, w, channel) {
             return self.write(w).await;

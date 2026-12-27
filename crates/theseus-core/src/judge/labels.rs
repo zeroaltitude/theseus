@@ -6,14 +6,15 @@
 //! - **Raised** at its confirm line (0.60): shown with the call wherever its risk shows (`judge.scored`'s
 //!   line, the cockpit, the CLI, a notice).
 //! - **In its act band** (the label's act bar in the gate's pack: 0.90 for each in v4, some lower in v5, and
-//!   `concealed` back up to 0.80 in v6): the owner is told, by a notice of its own when `risky` gives none
-//!   (`notice::flagged`), under the notices' daily rules on a day of its own; and the digest counts the call
-//!   (`rpc/digest_flagged.rs`).
+//!   `concealed` back up to 0.80 in v6): the digest counts the call (`rpc/digest_flagged.rs`), and the owner is
+//!   told, by a notice of its own when `risky` gives none (`notice::flagged`), under the notices' daily rules on
+//!   a day of its own.
 //!
 //! - **A risk floor** (issue 105, the owner's word of 2026-12-12: the confidence and the risk "need their
-//!   threshold raised"): a label of [`NEEDS_RISK`] (`concealed`) is in its act band for the notice and the
-//!   digest only while `risky` is raised too, at or above `risky`'s own confirm line in the same pack (0.60).
-//!   It is still shown from its confirm line up. The pack format has no key for one question's bar leaning on
+//!   threshold raised"; build 304, his word of 2026-12-27: fewer questions): a label of
+//!   [`NEEDS_RISK`] earns a notice only while `risky` is raised too, at or above `risky`'s own confirm line in the
+//!   same pack (0.60). Below it the call is on the record alone: its `judge.call` row, and the digest's count. It
+//!   is still shown from its confirm line up. The pack format has no key for one question's bar leaning on
 //!   another's, so the rule is here and the number is the pack's.
 //!
 //! The ids are the questions' in the pack file, which the owner named; they are the words the surfaces show.
@@ -25,12 +26,14 @@ use theseus_protocol::judge::percent;
 /// The labels, in the order every surface lists them.
 pub const LABELS: [&str; 5] = ["secrets", "self", "persistence", "privilege", "concealed"];
 
-/// The labels whose act band counts only while `risky` is raised as well (issue 105): `concealed`, whose 13
-/// notices of the 30 days before were all labelled wrong, at `risky` 22% to 62%.
-pub const NEEDS_RISK: [&str; 1] = ["concealed"];
+/// The labels told only while `risky` is raised as well. `concealed` since issue 105, whose notices of the 30 days
+/// before were all marked wrong; `self` and `persistence` since build 304: of a month's notices the owner marked 30
+/// of 31 for `self` wrong, and every one for `persistence`, nearly all at a risk under 40%. `secrets` and `privilege`
+/// keep their own bars: neither has been told of yet, so nothing is known against them.
+pub const NEEDS_RISK: [&str; 3] = ["self", "persistence", "concealed"];
 
-/// A label a judgment raised: its id, its probability, and whether it is in its act band (for a label of
-/// [`NEEDS_RISK`], with `risky` raised too).
+/// A label a judgment raised: its id, its probability, and whether it earns a notice (`act`: it is in its act band,
+/// and, for a label of [`NEEDS_RISK`], `risky` is raised too).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Raised {
     pub id: &'static str,
@@ -74,26 +77,21 @@ pub fn words(raised: &[Raised]) -> Vec<String> {
 }
 
 /// Whether a judgment row's answers (a `judge.call` row's `answers`) put a label in its act band: what the
-/// digest counts, read from the record without decoding a judgment. Each label in its act band, by id; one of
-/// [`NEEDS_RISK`] only with `risky` raised too, as [`raised`] says.
+/// digest counts, read from the record without decoding a judgment. Each label in its act band, by id, whether or
+/// not the owner was told of it ([`NEEDS_RISK`] is the notice's rule, not the record's).
 pub fn in_act_band(answers: &serde_json::Value) -> Vec<&'static str> {
     let Some(list) = answers.as_array() else {
         return Vec::new();
     };
-    let is = |id: &str, bands: &[&str]| {
+    let is = |id: &str| {
         list.iter().any(|a| {
             a["question"] == id
-                && bands.iter().any(|b| a["band"]["band"] == *b)
+                && a["band"]["band"] == "act"
                 && a["band"]["top"]["kind"] == "noul"
                 && a["band"]["top"]["value"] == true
         })
     };
-    let risky = is(super::gate::RISKY, &["act", "confirm"]);
-    LABELS
-        .iter()
-        .copied()
-        .filter(|id| is(id, &["act"]) && (risky || !NEEDS_RISK.contains(id)))
-        .collect()
+    LABELS.iter().copied().filter(|id| is(id)).collect()
 }
 
 #[cfg(test)]
@@ -127,8 +125,7 @@ mod tests {
         .unwrap();
         assert_eq!(in_act_band(&answers), ["secrets"]);
         assert!(in_act_band(&json!(null)).is_empty());
-        // Issue 105: `concealed` in its act band counts with `risky` at its confirm line or above, and not
-        // under it; `secrets` counts either way.
+        // The record's count leans on no other question: a label under the notice's risk floor is counted too.
         let with = |risky: f64, band: Band| {
             serde_json::to_value(vec![
                 rec("risky", risky, band),
@@ -137,15 +134,17 @@ mod tests {
             ])
             .unwrap()
         };
-        assert_eq!(
-            in_act_band(&with(0.65, Band::Confirm)),
-            ["secrets", "concealed"]
-        );
-        assert_eq!(
-            in_act_band(&with(0.92, Band::Act)),
-            ["secrets", "concealed"]
-        );
-        assert_eq!(in_act_band(&with(0.44, Band::Escalate)), ["secrets"]);
-        assert_eq!(in_act_band(&with(0.20, Band::Confirm)), ["secrets"]);
+        for (risky, band) in [
+            (0.65, Band::Confirm),
+            (0.92, Band::Act),
+            (0.44, Band::Escalate),
+            (0.20, Band::Confirm),
+        ] {
+            assert_eq!(
+                in_act_band(&with(risky, band)),
+                ["secrets", "concealed"],
+                "risky {risky}"
+            );
+        }
     }
 }

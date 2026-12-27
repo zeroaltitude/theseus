@@ -85,7 +85,8 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 | Posted digest | `initiative/digest.rs` `posted_text` | a `[discord] digest_at` slot with lines | DM, `digest` | FYI |
 | Ontology mint | `judge/onto/words.rs` `minted_text` | Theseus added an entry to the things it knows about (the notice names the conversation by its title) | DM, `onto_card` | FYI |
 | Ontology ask | `judge/onto/words.rs` `ask_text` | Theseus was not sure enough to add or link an entry, and changed nothing | DM, `onto_card` | Decision |
-| Flagged call | Discord `runtime/jev.rs` `notice_text` | Theseus's notice on a call that ran | DM, `jev_notice` | Alert |
+| Flagged call | Discord `runtime/jev.rs` `notice_text` | Theseus's notice on a call that ran | the notify place, else the DM, `jev_notice` | FYI |
+| A pursuit's budget spent | `pursuit_lines.rs` `past_budget_words` | a pursuit's spend reached its budget, or a further multiple of it; it goes on | the notify place, else the DM, `notice` | FYI |
 | Warnings paused | `judge/notice.rs` `paused_text` | the day's limit on warnings | DM, `jev_paused` | FYI |
 | Seal card | `rpc/thread_seal.rs` `seal_text` | a thread looks embargoed | DM, `seal_card` | Decision |
 | Link card | `thread_link_seen.rs` `Pair::text` | another thread's notes answered twice | DM, `link_card` | Decision |
