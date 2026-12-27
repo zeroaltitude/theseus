@@ -32,6 +32,7 @@ use crate::toolrun::TurnCtx;
 
 pub mod grant;
 pub mod reopen;
+pub mod settle;
 
 /// What a call answers the model: words and their data, or why nothing was done.
 pub type Answer = Result<(String, Value), String>;
@@ -54,10 +55,10 @@ pub struct OwnerAct {
 }
 
 /// Every act.
-pub static ACTS: &[OwnerAct] = &[grant::END, reopen::REOPEN];
+pub static ACTS: &[OwnerAct] = &[grant::END, reopen::REOPEN, settle::SETTLE];
 
 /// The tools' names, for the config's check of `[policy.tools]`.
-pub const NAMES: [&str; 2] = [grant::TOOL, reopen::TOOL];
+pub const NAMES: [&str; 3] = [grant::TOOL, reopen::TOOL, settle::TOOL];
 
 /// The act `tool` names.
 pub fn of(tool: &str) -> Option<&'static OwnerAct> {

@@ -88,6 +88,16 @@ impl Core {
         p: &ActionSettleParams,
         who: &crate::approval::Answerer,
     ) -> anyhow::Result<ActionSettleResult> {
+        self.action_settle_by(p, who, &who.who())
+    }
+
+    /// [`Self::action_settle`], its row naming `by`, as [`Self::execution_reopen_by`]'s does.
+    pub(crate) fn action_settle_by(
+        &self,
+        p: &ActionSettleParams,
+        who: &crate::approval::Answerer,
+        by: &str,
+    ) -> anyhow::Result<ActionSettleResult> {
         let what = match p.usd {
             Some(u) => format!("Settling {} at ${u:.2}", p.correlation_id),
             None => format!("Forgiving {}", p.correlation_id),
@@ -103,9 +113,7 @@ impl Core {
             anyhow::bail!("what the call cost must be a dollar amount, zero or more");
         }
         let cost = p.usd.map_or(0, usd_to_micros);
-        let (a, held) = self
-            .kernel
-            .settle_held_spend(&p.correlation_id, cost, &who.who())?;
+        let (a, held) = self.kernel.settle_held_spend(&p.correlation_id, cost, by)?;
         self.admission.notify_waiters();
         self.step_after_owner_settled(&a);
         Ok(ActionSettleResult {

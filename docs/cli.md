@@ -79,6 +79,8 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
 - **`budgets`**: where the money is: each open session's limit and its source, spent, reserved, held and available, each
   task's carve, and the totals. `theseus budgets`. `budgets reopen EXECUTION --limit DOLLARS` reopens work that ended at
   its limit; from your own private conversation, ask: a card shows both limits, and your press of Approve reopens it.
+  `budgets settle CALL --usd DOLLARS` and `budgets forgive CALL` count a call whose spend is unknown; asked for there, a
+  card shows what is held and what it will count as.
   `theseus budgets --by day|place|session|model|person|topic [--since T] [--until T] [--session S] [-n N]` reports what the
   sessions' turns cost in a window, grouped, from the daemon's one aggregation (`ledger.spend`), which the agent's
   `look.theseus spend` reads too: live spend only (an imported session has no cost recorded, never zero), and its total is

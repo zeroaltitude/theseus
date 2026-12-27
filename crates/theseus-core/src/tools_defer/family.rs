@@ -193,7 +193,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     // The owner's acts that were his terminal's alone (`owner_acts`), each on his own press.
     (
         "owner-acts",
-        "the owner's own acts, each on his press of a card that names the exact item: end a standing grant early, reopen work that stopped at its dollar limit",
+        "the owner's own acts, each on his press of a card that names the exact item: end a standing grant early, reopen work that stopped at its dollar limit, settle or forgive a call whose spend is unknown",
     ),
 ];
 
@@ -227,7 +227,7 @@ pub fn of_wire(wire: &str) -> String {
         // Importing agent notes, the owner's press each time (issue 127): deferred everywhere.
         "import_notes" => "owner-runs",
         // The owner's acts by his own press of a card: deferred everywhere.
-        "grant_end" | "budget_reopen" => "owner-acts",
+        "grant_end" | "budget_reopen" | "spend_settle" => "owner-acts",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -448,6 +448,7 @@ mod tests {
             ("import_notes", "owner-runs"),
             ("grant_end", "owner-acts"),
             ("budget_reopen", "owner-acts"),
+            ("spend_settle", "owner-acts"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),

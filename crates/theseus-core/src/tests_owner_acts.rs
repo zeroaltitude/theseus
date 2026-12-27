@@ -120,7 +120,7 @@ struct Case {
 }
 
 fn cases() -> Vec<Case> {
-    vec![grant(), reopen()]
+    vec![grant(), reopen(), settle(), forgive()]
 }
 
 /// A group of calls allowed in another conversation, whose call is longer than its listed words.
@@ -217,6 +217,97 @@ fn reopen() -> Case {
             assert!([8_000_000, 12_500_000].contains(&e.budget.limit_micros));
             e.state == ExecState::Waiting && e.budget.limit_micros == 12_500_000
         },
+    }
+}
+
+/// A call of `tool` that holds $0.31245 as unknown spend: its id.
+fn held(core: &Core, tool: &str) -> String {
+    let who = theseus_kernel::Authority {
+        principal: crate::turn::OPERATOR.into(),
+        ..Default::default()
+    };
+    let k = &core.kernel;
+    let kind = SessionKind::Conversation;
+    let e = k
+        .open_execution("ses_held", kind, who, Some(10_000_000), None)
+        .unwrap();
+    k.wake_input(&e.id).unwrap();
+    let g = k.admit(&e.id).unwrap();
+    let p = theseus_kernel::gate::Proposal {
+        tool: tool.into(),
+        args: json!({}),
+        resource: None,
+        policy_context: json!({}),
+    };
+    let class = theseus_kernel::RetryClass::SafeToRepeat;
+    let a = k.plan_action(&g, &p, class, None, 312_450).unwrap();
+    k.authorize(&a.correlation_id, &p, None).unwrap();
+    k.dispatch(&a.correlation_id, None).unwrap();
+    k.mark_unknown(&a.correlation_id, "connection lost")
+        .unwrap();
+    a.correlation_id
+}
+
+/// What the held call's work has spent and holds.
+fn books(core: &Core, i: &Value) -> (u64, u64) {
+    let a = core.kernel.action(i["call"].as_str().unwrap());
+    let e = core.kernel.execution(&a.unwrap().unwrap().execution_id);
+    let b = e.unwrap().unwrap().budget;
+    (b.spent_micros, b.held_unknown_micros)
+}
+
+/// Another hand settles the call under the card.
+fn settled_elsewhere(core: &Core, i: &Value) {
+    let id = i["call"].as_str().unwrap();
+    core.kernel
+        .settle_held_spend(id, 7, "another hand")
+        .unwrap();
+}
+
+/// A model's answer whose bill never came, settled at $0.12.
+fn settle() -> Case {
+    Case {
+        tool: "spend.settle",
+        wire: "spend_settle",
+        make: |core| json!({"call": held(core, theseus_kernel::PROVIDER_TOOL), "usd": 0.12}),
+        card: |i| {
+            vec![
+                i["call"].as_str().unwrap().into(),
+                "a model's answer".into(),
+                "held now, as unknown spend: $0.31245".into(),
+                "it will count as: $0.12\n".into(),
+                "its spend goes up by $0.12".into(),
+                "check it against the provider's bill".into(),
+                "The day's total keeps the larger".into(),
+            ]
+        },
+        moves: settled_elsewhere,
+        row: "action.resolved",
+        done: |core, i| match books(core, i) {
+            (120_000, 0) => true,
+            b => {
+                assert!([(0, 312_450), (7, 0)].contains(&b), "{b:?}");
+                false
+            }
+        },
+    }
+}
+
+/// A program's call, forgiven.
+fn forgive() -> Case {
+    Case {
+        make: |core| json!({"call": held(core, "proc.run"), "forgive": true}),
+        card: |i| {
+            vec![
+                i["call"].as_str().unwrap().into(),
+                "Forgive a call".into(),
+                "a call of proc.run".into(),
+                "it will count as: $0.00: nothing".into(),
+                "the $0.31245 held against".into(),
+            ]
+        },
+        done: |core, i| books(core, i) == (0, 0),
+        ..settle()
     }
 }
 
@@ -513,7 +604,8 @@ fn every_act_is_deferred_everywhere() {
         crate::tests_first_request::rig_started(crate::tests_first_request::OWNER_SHAPE);
     let tools: Vec<&str> = crate::owner_acts::ACTS.iter().map(|a| a.tool).collect();
     assert_eq!(tools, crate::owner_acts::NAMES);
-    let driven: Vec<&str> = cases().iter().map(|c| c.tool).collect();
+    let mut driven: Vec<&str> = cases().iter().map(|c| c.tool).collect();
+    driven.dedup();
     assert_eq!(tools, driven, "every act has its case here");
     for a in crate::owner_acts::ACTS {
         assert!(started.tools.registry.get(a.tool).is_some());
@@ -557,4 +649,23 @@ async fn a_reopen_needs_the_owners_limit_above_what_was_spent() {
         assert!(got.contains(says), "{got}");
     }
     assert!(!(reopen().done)(&core, &input));
+}
+
+/// A settle that says no cost, or both a cost and a forgiveness, or a cost of nothing, makes no card.
+#[tokio::test]
+async fn a_settle_needs_the_owners_figure_or_his_forgiveness() {
+    let dir = crate::scratch::tempdir();
+    let fake = Arc::new(FakeProvider::scripted(vec![]));
+    let core = rig_with(dir.path(), fake.clone());
+    let input = (settle().make)(&core);
+    let call = &input["call"];
+    for (i, says) in [
+        (json!({"call": call}), "Ask the owner what it cost"),
+        (json!({"call": call, "usd": 1, "forgive": true}), "not both"),
+        (json!({"call": call, "usd": 0}), "above zero"),
+    ] {
+        let got = told(&core, &fake, "spend_settle", i).await;
+        assert!(got.contains(says), "{got}");
+    }
+    assert!(!(settle().done)(&core, &input));
 }
