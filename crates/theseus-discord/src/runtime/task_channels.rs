@@ -746,9 +746,16 @@ impl Shared {
                 () = tokio::time::sleep(delay) => {}
                 () = &mut stopped => return,
             }
-            shared.task_threads.settle(&task);
-            shared.broadcast(|| PlaceMsg::Tasks);
+            shared.close_again(&task);
         });
+    }
+
+    /// Try the close of the task's channel again: by the place that tells of it, else, when none does any more, by the
+    /// look at what ended untold (`forum/ended.rs`).
+    pub(super) fn close_again(self: &Arc<Self>, task: &str) {
+        self.task_threads.settle(task);
+        self.broadcast(|| PlaceMsg::Tasks);
+        self.look_for_ends(Some(task));
     }
 
     /// The task ended: its report is said in the channel, and the channel

@@ -17,7 +17,7 @@ use theseus_protocol::work::WorkView;
 use theseus_protocol::ExecutionView;
 
 use super::{is_item_id, Entry, Forum, Post, Worker};
-use crate::runtime::threads::Next;
+use crate::runtime::threads::{Made, Next};
 use crate::runtime::Shared;
 
 /// Whether `p` is a task's post whose last state is not shown yet (a scheduled item's is `sched.rs`'s).
@@ -92,23 +92,24 @@ impl Worker {
         }
         let posts = shared.task_posts.posts.lock().unwrap().clone();
         ended.retain(|id, v| {
-            let mut rows = posts.iter().filter(|p| open(p) && p.task == *id).peekable();
-            if rows.peek().is_none() {
+            let rows: Vec<&Post> = (posts.iter().filter(|p| open(p) && p.task == *id)).collect();
+            if rows.is_empty() {
                 return false;
             }
-            let stands = |p: &Post| forums.iter().find(|f| f.channel == p.forum);
-            let Some((p, f)) = rows.find_map(|p| Some((p, stands(p)?))) else {
+            // A task of a shared place has a post in the private forum as well. Where a post stands in a shared forum, the
+            // place rule let the task in there, so the task is a shared one: its posts all come to the end.
+            let stands = |p: &&Post| forums.iter().find(|f| f.channel == p.forum);
+            let Some(f) = rows.iter().filter_map(stands).min_by_key(|f| f.private) else {
                 return true;
             };
             match self.entries.get_mut(id) {
                 // What the place said of the task holds; only its state is news.
                 Some(e) => e.view = v.clone(),
                 None => {
-                    let made = shared.task_threads.all().into_iter();
-                    let homed = made
-                        .into_iter()
-                        .any(|m| m.task == *id && m.thread == p.post);
-                    let link = p.link.clone().filter(|l| !l.is_empty());
+                    let at = |m: &Made| m.task == *id && rows.iter().any(|p| p.post == m.thread);
+                    let homed = shared.task_threads.all().iter().any(at);
+                    let links = rows.iter().filter_map(|p| p.link.clone());
+                    let link = links.into_iter().find(|l| !l.is_empty());
                     self.entries.insert(
                         id.clone(),
                         Entry {

@@ -166,19 +166,56 @@ async fn an_end_is_shown_in_the_forum_its_post_is_in_and_in_no_other() {
     assert!(rows(&w).iter().all(|p| p.forum == FORUM));
 }
 
-/// A task's own channel has the same gap and the same repair: open in the list, its task over, it is closed at the start.
+/// A task of a shared place has two posts, the private forum's and the shared one's: both come to the end, whichever is
+/// listed first, and no third is made.
 #[tokio::test]
-async fn a_channel_whose_task_ended_untold_is_closed_at_the_start() {
-    use crate::runtime::threads::{Made, PlaceKind};
-    let (r, w) = worker_over_the_fake().await;
+async fn both_posts_of_a_shared_task_get_its_end() {
+    use crate::tests_gateway::LAB;
+    let (r, mut w) = worker_over_the_fake().await;
+    r.fake.set_forum(LAB);
+    let shared_forum = || super::Forum {
+        channel: LAB,
+        guild: theseus_sim::fake_discord::DEFAULT_GUILD.to_string(),
+        private: false,
+        default: false,
+    };
+    (w.shared.task_posts.forums.lock().unwrap()).push(shared_forum());
     let task = ended_child(&r);
+    let mut v = r.core.work_view(&task).unwrap();
+    v.state = theseus_protocol::work::WorkState::NeedsYou;
+    v.ended_at_ms = None;
+    w.see(super::Seen {
+        views: vec![v],
+        private: false,
+        guild: Some(theseus_sim::fake_discord::DEFAULT_GUILD.to_string()),
+        links: Default::default(),
+        home: None,
+        homed: Default::default(),
+        parent: None,
+    });
+    passes(&mut w).await;
+    let made = rows(&w);
+    assert_eq!(made.len(), 2, "{made:?}");
+    assert_eq!(made[0].forum, FORUM, "the private one is listed first");
+    let mut w = restarted(&r).await;
+    (w.shared.task_posts.forums.lock().unwrap()).push(shared_forum());
+    passes(&mut w).await;
+    let after = rows(&w);
+    assert!(after.iter().all(|p| p.ended_ms.is_some()), "{after:?}");
+    assert_eq!((after.len(), posts_made(&r)), (2, 2));
+}
+
+/// A channel made for a task that has ended since, open in the list, and no place that tells of the task.
+async fn channel_untold(r: &Rig) -> (std::sync::Arc<crate::runtime::Shared>, String) {
+    use crate::runtime::threads::{Made, PlaceKind};
+    let task = ended_child(r);
     let v = r.core.work_view(&task).unwrap();
-    let shared = shared_over(&r);
+    let shared = shared_over(r);
     let guild = theseus_sim::fake_discord::DEFAULT_GUILD;
     let channel = shared.task_channel_create(guild, "reef", &v).await.unwrap();
     shared.task_threads.load(&shared.core.store);
     shared.task_threads.add(Made {
-        task,
+        task: task.clone(),
         session: v.session_id.unwrap(),
         thread: channel,
         kind: PlaceKind::Channel,
@@ -191,17 +228,43 @@ async fn a_channel_whose_task_ended_untold_is_closed_at_the_start() {
         created_ms: 1,
         ended_ms: None,
     });
-    drop(w);
-    shared.look_for_ends(None);
+    (shared, task)
+}
+
+async fn closed(shared: &crate::runtime::Shared) -> bool {
     for _ in 0..500 {
-        if shared.task_threads.all()[0].ended_ms.is_some() {
-            break;
+        let made = shared.task_threads.all().remove(0);
+        if made.ended_ms.is_some() {
+            return made.name.starts_with('❌');
         }
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    let made = shared.task_threads.all().remove(0);
-    assert!(
-        made.ended_ms.is_some() && made.name.starts_with('❌'),
-        "{made:?}"
-    );
+    false
+}
+
+/// A task's own channel has the same gap and the same repair: open in the list, its task over, it is closed at the start.
+#[tokio::test]
+async fn a_channel_whose_task_ended_untold_is_closed_at_the_start() {
+    let (r, _w) = worker_over_the_fake().await;
+    let (shared, _) = channel_untold(&r).await;
+    shared.look_for_ends(None);
+    assert!(closed(&shared).await, "{:?}", shared.task_threads.all());
+}
+
+/// Discord refuses the close the first time: the try after the wait closes it, with no place to tell of the task.
+#[tokio::test]
+async fn an_untold_channel_whose_close_was_refused_is_closed_by_the_next_try() {
+    let (r, _w) = worker_over_the_fake().await;
+    let (shared, task) = channel_untold(&r).await;
+    r.fake.refuse_channels(true);
+    let v = r.core.work_view(&task).unwrap();
+    let crate::runtime::threads::Next::Finish(m, mark) = shared.task_threads.next(&v, None, false)
+    else {
+        panic!("its end is not shown yet");
+    };
+    shared.finish_task_thread(m, mark, v).await;
+    assert!(shared.task_threads.all()[0].ended_ms.is_none(), "refused");
+    r.fake.refuse_channels(false);
+    shared.close_again(&task);
+    assert!(closed(&shared).await, "{:?}", shared.task_threads.all());
 }
