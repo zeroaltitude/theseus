@@ -8,7 +8,7 @@ use super::{Post, Tag, Worker};
 use crate::tests_gateway::Rig;
 
 /// A task that ended in a store no work view of this binding tells of, under a parent that ended first.
-fn ended_child(r: &Rig) -> String {
+async fn ended_child(r: &Rig) -> String {
     let k = &r.core.kernel;
     let talk = k
         .open_execution(
@@ -31,7 +31,15 @@ fn ended_child(r: &Rig) -> String {
     let child = open(&parent, "act_child");
     k.cancel_execution(&parent, "test").unwrap();
     k.cancel_execution(&child, "test").unwrap();
-    child
+    // These executions have no session's record, so only the board can give a view: it hears of them a moment later.
+    let over = |id: &str| r.core.work_view(id).is_some_and(|v| v.state.ended());
+    for _ in 0..1000 {
+        if over(&child) {
+            return child;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the board never heard of the task's end");
 }
 
 /// The kept row of a post the last run made for `task`, saying it still waits.
@@ -100,7 +108,7 @@ async fn passes(w: &mut Worker) {
 #[tokio::test]
 async fn a_stale_post_gets_its_tasks_end_at_the_start_and_no_second_post() {
     let (r, mut w) = worker_over_the_fake().await;
-    let task = ended_child(&r);
+    let task = ended_child(&r).await;
     let post = stale(&r, &mut w, &task).await;
     drop(w);
     let mut w = restarted(&r).await;
@@ -122,7 +130,7 @@ async fn a_stale_post_gets_its_tasks_end_at_the_start_and_no_second_post() {
 #[tokio::test]
 async fn an_end_waits_until_its_forum_stands() {
     let (r, mut w) = worker_over_the_fake().await;
-    let task = ended_child(&r);
+    let task = ended_child(&r).await;
     let post = stale(&r, &mut w, &task).await;
     let mut w = restarted(&r).await;
     let forums = std::mem::take(&mut *w.shared.task_posts.forums.lock().unwrap());
@@ -138,7 +146,7 @@ async fn an_end_waits_until_its_forum_stands() {
 #[tokio::test]
 async fn a_stale_post_the_owner_deleted_is_not_made_again() {
     let (r, mut w) = worker_over_the_fake().await;
-    let task = ended_child(&r);
+    let task = ended_child(&r).await;
     let post = stale(&r, &mut w, &task).await;
     r.fake.delete_thread(post);
     let mut w = restarted(&r).await;
@@ -151,7 +159,7 @@ async fn a_stale_post_the_owner_deleted_is_not_made_again() {
 #[tokio::test]
 async fn an_end_is_shown_in_the_forum_its_post_is_in_and_in_no_other() {
     let (r, mut w) = worker_over_the_fake().await;
-    let task = ended_child(&r);
+    let task = ended_child(&r).await;
     stale(&r, &mut w, &task).await;
     let mut w = restarted(&r).await;
     let shared_forum = super::Forum {
@@ -180,7 +188,7 @@ async fn both_posts_of_a_shared_task_get_its_end() {
         default: false,
     };
     (w.shared.task_posts.forums.lock().unwrap()).push(shared_forum());
-    let task = ended_child(&r);
+    let task = ended_child(&r).await;
     let mut v = r.core.work_view(&task).unwrap();
     v.state = theseus_protocol::work::WorkState::NeedsYou;
     v.ended_at_ms = None;
@@ -208,7 +216,7 @@ async fn both_posts_of_a_shared_task_get_its_end() {
 /// A channel made for a task that has ended since, open in the list, and no place that tells of the task.
 async fn channel_untold(r: &Rig) -> (std::sync::Arc<crate::runtime::Shared>, String) {
     use crate::runtime::threads::{Made, PlaceKind};
-    let task = ended_child(r);
+    let task = ended_child(r).await;
     let v = r.core.work_view(&task).unwrap();
     let shared = shared_over(r);
     let guild = theseus_sim::fake_discord::DEFAULT_GUILD;

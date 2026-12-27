@@ -39,6 +39,14 @@ impl Shared {
         ids
     }
 
+    /// Whether the task has a post, a thread or a channel here that has not shown its end.
+    fn is_open(&self, task: &str) -> bool {
+        let posts = self.task_posts.posts.lock().unwrap();
+        let post = posts.iter().any(|p| p.task == task && open(p));
+        drop(posts);
+        post || self.task_threads.is_open(task)
+    }
+
     /// Whether a place that runs here tells of the task.
     fn is_told(&self, task: &str) -> bool {
         let over = self.tasks.sessions_over(task);
@@ -55,8 +63,16 @@ impl Shared {
 
     /// Look at the open tasks no place tells of (or at `only` of them): what ended is shown.
     pub(in crate::runtime) fn look_for_ends(self: &Arc<Self>, only: Option<&str>) {
-        let mut ids = self.open_tasks();
-        ids.retain(|id| only.is_none_or(|o| o == id) && !self.is_told(id));
+        // One task's end is asked about at every end: it is looked up, and the lists are not gone through.
+        let mut ids = match only {
+            Some(id) => self
+                .is_open(id)
+                .then(|| id.to_string())
+                .into_iter()
+                .collect(),
+            None => self.open_tasks(),
+        };
+        ids.retain(|id| !self.is_told(id));
         if ids.is_empty() {
             return;
         }

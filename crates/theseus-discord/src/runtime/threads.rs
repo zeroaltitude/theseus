@@ -412,6 +412,14 @@ impl TaskThreads {
         }
     }
 
+    /// Whether the task has a thread or a channel that has not shown its end.
+    pub(super) fn is_open(&self, task: &str) -> bool {
+        let i = self.inner.lock().unwrap();
+        i.made
+            .iter()
+            .any(|m| m.task == task && m.ended_ms.is_none())
+    }
+
     /// The channel that is the task's place, if it has one.
     pub(super) fn channel_of(&self, task: &str) -> Option<u64> {
         let i = self.inner.lock().unwrap();
