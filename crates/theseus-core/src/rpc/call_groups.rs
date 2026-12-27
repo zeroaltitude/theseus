@@ -144,26 +144,38 @@ impl Core {
         p: GrantsEndParams,
         conn: Conn<'_>,
     ) -> Result<GrantsEndResult, RpcFailure> {
-        if let Some(words) = self.contribute_end_always(&p.id) {
-            return Ok(GrantsEndResult { ended: true, words });
-        }
-        let ended = self.end_grant(&p.id);
-        let Some((session, kind, words)) = ended else {
-            return Ok(GrantsEndResult {
-                ended: false,
-                words: String::new(),
-            });
-        };
         let by = conn.answerer(None, None).who();
-        self.session_rec(&session)
-            .record(&crate::fact::call_groups::GrantEnded {
-                id: &p.id,
-                session: &session,
+        let words = self.grant_end(&p.id, &by);
+        Ok(GrantsEndResult {
+            ended: words.is_some(),
+            words: words.unwrap_or_default(),
+        })
+    }
+
+    /// The grant `id` ended at once by `by`, and its row: what `grants.end` and the owner's card (`owner_acts::grant`)
+    /// both do. Its words, or none when no such grant stands.
+    pub(crate) fn grant_end(&self, id: &str, by: &str) -> Option<String> {
+        if let Some(words) = self.contribute_end_always(id) {
+            // A standing yes to contributing has no conversation.
+            let kind = theseus_protocol::grants::KIND_CONTRIBUTE;
+            self.grant_ended((id, "", kind, &words), by);
+            return Some(words);
+        }
+        let (session, kind, words) = self.end_grant(id)?;
+        self.grant_ended((id, &session, kind, &words), by);
+        Some(words)
+    }
+
+    fn grant_ended(&self, (id, session, kind, words): (&str, &str, &str, &str), by: &str) {
+        self.rec((!session.is_empty()).then_some(session)).record(
+            &crate::fact::call_groups::GrantEnded {
+                id,
+                session,
                 kind,
-                words: &words,
-                by: &by,
-            });
-        Ok(GrantsEndResult { ended: true, words })
+                words,
+                by,
+            },
+        );
     }
 
     /// The grant `id` taken off its board: its session, kind and words.

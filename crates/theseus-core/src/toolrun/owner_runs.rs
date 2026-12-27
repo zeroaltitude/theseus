@@ -61,6 +61,25 @@ impl ToolRuntime {
         )
     }
 
+    /// An owner's act (`owner_acts`): on his kept press, the card's item and no other.
+    pub(super) fn owner_act_tool(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        call: &ToolUse,
+        (tool, ran_at): (&str, Posture),
+    ) -> Result<(String, Value), String> {
+        crate::owner_acts::run(
+            self.config_change.core(),
+            tc,
+            self.profile.take_yes(correlation_id),
+            tool,
+            &call.input,
+            (correlation_id, &call.id),
+            ran_at == Posture::Approve,
+        )
+    }
+
     /// A Rex tool's call (issue 83): awaited, never on a core, and written as any harness call's.
     pub(super) async fn run_rex(
         &self,

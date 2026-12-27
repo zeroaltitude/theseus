@@ -39,6 +39,17 @@ impl Core {
         p: &ExecutionReopenParams,
         who: &crate::approval::Answerer,
     ) -> anyhow::Result<ExecutionReopenResult> {
+        self.execution_reopen_by(p, who, &who.who())
+    }
+
+    /// [`Self::execution_reopen`], its row naming `by`: the owner's card says which card and from where
+    /// (`owner_acts::reopen`).
+    pub(crate) fn execution_reopen_by(
+        &self,
+        p: &ExecutionReopenParams,
+        who: &crate::approval::Answerer,
+        by: &str,
+    ) -> anyhow::Result<ExecutionReopenResult> {
         let what = format!(
             "Reopening {} with a limit of ${:.2}",
             p.execution_id, p.limit_usd
@@ -59,11 +70,9 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("no execution {}", p.execution_id))?
             .budget
             .limit_micros;
-        let e = self.kernel.reopen_exhausted(
-            &p.execution_id,
-            usd_to_micros(p.limit_usd),
-            &who.who(),
-        )?;
+        let e = self
+            .kernel
+            .reopen_exhausted(&p.execution_id, usd_to_micros(p.limit_usd), by)?;
         self.admission.notify_waiters();
         Ok(ExecutionReopenResult {
             execution_id: e.id,
@@ -78,6 +87,16 @@ impl Core {
         &self,
         p: &ActionSettleParams,
         who: &crate::approval::Answerer,
+    ) -> anyhow::Result<ActionSettleResult> {
+        self.action_settle_by(p, who, &who.who())
+    }
+
+    /// [`Self::action_settle`], its row naming `by`, as [`Self::execution_reopen_by`]'s does.
+    pub(crate) fn action_settle_by(
+        &self,
+        p: &ActionSettleParams,
+        who: &crate::approval::Answerer,
+        by: &str,
     ) -> anyhow::Result<ActionSettleResult> {
         let what = match p.usd {
             Some(u) => format!("Settling {} at ${u:.2}", p.correlation_id),
@@ -94,9 +113,7 @@ impl Core {
             anyhow::bail!("what the call cost must be a dollar amount, zero or more");
         }
         let cost = p.usd.map_or(0, usd_to_micros);
-        let (a, held) = self
-            .kernel
-            .settle_held_spend(&p.correlation_id, cost, &who.who())?;
+        let (a, held) = self.kernel.settle_held_spend(&p.correlation_id, cost, by)?;
         self.admission.notify_waiters();
         self.step_after_owner_settled(&a);
         Ok(ActionSettleResult {

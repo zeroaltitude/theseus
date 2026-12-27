@@ -137,13 +137,25 @@ A hard signal never decays.
   signals still open, the display shows the floor (Watch at best) and the judge reads what is left at once; only that
   one reading, over exactly the signals left open by the press, may improve the display: a reading over a set that
   changed since (a signal raised after the press) can only worsen it. It writes `defcon.acked`.
+  Soft signals stay open after it, so on a soft Guarded it lasts only until that reading: 2 to 3, and back to 2 if the
+  judge reads the same signals the same way.
+- **Reset to normal** closes everything: every open hard signal is acknowledged and every open soft one closed, and
+  the level is 4. Two ways, one press rule: in the owner's private conversation he asks, and Theseus raises a card
+  (`defcon_ack` with `reset: true`); in his own terminal, `theseus defcon ack --reset`. The card says the level before
+  and after, names each hard signal, and counts the soft ones by kind with the times of the oldest and the newest. It
+  is frozen when made, and Approve closes exactly what it covered. A signal raised after it stays open, and may hold
+  the level below 4; the judge then reads only what is left. Decline changes nothing. There is no card when nothing is
+  open at 4, or while the level cannot be computed. A reading of the judge that was under way at the press moves
+  nothing: it read signals now closed. It writes `defcon.acked` with `reset`, the ids it closed (`signals` hard,
+  `soft` soft) and `soft_through`, the ledger position that bounds the soft ones; a start reads the bound back from
+  that row, so the closures hold across a restart and a lost cache.
 - **Lock** is the owner's own worsening: DEFCON 1 until he acknowledges it. It closes nothing. It writes
   `defcon.locked`.
-- **Who may press**: the owner in person: his own terminal (`theseus defcon ack`, `theseus defcon lock`), the
-  cockpit's Policy view (each open signal with its **Acknowledge**, bound to the signals it listed), or the
-  **Acknowledge** button on the DM card. It is refused from any agent's or job's process (a self session
-  included) and from a shared channel, and the refusal is an `approval.refused` row. The CLI refuses both inside a job
-  before anything is sent.
+- **Who may press**: the owner in person: Approve on the card Theseus raised in his own conversation, his own terminal
+  (`theseus defcon ack`, `theseus defcon lock`), the cockpit's Policy view (each open signal with its **Acknowledge**,
+  bound to the signals it listed), or the **Acknowledge** button on the DM card. It is refused from any agent's or
+  job's process (a self session included) and from a shared channel, and the refusal is an `approval.refused` row. The
+  CLI refuses both inside a job before anything is sent.
 - **Nobody else lowers the display.** There is no RPC that appends a ledger row; the judge cannot write below the
   floor, and its inputs are rows, not words.
 - Theseus has no tool to raise the level itself. It may warn in words as the level worsens.
