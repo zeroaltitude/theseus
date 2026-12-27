@@ -16,6 +16,7 @@ pub const END: OwnerAct = OwnerAct {
     tool: TOOL,
     wire: "grant_end",
     what: "end a standing grant",
+    code: false,
     description:
         "End one of the owner's standing grants before its time, in his own private conversation: calls it let run \
          without a card ask again. He gets a card naming the grant and its scope; his own press of Approve ends it, and \

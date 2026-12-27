@@ -16,6 +16,7 @@ pub const REOPEN: OwnerAct = OwnerAct {
     tool: TOOL,
     wire: "budget_reopen",
     what: "reopen work that ended at its dollar limit",
+    code: false,
     description:
         "Reopen work that ended at its dollar limit, with the new limit the owner names, in his own private \
          conversation. He gets a card with the work, what it spent, its old limit and the new one; his own press of \
