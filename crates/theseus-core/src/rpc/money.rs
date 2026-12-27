@@ -39,6 +39,17 @@ impl Core {
         p: &ExecutionReopenParams,
         who: &crate::approval::Answerer,
     ) -> anyhow::Result<ExecutionReopenResult> {
+        self.execution_reopen_by(p, who, &who.who())
+    }
+
+    /// [`Self::execution_reopen`], its row naming `by`: the owner's card says which card and from where
+    /// (`owner_acts::reopen`).
+    pub(crate) fn execution_reopen_by(
+        &self,
+        p: &ExecutionReopenParams,
+        who: &crate::approval::Answerer,
+        by: &str,
+    ) -> anyhow::Result<ExecutionReopenResult> {
         let what = format!(
             "Reopening {} with a limit of ${:.2}",
             p.execution_id, p.limit_usd
@@ -59,11 +70,9 @@ impl Core {
             .ok_or_else(|| anyhow::anyhow!("no execution {}", p.execution_id))?
             .budget
             .limit_micros;
-        let e = self.kernel.reopen_exhausted(
-            &p.execution_id,
-            usd_to_micros(p.limit_usd),
-            &who.who(),
-        )?;
+        let e = self
+            .kernel
+            .reopen_exhausted(&p.execution_id, usd_to_micros(p.limit_usd), by)?;
         self.admission.notify_waiters();
         Ok(ExecutionReopenResult {
             execution_id: e.id,

@@ -20,6 +20,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use theseus_kernel::Micros;
 use theseus_protocol::ConfirmPreview;
 use theseus_tools::{Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
@@ -30,6 +31,7 @@ use crate::rpc::Core;
 use crate::toolrun::TurnCtx;
 
 pub mod grant;
+pub mod reopen;
 
 /// What a call answers the model: words and their data, or why nothing was done.
 pub type Answer = Result<(String, Value), String>;
@@ -52,10 +54,10 @@ pub struct OwnerAct {
 }
 
 /// Every act.
-pub static ACTS: &[OwnerAct] = &[grant::END];
+pub static ACTS: &[OwnerAct] = &[grant::END, reopen::REOPEN];
 
 /// The tools' names, for the config's check of `[policy.tools]`.
-pub const NAMES: [&str; 1] = [grant::TOOL];
+pub const NAMES: [&str; 2] = [grant::TOOL, reopen::TOOL];
 
 /// The act `tool` names.
 pub fn of(tool: &str) -> Option<&'static OwnerAct> {
@@ -330,6 +332,14 @@ impl Core {
 pub(crate) fn when(at_ms: u64) -> String {
     let l = crate::wake::local(at_ms);
     format!("{}-{:02}-{:02} {}", l.year, l.month, l.day, l.hm())
+}
+
+/// An exact amount: cents, and as many more digits as it has.
+pub(crate) fn dollars(m: Micros) -> String {
+    let (whole, part) = (m / 1_000_000, format!("{:06}", m % 1_000_000));
+    let kept = part.trim_end_matches('0').len().max(2);
+    // plain cut: six ASCII digits
+    format!("${whole}.{}", &part[..kept])
 }
 
 /// The most items a call that named none is told of.

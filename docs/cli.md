@@ -77,7 +77,8 @@ On a terminal, bare `theseus` (no argument) opens a conversation in this directo
 - **`wait`**: block until a session needs you, settles or ends, then print its state and questions; the daemon owns the
   wait. `theseus wait SESSION --until blocked`; `wait --any`.
 - **`budgets`**: where the money is: each open session's limit and its source, spent, reserved, held and available, each
-  task's carve, and the totals. `theseus budgets`.
+  task's carve, and the totals. `theseus budgets`. `budgets reopen EXECUTION --limit DOLLARS` reopens work that ended at
+  its limit; from your own private conversation, ask: a card shows both limits, and your press of Approve reopens it.
   `theseus budgets --by day|place|session|model|person|topic [--since T] [--until T] [--session S] [-n N]` reports what the
   sessions' turns cost in a window, grouped, from the daemon's one aggregation (`ledger.spend`), which the agent's
   `look.theseus spend` reads too: live spend only (an imported session has no cost recorded, never zero), and its total is

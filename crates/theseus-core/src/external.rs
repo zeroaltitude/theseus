@@ -77,6 +77,7 @@ pub const PLACED: &[(&str, Source)] = &[
     ("host.*", S::Owner),
     ("owner_ask", S::Owner),
     ("alerts.*", S::Theseus),
+    ("budget.*", S::Theseus),
     ("card.*", S::Theseus),
     ("channel.*", S::Theseus),
     ("chat.*", S::Theseus),

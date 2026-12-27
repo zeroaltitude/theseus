@@ -120,7 +120,7 @@ struct Case {
 }
 
 fn cases() -> Vec<Case> {
-    vec![grant()]
+    vec![grant(), reopen()]
 }
 
 /// A group of calls allowed in another conversation, whose call is longer than its listed words.
@@ -154,6 +154,69 @@ fn grant() -> Case {
         },
         row: "grant.ended",
         done: |core, _| core.grants_list().grants.is_empty(),
+    }
+}
+
+/// A task that spent $8.02 of its $8.00, reopened at $12.50.
+fn reopen() -> Case {
+    use theseus_kernel::{ExecState, Execution};
+    fn put(core: &Core, e: &Execution) {
+        let row = theseus_store::NewRecord::json(theseus_store::kinds::EXECUTION, Some(&e.id), e);
+        core.store
+            .append(&[row.unwrap().scoped(&e.session_id)])
+            .unwrap();
+    }
+    fn of(core: &Core, i: &Value) -> Execution {
+        let id = i["work"].as_str().unwrap();
+        core.kernel.execution(id).unwrap().unwrap()
+    }
+    fn make(core: &Core) -> Value {
+        let mut rec = SessionRecord::new(SessionKind::Conversation, None);
+        rec.title = Some("Tide tables".into());
+        core.store.put_session(&rec.session_id, &rec).unwrap();
+        let who = theseus_kernel::Authority {
+            principal: crate::turn::OPERATOR.into(),
+            ..Default::default()
+        };
+        let kind = SessionKind::Conversation;
+        let mut e = core
+            .kernel
+            .open_execution(&rec.session_id, kind, who, None, None)
+            .unwrap();
+        e.state = ExecState::BudgetExhausted;
+        e.wake = None;
+        e.ended_reason = Some("the budget is exhausted".into());
+        e.budget.limit_micros = 8_000_000;
+        e.budget.spent_micros = 8_020_000;
+        put(core, &e);
+        json!({"work": e.id, "limit_usd": 12.5})
+    }
+    Case {
+        tool: "budget.reopen",
+        wire: "budget_reopen",
+        make,
+        card: |i| {
+            vec![
+                i["work"].as_str().unwrap().into(),
+                "Tide tables".into(),
+                "spent so far: $8.02".into(),
+                "$8.00 now, $12.50 after Approve ($4.50 more)".into(),
+                "$4.48 above what it has spent".into(),
+                "starts nothing by itself".into(),
+            ]
+        },
+        // A late bill: it still can be reopened, but not on the figures he read.
+        moves: |core, i| {
+            let mut e = of(core, i);
+            e.budget.spent_micros += 1_000_000;
+            put(core, &e);
+        },
+        row: "budget.reopened",
+        done: |core, i| {
+            let e = of(core, i);
+            assert!([8_000_000, 12_500_000].contains(&e.budget.limit_micros));
+            e.state == ExecState::Waiting && e.budget.limit_micros == 12_500_000
+        },
     }
 }
 
@@ -460,4 +523,38 @@ fn every_act_is_deferred_everywhere() {
             assert!(!loaded.iter().any(|t| t == a.wire), "{}", a.wire);
         }
     }
+}
+
+/// An amount is shown exactly.
+#[test]
+fn amounts_are_exact() {
+    for (m, says) in [
+        (0, "$0.00"),
+        (8_000_000, "$8.00"),
+        (8_020_000, "$8.02"),
+        (312_450, "$0.31245"),
+        (1, "$0.000001"),
+    ] {
+        assert_eq!(crate::owner_acts::dollars(m), says);
+    }
+}
+
+/// A reopen with no limit, or one not above what was spent, makes no card and names the figures: the amount is the
+/// owner's to say.
+#[tokio::test]
+async fn a_reopen_needs_the_owners_limit_above_what_was_spent() {
+    let dir = crate::scratch::tempdir();
+    let fake = Arc::new(FakeProvider::scripted(vec![]));
+    let core = rig_with(dir.path(), fake.clone());
+    let input = (reopen().make)(&core);
+    for (limit, says) in [
+        (json!(null), "Ask the owner for its new limit"),
+        (json!(8.02), "must be above what"),
+        (json!(-1), "above zero"),
+    ] {
+        let i = json!({"work": input["work"], "limit_usd": limit});
+        let got = told(&core, &fake, "budget_reopen", i).await;
+        assert!(got.contains(says), "{got}");
+    }
+    assert!(!(reopen().done)(&core, &input));
 }
