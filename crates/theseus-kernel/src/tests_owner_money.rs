@@ -202,3 +202,47 @@ fn forgiving_counts_it_as_nothing_and_says_so() {
     assert_eq!(row[0]["forgiven"], true);
     assert_eq!(row[0]["held_usd"], micros_to_usd(300));
 }
+
+/// A task's settled spend is the spend of every execution above it. Where one of them could not hold it, however far up,
+/// nothing at all is written; a cost they all hold is settled into each.
+#[test]
+fn a_settle_no_execution_above_could_hold_changes_nothing() {
+    let w = world();
+    let (_, mut top, g) = running(&w);
+    drop(g);
+    let (_, mut middle, g) = running(&w);
+    drop(g);
+    let (_, e, g) = running(&w);
+    let a = dispatched(&w, &g, "proc.run", 200);
+    w.kernel
+        .mark_unknown(&a.correlation_id, "connection lost")
+        .unwrap();
+    drop(g);
+    let get = |id: &str| w.kernel.execution(id).unwrap().unwrap();
+    top = get(&top.id);
+    middle = get(&middle.id);
+    let mut task = get(&e.id);
+    (top.budget.spent_micros, middle.budget.spent_micros) = (Micros::MAX - 100, 7);
+    middle.parent = Some(top.id.clone());
+    task.parent = Some(middle.id.clone());
+    let put = [&top, &middle, &task].map(|e| exec_record(e).unwrap());
+    w.kernel.store().append(&put).unwrap();
+
+    let frames = || w.kernel.store().stats().unwrap().frames_appended;
+    let was = frames();
+    let err = w
+        .kernel
+        .settle_held_spend(&a.correlation_id, 101, "the owner")
+        .unwrap_err();
+    assert!(err.to_string().contains("more than the books"), "{err:#}");
+    assert_eq!(frames(), was, "nothing was written");
+    for e in [&top, &middle, &task] {
+        assert_eq!(&get(&e.id), e);
+    }
+
+    w.kernel
+        .settle_held_spend(&a.correlation_id, 100, "the owner")
+        .unwrap();
+    let spent = [&top, &middle, &task].map(|e| get(&e.id).budget.spent_micros);
+    assert_eq!(spent, [Micros::MAX, 107, 100]);
+}

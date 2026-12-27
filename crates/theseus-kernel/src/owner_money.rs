@@ -133,9 +133,16 @@ impl Kernel {
             .execution(&a.execution_id)?
             .ok_or_else(|| KernelError::UnknownExecution(a.execution_id.clone()))?;
         let spent_before = e.budget.spent_micros;
-        // The books' sums saturate: a cost they cannot hold would be written as one amount and counted as another.
-        if spent_before.checked_add(cost).is_none() {
-            bail!("{} is more than the books can hold", usd(cost));
+        // The books' sums saturate: a cost they cannot hold would be written as one amount and counted as another. It is
+        // carried into every execution above (`carry_to_parent`), so each total it raises must hold it, or none is.
+        for id in self.family(&e.id)? {
+            let spent = self.execution(&id)?.map_or(0, |e| e.budget.spent_micros);
+            if spent.checked_add(cost).is_none() {
+                bail!(
+                    "{} is more than the books can hold on top of what {id} has spent",
+                    usd(cost)
+                );
+            }
         }
         crate::earlier::resolve_in(&mut e.budget, &a, Some(cost));
         e.updated_at_ms = self.now_ms();
