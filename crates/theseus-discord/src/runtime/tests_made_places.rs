@@ -481,4 +481,6 @@ async fn a_refused_press_on_a_guarded_change_names_no_command() {
         other.contains("that code was used already") && !other.contains("theseus answer"),
         "{other}"
     );
+    // A press through a task board or `/answer` in another private place is refused too: the DM is named, not "here".
+    assert!(other.contains("on its card in your DM"), "{other}");
 }

@@ -522,7 +522,7 @@ impl Shared {
                 false => why,
             };
             return format!(
-                "🔐 Your answer did not count: {why}. It keeps waiting: press Approve on its card here again."
+                "🔐 Your answer did not count: {why}. It keeps waiting: press Approve on its card in your DM with me."
             );
         }
         format!(
