@@ -148,6 +148,13 @@ async fn each_half_of_a_fold_shows_only_under_its_word() {
     )
     .await;
     exchange(&r, Some(LAB), "lab").await;
+    // The fold is the stream's, written beside the reply that settled.
+    r.until("#lab's fold", || {
+        folds(&r, LAB)
+            .first()
+            .is_some_and(|f| f.content.ends_with("1 planning note"))
+    })
+    .await;
     let lab = r.posted(LAB);
     assert!(has(&lab, "Reading the lab chart."), "{lab:#?}");
     // What it said before its call is planning (issue 153), and no step.
@@ -158,9 +165,9 @@ async fn each_half_of_a_fold_shows_only_under_its_word() {
 
     exchange(&r, None, "dm").await;
     r.until("the DM's fold", || {
-        folds(&r, ANA_DM)
-            .first()
-            .is_some_and(|f| f.content.starts_with("-# 💭 thought for "))
+        folds(&r, ANA_DM).first().is_some_and(|f| {
+            f.content.starts_with("-# 💭 thought for ") && f.content.contains("planning")
+        })
     })
     .await;
     let f = folds(&r, ANA_DM).remove(0);
