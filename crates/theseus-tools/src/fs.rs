@@ -5,7 +5,7 @@
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -1098,6 +1098,11 @@ impl Tool for Glob {
 
 pub struct Grep;
 
+/// How long a search runs before it answers with what it has, and the longest it may be given. Both are under the
+/// runtime's deadline for a call, past which the whole result is lost.
+const GREP_SECS: u64 = 90;
+const GREP_SECS_MAX: u64 = 110;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GrepArgs {
@@ -1116,6 +1121,8 @@ struct GrepArgs {
     max_results: Option<usize>,
     #[serde(default)]
     all: bool,
+    #[serde(default)]
+    timeout_secs: Option<u64>,
 }
 
 impl Tool for Grep {
@@ -1136,7 +1143,8 @@ impl Tool for Grep {
                 "output_mode": {"type": "string", "enum": ["content", "files", "count"]},
                 "context": {"type": "integer", "minimum": 0, "maximum": 10, "description": "Lines of context around each match (content mode)."},
                 "max_results": {"type": "integer", "minimum": 1, "description": "Cap on matching lines (content) or files. Default 200."},
-                "all": {"type": "boolean", "description": "Include hidden and ignored entries. Default false."}
+                "all": {"type": "boolean", "description": "Include hidden and ignored entries. Default false."},
+                "timeout_secs": {"type": "integer", "minimum": 1, "maximum": GREP_SECS_MAX, "description": "Stop after this many seconds and return what was found. Default 90."}
             },
             "required": ["pattern"],
             "additionalProperties": false
@@ -1197,13 +1205,16 @@ impl Tool for Grep {
             .min(ctx.max_entries.max(200) * 10);
         let ctxl = a.context.unwrap_or(0).min(10);
         let one = base.is_file();
+        let secs = a.timeout_secs.unwrap_or(GREP_SECS).clamp(1, GREP_SECS_MAX);
+        let until = Instant::now() + Duration::from_secs(secs);
         let s = Search {
             matcher,
             content: mode == "content",
             context: ctxl,
+            until,
         };
         // The files as the walk finds them, never the whole list (issue 150).
-        let mut files = Files::under(&base, a.all, glob);
+        let mut files = Files::under(&base, a.all, glob, until);
         let mut searcher = s.searcher();
         // The rows shown, within the result's budget (issue 136).
         // An explicit max_results is what the caller asked for: not held to the budget.
@@ -1221,6 +1232,10 @@ impl Tool for Grep {
             // What the cap leaves: matching lines, or files outside a content search.
             let left = max.saturating_sub(if s.content { hits } else { files_hit.len() });
             if left == 0 {
+                break;
+            }
+            if s.out_of_time() {
+                missed.stopped = true;
                 break;
             }
             // Past the first files, searched ahead on the free cores
@@ -1259,7 +1274,7 @@ impl Tool for Grep {
         // narrow it (issue 136). An explicit max_results keeps its own words. The files past the
         // cap are counted either way, for the scope the result states.
         let explicit = a.max_results.is_some();
-        let (total, unsearched) = crate::grep_budget::total(
+        let (mut total, unsearched) = crate::grep_budget::total(
             s.content.then_some(&shown),
             explicit,
             capped_rows,
@@ -1313,6 +1328,9 @@ impl Tool for Grep {
         // Nothing is left out unsaid (issue 151).
         missed.add(&walked_past.borrow());
         let walked = walked + &missed.words();
+        if let Some(t) = total.as_mut() {
+            t.complete &= !missed.stopped;
+        }
         let text = if files_hit.is_empty() {
             match one {
                 true => format!(

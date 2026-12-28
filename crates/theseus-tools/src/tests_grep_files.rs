@@ -572,15 +572,16 @@ fn the_walk_is_streamed_and_loses_no_file() {
     for i in 0..INLINE_FILES + 300 {
         fs::write(d.path().join(format!("f{i:04}.txt")), "needle\n").unwrap();
     }
-    let all: Vec<_> = Files::under(d.path(), false, None).rest().collect();
+    let all: Vec<_> = Files::under(d.path(), false, None, far()).rest().collect();
     assert_eq!(all.len(), INLINE_FILES + 300);
     let s = crate::grep_files::Search {
+        until: far(),
         matcher: grep_regex::RegexMatcher::new("needle").unwrap(),
         content: true,
         context: 0,
     };
     let cores: Arc<dyn Cores> = Arc::new(Lends);
-    let mut files = Files::under(d.path(), false, None);
+    let mut files = Files::under(d.path(), false, None, far());
     let mut taken = Vec::new();
     for i in 0..INLINE_FILES + 100 {
         let (f, early) = files.next(&s, 1_000_000, Some(&cores)).unwrap();
@@ -593,4 +594,9 @@ fn the_walk_is_streamed_and_loses_no_file() {
     }
     taken.extend(files.rest());
     assert_eq!(taken, all);
+}
+
+/// A time limit no test reaches.
+fn far() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(3600)
 }

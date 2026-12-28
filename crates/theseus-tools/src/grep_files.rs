@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Instant;
 
 use crate::fs::open_regular;
 use crate::fs_walk::walker;
@@ -52,6 +53,8 @@ pub(crate) struct InFile {
     pub binary: bool,
     /// Lines longer than the buffer, searched in pieces.
     pub pieces: usize,
+    /// The search's time ran out inside it: what it holds is what was read by then.
+    pub stopped: bool,
 }
 
 /// What a search did not look at whole.
@@ -64,6 +67,8 @@ pub(crate) struct Missed {
     pub first_unread: Option<String>,
     /// Links, which a walk does not follow.
     pub links: usize,
+    /// The search's time ran out before all of it was looked at.
+    pub stopped: bool,
 }
 
 impl Missed {
@@ -76,6 +81,7 @@ impl Missed {
         self.binary += o.binary;
         self.pieces += o.pieces;
         self.links += o.links;
+        self.stopped |= o.stopped;
         self.unread += o.unread;
         if self.first_unread.is_none() {
             self.first_unread.clone_from(&o.first_unread);
@@ -85,6 +91,7 @@ impl Missed {
     pub fn file(&mut self, f: &InFile) {
         self.binary += usize::from(f.binary);
         self.pieces += f.pieces;
+        self.stopped |= f.stopped;
     }
 
     /// The clauses a result's last line adds, each after `; `; nothing when all of it was looked at.
@@ -112,6 +119,10 @@ impl Missed {
             s += &count(self.unread, "path", "paths");
             s += &format!(" could not be read ({first})");
         }
+        if self.stopped {
+            s += "; stopped at the search's time limit before all of it was searched, so more may match (a narrower \
+                  path or glob searches less; timeout_secs gives it longer)";
+        }
         s
     }
 
@@ -127,6 +138,9 @@ impl Missed {
                 meta[key] = serde_json::json!(n);
             }
         }
+        if self.stopped {
+            meta["timed_out"] = serde_json::json!(true);
+        }
     }
 }
 
@@ -136,6 +150,21 @@ fn long_line(e: &std::io::Error) -> bool {
     e.kind() == std::io::ErrorKind::Other && e.raw_os_error().is_none()
 }
 
+/// A file that stops being readable when the search's time is up, so that one very large file cannot outlast it.
+struct Timed<R> {
+    inner: R,
+    until: Instant,
+}
+
+impl<R: std::io::Read> std::io::Read for Timed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if Instant::now() >= self.until {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.inner.read(buf)
+    }
+}
+
 /// A search's settings, cloned onto every core it borrows.
 #[derive(Clone)]
 pub(crate) struct Search {
@@ -143,9 +172,15 @@ pub(crate) struct Search {
     /// Whether the rows are shown; `files` and `count` need only how many lines matched.
     pub content: bool,
     pub context: usize,
+    /// When the search gives up and answers with what it has.
+    pub until: Instant,
 }
 
 impl Search {
+    pub fn out_of_time(&self) -> bool {
+        Instant::now() >= self.until
+    }
+
     pub fn searcher(&self) -> grep_searcher::Searcher {
         let context = if self.content { self.context } else { 0 };
         grep_searcher::SearcherBuilder::new()
@@ -169,9 +204,17 @@ impl Search {
             got: InFile::default(),
             max: cap,
         };
-        match searcher.search_file(&self.matcher, &file, &mut sink) {
+        let timed = Timed {
+            inner: &file,
+            until: self.until,
+        };
+        match searcher.search_reader(&self.matcher, timed, &mut sink) {
             Ok(()) => Found::Read(sink.got),
             Err(e) if long_line(&e) => self.search_long(f, cap),
+            Err(_) if self.out_of_time() => {
+                sink.got.stopped = true;
+                Found::Read(sink.got)
+            }
             Err(_) => Found::Unread,
         }
     }
@@ -185,7 +228,11 @@ impl Search {
         let mut got = InFile::default();
         let mut before: VecDeque<Row> = VecDeque::new();
         let mut after = 0usize;
-        let read = grep_long::lines(decoded(file), &self.matcher, LINE_BYTES, |l| {
+        let timed = Timed {
+            inner: decoded(file),
+            until: self.until,
+        };
+        let read = grep_long::lines(timed, &self.matcher, LINE_BYTES, |l| {
             let hit = l.at.is_some() && got.hits < cap;
             if l.at.is_some() && !hit {
                 return false;
@@ -218,6 +265,10 @@ impl Search {
         match read {
             Ok(r) => {
                 (got.binary, got.pieces) = (r.binary, r.pieces);
+                Found::Read(got)
+            }
+            Err(_) if self.out_of_time() => {
+                got.stopped = true;
                 Found::Read(got)
             }
             Err(_) => Found::Unread,
@@ -300,7 +351,7 @@ impl grep_searcher::Sink for Collect<'_> {
 
 /// The regular files a walk finds; a link and what could not be read are counted in `missed`.
 pub(crate) fn files_of(
-    walk: ignore::Walk,
+    walk: impl Iterator<Item = Result<ignore::DirEntry, ignore::Error>>,
     missed: Rc<RefCell<Missed>>,
 ) -> impl Iterator<Item = ignore::DirEntry> {
     walk.filter_map(move |e| match e {
@@ -330,12 +381,25 @@ pub(crate) struct Files {
 
 impl Files {
     /// `base` itself when it is a file, else every file under it that `glob` takes, by its name or its path from `base`.
-    pub fn under(base: &Path, all: bool, glob: Option<globset::GlobMatcher>) -> Self {
+    /// The walk ends at `until`, and says so in what it missed.
+    pub fn under(
+        base: &Path,
+        all: bool,
+        glob: Option<globset::GlobMatcher>,
+        until: Instant,
+    ) -> Self {
         let missed = Rc::new(RefCell::new(Missed::default()));
         let walk: Box<dyn Iterator<Item = PathBuf>> = if base.is_file() {
             Box::new(std::iter::once(base.to_path_buf()))
         } else {
-            Box::new(files_of(walker(base, all, None), missed.clone()).map(|e| e.into_path()))
+            // Asked of every entry, not only the files the glob takes: a walk that takes none still ends.
+            let cut = missed.clone();
+            let walk = walker(base, all, None).take_while(move |_| {
+                let in_time = Instant::now() < until;
+                cut.borrow_mut().stopped |= !in_time;
+                in_time
+            });
+            Box::new(files_of(walk, missed.clone()).map(|e| e.into_path()))
         };
         let from = base.to_path_buf();
         let taken_by = move |f: &PathBuf| {
@@ -413,7 +477,7 @@ impl Ahead {
             // inside the chunk there, and a chunk holds no more rows than the cap.
             let (mut found, mut n) = (Vec::with_capacity(files.len()), 0usize);
             for f in files {
-                if n >= self.max {
+                if n >= self.max || self.search.out_of_time() {
                     found.push(None);
                     continue;
                 }
