@@ -477,6 +477,11 @@ fn after_a_restart_in_place_the_daemon_adopts_and_reaps_what_the_old_image_left(
         h["secrets"]["state"] == "ready"
     });
     assert_eq!(h["secrets"]["method"], "inject", "{}", h["secrets"]);
+    // None stays: a child of the daemon's own is one from its exit until its
+    // waiter runs, and a look can fall between the two.
+    let h = r.until(&mut daemon, "every child reaped", |h| {
+        h["children"]["zombies"] == 0
+    });
     assert_eq!(h["children"]["zombies"], 0);
     r.stop(daemon);
 }
