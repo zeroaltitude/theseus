@@ -2182,11 +2182,18 @@ impl Lane {
     // ------------------------------------------------------------ live
 
     /// The stream's waiting ops, best-effort: the first failure drops the rest.
+    /// Coming back from an outage, a fold not written yet waits for the posts
+    /// that waited in it, which go first (issue 56): the last of them can be a
+    /// card held for its call, and the rest of the stream goes on meanwhile.
     async fn apply_live(&mut self) {
         let ops = std::mem::take(&mut self.live);
         for op in ops {
             if self.retry_at.is_some() {
                 break;
+            }
+            if self.came_back && self.new_fold(&op) {
+                self.live.push(op);
+                continue;
             }
             let r = match op {
                 Op::Typing => self.typing().await,
@@ -2241,7 +2248,12 @@ impl Lane {
                 Err(e) => self.shared.board.error("live message", None, e.message),
             }
         }
-        self.release();
+        self.release_unless_waited();
+    }
+
+    /// Whether `op` would make a turn's folded line, not only edit it.
+    fn new_fold(&self, op: &Op) -> bool {
+        matches!(op, Op::Upsert { key, buttons: Buttons::Fold(_), .. } if !self.msgs.contains_key(key))
     }
 
     async fn typing(&mut self) -> Result<(), SendErr> {

@@ -17,6 +17,7 @@ use tokio::sync::mpsc;
 use super::tests::core_with;
 use super::{shared_for_tests, PlaceMsg};
 use crate::courier::{Lane, LaneMsg};
+use crate::render::fold::FoldButtons;
 use crate::render::{Buttons, Op};
 
 const CHANNEL: u64 = 900_000_000_000_000_077;
@@ -179,6 +180,88 @@ async fn a_lane_back_tells_its_place_only_when_no_post_waits_not_while_a_card_is
     let fold = made(&fake, "1 step: 1 command").unwrap();
     assert!(behind < fold, "the fold after every post");
     assert!(made(&fake, "Progress first.").is_some());
+    drop(tx);
+    run.await.unwrap();
+}
+
+/// The lane back from an outage, a card held for its call and a notice behind
+/// it, and the card's turn folds now, its line a message not made yet: the
+/// place showed the call only after the outage, as on a loaded host. The fold
+/// waits for every post that waited, though the stream goes on and though the
+/// call's `Asked`, which sends the card, comes right behind it (issue 56).
+#[tokio::test]
+async fn a_fold_made_while_the_lane_comes_back_goes_after_the_card_held_for_its_call() {
+    let d = tempfile::tempdir().unwrap();
+    let fake = FakeDiscord::start();
+    let core = core_with(d.path(), SecretBoard::empty(), |c| {
+        c.discord.rest_proxy = Some(fake.addr.clone());
+    });
+    let shared = shared_for_tests(&core);
+    let target = format!("discord:channel:{CHANNEL}");
+    let (session, q) = question(&core);
+    let (place, _mailbox) = mpsc::unbounded_channel::<PlaceMsg>();
+    {
+        let mut r = shared.routes.lock().unwrap();
+        r.by_channel.insert(CHANNEL, place.clone());
+        r.by_session.insert(session.clone(), place);
+    }
+    let lane = Lane::new(
+        shared.clone(),
+        target.clone(),
+        "channel",
+        "#harbor".into(),
+        Some(CHANNEL),
+        None,
+    );
+    let (tx, rx) = mpsc::unbounded_channel();
+    let run = tokio::spawn(lane.run(rx));
+    let post = |body: Value| core.outbox.post(&session, "", &target, body).unwrap();
+    let notice = |t: &str| json!({"kind": "notice", "text": t});
+
+    fake.set_mode(Mode::Fail);
+    post(notice("First, refused."));
+    tx.send(LaneMsg::Wake).unwrap();
+    until("the lane refused by Discord", || {
+        fake.seen().iter().any(|s| s.outcome == "failed")
+    })
+    .await;
+    post(json!({"kind": "card", "question": q}));
+    post(notice("Behind the card."));
+    fake.set_mode(Mode::Up);
+    until("the first post, once Discord is back", || {
+        made(&fake, "First, refused.").is_some()
+    })
+    .await;
+
+    let line = "-# 1 step: 1 edit · 1 waiting for approval";
+    tx.send(LaneMsg::Live(Op::Upsert {
+        key: "turn_q:fold".into(),
+        content: line.into(),
+        buttons: Buttons::Fold(FoldButtons {
+            turn: "turn_q".into(),
+            steps: true,
+            ..FoldButtons::default()
+        }),
+    }))
+    .unwrap();
+    // The stream goes on meanwhile: this is written, the fold before it not.
+    tx.send(upsert("probe:a", "probe")).unwrap();
+    until("the probe", || made(&fake, "probe").is_some()).await;
+    tx.send(LaneMsg::Asked(q)).unwrap();
+    until("the fold", || made(&fake, line).is_some()).await;
+
+    let fold = made(&fake, line).unwrap();
+    assert_eq!(core.outbox.open_for(&target).len(), 0, "a post still waits");
+    let behind = made(&fake, "Behind the card.").expect("the post behind the card");
+    let order: Vec<_> = fake
+        .messages(CHANNEL)
+        .into_iter()
+        .map(|m| (m.id, m.content))
+        .collect();
+    assert!(
+        behind < fold,
+        "the card and the post behind it first: {order:#?}"
+    );
     drop(tx);
     run.await.unwrap();
 }
