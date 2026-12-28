@@ -539,6 +539,8 @@ mod tests_mcp_memory;
 #[cfg(test)]
 mod tests_memory_arm;
 #[cfg(test)]
+mod tests_message_refusal;
+#[cfg(test)]
 mod tests_money;
 #[cfg(test)]
 mod tests_names;
