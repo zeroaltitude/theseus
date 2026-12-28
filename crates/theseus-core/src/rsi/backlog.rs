@@ -89,6 +89,8 @@ mod tests_refusal_rate;
 #[cfg(test)]
 mod tests_refused;
 #[cfg(test)]
+mod tests_refused_answer;
+#[cfg(test)]
 mod tests_rule_refusal;
 
 pub use read::{from_ledger, of_motif, Obs};
