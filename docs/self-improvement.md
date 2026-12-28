@@ -15,7 +15,7 @@ built and tested in a folder of its own, and a second model reads it. Then you a
 
 `keep` and `propose` are `"ask"` (the default), `"yes"` or `"no"`. With `propose = "no"` the first card asks about your
 fork alone. The card has a third button, **Approve, and always from now on**; `theseus grants` shows it and
-`theseus grants end ID` ends it; what it had agreed to and is not sent yet is then asked about. A standing yes still tells you what went out, each time.
+`theseus grants end ID` ends it; what it had agreed to and is not sent yet is then asked about, unless another permission, your settings included, still covers it. Before asking again, Theseus tries to remove a branch still waiting for its pull request; one that somebody else has added to is left alone. A standing yes still tells you what went out, each time.
 
 What is sent is one commit, made for sending: the files of the fix, the title and text you see on the card, and your
 account's GitHub no-reply address. Nothing else leaves: not the fault's evidence, not the report, not a log. The text says
