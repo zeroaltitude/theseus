@@ -438,6 +438,8 @@ async fn a_second_press_waits_for_the_firsts_confirmation_to_end() {
         press("first").unwrap();
         let confirm = |core: &Core| core.kernel.action(id).unwrap().unwrap().confirm.unwrap();
         let first = confirm(&a.core);
+        // Its very end is still its own.
+        assert!(!first.expired(first.expires_at_ms) && first.expired(first.expires_at_ms + 1));
         if past {
             move_clock_to(first.expires_at_ms + 1);
             press("second").unwrap();
