@@ -61,8 +61,20 @@ impl Rig {
         &self,
         id: &str,
         script: &str,
+        limits: (Option<u32>, u64),
+        deadline_ms: u64,
+    ) -> u32 {
+        self.start_masked(id, script, limits, deadline_ms, None)
+    }
+
+    /// `start_limited`, under the light mask `mask`.
+    fn start_masked(
+        &self,
+        id: &str,
+        script: &str,
         (umask, output_max_bytes): (Option<u32>, u64),
         deadline_ms: u64,
+        mask: Option<theseus_kernel::mask::MaskSpec>,
     ) -> u32 {
         let args = WrapperArgs {
             spool_dir: self.spool.dir().to_path_buf(),
@@ -85,7 +97,7 @@ impl Rig {
             output_max_bytes,
             sandbox: None,
             cgroup: None,
-            mask: None,
+            mask,
         };
         job::spawn_detached(
             Path::new(env!("CARGO_BIN_EXE_theseusd")),
@@ -322,6 +334,130 @@ fn a_double_fork_stays_under_its_wrapper_which_lingers_until_it_ends() {
         job::WrapperIdentity::NotWrapper,
         "an exited wrapper is none"
     );
+}
+
+impl Rig {
+    /// A job that leaves a stand-in agent running (a script named `gpg-agent`, which ends only with
+    /// the rig's directory) and exits, `beside` it another process that ends with the file `release`
+    /// when there is one; under the mask, `/run/user/<uid>` its own, when `masked`. The wrapper,
+    /// once the job has reported, and the agent.
+    fn leaves_an_agent(&self, id: &str, masked: bool, beside: bool) -> (u32, u32) {
+        use std::os::unix::fs::PermissionsExt;
+        let agent = self.path("gpg-agent");
+        std::fs::write(
+            &agent,
+            // Asleep in the shell itself: a `sleep` would be a process of the job's beside it.
+            "#!/bin/bash\nexec 3<> fifo\necho $$ > agent.tmp; mv agent.tmp agent.pid\n\
+             while [ -d \"$1\" ]; do read -t 0.2 x <&3; done\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&agent, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let other =
+            "( setsid sh -c 'while [ ! -e release ] && [ -d \"$1\" ]; do sleep 0.02; done' \
+                       sh \"$1\" > /dev/null 2>&1 < /dev/null & ); ";
+        let script = format!(
+            "mkfifo fifo; {}( setsid ./gpg-agent \"$1\" > /dev/null 2>&1 < /dev/null & ); \
+             while [ ! -e agent.pid ]; do sleep 0.02; done; \
+             if [ -e hops ]; then ./hop $(cat hops) > /dev/null 2>&1 < /dev/null & fi",
+            if beside { other } else { "" }
+        );
+        let mask = masked.then(|| theseus_kernel::mask::MaskSpec {
+            private: vec![runtime_dir()],
+            ..Default::default()
+        });
+        let limits = (None, job::DEFAULT_OUTPUT_MAX_BYTES);
+        let wrapper = self.start_masked(id, &script, limits, 60_000, mask);
+        let c = wait_for("the completion", || self.spool.read_completion(id).unwrap());
+        assert_eq!(c.outcome, theseus_kernel::Outcome::Succeeded, "{c:?}");
+        (wrapper, self.pid("agent.pid"))
+    }
+}
+
+/// Where gpg keeps its agent's sockets, and what a masked job gets one of its own of.
+fn runtime_dir() -> PathBuf {
+    // SAFETY: geteuid cannot fail.
+    PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() }))
+}
+
+/// A masked job's `gpg` that finds no agent starts one, in the runtime directory that is the job's
+/// own: nobody reaches it once the job's processes are gone, and it never ends by itself. The
+/// wrapper stops it and ends, so the job does too; it ran on past its limit before. While another
+/// process of the job is left, the agent stays with it.
+#[test]
+fn a_key_agent_left_alone_in_a_masked_jobs_view_does_not_keep_the_wrapper() {
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("skipped: a root daemon's jobs get no mask; run as an ordinary user");
+        return;
+    }
+    if !runtime_dir().is_dir() {
+        eprintln!(
+            "skipped: no {}, so no job has one of its own",
+            runtime_dir().display()
+        );
+        return;
+    }
+    let rig = Rig::new();
+    let (wrapper, agent) = rig.leaves_an_agent("act_agent", true, false);
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    assert!(!alive(agent), "the agent outlived its job");
+    assert!(rig.spool.lingering().is_empty());
+
+    let rig = Rig::new();
+    let (wrapper, agent) = rig.leaves_an_agent("act_beside", true, true);
+    wait_for("the lingering mark", || {
+        (!rig.spool.lingering().is_empty()).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(
+        alive(wrapper) && alive(agent),
+        "the job's other process may use it"
+    );
+    std::fs::write(rig.path("release"), "").unwrap();
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    assert!(!alive(agent));
+}
+
+/// The job's last process hands on to a child and exits, hundreds of times over, each exit a moment
+/// at which a look at the tree can miss the next one: the agent is there for every one of them, and
+/// goes when the last has ended.
+#[test]
+fn an_agent_is_never_ended_under_a_process_that_changes_its_parent() {
+    if unsafe { libc::geteuid() } == 0 || !runtime_dir().is_dir() {
+        eprintln!("skipped: no mask, or no runtime directory, for this user's jobs");
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let rig = Rig::new();
+    let hop = rig.path("hop");
+    std::fs::write(
+        &hop,
+        "#!/bin/sh\nread a < agent.pid || exit\nkill -0 $a || echo \"$1\" >> lost\n\
+         if [ $1 -gt 0 ]; then ./hop $(($1 - 1)) & else : > hopped; fi\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hop, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(rig.path("hops"), "200").unwrap();
+    let (wrapper, agent) = rig.leaves_an_agent("act_hops", true, false);
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    assert!(rig.path("hopped").exists(), "the hops were cut short");
+    let lost = std::fs::read_to_string(rig.path("lost")).unwrap_or_default();
+    assert!(lost.is_empty(), "no agent at these hops: {lost}");
+    assert!(!alive(agent));
+}
+
+/// Without the mask the runtime directory is the operator's own, and an agent started there can
+/// serve all of it: the wrapper leaves it alone and lingers for it, as for any other process.
+#[test]
+fn an_agent_in_the_operators_own_view_is_left_running() {
+    let rig = Rig::new();
+    let (wrapper, agent) = rig.leaves_an_agent("act_open", false, false);
+    wait_for("the lingering mark", || {
+        (!rig.spool.lingering().is_empty()).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(alive(wrapper) && alive(agent));
+    kill(agent);
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
 }
 
 /// theseus-v18k: a wrapper that will linger marks itself before it reports.
