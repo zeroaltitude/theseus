@@ -2,7 +2,7 @@
 
 The size of Theseus's code and of what it builds. Written by `scripts/stats.py`; do not edit it by hand.
 
-Counted at the merge of cda9f3ad into ca7bffe7, over every file git tracks:
+Counted at the merge of 1eff7d79 into a81992db, over every file git tracks:
 
 - **Code**: a line that is not blank and not only comment (code with a comment after it is code). **Test code**: a file in a directory, or with a name (before its first dot), that is `test`, `tests`, `fixtures`, `benches`, `test_…`, `tests_…`, `…_test` or `…_tests`; files named `*.test.*`; and Rust's `#[cfg(test)] mod … { … }` blocks.
 - **Comments**: `//`, `///`, `//!` and `/* … */` (nested, in Rust) in Rust, TypeScript, JavaScript, C and CSS; in Python, comment tokens and triple-quoted strings that begin a statement (read with Python's own tokenizer); in shell, a `#` that begins a word outside quotes. A marker inside a string literal is not a comment.
@@ -19,15 +19,15 @@ Counted at the merge of cda9f3ad into ca7bffe7, over every file git tracks:
 | crates/theseus-aws | 3,179 | 2,303 | 549 |
 | crates/theseus-aws-catalog | 5,996 | 1,394 | 644 |
 | crates/theseus-aws-guard | 2,861 | 1,522 | 323 |
-| crates/theseus-core | 352,770 | 395,851 | 118,980 |
-| crates/theseus-discord | 42,585 | 57,167 | 13,910 |
+| crates/theseus-core | 352,857 | 395,921 | 119,001 |
+| crates/theseus-discord | 42,585 | 57,173 | 13,912 |
 | crates/theseus-exam | 5,409 | 3,236 | 1,248 |
 | crates/theseus-files | 2,377 | 682 | 297 |
 | crates/theseus-follow | 657 | 875 | 283 |
 | crates/theseus-google | 3,700 | 903 | 342 |
 | crates/theseus-index | 12,447 | 6,585 | 3,036 |
 | crates/theseus-judge | 14,147 | 13,617 | 5,177 |
-| crates/theseus-kernel | 15,775 | 16,655 | 6,644 |
+| crates/theseus-kernel | 15,789 | 16,705 | 6,654 |
 | crates/theseus-lsp | 4,198 | 1,932 | 956 |
 | crates/theseus-lspd | 7,875 | 4,318 | 1,194 |
 | crates/theseus-mcp | 6,375 | 2,998 | 1,175 |
@@ -45,14 +45,14 @@ Counted at the merge of cda9f3ad into ca7bffe7, over every file git tracks:
 | deploy/ | 34 | 0 | 7 |
 | infra/ | 554 | 1,432 | 193 |
 | scripts/ | 10,737 | 9,606 | 3,840 |
-| **Total** | **751,849** | **727,362** | **241,936** |
+| **Total** | **751,950** | **727,488** | **241,969** |
 | vendor/ (third-party, not in the total) | 12,719 | 1,166 | 3,154 |
 
 ## Build sizes
 
 ### What each crate builds
 
-From the `release` build of 1425b041 (an optimised build; a library's newest `.rlib` when the build directory holds several). An `.rlib` carries metadata and code for link-time optimisation, so it is far larger than what its crate adds to an executable: `scripts/size-breakdown.py` gives that.
+From the `release` build of ca7bffe7 (an optimised build; a library's newest `.rlib` when the build directory holds several). An `.rlib` carries metadata and code for link-time optimisation, so it is far larger than what its crate adds to an executable: `scripts/size-breakdown.py` gives that.
 
 | Crate | Library (.rlib) | Executables |
 |---|---:|---|
@@ -61,14 +61,14 @@ From the `release` build of 1425b041 (an optimised build; a library's newest `.r
 | crates/theseus-aws-catalog | 8.26 MB |  |
 | crates/theseus-aws-guard | 4.68 MB |  |
 | crates/theseus-core | 384.68 MB |  |
-| crates/theseus-discord | 57.33 MB |  |
+| crates/theseus-discord | 57.35 MB |  |
 | crates/theseus-exam | not built |  |
 | crates/theseus-files | 3.63 MB |  |
 | crates/theseus-follow | 0.26 MB |  |
 | crates/theseus-google | 1.53 MB |  |
 | crates/theseus-index | 9.46 MB | theseus-index 7.65 MB |
 | crates/theseus-judge | 35.52 MB |  |
-| crates/theseus-kernel | 14.43 MB |  |
+| crates/theseus-kernel | 14.44 MB |  |
 | crates/theseus-lsp | 6.67 MB |  |
 | crates/theseus-lspd | 7.96 MB | theseus-lspd 4.36 MB |
 | crates/theseus-mcp | 6.59 MB |  |
@@ -82,7 +82,7 @@ From the `release` build of 1425b041 (an optimised build; a library's newest `.r
 | crates/theseus-tools | 8.57 MB |  |
 | crates/theseus-tui | — | theseus-tui 5.76 MB |
 | crates/theseus-voice | 5.35 MB |  |
-| crates/theseusd | — | theseusd 93.52 MB |
+| crates/theseusd | — | theseusd 93.53 MB |
 
 ### Executables that are installed and run
 
