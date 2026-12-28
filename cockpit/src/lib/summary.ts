@@ -98,7 +98,7 @@ export function summarize(r: LedgerEntry): string {
     case 'discord.ready': return `${s('bot')} · ${s('guilds')} guild(s) · bindings ${s('revision')}`
     case 'discord.disconnected': return s('why')
     case 'discord.error': return `${s('op')}: ${s('error')}`
-    case 'discord.message.out': return `→ ${d.place ?? ''} · ${d.chars ?? 0} chars${d.buttons ? ' · with Approve/Decline' : ''}${d.part ? ` · ${s('part')}` : ''}`
+    case 'discord.message.out': return `→ ${d.place ?? ''} · ${d.chars ?? 0} chars${d.buttons ? ' · with buttons' : ''}${d.part ? ` · ${s('part')}` : ''}`
     case 'discord.message.in': return `← ${d.place ?? ''}${d.author ? ` · from ${s('author')}` : ''}${d.chars ? ` · ${d.chars} chars` : ''}`
     case 'startup.step':
       return `startup step ${d.step}: ${d.name}${d.requeued ? ` · requeued ${s('requeued')}` : ''}${d.drained != null ? ` · drained ${s('drained')}` : ''}`

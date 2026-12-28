@@ -28,7 +28,7 @@ use crate::turn::OPERATOR;
 pub const ACK: &str = theseus_protocol::work::ask::OWN_CARD;
 /// The name of the card a join asked before there was one road (issue 172). One that waits is ended at the first pass
 /// after the update, and the change is asked about anew: that card named other content.
-const OLD_ACK: &str = "self.publish.ack";
+const OLD_ACK: &str = theseus_protocol::work::ask::OLD_OWN_CARD;
 /// The META key prefix of the question last asked of a branch, written in the frame that plans it.
 const ASKED: &str = "self.contribute.asked.";
 /// The meta key of the session the questions are planned on.
@@ -39,6 +39,15 @@ const SUPERSEDED: &str = "superseded";
 pub const AGENT_REFUSAL: &str =
     "an agent's process is not the owner, and only the owner answers this: press it in the DM, or answer from \
      your own terminal";
+/// The same, on a card that names guarded parts: no terminal is named, for a yes there counts no more than the agent's. (The
+/// terminal adds "ask them to run it" to what says `agent's process`, so this does not.)
+pub const AGENT_NOT_THE_PRESS: &str =
+    "an agent is not the owner, and this change touches what is protected: a yes to it counts only as the owner's own press of \
+     Approve on its card in their Discord DM with Theseus, not at a terminal and not in the web UI";
+/// The same, for a yes that somebody wants to give in his name.
+pub const NOT_IN_WORDS: &str =
+    "this change touches what is protected, so a yes to it counts only as the owner's own press of Approve on its card in his \
+     Discord DM with Theseus: not in words, not at a terminal, not in the web UI";
 /// What an answer that is not the press in the DM is told, on a card that names guarded parts: that press is the keel's
 /// acknowledgement (issue 111), and no other answer is.
 pub const NOT_THE_PRESS: &str =
@@ -349,13 +358,13 @@ impl Core {
 
     /// A card as a join asked it before there was one road, for the test of what becomes of it.
     #[cfg(test)]
-    pub(super) fn contribute_plan_old(&self, branch: &str, head: &str) -> String {
+    pub(super) fn contribute_plan_old(&self, branch: &str, head: &str, protected: &str) -> String {
         let rec = self.publish_session().unwrap();
         let exec = rec.execution_id.unwrap();
         let proposal = Proposal {
             tool: OLD_ACK.into(),
             args: json!({"question": "Yes publishes this change to main.", "branch": branch, "head": head,
-                         "title": "Trim the sails", "protected": "", "installs": false}),
+                         "title": "Trim the sails", "protected": protected, "installs": false}),
             resource: None,
             policy_context: json!({}),
         };
@@ -521,13 +530,14 @@ impl Core {
         typed: bool,
     ) -> Result<()> {
         let protected = (a.proposal.as_ref())
-            .and_then(|p| p.args["protected"].as_str())
-            .is_some_and(|t| !t.trim().is_empty());
-        let pressed = who.surface == Surface::Discord && who.via() == "discord:dm";
+            .is_some_and(|p| theseus_protocol::work::ask::press_alone(&a.tool, &p.args));
+        // Words are no press, also in his DM.
+        let pressed = who.surface == Surface::Discord && who.via() == "discord:dm" && !typed;
         let by_words = typed && !crate::ask::choices_in(a).is_empty();
         let why = match (who.agent.is_some(), protected && !pressed) {
             _ if !approve => return Ok(()),
-            (true, _) => AGENT_REFUSAL,
+            (true, true) => AGENT_NOT_THE_PRESS,
+            (true, false) => AGENT_REFUSAL,
             _ if by_words => BY_PRESS,
             (false, true) => NOT_THE_PRESS,
             (false, false) => return Ok(()),

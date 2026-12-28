@@ -483,3 +483,24 @@ fn a_routine_a_watch_and_a_project_are_rows_but_no_task() {
         "{all}"
     );
 }
+
+/// A question whose yes counts only as his press on Discord: that, and the command of a no alone.
+#[test]
+fn a_yes_that_counts_on_discord_alone_has_a_command_for_the_no_only() {
+    let mut q = question(
+        "act_01abcdef123456",
+        "approval",
+        "Merge this change?",
+        json!([{"id": "approve", "label": "Approve", "style": "primary", "takes_note": false, "effect": "x"},
+               {"id": "decline", "label": "Decline", "style": "plain", "takes_note": true, "effect": "x"}]),
+    );
+    q["tool"] = json!(theseus_protocol::work::ask::OWN_CARD);
+    q["input"] = json!({"protected": "The gate: scripts/gate.sh"});
+    let q: Question = serde_json::from_value(q).unwrap();
+    let said = answer_commands(&q, 200);
+    assert!(
+        said.starts_with("Approve on its card in your Discord DM · ") && said.ends_with(" decline"),
+        "{said}"
+    );
+    assert!(!said.contains(" approve"), "{said}");
+}

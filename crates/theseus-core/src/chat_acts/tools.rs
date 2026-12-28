@@ -117,6 +117,11 @@ fn answers_of(q: &ConfirmRequest) -> String {
             crate::rsi::join::contribute::card::BY_PRESS
         );
     }
+    if theseus_protocol::work::ask::press_alone(&q.tool, &q.input) {
+        return "`no` only: a yes to a change of guarded code is his own press on its card in his direct messages with Theseus on \
+                Discord, and counts nowhere else"
+            .into();
+    }
     if let Some(why) = crate::config_change::words::by_press_only(q) {
         let held = match why {
             w if w == crate::config_change::words::FLOOR_BY_PRESS => "a call held by the floor",

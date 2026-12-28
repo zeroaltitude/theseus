@@ -47,7 +47,11 @@ pub(crate) fn desk() -> Desk {
 }
 
 fn desk_with(install: SelfInstall, listed: bool) -> Desk {
-    let r = rig_with(SelfMode::Act, |c| c.self_improve.install = install);
+    desk_of(|c| c.self_improve.install = install, listed)
+}
+
+fn desk_of(edit: impl FnOnce(&mut crate::config::Config), listed: bool) -> Desk {
+    let r = rig_with(SelfMode::Act, edit);
     let root = r.f.place.state.parent().unwrap().to_path_buf();
     let (at, key) = (root.join("builder"), root.join("signer"));
     let made = Command::new("ssh-keygen")
@@ -771,4 +775,79 @@ async fn a_stop_after_the_push_is_found_for_what_it_is() {
     assert_eq!(d.step(), Step::Merged(merge));
     let rows: Vec<Value> = d.r.rows("self.joined");
     assert_eq!(rows.len(), 1, "{rows:?}");
+}
+
+/// Each guarded branch has a card of its own in his DM, whole and with its question's own words, at once and whatever `dm_cards` says:
+/// in a post for several, or a post of one line, there would be nothing to press. A plain one waits as any question does.
+#[tokio::test]
+async fn each_guarded_card_is_posted_by_itself_at_once() {
+    for dm_cards in [true, false] {
+        let d = desk_of(|c| c.notify.dm_cards = dm_cards, true);
+        d.r.core.bind_places(vec![crate::places::BoundPlace {
+            target: "discord:dm:42".into(),
+            name: "DM @owner".into(),
+            private: true,
+            ..Default::default()
+        }]);
+        let limit = |n: u32| format!("crates/demo/src/big.rs {n} it is long\n");
+        for (name, n) in [("reef", 3200), ("tack", 3300)] {
+            let c = d.builds(name, &[(LIMITS, limit(n).as_str())]);
+            d.hands_in(d.file(name, &c, &[LIMITS])).await.unwrap();
+        }
+        let c = d.builds("plain", &[("sails.txt", "trimmed\n")]);
+        d.hands_in(d.file("plain", &c, &[])).await.unwrap();
+        let now = theseus_protocol::now_unix_ms();
+        assert_eq!(d.r.core.escalate_questions(now), 2, "the plain one waits");
+        let posts: Vec<Value> = (d.r.core.outbox)
+            .open_for(crate::outbox::OPERATOR_TARGET)
+            .iter()
+            .map(|a| crate::outbox::body_of(a).clone())
+            .filter(|b| b["kind"] == crate::needs_you::KIND)
+            .collect();
+        assert_eq!(posts.len(), 2, "{posts:#?}");
+        let mut asked: Vec<&str> = posts
+            .iter()
+            .filter_map(|p| p["question"].as_str())
+            .collect();
+        asked.sort_unstable();
+        asked.dedup();
+        assert_eq!(asked.len(), 2, "each its own");
+        for p in &posts {
+            assert!(p["questions"].is_null() && p["press_alone"] == true, "{p}");
+            let whole = p["settings"]["detail"].as_str().unwrap();
+            assert!(whole.contains("a ceiling raised"), "{whole}");
+            assert!(
+                !p["text"].as_str().unwrap().contains("theseus answer"),
+                "{p}"
+            );
+        }
+        let silent = posts.iter().filter(|p| p["silent"] == true).count();
+        assert_eq!(silent, 1, "one of them pings");
+        // Once, and the plain one when its time comes.
+        assert_eq!(d.r.core.escalate_questions(now + 1), 0);
+        assert_eq!(d.r.core.escalate_questions(now + 3_600_000), 1);
+    }
+}
+
+/// A yes in words is no press, in his own DM too, and whoever gives it in his name is told where it counts: no terminal is named.
+#[tokio::test]
+async fn a_yes_in_words_is_refused_with_the_one_place_it_counts() {
+    let d = desk();
+    let (_, card) = d.guarded().await;
+    let core = &d.r.core;
+    let why = core
+        .answer_plain_act(&card, "yes", None, owner_in_dm())
+        .unwrap_err();
+    assert!(
+        why.contains("own press of Approve on its card") && !why.contains("theseus answer"),
+        "{why}"
+    );
+    let typed = crate::rpc::Rides {
+        typed: true,
+        ..Default::default()
+    };
+    let e = core.confirm_action_with(&card.correlation_id, true, None, owner_in_dm(), typed);
+    let e = format!("{:#}", e.unwrap_err());
+    assert!(e.contains(NOT_THE_PRESS), "{e}");
+    assert_eq!(cards(core).len(), 1, "it waits still");
 }

@@ -27,6 +27,22 @@ pub fn is_settings(req: &ConfirmRequest) -> bool {
     req.plain.as_ref().is_some_and(|p| !p.detail.is_empty())
 }
 
+/// For a card whose yes counts nowhere else (`work::ask::press_alone`).
+pub const HERE_ALONE: &str = "only your press here counts as a yes";
+
+/// Whether a yes to it counts only as his press on its card.
+pub fn alone(req: &ConfirmRequest) -> bool {
+    theseus_protocol::work::ask::press_alone(&req.tool, &req.input)
+}
+
+/// The other place to read and answer a question that is too long for this one: none for a card whose yes counts there alone.
+pub fn or_answer(req: &ConfirmRequest) -> &'static str {
+    match alone(req) {
+        true => " in this conversation",
+        false => ", or with `theseus answer`",
+    }
+}
+
 /// Whether the daemon offers this question no yes (a secret to keep takes a
 /// value, which no button carries): its card draws no Approve and no
 /// sentence about one, only where the value is typed and a Decline (issue 29).
@@ -121,6 +137,7 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
         _ => String::new(),
     };
     let also = match elsewhere {
+        _ if alone(req) => format!(" · {HERE_ALONE}"),
         "" => String::new(),
         e => format!(" · you can also answer {e}"),
     };
@@ -168,6 +185,7 @@ pub fn needs_you(body: &Value) -> Option<(Vec<String>, String)> {
         true => {
             "tap Decline, or type the value in your terminal with `theseus vault keep`".to_string()
         }
+        false if body["press_alone"] == true => format!("tap Approve or Decline: {HERE_ALONE}"),
         false => format!("tap Approve or Decline, or `theseus answer {short} approve`"),
     };
     let proof = match s.get("no_yes") == Some(&Value::Bool(true)) {
@@ -205,8 +223,9 @@ pub fn details(req: &ConfirmRequest) -> String {
         Some(whole) => format!("**Details**\n{whole}{id}"),
         None => format!(
             "**Details**\n{}\nThe whole question is longer than one message: read it on its own \
-             message, or with `theseus answer`.{id}",
-            req.plain.as_ref().map_or_else(String::new, |p| md(&p.what))
+             message{}.{id}",
+            req.plain.as_ref().map_or_else(String::new, |p| md(&p.what)),
+            or_answer(req)
         ),
     }
 }

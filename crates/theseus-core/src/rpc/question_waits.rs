@@ -232,13 +232,13 @@ impl Core {
             waited_words(waited_ms),
             self.wants(a),
         );
-        crate::owner_note::detailed(
-            &said,
-            &[&format!(
-                "`theseus answer {}`",
-                crate::task::short(&a.correlation_id)
-            )],
-        )
+        let alone = (a.proposal.as_ref())
+            .is_some_and(|p| theseus_protocol::work::ask::press_alone(&a.tool, &p.args));
+        let how = match alone {
+            true => "only your press on its card counts as a yes".to_string(),
+            false => format!("`theseus answer {}`", crate::task::short(&a.correlation_id)),
+        };
+        crate::owner_note::detailed(&said, &[&how])
     }
 
     /// The question is over: its reminder, if one was posted, says so in its own message, once. False when that was not

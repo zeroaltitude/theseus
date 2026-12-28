@@ -510,6 +510,21 @@ impl Shared {
                 );
             }
         }
+        // A card whose yes counts only as his press on it: no command is named, also where the reason names one.
+        let action = self.core.kernel.action(question).ok().flatten();
+        let alone = action.is_some_and(|a| {
+            (a.proposal.as_ref())
+                .is_some_and(|p| theseus_protocol::work::ask::press_alone(&a.tool, &p.args))
+        });
+        if alone {
+            let why = match why.contains("`theseus answer") {
+                true => "it needs the code from your authenticator app, typed into the form that Approve opens",
+                false => why,
+            };
+            return format!(
+                "🔐 Your answer did not count: {why}. It keeps waiting: press Approve on its card here again."
+            );
+        }
         format!(
             "🔐 Your answer did not count: {why}. It keeps waiting. From your own terminal: `theseus answer {}`.",
             theseus_core::task::short(question)

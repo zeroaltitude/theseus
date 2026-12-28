@@ -46,7 +46,13 @@ the builder says of tests and review; and what happens after a yes.
 - **Something guarded, and his signature is on the branch for all of it**: a plain press is enough.
 - **Nothing guarded**: a plain press.
 
-The code is asked for every time on such a card: no code from earlier today covers it. It is the same on the cards of the loop's
+A yes to something guarded counts only as his press on this card, in his direct messages with Theseus on Discord, and every surface
+says so: the terminal, the terminal UI, the digest and the web UI offer the no alone, and Theseus reads it in his own look at what waits. Since no screen can
+answer it, the card is posted at once, by itself and whole whatever `[notify] dm_cards` says, and not after the wait that other questions have (`[notify] escalate_after_secs`,
+`escalate_with_screen_secs`). It is in the ledger as `discord.message.out` under the place "the operator", `confirm:<question>`, after
+the parts that hold the whole change. The view that `/answer` or a task board's Answer opens is a second way to the same form.
+
+The code is asked for every time on a card whose guarded things his signature does not cover: no code from earlier today covers it. It is the same on the cards of the loop's
 own changes that name something protected ([self-one-press.md](self-one-press.md)).
 
 ## After a yes

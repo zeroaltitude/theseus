@@ -25,6 +25,7 @@ use crate::selfview::SelfView;
 use crate::standing::{self, Standing};
 use theseus_client::seen::{self, Seen};
 use theseus_protocol::notices::{self, Viewer};
+use theseus_protocol::work::ask;
 
 /// What the TUI's requests carry as their author: the ledger names it, and
 /// `[approval]` counts its answers as the CLI's (the `cli` channel).
@@ -1514,6 +1515,11 @@ impl App {
         if !approve {
             self.note.clear();
             self.mode = Mode::Note(id);
+            return Vec::new();
+        }
+        // The daemon refuses this yes from here.
+        if matches!(q, Question::Whole(c) if ask::press_alone(&c.tool, &c.input)) {
+            self.flash = Some((Tag::Bad, ask::PRESS_ALONE.to_string()));
             return Vec::new();
         }
         // A settings question's card does not fit this pane whole, and a yes is

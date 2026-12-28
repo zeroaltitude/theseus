@@ -78,6 +78,13 @@ impl Core {
         let approve = approves(answer).ok_or_else(|| {
             format!("`{answer}` is not an answer to this question: answer it with `yes` or `no`")
         })?;
+        // The narrower rule first: the proof's words and a settings card's both name a terminal, where this yes counts for nothing.
+        if approve && theseus_protocol::work::ask::press_alone(&q.tool, &q.input) {
+            return Err(format!(
+                "not taken: {}. Ask him to press it there",
+                crate::rsi::join::contribute::card::NOT_IN_WORDS
+            ));
+        }
         // A yes to a question that needs the owner's second proof is never
         // taken from chat: the proof is typed into a card's own form.
         if let Some(why) = approve
