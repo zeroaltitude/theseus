@@ -57,10 +57,17 @@ fn has(program: &str) -> bool {
 }
 
 /// A throwaway GnuPG home and its agent, stopped and its socket directory removed when dropped.
+///
+/// It holds the test's directory (`dir`), which so stands until the agent is stopped, whichever of
+/// it and the [`Rig`] is dropped first. An agent whose home is deleted under it shuts down by
+/// itself, and should a connection of its be just ending then, the distribution's gpg-agent (its
+/// main loop has no timer) can miss that end and wait for ever, its sockets still listening: the
+/// `gpgconf --kill` after it waits for that agent, and so did the test, to its 120 s.
 struct Gpg {
     home: PathBuf,
     fpr: String,
     sign: String,
+    _dir: Arc<tempfile::TempDir>,
 }
 
 impl Gpg {
@@ -85,9 +92,9 @@ impl Drop for Gpg {
 }
 
 /// A home with an ed25519 key that signs and a subkey that only encrypts, both under [`PASS`].
-fn gnupg(base: &Path) -> Gpg {
+fn gnupg(dir: &Arc<tempfile::TempDir>) -> Gpg {
     use std::os::unix::fs::PermissionsExt;
-    let home = base.join("gnupg");
+    let home = dir.path().canonicalize().unwrap().join("gnupg");
     std::fs::create_dir(&home).unwrap();
     std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
     // gpg 2.4 gives a new home keyboxd unless it has a common.conf.
@@ -97,6 +104,7 @@ fn gnupg(base: &Path) -> Gpg {
         home,
         fpr: String::new(),
         sign: String::new(),
+        _dir: dir.clone(),
     };
     let loopback = [
         "--batch",
@@ -251,11 +259,11 @@ struct Rig {
     fake: Arc<FakeProvider>,
     base: PathBuf,
     state: PathBuf,
-    _dir: tempfile::TempDir,
+    _dir: Arc<tempfile::TempDir>,
 }
 
-fn base() -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
+fn base() -> (Arc<tempfile::TempDir>, PathBuf) {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
     let base = dir.path().canonicalize().unwrap();
     for d in ["state", "work"] {
         std::fs::create_dir_all(base.join(d)).unwrap();
@@ -263,7 +271,12 @@ fn base() -> (tempfile::TempDir, PathBuf) {
     (dir, base)
 }
 
-fn rig(dir: tempfile::TempDir, base: PathBuf, key: &str, steps: Vec<serde_json::Value>) -> Rig {
+fn rig(
+    dir: Arc<tempfile::TempDir>,
+    base: PathBuf,
+    key: &str,
+    steps: Vec<serde_json::Value>,
+) -> Rig {
     let (state, work) = (base.join("state"), base.join("work"));
     let mut cfg = Config::example();
     cfg.server.state_dir = state.to_string_lossy().into_owned();
@@ -347,6 +360,28 @@ impl Rig {
         env.push(("GNUPGHOME".into(), g.home.to_string_lossy().into_owned()));
         env
     }
+}
+
+/// A test's end, the rig dropped before the agent's guard as in every test here: the agent's home
+/// stands until the guard has stopped the agent, and is gone after it, with the agent's sockets
+/// ([`Gpg`] says what an agent whose home went first did).
+#[tokio::test]
+async fn the_agents_home_stands_until_the_agent_is_stopped() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&dir);
+    let home = g.home.clone();
+    let sockets = PathBuf::from(g.ok("gpgconf", &["--list-dirs", "socketdir"]).trim());
+    let r = rig(dir, base, &g.fpr, vec![]);
+    drop(r);
+    assert!(home.is_dir(), "the home went while its agent runs");
+    // It answers still (`ok` asserts it).
+    let _held = cached(&g);
+    drop(g);
+    assert!(!home.exists(), "nothing is left of the test");
+    assert!(!sockets.exists(), "nor of its agent: {sockets:?}");
 }
 
 /// What the setup will cover is covered from the daemon's first job on, before the setup has asked
@@ -543,7 +578,7 @@ async fn a_masked_job_signs_through_the_door_and_never_gets_the_passphrase_back(
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     let home = g.home.to_string_lossy().into_owned();
     let state = base.join("state");
     // A job before the setup cannot claim the door's directory (review r1's B1), nor read the key
@@ -612,7 +647,7 @@ async fn with_no_directory_of_its_own_for_the_agent_there_is_no_door_and_nothing
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     let r = rig(dir, base, &g.fpr, vec![]);
     // The key's making left the passphrase cached: forget it first.
     g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
@@ -674,7 +709,7 @@ async fn a_job_a_restart_left_running_holds_the_preset_until_it_ends() {
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
     let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
     let before = LeftRunning::start(&base.join("left"), &spool);
@@ -749,7 +784,7 @@ async fn a_job_cannot_plant_the_agents_configuration_and_a_planted_one_gets_no_p
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     relaunched(&g);
     let home = g.home.to_string_lossy().into_owned();
     let work = base.join("work");
@@ -847,7 +882,7 @@ async fn a_restarted_agent_is_unlocked_only_when_it_is_the_one_vetted() {
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     relaunched(&g);
     let home = g.home.to_string_lossy().into_owned();
     let work = base.join("work");
@@ -905,7 +940,7 @@ async fn a_socket_whose_place_is_unknown_gives_no_door_and_a_tilde_one_is_covere
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     g.ok("gpg-connect-agent", &["RELOADAGENT", "/bye"]);
     let user = base.join("user");
     std::fs::create_dir_all(&user).unwrap();
@@ -969,7 +1004,7 @@ async fn an_agent_configured_from_outside_its_home_or_through_a_hard_link_gets_n
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     let home = g.home.to_string_lossy().into_owned();
     let outside = base.join("w/options.conf");
     std::fs::create_dir_all(base.join("w")).unwrap();
@@ -1050,7 +1085,7 @@ async fn an_agent_reading_another_home_than_the_one_gpg_names_gets_no_door() {
         }
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     let y = base.join("y");
     let out = Command::new("cp")
         .args(["-a", "--"])
@@ -1123,7 +1158,7 @@ async fn a_key_whose_primary_is_kept_elsewhere_signs_through_its_held_subkey() {
         return;
     }
     let (dir, base) = base();
-    let g = gnupg(&base);
+    let g = gnupg(&dir);
     g.ok(
         "gpg",
         &[
