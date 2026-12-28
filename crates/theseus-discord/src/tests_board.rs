@@ -362,7 +362,8 @@ async fn a_refused_press_is_told_to_the_presser_alone_and_the_card_keeps_waiting
             )
         },
         guild(),
-        &bindings(),
+        // The task's card is this channel's: a thread of its own would take it, once it stands.
+        &bindings().replace("private = true\n", "private = true\ntask_threads = false\n"),
         &[],
         tweak,
     )
