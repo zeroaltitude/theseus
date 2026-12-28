@@ -338,6 +338,8 @@ impl TurnRunner {
 
     /// The late results the turn takes before it ends, and how it ends: the two reads `finish` faults on.
     fn late_and_end(&self, t: &mut Turn<'_>) -> Result<(u32, TurnEnd)> {
+        #[cfg(test)]
+        super::end_step::once_asked(&self.kernel, t.budget_question.as_deref());
         let late = self.take_late(t)?;
         Ok((late, self.end_of(t)?))
     }

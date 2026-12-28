@@ -113,8 +113,19 @@ impl ToolRuntime {
     /// between the two cannot lose it. Returns what was taken, and each late
     /// result written, for its span (theseus-8pei).
     pub fn absorb(&self, tc: &TurnCtx<'_>) -> Result<(Vec<Action>, Vec<LateCall>)> {
+        self.absorb_but(tc, None)
+    }
+
+    /// `absorb`, the action `keep` left in the queue: the budget question the
+    /// turn parks on, whose answer is the next turn's to read
+    /// (`Kernel::take_results_but`).
+    pub fn absorb_but(
+        &self,
+        tc: &TurnCtx<'_>,
+        keep: Option<&str>,
+    ) -> Result<(Vec<Action>, Vec<LateCall>)> {
         let (mut late, mut outputs) = (Vec::new(), Vec::new());
-        let settled = tc.kernel.take_results_with(tc.guard, |settled| {
+        let settled = tc.kernel.take_results_but(tc.guard, keep, |settled| {
             let (nodes, records, raw) = self.late_results(tc, settled)?;
             (late, outputs) = (nodes, raw);
             Ok(records)

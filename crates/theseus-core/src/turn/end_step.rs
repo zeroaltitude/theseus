@@ -99,6 +99,32 @@ pub(super) fn before_end(parent: &str, session: &str) {
     }
 }
 
+/// A test's seam: what runs, once, on a turn of the kernel at that address that has asked about its budget, before the turn
+/// takes what settled while it ran.
+#[cfg(test)]
+static ASKED: std::sync::Mutex<Vec<(usize, EndHook)>> = std::sync::Mutex::new(Vec::new());
+
+/// Run `f`, with the question's id, once a turn of `kernel` has asked about its budget and before it ends.
+#[cfg(test)]
+pub(crate) fn asked_hook(kernel: &Kernel, f: EndHook) {
+    let at = std::ptr::from_ref(kernel) as usize;
+    ASKED.lock().unwrap().push((at, f));
+}
+
+#[cfg(test)]
+pub(super) fn once_asked(kernel: &Kernel, question: Option<&str>) {
+    let Some(q) = question else { return };
+    let at = std::ptr::from_ref(kernel) as usize;
+    let hook = {
+        let mut hooks = ASKED.lock().unwrap();
+        let i = hooks.iter().position(|(k, _)| *k == at);
+        i.map(|i| hooks.remove(i).1)
+    };
+    if let Some(f) = hook {
+        f(q);
+    }
+}
+
 impl TurnRunner {
     /// Where the execution waits: only reads, so it is decided before
     /// anything is booked, and a fault here leaves nothing half done.

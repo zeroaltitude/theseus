@@ -61,7 +61,7 @@ mod aside_step;
 #[cfg(test)]
 pub(crate) use admit_step::admit_hook;
 #[cfg(test)]
-pub(crate) use end_step::end_hook;
+pub(crate) use end_step::{asked_hook, end_hook};
 pub(crate) mod brief_step;
 pub(crate) mod budget_step;
 mod budget_words;

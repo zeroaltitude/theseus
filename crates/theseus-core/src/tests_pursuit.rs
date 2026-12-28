@@ -287,6 +287,23 @@ fn dump(r: &Rig, p: &Pursuit) {
     ] {
         eprintln!("ROWS {k}: {:?}", rows(&r.core, k));
     }
+    for e in r.core.kernel.tasks(Some(&p.execution)).unwrap_or_default() {
+        eprintln!("BELOW {e:?}");
+        let of = |v: &Value| {
+            v["execution_id"] == e.id.as_str() || v["session_id"] == e.session_id.as_str()
+        };
+        for (at, row) in r
+            .core
+            .store
+            .ledger_tail::<crate::ledger::LedgerRow>(5000)
+            .unwrap()
+        {
+            if row.session_id.as_deref() == Some(&e.session_id) || of(&row.data) {
+                let data: String = row.data.to_string().chars().take(300).collect();
+                eprintln!("BELOW {at} {} {} {data}", row.at_unix_ms, row.kind);
+            }
+        }
+    }
     for t in graph(r) {
         eprintln!(
             "GRAPH {} {:?} {:?} v{} parent {:?}",
@@ -1137,6 +1154,30 @@ async fn a_sum_he_named_holds_the_tasks_below_it_and_his_yes_raises_it() {
         !lines(&r).iter().any(fyi),
         "he answered for this call: no notice after it"
     );
+}
+
+/// His yes comes while the turn that asked is still ending, as a quick press does: the task goes on all the same. That turn
+/// took the answer out of the queue as something settled while it ran, and then waited for it, for good.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_that_comes_before_the_asking_turn_has_ended_is_not_lost() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    let core = r.core.clone();
+    crate::turn::asked_hook(
+        &r.core.kernel,
+        Box::new(move |q| {
+            core.confirm_action(q, true, None, "discord:owner").unwrap();
+        }),
+    );
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "child_late", YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    let kid = child(&r, &p).await;
+    let now = || r.core.kernel.execution(&kid.id).unwrap().unwrap();
+    until_or_dump(&r, &p, "its end", || now().state == ExecState::Complete).await;
+    let answered = rows(&r.core, "action.confirm_answered");
+    assert_eq!(answered.len(), 1, "asked once: {answered:?}");
+    assert_eq!(answered[0]["option"], "go_on");
 }
 
 /// Stop is Stop: the task that asked ends, and the work above it does not.

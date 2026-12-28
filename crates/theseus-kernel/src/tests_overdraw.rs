@@ -416,6 +416,61 @@ fn a_raise_lets_the_waiting_call_go_on_and_keeps_the_spend() {
     assert!(elsewhere.is_err());
 }
 
+/// A yes that comes while the turn that asked still runs: the turn takes what else settled, and leaves the answer in the
+/// queue, so its end queues the task and the next turn reads it. Taken by the asking turn, it was gone, and the end parked the
+/// task on a question already answered. A no is in no queue: the task waits on, as it does when the no comes later.
+#[test]
+fn an_answer_that_comes_before_the_asking_turn_has_ended_is_the_next_turns() {
+    for yes in [true, false] {
+        let w = world_with(limited(100_000));
+        let (_, _, g) = following(&w);
+        let t = (w.kernel)
+            .open_task(&g, &new_id("act"), 30_000, None, false, |_| Ok(vec![]))
+            .unwrap()
+            .task;
+        let tg = w.kernel.admit(&t.id).unwrap();
+        // A job of its own settles while the turn runs: the turn's to take, whatever becomes of the question.
+        let job = plan(&w, &tg, "proc.run", 0).unwrap().correlation_id;
+        let run = proposal("proc.run");
+        w.kernel.authorize(&job, &run, None).unwrap();
+        w.kernel.dispatch(&job, None).unwrap();
+        let call = serde_json::json!({"raise": {}});
+        let q = w.kernel.ask_budget_for(&tg, 56_000, call).unwrap();
+        let id = q.correlation_id.clone();
+        w.kernel
+            .accept_completion(&completion(&job, Outcome::Succeeded, Some(0)))
+            .unwrap();
+        if yes {
+            (w.kernel
+                .raise_for(&id, (&t.id, 90_000), "the owner", vec![]))
+            .unwrap();
+        } else {
+            w.kernel
+                .decline_action(&id, "the owner", "not now")
+                .unwrap();
+        }
+        let taken = (w.kernel)
+            .take_results_but(&tg, Some(&id), |_| Ok(vec![]))
+            .unwrap();
+        let ids: Vec<&str> = taken.iter().map(|a| a.correlation_id.as_str()).collect();
+        assert_eq!(ids, [job.as_str()], "yes {yes}");
+        let wake = Wake::Budget {
+            correlation_id: id.clone(),
+        };
+        let e = w.kernel.end_turn(tg, TurnEnd::Wait { wake }).unwrap();
+        if !yes {
+            assert_eq!((e.state, e.queued_results.len()), (ExecState::Waiting, 0));
+            continue;
+        }
+        assert_eq!((e.state, e.wake), (ExecState::Queued, None));
+        let tg = w.kernel.admit(&t.id).unwrap();
+        let read = w.kernel.take_results(&tg).unwrap();
+        assert_eq!(read.len(), 1);
+        assert_eq!(read[0].correlation_id, id);
+        assert!(w.kernel.take_results(&tg).unwrap().is_empty(), "once");
+    }
+}
+
 /// A start lets go of what nothing stops any more: a task of a task that a build before 306 parked on its own small budget. A
 /// question about a sum the owner named stays until that sum is higher.
 #[test]
