@@ -333,8 +333,9 @@ fn reachable(tc: &TurnCtx<'_>) -> Result<Vec<Execution>, String> {
     Ok(out)
 }
 
-/// Resolve `to` and judge whether this turn's session may message it.
-pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
+/// Resolve `to` and judge whether this turn's session may message it. Its "no" is a refusal, the model's
+/// to read and answer; a store that cannot be read is a fault, and stays unmarked.
+pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, ToolFailure> {
     let to = to.trim();
     let panel = crate::task_panel::membership(tc.store, tc.session_id);
     // A role's name in the sender's panel names that role's newest task.
@@ -344,7 +345,9 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
     let mine = reachable(tc)?;
     let e = match &by_role {
         Some((s, _)) => mine.iter().find(|e| &e.session_id == s).ok_or_else(|| {
-            format!("Not sent: the role {to} has no task this session may message.")
+            ToolFailure::refusal(format!(
+                "Not sent: the role {to} has no task this session may message."
+            ))
         })?,
         None => {
             let by_record = mine
@@ -353,20 +356,22 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
             match by_record {
                 Some(e) => e,
                 None => crate::task::resolve(&mine, to).map_err(|m| {
-                    format!(
+                    ToolFailure::refusal(format!(
                         "Not sent: {m} among the tasks this session may message: those it started, \
                          and those it shares a parent with."
-                    )
+                    ))
                 })?,
             }
         }
     };
     if e.session_id == tc.session_id {
-        return Err("Not sent: a task does not message itself.".into());
+        return Err(ToolFailure::refusal(
+            "Not sent: a task does not message itself.",
+        ));
     }
     let short = crate::task::short(&e.session_id);
     if e.state.is_terminal() {
-        return Err(has_ended(&short, e));
+        return Err(ToolFailure::refusal(has_ended(&short, e)));
     }
     let rec: Option<SessionRecord> = tc
         .store
@@ -375,10 +380,10 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
     let of = rec.as_ref().and_then(|r| r.task.as_ref());
     // A check is blind to the task it checks: only the conversation that started it may write to it.
     if of.is_some_and(|o| o.check.is_some() && o.parent_session != tc.session_id) {
-        return Err(format!(
+        return Err(ToolFailure::refusal(format!(
             "Not sent: task {short} is a check, and a check takes messages only from the conversation \
              that started it, so the work it checks never reaches it."
-        ));
+        )));
     }
     // Inside a panel, a role messages only the roles of its panel it may; a panel's role hears only its own panel's
     // roles and the conversation that set it up.
@@ -387,29 +392,29 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, String> {
     match (&panel, &their) {
         (Some((p, mine)), Some((q, theirs))) if p.id == q.id => {
             if !p.may_message(mine, theirs) {
-                return Err(format!(
+                return Err(ToolFailure::refusal(format!(
                     "Not sent: in the panel \"{}\", the role {mine} may not message the role {theirs}{}.",
                     p.title,
                     match p.allowed(mine).as_slice() {
                         [] => String::new(),
                         names => format!(" (it may message: {})", names.join(", ")),
                     }
-                ));
+                )));
             }
         }
         (Some((p, mine)), _) => {
-            return Err(format!(
+            return Err(ToolFailure::refusal(format!(
                 "Not sent: task {short} is not a role of your panel \"{}\": as its {mine}, you message only the \
                  roles of your panel.",
                 p.title
-            ))
+            )))
         }
         (None, Some((q, _))) if q.session != tc.session_id => {
-            return Err(format!(
+            return Err(ToolFailure::refusal(format!(
                 "Not sent: task {short} is a role of the panel \"{}\", which hears only its own roles and the \
                  conversation that set it up.",
                 q.title
-            ))
+            )))
         }
         _ => {}
     }
@@ -469,6 +474,16 @@ pub(crate) fn put(
     m: &Sent,
     more: Vec<NewRecord>,
 ) -> Result<Execution, String> {
+    put_or_refuse(kernel, id, m, more).map_err(|f| f.message)
+}
+
+/// [`put`], its "no" to a task that has ended told apart from a fault: only the first is marked a refusal.
+fn put_or_refuse(
+    kernel: &theseus_kernel::Kernel,
+    id: &str,
+    m: &Sent,
+    more: Vec<NewRecord>,
+) -> Result<Execution, ToolFailure> {
     let failed = |e: anyhow::Error| format!("Not sent: {e:#}");
     kernel
         .frame(&[id], |k| {
@@ -476,7 +491,8 @@ pub(crate) fn put(
                 return Ok(Err("Not sent: that task is not there any more.".into()));
             };
             if e.state.is_terminal() {
-                return Ok(Err(has_ended(&crate::task::short(&e.session_id), &e)));
+                let why = has_ended(&crate::task::short(&e.session_id), &e);
+                return Ok(Err(ToolFailure::refusal(why)));
             }
             let mut records = sent_records(&e.session_id, m)?;
             records.extend(more);
@@ -542,19 +558,17 @@ pub(crate) fn run(
     call_id: &str,
     input: &Value,
 ) -> AsyncMediaRun {
-    let out = send(tc, call_id, input)
-        .map(|o| (o, None, None))
-        .map_err(ToolFailure::new);
+    let out = send(tc, call_id, input).map(|o| (o, None, None));
     Box::pin(std::future::ready(out))
 }
 
-fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, String> {
-    let a = input_of(input)?;
+fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, ToolFailure> {
+    let a = input_of(input).map_err(ToolFailure::refusal)?;
     if sent_this_turn(tc) >= MESSAGES_PER_TURN {
-        return Err(format!(
+        return Err(ToolFailure::refusal(format!(
             "Not sent: this turn has sent its {MESSAGES_PER_TURN} messages. Say the rest in your report, \
              or in the next turn."
-        ));
+        )));
     }
     let r = receiver(tc, &a.to)?;
     let to = r.execution.session_id.clone();
@@ -589,7 +603,7 @@ fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, St
             .rec()
             .row(&fact)
             .map_err(|e| format!("Not sent: {e:#}"))?;
-        now = put(tc.kernel, &r.execution.id, &m, vec![row])?;
+        now = put_or_refuse(tc.kernel, &r.execution.id, &m, vec![row])?;
         tc.rec().announce(&fact);
     }
     let when = match now.state {
