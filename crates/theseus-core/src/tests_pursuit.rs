@@ -1163,8 +1163,9 @@ async fn a_yes_that_comes_before_the_asking_turn_has_ended_is_not_lost() {
     let r = rig(true, |_| {});
     let sid = r.owners();
     let core = r.core.clone();
-    crate::turn::asked_hook(
+    crate::turn::over_hook(
         &r.core.kernel,
+        crate::turn::Over::Asked,
         Box::new(move |q| {
             core.confirm_action(q, true, None, "discord:owner").unwrap();
         }),
@@ -1178,6 +1179,41 @@ async fn a_yes_that_comes_before_the_asking_turn_has_ended_is_not_lost() {
     let answered = rows(&r.core, "action.confirm_answered");
     assert_eq!(answered.len(), 1, "asked once: {answered:?}");
     assert_eq!(answered[0]["option"], "go_on");
+}
+
+/// The pursuit's own next step was refused at his sum, and before that turn has ended he says yes to its task's card, which
+/// raises the sum: the pursuit goes on at once, and asks him nothing. It asked, by the figures of after the yes: "it has spent
+/// $3.00 of the $14.00 you allowed it, and its next step could pass that".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_sum_raised_before_the_refused_turn_has_ended_asks_nothing() {
+    let r = rig(true, |_| {});
+    let sid = r.owners();
+    let core = r.core.clone();
+    let yes = move |_: &str| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let q = loop {
+            match core.confirm_list().unwrap().pop() {
+                Some(q) => break q,
+                None => assert!(std::time::Instant::now() < end, "its task asks"),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        core.confirm_action(&q.correlation_id, true, None, "discord:owner")
+            .unwrap();
+    };
+    crate::turn::over_hook(&r.core.kernel, crate::turn::Over::Refused, Box::new(yes));
+    r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
+    r.turn(&sid, "child_late", YES).await;
+    let p = pursuits(&r).pop().expect("the pursuit");
+    let read = || pursuit::read(&r.core.store, &p.session).unwrap().unwrap();
+    until_or_dump(&r, &p, "its next turn", || read().turns >= 2).await;
+    let on = read();
+    assert_eq!(
+        (on.budget_micros, on.state),
+        (14_000_000, State::InProgress)
+    );
+    let asked = rows(&r.core, "pursuit.asked");
+    assert!(asked.is_empty(), "{asked:?}");
 }
 
 /// Stop is Stop: the task that asked ends, and the work above it does not.

@@ -61,7 +61,7 @@ mod aside_step;
 #[cfg(test)]
 pub(crate) use admit_step::admit_hook;
 #[cfg(test)]
-pub(crate) use end_step::{asked_hook, end_hook};
+pub(crate) use end_step::{end_hook, over_hook, Over};
 pub(crate) mod brief_step;
 pub(crate) mod budget_step;
 mod budget_words;
@@ -491,6 +491,8 @@ struct Turn<'a> {
     reask: reask_step::Held,
     /// The pursuit this task turn drives, read before its end (issue 73, Phase 2).
     pursuit: Option<pursuit_step::Read>,
+    /// The step of that pursuit its budget refused, and stopped the turn at.
+    refused: Option<pursuit_step::Refused>,
     /// The one end note, and the drop of the turn's files at its end (theseus-53ujg.1).
     end_note: end_note_step::Held,
     /// Its exchange, until its end writes it (issue 44).
@@ -656,6 +658,7 @@ impl<'a> Turn<'a> {
             promise: promise_step::Held::default(),
             reask: reask_step::Held::default(),
             pursuit: None,
+            refused: None,
             end_note: end_note_step::Held::of(execution_id),
             exchange: exchange_step::Held::default(),
             fill: fill_step::Fill::default(),

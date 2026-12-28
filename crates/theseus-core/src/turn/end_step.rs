@@ -99,29 +99,41 @@ pub(super) fn before_end(parent: &str, session: &str) {
     }
 }
 
-/// A test's seam: what runs, once, on a turn of the kernel at that address that has asked about its budget, before the turn
-/// takes what settled while it ran.
+/// What stopped a turn at its budget, for a test's seam: a question of its own, or a pursuit's step refused.
 #[cfg(test)]
-static ASKED: std::sync::Mutex<Vec<(usize, EndHook)>> = std::sync::Mutex::new(Vec::new());
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Over {
+    Asked,
+    Refused,
+}
 
-/// Run `f`, with the question's id, once a turn of `kernel` has asked about its budget and before it ends.
+/// A test's seam: what runs, once, on a turn of the kernel at that address that its budget stopped so, before the turn takes
+/// what settled while it ran.
 #[cfg(test)]
-pub(crate) fn asked_hook(kernel: &Kernel, f: EndHook) {
+static OVER: std::sync::Mutex<Vec<(usize, Over, EndHook)>> = std::sync::Mutex::new(Vec::new());
+
+/// Run `f`, with the question's id if there is one, once a turn of `kernel` was stopped as `over` says and before it ends.
+#[cfg(test)]
+pub(crate) fn over_hook(kernel: &Kernel, over: Over, f: EndHook) {
     let at = std::ptr::from_ref(kernel) as usize;
-    ASKED.lock().unwrap().push((at, f));
+    OVER.lock().unwrap().push((at, over, f));
 }
 
 #[cfg(test)]
-pub(super) fn once_asked(kernel: &Kernel, question: Option<&str>) {
-    let Some(q) = question else { return };
+pub(super) fn before_over_ends(kernel: &Kernel, question: Option<&str>, refused: bool) {
+    let over = match (question, refused) {
+        (Some(_), _) => Over::Asked,
+        (None, true) => Over::Refused,
+        (None, false) => return,
+    };
     let at = std::ptr::from_ref(kernel) as usize;
     let hook = {
-        let mut hooks = ASKED.lock().unwrap();
-        let i = hooks.iter().position(|(k, _)| *k == at);
-        i.map(|i| hooks.remove(i).1)
+        let mut hooks = OVER.lock().unwrap();
+        let i = hooks.iter().position(|(k, o, _)| (*k, *o) == (at, over));
+        i.map(|i| hooks.remove(i).2)
     };
     if let Some(f) = hook {
-        f(q);
+        f(question.unwrap_or_default());
     }
 }
 
