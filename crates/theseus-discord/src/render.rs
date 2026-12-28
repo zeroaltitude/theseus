@@ -68,7 +68,7 @@ pub use wakes::wakes;
 
 /// Discord's limit is 2000 characters; parts stay under it with room for a fence repair.
 pub const PART_LIMIT: usize = 1900;
-const DISCORD_LIMIT: usize = 2000;
+pub(crate) const DISCORD_LIMIT: usize = 2000;
 /// Turns kept for late updates (a confirm answered after the turn parked).
 const RECENT_TURNS: usize = 8;
 

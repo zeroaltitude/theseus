@@ -825,7 +825,12 @@ impl Lane {
         let resend =
             maybe_landed && theseus_protocol::now_unix_ms().saturating_sub(first) > NONCE_WINDOW_MS;
         let mut messages = Vec::new();
+        let fallback = notices.as_ref().map(|dm| dm.0);
         for mut w in plan.writes {
+            // The place refused an earlier part: the rest follows it to the DM.
+            if let (Some(dm), None) = (fallback, &notices) {
+                w.channel = dm;
+            }
             self.copy_mark(&mut w, resend);
             let wrote = self.note_write(a, &w).await;
             let fyi = (&mut notices, maybe_landed, &mut plan.extra);
@@ -1831,19 +1836,21 @@ impl Lane {
                 (t, format!("note:{}", a.correlation_id), Buttons::Keep)
             }
         };
-        let (channel, place) = self.informed(kind_of(a), body, &content, dm);
+        let (channel, place) = self.placed(a, body, &content, dm);
+        let extra = notices::kept(body, place, &content);
+        let w = Write {
+            key,
+            channel,
+            content,
+            buttons,
+            reply_to: None,
+            message: None,
+            mentions: vec![],
+            ping: self.pings(Event::Jev),
+        };
         Ok(Plan {
-            writes: vec![Write {
-                key,
-                channel,
-                content: content.clone(),
-                buttons,
-                reply_to: None,
-                message: None,
-                mentions: vec![],
-                ping: self.pings(Event::Jev),
-            }],
-            extra: notices::kept(body, place, &content),
+            writes: self.in_parts(kind_of(a), w),
+            extra,
         })
     }
 
