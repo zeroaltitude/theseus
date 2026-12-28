@@ -2,7 +2,7 @@
 
 The size of Theseus's code and of what it builds. Written by `scripts/stats.py`; do not edit it by hand.
 
-Counted at the merge of c2a9950a into 95895535, over every file git tracks:
+Counted at the merge of fabdbb04 into 4a0abb9b, over every file git tracks:
 
 - **Code**: a line that is not blank and not only comment (code with a comment after it is code). **Test code**: a file in a directory, or with a name (before its first dot), that is `test`, `tests`, `fixtures`, `benches`, `test_…`, `tests_…`, `…_test` or `…_tests`; files named `*.test.*`; and Rust's `#[cfg(test)] mod … { … }` blocks.
 - **Comments**: `//`, `///`, `//!` and `/* … */` (nested, in Rust) in Rust, TypeScript, JavaScript, C and CSS; in Python, comment tokens and triple-quoted strings that begin a statement (read with Python's own tokenizer); in shell, a `#` that begins a word outside quotes. A marker inside a string literal is not a comment.
@@ -19,7 +19,7 @@ Counted at the merge of c2a9950a into 95895535, over every file git tracks:
 | crates/theseus-aws | 3,179 | 2,303 | 549 |
 | crates/theseus-aws-catalog | 5,996 | 1,394 | 644 |
 | crates/theseus-aws-guard | 2,861 | 1,522 | 323 |
-| crates/theseus-core | 352,886 | 395,986 | 119,017 |
+| crates/theseus-core | 352,886 | 395,986 | 119,020 |
 | crates/theseus-discord | 42,585 | 57,173 | 13,912 |
 | crates/theseus-exam | 5,409 | 3,236 | 1,248 |
 | crates/theseus-files | 2,377 | 682 | 297 |
@@ -38,14 +38,14 @@ Counted at the merge of c2a9950a into 95895535, over every file git tracks:
 | crates/theseus-sandbox | 2,891 | 3,616 | 1,645 |
 | crates/theseus-sim | 19,427 | 3,991 | 4,154 |
 | crates/theseus-store | 5,844 | 6,054 | 2,700 |
-| crates/theseus-tools | 8,785 | 6,931 | 2,032 |
+| crates/theseus-tools | 8,858 | 6,967 | 2,045 |
 | crates/theseus-tui | 15,316 | 14,762 | 3,578 |
 | crates/theseus-voice | 6,144 | 6,651 | 2,023 |
 | crates/theseusd | 9,356 | 38,183 | 6,670 |
 | deploy/ | 34 | 0 | 7 |
 | infra/ | 554 | 1,432 | 193 |
 | scripts/ | 10,737 | 9,606 | 3,840 |
-| **Total** | **751,979** | **727,553** | **241,985** |
+| **Total** | **752,052** | **727,589** | **242,001** |
 | vendor/ (third-party, not in the total) | 12,719 | 1,166 | 3,154 |
 
 ## Build sizes
