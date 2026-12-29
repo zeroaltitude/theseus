@@ -183,6 +183,7 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
 
 /// What the judge reads: his message and one task, and nothing else. A model may retitle his run with no yes, so where
 /// outside text may have swayed it (`swayed`) the title is left out: the objective and what done means wait for his.
+/// They may still be a model's from the run's start, which is open (*tasking.md*, "Still open").
 fn words_of(
     message: &str,
     task: &super::TaskRecord,
