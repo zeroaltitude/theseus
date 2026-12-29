@@ -95,6 +95,7 @@ pub mod named_sum;
 pub mod names;
 pub mod narrative;
 pub mod native;
+mod needs_rows;
 pub mod needs_you;
 pub mod node;
 pub mod node_cache;

@@ -7,7 +7,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
 import { CircleCheck, Hourglass } from 'lucide-react'
-import type { WorkView } from '@protocol'
+import type { NeedsAct, NeedsReason, WorkView } from '@protocol'
 import { pressAlone } from '@/lib/answers'
 import { cn, short } from '@/lib/format'
 import { useCalm } from '@/lib/calm'
@@ -17,13 +17,16 @@ import { answerOf, grantKey, wholeCardOnly, type Answer, type QueueItem } from '
 import type { ComingEvent } from './calendar'
 import { comingTimes, ITEM_LOOK, itemFacts, waitingFacts } from './facts'
 import type { OpsRow } from './board'
+import { needOfItem, needOfRow, runOfItem, type Needs } from './needs'
+import { NeedsLines, NeedsWhyOf } from './NeedsWhy'
 import { useOpsAct } from './act'
 import { ActBtn } from './ActBtn'
 import type { ButtonAct, Verb } from './keys'
 
 const TONE: Record<string, string> = { wait: 'text-wait', fault: 'text-fault', think: 'text-think', money: 'text-money', live: 'text-live' }
 
-export function Queue({ items, waiting, onRow, cursor, onCursor, open, note, onNote, past, now, coming, arrivedKeys, events = [] }: {
+export function Queue({ items, waiting, onRow, cursor, onCursor, open, note, onNote, past, now, coming, arrivedKeys, events = [], needs }: {
+  /** Why each waits, by the daemon. */ needs?: Needs
   items: readonly QueueItem[]; cursor: string | null; onCursor: (key: string) => void; open: string | null
   /** The cards the counter counts that no item names (`unaskedCards`), and what selects one on the canvas. */
   waiting: readonly OpsRow[]; onRow: (id: string) => void
@@ -43,9 +46,9 @@ export function Queue({ items, waiting, onRow, cursor, onCursor, open, note, onN
         )}
         {items.map((i) => (
           <Item key={i.key} i={i} at={i.key === cursor} whole={i.key === open} onCursor={onCursor} note={note?.key === i.key ? note.text : null} onNote={onNote}
-            past={past} now={now} fresh={arrivedKeys.has(i.key)} />
+            past={past} now={now} fresh={arrivedKeys.has(i.key)} need={past ? undefined : needOfItem(needs ?? {}, i)} />
         ))}
-        {waiting.map((r) => <Waiting key={r.id} r={r} now={past ?? now} onRow={onRow} />)}
+        {waiting.map((r) => <Waiting key={r.id} r={r} now={past ?? now} onRow={onRow} need={past ? undefined : needOfRow(needs ?? {}, r)} />)}
       </div>
       <ComingUp views={coming} events={events} now={now} />
     </div>
@@ -53,8 +56,8 @@ export function Queue({ items, waiting, onRow, cursor, onCursor, open, note, onN
 }
 
 /** A card that waits on the owner with no ask to answer: what it is, why it waits, and a way to it. */
-function Waiting({ r, now, onRow }: { r: OpsRow; now: number; onRow: (id: string) => void }) {
-  const f = waitingFacts(r, now)
+function Waiting({ r, now, onRow, need }: { r: OpsRow; now: number; onRow: (id: string) => void; need?: NeedsReason }) {
+  const f = waitingFacts(r, now, need)
   return (
     <div role="button" tabIndex={-1} data-waiting={f.key} onClick={() => onRow(f.key)}
       className="shrink-0 cursor-pointer overflow-hidden rounded-lg bg-deck/80 px-2.5 py-2 ring-1 ring-wait/25 hover:ring-wait/50">
@@ -63,13 +66,15 @@ function Waiting({ r, now, onRow }: { r: OpsRow; now: number; onRow: (id: string
         <span className="font-display font-bold uppercase tracking-[0.08em] text-wait">{f.kind}</span>
         <span className="num ml-auto text-ink-faint" title="how long it has waited">{f.age}</span>
       </div>
-      <div className="mt-1 line-clamp-2 text-[12.5px] font-medium leading-snug text-ink" title={f.title}>{f.title}</div>
-      <div className="num mt-0.5 truncate text-[10.5px] text-ink-dim">{f.why}{f.href ? <> · <Link to={f.href} onClick={(e) => e.stopPropagation()} className="text-ink-faint hover:text-live">open</Link></> : null}</div>
+      {need ? <div className="mt-1"><NeedsLines need={need} title={f.title} age="" /></div>
+        : <div className="mt-1 line-clamp-2 text-[12.5px] font-medium leading-snug text-ink" title={f.title}>{f.title}</div>}
+      <div className="num mt-0.5 truncate text-[10.5px] text-ink-dim">{need ? null : f.why}{f.href ? <> · <Link to={f.href} onClick={(e) => e.stopPropagation()} className="text-ink-faint hover:text-live">open</Link></> : null}</div>
     </div>
   )
 }
 
-function Item({ i, at, whole, onCursor, note, onNote, past, now, fresh }: {
+function Item({ i, at, whole, onCursor, note, onNote, past, now, fresh, need }: {
+  need?: NeedsReason
   i: QueueItem; at: boolean; whole: boolean; onCursor: (key: string) => void; note: string | null; onNote: (n: { key: string; text: string } | null) => void
   past: number | null; now: number; fresh: boolean
 }) {
@@ -90,16 +95,18 @@ function Item({ i, at, whole, onCursor, note, onNote, past, now, fresh }: {
           <span className={cn('font-display font-bold uppercase tracking-[0.08em]', TONE[look.tone])}>{f.kind}</span>
           <span className="num ml-auto text-ink-faint" title="how long it has waited">{f.age}</span>
         </div>
-        <div className="mt-1 line-clamp-2 text-[12.5px] font-medium leading-snug text-ink" title={f.title}>{f.title}</div>
-        <div className="num mt-0.5 truncate text-[10.5px] text-ink-dim">{f.owner}{i.sessionId ? <> · <Link to={`/session/${i.sessionId}`} onClick={(e) => e.stopPropagation()} className="text-ink-faint hover:text-live">{short(i.sessionId)}</Link></> : null}</div>
-        {(at || whole) && <div onClick={(e) => e.stopPropagation()}><Answers i={i} whole={whole} note={note} onNote={onNote} past={past} /></div>}
+        {need && !at && !whole ? <div className="mt-1"><NeedsLines need={need} title={f.title} age="" /></div>
+          : <div className="mt-1 line-clamp-2 text-[12.5px] font-medium leading-snug text-ink" title={f.title}>{f.title}</div>}
+        {need && (at || whole) && <div className="mt-2" onClick={(e) => e.stopPropagation()}><NeedsWhyOf need={need} of={{ run: runOfItem(i), name: i.owner }} /></div>}
+        <div className="num mt-0.5 truncate text-[10.5px] text-ink-dim">{need && i.kind === 'failure' ? null : f.owner}{i.sessionId ? <> · <Link to={`/session/${i.sessionId}`} onClick={(e) => e.stopPropagation()} className="text-ink-faint hover:text-live">{short(i.sessionId)}</Link></> : null}</div>
+        {(at || whole) && <div onClick={(e) => e.stopPropagation()}><Answers i={i} whole={whole} note={note} onNote={onNote} past={past} said={need?.press?.act} /></div>}
       </div>
     </motion.div>
   )
 }
 
 /** The answers an item takes, in place: the full card when laid out whole, else its buttons. */
-export function Answers({ i, whole, note, onNote, past }: { i: QueueItem; whole: boolean; note: string | null; onNote: (n: { key: string; text: string } | null) => void; past: number | null }) {
+export function Answers({ i, whole, note, onNote, past, said }: { /** the answer that is suggested, whose button stands over these */ said?: NeedsAct; i: QueueItem; whole: boolean; note: string | null; onNote: (n: { key: string; text: string } | null) => void; past: number | null }) {
   const { busy, act, on } = useOpsAct()
   // A question asked through the gate is answered by its whole card, read-only under the time machine.
   if (whole && i.confirm) return <div className="mt-2"><ConfirmCard c={i.confirm} past={past ?? undefined} /></div>
@@ -121,8 +128,8 @@ export function Answers({ i, whole, note, onNote, past }: { i: QueueItem; whole:
         </>}
         {choices.slice(0, 6).map((c, n) => b('choice', { verb: 'choice', n: n + 1 }, 'live', <>{n + 1} · {c}</>))}
         {i.kind === 'question' && !wholeCardOnly(i) && note === null && <ActBtn verb="choice" on={on} tone="live" onClick={() => onNote({ key: i.key, text: '' })}>Something else…</ActBtn>}
-        {b('retry', { verb: 'retry' }, 'live', 'r · Retry')}
-        {b('dismiss', { verb: 'dismiss' }, 'fault', 'd · Dismiss')}
+        {said !== 'retry' && b('retry', { verb: 'retry' }, 'live', 'r · Retry')}
+        {said !== 'dismiss' && b('dismiss', { verb: 'dismiss' }, 'fault', 'd · Dismiss')}
         {i.kind === 'failure' && i.sessionId && <Link to={`/session/${i.sessionId}`} className="self-center text-[11.5px] text-live hover:underline">o · open</Link>}
       </div>
       {note !== null && (

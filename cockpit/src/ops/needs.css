@@ -1,0 +1,17 @@
+/* Why a thing waits for him (`NeedsWhy`): whole at the top of what is open, and short on its row. */
+.nw { padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--color-wait) 7%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-wait) 28%, transparent); }
+.nw-what { font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--color-ink); }
+.nw dl { margin-top: 6px; display: grid; gap: 1px; }
+.nw dt { font-size: 11.5px; color: var(--color-ink-faint); }
+.nw dd { margin-bottom: 5px; font-size: 13px; line-height: 1.45; color: var(--color-ink); overflow-wrap: anywhere; }
+.nw-press { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 9px; margin-top: 4px; }
+.nw-mark { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--color-wait); }
+.nw-does { flex-basis: 100%; font-size: 12px; line-height: 1.4; color: var(--color-ink-dim); }
+.nw-row { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
+.nw-row-what { font-size: 13.5px; font-weight: 550; line-height: 1.3; color: var(--color-ink); }
+.nw-row-title { font-size: 12px; line-height: 1.35; color: var(--color-ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nw-row-why { font-size: 12.5px; line-height: 1.4; color: var(--color-ink-dim); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.nw-row-sug { font-size: 12px; line-height: 1.4; color: var(--color-ink-dim); }
+.nw-row-sug > svg { display: inline; vertical-align: -1px; color: var(--color-wait); }
+.nw-row-sug > b { font-weight: 600; color: var(--color-ink); }
+.nw-row-sug > i { font-style: normal; color: var(--color-ink-faint); margin-left: 8px; }

@@ -83,6 +83,7 @@ pub mod modes;
 pub mod money;
 mod names;
 pub mod narrative_watch;
+pub mod needs_reason;
 pub mod next;
 mod nodes;
 pub mod notice;

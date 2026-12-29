@@ -135,6 +135,8 @@ export const BUTTON_ACTS = ['answer', 'mark',
   'job_stop', 'watch_cancel',
   // issue 40: an ended task started again, and a task moved to a project, from its panel.
   'run_again', 'attach',
+  // An item of the self loop's that was set aside, queued again.
+  'bring_back',
   'bulk_pause', 'bulk_stop', 'bulk_cancel', 'bulk_rehome', 'bulk_approve', 'bulk_decline', 'bulk_attach', 'drop'] as const
 export type ButtonAct = (typeof BUTTON_ACTS)[number]
 export const ACTS: ReadonlySet<string> = new Set<string>([...KEYS.filter((k) => k.act).map((k) => k.verb), ...BUTTON_ACTS])

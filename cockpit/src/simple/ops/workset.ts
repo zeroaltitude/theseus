@@ -6,6 +6,7 @@ import type { ConfirmRequest, SessionInfo, Shelf, TaskInfo, TaskRecord, WorkView
 import { allCounters, boardRows, byFamily, columnsOf, rowGroups, spendToday, toReview, unaskedCards, type AllCounters, type BoardColumns, type OpsRow, type RowGroup } from '../../ops/board.ts'
 import { families, walked } from '../../ops/family.ts'
 import { queueOf, type QueueItem } from '../../ops/queue.ts'
+import { waitingOf, type Needs } from '../../ops/needs.ts'
 import { rowFor } from '../../ops/sections.ts'
 import { folds, shelfOfPanel, tasksOf } from '../../lib/panel.ts'
 import { DRAWERS } from '../../lib/shelf.ts'
@@ -20,6 +21,8 @@ export interface WorkSetInput {
   shelves?: Readonly<Record<string, Shelf | undefined>>
   /** The daemon's one order of what is open (`task.list`'s `next`). */
   next?: readonly string[]
+  /** What waits for him, by the daemon's one list (`task.list`'s `needs`). */
+  needs?: Needs
   confirms: readonly ConfirmRequest[]
   /** The ledger's rows, for today's spend. */
   history: ReadonlyArray<{ kind: string; at_unix_ms: number; session_id?: string | null; data?: unknown }>
@@ -75,7 +78,7 @@ export const rolesOf = (of: readonly RowGroup[]): OpsRow[] => of.flatMap((g) => 
 
 export function workSetOf(i: WorkSetInput): WorkSet {
   const titleOf = (sid: string) => { const s = i.sessions.find((x) => x.session_id === sid); return s?.title || s?.label || sid.slice(-6) }
-  const queue = queueOf({ confirms: [...i.confirms], views: [...i.views], records: [...i.records], tasks: [...i.tasks], past: false, titleOf })
+  const queue = queueOf({ confirms: [...i.confirms], views: [...i.views], records: [...i.records], tasks: [...i.tasks], needs: i.needs, past: false, titleOf })
   const rows = boardRows({ views: [...i.views], tasks: [...i.tasks], sessions: [...i.sessions], records: [...i.records], shelves: i.shelves, queue, now: i.now, past: false })
   const cols = columnsOf(rows, i.now)
   const spendUsd = spendToday(i.history, i.now).usd
@@ -83,7 +86,7 @@ export function workSetOf(i: WorkSetInput): WorkSet {
   // What is blocked is shown with what is paused, and says what it waits for (issue 166).
   // Everything the daemon says needs him is here: an ask, or its card.
   const cards = unaskedCards(rows).filter((r) => r.shelf !== 'paused')
-  const waiting = [...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r))]
+  const waiting = waitingOf([...cards, ...rows.filter((r) => r.shelf === 'needs_you' && r.asks === 0 && r.kind !== 'ask' && !r.panel && !cards.includes(r))], rows, queue, i.needs)
   // Each list is the daemon's own word for each row (`shelf`, issue 166): what is shown now, and what is in a drawer.
   const on = (of: Shelf) => rows.filter((r) => r.shelf === of && !(r.record?.kind === 'project'))
   // A task of his whose run is at work is told by that run, once.

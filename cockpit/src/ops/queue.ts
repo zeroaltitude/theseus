@@ -43,6 +43,9 @@ export interface QueueInput {
   records?: readonly TaskRecord[]
   /** `task.list`'s tasks: a failure the board holds no view of is still one to dismiss (issue 155). */
   tasks?: readonly TaskInfo[]
+  /** What waits for him, by the daemon's one list (`task.list`'s `needs`): a failure and a
+   *  question of the board's that it does not name wait no more. Absent (the past, an unread list), nothing is left out. */
+  needs?: Readonly<Record<string, unknown>>
   /** Under the time machine: the executions as they stood (the board holds no views then). */
   executions?: readonly ExecutionInfo[]
   /** The time machine shows the past (`world != null`). Absent, it is guessed from the views, as before the page passed it. */
@@ -78,6 +81,7 @@ function confirmKind(c: ConfirmRequest): ItemKind {
 export function queueOf(q: QueueInput): QueueItem[] {
   const title = q.titleOf ?? ((s: string) => s.slice(-6))
   const out: QueueItem[] = []
+  const waits = (id: string) => !q.needs || !!q.needs[id]
   const asked = new Set<string>()
   // An `owner_ask` is in the list too: its board view carries the choices, and it is a question, not an approval.
   const choosing = new Map(q.views.flatMap((v) => (v.kind === 'question' && v.question?.kind === 'ask' ? [[v.question.id, v] as const] : [])))
@@ -102,13 +106,13 @@ export function queueOf(q: QueueInput): QueueItem[] {
   }
   for (const v of q.views) {
     if (v.kind === 'question' && v.question) {
-      if (asked.has(v.question.id) || v.question.kind !== 'ask') continue
+      if (asked.has(v.question.id) || v.question.kind !== 'ask' || !waits(v.question.id)) continue
       asked.add(v.question.id)
       out.push({
         key: `q:${v.question.id}`, kind: 'question', since: v.attention.since_ms || v.question.asked_at_ms, owner: v.session_id ? title(v.session_id) : v.root,
         title: v.question.prompt, sessionId: v.session_id, expiresAt: v.question.expires_at_ms, view: v,
       })
-    } else if (isFailure(v) && v.attention.level === 'needs_you') {
+    } else if (isFailure(v) && v.attention.level === 'needs_you' && waits(v.id)) {
       out.push({
         key: `f:${v.id}`, kind: 'failure', since: v.attention.since_ms || v.state_since_ms, owner: fullName(v) || (v.session_id ? title(v.session_id) : v.id),
         title: v.report?.reason ?? v.attention.label ?? 'it failed', sessionId: v.session_id, view: v,
@@ -117,7 +121,7 @@ export function queueOf(q: QueueInput): QueueItem[] {
   }
   const viewed = new Set(q.views.map((v) => v.id))
   for (const t of q.past ? [] : q.tasks ?? []) {
-    if (viewed.has(t.execution_id) || !FAILED_EXEC.includes(t.state) || t.attention?.level !== 'needs_you') continue
+    if (viewed.has(t.execution_id) || !FAILED_EXEC.includes(t.state) || t.attention?.level !== 'needs_you' || !waits(t.execution_id)) continue
     out.push({
       key: `f:${t.execution_id}`, kind: 'failure', since: t.attention.since_ms || t.updated_at_ms, owner: fullName({ title: t.title ?? `task ${t.short}`, panel: t.panel }),
       title: t.ended_reason ?? t.attention.label ?? 'it failed', sessionId: t.task_id, task: t,

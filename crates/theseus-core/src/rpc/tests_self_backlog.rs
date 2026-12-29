@@ -876,6 +876,7 @@ mod base_reds_clear;
 mod infra;
 mod issues;
 mod refusals;
+mod settle;
 mod tree_gone;
 
 /// A `judge.report` row for `pack`: `failed` of `calls` in the last day.
