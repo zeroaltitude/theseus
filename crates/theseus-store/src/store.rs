@@ -72,7 +72,8 @@ pub struct StoreStats {
     /// (theseus-8ni): `verify_history` checks them after serving.
     #[serde(default)]
     pub history_bytes: u64,
-    /// The index was repaired at open: the last process did not close it.
+    /// The open walked the whole index to repair it: the last process did not
+    /// close it, and left no allocator state to take (`index::kept`).
     #[serde(default)]
     pub index_repaired: bool,
     /// How long open waited for the previous process to release the store

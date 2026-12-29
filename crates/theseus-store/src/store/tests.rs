@@ -1136,6 +1136,41 @@ fn a_checkpoint_for_close_is_durable_without_the_close() {
     assert_eq!(s.verified(), Some(mark));
 }
 
+/// An open after a kill needs no full repair of the index (build 313): a durable checkpoint keeps the allocator's state, so
+/// redb takes that instead of reading every page of the file, which was 111 s of a start for 2.3 GB on a cold disk.
+/// Killed right after a checkpoint, and with frames written since; after an open that followed a kill too, whose own
+/// first checkpoint must keep it again. What came after the checkpoint is replayed, as before.
+#[test]
+fn an_open_after_a_kill_does_not_walk_the_index() {
+    let dir = tempfile::tempdir().unwrap();
+    // Each round goes on from the store the last one's kill left; none is closed before the end.
+    let mut stores = vec![(open(dir.path()), dir)];
+    for tail in [0, 3, 5] {
+        let (s, dir) = stores.last().unwrap();
+        let write = |n: u64| {
+            for i in 0..n {
+                s.append(&[NewRecord::json(kinds::LEDGER, None, &i).unwrap()])
+                    .unwrap();
+            }
+        };
+        write(40);
+        let at = s.checkpoint().unwrap();
+        write(tail);
+        // The files as a kill leaves them: nothing closed.
+        let killed = tempfile::tempdir().unwrap();
+        copy_store(dir.path(), killed.path());
+        let next = open(killed.path());
+        let st = next.stats().unwrap();
+        assert_eq!(
+            (st.checkpoint, st.replayed_into_index, st.index_repaired),
+            (Some(at), tail, false),
+            "the tail alone is replayed, and the index is not walked"
+        );
+        assert_eq!(st.last_position, at + tail);
+        stores.push((next, killed));
+    }
+}
+
 /// The store's files, as they are now.
 fn copy_store(from: &Path, to: &Path) {
     std::fs::create_dir_all(to.join("wal")).unwrap();
