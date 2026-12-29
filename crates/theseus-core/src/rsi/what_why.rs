@@ -258,12 +258,13 @@ impl Core {
     }
 
     /// What the card that installs `merge` opens with: the lines of the change that very merge brought in. A build made to
-    /// leave a change out brought none in.
+    /// leave a change out brought none in, and it can come out as a merge that an earlier change made: the newest row says.
     pub(in crate::rsi) fn what_why_of_merge(&self, merge: &str) -> String {
         let made = || -> anyhow::Result<Option<Value>> {
             let rows = super::join::rows_of(&self.store, &super::join::BUILT)?.unwrap_or_default();
             let mut rows = rows.into_iter().rev().map(|r| r.data);
-            Ok(rows.find(|d| d["merge"] == merge && d["numbers"]["without"].is_null()))
+            let made = rows.find(|d| d["merge"] == merge);
+            Ok(made.filter(|d| d["numbers"]["without"].is_null()))
         };
         let made = made().unwrap_or_else(|e| {
             tracing::warn!(merge, error = %format!("{e:#}"), "the merge's What and Why were not read");

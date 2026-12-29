@@ -686,8 +686,7 @@ async fn an_install_card_opens_with_the_lines_of_its_own_merge() {
     assert!(core.what_why_of(&branch, &next).contains("second change"));
     assert_eq!(core.what_why_of(&branch, &"c".repeat(40)), NONE);
     assert_eq!(core.what_why_of_merge(&"c".repeat(40)), NONE);
-    // A build made to leave the change out is not the change.
-    let without = "d".repeat(40);
+    // A build made to leave a change out is not that change, nor the one whose merge it comes back to.
     core.rec(None)
         .record(&crate::fact::rsi_contribute::SelfContributed {
             item: "it".into(),
@@ -697,11 +696,11 @@ async fn an_install_card_opens_with_the_lines_of_its_own_merge() {
             cost_usd: 0.0,
             pull: None,
             fork: None,
-            merge: Some(without.clone()),
-            built: serde_json::json!({"without": head}),
+            merge: Some(merge.clone()),
+            built: serde_json::json!({"without": next}),
             done: false,
         });
-    assert_eq!(core.what_why_of_merge(&without), NONE);
+    assert_eq!(core.what_why_of_merge(&merge), NONE);
 }
 
 /// Only a commit the loop's own join row names, and that is main's head on the remote now.
