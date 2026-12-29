@@ -218,10 +218,7 @@ impl Side {
         ));
         let his = self.his_words_after(now);
         if let Some(words) = &his {
-            let words = named(&theseus_protocol::term::words::cut_marked(
-                words,
-                HIS_WORDS_SHOWN,
-            ));
+            let words = named(&crate::scrub::safe::head_marked(words, HIS_WORDS_SHOWN));
             out.push(format!(
                 "changed by your own words, added to what it is for: {words}"
             ));
