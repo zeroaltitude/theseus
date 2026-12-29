@@ -56,6 +56,17 @@ fn task(r: &Rig, id: &str) -> TaskRecord {
     crate::task_graph::get(&r.core.store, id).unwrap().unwrap()
 }
 
+/// The lines of the commit a fix was made from are the fix's own, by the row that ties the two.
+fn lines_followed(r: &Rig, v: &serde_json::Value, head: &str) {
+    assert_eq!(v["from"], head);
+    let (branch, fixed) = (v["branch"].as_str().unwrap(), v["head"].as_str().unwrap());
+    let opens = r.core.what_why_of(branch, fixed);
+    assert!(
+        opens.starts_with("What: It trims.\nWhy: You sleep."),
+        "{opens}"
+    );
+}
+
 /// The review asks for a fix: the fixer (the reviewer's profile) repairs it in the item's tree,
 /// the code commits it, the gate runs again, the builder's model accepts it, and the branch moves
 /// to the new head in `[self] repo`, never pushed (issue 53), with its tree closed. The next pass
@@ -103,13 +114,7 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     );
     let fixed = v["head"].as_str().unwrap().to_string();
     assert_ne!(fixed, head);
-    // The lines of the commit it was made from are its own, by the row that ties the two.
-    assert_eq!(v["from"], head.as_str());
-    let opens = r.core.what_why_of(&branch, &fixed);
-    assert!(
-        opens.starts_with("What: It trims.\nWhy: You sleep."),
-        "{opens}"
-    );
+    lines_followed(&r, &v, &head);
     let parent = git(
         &r.f.place.repo,
         &["rev-parse", &format!("refs/heads/{branch}^")],

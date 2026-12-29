@@ -204,12 +204,24 @@ pub fn asked(lines: Option<&Lines>) -> String {
     )
 }
 
+/// What is read of the change at `commit`, as a card opens; none where it cannot be read.
+fn opens_with(
+    commit: &str,
+    read: impl FnOnce() -> anyhow::Result<(Option<Lines>, Option<Said>)>,
+) -> String {
+    let (lines, said) = read().unwrap_or_else(|e| {
+        tracing::warn!(commit, error = %format!("{e:#}"), "the change's What and Why were not read");
+        (None, None)
+    });
+    opening(lines.as_ref(), said.as_ref())
+}
+
 impl Core {
     /// What a card about the commit `head` of `branch` opens with: the lines its builder gave with that very commit, and
     /// what the review that accepted it said of them. A branch's name is used again once it has merged, so a name alone
     /// finds nothing: what cannot be read, or tied to `head`, has none, and says so.
     pub(in crate::rsi) fn what_why_of(&self, branch: &str, head: &str) -> String {
-        self.opens_with(head, || {
+        opens_with(head, || {
             let row = |kind: &str, is: &dyn Fn(&Value) -> bool| -> anyhow::Result<Option<Value>> {
                 let rows = super::join::rows_of(&self.store, &[kind])?.unwrap_or_default();
                 let of = |d: &Value| d["branch"] == branch && is(d);
@@ -257,23 +269,11 @@ impl Core {
         if !branch.starts_with(handed::NAMED) {
             return self.what_why_of(branch, head);
         }
-        self.opens_with(merge, || {
+        opens_with(merge, || {
             let mut all = handed::Book::read(&self.store)?.handed.into_iter();
             let own = all.find(|h| h.merge.as_ref().is_some_and(|t| t.commit == merge));
             Ok((own.and_then(|h| h.offered.lines), None))
         })
-    }
-
-    fn opens_with(
-        &self,
-        commit: &str,
-        read: impl FnOnce() -> anyhow::Result<(Option<Lines>, Option<Said>)>,
-    ) -> String {
-        let (lines, said) = read().unwrap_or_else(|e| {
-            tracing::warn!(commit, error = %format!("{e:#}"), "the change's What and Why were not read");
-            (None, None)
-        });
-        opening(lines.as_ref(), said.as_ref())
     }
 }
 
