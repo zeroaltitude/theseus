@@ -170,6 +170,10 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
 ///   kind the head (the Discord binding's `notices::informs`).
 pub const ANNOUNCE_KEY: &str = "announce";
 
+/// A notice's own closed line, one line without the FYI, where the Discord binding folds it: for a
+/// note that stands in a card's place, whose fact is seen without a press.
+pub const CLOSED_KEY: &str = "closed";
+
 /// Set true on a post whose words are his plans or his calendar's: its receipt says where it went and not what it said.
 pub const PRIVATE_KEY: &str = "private";
 

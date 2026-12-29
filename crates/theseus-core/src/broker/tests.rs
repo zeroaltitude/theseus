@@ -596,3 +596,50 @@ fn a_granted_key_is_notify_and_an_aws_session_keeps_its_line() {
     }
     assert_eq!(br.posture_of(&session).0, Posture::Approve);
 }
+
+/// Runs that start at once: one takes a one-run grant, whatever the threads do.
+#[test]
+fn a_one_run_grant_is_taken_by_one_of_many_runs_at_once() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().canonicalize().unwrap().join("lantern");
+    std::fs::write(&file, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let argv = [file.display().to_string()];
+    let broker = Broker::new(&BrokerConfig::default(), SecretBoard::empty(), None);
+    for i in 0..200 {
+        let g = OnceGrant {
+            session: "ses".into(),
+            turn: "msg".into(),
+            file: file.clone(),
+            variable: "LANTERN_TOKEN".into(),
+            handle: format!("{ONCE_HANDLE}{i}"),
+            vault: Default::default(),
+            judged: Default::default(),
+        };
+        broker.grant_once(g, Secret::new("INVENTED-VALUE-1".into()));
+        let gate = std::sync::Barrier::new(4);
+        let given: usize = std::thread::scope(|s| {
+            let runs: Vec<_> = (0..4)
+                .map(|_| {
+                    s.spawn(|| {
+                        let run = OnceRun {
+                            argv: &argv,
+                            cwd: d.path(),
+                            job_path: None,
+                            ran_at: Posture::Notify,
+                            background: false,
+                            correlation_id: "act",
+                            judge: &|_| None,
+                        };
+                        let mut out = ForJob::default();
+                        gate.wait();
+                        broker.once_for_job(("ses", "msg"), &run, &mut out);
+                        out.env.len()
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|r| r.join().unwrap()).sum()
+        });
+        assert_eq!(given, 1, "round {i}");
+    }
+}

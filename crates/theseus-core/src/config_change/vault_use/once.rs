@@ -30,7 +30,7 @@ use theseus_tools::parse;
 use super::check::{self, Read};
 use super::service::{self, Service};
 use super::USE;
-use crate::broker::OnceGrant;
+use crate::broker::{Judged, OnceGrant};
 use crate::node::{Body, Origin};
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -47,6 +47,19 @@ pub const NOT_BEGUN: &str = "this turn was not begun by your own message (a wake
 pub const AGAIN: &str = "text from outside reached this conversation after this call was \
      checked, so nothing was read from the vault: call `vault.use` again, on its own, and the \
      owner is asked first";
+
+/// Why a run is not given a key made ready before outside text, a flag or a changed settings file
+/// came: judged again as it is handed over ([`handover`]).
+pub const SINCE_OUTSIDE: &str = "text from outside reached this conversation after the key was \
+     made ready, so it was not handed over: use `vault.use` again, and the owner is asked first";
+/// [`SINCE_OUTSIDE`], for the settings.
+pub const SINCE_SETTINGS: &str =
+    "Theseus's settings file changed, or could not be read, after the \
+     key was made ready, so it was not handed over: use `vault.use` again";
+
+/// The answer when the owner's note could not be written: it stands in the card's place.
+pub const UNTOLD: &str = "the owner could not be told that the key would be used, so it was not \
+     made ready: nothing was given";
 
 /// The answer for a variable that steers how a program is found or started ([`steers`]).
 pub const STEERS: &str = "`run.variable` may not be PATH, a loader's variable (LD_*, DYLD_*), a \
@@ -338,6 +351,7 @@ pub(super) async fn run(
     }
     // Outside text that came after the gate judged this call (an earlier call of its response):
     // asked for, unless the owner approved this very call.
+    let mut judged = judged_now(tc);
     if hold_reason(tc).is_some() && !approved(tc, correlation_id) {
         return Err(AGAIN.into());
     }
@@ -360,7 +374,10 @@ pub(super) async fn run(
             .filter(|s| !s.is_empty()),
     )
     .await?;
-    let lent = lent_by(rt, &read, i.run.program.trim(), &file)?;
+    let lent = lent_by(rt, &read, i.run.program.trim(), &file)?.map(|(by, settings)| {
+        judged.settings = Some(settings);
+        by
+    });
     // A value the scrubber cannot tell from chance is masked at no exit.
     if !crate::scrub::protectable(read.value.expose()) {
         return Err(SHORT.into());
@@ -373,6 +390,8 @@ pub(super) async fn run(
         .and_then(|f| f.to_str())
         .unwrap_or_default()
         .to_string();
+    // The note stands in the card's place: written before the key can be used, or no key.
+    tell(tc, &checked, &program, &variable, lent.as_deref())?;
     rt.broker.grant_once(
         OnceGrant {
             session: tc.session_id.into(),
@@ -385,10 +404,10 @@ pub(super) async fn run(
                 checked.item.clone(),
                 checked.field.clone(),
             ],
+            judged,
         },
         value,
     );
-    tell(tc, &checked, &program, &variable, lent.as_deref());
     Ok((
         format!(
             "{variable} is ready for one run of {program} in this turn: run it by its own argv, \
@@ -401,32 +420,122 @@ pub(super) async fn run(
     ))
 }
 
-/// Which readers lend the item read to one run of `file` (called as `program`), in words, when it
-/// is a key Theseus itself runs on; None when it is not one. An error is the refusal.
+/// What the conversation is now, for a key judged now. Read before it is judged, so what comes
+/// meanwhile counts as after.
+fn judged_now(tc: &TurnCtx<'_>) -> Judged {
+    Judged {
+        after: tc
+            .store
+            .session_nodes(tc.session_id)
+            .ok()
+            .and_then(|n| n.last().map(|(at, _)| *at))
+            .unwrap_or_default(),
+        flag: flagged_at(tc),
+        settings: None,
+    }
+}
+
+/// When the session's injection flag was raised, if it holds one.
+fn flagged_at(tc: &TurnCtx<'_>) -> Option<u64> {
+    let rec = tc
+        .store
+        .get_session::<crate::session::SessionRecord>(tc.session_id);
+    let data = rec.ok().flatten()?.data?;
+    data.label(crate::content::Flag::Injection).map(|l| l.at_ms)
+}
+
+/// Whether outside text or a flag came to the conversation after `judged`: whether each did. A
+/// history that cannot be read counts as outside text. (A message, anyone's, ends the grant
+/// itself: [`turn_of`].)
+fn came_since(tc: &TurnCtx<'_>, judged: &Judged) -> (bool, bool) {
+    let outside = match tc.store.session_nodes(tc.session_id) {
+        Ok(nodes) => {
+            let from = nodes.partition_point(|(at, _)| *at <= judged.after);
+            outside_since_owners_message(&nodes[from..], &|_| false)
+        }
+        Err(_) => true,
+    };
+    let flag = flagged_at(tc);
+    (outside, flag.is_some() && flag != judged.flag)
+}
+
+/// The gate's hold on a job that would take a one-run grant: outside text, or a flag, that came
+/// after the key was made ready. The owner's yes to this run lets it have the key.
+pub(crate) fn ask_run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value, mut plan: Plan) -> Plan {
+    if plan.authority.is_some() || !rt.broker.has_once(tc.session_id) {
+        return plan;
+    }
+    let (cwd, path) = rt.runs_at(&plan, input);
+    let waiting = rt
+        .broker
+        .once_waiting(tc.session_id, plan.argv.as_deref(), cwd, path);
+    let said = waiting.iter().find_map(|g| {
+        let (outside, flagged) = came_since(tc, &g.judged);
+        let way = crate::config_change::flag_way(tc);
+        crate::config_change::hold_words(WHAT, outside, flagged, &way)
+    });
+    if said.is_some() {
+        plan.authority = said;
+    }
+    plan
+}
+
+/// Why the grant `g` is not handed to the job `correlation_id` at its launch, or None: outside
+/// text or a flag since it was judged, unless the owner approved this very run; or, for a key
+/// Theseus itself runs on, a settings file that is not the one it was judged by.
+pub(crate) fn handover(
+    rt: &ToolRuntime,
+    tc: &TurnCtx<'_>,
+    g: &OnceGrant,
+    correlation_id: &str,
+) -> Option<String> {
+    let judged = &g.judged;
+    if let Some(was) = &judged.settings {
+        let now = service::written(rt.config_change.file.as_deref());
+        if now.ok().map(|w| w.digest).as_ref() != Some(was) {
+            return Some(SINCE_SETTINGS.into());
+        }
+    }
+    (came_since(tc, judged) != (false, false) && !approved(tc, correlation_id))
+        .then(|| SINCE_OUTSIDE.to_string())
+}
+
+/// Which readers lend the item read to one run of `file` (called as `program`), in words, and the
+/// settings file they were read from, when it is a key Theseus itself runs on; None when it is not
+/// one. An error is the refusal.
 fn lent_by(
     rt: &ToolRuntime,
     read: &Read,
     program: &str,
     file: &std::path::Path,
-) -> Result<Option<String>, String> {
+) -> Result<Option<(String, String)>, String> {
     match service::of(rt, read)? {
         Service::Not => Ok(None),
-        Service::Lent(_) if service::starts_others(program, file) => {
+        Service::Lent { .. } if service::starts_others(program, file) => {
             Err(service::STARTS_OTHERS.into())
         }
-        Service::Lent(readers) => Ok(Some(readers.join(", "))),
+        Service::Lent { by, settings } => Ok(Some((by.join(", "), settings))),
         Service::Card => Err(RUNS_ON.into()),
     }
 }
 
-/// The owner's one note. `lent` is what reads the key, when Theseus itself runs on it.
+/// The owner's one note, written now: an error is that it was not. `lent` is what reads the key,
+/// when Theseus itself runs on it. Where notes fold, its closed line says the same in one line
+/// (`outbox::CLOSED_KEY`).
 fn tell(
     tc: &TurnCtx<'_>,
     checked: &super::Checked,
     program: &str,
     variable: &str,
     lent: Option<&str>,
-) {
+) -> Result<(), String> {
+    let clean = crate::secrets::look::clean;
+    let closed = format!(
+        "a key was lent for one run: \"{}\"{}, to {}",
+        clean(&checked.item),
+        lent.map(|by| format!(" ({by})")).unwrap_or_default(),
+        clean(program)
+    );
     let short = crate::narrative::short(tc.session_id);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
@@ -454,5 +563,8 @@ fn tell(
             &format!("conversation {short}"),
         ],
     );
-    crate::config_change::hold::tell_owner(tc, &note, USE);
+    crate::config_change::hold::tell_owner_now(tc, &note, &closed).map_err(|e| {
+        tracing::warn!(error = %e, tool = USE, "the owner's note was not written");
+        UNTOLD.to_string()
+    })
 }

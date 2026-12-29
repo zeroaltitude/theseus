@@ -339,6 +339,20 @@ pub(crate) fn tell(holds: &Holds, tc: &TurnCtx<'_>, freeze: bool, name: &str) {
     );
 }
 
+/// One note to the owner alone that a call may not go on without, written in a frame of its own
+/// before this returns. `closed` is its line where notes fold.
+pub(crate) fn tell_owner_now(tc: &TurnCtx<'_>, text: &str, closed: &str) -> Result<(), String> {
+    let body = json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false,
+                      crate::outbox::CLOSED_KEY: closed});
+    let (post, records) = tc
+        .outbox
+        .stage_to_operator(Some(tc.session_id), body)
+        .map_err(|e| format!("{e:#}"))?;
+    tc.store.append(&records).map_err(|e| format!("{e:#}"))?;
+    tc.posts.lock().unwrap().push(post);
+    Ok(())
+}
+
 /// One note to the owner alone, riding the turn's next frame; never a node of the session. A note
 /// that cannot be staged is logged by the tool's name, and the call goes on.
 pub(crate) fn tell_owner(tc: &TurnCtx<'_>, text: &str, tool: &str) {

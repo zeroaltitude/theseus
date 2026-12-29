@@ -11,7 +11,10 @@
 //!   of their own. So a run his approval let go still takes it, and once a later message (his, a
 //!   wake's, a task's report) is in the session, the next call of the session ends it
 //!   ([`Broker::once_turn`]); a run of another turn gets nothing.
-//! - A run in the background is not given it: its row says why.
+//! - A run in the background is not given it: its row says why. Nor is one the caller judges the
+//!   key should not go to any more ([`OnceRun::judge`], from what the grant was [`Judged`] on).
+//! - A run that takes one is launched as the very path matched here (`ForJob::launch`), so the
+//!   kernel does not search the PATH again and pass over a file this process may not execute.
 //! - What a run given a value printed is scrubbed of it before its result is kept
 //!   ([`Broker::scrub_once`]), so the stored result holds the scrubber's marker after a restart.
 
@@ -21,7 +24,7 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use super::{resolve, Broker, ForJob, Grant};
+use super::{resolve, resolved, Broker, ForJob, Grant};
 use crate::policy::Posture;
 use crate::secrets::Secret;
 
@@ -41,6 +44,19 @@ pub struct OnceGrant {
     pub handle: String,
     /// The vault, the item and the field, as the vault listed them.
     pub vault: [String; 3],
+    /// What the conversation and the settings were when the key was judged.
+    pub judged: Judged,
+}
+
+/// What a one-run grant was judged on, to be judged again when it is handed over.
+#[derive(Debug, Clone, Default)]
+pub struct Judged {
+    /// The transcript's last position then: what came after it was not judged.
+    pub after: u64,
+    /// When the session's injection flag was raised, if it held one.
+    pub flag: Option<u64>,
+    /// For a key Theseus itself runs on, the settings file as it was read (its digest).
+    pub settings: Option<String>,
 }
 
 impl OnceGrant {
@@ -61,8 +77,11 @@ impl OnceGrant {
     }
 }
 
+/// Why a one-run grant is not to be handed over now, or None.
+pub type JudgeOnce<'a> = &'a (dyn Fn(&OnceGrant) -> Option<String> + Sync);
+
 /// A job's facts a one-run grant is matched against, as `for_job_of` takes them: its argv, where it runs and on what PATH, the posture it ran at, whether it
-/// runs in the background, and its correlation id.
+/// runs in the background, its correlation id, and what judges the grant again.
 #[derive(Clone, Copy)]
 pub struct OnceRun<'a> {
     pub argv: &'a [String],
@@ -71,6 +90,55 @@ pub struct OnceRun<'a> {
     pub ran_at: Posture,
     pub background: bool,
     pub correlation_id: &'a str,
+    pub judge: JudgeOnce<'a>,
+}
+
+/// The one-run grants a run takes, and the path that launches the file they name.
+struct Taken {
+    grants: Vec<OnceGrant>,
+    launch: PathBuf,
+}
+
+/// The one-run grants of `live` that a run of `argv` takes, or why one is not taken (None when
+/// the run names none of them).
+fn matched(
+    live: &[&OnceGrant],
+    argv: &[String],
+    cwd: &Path,
+    job_path: Option<&str>,
+) -> Result<Taken, Option<String>> {
+    let first = argv.first().ok_or(None)?;
+    if let Some((launch, file)) = resolved(first, job_path, cwd, false) {
+        let grants: Vec<OnceGrant> = live
+            .iter()
+            .filter(|o| o.file == file)
+            .map(|o| (*o).clone())
+            .collect();
+        if !grants.is_empty() {
+            return Ok(Taken { grants, launch });
+        }
+    }
+    // Its program named in another's arguments: a shell's script, an interpreter's, or a wrapper
+    // running it.
+    let words: Vec<&str> = argv[1..]
+        .iter()
+        .flat_map(|a| a.split(|c: char| c.is_whitespace() || c == '='))
+        .collect();
+    Err(live
+        .iter()
+        .find(|o| {
+            words.iter().any(|w| {
+                Path::new(w).file_name().and_then(|f| f.to_str()) == Some(o.program().as_str())
+            })
+        })
+        .map(|o| {
+            format!(
+                "{} got no {}: it is run by `{first}`, not by its own argv, and a program \
+                 that runs others would hand the variable to each of them",
+                o.program(),
+                o.variable
+            )
+        }))
 }
 
 /// The broker's one-run grants: the live ones, what each job was given, and each handle's names.
@@ -162,60 +230,50 @@ impl Broker {
             .retain(|o| o.session != session || o.turn == turn);
     }
 
-    /// The live grants of the session (and the turn, when given) that a run of `argv` takes, or
-    /// why one is not taken (None when the run names none of them).
-    fn once_taken(
+    /// The live grants of `turn` of `session` that a run of `argv` takes, taken: found and removed
+    /// under one lock, so no two runs take one. Or why one is not taken.
+    fn once_take(
         &self,
-        (session, turn): (&str, Option<&str>),
+        (session, turn): (&str, &str),
         argv: &[String],
         cwd: &Path,
         job_path: Option<&str>,
-    ) -> Result<Vec<OnceGrant>, Option<String>> {
-        let live: Vec<OnceGrant> = self
-            .once
-            .live
-            .lock()
-            .unwrap()
+    ) -> Result<Taken, Option<String>> {
+        let mut live = self.once.live.lock().unwrap();
+        let mine: Vec<&OnceGrant> = live
             .iter()
-            .filter(|o| o.session == session && turn.is_none_or(|t| o.turn == t))
-            .cloned()
+            .filter(|o| o.session == session && o.turn == turn)
             .collect();
-        let first = argv.first().ok_or(None)?;
-        let ran = resolve(first, job_path, cwd, false);
-        let mine: Vec<OnceGrant> = live
-            .iter()
-            .filter(|o| ran.as_ref() == Some(&o.file))
-            .cloned()
-            .collect();
-        if mine.is_empty() {
-            // Its program named in another's arguments: a shell's script, an interpreter's, or
-            // a wrapper running it.
-            let words: Vec<&str> = argv[1..]
+        let taken = matched(&mine, argv, cwd, job_path)?;
+        live.retain(|o| {
+            !taken
+                .grants
                 .iter()
-                .flat_map(|a| a.split(|c: char| c.is_whitespace() || c == '='))
-                .collect();
-            return Err(live
-                .iter()
-                .find(|o| {
-                    words.iter().any(|w| {
-                        Path::new(w).file_name().and_then(|f| f.to_str())
-                            == Some(o.program().as_str())
-                    })
-                })
-                .map(|o| {
-                    format!(
-                        "{} got no {}: it is run by `{first}`, not by its own argv, and a program \
-                         that runs others would hand the variable to each of them",
-                        o.program(),
-                        o.variable
-                    )
-                }));
-        }
-        Ok(mine)
+                .any(|t| t.handle == o.handle && t.variable == o.variable)
+        });
+        Ok(taken)
     }
 
-    /// What a run of `argv` in `session` would be given by a one-run grant, for the gate: the
-    /// session's live grants are its current turn's ([`Broker::once_turn`]).
+    /// The session's live one-run grants that a run of `argv` would take, for the gate: they are
+    /// its current turn's ([`Broker::once_turn`]).
+    pub fn once_waiting(
+        &self,
+        session: &str,
+        argv: Option<&[String]>,
+        cwd: &Path,
+        job_path: Option<&str>,
+    ) -> Vec<OnceGrant> {
+        let live = self.once.live.lock().unwrap();
+        let mine: Vec<&OnceGrant> = live.iter().filter(|o| o.session == session).collect();
+        if mine.is_empty() {
+            return Vec::new();
+        }
+        argv.and_then(|a| matched(&mine, a, cwd, job_path).ok())
+            .map(|t| t.grants)
+            .unwrap_or_default()
+    }
+
+    /// What a run of `argv` in `session` would be given by a one-run grant, for the gate.
     pub fn once_at_gate(
         &self,
         session: &str,
@@ -223,14 +281,15 @@ impl Broker {
         cwd: &Path,
         job_path: Option<&str>,
     ) -> Vec<Grant> {
-        argv.and_then(|a| self.once_taken((session, None), a, cwd, job_path).ok())
-            .map(|m| m.iter().map(OnceGrant::grant).collect())
-            .unwrap_or_default()
+        self.once_waiting(session, argv, cwd, job_path)
+            .iter()
+            .map(OnceGrant::grant)
+            .collect()
     }
 
     /// Give the job `run` the one-run grants of `turn` its run takes, into `out`; each is
-    /// taken, given or not. A run in the background, or at a looser posture than the grant's,
-    /// is not given it, and the row says why.
+    /// taken, given or not. A run in the background, at a looser posture than the grant's, or
+    /// one `run.judge` says no to is not given it, and the row says why.
     pub fn once_for_job(&self, turn: (&str, &str), run: &OnceRun<'_>, out: &mut ForJob) {
         let OnceRun {
             argv,
@@ -239,8 +298,9 @@ impl Broker {
             ran_at,
             background,
             correlation_id,
+            judge,
         } = *run;
-        let taken = match self.once_taken((turn.0, Some(turn.1)), argv, cwd, job_path) {
+        let taken = match self.once_take(turn, argv, cwd, job_path) {
             Ok(t) => t,
             Err(note) => {
                 if out.indirect.is_none() {
@@ -249,12 +309,7 @@ impl Broker {
                 return;
             }
         };
-        self.once.live.lock().unwrap().retain(|o| {
-            !taken
-                .iter()
-                .any(|t| t.handle == o.handle && t.variable == o.variable)
-        });
-        for o in taken {
+        for o in taken.grants {
             let grant = o.grant();
             let (posture, _) = self.posture_of(&o.handle);
             let withheld = if background {
@@ -269,6 +324,8 @@ impl Broker {
                     posture.as_str(),
                     ran_at.as_str()
                 ))
+            } else if let Some(why) = judge(&o) {
+                Some(why)
             } else {
                 match self.board.get(&o.handle) {
                     Some(v) => {
@@ -289,6 +346,10 @@ impl Broker {
                         .or_default()
                         .push((o.variable.clone(), o.handle.clone()));
                     self.count(&grant);
+                    // A path in `argv[0]` is one file already.
+                    if argv.first().is_some_and(|a| !a.contains('/')) {
+                        out.launch = Some(taken.launch.clone());
+                    }
                     out.git_pinned |= matches!(grant.to.as_str(), "git" | "gh");
                     out.granted.push(grant);
                 }

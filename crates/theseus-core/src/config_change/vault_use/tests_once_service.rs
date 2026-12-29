@@ -17,8 +17,8 @@ use crate::secrets::look::tests::logged;
 use crate::secrets::Secret;
 
 /// The item the run form names, as a `[secrets]` reference.
-const ITEM: &str = "op://Harbor/Lantern key/credential";
-const ELSEWHERE: &str = "op://Dock/Other/credential";
+pub(super) const ITEM: &str = "op://Harbor/Lantern key/credential";
+pub(super) const ELSEWHERE: &str = "op://Dock/Other/credential";
 
 /// A `[providers]` table for a made-up provider that reads `secret`.
 fn provider(c: &mut crate::Config, secret: &str) {
@@ -32,7 +32,7 @@ fn provider(c: &mut crate::Config, secret: &str) {
 
 /// A rig whose secret `key` is read from the item, and is on the board as it is while Theseus
 /// runs on it.
-fn rig_read(body: &str, tweak: impl Fn(&mut crate::Config) + Send + 'static) -> Once {
+pub(super) fn rig_read(body: &str, tweak: impl Fn(&mut crate::Config) + Send + 'static) -> Once {
     let o = rig_once_with(OutsideMode::default(), body, move |c| {
         c.secrets.insert("key".into(), ITEM.into());
         tweak(c);
@@ -41,12 +41,12 @@ fn rig_read(body: &str, tweak: impl Fn(&mut crate::Config) + Send + 'static) -> 
     o
 }
 
-fn hold(o: &Once, name: &str, value: &str) {
+pub(super) fn hold(o: &Once, name: &str, value: &str) {
     o.r.core.secrets.hold(name, Secret::new(value.into()));
 }
 
 /// The form and then the run, in one turn: the form's result.
-async fn lend(o: &Once) -> (String, ResultStatus, String) {
+pub(super) async fn lend(o: &Once) -> (String, ResultStatus, String) {
     let sid = o.r.session();
     let steps = vec![("vault_use", run_call("./call_lantern.sh")), script_run()];
     o.r.steps(&sid, steps).await;
@@ -55,7 +55,7 @@ async fn lend(o: &Once) -> (String, ResultStatus, String) {
 }
 
 /// The item was refused in the card's words, and nothing was held, told or given.
-async fn refused(o: &Once, what: &str) {
+pub(super) async fn refused(o: &Once, what: &str) {
     let (_, status, text) = lend(o).await;
     assert_eq!(status, ResultStatus::Error, "{what}: {text}");
     assert!(text.contains(RUNS_ON_WORDS), "{what}: {text}");
@@ -102,6 +102,16 @@ async fn a_listed_key_is_lent_with_a_note_and_no_card() {
             assert!(told[0].contains(part), "{kind}: {part} in {}", told[0]);
         }
         assert_eq!(r.rows("secret.granted").len(), 1, "{kind}");
+        let open = r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+        let closed = open.iter().find_map(|a| {
+            let said = crate::outbox::body_of(a)["closed"].as_str();
+            said.map(str::to_string)
+        });
+        assert_eq!(
+            closed.unwrap_or_default(),
+            format!("a key was lent for one run: \"Lantern key\" ({kind}), to {SCRIPT}"),
+            "{kind}: the line where notes fold"
+        );
         assert!(!exits(r, &sid).contains(VALUE), "{kind}: the value left");
     }
 }

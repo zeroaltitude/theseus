@@ -178,6 +178,13 @@ pub const OP_TOKEN_HANDLE: &str = "1password-service-account-token";
 /// The name the token file's own value is held under when it is not the token in use.
 pub const OP_TOKEN_FILE_HANDLE: &str = "1password-service-account-token-file";
 
+/// Whether `name` is one a value is held under at run time: the vault session's own two, or a
+/// `<kind>:<which>` (`mcp-oauth:…`, `aws-secret:…`). A `[secrets]` entry written with such a name
+/// does not make the value held there its own.
+pub(crate) fn runtime_handle(name: &str) -> bool {
+    name == OP_TOKEN_HANDLE || name == OP_TOKEN_FILE_HANDLE || name.contains(':')
+}
+
 /// [`OpReader::hold_token_on`], for a token at hand: an empty one is not held.
 pub(crate) fn hold_token(board: &SecretBoard, token: &Secret) {
     if !token.expose().trim().is_empty() {

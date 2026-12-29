@@ -4,6 +4,7 @@
 //! written. Split from `toolrun.rs` (theseus-5gw9).
 
 use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
@@ -721,6 +722,9 @@ impl ToolRuntime {
             ran_at,
             background,
             correlation_id,
+            judge: &|g| {
+                crate::config_change::vault_use::once::handover(self, tc, g, correlation_id)
+            },
         };
         if sudo.is_none() {
             self.broker
@@ -775,7 +779,7 @@ impl ToolRuntime {
             correlation_id: correlation_id.into(),
             deadline_ms: spec.timeout_secs * 1000,
             notify_socket: self.notify_socket.clone(),
-            argv: spec.argv.clone(),
+            argv: launched_as(&spec.argv, brokered.launch.as_deref()),
             cwd: Some(spec.cwd.clone()),
             env,
             umask: theseus_kernel::umask::operator(),
@@ -1616,6 +1620,36 @@ fn still_running(name: &str, waited: Duration, timeout_secs: u64) -> String {
          job_stop it; its result also arrives by itself when it ends.",
         waited.as_secs()
     )
+}
+
+impl ToolRuntime {
+    /// Where the job `plan` describes would run, and on what PATH, as the gate reads both.
+    pub(crate) fn runs_at<'a>(
+        &'a self,
+        plan: &'a theseus_tools::Plan,
+        input: &'a Value,
+    ) -> (&'a Path, Option<&'a str>) {
+        let cwd = plan
+            .resources
+            .iter()
+            .find(|r| r.access == theseus_tools::Access::Exec)
+            .map_or(self.ctx.cwd.as_path(), |r| r.path.as_path());
+        let path = input
+            .pointer("/env/PATH")
+            .and_then(Value::as_str)
+            .or_else(|| self.proc_path());
+        (cwd, path)
+    }
+}
+
+/// A job's argv as it is launched: its program by `path` when a one-run grant was matched to the
+/// file there (`ForJob::launch`), else as the call wrote it.
+fn launched_as(argv: &[String], path: Option<&Path>) -> Vec<String> {
+    let mut argv = argv.to_vec();
+    if let (Some(first), Some(path)) = (argv.first_mut(), path.and_then(Path::to_str)) {
+        *first = path.to_string();
+    }
+    argv
 }
 
 #[cfg(test)]

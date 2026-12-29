@@ -51,6 +51,8 @@ mod tests_once;
 #[cfg(test)]
 mod tests_once_exits;
 #[cfg(test)]
+mod tests_once_handover;
+#[cfg(test)]
 mod tests_once_owner;
 #[cfg(test)]
 mod tests_once_service;

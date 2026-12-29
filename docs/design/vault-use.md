@@ -76,7 +76,8 @@ second proof, nothing written to the settings, no restart. The model makes two c
 1. **The program** is resolved when the form is called: a bare name on the daemon's PATH (absolute directories only), as a
    configured grant's is, or a path with a `/` in the turn's working directory, to its canonical file. What it does with the variable is the
    program's own. The grant is to that path, not to the file's contents: a file put at the same path before the
-   run takes it.
+   run takes it. A run by a bare name is launched as the very path it was matched to, never by a second search of the
+   PATH: if the kernel cannot start that file the run fails, and no other file of its name gets the key.
 2. **The variable** may not be one that steers how a program is found, loaded or started, or one Theseus keeps for itself:
    `PATH`, a loader's (`LD_*`, `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`), and Theseus's own (`THESEUS*`). A key's own name (`VENDOR_TOKEN`, `API_KEY`) is what the form is for.
 3. **The item** is found, its reference built and read once, as for the card (steps 1 to 4 above); the value is kept for
@@ -109,9 +110,17 @@ second proof, nothing written to the settings, no restart. The model makes two c
    next. It ends when a run takes it; when its turn ends, unless a run of that program's file waits on the owner's answer
    (the continuation his answer begins may still take it); and when any later occasion begins in that session (a message,
    a wake, a task's report, a job that ended), before any call that occasion resumes runs. A run in the background is not given it, and its `secret.withheld` row says
-   why. The gate holds the run at no looser a posture than notify, as a configured grant's.
+   why.
+   **The key is judged again when it is handed over**: the grant keeps the transcript's place and the injection flag as
+   they were when the key was judged. A run that would take it after newer outside text, or a newer flag, is asked at the
+   gate, and the owner's yes to that run lets it have the key; if they came between the gate and the launch, or the run is a
+   step of a batch, the key is taken back and the run goes on without it, its row saying why. The owner's yes to the form
+   itself covers only what was there before it. The gate holds the run at no looser a posture than notify, as a configured grant's.
 8. **What a completed run printed is also replaced by the scrubber's marker in its stored result** (`Broker::scrub_once`).
-9. **The owner is told** in one FYI note that the item was made ready for one run: the item, the field and the vault as the
+9. **The owner is told** first, in one FYI note written to the store before the key can be used (it cannot be written: no
+   key). Written is not delivered: Discord may still be away or refuse it, and then it waits in the outbox. Where notes fold
+   (`steps = "folded"`), its closed line says that a key was lent, the item (and what of Theseus's reads it) and the program
+   (`outbox::CLOSED_KEY`). The note says that the item was made ready for one run: the item, the field and the vault as the
    vault listed them, the program's file name, the variable and the conversation's short id, never the model's words; that
    nothing was written to the settings, and that Theseus remembers the items it has used, by name, to keep masking their
    current values.
@@ -143,6 +152,14 @@ be lent is a **positive list of settings** (`service::lent_as`), not a list of w
 - **Only the very value the listed setting reads now is lent**: the field's value must equal the one the board holds for it.
   Another field of the item keeps the card, and so does a key changed in the vault since it was last read, a key not read
   yet, and a note of which the setting reads one line (`#label`).
+- **A settings file that cannot be read or parsed keeps the card**, since it may give the key to something else. A daemon
+  with no settings file is judged by its running settings. A file that changed between the form and the launch, in any way,
+  takes the key back.
+- **A name is not a value.** Only a name the running settings have can show that a listed setting uses the value; one written
+  in the file alone has read nothing yet. A value held at run time keeps the card even when a `[secrets]` entry is written
+  with its handle (`secrets::runtime_handle`: the vault session's two names, and any with a `:`).
+- **A setting that says the same word is a reader**, unless it names a provider or a model and never a secret
+  (`service::names_none`): unsure, it keeps the card.
 - **Not to a shell, an interpreter or a program that starts others**, named as the program itself (`service::starts_others`).
   This is a rule, not a wall: a script may start what it likes.
 - Everything else in this section holds as for any item: who may, the ask after outside text, one run, the masking.

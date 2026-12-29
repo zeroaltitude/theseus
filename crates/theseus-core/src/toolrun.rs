@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use theseus_kernel::job::{spawn_detached, spawn_detached_fed, WrapperArgs};
 use theseus_kernel::{Accepted, Action, Completion, Outcome, Proposal, RetryClass, Spool};
 use theseus_protocol::{ConfirmRequest, GateRecord, GateResult, PolicyNotified};
-use theseus_tools::{Access, Backend, Plan, Registry, Retry, Tool, ToolClass, ToolCtx};
+use theseus_tools::{Backend, Plan, Registry, Retry, Tool, ToolClass, ToolCtx};
 
 use crate::broker::Broker;
 use crate::fact;
@@ -767,15 +767,7 @@ impl ToolRuntime {
         if terminal || tool == crate::sudo::TOOL {
             return d;
         }
-        let cwd = plan
-            .resources
-            .iter()
-            .find(|r| r.access == Access::Exec)
-            .map_or(self.ctx.cwd.as_path(), |r| r.path.as_path());
-        let path = input
-            .pointer("/env/PATH")
-            .and_then(Value::as_str)
-            .or_else(|| self.proc_path());
+        let (cwd, path) = self.runs_at(plan, input);
         let mut grants = self.broker.at_gate(tool, plan.argv.as_deref(), cwd, path);
         // A one-run grant of the call's session, whose earlier turns' grants have ended (issue 64).
         if let Some(session) = session {
@@ -1360,6 +1352,9 @@ impl ToolRuntime {
             .and_then(|t| self.routines.grant_for(tc.kernel, tc.store, t));
         // A one-run grant ends with its turn: a later turn's call finds none (issue 64).
         crate::config_change::vault_use::once::end_other_turns(self, tc);
+        // And a run that would take one asks when outside text came since it was made ready.
+        let planned = planned
+            .map(|p| crate::config_change::vault_use::once::ask_run(self, tc, &call.input, p));
         // A GitHub act's pull request's author, which its grant and its offer name (issue 92).
         self.github_author(tc, tool, &call.input).await;
         let at = order::At {
