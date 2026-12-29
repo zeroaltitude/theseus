@@ -324,18 +324,15 @@ it starts it, with no yes of his, and may do so after reading a page: a run reti
 any words of his about it. So when the conversation holds outside text, the judge reads of a run only what it is for, and
 only where the records prove that to be his own word: he started the run himself at the terminal or the web page, or its
 objective is the message of his that its arrangement quotes for it. Where any run it must read has a goal that a model
-worded, or that a page gave, the card asks. What is left: his
-words, read alone, surely fit the one live run named, and he meant something that is not a live run here. Then his own
-words are on the wrong task of his, he is told, and Undo takes them back.
+worded, or that a page gave, the card asks.
 
-*Still open.* A run the model starts counts as the owner's (`task.rs`, `graph_record`), but the model writes its lines of what
-done means, and its objective too when no `objective` piece gives one, or the piece may quote text from outside. So a model
-swayed by older outside text could start a run worded to fit whatever he says next, and the judge would read those words. He
-is told of the start and of the change, and Undo takes the change back; nothing stops it before it applies.
+*What is left.* His words, read alone, surely fit the one live run named, and he meant something that is not a live run
+here. Then his own words are on the wrong task of his, he is told, and Undo takes them back.
 
 *What still asks.* A message about another task, or one the judgment is not sure of (a question, a forwarded or pasted
-instruction); outside text read since the exchange opened; after older outside text, a run whose goal is not his own word; any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it
-narrows; a pause or a resume through this tool; a budget; abandoning.
+instruction); outside text read since the exchange opened; after older outside text, a run whose goal is not his own word;
+any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it narrows; a pause or
+a resume through this tool; a budget; abandoning.
 
 **What a busy day costs on Discord** (10 tasks, 200 transitions): a thread costs one `GET` of its channel, one `POST`,
 one quiet notice and one `PATCH` rename, so 40 requests a day; the worst minute (ten tasks started in it) is ten of
