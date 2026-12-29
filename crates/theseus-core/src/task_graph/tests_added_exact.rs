@@ -119,6 +119,54 @@ async fn words_no_mask_can_hide_a_secret_in_are_left_out() {
     }
 }
 
+/// A short value is left out too where only the line shown has it (his line break became a space), and where it began in the
+/// goal as it was and ends in his words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_short_secret_the_notice_would_make_or_end_is_left_out() {
+    use crate::secrets::{Secret, SecretBoard};
+    for (said, part, line, across) in [
+        (
+            "only the shed that opens with 482\n913",
+            "482 913",
+            false,
+            false,
+        ),
+        (
+            "only the shed that opens with 482\n913",
+            "482 913",
+            true,
+            false,
+        ),
+        ("4829 opens the only shed to check", "4829", false, true),
+    ] {
+        let a = Asked::new().await;
+        let before = a.task();
+        let value = match across {
+            true => format!("{}; {part}", before.objective.chars().last().unwrap()),
+            false => part.to_string(),
+        };
+        assert!(value.len() < 8, "too short to be masked: {value}");
+        let board = SecretBoard::empty();
+        board.hold("shed_pin", Secret::new(value));
+        let mut call = a.call("narrows");
+        if line {
+            let mut lines = before.acceptance.clone();
+            lines.push(said.into());
+            call["patch"] = json!({"acceptance": lines});
+        }
+        a.says(owner(), said, (&a.run, "restricts"), vec![call])
+            .await;
+        let now = a.task();
+        match line {
+            true => assert_eq!(now.acceptance.last().unwrap(), said),
+            false => assert!(now.objective.ends_with(said), "{}", now.objective),
+        }
+        let told = a.told()[0].said();
+        assert!(!told.contains(part), "{told}");
+        assert!(told.contains("changed by your own words"), "{told}");
+    }
+}
+
 /// The model may write the text itself, and then it is the very text the harness would write, or it asks. So does a call
 /// that puts his message in both places: one message makes one change.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

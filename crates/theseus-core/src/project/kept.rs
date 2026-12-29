@@ -256,17 +256,23 @@ const DONE: &str = "what done means";
 
 /// That his own words, `whole` from its byte `from` on, were added to `what`, and the words: masked as he wrote them, and only
 /// then put on one line and cut, since a value whose whitespace has changed is one that no later mask knows. While a value is
-/// still loading no mask knows it at all, and one too short is never masked: then the words are left out.
+/// still loading no mask knows it at all, and one too short is never masked: then the words are left out, wherever in
+/// `whole` or in the line shown it is.
 fn his_words(what: &str, whole: &str, from: usize) -> String {
     let said = format!("changed by your own words, added to {what}");
     let cuts = crate::scrub::Cuts::live();
-    if !cuts.settled() || crate::scrub::holds_unmaskable(&whole[from..]) {
+    if !cuts.settled() || crate::scrub::holds_unmaskable(whole) {
         return said;
     }
     // From after a value that began before his words, if one does.
     let words = cuts.mask(&whole[cuts.after(whole, from)..]);
     let line: Vec<&str> = words.text().split_whitespace().collect();
-    let shown = crate::scrub::safe::head_marked(&line.join(" "), HIS_WORDS_SHOWN);
+    let line = line.join(" ");
+    // One line can hold a short value that his line breaks kept apart.
+    if crate::scrub::holds_unmaskable(&line) {
+        return said;
+    }
+    let shown = crate::scrub::safe::head_marked(&line, HIS_WORDS_SHOWN);
     format!("{said}: \u{201c}{shown}\u{201d}")
 }
 
