@@ -99,6 +99,44 @@ pub(super) fn before_end(parent: &str, session: &str) {
     }
 }
 
+/// What stopped a turn at its budget, for a test's seam: a question of its own, or a pursuit's step refused.
+#[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Over {
+    Asked,
+    Refused,
+}
+
+/// A test's seam: what runs, once, on a turn of the kernel at that address that its budget stopped so, before the turn takes
+/// what settled while it ran.
+#[cfg(test)]
+static OVER: std::sync::Mutex<Vec<(usize, Over, EndHook)>> = std::sync::Mutex::new(Vec::new());
+
+/// Run `f`, with the question's id if there is one, once a turn of `kernel` was stopped as `over` says and before it ends.
+#[cfg(test)]
+pub(crate) fn over_hook(kernel: &Kernel, over: Over, f: EndHook) {
+    let at = std::ptr::from_ref(kernel) as usize;
+    OVER.lock().unwrap().push((at, over, f));
+}
+
+#[cfg(test)]
+pub(super) fn before_over_ends(kernel: &Kernel, question: Option<&str>, refused: bool) {
+    let over = match (question, refused) {
+        (Some(_), _) => Over::Asked,
+        (None, true) => Over::Refused,
+        (None, false) => return,
+    };
+    let at = std::ptr::from_ref(kernel) as usize;
+    let hook = {
+        let mut hooks = OVER.lock().unwrap();
+        let i = hooks.iter().position(|(k, o, _)| (*k, *o) == (at, over));
+        i.map(|i| hooks.remove(i).2)
+    };
+    if let Some(f) = hook {
+        f(question.unwrap_or_default());
+    }
+}
+
 impl TurnRunner {
     /// Where the execution waits: only reads, so it is decided before
     /// anything is booked, and a fault here leaves nothing half done.

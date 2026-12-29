@@ -105,6 +105,7 @@ fn count(
                     r.pieces = r.pieces.saturating_sub(told.pieces);
                 }
                 missed.file(&r);
+                complete = complete && !r.stopped;
                 if r.hits > 0 {
                     hits += r.hits;
                     per_file.push((f.display().to_string(), r.hits));

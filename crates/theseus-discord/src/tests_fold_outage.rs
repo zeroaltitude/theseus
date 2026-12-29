@@ -35,11 +35,15 @@ fn guild() -> Guild {
 }
 
 async fn rig(script: impl FnOnce(&Path) -> Vec<Scripted>, file: &str) -> Rig {
-    Rig::start_on(
+    Rig::start_tweaked(
         |dir, _| Arc::new(FakeProvider::scripted(script(dir))),
         guild(),
         file,
         &[],
+        // The card's reading of what the owner said calls the same model, at a
+        // moment of its own: it took a step of the script, and the turn that
+        // was to ask answered instead.
+        |c| c.card.observe = false,
     )
     .await
 }

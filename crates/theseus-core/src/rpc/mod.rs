@@ -207,6 +207,8 @@ mod tests_pin_footer;
 #[cfg(test)]
 mod tests_place_digest;
 #[cfg(test)]
+mod tests_restart;
+#[cfg(test)]
 mod tests_rewind;
 #[cfg(test)]
 mod tests_scratch;
@@ -1673,9 +1675,7 @@ impl Core {
              The daemon restarts onto the vault's version.",
             r.tables.join(", ")
         );
-        self.config_gate.restarting(r.clone());
-        self.restart.send_replace(Some(r));
-        self.stop();
+        self.stop_to_restart(r);
     }
 
     /// Restart onto a change to the settings the owner approved, or back off
@@ -1683,9 +1683,20 @@ impl Core {
     /// clean stop and exec as `restart_onto`, with the marker's path as its
     /// reference.
     pub(crate) fn restart_for(&self, r: ConfigRestart) {
+        self.stop_to_restart(r);
+    }
+
+    /// The clean stop of a restart in place, for `r`. The stop begins, its row and checkpoint
+    /// written, before anyone hears of the restart: the serving loop ends on it at once, and the
+    /// runtime's end after that loop could come first, on a fast host, while this thread was still on
+    /// its way to the stop. A join that end cut then dropped its lock as a crash does, no stop having
+    /// begun, and the next image found the lock held. The `shutdown` wake comes after the restart is
+    /// told, so that a loop it ends finds what to exec for.
+    fn stop_to_restart(&self, r: ConfigRestart) {
         self.config_gate.restarting(r.clone());
+        self.stopping();
         self.restart.send_replace(Some(r));
-        self.stop();
+        self.shutdown.notify_waiters();
     }
 
     /// The restart asked for, if any.

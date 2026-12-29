@@ -332,6 +332,97 @@ async fn an_announcement_the_channel_refuses_goes_to_the_dm() {
     r.stop();
 }
 
+/// A digest longer than one Discord message holds: its lines, and the text.
+fn long_digest() -> (Vec<String>, String) {
+    let lines: Vec<String> = (0..70)
+        .map(|i| format!("- buoy {i:02}: relit at dusk, its log read and its chain sound ⚓"))
+        .collect();
+    let text = lines.join("\n");
+    assert!(text.encode_utf16().count() > 4_000);
+    (lines, text)
+}
+
+/// Its lines as `channel`'s messages carry them, each message one Discord takes.
+fn digest_lines(r: &Rig, channel: u64) -> Vec<String> {
+    let parts: Vec<_> = r
+        .posted(channel)
+        .into_iter()
+        .filter(|m| m.content.contains("- buoy "))
+        .collect();
+    for m in &parts {
+        let n = m.content.encode_utf16().count();
+        assert!(
+            n <= 2_000,
+            "Discord refuses a message of {n}: {}",
+            m.content
+        );
+    }
+    parts
+        .iter()
+        .flat_map(|m| m.content.lines().map(str::to_string))
+        .collect()
+}
+
+/// A digest of a full hour is longer than one message holds. Sent whole,
+/// Discord refused it, and it fell to the owner's DM: it is as many messages
+/// as it needs, in the notify place, in order, and nothing of it is in the DM.
+#[tokio::test]
+async fn a_digest_longer_than_a_message_stays_in_the_channel_in_parts() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    let (lines, text) = long_digest();
+    stage(&r, json!({"kind": "digest", "text": text, "id": "long"}));
+    landed(&r, notify, "- buoy 69").await;
+    assert_eq!(digest_lines(&r, notify), lines);
+    assert!(!carries(&r, ANA_DM, "- buoy "));
+    r.stop();
+}
+
+/// The same where the channel refuses it for good: all of it goes to the DM,
+/// once and in order, its later parts with the first.
+#[tokio::test]
+async fn a_long_digest_the_channel_refuses_goes_to_the_dm_whole() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    r.fake.fail_creates_in(notify, Some(403));
+    let (lines, text) = long_digest();
+    stage(&r, json!({"kind": "digest", "text": text, "id": "long"}));
+    landed(&r, ANA_DM, "- buoy 69").await;
+    assert_eq!(digest_lines(&r, ANA_DM), lines);
+    assert!(!carries(&r, notify, "- buoy "));
+    r.stop();
+}
+
+/// The channel refuses it, and the DM is away after its first part: tried again, the rest goes on
+/// in the DM. The refused channel was asked for it once more, and the rest was lost.
+#[tokio::test]
+async fn a_long_digest_that_fell_to_the_dm_goes_on_there_after_an_outage() {
+    let r = rig().await;
+    let notify = up(&r).await;
+    r.fake.fail_creates_in(notify, Some(403));
+    // The first part's answer is held until the DM refuses what comes after it.
+    r.fake.hold_writes_containing(Some("- buoy 00"));
+    let (lines, text) = long_digest();
+    stage(&r, json!({"kind": "digest", "text": text, "id": "long"}));
+    landed(&r, ANA_DM, "- buoy 00").await;
+    r.fake.fail_creates_in(ANA_DM, Some(503));
+    r.fake.hold_writes_containing(None);
+    until(&r, "a later part refused by the DM", || {
+        let dm = format!("/channels/{ANA_DM}/");
+        r.fake
+            .seen()
+            .iter()
+            .any(|s| s.method == "POST" && s.path.contains(&dm) && s.outcome == "failed")
+    })
+    .await;
+    assert!(!carries(&r, ANA_DM, "- buoy 69"));
+    r.fake.fail_creates_in(ANA_DM, None);
+    landed(&r, ANA_DM, "- buoy 69").await;
+    assert_eq!(digest_lines(&r, ANA_DM), lines, "all of it, once");
+    assert!(!carries(&r, notify, "- buoy "));
+    r.stop();
+}
+
 /// The standing channel as a CHANNEL_UPDATE carries it, with `extra` let in.
 fn channel_update(r: &Rig, id: u64, extra: &[u64]) {
     let mut over = vec![

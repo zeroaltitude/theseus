@@ -65,6 +65,8 @@ mod tests_git_status;
 #[cfg(test)]
 mod tests_grep_files;
 #[cfg(test)]
+mod tests_grep_time;
+#[cfg(test)]
 mod tests_hidden;
 #[cfg(test)]
 mod tests_missing_read;

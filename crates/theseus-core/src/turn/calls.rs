@@ -117,9 +117,10 @@ pub(super) fn late_spans(trace: &Trace, tools: &ToolRuntime, late: &[LateCall]) 
 impl TurnRunner {
     /// The late results that settled while the turn ran (`finish`, and the
     /// top of each loop after the first, theseus-n8gk), each traced as it is
-    /// taken: how many the model has not read in a job tool's result.
+    /// taken: how many the model has not read in a job tool's result. An answer
+    /// to the budget question this turn asked stays queued, for the next turn.
     pub(super) fn take_late(&self, t: &mut Turn<'_>) -> anyhow::Result<u32> {
-        let (_, late) = self.tools.absorb(&t.tc)?;
+        let (_, late) = (self.tools).absorb_but(&t.tc, t.budget_question.as_deref())?;
         for span in late_spans(&t.trace, &self.tools, &late) {
             t.trace.push(span);
         }

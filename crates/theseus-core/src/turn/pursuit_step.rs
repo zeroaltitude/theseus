@@ -50,6 +50,14 @@ pub(super) struct Read {
     course: Option<Course>,
 }
 
+/// A step the pursuit's budget refused: what it could cost at most (nothing, where the budget was spent already), and the
+/// bound it was judged by. The owner's yes can raise that bound before the turn has ended.
+#[derive(Clone, Copy)]
+pub(super) struct Refused {
+    reserve: Micros,
+    at: Micros,
+}
+
 /// Tools whose call is a command run, which counts as progress.
 const COMMANDS: [&str; 2] = ["proc.run", "term.send"];
 
@@ -202,24 +210,27 @@ impl TurnRunner {
         if p.day != day {
             (p.day, p.today) = (day, 0);
         }
-        let idle = if r.progress || resumed { 0 } else { p.idle + 1 };
+        let (spent, over, raised) = Self::past(t, &p, stop);
+        let idle = match (r.progress || resumed, raised) {
+            (true, _) => 0,
+            (false, true) => p.idle,
+            (false, false) => p.idle + 1,
+        };
         let moved_items = r.items_done > p.items_done;
         (p.turns, p.today, p.idle) = (p.turns + 1, p.today + 1, idle);
         (p.items_done, p.items) = (r.items_done, r.items);
         p.advice = r.course.and_then(advice_of);
-        let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
-        let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
-        let owed = (e.as_ref()).map_or_else(Default::default, |e| t.tc.kernel.owed(e));
-        let over = (e.and_then(|e| p.bound(t.tc.kernel, &e)))
-            .filter(|b| spent >= b.at || stop == pursuit::BUDGET_STOP);
-        let over = over.map(|b| (b, (spent, Self::guessed(&t.tc), owed)));
         let stops = matches!(r.course, Some(Course::Stop(_)));
         let ask = question_of(&p, over, idle, stops);
         if let Some((question, why)) = ask {
             self.pursuit_waits(t, p, &question, why);
             return;
         }
-        let due = now.saturating_add(if r.progress { NEXT_MS } else { IDLE_NEXT_MS });
+        let due = now.saturating_add(match (raised, r.progress) {
+            (true, _) => 0,
+            (false, true) => NEXT_MS,
+            (false, false) => IDLE_NEXT_MS,
+        });
         let set = crate::wake::set_for_pursuit(&t.tc, due, &pursuit::wake_note(&p, spent));
         let Ok(set) = set else {
             // No wake could be set (its execution's wakes are full): it waits on the owner.
@@ -250,6 +261,35 @@ impl TurnRunner {
         if let Some(l) = say {
             crate::pursuit_lines::stage(t.tc.outbox, t.tc.store, &p, &l);
         }
+    }
+
+    /// What the pursuit has spent, and the bound it is past, if it is, as its record stands now. A turn its budget stopped is
+    /// past it, but for one whose bound was raised since (`raised`: the owner said yes to a task of its that asked about the
+    /// same sum) and whose refused step fits now: asking then would say that a step could pass a sum it is far below. That
+    /// pursuit goes on at once.
+    fn past(
+        t: &Turn<'_>,
+        p: &Pursuit,
+        stop: &str,
+    ) -> (Micros, Option<(Bound, crate::pursuit_lines::Spend)>, bool) {
+        let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
+        let owed = (e.as_ref()).map_or_else(Default::default, |e| t.tc.kernel.owed(e));
+        // Read after what is owed, so that a call which settles between the two is counted twice and never missed.
+        let e = t.tc.kernel.execution(t.tc.execution_id).ok().flatten();
+        let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
+        let stopped = stop == pursuit::BUDGET_STOP;
+        let Some(b) = e.and_then(|e| p.bound(t.tc.kernel, &e)) else {
+            return (spent, None, stopped);
+        };
+        let raised = stopped
+            && spent < b.at
+            && t.refused.is_some_and(|r| {
+                let most = spent.saturating_add(owed.total()).saturating_add(r.reserve);
+                b.at > r.at && most <= b.at
+            });
+        let over = (spent >= b.at || (stopped && !raised))
+            .then(|| (b, (spent, Self::guessed(&t.tc), owed)));
+        (spent, over, raised)
     }
 
     /// It waits on one named question to the owner: held (so ▶️ goes on and
@@ -429,7 +469,7 @@ impl TurnRunner {
     /// could take its spend past the most it may spend ([`Pursuit::bound`]): then the call is not made, and the
     /// turn's end asks the owner first (the design: "it stops and asks before
     /// going past it"; review R1). A task's turn alone reads the record.
-    pub(super) fn pursuit_would_pass(t: &Turn<'_>, reserve: u64) -> bool {
+    pub(super) fn pursuit_would_pass(t: &mut Turn<'_>, reserve: u64) -> bool {
         if t.tc.task.is_none() {
             return false;
         }
@@ -446,7 +486,11 @@ impl TurnRunner {
         let most = held.saturating_add(reserve);
         let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
         match read.filter(Pursuit::is_open) {
-            Some(p) => (e.and_then(|e| p.bound(t.tc.kernel, &e))).is_some_and(|b| most > b.at),
+            Some(p) => {
+                let past = (e.and_then(|e| p.bound(t.tc.kernel, &e))).filter(|b| most > b.at);
+                t.refused = past.map(|b| Refused { reserve, at: b.at });
+                t.refused.is_some()
+            }
             // Looking into a task has a small budget of its own, and it is no pursuit that asks for more (issue 167).
             None => crate::project::look::over(t.tc.store, t.tc.session_id, most),
         }
@@ -463,7 +507,14 @@ impl TurnRunner {
         let spent = e.as_ref().map_or(0, |e| e.budget.spent_micros);
         let read = pursuit::read(t.tc.store, t.tc.session_id).ok().flatten();
         let over = match read.filter(Pursuit::is_open) {
-            Some(p) => (e.and_then(|e| p.bound(t.tc.kernel, &e))).is_some_and(|b| spent >= b.at),
+            Some(p) => {
+                let past = (e.and_then(|e| p.bound(t.tc.kernel, &e))).filter(|b| spent >= b.at);
+                t.refused = past.map(|b| Refused {
+                    reserve: 0,
+                    at: b.at,
+                });
+                t.refused.is_some()
+            }
             // The run of a task that is Theseus's has that task's budget, and what an earlier try left of it.
             None => crate::project::drive::spent(t.tc.store, t.tc.session_id, spent),
         };

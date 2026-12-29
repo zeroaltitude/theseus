@@ -25,6 +25,7 @@ use theseus_core::owner_note::{kind_of, Kind};
 use theseus_kernel::Action;
 
 use super::{Lane, Plan, SendErr, Write, BACKOFF_MAX};
+use crate::render::{self, Buttons};
 
 /// The post kinds whose producers write an FYI that answers no conversation:
 /// the ontology's mint, Jev's pause, a daemon notice, a restart, the disk
@@ -57,6 +58,9 @@ pub(super) struct State {
     /// Set while a post is planned whose write goes to the notices place as
     /// an FYI: the DM it would have had.
     pub(super) dm: Option<(u64, String)>,
+    /// The post the notices place refused last, which went to the DM: tried
+    /// again (the DM was away in the middle of it), it goes on there.
+    fell: Option<String>,
     /// The FYIs waiting aside, oldest first, by correlation id.
     parked: Vec<String>,
     /// When the waiting FYIs are tried again.
@@ -98,6 +102,50 @@ impl Lane {
             return Ok(Plan::nothing("told again, or taken back, while it waited"));
         }
         self.plan(a).await
+    }
+
+    /// Where post `a` goes ([`Lane::informed`]): the DM, once the notices place
+    /// has refused it.
+    pub(super) fn placed(
+        &mut self,
+        a: &Action,
+        body: &Value,
+        content: &str,
+        dm: (u64, String),
+    ) -> (u64, String) {
+        match self.notices.fell.as_deref() == Some(&a.correlation_id) {
+            true => dm,
+            false => self.informed(post_kind(a), body, content, dm),
+        }
+    }
+
+    /// A post's one message `w`, or, for a digest whose words are longer than
+    /// Discord takes in one (one of a full hour), as many as they need, cut as
+    /// a reply is: Discord refused it whole, and it fell to the owner's DM. The
+    /// last is `w` itself, with its key and its ping; those before it are
+    /// silent. The vault's values go out of the words before the cut, which
+    /// could leave half of one in each part. A digest alone: what writes over
+    /// another post later (a notice's label) knows one message of it.
+    pub(super) fn in_parts(&self, kind: &str, mut w: Write) -> Vec<Write> {
+        if kind != "digest" || render::post::units(&w.content) <= render::DISCORD_LIMIT {
+            return vec![w];
+        }
+        let words = self.shared.core.exits.text(&w.content).0.into_owned();
+        let mut parts = render::split_text(&words, render::PART_LIMIT);
+        w.content = parts.pop().unwrap_or_default();
+        let mut out: Vec<Write> = Vec::with_capacity(parts.len() + 1);
+        for (i, content) in parts.into_iter().enumerate() {
+            out.push(Write {
+                key: format!("{}:part{i}", w.key),
+                content,
+                buttons: Buttons::Keep,
+                ping: false,
+                mentions: vec![],
+                ..w.clone()
+            });
+        }
+        out.push(w);
+        out
     }
 
     /// The notices place, when one is chosen, else `dm`: the owner's own word
@@ -209,6 +257,7 @@ impl Lane {
         if !create || maybe_landed {
             return Some(wrote);
         }
+        self.notices.fell = Some(a.correlation_id.clone());
         let to_dm = self.refused_to_dm(a, w, &dm, e).await;
         extra["place"] = json!(dm.1);
         extra["notices_refused"] = json!(true);

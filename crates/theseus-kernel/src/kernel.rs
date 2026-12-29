@@ -1212,9 +1212,24 @@ impl Kernel {
         guard: &TurnGuard,
         extra: impl FnOnce(&[Action]) -> Result<Vec<NewRecord>>,
     ) -> Result<Vec<Action>> {
+        self.take_results_but(guard, None, extra)
+    }
+
+    /// `take_results_with`, `keep` left in the queue if it is there: the budget
+    /// question this turn asked and is about to park on. Answered while the turn
+    /// still ends, it is in the queue, and nothing wakes the execution for it
+    /// again. Taken here it was lost: the turn parked on a question already
+    /// answered, for good. Left, the turn's end finds it (`end_turn`) and queues
+    /// the execution, and the next turn reads the answer.
+    pub fn take_results_but(
+        &self,
+        guard: &TurnGuard,
+        keep: Option<&str>,
+        extra: impl FnOnce(&[Action]) -> Result<Vec<NewRecord>>,
+    ) -> Result<Vec<Action>> {
         self.frame(&[&guard.execution_id], |k| {
             let before = k.staged_len();
-            let taken = k.take_results(guard)?;
+            let taken = k.take_queued(guard, keep)?;
             if k.staged_len() > before {
                 k.stage(&extra(&taken)?)?;
             }
@@ -1226,21 +1241,28 @@ impl Kernel {
     /// and clear them in the store as consumed. Call inside a held turn.
     /// Nothing queued, and nothing is written.
     pub fn take_results(&self, guard: &TurnGuard) -> Result<Vec<Action>> {
+        self.take_queued(guard, None)
+    }
+
+    fn take_queued(&self, guard: &TurnGuard, keep: Option<&str>) -> Result<Vec<Action>> {
         let _w = self.lock(&[&guard.execution_id]);
         let mut e = self
             .execution(&guard.execution_id)?
             .ok_or_else(|| KernelError::UnknownExecution(guard.execution_id.clone()))?;
-        if e.queued_results.is_empty() {
+        let (kept, taken): (Vec<String>, Vec<String>) = std::mem::take(&mut e.queued_results)
+            .into_iter()
+            .partition(|c| keep == Some(c.as_str()));
+        if taken.is_empty() {
             return Ok(vec![]);
         }
         let mut out = Vec::new();
-        for c in &e.queued_results {
+        for c in &taken {
             if let Some(a) = self.action(c)? {
                 out.push(a);
             }
         }
-        let n = e.queued_results.len();
-        e.queued_results.clear();
+        let n = taken.len();
+        e.queued_results = kept;
         e.updated_at_ms = self.now_ms();
         self.commit(&[
             exec_record(&e)?,

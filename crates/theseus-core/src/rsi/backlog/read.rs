@@ -467,6 +467,30 @@ fn of_action_failed(mut o: Obs, d: &Value) -> Option<Obs> {
     Some(o)
 }
 
+/// A refused approval's observation. A refused answer to a question names the question's `tool`
+/// and no `act`; every other refused act names its `act` (`fact::answer::ActRefused`). An answer
+/// is keyed apart from an act, since a tool and an act can share a name. The note says where it
+/// came from and the reason whole: without them the item cannot say whether the refusal was right.
+fn of_approval_refused(mut o: Obs, d: &Value) -> Obs {
+    let what = if d["act"].is_null() && d["tool"].is_string() {
+        let t = word(&d["tool"]);
+        o.key = format!("approval.refused:answer:{t}");
+        o.title = format!("Answers refused for {t}");
+        format!("an answer to {t}")
+    } else {
+        let a = word(&d["act"]);
+        o.key = format!("approval.refused:{a}");
+        o.title = format!("Approvals refused for {a}");
+        a
+    };
+    o.note = format!(
+        "{what} refused through {}: {}",
+        word(&d["via"]),
+        gist(&d["why"], 240)
+    );
+    o
+}
+
 /// Whether a `tool.invalid_input` row's reason is the gate's word and not the toolet's: a
 /// reversibility hold (`undo: …`), a place's (`place: …`), a mode's (`mode: …`), a content
 /// label's (`content: …`) or the owner's wall's (`owner: …`) refusal. The call never ran, and
@@ -586,12 +610,7 @@ pub fn of_row(pos: u64, row: &LedgerRow) -> Option<Obs> {
             o.note = format!("needed {} of {}", d["needed_usd"], d["limit_usd"]);
             (o.person, o.work) = (true, 2);
         }
-        "approval.refused" => {
-            let a = word(&d["act"]);
-            o.key = format!("approval.refused:{a}");
-            o.title = format!("Approvals refused for {a}");
-            o.note = format!("{a} refused for {}", word(&d["who"]));
-        }
+        "approval.refused" => return Some(of_approval_refused(o, d)),
         "self.base.red" => return super::base_red::of_row(o, row),
         "secrets.failed" | "mcp.failed" => {
             o.key = kind.into();
