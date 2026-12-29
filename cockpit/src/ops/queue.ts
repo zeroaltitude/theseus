@@ -10,6 +10,7 @@
 //   it): retry, dismiss or open. Under the time machine it is an execution that ended failed, blocked or out of budget.
 // The cursor is an item's key, never an index: a new item slides in where its age puts it and the cursor stays on the
 // item it was on (`keepCursor`).
+import { usd } from '../lib/figures.ts'
 import type { ConfirmRequest, ExecutionInfo, TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { deadlineOf } from '../lib/heldquestion.ts'
 import { fullName } from '../lib/panel.ts'
@@ -91,7 +92,7 @@ export function queueOf(q: QueueInput): QueueItem[] {
     const kind = ask ? 'question' : confirmKind(c)
     out.push({
       key: `q:${c.correlation_id}`, kind, since: c.requested_at_ms, owner: c.task ? `task ${c.task.title ?? c.task.short}` : title(c.session_id),
-      title: ask?.question?.prompt ?? c.plain?.what ?? (kind === 'budget' ? 'Reset its spend to $0 and go on' : kind === 'change' ? 'Accept the task change' : `Approve ${c.tool}`),
+      title: ask?.question?.prompt ?? c.plain?.what ?? (kind === 'budget' ? c.budget?.go_on_usd != null ? `Go on, up to ${usd(c.budget.go_on_usd)}` : 'Reset its spend to $0 and go on' : kind === 'change' ? 'Accept the task change' : `Approve ${c.tool}`),
       sessionId: c.session_id, expiresAt: deadlineOf(c) || undefined, confirm: c, view: ask,
     })
   }
@@ -210,6 +211,9 @@ export type Answer =
   | { verb: 'choice'; n: number; note?: string }
   | { verb: 'retry' | 'dismiss' }
 
+/** A budget question's own No, where it is not a plain decline: a task's raise is stopped, and the task ends. */
+export const noOf = (i: QueueItem) => (i.confirm?.budget ? i.confirm.options?.find((o) => o.id === 'stop') : undefined)
+
 /** One answer to an item as the one protocol call that makes it, with the question to confirm first where the page
  *  asks one; null when the item has no such answer (a retry of a conversation). Every question is `work.answer`, as every surface answers it. */
 export function answerOf(i: QueueItem, a: Answer): { method: string; params: Record<string, unknown>; ask?: string } | null {
@@ -224,7 +228,7 @@ export function answerOf(i: QueueItem, a: Answer): { method: string; params: Rec
       return i.confirm?.grant_offer && !settingsQuestion(i.confirm) ? { method: 'work.answer', params: { question_id: qid, option: 'approve_grant' } } : null
     case 'decline':
       if (!qid || i.kind === 'question') return null
-      return { method: 'work.answer', params: { question_id: qid, option: 'decline', note: a.note?.trim() || undefined } }
+      return { method: 'work.answer', params: { question_id: qid, ...(noOf(i) ? { option: 'stop' } : { option: 'decline', note: a.note?.trim() || undefined }) } }
     case 'choice': {
       if (wholeCardOnly(i)) return null
       const option = a.n === 0 ? 'choice:other' : choiceOption(i, a.n)

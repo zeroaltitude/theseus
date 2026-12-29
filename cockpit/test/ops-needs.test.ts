@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { boardRows, unaskedCards } from '../src/ops/board.ts'
 import { callOf, needOfItem, needOfRow, shortSuggest } from '../src/ops/needs.ts'
-import { queueOf } from '../src/ops/queue.ts'
+import { answerOf, queueOf } from '../src/ops/queue.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { confirm, NOW, record, view } from './ops-fixtures.ts'
 import { answersOf } from './stand-in/answers.ts'
@@ -51,6 +51,17 @@ test('a change that waits and a job that failed in one conversation are both lis
   const needs = { act_gone: NEEDS.change_gone, job_1: NEEDS.failed }
   const set = workSetOf({ views: [job], tasks: [], sessions: [], records: [changed], shelves: { tsk_c: 'needs_you' }, needs, confirms: [], history: [], now: NOW })
   assert.deepEqual([...set.queue.map((i) => needOfItem(needs, i)), ...set.waiting.map((r) => needOfRow(needs, r))], [NEEDS.change_gone, NEEDS.failed])
+})
+
+test('a No on a task\u2019s raise is its Stop, which that question takes, and elsewhere a decline', () => {
+  const no = (id: string) => answerOf(queueOf({ confirms: [confirm('act_b', { tool: 'budget.reset', budget: { spent_usd: 4.8, limit_usd: 5, needed_usd: 0.35, lifetime_usd: 9, go_on_usd: 12 }, options: [{ id: 'go_on', label: 'Go on' }, { id, label: id }] } as Parameters<typeof confirm>[1])], views: [] })[0], { verb: 'decline' })!.params.option
+  assert.deepEqual([no('stop'), no('decline')], ['stop', 'decline'])
+})
+
+test('a budget row is named by what is asked: a raise to its figure, or a reset', () => {
+  const title = (go_on_usd?: number) => queueOf({ confirms: [confirm('act_b', { tool: 'budget.reset', budget: { spent_usd: 4.8, limit_usd: 5, needed_usd: 0.35, lifetime_usd: 9, go_on_usd } } as Parameters<typeof confirm>[1])], views: [] })[0].title
+  assert.equal(title(12), 'Go on, up to $12.00')
+  assert.equal(title(), 'Reset its spend to $0 and go on')
 })
 
 test('every kind says three things, and its row has room for the suggestion', () => {
@@ -126,6 +137,13 @@ test('a suggested Won\'t do on that list is its own request, and says before the
   await press('Won\'t do')
   await b.until(`document.querySelector('.pl-said')`)
   assert.deepEqual(sent().map(([m, p]) => [m, (p as { act: unknown }).act]), [['project.act', { do: 'own_settle', id: 'tsk_park4', how: 'drop', version: 1, no_undo_shown: true }]])
+}))
+
+test('the full Operations page draws the suggested button too, first and marked', { skip }, () => on('/ops?sel=tsk_todo1', '[data-testid="needs-why"]', async () => {
+  assert.equal(NEEDS.unsaid.press!.act, 'look')
+  const first = await b.eval<string>(`document.querySelector('[data-testid="plan-acts"] button').textContent.trim()`)
+  assert.equal(first, NEEDS.unsaid.press!.word)
+  assert.match(await text('[data-testid="needs-why"] .nw-press'), /^Suggested/)
 }))
 
 test('a failure is dismissed by the suggested button', { skip }, () => on('/?sel=f:exe_fell', '[data-testid="needs-why"]', async () => {

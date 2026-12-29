@@ -13,7 +13,7 @@ import { cn, short } from '@/lib/format'
 import { useCalm } from '@/lib/calm'
 import { ConfirmCard } from '@/components/ConfirmCard'
 import { changeWords } from '@/lib/taskgraph'
-import { answerOf, grantKey, wholeCardOnly, type Answer, type QueueItem } from './queue'
+import { answerOf, grantKey, noOf, wholeCardOnly, type Answer, type QueueItem } from './queue'
 import type { ComingEvent } from './calendar'
 import { comingTimes, ITEM_LOOK, itemFacts, waitingFacts } from './facts'
 import type { OpsRow } from './board'
@@ -122,9 +122,9 @@ export function Answers({ i, whole, note, onNote, past, said }: { /** the answer
       {i.proposal && <div className="text-[11.5px] text-think">{changeWords(i.proposal.record)}</div>}
       <div className="flex flex-wrap gap-1.5">
         {(i.confirm || i.proposal) && i.kind !== 'question' && <>
-          {b('approve', { verb: 'approve' }, 'ok', <>y · {i.confirm?.budget ? 'Reset' : i.confirm?.change || i.proposal ? 'Accept' : 'Approve'}</>)}
+          {b('approve', { verb: 'approve' }, 'ok', <>y · {i.confirm?.budget ? i.confirm.options?.[0]?.label ?? 'Reset' : i.confirm?.change || i.proposal ? 'Accept' : 'Approve'}</>)}
           {i.confirm && grantKey(i.confirm) && b('grant', { verb: 'grant' }, 'ok', <>{grantKey(i.confirm)} · {i.confirm.grant_offer!.words}</>)}
-          {note === null ? <ActBtn verb="decline" on={on} tone="fault" onClick={() => onNote({ key: i.key, text: '' })} title="decline, with a note the model sees">n · Decline…</ActBtn> : null}
+          {note === null ? <ActBtn verb="decline" on={on} tone="fault" onClick={() => onNote({ key: i.key, text: '' })} title={noOf(i) ? noOf(i)!.effect : 'decline, with a note the model sees'}>n · {noOf(i)?.label ?? 'Decline'}…</ActBtn> : null}
         </>}
         {choices.slice(0, 6).map((c, n) => b('choice', { verb: 'choice', n: n + 1 }, 'live', <>{n + 1} · {c}</>))}
         {i.kind === 'question' && !wholeCardOnly(i) && note === null && <ActBtn verb="choice" on={on} tone="live" onClick={() => onNote({ key: i.key, text: '' })}>Something else…</ActBtn>}

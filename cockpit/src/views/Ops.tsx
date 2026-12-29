@@ -392,7 +392,7 @@ export default function Ops() {
   const n = a.lens === 'timeline' && tlr ? tlr.n : vis.rows.length
   const of = a.lens === 'timeline' && tlr ? tlr.of : vis.of
 
-  const inspectorCx = { records, needs: tl?.needs, rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
+  const inspectorCx = { records, stages: tl?.stages, needs: tl?.needs, rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
 
   // What the palette sees: the focused card, all that are visible, and the picked ones (ops-graph's selection).
   const feed = useMemo(() => ({
