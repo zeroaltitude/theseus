@@ -54,6 +54,9 @@ pub const MAX_TITLE: usize = 200;
 /// The most evidence one close appends.
 pub const MAX_EVIDENCE: usize = 20;
 
+/// The kinds of change `task.update` offers: any of them, with an empty patch, adds his newest message.
+const ADDS_HIS: [&str; 3] = ["narrows", "widens", "replaces"];
+
 /// Whether the harness runs `name` here.
 pub fn is_edit(name: &str) -> bool {
     NAMES.contains(&name)
@@ -180,7 +183,8 @@ pub(crate) struct UpdateIn {
     /// Read and ignored: the harness knows which message is his newest, and a model is never shown its id.
     #[serde(default, rename = "said")]
     _said: Option<Value>,
-    /// What the change does to his objective.
+    /// What the change does to his objective, as the model labels it. With an empty patch it says that his newest message
+    /// is to be added; which kind that is, the judgment of the message says (`words.rs`).
     #[serde(default)]
     pub(crate) kind: Option<super::words::Kind>,
 }
@@ -204,16 +208,18 @@ impl UpdateIn {
     }
 }
 
-/// A `task.update` that says it narrows and leaves its patch empty, as it runs: the harness writes the objective, as it
+/// A `task.update` that says its kind and leaves its patch empty, as it runs: the harness writes the objective, as it
 /// stands, with his newest message after it. A model is shown neither whole for certain, and can add no word of its own.
 /// None for any other call, and where there is no such task or message (the empty patch is refused).
+///
+/// A kind is still asked for: a patch left empty by mistake is refused, as it was, and never adds what he said last.
 pub fn in_his_words(
     tc: &TurnCtx<'_>,
     call: &crate::provider::ToolUse,
 ) -> Option<crate::provider::ToolUse> {
     use super::words::Evidence as _;
     let patch = call.input.get("patch").and_then(Value::as_object)?;
-    if call.input["kind"] != "narrows" || !patch.is_empty() {
+    if !ADDS_HIS.iter().any(|k| call.input["kind"] == *k) || !patch.is_empty() {
         return None;
     }
     let ev = super::words::Records::of(tc);
@@ -244,7 +250,7 @@ pub fn by_words(tc: &TurnCtx<'_>, input: &Value) -> Result<super::words::Kind, s
 /// without a card (`words::could`); nothing is asked of any other call.
 pub(super) fn could_by_words(tc: &TurnCtx<'_>, input: &Value) -> Option<(String, String)> {
     let could = |ev: &super::words::Records<'_>, rec: &TaskRecord, ask: &super::words::Ask<'_>| {
-        super::words::could(ev, rec, ask).map(|(said, _)| (rec.id.clone(), said.to_string()))
+        super::words::could(ev, rec, ask).map(|said| (rec.id.clone(), said.to_string()))
     };
     with_words(tc, input, could).ok()
 }
@@ -325,7 +331,7 @@ fn title_ok(t: &str) -> Result<(), String> {
 
 pub(crate) fn update_in(input: &Value) -> Result<UpdateIn, String> {
     let i: UpdateIn = parse(input)?;
-    if i.patch.is_empty() && i.kind == Some(super::words::Kind::Narrows) {
+    if i.patch.is_empty() && i.kind.is_some_and(|k| ADDS_HIS.contains(&k.as_str())) {
         return Err(
             "nothing was added: no task has that id here, or this turn read no words of the operator's, or one more \
              of theirs waits. Name the task by its whole id, or give the new `objective`, which waits for their yes"
@@ -562,8 +568,8 @@ pub fn authority_for(
     if plan.authority.is_some() && !own && is_edit(name) && !waits(tc.store, name, input) {
         plan.authority = None;
     }
-    // A change in the owner's own current words that only narrows needs no
-    // card: an independent judgment says so (issues 44 and 176).
+    // The owner's own newest message, added whole to the task it is about,
+    // needs no card: an independent judgment says it is (issues 44 and 176).
     if plan.authority.is_some() && name == UPDATE && by_words(tc, input).is_ok() {
         plan.authority = None;
     }
@@ -589,9 +595,9 @@ impl Tool for TaskUpdate {
     fn description(&self) -> &'static str {
         "Edit a task. Name the `version` you read; a stale one is refused. A change applies at once, and \
          the operator is told, with Undo: do what they ask, or what helps; ask first only when it is unclear which task is meant. On a run marked \"the operator's objective\", \
-         `objective` and `acceptance` wait for the operator's yes, with the change's `kind`. What only narrows it, in \
-         their own words, needs no yes: `kind` narrows and an empty `patch`, and their newest message is added to the \
-         objective as they wrote it. `budget_usd` raises or lowers a running task's budget, alone in \
+         `objective` and `acceptance` wait for the operator's yes, with the change's `kind`. When their newest message is \
+         itself the change, leave `patch` empty and say its `kind`: the message is added to the objective as they \
+         wrote it, with no yes where it is surely about that task. `budget_usd` raises or lowers a running task's budget, alone in \
          the patch."
     }
 
@@ -625,7 +631,7 @@ impl Tool for TaskUpdate {
                     },
                     "additionalProperties": false
                 },
-                "kind": {"type": "string", "enum": ["narrows", "widens", "replaces"]}
+                "kind": {"type": "string", "enum": ADDS_HIS}
             },
             "required": ["id", "version", "patch"],
             "additionalProperties": false
@@ -1016,8 +1022,8 @@ fn update<'a>(
     // (theseus-ext.10); the owner's waits for the operator's yes.
     let touches_layer1 = i.patch.layer1().is_some();
     let layer1 = i.patch.layer1().filter(|_| rec.is_owners());
-    if let Some(said) = his_words(tc, &rec, &i, layer1, approved, &mut done)? {
-        return narrowed(tc, &rec, i, said, (call, lease_ms), done);
+    if let Some(his) = his_words(tc, &rec, &i, layer1, approved, &mut done)? {
+        return added(tc, &rec, i, his, (call, lease_ms), done);
     }
     if let Some(deps) = &i.patch.deps {
         let all = nameable(tc)?;
@@ -1062,13 +1068,13 @@ fn update<'a>(
     Ok(done)
 }
 
-/// A change of his own that only narrows a run of his, made as every act on a task is (`project::acts`): he is told, and
+/// His own message added to a run of his, made as every act on a task is (`project::acts`): he is told, and
 /// it has Undo (issue 176). `done` holds his message's receipt and the locks. The plan's lock is the caller's.
-fn narrowed<'a>(
+fn added<'a>(
     tc: &TurnCtx<'a>,
     rec: &TaskRecord,
     i: UpdateIn,
-    said: String,
+    (said, kind): (String, super::words::Kind),
     (call, lease_ms): (&str, u64),
     held: Done<'a>,
 ) -> Result<Done<'a>, String> {
@@ -1083,7 +1089,11 @@ fn narrowed<'a>(
     let accepted = i.patch.acceptance;
     let seen = acts::Asked {
         renews: Some((tc.execution_id.into(), lease_ms)),
-        narrows: Some((rec.id.clone(), said)),
+        his_message: Some(acts::HisMessage {
+            task: rec.id.clone(),
+            said,
+            kind,
+        }),
         ..Default::default()
     };
     let mut done = asked::act(tc, &[act], &seen, call, None, None)?;
@@ -1105,7 +1115,7 @@ fn narrowed<'a>(
 
 /// His own current words, read again under the task's lock (issue 44): the
 /// message behind a layer-1 change of the owner's task that ran without his yes,
-/// or the refusal; none for a change his yes ran, or no layer-1 change. A
+/// and what kind of change it is, or the refusal; none for a change his yes ran, or no layer-1 change. A
 /// change that applies spends his message's receipt, under the message's own
 /// lock, in the change's frame.
 fn his_words<'a>(
@@ -1115,7 +1125,7 @@ fn his_words<'a>(
     layer1: Option<&str>,
     approved: bool,
     done: &mut Done<'a>,
-) -> Result<Option<String>, String> {
+) -> Result<Option<(String, super::words::Kind)>, String> {
     if layer1.is_none() || approved {
         return Ok(None);
     }
@@ -1138,7 +1148,7 @@ fn his_words<'a>(
         done.records
             .push(super::judged::receipt_record(&r).map_err(|e| format!("{e:#}"))?);
     }
-    applied.map(|_| said).map_err(|_| {
+    applied.map(|kind| said.map(|s| (s, kind))).map_err(|_| {
         format!(
             "Not applied: a change to task {}'s {} is the operator's, and it ran \
                  without the operator's yes",

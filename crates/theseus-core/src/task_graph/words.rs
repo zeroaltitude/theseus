@@ -6,42 +6,38 @@
 //! his yes on a card. This module says when the card is not needed,
 //! and keeps the words behind each change.
 //!
-//! **What only narrows a task, in his own words, needs no card** (issue 176):
-//! the change is made, he is told, and it has Undo as every change of a task
-//! has (`project::acts`). The conversation model proposes through `task.update` with the change's
-//! kind (`kind`) and an empty patch; which message asks it is the harness's to say, his newest
-//! ([`Records::said`]), and so is the text (`tools::in_his_words`). The kind is the proposing
-//! model's own label ("Also deploy to production" appended under `narrows`
-//! widens it). So the first check is an independent typed judgment of this
-//! exact message, `task_words.v1`'s, asked at the call's gate and kept for
-//! the message ([`judged_change`]; `judged.rs` says when it is asked). With
-//! the pack off or rolled back every change keeps its card (`off`). The
-//! checks of [`decide`]:
+//! **His own newest message, added whole to the objective as it stands, needs no card**, whether it narrows the task, adds to
+//! it or redirects it (issue 176, and the owner's word of 2026-12-28: a card that asks him to approve what he has just
+//! typed asks nothing). The change is made, he is told, and it has Undo as every change of a task has (`project::acts`).
+//! The conversation model asks for it through `task.update` with an empty patch and the change's kind; which message it
+//! is, is the harness's to say, his newest ([`Records::said`]), and so is the text (`tools::in_his_words`): no word of it
+//! is the model's. The kind is the model's own label and decides nothing. What decides is an independent typed judgment of
+//! this exact message, `task_words.v2`'s, asked at the call's gate and kept for the message ([`judged_change`];
+//! `judged.rs` says when it is asked): that it is a change to this very task. With the pack off or rolled back every
+//! change keeps its card (`off`). The checks of [`decide`]:
 //!
-//! - the judgment names exactly this task, this version, and `restricts`, at
-//!   the pack's act band (anything else the judge says is `unsure`);
-//! - the kind is `narrows` (`widens`, `replaces` and anything else keep the
-//!   card), and the call changes nothing beside the objective or acceptance;
-//! - this is not a task's own session; the call names the whole id; the
-//!   version it names is the newest, and his message is not older than it;
-//! - nothing the turn admitted came from outside or from another person
-//!   (`judged::outside_admitted`), and the session is not flagged steered;
-//! - the message carries the owner's mark (`exchange::mark`), in person, and
-//!   is of the current exchange of this very session;
-//! - his message has not authorised a change already: its one-use receipt
-//!   (`task.receipt.<node>`) is not spent, for this task or any other;
-//! - the owner is alone here, as [`present_in_person`] says (a channel, an
-//!   agent's process at the terminal, an unreadable mark: not alone);
-//! - a narrowing keeps the objective as it was, word for word, and adds his
-//!   whole message beside it, never a part the model chose (and acceptance
-//!   only gains one line, his whole message): words that are not his cannot
-//!   ride an "ok" of his, and a part of his words cannot be taken out of what
-//!   he said ("delete the old charts" from "don't delete the old charts").
+//! - the judgment names exactly this task, this version, and `restricts`, `adds` or `redirects`, at the pack's act band
+//!   (anything else the judge says, another task among it, is `unsure`);
+//! - the kind is one that `task.update` offers, and the call changes nothing beside the objective or acceptance;
+//! - this is not a task's own session; the call names the whole id; the version it names is the newest, and his message is
+//!   not older than it;
+//! - nothing the turn admitted came from outside or from another person (`judged::outside_admitted`), and the session is
+//!   not flagged steered;
+//! - the message carries the owner's mark (`exchange::mark`), in person, and is of the current exchange of this very
+//!   session;
+//! - his message has not authorised a change already: its one-use receipt (`task.receipt.<node>`) is not spent, for this
+//!   task or any other;
+//! - the owner is alone here, as [`present_in_person`] says (a channel, an agent's process at the terminal, an unreadable
+//!   mark: not alone);
+//! - the objective stays as it was, word for word, and gains his whole message, never a part the model chose: words that
+//!   are not his cannot ride an "ok" of his, and a part of his words cannot be taken out of what he said ("delete the old
+//!   charts" from "don't delete the old charts");
+//! - acceptance is what done means, and only a narrowing touches it with no card: one line more, his whole message, where
+//!   the kind and the judgment both say that it narrows.
 //!
-//! The change's `task.updated` row names his message, never its text; a
-//! proposal that said its kind and fell to the card says why in its
-//! `task.change_proposed` row (`words`), so the cards are counted. A pause is not offered by `task.update`: the
-//! owner's own `task.pause` is the durable one.
+//! The change's `task.updated` row names his message, never its text, and says the kind that the judgment gave; a
+//! proposal that said its kind and fell to the card says why in its `task.change_proposed` row (`words`), so the cards are
+//! counted. A pause is not offered by `task.update`: the owner's own `task.pause` is the durable one.
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -51,7 +47,7 @@ use super::TaskRecord;
 use crate::exchange::{Exchange, OwnerMark, OWNER};
 use crate::toolrun::TurnCtx;
 
-/// The shortest message a narrowing adds, in characters.
+/// The shortest message of his that is added, in characters.
 pub const QUOTE_MIN: usize = 3;
 
 /// What a proposed change does to the owner's task, as the model declares it.
@@ -89,14 +85,30 @@ pub enum Operation {
     Restricts,
     Pauses,
     Resumes,
+    /// It adds to the task (the judge's `adds`).
     Widens,
+    /// It corrects or changes what the task is to do (`redirects`).
     Replaces,
     /// The judge was shown less than the whole message or task: its answer
     /// cannot authorise the whole of either.
     Clipped,
-    /// The judge could not tell, said anything else (widen, redirect, add
-    /// work, a question), or answered under its act band.
+    /// The judge could not tell, said that the message is no change to this
+    /// task (another task, a question, someone else's words), or answered
+    /// under its act band.
     Unsure,
+}
+
+impl Operation {
+    /// The kind of change his message makes when it is added to the task's
+    /// objective; none for what is no such change.
+    fn adds_as(self) -> Option<Kind> {
+        match self {
+            Operation::Restricts => Some(Kind::Narrows),
+            Operation::Widens => Some(Kind::Widens),
+            Operation::Replaces => Some(Kind::Replaces),
+            Operation::Pauses | Operation::Resumes | Operation::Clipped | Operation::Unsure => None,
+        }
+    }
 }
 
 /// The typed judgment a change without a card needs: recorded for this exact
@@ -129,10 +141,10 @@ pub enum Why {
     NoJudgment,
     /// The judge read a clipped message or task.
     Clipped,
-    /// The judgment names another task, another version, or another
-    /// operation than restricting this one.
+    /// The judgment names another task or another version, or does not say
+    /// that the message is a change to this one.
     Misjudged,
-    /// Any kind but `narrows`.
+    /// A pause or a resume; or a widening or a replacement that is more than his whole message after the objective.
     Kind(Kind),
     /// A task's own session.
     TaskSession,
@@ -156,8 +168,8 @@ pub enum Why {
     /// Every check holds, but the judge that said so is off by now, or was
     /// when it was asked.
     Off,
-    /// The change does not have its kind's shape: a narrowing that drops or
-    /// rewrites any of the objective, or adds words that are not his.
+    /// The change is not his message added: it drops or rewrites some of the
+    /// objective, or adds words that are not his.
     NotItsKind,
 }
 
@@ -253,16 +265,16 @@ fn whole(part: &str, his: &str) -> bool {
     is_his(bare) || joined.is_some_and(is_his)
 }
 
-/// What a narrowing of `old` to `new` adds, when it keeps all of `old`.
+/// What `new` adds to `old`, when it keeps all of it.
 fn added<'a>(old: &str, new: &'a str) -> Option<&'a str> {
     let rest = new.strip_prefix(old)?;
     (!plain(rest).is_empty()).then_some(rest)
 }
 
-/// A narrowing's shape: the objective kept and his whole message added; the
+/// The one shape a change without a card has: the objective kept and his whole message added; the
 /// acceptance kept, line for line, with one line added, his whole message;
 /// and both of a size an act on a task may write.
-fn narrows(rec: &TaskRecord, ask: &Ask<'_>, his: &str) -> bool {
+fn adds_his(rec: &TaskRecord, ask: &Ask<'_>, his: &str) -> bool {
     if ask.more || (ask.objective.is_none() && ask.acceptance.is_none()) {
         return false;
     }
@@ -277,40 +289,41 @@ fn narrows(rec: &TaskRecord, ask: &Ask<'_>, his: &str) -> bool {
     objective_ok && acceptance_ok && crate::project::acts::fits(ask.objective, ask.acceptance)
 }
 
-/// Whether `ask` applies to `rec` without a card; why not otherwise. The
-/// call is the model's; every fact it rests on is read here, not taken from
+/// Whether `ask` applies to `rec` without a card, and what kind of change the
+/// judgment says it is; why not otherwise. The call is the model's; every fact it rests on is read here, not taken from
 /// it.
 pub fn decide(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'_>) -> Result<Kind, Why> {
-    let (said, kind) = could(ev, rec, ask)?;
+    let said = could(ev, rec, ask)?;
     // The meaning is never the proposing model's word: an independent
-    // judgment of this very message must say it restricts this very task.
+    // judgment of this very message must say it changes this very task.
     let Some(judged) = ev.judged(said) else {
         return Err(Why::NoJudgment);
     };
     if judged.operation == Operation::Clipped {
         return Err(Why::Clipped);
     }
-    if judged.node != said
-        || judged.task != rec.id
-        || judged.base_version != rec.version
-        || judged.operation != Operation::Restricts
-    {
+    let of_this =
+        judged.node == said && judged.task == rec.id && judged.base_version == rec.version;
+    let Some(kind) = judged.operation.adds_as().filter(|_| of_this) else {
         return Err(Why::Misjudged);
+    };
+    // What done means is his to say: only a narrowing adds to it here.
+    match ask.acceptance.is_some() && kind != Kind::Narrows {
+        true => Err(Why::Kind(kind)),
+        false => Ok(kind),
     }
-    Ok(kind)
 }
 
 /// Every check but the judgment's: what is known before Jev is asked, so
-/// that he is asked only of a change his answer can free of its card.
-pub fn could<'a>(
-    ev: &dyn Evidence,
-    rec: &TaskRecord,
-    ask: &Ask<'a>,
-) -> Result<(&'a str, Kind), Why> {
+/// that he is asked only of a change his answer can free of its card. The
+/// message it is asked in.
+pub fn could<'a>(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'a>) -> Result<&'a str, Why> {
     let (Some(said), Some(kind)) = (ask.said, ask.kind) else {
         return Err(Why::NoWords);
     };
-    if kind != Kind::Narrows {
+    if matches!(kind, Kind::Pauses | Kind::Resumes)
+        || (kind != Kind::Narrows && ask.acceptance.is_some())
+    {
         return Err(Why::Kind(kind));
     }
     if ev.is_task() {
@@ -353,12 +366,13 @@ pub fn could<'a>(
         return Err(Why::NotAlone);
     }
     let shaped = match ev.text(said) {
-        Ok(Some(his)) => narrows(rec, ask, &his),
+        Ok(Some(his)) => adds_his(rec, ask, &his),
         _ => false,
     };
-    match shaped {
-        true => Ok((said, kind)),
-        false => Err(Why::NotItsKind),
+    match (shaped, kind) {
+        (true, _) => Ok(said),
+        (false, Kind::Narrows) => Err(Why::NotItsKind),
+        (false, _) => Err(Why::Kind(kind)),
     }
 }
 

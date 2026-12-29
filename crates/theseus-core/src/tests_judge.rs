@@ -300,7 +300,7 @@ async fn a_turn_that_ends_with_no_tool_calls_is_judged_once() {
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
             "call_kind.v1: live",
             "allow_said.v1: live",
-            "task_words.v1: live",
+            "task_words.v2: live",
             "stuck.v1: live",
             "filing.v1: live",
             "same_fault.v1: live",
@@ -530,7 +530,7 @@ async fn an_off_judge_or_pack_calls_nothing() {
             // What a program call does beyond this machine (issue 98): a steering line and the owner's groups.
             "call_kind.v1: live",
             "allow_said.v1: live",
-            "task_words.v1: live",
+            "task_words.v2: live",
             "stuck.v1: live",
             "filing.v1: live",
             "same_fault.v1: live",

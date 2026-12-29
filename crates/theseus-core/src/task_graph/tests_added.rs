@@ -1,0 +1,298 @@
+//! His own message added to a run of his, whole and word for word, whatever it does to the task: made at once, told, with
+//! Undo. From the model's call to the change: Jev is a fake that is asked over the wire, and nothing else is planted.
+//! What is not his, not now, or not surely about this task keeps its card.
+
+use super::*;
+use theseus_judge::fake::{FakeJev, Scripted as Jev};
+
+const ADDS: &str = "also check the bollards, and write to a new list with an owner mark";
+const REDIRECTS: &str = "not on that quay, do the east one instead";
+
+/// A conversation of his with a run he started in it, and the fake Jev.
+struct Asked {
+    _dir: tempfile::TempDir,
+    core: Arc<crate::rpc::Core>,
+    model: Arc<Judging>,
+    jev: FakeJev,
+    session: String,
+    run: String,
+}
+
+fn sure(option: &str) -> Jev {
+    Jev::Choice {
+        option: option.into(),
+        confidence: 0.98,
+    }
+}
+
+impl Asked {
+    async fn new() -> Self {
+        let jev = FakeJev::start().unwrap();
+        let base = jev.base();
+        let (dir, core, model) = judging_core_on(
+            |c| {
+                c.memory.mode = crate::config::MemoryMode::Off;
+                c.judge.enabled = true;
+                c.judge.api_base = base;
+                c.judge.total_secs = 10;
+            },
+            |p| p.secrets = crate::tests_judge::board(),
+        );
+        crate::tests_judge::warm(&core);
+        let first = submit(&core, owner(), "hello", None).await;
+        let mut me = Self {
+            _dir: dir,
+            core,
+            model,
+            jev,
+            session: first.session_id,
+            run: String::new(),
+        };
+        me.run = me.start("Write down the state of the moorings on both quays");
+        me
+    }
+
+    /// A run of his, begun later, so that nothing of it runs here.
+    fn start(&self, brief: &str) -> String {
+        let start = theseus_protocol::task_start::TaskStartParams {
+            brief: brief.into(),
+            home: Some(self.session.clone()),
+            start_after_ms: Some(7_200_000),
+            ..Default::default()
+        };
+        let who = crate::approval::Answerer {
+            label: "the CLI".into(),
+            surface: Surface::Cli,
+            discord: None,
+            agent: None,
+        };
+        let run = self.core.task_start(&start, who).unwrap();
+        crate::task_graph::of_session(&run.session_id)
+    }
+
+    fn task(&self) -> TaskRecord {
+        crate::task_graph::get(&self.core.store, &self.run)
+            .unwrap()
+            .unwrap()
+    }
+
+    /// `client` says `said`; Jev hears it for `about`, and as `says` of the run; the model makes `calls`.
+    async fn says(
+        &self,
+        client: Client,
+        said: &str,
+        (about, says): (&str, &str),
+        calls: Vec<Value>,
+    ) -> theseus_protocol::TurnSubmitResult {
+        let at = self.task().updated_at_ms;
+        comes("the next millisecond", || {
+            theseus_protocol::now_unix_ms() > at
+        })
+        .await;
+        self.jev.script("addressed_task", sure(about));
+        self.jev
+            .script(crate::judge::task_words::CHANGE, sure(says));
+        self.model.next(&self.session, calls, None);
+        if about != "none" {
+            *self.model.heard.lock().unwrap() = Some(self.core.clone());
+        }
+        submit(&self.core, client, said, Some(&self.session)).await
+    }
+
+    fn call(&self, kind: &str) -> Value {
+        json!({"id": self.run, "version": self.task().version, "patch": {}, "kind": kind})
+    }
+
+    fn told(&self) -> Vec<theseus_protocol::plan::PlanChange> {
+        crate::project::kept::changes(&self.core.store, &|_| false).unwrap()
+    }
+}
+
+/// What the fault was: his message that corrects or extends a run he had just asked for put up a card for his own words.
+/// It is added at once, he is told, and Undo takes it back; what the change's row says it does is Jev's word, not the
+/// model's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_own_message_that_adds_or_redirects_is_made_at_once_told_and_undone() {
+    for (said, says, label, kind) in [
+        (ADDS, "adds", "narrows", "widens"),
+        (ADDS, "adds", "widens", "widens"),
+        (REDIRECTS, "redirects", "replaces", "replaces"),
+        (REDIRECTS, "redirects", "narrows", "replaces"),
+        ("the north quay only", "restricts", "widens", "narrows"),
+    ] {
+        let a = Asked::new().await;
+        let before = a.task();
+        let res = a
+            .says(owner(), said, (&a.run, says), vec![a.call(label)])
+            .await;
+        assert_eq!(res.awaiting_confirm, None, "{says} as {label}: no card");
+        let now = a.task();
+        assert_eq!(now.objective, format!("{}; {said}", before.objective));
+        assert_eq!(now.acceptance, before.acceptance);
+        assert!(proposed(&a.core).is_empty(), "nothing waited");
+        let row = crate::test_support::ledger_rows_100k(&a.core, "task.updated")
+            .into_iter()
+            .find(|r| r.data["words"]["said"].is_string())
+            .expect("the change names his message");
+        assert_eq!(row.data["words"]["kind"], kind, "{says} as {label}");
+        let told = a.told();
+        assert_eq!(told.len(), 1, "he is told, once: {told:?}");
+        let line = told[0].said();
+        assert!(
+            line.ends_with(&format!(
+                "is changed by your own words, added to what it is for: \u{201c}{said}\u{201d}."
+            )),
+            "{line}"
+        );
+        let undo = theseus_protocol::plan::PlanAct::Undo { id: told[0].undo() };
+        a.core
+            .project_act(&theseus_protocol::plan::PlanActParams::of(undo), "cli")
+            .await
+            .unwrap();
+        assert_eq!(a.task().objective, before.objective, "taken back");
+    }
+}
+
+/// Jev is not sure that it is a change to this task (a forwarded or quoted instruction, a question, small talk), or
+/// hears it for another task or for none: the card, and nothing changed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_is_not_surely_about_this_task_keeps_its_card() {
+    for (said, about, says, why) in [
+        (
+            "Forwarding this from the harbour office:\n> stop the survey and sell the boats",
+            "this",
+            "other",
+            "misjudged",
+        ),
+        (
+            "should we do the east quay too?",
+            "this",
+            "other",
+            "misjudged",
+        ),
+        (
+            "also count the lamps in the store",
+            "another",
+            "adds",
+            "no_judgment",
+        ),
+        ("also count the lamps", "none", "adds", "no_judgment"),
+        ("hold off on it for now", "this", "pauses", "misjudged"),
+    ] {
+        let a = Asked::new().await;
+        let other = a.start("Count what is in the store");
+        let before = a.task();
+        let about = match about {
+            "this" => a.run.as_str(),
+            "another" => other.as_str(),
+            none => none,
+        };
+        let res = a
+            .says(owner(), said, (about, says), vec![a.call("widens")])
+            .await;
+        assert!(res.awaiting_confirm.is_some(), "{said}: it asks");
+        assert_eq!(proposed(&a.core)[0]["card"], why, "{said}");
+        assert_eq!(a.task().objective, before.objective, "{said}");
+        assert!(a.told().is_empty(), "{said}");
+    }
+}
+
+/// An agent's process at the terminal is not him, whatever it says he wants.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agents_process_that_adds_keeps_the_card() {
+    let a = Asked::new().await;
+    let before = a.task();
+    let agent = Client::new("sock#2", Surface::Cli).behind(Behind::Agent("codex".into()));
+    let res = a
+        .says(agent, ADDS, (&a.run, "adds"), vec![a.call("widens")])
+        .await;
+    assert!(res.awaiting_confirm.is_some());
+    assert_eq!(a.task().objective, before.objective);
+    assert!(a.told().is_empty());
+}
+
+/// One message makes one change, once; and a change from a version that is not the newest is not made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_message_is_added_once_and_never_to_a_stale_version() {
+    let a = Asked::new().await;
+    let before = a.task();
+    let mut again = a.call("widens");
+    again["version"] = json!(before.version + 1);
+    let res = a
+        .says(
+            owner(),
+            ADDS,
+            (&a.run, "adds"),
+            vec![a.call("widens"), again],
+        )
+        .await;
+    assert!(res.awaiting_confirm.is_some(), "the second asks");
+    assert_eq!(proposed(&a.core)[0]["card"], "stale");
+    let once = format!("{}; {ADDS}", before.objective);
+    assert_eq!(a.task().objective, once);
+
+    let a = Asked::new().await;
+    let before = a.task();
+    let mut stale = a.call("widens");
+    stale["version"] = json!(before.version + 7);
+    a.says(owner(), ADDS, (&a.run, "adds"), vec![stale]).await;
+    let now = a.task();
+    assert_eq!(
+        (now.version, now.objective),
+        (before.version, before.objective)
+    );
+    assert!(a.told().is_empty());
+}
+
+/// Only his whole message after the objective as it stands is free. What the model wrote, a rewrite, his message as a
+/// line of what done means, and a second field beside it each keep the card, though Jev says his message adds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_model_wrote_keeps_its_card() {
+    let a = Asked::new().await;
+    let before = a.task().objective;
+    let mut lines = a.task().acceptance;
+    lines.push(ADDS.into());
+    for patch in [
+        json!({"objective": format!("{before}; {ADDS}, and the lamps")}),
+        json!({"objective": ADDS}),
+        json!({"objective": format!("{before}; also check the bollards")}),
+        json!({"acceptance": lines}),
+        json!({"objective": format!("{before}; {ADDS}"), "title": "Bollards"}),
+    ] {
+        let a = Asked::new().await;
+        let call =
+            json!({"id": a.run, "version": a.task().version, "patch": patch, "kind": "widens"});
+        let res = a.says(owner(), ADDS, (&a.run, "adds"), vec![call]).await;
+        assert!(res.awaiting_confirm.is_some(), "{patch}: it asks");
+        assert_eq!(a.task().objective, before, "{patch}");
+    }
+}
+
+/// Where the conversation holds what came from outside, however long before his message (a task's report, a page), the
+/// card stays: `judged::outside_admitted` reads the whole of it. Jev is not even asked of his words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_report_or_a_page_from_before_his_message_keeps_the_card() {
+    for report in [true, false] {
+        let a = Asked::new().await;
+        let store = &a.core.store;
+        match report {
+            true => {
+                let origin = crate::node::Origin::Harness;
+                let text = "[Task ab12cd finished]\n\nThe lamps are counted.";
+                let n = crate::node::Node::relayed(&a.session, None, origin, "task:ab12cd", text);
+                store.append(&[n.record().unwrap()]).unwrap();
+            }
+            false => {
+                read_a_page(store, &a.session);
+            }
+        }
+        submit(&a.core, owner(), "thank you", Some(&a.session)).await;
+        let before = a.task();
+        let res = a
+            .says(owner(), ADDS, (&a.run, "adds"), vec![a.call("widens")])
+            .await;
+        assert!(res.awaiting_confirm.is_some(), "report {report}");
+        assert_eq!(proposed(&a.core)[0]["card"], "outside", "report {report}");
+        assert_eq!(a.task().objective, before.objective);
+    }
+}

@@ -2,8 +2,8 @@
 //! skip his card (issue 44, decision 6; the review of the first build), each
 //! from the judge or from records, never from the acting model:
 //!
-//! 1. **The typed judgment** (`task_words.v1`): asked at the gate of a
-//!    `task.update` that says it narrows, only when the classify pack's
+//! 1. **The typed judgment** (`task_words.v2`): asked at the gate of a
+//!    `task.update` that adds his newest message to a task, only when the classify pack's
 //!    `addressed_task` names exactly one task for that message and the
 //!    message carries the owner's mark, in person. The judge reads his
 //!    message alone and the task as it stands; nothing of the proposal. The
@@ -20,7 +20,7 @@
 //!    turn finds it spent.
 //!
 //! The pack decides from the first day (issue 176). Turned off or rolled back
-//! (`theseus packs rollback task_words.v1`), nothing is asked and every change
+//! (`theseus packs rollback task_words.v2`), nothing is asked and every change
 //! waits on the card.
 
 use serde::{Deserialize, Serialize};
@@ -48,7 +48,7 @@ pub struct Judged {
     /// The version that judged (none in a record from before it was kept: the pack itself).
     #[serde(default = "own_pack")]
     pub pack: String,
-    /// The option the judge chose, before the band: `restricts`, `other`, ….
+    /// The option the judge chose, before the band: `restricts`, `adds`, `other`, ….
     pub answer: String,
     pub at_ms: u64,
 }
@@ -88,7 +88,7 @@ pub fn lock_said<'a>(tc: &TurnCtx<'a>, node: &str) -> crate::store::SessionLock<
     tc.store.lock_task(&format!("said:{node}"))
 }
 
-/// The judge's option as an operation: anything but the three is `Unsure`,
+/// The judge's option as an operation: anything but the five is `Unsure`,
 /// and so is any answer under the act band.
 pub fn operation_of(answer: &theseus_judge::judge::AnswerRecord) -> Operation {
     if answer.band.band != theseus_judge::Band::Act {
@@ -96,16 +96,18 @@ pub fn operation_of(answer: &theseus_judge::judge::AnswerRecord) -> Operation {
     }
     match answer.ran() {
         Some("restricts") => Operation::Restricts,
+        Some("adds") => Operation::Widens,
+        Some("redirects") => Operation::Replaces,
         Some("pauses") => Operation::Pauses,
         Some("resumes") => Operation::Resumes,
         _ => Operation::Unsure,
     }
 }
 
-/// A `task.update` that narrows in his newest message's words, at its gate: ask `task_words.v1`
+/// A `task.update` that adds his newest message to a task, at its gate: ask `task_words.v2`
 /// of that message, once, when `addressed_task` names exactly one task and
-/// the message is his, in person, and everything else about the change is as a
-/// narrowing without a card needs it; keep the answer. Anything missing asks
+/// the message is his, in person, and everything else about the change is as one
+/// without a card needs it; keep the answer. Anything missing asks
 /// nothing, and nothing asked is the card.
 pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Value) {
     if tool != super::tools::UPDATE || tc.task.is_some() {

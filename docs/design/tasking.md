@@ -292,6 +292,25 @@ made is withdrawn.
 no budget. A task that ended has none to change (an ask-mode task that ended at its limit is reopened with
 `execution.reopen`).
 
+**3. His own message, added to a task, tells him and does not ask** (2026-12-28; `task_graph/words.rs`). When a change to a
+run of his is nothing but his whole newest message, word for word, after the objective as it stands, it is made at once:
+the notice shows his words and has Undo. It does not matter whether the message narrows the task, adds to it or redirects
+it. Before, only a narrowing was free of the card, so a message that corrected a task he had just asked for came back to
+him as a card with his own words on it.
+
+*How it is called.* `task.update` with an empty `patch` and a `kind`; the harness writes the text. The kind is the model's
+label and decides nothing, but it is still asked for: a patch left empty by mistake is refused, as before, and adds
+nothing.
+
+*What must hold.* The message carries his mark, in person, alone with Theseus, in the current exchange of this
+conversation, and is the newest; nothing from outside was admitted; it has changed no task yet; the call names the whole
+id and the newest version and is not a task's own; and an independent judgment (`task_words.v2`), shown his message and
+the task and nothing of the call, says at its act bar (0.85) that the message is a change to this very task.
+
+*What still asks.* A message about another task, or one the judgment is not sure of (a question, a forwarded or pasted
+instruction); any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it
+narrows; a pause or a resume through this tool; a budget; abandoning.
+
 **What a busy day costs on Discord** (10 tasks, 200 transitions): a thread costs one `GET` of its channel, one `POST`,
 one quiet notice and one `PATCH` rename, so 40 requests a day; the worst minute (ten tasks started in it) is ten of
 each create and notice, and the transitions cost no request on the thread side. On the forum side a post is written at

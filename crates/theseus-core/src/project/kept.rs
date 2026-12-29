@@ -23,6 +23,8 @@ pub(super) const MARKS: &str = "plan.marks:";
 pub(super) const THESEUS_DOES: &str = "Theseus's to do";
 /// Whose words, when they are his.
 pub const HIS: &str = "owner";
+/// The most of his own words, added to what a task is for, that the line about it shows, in characters.
+const HIS_WORDS_SHOWN: usize = 160;
 
 /// What a plan's act may change in a record, and whose words it holds: an undo gives back these and nothing else, and only
 /// in a task that is as the act left it.
@@ -145,6 +147,17 @@ impl Side {
         }
     }
 
+    /// What he said himself that `now` has after the goal as it was, when that is all that changed of the goal.
+    fn his_words_after(&self, now: &Self) -> Option<String> {
+        let his = now.marks.objective.as_deref() == Some(HIS);
+        let more = now
+            .objective
+            .strip_prefix(&self.objective)
+            .filter(|_| his)?;
+        let more = more.strip_prefix(';').unwrap_or(more).trim();
+        (!more.is_empty()).then(|| more.split_whitespace().collect::<Vec<_>>().join(" "))
+    }
+
     /// What became of a task between `self` and `now`, in the words of its own line (`“A” is …`); none for nothing.
     /// `place` says where a parent's id is.
     pub(super) fn became(
@@ -203,8 +216,19 @@ impl Side {
             (now.due_at_ms, now.whose() == Some(THESEUS_DOES)),
             now.state == TaskState::Suspended,
         ));
+        let his = self.his_words_after(now);
+        if let Some(words) = &his {
+            let words = named(&theseus_protocol::term::words::cut_marked(
+                words,
+                HIS_WORDS_SHOWN,
+            ));
+            out.push(format!(
+                "changed by your own words, added to what it is for: {words}"
+            ));
+        }
+        let goal = his.is_none() && self.objective != now.objective;
         let others: Vec<&str> = [
-            ("what it is for", self.objective != now.objective),
+            ("what it is for", goal),
             ("what done means", self.acceptance != now.acceptance),
             ("what it waits for", self.deps != now.deps),
             ("its notes", self.more.notes != now.more.notes),

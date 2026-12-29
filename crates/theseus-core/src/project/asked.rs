@@ -729,8 +729,8 @@ pub fn act<'a>(
 /// Whose hand a change's row names: Theseus's, and the owner's message where his own words made it (issue 176).
 fn hand_of(tc: &TurnCtx<'_>, seen: &Asked) -> Value {
     let mut who = json!({"by": THESEUS, "session": tc.session_id});
-    if let Some((_, said)) = &seen.narrows {
-        who["words"] = json!({"said": said, "kind": "narrows"});
+    if let Some(his) = &seen.his_message {
+        who["words"] = json!({"said": his.said, "kind": his.kind.as_str()});
     }
     who
 }

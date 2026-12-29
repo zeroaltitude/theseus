@@ -29,7 +29,14 @@ const S: &str = "ses_harbour";
 // ---- the judge's answer, typed --------------------------------------------
 
 fn answered(choice: &str, p: f64) -> AnswerRecord {
-    let options = ["restricts", "pauses", "resumes", "other"];
+    let options = [
+        "restricts",
+        "adds",
+        "redirects",
+        "pauses",
+        "resumes",
+        "other",
+    ];
     let answer = Answer::Choice {
         choice: choice.into(),
         probabilities: options
@@ -37,7 +44,7 @@ fn answered(choice: &str, p: f64) -> AnswerRecord {
             .map(|o| {
                 (
                     o.to_string(),
-                    if *o == choice { p } else { (1.0 - p) / 3.0 },
+                    if *o == choice { p } else { (1.0 - p) / 5.0 },
                 )
             })
             .collect(),
@@ -55,14 +62,19 @@ fn answered(choice: &str, p: f64) -> AnswerRecord {
     }
 }
 
-/// Only `restricts`, `pauses` and `resumes` at the act band are read as
-/// themselves; `other`, and any answer under the band, is `unsure`.
+/// Each of the five at the act band is read as itself; `other`, and any answer under the band, is `unsure`.
 #[test]
 fn only_a_sure_answer_is_read_as_its_operation() {
     assert_eq!(
         operation_of(&answered("restricts", 0.97)),
         Operation::Restricts
     );
+    assert_eq!(operation_of(&answered("adds", 0.97)), Operation::Widens);
+    assert_eq!(
+        operation_of(&answered("redirects", 0.97)),
+        Operation::Replaces
+    );
+    assert_eq!(operation_of(&answered("adds", 0.80)), Operation::Unsure);
     assert_eq!(operation_of(&answered("pauses", 0.97)), Operation::Pauses);
     assert_eq!(operation_of(&answered("resumes", 0.97)), Operation::Resumes);
     assert_eq!(operation_of(&answered("other", 0.97)), Operation::Unsure);
@@ -701,7 +713,7 @@ async fn the_admitted_inputs_of_real_turns() {
     ));
 }
 
-/// A row of the ladder for `task_words.v1`, as `pack.promote` and
+/// A row of the ladder for `task_words.v2`, as `pack.promote` and
 /// `pack.rollback` write one: `live`, `rolled_back`, `off`.
 fn ladder_row(store: &crate::store::Store, mode: &str) -> u64 {
     let row = theseus_protocol::packs::PackModeRow {
@@ -865,9 +877,9 @@ async fn a_missing_or_corrupt_view_of_the_turn_counts_as_outside() {
     );
 }
 
-/// Review P2.5: the ladder's bar for moving `task_words.v1` up counts its
-/// acting class: a report with too few labelled `restricts`, or with no
-/// precision for it, falls short, and says so.
+/// Review P2.5: the ladder's bar for moving `task_words.v2` up counts its
+/// acting classes: a report with too few labelled of any of them, or with no
+/// precision for one, falls short, and says so.
 #[test]
 fn the_promotion_bar_counts_restricts() {
     use crate::judge::ladder::promote::short_of;
@@ -878,6 +890,10 @@ fn the_promotion_bar_counts_restricts() {
         "no restricts labelled"
     );
     r.holdout.labeled_per_acting_class = [("restricts".to_string(), 1_000)].into();
+    let why = short_of(crate::judge::task_words::PACK, &r).expect("no adds labelled");
+    assert!(why.contains("adds") || why.contains("redirects"), "{why}");
+    let all = ["restricts", "adds", "redirects"];
+    r.holdout.labeled_per_acting_class = all.map(|c| (c.to_string(), 1_000)).into();
     let why = short_of(crate::judge::task_words::PACK, &r).expect("no precision");
     assert!(why.contains("restricts"), "{why}");
 }
@@ -1438,3 +1454,6 @@ async fn a_watchs_observed_value_in_the_request_keeps_the_card() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["card"], "outside");
 }
+
+#[path = "tests_added.rs"]
+mod added;

@@ -26,11 +26,11 @@
 //! - **A joined task's card** (`joined.rs`, issue 44): what a conversation
 //!   where the owner is alone is shown of the one task his message
 //!   addresses, from records only.
-//! - **His own words** (`words.rs`, issue 44): the rule under which a change
-//!   to the owner's task that only narrows, in his marked message of the
-//!   current exchange, would apply without a card. It needs an independent
-//!   judgment no pack gives yet, so every such change keeps its card today;
-//!   the words behind each change are kept by reference.
+//! - **His own words** (`words.rs`, issue 44): the rule under which his whole
+//!   marked message of the current exchange, added to the task of his it is
+//!   about, applies without a card, told and with Undo. An independent
+//!   judgment (`judged.rs`) says that it is about that task; the words behind
+//!   each change are kept by reference.
 //! - **Asking the task itself** (`ask.rs`, issue 44): one question put to a
 //!   task with a session, answered by its own model from its own view, with
 //!   no tool; the answer is outside text, and nothing is written into the

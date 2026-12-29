@@ -249,9 +249,11 @@ fn with_a_judgment_his_own_whole_words_would_narrow_it() {
 }
 
 /// Review, finding 1: the owner's own whole message that widens, labelled
-/// `narrows` by the model, passes every shape check; it keeps its card.
+/// `narrows` by the model, passes every shape check. The label decides
+/// nothing: with no judgment it keeps its card, and with one it is made as
+/// the widening that the judgment says it is (his word of 2026-12-28).
 #[test]
-fn his_own_whole_message_that_widens_labelled_narrows_keeps_the_card() {
+fn his_own_whole_message_that_widens_is_a_widening_whatever_its_label() {
     let staging = "Deploy the service to staging.";
     let rec = task_with(TASK, staging);
     let said = "Also deploy the service to production";
@@ -264,14 +266,21 @@ fn his_own_whole_message_that_widens_labelled_narrows_keeps_the_card() {
     let ev = ev.judged(judgment("msg_w", TASK, Operation::Widens));
     assert_eq!(
         decide(&ev, &rec, &narrowing("msg_w", &new)),
-        Err(Why::Misjudged)
+        Ok(Kind::Widens)
+    );
+    let ev = ev.judged(judgment("msg_w", OTHER, Operation::Widens));
+    assert_eq!(
+        decide(&ev, &rec, &narrowing("msg_w", &new)),
+        Err(Why::Misjudged),
+        "of another task"
     );
 }
 
 /// Review, finding 1: "Actually do Y instead", appended whole and labelled
-/// `narrows`, is a redirection; it keeps its card.
+/// `narrows`, is a redirection, and is made as one where the judgment says so;
+/// a rewrite of the objective to Y is not his message added, and asks.
 #[test]
-fn actually_do_y_instead_labelled_narrows_keeps_the_card() {
+fn actually_do_y_instead_is_added_and_never_a_rewrite() {
     let said = "Actually migrate the wave tables instead";
     let new = format!("{OBJECTIVE}; {said}");
     let ev = Fake::saying("msg_y", said);
@@ -282,7 +291,12 @@ fn actually_do_y_instead_labelled_narrows_keeps_the_card() {
     let ev = ev.judged(judgment("msg_y", TASK, Operation::Replaces));
     assert_eq!(
         decide(&ev, &task(), &narrowing("msg_y", &new)),
-        Err(Why::Misjudged)
+        Ok(Kind::Replaces)
+    );
+    let rewrite = labelled(narrowing("msg_y", said), Kind::Replaces);
+    assert_eq!(
+        decide(&ev, &task(), &rewrite),
+        Err(Why::Kind(Kind::Replaces))
     );
 }
 
@@ -546,9 +560,29 @@ fn each_check_alone_falls_to_the_card() {
         ..narrowing("msg_1", &new)
     };
     assert_eq!(decide(&ok, &rec, &none), Err(Why::NoWords));
-    // Widening keeps the card.
+    // The label is the model's and decides nothing where the change is his message added.
     let wide = labelled(narrowing("msg_1", &new), Kind::Widens);
-    assert_eq!(decide(&ok, &rec, &wide), Err(Why::Kind(Kind::Widens)));
+    assert_eq!(decide(&ok, &rec, &wide), Ok(Kind::Narrows));
+    // What done means: a line more, only where both the label and the judgment say that it narrows.
+    let mut lines = rec.acceptance.clone();
+    lines.push("staging only".into());
+    let line = |kind| Ask {
+        kind: Some(kind),
+        objective: None,
+        acceptance: Some(&lines),
+        ..narrowing("msg_1", "")
+    };
+    assert_eq!(decide(&ok, &rec, &line(Kind::Narrows)), Ok(Kind::Narrows));
+    assert_eq!(
+        decide(&ok, &rec, &line(Kind::Widens)),
+        Err(Why::Kind(Kind::Widens))
+    );
+    let adds =
+        Fake::saying("msg_1", "staging only").judged(judgment("msg_1", TASK, Operation::Widens));
+    assert_eq!(
+        decide(&adds, &rec, &line(Kind::Narrows)),
+        Err(Why::Kind(Kind::Widens))
+    );
     // A judgment the judge was unsure of.
     let unsure =
         Fake::saying("msg_1", "staging only").judged(judgment("msg_1", TASK, Operation::Unsure));
