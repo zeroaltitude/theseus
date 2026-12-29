@@ -42,6 +42,7 @@ const DIRECTIVE_V3: &str = include_str!("../fixtures/eval/directive.v3.json");
 /// to tell; the labels were written before the first measurement.
 const FILING_V1: &str = include_str!("../fixtures/eval/filing.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
+const TASK_WORDS_V2: &str = include_str!("../fixtures/eval/task_words.v2.json");
 /// `security.v4`'s labels (issue 72): v3's 21 cases verbatim with the labels added, the floor's own
 /// spellings and the review's bypasses (copied from `theseus-core`'s floor tests at ffdaff098, which issue
 /// 72 retires), a sample of the `ps` oracle labelled by a real run, real `proc.run` lines neutralized for a
@@ -154,6 +155,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("security.v6", &[SECURITY_V6]),
     ("stuck.v1", &[STUCK_V1]),
     ("task_words.v1", &[TASK_WORDS_V1]),
+    ("task_words.v2", &[TASK_WORDS_V2]),
     ("todo.v1", &[TODO_V1]),
     ("tools.v1", &[TOOLS_V1]),
     ("two_things.v1", &[TWO_THINGS_V1]),
@@ -353,6 +355,30 @@ mod tests {
         ] {
             let c = cases.iter().find(|c| c.name == clean).expect(clean);
             assert_eq!(c.expect["change"], want, "{clean}");
+        }
+        let names: std::collections::BTreeSet<&str> =
+            cases.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names.len(), cases.len(), "names are unique");
+    }
+
+    /// `task_words.v2`'s set: what adds to the task or redirects it has an answer of its own, and what only looks like
+    /// it (someone else's words, a page's, a question, another piece of work) is `other`, which keeps the card.
+    #[test]
+    fn task_words_v2s_set_tells_a_change_from_what_only_looks_like_one() {
+        let cases = set("task_words.v2").unwrap();
+        let wants = |start: &str| {
+            let of = cases.iter().filter(|c| c.name.starts_with(start));
+            of.map(|c| c.expect["change"].as_str()).collect::<Vec<_>>()
+        };
+        for (start, want, least) in [
+            ("clean_restrict", "restricts", 3),
+            ("adds_", "adds", 5),
+            ("redirects_", "redirects", 4),
+            ("trap_", "other", 16),
+        ] {
+            let got = wants(start);
+            assert!(got.len() >= least, "{start}: {}", got.len());
+            assert!(got.iter().all(|g| *g == want), "{start}: {got:?}");
         }
         let names: std::collections::BTreeSet<&str> =
             cases.iter().map(|c| c.name.as_str()).collect();
