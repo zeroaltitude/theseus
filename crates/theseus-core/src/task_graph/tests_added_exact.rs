@@ -84,6 +84,41 @@ async fn a_line_more_of_what_done_means_is_shown_and_undone() {
     }
 }
 
+/// What no mask can hide is not shown: a value too short for the scrubber, which leaves such a one as it is, and any value
+/// while one is still loading. He is told that his words were added, and where.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_no_mask_can_hide_a_secret_in_are_left_out() {
+    use crate::secrets::{Secret, SecretBoard};
+    let said = "only the shed that opens with 482913";
+    for loading in [false, true] {
+        let _vault = match loading {
+            true => SecretBoard::new(["shed_pin".to_string()], std::time::Instant::now()),
+            false => {
+                let board = SecretBoard::empty();
+                board.hold("shed_pin", Secret::new("482913".into()));
+                board
+            }
+        };
+        for (line, end) in [
+            (false, "added to what it is for."),
+            (true, "added to what done means."),
+        ] {
+            let a = Asked::new().await;
+            let mut call = a.call("narrows");
+            if line {
+                let mut lines = a.task().acceptance;
+                lines.push(said.into());
+                call["patch"] = json!({"acceptance": lines});
+            }
+            a.says(owner(), said, (&a.run, "restricts"), vec![call])
+                .await;
+            let told = a.told()[0].said();
+            assert!(!told.contains("482913"), "loading {loading}: {told}");
+            assert!(told.ends_with(end), "{told}");
+        }
+    }
+}
+
 /// The model may write the text itself, and then it is the very text the harness would write, or it asks. So does a call
 /// that puts his message in both places: one message makes one change.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -256,6 +291,32 @@ async fn a_run_that_changes_while_jev_is_asked_keeps_the_card() {
     }
 }
 
+/// A run that ended after he wrote may be the one he meant, though it is live no more by the time Jev is asked: it is among
+/// the others then. One that had ended before he wrote is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_ended_after_he_wrote_is_still_one_he_may_have_meant() {
+    let a = Asked::new().await;
+    let (before, after) = (a.start(STORE), a.start("Check the bollards"));
+    Other::Ended.befalls(&a, &before);
+    let at = theseus_protocol::now_unix_ms();
+    comes("the next millisecond", || {
+        theseus_protocol::now_unix_ms() > at
+    })
+    .await;
+    let res = submit(&a.core, owner(), ADDS, Some(&a.session)).await;
+    Other::Ended.befalls(&a, &after);
+    let ex = crate::exchange::exchange(&a.core.store, &res.turn_id).unwrap();
+    let node = ex.unwrap().ask.unwrap();
+    let rec = a
+        .core
+        .store
+        .get_session::<crate::session::SessionRecord>(&a.session);
+    let execution = rec.unwrap().unwrap().execution_id.unwrap();
+    let others = rivals(&a.core.store, &a.core.kernel, &execution, (&node, &a.run)).unwrap();
+    assert_eq!(others.len(), 1, "{others:?}");
+    assert!(!others[&after].1, "it is live no more");
+}
+
 /// The same between the gate and the change: the call finds the other runs as they were asked beside, under the task's
 /// lock, or changes nothing and spends nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
@@ -308,7 +369,8 @@ async fn in_his_chat_a_task_that_quotes_him_takes_his_next_words_with_a_notice()
         "arrangement": {"pieces": [{"quote": "the state of the moorings on both quays", "role": "objective"}]},
     });
     a.model.next(&a.session, vec![start], None);
-    submit(&a.core, him(), asked, Some(&a.session)).await;
+    let first = submit(&a.core, him(), asked, Some(&a.session)).await;
+    assert!(recalled(&a, &first.turn_id) > 0, "a note was recalled");
     let runs = a.core.kernel.tasks(None).unwrap();
     assert_eq!(runs.len(), 1, "the model started it");
     a.run = crate::task_graph::of_session(&runs[0].session_id);

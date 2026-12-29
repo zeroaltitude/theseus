@@ -62,6 +62,20 @@ fn ready_values(board: &SecretBoard, values: &mut Vec<(Zeroizing<String>, String
     settled
 }
 
+/// Whether `text` holds a ready value of a board alive in the process that is too short to be masked ([`MIN_VALUE`]): what
+/// shows `text` where it need not leaves it out instead.
+pub fn holds_unmaskable(text: &str) -> bool {
+    SecretBoard::live().iter().any(|board| {
+        (board.states().values()).any(|s| match s {
+            SecretState::Ready(v) => {
+                let v = v.expose().trim();
+                !v.is_empty() && v.len() < MIN_VALUE && text.contains(v)
+            }
+            SecretState::Resolving | SecretState::Failed(_) => false,
+        })
+    })
+}
+
 impl Cuts {
     /// Knows the ready values of every [`SecretBoard`] alive in the process,
     /// for a cut with no scrubber at hand (`scrub::safe`); settled only when

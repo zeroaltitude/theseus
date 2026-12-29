@@ -305,9 +305,10 @@ nothing. A model that writes the text itself must write the very text the harnes
 `; `, his message), to the letter: another space or stop asks. So must a line of what done means, which only a narrowing
 adds: his very message. One message changes one of the two, never both.
 
-*What the notice shows.* His words, wherever they went, on one line of at most 160 characters. A secret of the vault in them
+*What the notice shows.* His words, wherever they went, on one line of 160 characters, and `…` where it is cut. A secret of the vault in them
 is masked first, in the text as he wrote it: put on one line first, a value with a line break or two spaces in it is one that
-no later mask knows. While the vault is still loading, the words are left out.
+no later mask knows. Where no mask can hide it the words are left out: a value under the scrubber's eight characters stands in
+them, or the vault is still loading.
 
 *What must hold.* The message carries his mark, in person, alone with Theseus, in the current exchange of this
 conversation, and is the newest; nothing from outside was read since that exchange opened; it has changed no task yet; the call names the whole
@@ -330,8 +331,8 @@ east side" can fit two tasks when read alone. So when the conversation holds out
 every other live run of this conversation (at most 8), and unless each is surely `other` the card asks.
 
 *The other runs are the same from the question to the change*, with outside text or without. Which they are, and each one's
-version, is written down before the judge is asked (`task.rivals.<message>`), one that ended after he wrote among them, and
-read again at the gate and under the task's lock. One that changed, ended or began since may be what he meant: the card
+version, is read before the judge is asked, one that ended after he wrote among them, kept with the judge's answer
+(`task.rivals.<message>`), and read again at the gate and under the task's lock. One that changed, ended or began since may be what he meant: the card
 (`other_runs`). At the lock there is no card any more: the call changes nothing, and is told to be made again, which asks.
 
 *Nor may that text speak through a task itself.* A model gives a run a title at any time, and lines of what done means as

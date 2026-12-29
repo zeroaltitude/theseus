@@ -22,7 +22,7 @@
 //!    message. So where there is such text ([`outside_admitted`]), the same
 //!    question is asked of every other live run of this conversation
 //!    ([`only_this`]), and unless each is surely `other` the card stays.
-//!    With or without such text, the other live runs are written down before the judge is asked ([`rivals`]), and a change
+//!    With or without such text, the other live runs are read before the judge is asked ([`rivals`]), kept with its answer, and a change
 //!    applies only while they are the same, each at the same version: at the gate, and again under the task's lock.
 //!    Nor may that text speak through the task: a model may have written its
 //!    title, its lines of what done means, or a goal it worded itself, after
