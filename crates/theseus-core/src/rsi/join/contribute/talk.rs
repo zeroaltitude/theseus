@@ -594,7 +594,7 @@ impl Core {
             title: c.title.clone(),
             // A comment is no change: its card says what is said there, and nothing before it.
             opening: match text.is_empty() {
-                true => self.what_why_of(&c.branch, Some(&c.head)),
+                true => self.what_why_of(&c.branch, &c.head),
                 false => String::new(),
             },
             question,

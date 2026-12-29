@@ -630,6 +630,67 @@ async fn the_second_proof_is_asked_for_the_install() {
     );
 }
 
+/// KEY: a branch's name is taken again once it has merged. The install card is about one merge: it opens with the lines of
+/// the change that merge brought in, whatever was built by its name since, and with none where no record ties them to it.
+#[tokio::test]
+async fn an_install_card_opens_with_the_lines_of_its_own_merge() {
+    use crate::rsi::what_why::{Lines, NONE};
+    let lines = |what| Lines::read(Some(what), Some("You sleep.")).unwrap();
+    let t = rooted(SelfInstall::Ask, Some(true));
+    let core = &t.r.core;
+    let first = lines("The first change trims the sails.");
+    let (branch, head) = t.r.seed_saying("trim-the-sails", PROVED, SONNET, first.as_ref());
+    core.self_join_pass_yes(&t.r.seams()).await.unwrap();
+    let merge = t.r.upstream_main();
+    let top = "What: The first change trims the sails.\nWhy: You sleep.\n";
+    assert!(t.cards()[0].reason.starts_with(top), "{}", t.cards()[0].reason);
+
+    // Another by the same name, before the install of the first is asked about.
+    let second = lines("The second change paints the hull.");
+    let next = "b".repeat(40);
+    core.rec(None).record(&crate::fact::rsi_pr::SelfBranchBuilt {
+        lines: second.as_ref(),
+        item: "paint",
+        issue: "",
+        branch: &branch,
+        head: Some(&next),
+        gate: "green",
+        report: None,
+        cost_usd: 0.0,
+        stopped_at: None,
+        why: "",
+        numbers: serde_json::Value::Null,
+    });
+    let place = core.tools.self_pr.place(&t.r.f.place.repo.display().to_string());
+    assert!(core.root_install_after_join(&place, &merge, &branch, "it").await);
+    let cards = t.cards();
+    assert_eq!(cards.len(), 2);
+    for c in &cards {
+        assert!(c.reason.starts_with(top), "{}", c.reason);
+        assert!(!c.reason.contains("second change"), "{}", c.reason);
+    }
+    // The cards that name a commit of the branch: that commit's lines, or none.
+    assert!(core.what_why_of(&branch, &head).starts_with(top));
+    assert!(core.what_why_of(&branch, &next).contains("second change"));
+    assert_eq!(core.what_why_of(&branch, &"c".repeat(40)), NONE);
+    assert_eq!(core.what_why_of_merge(&"c".repeat(40)), NONE);
+    // A build made to leave the change out is not the change.
+    let without = "d".repeat(40);
+    core.rec(None).record(&crate::fact::rsi_contribute::SelfContributed {
+        item: "it".into(),
+        branch,
+        head: head.clone(),
+        why: String::new(),
+        cost_usd: 0.0,
+        pull: None,
+        fork: None,
+        merge: Some(without.clone()),
+        built: json!({"without": head}),
+        done: false,
+    });
+    assert_eq!(core.what_why_of_merge(&without), NONE);
+}
+
 /// Only a commit the loop's own join row names, and that is main's head on the remote now.
 #[tokio::test]
 async fn a_commit_the_loop_did_not_join_or_that_is_not_mains_head_is_refused() {

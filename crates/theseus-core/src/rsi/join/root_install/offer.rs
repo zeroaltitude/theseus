@@ -295,7 +295,7 @@ impl Core {
         let way = self.built_way(&go.merge)?;
         let question = format!(
             "{}\n\n{}",
-            self.what_why_of(&go.branch, None),
+            self.what_why_of_merge(&go.merge),
             question_text(go, way, &old)
         );
         let proposal = Proposal {

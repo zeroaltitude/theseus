@@ -64,7 +64,8 @@ fn task(r: &Rig, id: &str) -> TaskRecord {
 #[tokio::test]
 async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     let r = rig(|_| {});
-    let (branch, head) = r.seed("trim", PROVED, SONNET);
+    let lines = crate::rsi::what_why::Lines::read(Some("It trims."), Some("You sleep.")).unwrap();
+    let (branch, head) = r.seed_saying("trim", PROVED, SONNET, lines.as_ref());
     item(&r, "trim");
     let review = scripted(&["fix", "accept"]);
     let fixer = StandIn::writing(&[("note.txt", "named plainly\n")]);
@@ -102,6 +103,10 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     );
     let fixed = v["head"].as_str().unwrap().to_string();
     assert_ne!(fixed, head);
+    // The lines of the commit it was made from are its own, by the row that ties the two.
+    assert_eq!(v["from"], head.as_str());
+    let opens = r.core.what_why_of(&branch, &fixed);
+    assert!(opens.starts_with("What: It trims.\nWhy: You sleep."), "{opens}");
     let parent = git(
         &r.f.place.repo,
         &["rev-parse", &format!("refs/heads/{branch}^")],

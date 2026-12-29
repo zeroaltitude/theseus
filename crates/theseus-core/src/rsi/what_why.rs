@@ -52,7 +52,9 @@ fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The first word that only a reader of the code would know: a path, an id, a name of the code's own.
+/// The first word that looks like one only a reader of the code would know: a path, an id, a name of the code's own. A
+/// guess from a word's shape, which catches the common ones and not all of them (`src/Makefile` passes, as `and/or` must):
+/// it helps the builder write plainly, and proves nothing of the line.
 fn code_word(s: &str) -> Option<String> {
     const FILES: [&str; 9] = [
         ".rs", ".ts", ".tsx", ".py", ".sh", ".toml", ".md", ".json", ".css",
@@ -203,36 +205,72 @@ pub fn asked(lines: Option<&Lines>) -> String {
 }
 
 impl Core {
-    /// What a card about the change `branch` opens with: its builder's lines, and what the review that accepted `head` (its
-    /// newest, with none) said of them. A record that cannot be read gives none, and says so.
-    pub(in crate::rsi) fn what_why_of(&self, branch: &str, head: Option<&str>) -> String {
-        let read = || -> anyhow::Result<(Option<Lines>, Option<Said>)> {
-            if let Some(name) = branch.strip_prefix(handed::NAMED) {
-                let all = handed::Book::read(&self.store)?.handed;
-                let own = all.into_iter().rev().find(|h| h.offered.name == name);
-                return Ok((own.and_then(|h| h.offered.lines), None));
-            }
-            let rows = |kind| -> anyhow::Result<Vec<Value>> {
+    /// What a card about the commit `head` of `branch` opens with: the lines its builder gave with that very commit, and
+    /// what the review that accepted it said of them. A branch's name is used again once it has merged, so a name alone
+    /// finds nothing: what cannot be read, or tied to `head`, has none, and says so.
+    pub(in crate::rsi) fn what_why_of(&self, branch: &str, head: &str) -> String {
+        self.opens_with(head, || {
+            let row = |kind: &str, is: &dyn Fn(&Value) -> bool| -> anyhow::Result<Option<Value>> {
                 let rows = super::join::rows_of(&self.store, &[kind])?.unwrap_or_default();
-                Ok(rows.into_iter().rev().map(|r| r.data).collect())
+                let of = |d: &Value| d["branch"] == branch && is(d);
+                Ok(rows.into_iter().rev().map(|r| r.data).find(of))
             };
-            let built = rows("self.branch.built")?;
-            let lines = (built.iter())
-                .find(|d| d["branch"] == branch && d["gate"] == "green")
-                .and_then(Lines::of);
-            let accepts = |d: &&Value| {
-                d["branch"] == branch
-                    && head.is_none_or(|h| d["head"] == h)
-                    && d["verdict"] == "accept"
-                    && !super::join::unproven_accept(d)
-            };
-            let said = (rows("self.review.verdict")?.iter())
-                .find(accepts)
-                .and_then(|d| serde_json::from_value(d["lines"].clone()).ok());
-            Ok((lines, said))
+            let said = row("self.review.verdict", &|d| {
+                d["head"] == head && d["verdict"] == "accept" && !super::join::unproven_accept(d)
+            })?
+            .and_then(|d| serde_json::from_value(d["lines"].clone()).ok());
+            // A fix made at review is a commit of its own on the one the builder gave the lines with.
+            let mut at = head.to_string();
+            loop {
+                if let Some(d) = row("self.branch.built", &|d| {
+                    d["head"] == at.as_str() && d["gate"] == "green"
+                })? {
+                    return Ok((Lines::of(&d), said));
+                }
+                let fix = row("self.fix.verdict", &|d| {
+                    d["head"] == at.as_str() && super::join::fix::accepted_at_review(d)
+                })?;
+                match fix.as_ref().and_then(|d| d["from"].as_str()) {
+                    Some(from) if from != at => at = from.to_string(),
+                    _ => return Ok((None, None)),
+                }
+            }
+        })
+    }
+
+    /// What the card that installs `merge` opens with: the lines of the change that very merge brought in. A build made to
+    /// leave a change out brought none in.
+    pub(in crate::rsi) fn what_why_of_merge(&self, merge: &str) -> String {
+        let made = || -> anyhow::Result<Option<Value>> {
+            let rows = super::join::rows_of(&self.store, &super::join::BUILT)?.unwrap_or_default();
+            let mut rows = rows.into_iter().rev().map(|r| r.data);
+            Ok(rows.find(|d| d["merge"] == merge && d["numbers"]["without"].is_null()))
         };
+        let made = made().unwrap_or_else(|e| {
+            tracing::warn!(merge, error = %format!("{e:#}"), "the merge's What and Why were not read");
+            None
+        });
+        let word = |k: &str| made.as_ref().and_then(|d| d[k].as_str());
+        let (Some(branch), Some(head)) = (word("branch"), word("head")) else {
+            return NONE.into();
+        };
+        if !branch.starts_with(handed::NAMED) {
+            return self.what_why_of(branch, head);
+        }
+        self.opens_with(merge, || {
+            let mut all = handed::Book::read(&self.store)?.handed.into_iter();
+            let own = all.find(|h| h.merge.as_ref().is_some_and(|t| t.commit == merge));
+            Ok((own.and_then(|h| h.offered.lines), None))
+        })
+    }
+
+    fn opens_with(
+        &self,
+        commit: &str,
+        read: impl FnOnce() -> anyhow::Result<(Option<Lines>, Option<Said>)>,
+    ) -> String {
         let (lines, said) = read().unwrap_or_else(|e| {
-            tracing::warn!(branch, error = %format!("{e:#}"), "the change's What and Why were not read");
+            tracing::warn!(commit, error = %format!("{e:#}"), "the change's What and Why were not read");
             (None, None)
         });
         opening(lines.as_ref(), said.as_ref())
