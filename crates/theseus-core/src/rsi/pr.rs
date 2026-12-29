@@ -39,6 +39,7 @@ use theseus_tools::{Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
 use super::rerun;
 use super::tree::{self, GateRun, Place, Tree, Verdict};
+use super::what_why::{self, Lines};
 use super::Gate;
 use crate::fact::rsi_pr::SelfBranchBuilt;
 use crate::rpc::Core;
@@ -73,8 +74,9 @@ pub struct Board {
     pub(super) roots: Mutex<std::collections::HashMap<String, String>>,
     /// The scratch of each review that is running, by its session (`own_removals`).
     pub(super) reviews: Mutex<std::collections::HashMap<String, PathBuf>>,
-    /// The tests each running review must answer for, as its form names them (`verdict_form`).
-    pub(super) owed: Mutex<std::collections::HashMap<String, Vec<String>>>,
+    /// The tests each running review must answer for, as its form names them, and whether it must for the card's two
+    /// lines (`verdict_form`).
+    pub(super) owed: Mutex<std::collections::HashMap<String, (Vec<String>, bool)>>,
     /// Added to every git call and the gate's (a test's hermetic git).
     env: Mutex<Vec<(std::ffi::OsString, std::ffi::OsString)>>,
     /// A test's fixer and main (`fixing`); none in a daemon, which uses its own.
@@ -449,6 +451,8 @@ impl Tool for ProposeChange {
                 "item": {"type": "string", "description": "The backlog item's id: the tree's name, and in every commit's subject."},
                 "issue": {"type": "string", "description": "The issue it answers."},
                 "why": {"type": "string", "description": "What the change does and why, in a sentence or two: the commit's subject and the report's why."},
+                "what_changes": {"type": "string", "description": "With the call that builds: the first line of the owner's card. What changes for the owner, in one or two plain sentences (240 characters at most), with no path, id or name from the code. A second model checks that it is true of the diff."},
+                "why_it_matters": {"type": "string", "description": "With `what_changes`: the second line of his card. The impact the change will have for him, in the same plain words and length."},
                 "commit": {"type": "string", "description": "Outside the self loop: the commit or branch of the self repository that holds the change. `item` is then a task's id: this task's own, the owner's, or a backlog item's."},
                 "asked": {"type": "string", "description": "In a conversation: the owner's own message there that asks for this change, quoted exactly."}
             },
@@ -499,6 +503,17 @@ struct Input {
     commit: Option<String>,
     #[serde(default)]
     asked: Option<String>,
+    #[serde(default)]
+    what_changes: Option<String>,
+    #[serde(default)]
+    why_it_matters: Option<String>,
+}
+
+impl Input {
+    /// The two lines the owner's card opens with (`what_why`), if they were given.
+    fn lines(&self) -> Result<Option<Lines>, String> {
+        Lines::read(self.what_changes.as_deref(), self.why_it_matters.as_deref())
+    }
 }
 
 #[cfg(test)]
@@ -539,6 +554,7 @@ fn input_of(v: &Value) -> Result<Input, String> {
     if i.item.trim().is_empty() || i.why.trim().is_empty() {
         return Err("item and why must not be empty".into());
     }
+    i.lines().map_err(|e| format!("Not run: {e}."))?;
     Ok(i)
 }
 
@@ -569,6 +585,8 @@ struct Attempt<'a> {
     refused: Option<String>,
     /// The owner's word for it, when it is built outside the loop (`owner_work`).
     asked: Option<super::owner_work::Asked>,
+    /// What its card and its report open with, scrubbed; none from a caller that gave none.
+    lines: Option<Lines>,
 }
 
 impl Attempt<'_> {
@@ -638,7 +656,8 @@ pub async fn propose(
             format!(
                 "Tree open for {} at {} on branch {}, off origin/main, with its own build tree. \
                  Edit it there with the file tools, by absolute path; then call {PROPOSE} \
-                 again with item {:?} to commit, gate, report and push.",
+                 again with item {:?} to commit, gate, report and push, and with `what_changes` and \
+                 `why_it_matters`, the two plain lines the owner's card opens with.",
                 i.item,
                 t.dir.display(),
                 t.branch,
@@ -665,8 +684,15 @@ pub async fn propose(
         fix: cut,
         refused: None,
         asked: None,
+        lines: scrubbed_lines(&core, &i)?,
     };
     run(&core, board, &place, tc, &mut a).await
+}
+
+/// What the card and the report of the change open with, with no secret in it.
+fn scrubbed_lines(core: &Core, i: &Input) -> Result<Option<Lines>, String> {
+    let lines = i.lines()?;
+    Ok(lines.map(|l| l.scrubbed(&core.tools.scrubber)))
 }
 
 /// The attempt, and its one row.
@@ -738,6 +764,7 @@ async fn for_owner(
         fix: None,
         refused: None,
         asked: Some(asked),
+        lines: scrubbed_lines(core, i)?,
     };
     let said = run(core, board, &place, tc, &mut a).await;
     // A green attempt closed it already.
@@ -971,6 +998,8 @@ pub(crate) fn subject_for_tests(item: &str, why: &str) -> String {
         why: why.into(),
         commit: None,
         asked: None,
+        what_changes: None,
+        why_it_matters: None,
     })
 }
 
@@ -1111,7 +1140,7 @@ fn told(core: &Core, tc: &TurnCtx<'_>, a: &Attempt<'_>, run: &GateRun) {
         .is_some_and(crate::rsi::backlog::attempts::red_tonight);
     let fixed = a.fix.as_ref().map(|f| f.words.as_str());
     let capped = told_on_task(core, task, &e, run, fixed, tc.session_id);
-    told_where_it_reports(core, tc, &e, run, (quiet, a.next()));
+    told_where_it_reports(core, tc, &e, run, (quiet, a.next(), a.lines.as_ref()));
     if let Some(text) = capped {
         core.stage_self_digest(&text);
     }
@@ -1147,7 +1176,7 @@ fn told_where_it_reports(
     tc: &TurnCtx<'_>,
     e: &crate::rsi::backlog::Ended,
     run: &GateRun,
-    (quiet, next): (bool, &str),
+    (quiet, next, lines): (bool, &str, Option<&Lines>),
 ) {
     if quiet && run.verdict == Verdict::Red {
         return;
@@ -1156,8 +1185,10 @@ fn told_where_it_reports(
     if target.is_none() && !core.runner.place_rule.owner_dm_bound() {
         return;
     }
-    let text = format!(
-        "{} (exit {}, {} s). {}",
+    let text =
+        format!(
+        "{}{} (exit {}, {} s). {}",
+        lines.map(|l| format!("{}\n\n", l.text())).unwrap_or_default(),
         e.line(),
         run.exit.map_or_else(|| "none".into(), |c| c.to_string()),
         run.secs,
@@ -1309,6 +1340,7 @@ fn built(tc: &TurnCtx<'_>, a: &Attempt<'_>) {
         cost_usd: cost_usd(tc),
         stopped_at: a.stopped_at,
         why: &a.i.why,
+        lines: a.lines.as_ref(),
         numbers: {
             let mut n = built_numbers(g, a.diff, a.pushed.is_some());
             if !a.reran.is_empty() {
@@ -1386,7 +1418,7 @@ fn write_report(
         },
     );
     let text = format!(
-        "# Self branch {branch}\n\n\
+        "# Self branch {branch}\n\n{opening}\n\n\
          - Item: {item}\n- Issue: {issue}\n- Branch: {branch}\n- Head: {head}\n{asked}\
          - Gate: {verdict}\n- Exit: {exit}\n- Gate seconds: {secs}\n\
          - Judged by: main's scripts/gate.sh, blob {blob}, run through the door\n\
@@ -1395,6 +1427,7 @@ fn write_report(
          ## What and why\n\n{why}\n\n## Commits\n\n{commits}\n\
          {fix}## The gate's last lines\n\n```text\n{tail}\n```\n\n{COMPLETE}\n",
         branch = a.tree.branch,
+        opening = what_why::report_opening(a.lines.as_ref()),
         item = a.i.item.trim(),
         asked = a
             .asked

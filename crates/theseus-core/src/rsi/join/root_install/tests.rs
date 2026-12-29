@@ -360,9 +360,10 @@ async fn ask_makes_the_card_and_the_yes_installs() {
         &format!("install the build of commit `{c8}`"),
     );
     assert!(
-        cards[0]
-            .reason
-            .starts_with("Install the change Theseus joined: "),
+        cards[0].reason.starts_with(&format!(
+            "{}\n\nInstall the change Theseus joined: ",
+            crate::rsi::what_why::NONE
+        )),
         "{}",
         cards[0].reason
     );

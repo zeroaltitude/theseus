@@ -496,6 +496,7 @@ async fn a_conflicted_head_is_in_no_queue_and_no_join_is_due() {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: item.clone(),
             branch: b.clone(),
             head: h.clone(),
@@ -535,6 +536,7 @@ async fn a_head_with_only_a_legacy_accept_waits_to_be_reviewed_again() {
     let item = r.fake.starts.lock().unwrap()[0].0.clone();
     let (b, h) = r.built(&item, 1);
     let accept = |asked: &str| crate::fact::rsi_join::SelfReviewVerdict {
+        lines: None,
         item: item.clone(),
         branch: b.clone(),
         head: h.clone(),

@@ -15,6 +15,7 @@ use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 use crate::rsi::join::contribute::report;
 use crate::rsi::join::takes::reader as takes;
 use crate::rsi::roles::Role;
+use crate::rsi::what_why::Said;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub const TOOL: &str = "verdict.give";
@@ -56,6 +57,9 @@ pub struct Form {
     pub checked: Option<Checked>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tests: Vec<TestAnswer>,
+    /// A reviewer's word on the two lines the owner's card opens with (`rsi::what_why`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<Said>,
 }
 
 /// Who owes a form.
@@ -160,6 +164,7 @@ fn read_answer(input: &Value) -> Result<Form, String> {
         reasons: vec![said, if wants { text } else { String::new() }],
         checked: None,
         tests: vec![],
+        lines: None,
     })
 }
 
@@ -192,6 +197,17 @@ fn schema(verdicts: &[&str], review: bool) -> Value {
                 "additionalProperties": false
             }
         });
+        p["lines"] = json!({
+            "type": "object",
+            "description": "Whether each of the two lines the owner's card opens with is true of the diff, where your instructions give them.",
+            "properties": {
+                "what": {"type": "boolean"},
+                "why": {"type": "boolean"},
+                "note": {"type": "string", "description": "What is not true, in one plain sentence; empty when both are."}
+            },
+            "required": ["what", "why", "note"],
+            "additionalProperties": false
+        });
     }
     json!({
         "type": "object",
@@ -209,6 +225,7 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
         reasons: vec![],
         checked: None,
         tests: vec![],
+        lines: None,
     };
     match o {
         Owed::Answer => return read_answer(input),
@@ -216,7 +233,7 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
         Owed::Case => return report::read(input).map(|c| own(c.verdict)),
         _ => {}
     }
-    if let Some(k) = ["checked", "tests"]
+    if let Some(k) = ["checked", "tests", "lines"]
         .iter()
         .find(|k| o != Owed::Review && input.get(**k).is_some())
     {
@@ -228,6 +245,7 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
     let answers = input.get("tests").and_then(Value::as_array);
     let shaped = input.is_object()
         && input.get("checked").is_none_or(Value::is_string)
+        && input.get("lines").is_none_or(Value::is_object)
         && answers.is_none_or(|a| a.iter().all(Value::is_object));
     if !shaped {
         return Err(
@@ -256,6 +274,11 @@ fn read(input: &Value, o: Owed) -> Result<Form, String> {
     for t in &mut f.tests {
         t.why = cut(&t.why);
     }
+    f.lines = f
+        .lines
+        .map(Said::read)
+        .transpose()
+        .map_err(|e| format!("{e}. Nothing was taken: fill the form in again."))?;
     Ok(f)
 }
 
@@ -268,7 +291,11 @@ pub fn take(
     let o = owes(tools, tc).ok_or("Refused: nothing asks this conversation for a verdict.")?;
     let f = read(input, o)?;
     if f.verdict == "accept" {
-        if let Some(why) = unanswered(&tools.self_pr.answers_owed(tc.session_id), &f.tests) {
+        let (tests, lines) = tools.self_pr.answers_owed(tc.session_id);
+        let silent = (lines && f.lines.is_none()).then(|| {
+            "`lines` says whether each of the card's two lines is true of the diff".to_string()
+        });
+        if let Some(why) = unanswered(&tests, &f.tests).or(silent) {
             return Err(format!("{why}. Nothing was taken: fill the form in again."));
         }
     }
@@ -440,7 +467,7 @@ mod tests {
     #[test]
     fn only_a_review_is_asked_about_tests_and_the_proof() {
         let has = |o, k: &str| !definition(o)["input_schema"]["properties"][k].is_null();
-        for k in ["tests", "checked"] {
+        for k in ["tests", "checked", "lines"] {
             assert!(has(Owed::Review, k) && !has(Owed::Approval, k) && !has(Owed::PanelCheck, k));
         }
         let d = definition(Owed::Fix);
@@ -583,6 +610,25 @@ mod tests {
         assert!(say(&[("T1", "a"), ("T2", "b"), ("T9", "c")])
             .unwrap()
             .contains("T9"));
+    }
+
+    #[test]
+    fn a_line_that_is_not_true_says_what_is_wrong_with_it() {
+        let form = |lines: Value| {
+            read(
+                &json!({"verdict": "accept", "reasons": [], "lines": lines}),
+                Owed::Review,
+            )
+        };
+        let ok = form(json!({"what": true, "why": true, "note": ""})).unwrap();
+        assert_eq!(ok.lines.map(|l| (l.what, l.why)), Some((true, true)));
+        assert!(form(json!({"what": false, "why": true, "note": ""})).is_err());
+        assert!(
+            form(json!({"what": false, "why": true, "note": "It trims the jib alone."})).is_ok()
+        );
+        for bad in [json!(null), json!([true, true, ""]), json!({"what": true})] {
+            assert!(form(bad).is_err());
+        }
     }
 
     #[test]

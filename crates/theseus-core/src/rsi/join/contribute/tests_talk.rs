@@ -160,6 +160,7 @@ impl Up {
         let head = git(&t.dir, &["rev-parse", "HEAD"]);
         tree::close(place, &t).unwrap();
         core.rec(Some(&s.session_id)).record(&SelfBranchBuilt {
+            lines: None,
             item: &self.id,
             issue: "",
             branch: &t.branch,
@@ -804,7 +805,10 @@ async fn main_does_not_move_past_an_unread_word() {
     assert!(u.reads.asks.lock().unwrap()[0].contains("asks for changes"));
     let c = u.p.card("answer");
     assert!(
-        c.reason.starts_with("Go on with the merge of this fix?"),
+        c.reason.starts_with(&format!(
+            "{}\n\nGo on with the merge of this fix?",
+            crate::rsi::what_why::NONE
+        )),
         "{}",
         c.reason
     );

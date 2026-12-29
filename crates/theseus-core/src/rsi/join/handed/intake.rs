@@ -19,6 +19,7 @@ use crate::rsi::join::{blocking, dependencies, git, keel, remote_of, short};
 use crate::rsi::revert::UNDOES;
 use crate::rsi::signers;
 use crate::rsi::tree::Place;
+use crate::rsi::what_why::{self, Lines};
 
 /// The largest bundle, in base64.
 const BUNDLE: usize = 12 * 1024 * 1024;
@@ -63,6 +64,8 @@ impl Core {
             .into());
         }
         let p = worded(p)?;
+        let lines = Lines::read(p.what_changes.as_deref(), p.why_it_matters.as_deref());
+        let lines = lines.or_else(no)?.map(|l| l.scrubbed(&self.tools.scrubber));
         let Some(repo) = self.cfg.self_improve.repo.clone() else {
             return no("this Theseus has no clone of its project ([self] repo)");
         };
@@ -88,6 +91,7 @@ impl Core {
             by,
             title: p.title,
             what: p.what,
+            lines,
             guarded: p.guarded,
             tests: p.tests,
             review: p.review,
@@ -683,6 +687,7 @@ pub(super) fn card(h: &Handed) -> Card {
         head: o.commit.clone(),
         item: String::new(),
         title: o.title.clone(),
+        opening: what_why::opening(o.lines.as_ref(), None),
         question,
         protected: h.protected.clone(),
         yes: match o.installs {

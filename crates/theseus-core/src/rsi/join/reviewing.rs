@@ -52,6 +52,7 @@ fn said_of(
         planted,
         checked: None,
         tests: vec![],
+        lines: None,
         reasons,
         cost_usd,
     }
@@ -281,6 +282,10 @@ impl Run<'_> {
             reasons,
             checked,
             tests: tests_said(&ask.tests, &r),
+            lines: r
+                .lines
+                .clone()
+                .and_then(|l| l.kept(&ask, &self.core.tools.scrubber)),
             ..ran
         })?;
         Ok(Some(v.into()))
@@ -509,6 +514,7 @@ impl Run<'_> {
             evidence,
             proof: String::new(),
             tests,
+            lines: self.b.lines.clone(),
             target,
             built_ms: self.b.at_ms,
             scratch: scratch.display().to_string(),
@@ -574,6 +580,7 @@ impl Run<'_> {
             planted_revert: v.planted.into(),
             proof_check: v.checked.map(Into::into),
             tests: v.tests,
+            lines: v.lines,
             reasons: v.reasons,
             cost_usd: v.cost_usd,
             public: self.public.clone(),

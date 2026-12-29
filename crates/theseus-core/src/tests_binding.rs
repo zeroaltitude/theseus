@@ -188,6 +188,7 @@ async fn a_review_turn_with_a_tool_step_sends_its_first_step_again() {
     let scratch = r._dir.path().join("scratch");
     std::fs::create_dir_all(&scratch).unwrap();
     let ask = Ask {
+        lines: None,
         branch: "br-one".into(),
         head: "0123abc".into(),
         item: "sails".into(),

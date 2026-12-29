@@ -682,6 +682,7 @@ impl Run<'_> {
     /// the place and never the words.
     pub(in crate::rsi::join) fn private(&mut self, why: &str) -> Result<()> {
         self.verdict(super::super::Said {
+lines: None,
             reviewer: "Theseus's check of what may be public".into(),
             model: String::new(),
             asked: String::new(),

@@ -42,6 +42,8 @@ pub struct Ask {
     /// The tests the change removes or changes, as main's keel guard names them (`keel::tests_named`): each wants an
     /// answer of its own.
     pub tests: Vec<String>,
+    /// The two lines the owner's card opens with, which it says are true of the change or not (`what_why`).
+    pub lines: Option<crate::rsi::what_why::Lines>,
     /// What it asks to run on: `[self] reviewer_profile`'s target, held as a pin when that is set
     /// (`Target::chosen`), else the reviewer's pick. What ran is `Review::model`.
     pub target: Target,
@@ -71,6 +73,8 @@ pub struct Review {
     pub checked: Option<Checked>,
     /// What it said of each test it was asked about.
     pub tests: Vec<TestAnswer>,
+    /// What it said of the two lines the card opens with.
+    pub lines: Option<crate::rsi::what_why::Said>,
     pub cost_usd: f64,
     /// The session it ran in.
     pub session: Option<String>,
@@ -109,7 +113,7 @@ pub fn prompt(a: &Ask) -> String {
     format!(
         "{}\n\n{proof}You are the independent reviewer of a change Theseus made to its own source. Judge \
          whether the diff does what the report claims, fixes what the evidence shows, and breaks \
-         nothing else; a test that would pass without the fix proves nothing.{tests} Then give your \
+         nothing else; a test that would pass without the fix proves nothing.{tests}{lines} Then give your \
          verdict with `verdict_give`: {verdicts}, and one reason each. A review without it counts as a \
          reject.{offer}{public}\n\n\
          If you need a checkout or a build to check this, make them under `{scratch}`. That \
@@ -124,6 +128,7 @@ pub fn prompt(a: &Ask) -> String {
             None => "accept or reject",
         },
         tests = tests(a),
+        lines = crate::rsi::what_why::asked(a.lines.as_ref()),
         offer = offer(a),
         public = public(a),
         scratch = a.scratch,
@@ -194,6 +199,7 @@ pub fn said(form: Option<Form>, no: &'static str, nothing: &str) -> (String, For
         reasons: vec![nothing.into()],
         checked: None,
         tests: vec![],
+        lines: None,
     });
     if f.reasons.is_empty() && f.verdict != "accept" {
         f.reasons.push(match f.verdict.as_str() {
@@ -244,7 +250,7 @@ impl Reviewer for CheckTurn {
                 .self_pr
                 .review_opened(&session, std::path::Path::new(&ask.scratch));
             let owed = (0..ask.tests.len()).map(finding).collect();
-            core.tools.self_pr.review_owes(&session, owed);
+            (core.tools.self_pr).review_owes(&session, owed, ask.lines.is_some());
             let sink = crate::bus::EventSink::new(core.bus.clone(), &session, None);
             let run = core.runner.run(TurnRequest {
                 session: rec,
@@ -278,6 +284,7 @@ impl Reviewer for CheckTurn {
                 reasons: form.reasons,
                 checked: form.checked,
                 tests: form.tests,
+                lines: form.lines,
                 cost_usd: r.cost_usd.unwrap_or(0.0),
                 session: Some(session),
                 profile: r.profile,
@@ -297,6 +304,7 @@ mod tests {
             reasons: reasons.iter().map(|r| (*r).to_string()).collect(),
             checked: None,
             tests: vec![],
+            lines: None,
         })
     }
 

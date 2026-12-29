@@ -38,6 +38,9 @@ pub struct Offered {
     pub by: String,
     pub title: String,
     pub what: String,
+    /// What the card opens with, in the builder's words; none from one who gave none (`rsi::what_why`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<crate::rsi::what_why::Lines>,
     pub guarded: Vec<GuardedWords>,
     pub tests: String,
     pub review: String,

@@ -24,6 +24,14 @@ pub struct SelfHandInParams {
     pub title: String,
     /// What it does, for the owner, in a few plain sentences.
     pub what: String,
+    /// What the card opens with: what changes for the owner, and why it matters to him. One or two plain sentences each, with no
+    /// path, id or name from the code. Both or neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub what_changes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub why_it_matters: Option<String>,
     /// Each guarded file it changes, in plain words.
     #[serde(default)]
     pub guarded: Vec<GuardedWords>,

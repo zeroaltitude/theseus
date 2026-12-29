@@ -49,7 +49,8 @@ pub fn rules(tries: u32) -> String {
          why.\n\
          6. {TESTIMONY}\n\
          7. {CODE_TOOLS}\n\
-         8. {PUBLIC_RULE}"
+         8. {PUBLIC_RULE}\n\
+         9. {LINES_RULE}"
     )
 }
 
@@ -87,6 +88,13 @@ pub const PUBLIC_RULE: &str =
      tests and examples in words of your own, about the fault and nothing else: a change that repeats a conversation's \
      words, or names a person, a project, a place, a machine or an id from one, is not sent. An example is made up, and \
      plainly so.";
+
+/// The two lines the owner's card opens with (`what_why`).
+pub const LINES_RULE: &str =
+    "The owner decides on your change from two lines at the top of his card, so give both with the call that builds it: \
+     what_changes says what changes for him, and why_it_matters the impact it will have. One or two short sentences each, in \
+     the words you would use to somebody who has never seen the code: no path, id or name from it. Another model checks that \
+     both are true of the diff, and the card shows what it finds. They stay on his card and go nowhere public.";
 
 /// What [`PUBLIC_RULE`] adds where the root is somebody else's (issue 160).
 pub const FORK_RULE: &str =

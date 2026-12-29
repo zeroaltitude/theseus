@@ -293,7 +293,11 @@ impl Core {
             .parent()
             .map_or_else(String::new, |d| d.display().to_string());
         let way = self.built_way(&go.merge)?;
-        let question = question_text(go, way, &old);
+        let question = format!(
+            "{}\n\n{}",
+            self.what_why_of(&go.branch, None),
+            question_text(go, way, &old)
+        );
         let proposal = Proposal {
             tool: ACK.into(),
             args: json!({

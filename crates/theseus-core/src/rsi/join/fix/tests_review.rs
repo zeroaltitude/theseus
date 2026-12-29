@@ -264,6 +264,7 @@ async fn a_branch_being_fixed_is_named_so_in_the_view() {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim".into(),
             branch: branch.clone(),
             head: head.clone(),
@@ -313,6 +314,7 @@ fn asked_fix(r: &Rig, branch: &str, head: &str) {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim".into(),
             branch: branch.into(),
             head: head.into(),
@@ -401,6 +403,7 @@ async fn a_head_with_an_unapproved_fixers_commit_is_not_reviewed() {
         .unwrap();
     // The seeded head was judged before: only the head with the fixer's commit is up now.
     let v = crate::fact::rsi_join::SelfReviewVerdict {
+        lines: None,
         item: "trim".into(),
         branch: branch.clone(),
         head: head.clone(),
@@ -426,6 +429,7 @@ async fn a_head_with_an_unapproved_fixers_commit_is_not_reviewed() {
     r.core
         .rec(Some(&session))
         .record(&crate::fact::rsi_pr::SelfBranchBuilt {
+            lines: None,
             item: "trim",
             issue: "theseus-sail1",
             branch: &branch,
@@ -513,6 +517,7 @@ async fn a_join_main_moved_under_says_how_often_its_gate_ran() {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim".into(),
             branch: branch.clone(),
             head: head2.clone(),

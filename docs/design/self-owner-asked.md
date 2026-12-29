@@ -9,11 +9,14 @@ independent review and the owner's one publish card. `self.propose_change` refus
 ## What it does
 
 The session works in **its own worktree** of `[self] repo`, with the permissions it always had, and commits there. Then it
-calls `self.propose_change { item, issue, why, commit, asked }`:
+calls `self.propose_change { item, issue, why, commit, asked, what_changes, why_it_matters }`:
 
 - `item` is a record in the task graph: the task itself, one of the owner's, or an item of the loop's backlog.
 - `commit` is what it built, as a commit or branch `[self] repo` has.
 - `asked` is the owner's own message that asks for it, quoted exactly (a conversation; a task's was proved at its start).
+- `what_changes` and `why_it_matters` are the two plain lines his card and the report open with (`rsi/what_why.rs`): one or two
+  sentences each, 240 characters at most, no path, id or name from the code. The reviewer says whether each is true of the diff,
+  and the card shows its answer. They prove nothing and replace no warning. A change without them says so on its card.
 
 The daemon opens a tree of the loop's own off a fresh `origin/main`, squashes the change onto it, and from there runs the
 code a self build runs, unchanged: the commit, main's gate, the one fix, the frozen report, the green row. The join

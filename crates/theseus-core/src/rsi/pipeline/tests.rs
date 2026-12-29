@@ -191,6 +191,7 @@ impl Rig {
         let branch = format!("self/20261015-{}-{n}", crate::rsi::tree::slug(item));
         let head = format!("{n:0>40}");
         self.core.rec(None).record(&SelfBranchBuilt {
+            lines: None,
             item,
             issue: "theseus-sail1",
             branch: &branch,
@@ -218,6 +219,7 @@ impl Rig {
     /// [`Self::reject`] with the review's own finding.
     pub(super) fn reject_with(&self, item: &str, branch: &str, head: &str, finding: &str) {
         let fact = SelfReviewVerdict {
+            lines: None,
             item: item.into(),
             branch: branch.into(),
             head: head.into(),
