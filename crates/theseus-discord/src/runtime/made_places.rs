@@ -78,7 +78,17 @@ pub(super) fn message(shared: &Arc<Shared>, m: &twilight_model::channel::Message
         return false;
     }
     let (s, m) = (shared.clone(), m.clone());
+    let back = shared.comes_back(channel, m.id.get());
     tokio::spawn(async move {
+        match if back {
+            s.back(channel).await
+        } else {
+            Back::Over
+        } {
+            Back::Runs => return, // its place reads it as one it missed
+            Back::Silent => return s.point_from_silent(channel).await,
+            Back::Over => {}
+        }
         s.know_made_place(channel, guild).await;
         if !s.heard(&m, false, &mut Default::default()) {
             let close = super::task_words::asks_to_close(&m.content);
@@ -88,7 +98,106 @@ pub(super) fn message(shared: &Arc<Shared>, m: &twilight_model::channel::Message
     true
 }
 
+/// What becomes of a task's place just after a start (`Shared::back`).
+#[derive(Debug, PartialEq, Eq)]
+enum Back {
+    Runs,
+    Over,
+    Silent,
+}
+
+/// How often it is asked, and how many times: for half a minute once the tasks
+/// are known, and for two minutes in all.
+const TRY_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+const KNOWN_TRIES: u32 = 4 * 30;
+const TRIES: u32 = 4 * 120;
+
+/// `there`: where he is heard now, if anywhere.
+fn silent_words(there: Option<&str>) -> String {
+    const KEPT: &str = "-# This task goes on, but it does not hear you here at the moment. I have kept your message for it.";
+    match there {
+        Some(there) => format!("{KEPT} To be heard now, write {there}."),
+        None => KEPT.to_string(),
+    }
+}
+
 impl Shared {
+    /// Whether a task works in `channel` whose place does not run again yet: at
+    /// a start it does once the board is filled, which Discord does not wait
+    /// for. Message `id` then is read by it when it does (`missed.rs`).
+    fn comes_back(&self, channel: u64, id: u64) -> bool {
+        let works = self.task_threads.made_in(channel);
+        let back = works.is_some_and(|m| m.ended_ms.is_none());
+        if back {
+            self.keep_for_place(channel, id);
+        }
+        back
+    }
+
+    /// What becomes of the place at `channel`, whose task goes on by its last
+    /// word: it runs again; or its task is over, by its own record; or neither
+    /// comes, since the conversation that started it is bound no more or the
+    /// tasks cannot be read.
+    async fn back(&self, channel: u64) -> Back {
+        let stopped = self.core.outbox.stopped();
+        tokio::pin!(stopped);
+        let (mut known, mut tries) = (0u32, 0u32);
+        loop {
+            let runs = self
+                .routes
+                .lock()
+                .unwrap()
+                .by_channel
+                .contains_key(&channel);
+            if runs {
+                return Back::Runs;
+            }
+            let task = self.task_threads.made_in(channel).map(|m| m.task);
+            let over = theseus_store::blocking(|| match task {
+                Some(t) => match self.core.kernel.execution(&t) {
+                    Ok(e) => e.is_none_or(|e| e.state.is_terminal()),
+                    Err(_) => false, // not read is not over
+                },
+                None => true,
+            });
+            if over {
+                return Back::Over;
+            }
+            tries += 1;
+            known += u32::from(self.tasks_known());
+            if known > KNOWN_TRIES || tries > TRIES {
+                return Back::Silent;
+            }
+            tokio::select! {
+                () = tokio::time::sleep(TRY_EVERY) => {}
+                () = &mut stopped => return Back::Runs, // the next start reads it
+            }
+        }
+    }
+
+    /// His words in the place of a task that goes on and does not hear him there.
+    async fn point_from_silent(&self, channel: u64) {
+        let Some(p) = self.made_at(channel) else {
+            return;
+        };
+        let there = {
+            let r = self.routes.lock().unwrap();
+            let parent = p.parent.strip_prefix("discord:channel:");
+            let bound = |c: &&str| c.parse().is_ok_and(|c| r.by_channel.contains_key(&c));
+            let dm = || {
+                self.owner_ids()
+                    .iter()
+                    .any(|u| r.by_dm_user.contains_key(u))
+            };
+            match parent.filter(bound) {
+                Some(c) => Some(format!("in <#{c}>")),
+                None => dm().then(|| "in our DM".to_string()),
+            }
+        };
+        self.tell_in(channel, &p, &silent_words(there.as_deref()))
+            .await;
+    }
+
     pub(super) fn made_at(&self, channel: u64) -> Option<MadePlace> {
         self.core.store.get_meta(&key(channel)).ok().flatten()
     }
@@ -323,10 +432,14 @@ impl Shared {
                 "-# No task works here any more. Write in our DM, where it was started.".into()
             }
         };
+        self.tell_in(channel, &p, &to).await;
+    }
+
+    async fn tell_in(&self, channel: u64, p: &MadePlace, words: &str) {
         let sent = self
             .http
             .create_message(Id::new(channel))
-            .content(&to)
+            .content(words)
             .await;
         if let Err(e) = sent {
             self.board.error("task place", Some(&p.session), e);

@@ -404,6 +404,23 @@ impl Shared {
         self.read_missed(channel);
     }
 
+    #[cfg(test)]
+    pub(super) fn gateway_is_up_for_tests(&self) {
+        self.missed.up.store(true, Ordering::SeqCst);
+    }
+
+    /// Message `id` came to `channel` before its place runs: the read of the
+    /// place, when it begins, finds it, though nothing was known of the
+    /// channel before.
+    pub(super) fn keep_for_place(&self, channel: u64, id: u64) {
+        let mut st = self.missed.state.lock().unwrap();
+        let c = st.channel(&self.core.store, channel);
+        if c.floor.is_none() {
+            (c.floor, c.owed, c.dirty) = (Some(id - 1), true, true);
+            self.missed.changed.notify_one();
+        }
+    }
+
     /// The place at `channel` is gone: so is what is known of its messages.
     pub(super) fn place_ended(&self, channel: u64) {
         let mut st = self.missed.state.lock().unwrap();

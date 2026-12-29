@@ -136,6 +136,8 @@ mod steer;
 mod succession;
 pub(crate) mod task_channels;
 mod task_cmds;
+#[cfg(test)]
+pub(crate) use task_cmds::STILL_READING;
 mod task_react;
 mod tasks;
 pub(crate) mod threads;
@@ -1264,7 +1266,7 @@ impl Shared {
         // modal, and the modal's submit, which answer in their own ways
         // (`runtime/prompt.rs`).
         if fold::pressed(&self, &i, &tx)
-            || self.prompt_interaction(&i, &tx, &who).await
+            || self.not_read_or_prompt(&i, &tx, &who).await
             || self.remind_interaction(&i, &who).await
             || live_board::work_interaction(&i, &tx, &who)
         {

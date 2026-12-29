@@ -33,10 +33,51 @@ use twilight_model::id::marker::UserMarker;
 use twilight_model::id::Id;
 use twilight_util::builder::command::{CommandBuilder, StringBuilder, UserBuilder};
 
+use std::time::Duration;
+
 use super::war_room::Guest;
 use super::{answer_cmd, follow, start_task};
 use super::{Place, PlaceMsg, Shared};
 use crate::render::snapshot::{self, Drawers, Parts, Show};
+
+/// What an interaction needs to have been read from the board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Needs {
+    Nothing,
+    Tasks,
+    /// The routines and wakes as last read (`horizon.rs`).
+    Future,
+}
+
+fn needs(i: &Interaction) -> Needs {
+    use crate::render::{board_v2, task_view};
+    match &i.data {
+        Some(InteractionData::ApplicationCommand(c)) => {
+            let choices = i.kind == InteractionType::ApplicationCommandAutocomplete;
+            // A form to fill in reads nothing.
+            let adds = c.options.first().is_some_and(|o| o.name == "add");
+            match c.name.as_str() {
+                "tasks" | "task" | "digest" => Needs::Tasks,
+                "agenda" => Needs::Future,
+                "routine" | "watch" if !adds => Needs::Future,
+                "cancel" | "snooze" if choices => Needs::Future,
+                _ => Needs::Nothing,
+            }
+        }
+        // "Stop it", said twice, needs no board either.
+        Some(InteractionData::MessageComponent(c)) => match c.custom_id.as_str() {
+            id if id.starts_with(task_view::STOP_YES) => Needs::Nothing,
+            id if id.starts_with(board_v2::PREFIX) => Needs::Tasks,
+            _ => Needs::Nothing,
+        },
+        _ => Needs::Nothing,
+    }
+}
+
+/// What a command or a press about the tasks is answered while they are still
+/// being read, just after a start (build 313).
+pub(crate) const STILL_READING: &str =
+    "I have just started and am still reading my tasks. Ask me again in a few seconds.";
 
 /// What the task commands keep between interactions.
 #[derive(Default)]
@@ -325,6 +366,73 @@ impl Shared {
             }
             _ => false,
         }
+    }
+
+    /// Whether the binding knows the tasks its places show. Just after a start
+    /// it does not yet (`Tasks::loaded`): the board is being filled, and a task
+    /// it has no view of is not a task that is gone. With no conversation at
+    /// any place there is nothing to know.
+    pub(super) fn tasks_known(&self) -> bool {
+        self.tasks.loaded() || super::tasks::Tasks::roots(self).is_empty()
+    }
+
+    /// `tasks_known`, waited for as long as `within`.
+    pub(super) async fn tasks_known_within(&self, within: Duration) -> bool {
+        let known = async {
+            while !self.tasks_known() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::time::timeout(within, known).await.is_ok()
+    }
+
+    /// The first two that an interaction may be, asked as one since
+    /// `on_interaction` is at clippy's complexity limit.
+    pub(super) async fn not_read_or_prompt(
+        &self,
+        i: &Interaction,
+        tx: &mpsc::UnboundedSender<PlaceMsg>,
+        who: &str,
+    ) -> bool {
+        self.not_read_yet(i).await || self.prompt_interaction(i, tx, who).await
+    }
+
+    /// A command, a press or a list of choices about what the board holds,
+    /// before it is read: whether it was answered here, with that. A question's
+    /// own buttons are the daemon's to judge, and need no board.
+    async fn not_read_yet(&self, i: &Interaction) -> bool {
+        let choices = i.kind == InteractionType::ApplicationCommandAutocomplete;
+        // Within Discord's three seconds for a first answer.
+        let read = async {
+            match needs(i) {
+                Needs::Nothing => return,
+                Needs::Tasks => {}
+                // The routines and the wakes are read once the board stands.
+                Needs::Future => {
+                    while !self.tasks.future.read() {
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }
+            }
+            while !self.tasks_known() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let within = Duration::from_millis(1200);
+        if tokio::time::timeout(within, read).await.is_ok() {
+            return false;
+        }
+        if choices {
+            // Picked, it names no task and no wake, and is answered so.
+            let still = "Still reading my tasks: type again in a moment";
+            self.autocomplete(i, vec![(still.into(), "not-read-yet".into())])
+                .await;
+            return true;
+        }
+        let kind = InteractionResponseType::ChannelMessageWithSource;
+        self.respond(i, kind, Some(STILL_READING.into()), true)
+            .await;
+        true
     }
 
     /// The place's session, found from its mailbox.

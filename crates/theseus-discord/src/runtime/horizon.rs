@@ -85,7 +85,8 @@ pub(crate) struct Future {
 
 impl Future {
     #[cfg(test)]
-    pub(super) fn seed_for_test(&self, s: Snapshot) {
+    pub(super) fn seed_for_test(&self, mut s: Snapshot) {
+        s.at_ms = s.at_ms.max(1); // read
         self.set(s);
     }
 
@@ -93,6 +94,12 @@ impl Future {
     pub fn dirty(&self) {
         self.dirty.notify_one();
         self.sched.notify_one();
+    }
+
+    /// Whether it has been read since the start: before, an empty snapshot says
+    /// nothing.
+    pub fn read(&self) -> bool {
+        self.snap.lock().unwrap().at_ms > 0
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -215,6 +222,17 @@ impl Shared {
         self.broadcast(|| PlaceMsg::Tasks);
     }
 
+    /// `read_future` for an interaction that waits for its first answer: when
+    /// it takes longer than a second, what was read last is shown, a minute old
+    /// at most, and it is read again behind.
+    pub(super) async fn read_future_soon(&self) -> bool {
+        let read = tokio::time::timeout(Duration::from_secs(1), self.read_future());
+        read.await.unwrap_or_else(|_| {
+            self.tasks.future.dirty();
+            false
+        })
+    }
+
     /// Read the routines, the watches and the agenda; true when the snapshot
     /// changed. A read that fails keeps the last snapshot and says so once in
     /// health.
@@ -277,14 +295,17 @@ impl Shared {
         let records = self.read_records(&routines, now).await;
         let projects = self.tasks.projects();
         self.tasks.set_reminder(self.reminder_today(&lines, now));
-        self.tasks.future.set(Snapshot {
+        // The first one is news though it holds nothing: the boards waited for it.
+        let first = !self.tasks.future.read();
+        let changed = self.tasks.future.set(Snapshot {
             routines,
             watches,
             lines,
             projects,
             records,
             at_ms: now,
-        })
+        });
+        changed || first
     }
 
     /// The next reminder (a person's, not a check-in) due before the local

@@ -567,6 +567,69 @@ async fn a_message_that_comes_twice_is_one() {
     assert_eq!(dm(&r), ["hello", "once", "done"]);
 }
 
+/// After a cold start the work board takes many seconds to fill. Discord does
+/// not wait for it: a message is answered in a place that opens its session,
+/// and one missed in a place that resumes it, before the board stands.
+#[tokio::test]
+async fn a_dm_is_answered_while_the_board_is_still_being_filled() {
+    let held = tempfile::NamedTempFile::new().unwrap();
+    std::env::set_var("THESEUS_TEST_HOLD_SEED", held.path());
+    let r = first(&Model::new(vec![])).await;
+    barrier(&r, "hello").await;
+    assert!(!r.core.push.seeded(), "a session opened, and nobody waited");
+    let next = Model::new(vec![]);
+    let mut id = String::new();
+    let r = restarted(r, &next, |f| {
+        id = f.say_unheard(&typed(ANA_, None, "are you there?"), None, false, 0);
+    })
+    .await;
+    r.until_on(&[ANA_DM], "the answer", || answers(&r, &id) > 0)
+        .await;
+    assert!(
+        !r.core.push.seeded(),
+        "a session resumed, and nobody waited"
+    );
+    // The tasks are not read yet, and that is said: no empty list.
+    let ana = theseus_sim::fake_discord::commands::Sender {
+        user: ANA,
+        name: "ana",
+        channel: None,
+    };
+    let still = |r: &Rig, i: &str| {
+        let of = |x: &theseus_sim::fake_discord::Reply| x.interaction.as_deref() == Some(i);
+        let all = r.fake.replies();
+        let first = all.iter().find(|x| of(x))?;
+        Some(first.content.as_deref() == Some(crate::runtime::STILL_READING))
+    };
+    for command in ["tasks", "agenda", "digest"] {
+        let asked = r.fake.slash(&ana, command, &[]).unwrap();
+        r.until("an answer", || still(&r, &asked).is_some()).await;
+        assert_eq!(still(&r, &asked), Some(true), "/{command}");
+    }
+    for (command, field) in [("task", "name"), ("cancel", "id")] {
+        let typed = r.fake.autocomplete_typed(&ana, command, field, "re");
+        let typed = typed.unwrap();
+        r.until("the choices", || still(&r, &typed).is_some()).await;
+        let all = r.fake.replies();
+        let of = |x: &&theseus_sim::fake_discord::Reply| x.interaction.as_ref() == Some(&typed);
+        let offered = &all.iter().find(of).unwrap().choices;
+        assert!(offered[0].0.starts_with("Still reading"), "{offered:?}");
+    }
+    barrier(&r, "and a word after them").await;
+    assert!(!r.core.push.seeded(), "none of them held the place up");
+    drop(held);
+    r.until("the board stands", || r.core.push.seeded()).await;
+    // The binding reads them a moment later.
+    loop {
+        let asked = r.fake.slash(&ana, "tasks", &[]).unwrap();
+        r.until("an answer to /tasks", || still(&r, &asked).is_some())
+            .await;
+        if still(&r, &asked) == Some(false) {
+            break; // the tasks themselves
+        }
+    }
+}
+
 /// A button pressed while Theseus is away reaches nobody; the card stands and
 /// the same button counts once he is back.
 #[tokio::test]

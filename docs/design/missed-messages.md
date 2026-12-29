@@ -69,6 +69,27 @@ included. What is left out is said there, before the answer, once:
 
 `discord.missed` in the ledger has the counts of each place that had any; each message's `discord.message.in` says `missed`.
 
+## A cold start: hearing comes before the board
+
+The work board (`push.rs`) is filled from the store with a few reads for each conversation. With nothing in memory that took 17 s on
+the live server, and Discord was only connected after it, because the binding watches each place's session first and
+`session.watch` waited for the board. It does not for the binding now
+(`Push::ensure_behind`): what is committed from then on is on the board when it stands. A turn, its stream and its answer need no board.
+
+What does need it waits for itself, and **what is not known yet is said to be not known yet, never to be empty or gone**:
+
+- a command about the tasks, the routines, the watches or the agenda, and a press on the board, wait a good second for them and
+  then say `I have just started and am still reading my tasks. Ask me again in a few seconds.`; a list of choices offers `Still
+  reading my tasks: type again in a moment`; a routine's own buttons name it and wait for nothing;
+- a reaction on a task's message waits, for two minutes at most;
+- the pinned board stands as it was until the tasks, the routines and the reminders have been read;
+- in a call the model is told that the board is not read yet;
+- the answer to a question and a Stop are the daemon's to judge, and need no board.
+
+A task's own thread runs again once the board stands; what its owner writes there before is read by it then. When the thread does
+not come back though the task goes on (the conversation that started it is bound no more), he is told that his message is kept,
+and where he is heard now.
+
 ## Buttons and commands
 
 Discord keeps no press and no slash command for a bot that is away. After three seconds it tells the person itself, "This

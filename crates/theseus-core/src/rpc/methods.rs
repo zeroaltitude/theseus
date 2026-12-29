@@ -1680,13 +1680,19 @@ impl Core {
     /// turn's events, so the first watch of any kind seeds the push, as
     /// `executions.watch` and `session.wait` do (theseus-tq04): before, a
     /// daemon nothing else watched sent a session's watcher no push at all.
-    /// Seeded first, so a failed seed leaves no subscription behind.
+    /// Seeded first, so a failed seed leaves no subscription behind. The
+    /// Discord binding alone does not wait for it: it watches each place's
+    /// session before it connects, a turn's events need no board, and what
+    /// does (`work.watch`) waits for the seed, and asks again if it failed.
     pub(super) async fn session_watch(
         self: &std::sync::Arc<Self>,
         p: theseus_protocol::sessions::SessionWatchParams,
         conn: Conn<'_>,
     ) -> Result<Value, RpcFailure> {
-        self.push.ensure(self).await?;
+        match conn.surface == Surface::Discord && !self.push.seeded() {
+            true => drop(self.push.ensure_behind(self)?),
+            false => self.push.ensure(self).await?,
+        }
         self.bus.watch(&p.session_id, conn.client, conn.tx.clone());
         // A person's terminal or page that has it open puts it with Humans (issue 165): judged by the process behind the
         // connection, whose first ask walks `/proc`.

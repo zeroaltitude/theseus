@@ -555,7 +555,7 @@ impl Tasks {
     }
 
     /// The sessions the binding should watch, as `work.watch` names them.
-    fn roots(shared: &Shared) -> Vec<String> {
+    pub(super) fn roots(shared: &Shared) -> Vec<String> {
         let r = shared.routes.lock().unwrap();
         let mut roots: Vec<String> = r
             .by_session

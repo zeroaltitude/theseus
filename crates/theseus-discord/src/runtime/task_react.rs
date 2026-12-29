@@ -34,6 +34,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use theseus_protocol::projects::{ProjectCreateParams, ProjectCreateResult};
@@ -196,6 +197,13 @@ fn posted_about(kernel: &theseus_kernel::Kernel, message: u64) -> Option<String>
 const NO_TASK: &str =
     "I can't tell which task that message is about, so nothing was done. `/tasks` shows them, each with its buttons.";
 
+/// How long what can wait does for the tasks to be read, just after a start.
+pub(super) const READ_WITHIN: Duration = Duration::from_secs(120);
+
+/// What a control is answered with when the tasks could not be read for minutes after a start.
+pub(super) const NOT_READ: &str =
+    "I have not been able to read my tasks yet, so nothing changed. Try it again in a moment.";
+
 /// What a control on a task that is on no list any more is answered with.
 pub(super) const NOT_LISTED: &str =
     "That task is not on my list any more, so nothing was done. `/tasks` shows the ones that are.";
@@ -246,6 +254,7 @@ impl Shared {
         self.replies.tasks().carries(&task, channel, message);
         let s = self.clone();
         tokio::spawn(async move {
+            s.tasks_known_within(READ_WITHIN).await;
             let Some(v) = s.tasks.view(&task) else { return };
             let paused = v.paused;
             for e in controls(&v, paused).into_iter().filter(|e| !e.is_empty()) {
@@ -309,15 +318,14 @@ impl Shared {
         };
         // 👎 is a control only on a task that started itself: elsewhere it is
         // a rating, which the next reader takes.
-        if verb == Verb::NotThis && !self.started_itself(&task) {
+        if verb == Verb::NotThis && self.started_itself(&task).await == Some(false) {
             return false;
         }
         if !his {
             tracing::debug!(user = %r.user_id, channel, ?verb, "a task control from a guest or a shared place: nothing");
             return true;
         }
-        let Some(v) = self.tasks.view(&task) else {
-            self.quiet(channel, message, NOT_LISTED).await;
+        let Some(v) = self.view_or_tell(channel, message, &task).await else {
             return true;
         };
         let origin = DiscordOrigin {
@@ -407,9 +415,28 @@ impl Shared {
         }
     }
 
+    /// The task as the binding knows it, or him told why there is none. Just
+    /// after a start the tasks are not known yet: a reaction waits for them.
+    async fn view_or_tell(&self, channel: u64, message: u64, task: &str) -> Option<WorkView> {
+        let known = self.tasks_known_within(READ_WITHIN).await;
+        let v = self.tasks.view(task);
+        if v.is_none() {
+            let why = if known { NOT_LISTED } else { NOT_READ };
+            self.quiet(channel, message, why).await;
+        }
+        v
+    }
+
     /// Whether the task named by its work id started itself
-    /// (`TaskOrigin.self_started`).
-    fn started_itself(&self, task: &str) -> bool {
+    /// (`TaskOrigin.self_started`); none while the tasks are not known.
+    async fn started_itself(&self, task: &str) -> Option<bool> {
+        if !self.tasks_known_within(READ_WITHIN).await {
+            return None;
+        }
+        Some(self.is_self_started(task))
+    }
+
+    fn is_self_started(&self, task: &str) -> bool {
         let Some(session) = self.tasks.view(task).and_then(|v| v.session_id) else {
             return false;
         };
@@ -426,6 +453,11 @@ impl Shared {
         by: &str,
         discord: DiscordOrigin,
     ) -> Result<bool, String> {
+        // It cancels the task and is remembered: never on one he asked for,
+        // though the tasks were not known when he reacted.
+        if !self.is_self_started(&v.id) {
+            return Err(NOT_READ.into());
+        }
         let p = TaskNotThisParams {
             task: v.session_id.clone().unwrap_or_else(|| v.id.clone()),
             reason: None,
