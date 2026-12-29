@@ -256,7 +256,7 @@ pub(crate) fn turn_ended(rt: &ToolRuntime, kernel: &theseus_kernel::Kernel, sess
 }
 
 /// A call of the turn `tc`: the session's one-run grants that another turn left end.
-pub(crate) fn end_other_turns(rt: &ToolRuntime, tc: &TurnCtx<'_>) {
+fn end_other_turns(rt: &ToolRuntime, tc: &TurnCtx<'_>) {
     if rt.broker.has_once(tc.session_id) {
         rt.broker.once_turn(tc.session_id, &turn_of(tc));
     }
@@ -399,11 +399,7 @@ pub(super) async fn run(
             file: file.clone(),
             variable: variable.clone(),
             handle: format!("{}{correlation_id}", crate::broker::ONCE_HANDLE),
-            vault: [
-                checked.vault.clone(),
-                checked.item.clone(),
-                checked.field.clone(),
-            ],
+            vault: [checked.vault.clone(), checked.item.clone(), checked.field],
             judged,
         },
         value,
@@ -459,9 +455,10 @@ fn came_since(tc: &TurnCtx<'_>, judged: &Judged) -> (bool, bool) {
     (outside, flag.is_some() && flag != judged.flag)
 }
 
-/// The gate's hold on a job that would take a one-run grant: outside text, or a flag, that came
+/// At the gate: the grants of the session's earlier turns end, then the hold on a job that would take a one-run grant: outside text, or a flag, that came
 /// after the key was made ready. The owner's yes to this run lets it have the key.
 pub(crate) fn ask_run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value, mut plan: Plan) -> Plan {
+    end_other_turns(rt, tc);
     if plan.authority.is_some() || !rt.broker.has_once(tc.session_id) {
         return plan;
     }
