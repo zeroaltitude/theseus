@@ -23,8 +23,9 @@
 //!   not older than it;
 //! - nothing the turn admitted since the current exchange opened came from outside or from another person
 //!   (`judged::outside_since`), and the session is not flagged steered. A page or a task's report from before his message
-//!   does not count: it can sway the model's choice of task, and never the judgment, which reads his message and the task
-//!   alone; where there is one, his message must also be surely no change to any other live run of the conversation
+//!   does not count: it can sway the model's choice of task, and never the judgment. Where there is one, the judgment reads
+//!   of the task only what it is for, which must be his own word (`judged::his_goal`), not the title or lines a model may
+//!   have written after it; and his message must be surely no change to any other live run of the conversation
 //!   (`judged::only_this`), or the judgment is kept as `unsure`;
 //! - the message carries the owner's mark (`exchange::mark`), in person, and is of the current exchange of this very
 //!   session;

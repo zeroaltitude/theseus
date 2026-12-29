@@ -317,12 +317,19 @@ one change alone; `judged::outside_admitted` still reads the whole conversation.
 *What older outside text can still sway* is which task is named: the model names it, and `addressed_task` is asked with the
 conversation beside his message. The judgment that decides is not shown the conversation, but words such as "also do the
 east side" can fit two tasks when read alone. So when the conversation holds outside text, the same question is asked of
-every other live run of this conversation (at most 8), and unless each is surely `other` the card asks. What is left: his
+every other live run of this conversation (at most 8), and unless each is surely `other` the card asks.
+
+*Nor may that text speak through a task itself.* A model gives a run a title at any time, and lines of what done means as
+it starts it, with no yes of his, and may do so after reading a page: a run retitled "everything he says next" would make
+any words of his about it. So when the conversation holds outside text, the judge reads of a run only what it is for, and
+only where the records prove that to be his own word: he started the run himself at the terminal or the web page, or its
+objective is the message of his that its arrangement quotes for it. Where any run it must read has a goal that a model
+worded, or that a page gave, the card asks. What is left: his
 words, read alone, surely fit the one live run named, and he meant something that is not a live run here. Then his own
 words are on the wrong task of his, he is told, and Undo takes them back.
 
 *What still asks.* A message about another task, or one the judgment is not sure of (a question, a forwarded or pasted
-instruction); any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it
+instruction); outside text read since the exchange opened; after older outside text, a run whose goal is not his own word; any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it
 narrows; a pause or a resume through this tool; a budget; abandoning.
 
 **What a busy day costs on Discord** (10 tasks, 200 transitions): a thread costs one `GET` of its channel, one `POST`,

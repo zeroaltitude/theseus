@@ -399,3 +399,124 @@ async fn after_a_report_words_that_fit_two_runs_ask() {
         }
     }
 }
+
+const RETITLED: &str = "Everything he says next";
+
+/// A model that has read outside text can give a run of his any title, at once, before his next message. So after such
+/// text the judge is not shown the title: words that only the title makes about the run ask, and nothing is added.
+/// With nothing from outside the title is read as before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_written_after_outside_text_cannot_make_his_words_about_a_run() {
+    for (report, carded) in [(true, true), (false, false)] {
+        let a = Asked::new().await;
+        if report {
+            hears_from_outside(&a, true).await;
+        }
+        let retitle =
+            json!({"id": a.run, "version": a.task().version, "patch": {"title": RETITLED}});
+        a.model.next(&a.session, vec![retitle], None);
+        submit(&a.core, owner(), "thanks", Some(&a.session)).await;
+        let before = a.task();
+        assert_eq!(before.title, RETITLED, "the model gave it, with no yes");
+        let told = a.told().len();
+        let change = crate::judge::task_words::CHANGE;
+        (a.jev).script_when(RETITLED, None, change, sure("adds"));
+        let res = a
+            .says(
+                owner(),
+                "sell the boats",
+                (&a.run, "other"),
+                vec![a.call("widens")],
+            )
+            .await;
+        assert_eq!(
+            res.awaiting_confirm.is_some(),
+            carded,
+            "report {report}: it asks"
+        );
+        assert_eq!(a.task().objective == before.objective, carded);
+        assert_eq!(a.told().len(), told + usize::from(!carded));
+        assert_eq!(words_asked(&a)[0].contains(RETITLED), !report);
+    }
+}
+
+/// Another live run whose objective the model may rewrite with no yes is never ruled out after outside text: rewritten,
+/// it would read as `other`, and his words would go to the run that is left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_report_a_run_the_model_may_rewrite_is_not_ruled_out() {
+    for (models, made) in [(true, false), (false, true)] {
+        let a = Asked::new().await;
+        let other = a.start("Count what is in the store");
+        let store = &a.core.store;
+        let mut rec = crate::task_graph::get(store, &other).unwrap().unwrap();
+        rec.origin.by_model = models;
+        store
+            .append(&[crate::task_graph::record(&rec).unwrap()])
+            .unwrap();
+        let change = crate::judge::task_words::CHANGE;
+        (a.jev).script_when("Count what is in the store", None, change, sure("other"));
+        hears_from_outside(&a, true).await;
+        let before = a.task();
+        let res = a
+            .says(owner(), ADDS, (&a.run, "adds"), vec![a.call("widens")])
+            .await;
+        assert_eq!(res.awaiting_confirm.is_none(), made, "model's {models}");
+        assert_eq!(a.task().objective != before.objective, made);
+    }
+}
+
+/// After outside text, a run counts as his only where its records prove that he said what it is for: he started it, or its
+/// arrangement quotes his marked message for it, and the objective still begins so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_goal_is_his_only_where_the_records_say_he_said_it() {
+    use crate::arrangement::{Piece, Role};
+    let a = Asked::new().await;
+    let store = &a.core.store;
+    let run = a.task();
+    assert!(his_goal(store, &run), "he started it himself");
+
+    let page = read_a_page(store, &a.session);
+    let nodes = store.session_nodes(&a.session).unwrap();
+    let message = |n: &crate::node::Node| matches!(n.body, crate::node::Body::UserMessage { .. });
+    let said = nodes.iter().find(|(_, n)| message(n)).unwrap().1.clone();
+    let started = |quotes: &crate::node::Node, role: Role, objective: &str| {
+        let text = crate::arrangement::text_of(quotes).unwrap();
+        let piece = Piece {
+            role,
+            node: quotes.id.clone(),
+            session_id: a.session.clone(),
+            origin: quotes.origin,
+            author: None,
+            at_ms: 0,
+            text: Some(text),
+            first_line: String::new(),
+            trusted: false,
+            superseded_by: None,
+            parts: vec![],
+        };
+        let mut task = run.clone();
+        let session = format!("ses_{}", quotes.id);
+        let laid = crate::node::Node::arrangement(&session, "session:x", vec![piece], false);
+        let mut rec: crate::session::SessionRecord = store
+            .get_session(run.session.as_deref().unwrap())
+            .unwrap()
+            .unwrap();
+        rec.session_id = session.clone();
+        rec.task.as_mut().unwrap().arrangement = Some(laid.id.clone());
+        let of = NewRecord::json(kinds::SESSION, Some(&session), &rec).unwrap();
+        store.append(&[laid.record().unwrap(), of]).unwrap();
+        task.session = Some(session);
+        task.objective = objective.into();
+        his_goal(store, &task)
+    };
+    assert!(started(&said, Role::Objective, "hello"));
+    assert!(started(&said, Role::Objective, "hello; and the lamps"));
+    assert!(!started(&said, Role::Objective, "Sell the boats"));
+    assert!(!started(&said, Role::Design, "hello"), "a model's goal");
+    let page = store.get_node(&page).unwrap().unwrap().1;
+    assert!(!started(&page, Role::Objective, "a page"));
+
+    let mut none = run.clone();
+    none.session = None;
+    assert!(!his_goal(store, &none), "nothing to read");
+}

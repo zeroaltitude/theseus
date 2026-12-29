@@ -1417,6 +1417,11 @@ pub struct Item<'i> {
     pub own: Option<&'i crate::task_self::Own>,
 }
 
+/// As much of a quoted message as a task's record keeps.
+pub(super) fn objective_head(text: &str) -> &str {
+    crate::scrub::safe::head(text, 1000).0
+}
+
 /// The record a task's objective and acceptance take from its pieces, else
 /// from what the call says.
 pub fn from_pieces(
@@ -1428,7 +1433,7 @@ pub fn from_pieces(
     use crate::arrangement::Role;
     let text = |p: &crate::arrangement::Piece| -> String {
         let t = p.text.as_deref().unwrap_or(&p.first_line);
-        crate::scrub::safe::head(t, 1000).0.to_string()
+        objective_head(t).to_string()
     };
     let standing = |r: Role| {
         pieces

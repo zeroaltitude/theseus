@@ -22,6 +22,11 @@
 //!    message. So where there is such text ([`outside_admitted`]), the same
 //!    question is asked of every other live run of this conversation
 //!    ([`only_this`]), and unless each is surely `other` the card stays.
+//!    Nor may that text speak through the task: a model may have written its
+//!    title, its lines of what done means, or a goal it worded itself, after
+//!    reading it. So then the judge reads of a run only what it is for, and
+//!    only where that is his own word by the records ([`his_goal`]); else the
+//!    card stays.
 //! 3. **A one-use receipt**, `task.receipt.<node>`: one judged message
 //!    authorises one change, to one task, once. It is claimed under a lock
 //!    keyed by the message, in the frame of the change, so a replay, a second task or a later
@@ -133,7 +138,11 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
         return;
     };
     let base = task.version;
-    let words = words_of(&message, &task);
+    let swayed = swayable(tc);
+    if swayed && !his_goal(tc.store, &task) {
+        return;
+    }
+    let words = words_of(&message, &task, swayed);
     let Some((j, clipped)) = judge
         .judge_task_words(tc.session_id, node, (&task.id, base), words)
         .await
@@ -150,7 +159,7 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
     };
     // Older outside text may have chosen this task among several: his words must fit no other.
     let operation = match operation.adds_as() {
-        Some(_) if swayable(tc) && !only_this(judge, tc, node, &message, &task.id).await => {
+        Some(_) if swayed && !only_this(judge, tc, node, &message, &task.id).await => {
             Operation::Unsure
         }
         _ => operation,
@@ -179,15 +188,68 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
     }
 }
 
-/// What the judge reads: his message and one task, and nothing else.
-fn words_of(message: &str, task: &super::TaskRecord) -> theseus_judge::builders::TaskWordsInput {
+/// What the judge reads: his message and one task, and nothing else. A model gives a run its title at any time, and
+/// lines of what done means as it starts it, with no yes of his: where outside text may have swayed it (`swayed`) both are
+/// left out, and only what the task is for is read.
+fn words_of(
+    message: &str,
+    task: &super::TaskRecord,
+    swayed: bool,
+) -> theseus_judge::builders::TaskWordsInput {
     theseus_judge::builders::TaskWordsInput {
         message: message.into(),
-        title: task.title.clone(),
+        title: match swayed {
+            true => String::new(),
+            false => task.title.clone(),
+        },
         objective: task.objective.clone(),
-        acceptance: task.acceptance.clone(),
+        acceptance: match swayed {
+            true => vec![],
+            false => task.acceptance.clone(),
+        },
         state: task.state.as_str().to_string(),
     }
+}
+
+/// What `task` is for is the owner's own word, as the run's records prove: he started it himself, or its objective begins
+/// with the message of his that its arrangement quotes for it (`tools::from_pieces`). What follows was added on his yes or in
+/// his own words. A quoted page, a reply of Theseus's, or a model's own wording is not his; nor is what cannot be read.
+fn his_goal(store: &crate::store::Store, task: &super::TaskRecord) -> bool {
+    use crate::arrangement::Role;
+    // One that a model worded it changes with no yes.
+    if !task.is_owners() {
+        return false;
+    }
+    let Some(run) = task.session.as_deref() else {
+        return false;
+    };
+    if crate::started::by_owner(store, run) {
+        return true;
+    }
+    let arrangement = || {
+        let rec = store.get_session::<crate::session::SessionRecord>(run);
+        let id = rec.ok()??.task?.arrangement?;
+        match store.get_node(&id).ok()??.1.body {
+            Body::Arrangement { pieces, .. } => Some(pieces),
+            _ => None,
+        }
+    };
+    let said = || {
+        let pieces = arrangement()?;
+        let piece = (pieces.into_iter())
+            .find(|p| p.role == Role::Objective && p.superseded_by.is_none())?;
+        let (_, n) = store.get_node(&piece.node).ok()??;
+        match n.body {
+            Body::UserMessage { text, .. } if n.origin == Origin::Operator && his(store, &n.id) => {
+                Some(text)
+            }
+            _ => None,
+        }
+    };
+    said().is_some_and(|text| {
+        let begins = super::tools::objective_head(&text);
+        !begins.trim().is_empty() && task.objective.starts_with(begins)
+    })
 }
 
 /// The most other live runs his message is read against: past it, which one he means is not settled here, and the card asks.
@@ -205,7 +267,8 @@ fn swayable(tc: &TurnCtx<'_>) -> bool {
 }
 
 /// His message, read alone, is surely no change to any other live run of this conversation (those `addressed_task` chose
-/// among). One that cannot be read, or that the judge did not surely answer `other` of, is not ruled out.
+/// among). One that cannot be read, whose goal is not his own word ([`his_goal`]), or that the judge did not surely
+/// answer `other` of, is not ruled out. Asked only where outside text may have swayed the choice.
 async fn only_this(
     judge: &JudgeService,
     tc: &TurnCtx<'_>,
@@ -227,7 +290,10 @@ async fn only_this(
         let Ok(Some(other)) = super::get(tc.store, id) else {
             return false;
         };
-        let words = words_of(message, &other);
+        if !his_goal(tc.store, &other) {
+            return false;
+        }
+        let words = words_of(message, &other, true);
         let read = judge.judge_task_words(tc.session_id, node, (id, other.version), words);
         matches!(read.await, Some((j, false)) if j.actionable()
         && j.answer(crate::judge::task_words::CHANGE).is_some_and(|a| {

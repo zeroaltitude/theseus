@@ -140,6 +140,11 @@ pub(crate) fn of<'a>(known: impl Into<Known<'a>>, e: &Execution) -> Option<Start
     Some(Started { others, ..mine })
 }
 
+/// The record of `session`'s opening says the owner started it himself: never a conversation's model, nor an agent.
+pub(crate) fn by_owner(store: &Store, session: &str) -> bool {
+    matches!(store.get_meta::<Started>(&key(session)), Ok(Some(s)) if s.by == StartedBy::Owner)
+}
+
 fn has_written(store: &Store, session: &str) -> bool {
     matches!(store.get_meta::<bool>(&person_key(session)), Ok(Some(true)))
 }
