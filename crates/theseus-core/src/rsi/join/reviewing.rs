@@ -122,7 +122,9 @@ pub(crate) fn builder_target(
 impl Run<'_> {
     /// [`reviewer_for`] this branch.
     async fn reviewer(&self) -> Reviewer {
-        reviewer_for(self.core, self.b.session.as_deref(), &self.b.why).await
+        let built =
+            (self.b.model.clone()).or_else(|| builder_model(self.core, self.b.session.as_deref()));
+        reviewer_for(self.core, built, &self.b.why).await
     }
 }
 
@@ -131,13 +133,12 @@ impl Run<'_> {
 /// review, told the builder's model (route.v10, theseus-ej6bj). Review
 /// independence holds either way: a reviewer on the builder's model is
 /// refused, as it always was, and the rule is not a cap. `builder` is the
-/// session that built the branch, `why` the change's own words.
+/// model that built the branch, `why` the change's own words.
 pub(crate) async fn reviewer_for(
     core: &std::sync::Arc<crate::rpc::Core>,
-    builder: Option<&str>,
+    builder: Option<String>,
     why: &str,
 ) -> Reviewer {
-    let builder = builder_model(core, builder);
     let live = core.live_profile().0;
     let site = crate::job_model::Site {
         name: "self reviewer",
@@ -530,8 +531,11 @@ impl Run<'_> {
             return Ok(None);
         };
         let now = theseus_protocol::now_unix_ms();
-        t.state = TaskState::Proposed;
-        t.session = None;
+        // One the owner asked for stays with the session that has it (`owner_work`), and the loop builds nothing of it.
+        if !crate::rsi::owner_work::taken(&t) {
+            t.state = TaskState::Proposed;
+            t.session = None;
+        }
         t.version += 1;
         t.updated_at_ms = now;
         t.evidence.push(TaskEvidence {
@@ -542,6 +546,14 @@ impl Run<'_> {
             at_ms: now,
         });
         Ok(Some(crate::task_graph::record(&t)?))
+    }
+
+    /// Whether the change is one the owner asked for, built outside the loop.
+    pub(super) fn owners(&self) -> bool {
+        crate::task_graph::get(&self.core.store, &self.b.item)
+            .ok()
+            .flatten()
+            .is_some_and(|t| crate::rsi::owner_work::taken(&t))
     }
 
     /// The verdict's row; a reject puts the item back on the backlog in its
@@ -586,6 +598,15 @@ impl Run<'_> {
         }
         self.core.store.append(&frame)?;
         rec.announce(&fact);
+        drop(_one);
+        if fact.verdict == "reject" && self.owners() {
+            self.card(crate::rsi::owner_work::back_card(
+                &self.b.branch,
+                &self.b.item,
+                "was sent back by its review",
+                &reasons.join("; "),
+            ));
+        }
         self.pass
             .reviewed
             .push((self.b.branch.clone(), v.verdict.into()));

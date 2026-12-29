@@ -38,7 +38,9 @@ something nobody has read, so the change goes back to its builder with main in i
 ## The press is the keel's acknowledgement, for that head
 
 A card that names protected things is answered yes only by the owner's own press in his DM (`contribute/card.rs`,
-`judge_contribute`; a CLI or web answer is refused with `card::NOT_THE_PRESS`). Then the join runs main's gate on its merge with
+`judge_contribute`; a CLI or web answer is refused with `card::NOT_THE_PRESS`), **and since build 307 only with a fresh code
+from his authenticator app**, typed into the card's form ([owner-proof.md](owner-proof.md)); no code from earlier covers it. A yes
+from before that build has no code on record and is asked for again on a new card. Then the join runs main's gate on its merge with
 `THESEUS_KEEL_PRESSED=<the commit he pressed for>` (`rsi/tree.rs`, `KeelRange::Pressed`), and main's keel guard
 (`scripts/keel-guard.py`) takes the press as the acknowledgement of a finding when:
 
@@ -60,6 +62,12 @@ the variable on a gate it runs itself judges nothing that is published: the join
 daemon runs. What this does not stop: a self build runs bare as the daemon's user (issue 99), so a build that
 replaces the installed daemon, or reads the vault's service token, holds the owner's authority on this machine. That is
 the trade of issue 99, not something a card can undo; L1 or the light mask is its remedy if he wants it back.
+
+**Since build 307, two more things hold.** The place that pushes main (`owner_proof/door.rs`) runs main's guard over the merge once
+more by itself, and compares every protected file with the commit he pressed for, also where the guard has no finding. And a few files
+pass by his signature alone, whatever he pressed: who may sign, the guard, and the code of the proof
+([handed-in.md](handed-in.md) lists them). A change of the loop's own to one of them gets no card; he is told that it needs his
+signature at his computer.
 
 ## What was removed
 

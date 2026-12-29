@@ -98,10 +98,27 @@ impl Core {
             code: code.map(ProofCode::expose),
             place: &place,
         };
-        let proof = self.proofs.judge(&a.correlation_id, true, fresh, &answer);
+        let (proof, kept) = self
+            .proofs
+            .judge_kept(&a.correlation_id, fresh, &answer, who);
         let why = match proof {
             Proof::NotRequired => return Ok(None),
             Proof::Given | Proof::GivenEarlier { .. } => {
+                // A press for a change of guarded code stands on this record (`owner_proof::press`), so with none it is no press.
+                let kept = kept.and_then(|r| match r {
+                    Some(r) => self.store.append(&[r]).map(drop),
+                    None => Ok(()),
+                });
+                if let Err(e) = kept {
+                    tracing::warn!(error = %format!("{e:#}"), "a code's receipt could not be written");
+                    return Err(self.proof_refused(
+                        a,
+                        who,
+                        "the code was good, but it could not be written down, so nothing was approved: press Approve again \
+                         with the next code"
+                            .into(),
+                    ));
+                }
                 let footing = self.proofs.footing_of(&proof);
                 if let Some(f) = &footing {
                     self.proofs.keep_footing(&a.correlation_id, f.clone());

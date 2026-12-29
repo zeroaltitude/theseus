@@ -29,6 +29,7 @@ use std::path::Path;
 
 use anyhow::Result;
 
+use crate::owner_proof::door;
 use crate::rsi::tree::Place;
 
 /// A security class of paths: its name, why it is the owner's, and its
@@ -97,6 +98,9 @@ pub const CLASSES: &[Class] = &[
             "crates/theseus-core/src/rpc/proof_gate.rs",
             "crates/theseus-core/src/rpc/project_trust.rs",
             "crates/theseus-core/src/owner_proof/**",
+            "crates/theseus-protocol/src/owner_proof.rs",
+            "crates/theseus-discord/src/runtime/proof_form.rs",
+            "crates/theseus-core/src/owner_acts/**",
             "crates/theseus-core/src/config_change/wall.rs",
         ],
     },
@@ -231,6 +235,10 @@ pub const STORE_FORMAT: &str = "store-format";
 pub const SPEND_KEY: &str = "spend-key";
 /// A package a lock file gained, lost or changed (`super::dependencies`).
 pub const DEPENDENCY: &str = "dependency";
+/// A file that only the owner's signature passes, never his press (the guard's `SIGNATURE_ALONE`), and is not signed.
+pub const SIGNATURE: &str = "signature";
+/// A changed file that the owner's signature on the change names (the guard's `keel: signed:`).
+pub const SIGNED: &str = "signed";
 /// A config default or a line of the config's template, other than a spend key (issue 111).
 pub const DEFAULT: &str = "config-default";
 
@@ -353,6 +361,17 @@ pub fn classify(paths: &[String], diff: &str) -> Vec<Hit> {
     hits
 }
 
+/// A question to main's guard with no press.
+fn asked<'a>(dir: &'a Path, main: &'a str, base: &'a str, head: &'a str) -> door::Asked<'a> {
+    door::Asked {
+        dir,
+        main,
+        base,
+        head,
+        pressed: None,
+    }
+}
+
 /// Main's keel guard (the script as `main` has it) over `base..head` in `dir`
 /// (a tree at the head): its findings, none when it passes or main has no
 /// guard. A guard that cannot run is a finding: the keel never passes by
@@ -366,7 +385,7 @@ pub fn classify(paths: &[String], diff: &str) -> Vec<Hit> {
 /// on main while a branch built added four tests, and that branch, accepted
 /// by its review, stopped at the owner's card for removing them.
 pub fn keel_guard(p: &Place, dir: &Path, main: &str, base: &str, head: &str) -> Result<Vec<Hit>> {
-    let ran = match run_guard(p, dir, main, base, head)? {
+    let ran = match door::guard(p, asked(dir, main, base, head))? {
         None => return Ok(Vec::new()),
         Some(Ok(ran)) => ran,
         Some(Err(why)) => {
@@ -403,7 +422,7 @@ pub struct Named {
 /// each by its place and name. A guard that did not say how many it named has not read the range, and is an error, never
 /// an empty list; only a main without a guard names none.
 pub fn tests_named(p: &Place, main: &str, base: &str, head: &str) -> Result<Vec<Named>> {
-    let ran = match run_guard(p, &p.repo, main, base, head)? {
+    let ran = match door::guard(p, asked(&p.repo, main, base, head))? {
         None => return Ok(Vec::new()),
         Some(Ok(ran)) => ran,
         Some(Err(why)) => anyhow::bail!("main's keel guard could not run: {why}"),
@@ -447,15 +466,15 @@ fn tests_in(out: &str) -> Vec<Named> {
 }
 
 /// Whether `head` goes into `main` as it was reviewed: without a conflict (`git::dry_run`), and with no file of tests
-/// that both changed. Such a file comes out of the merge as nobody has read it, and a weakened test can hide in that
-/// (issue 174); the change goes back to its builder with main in it, as a conflict does.
+/// or guarded file that both changed. Such a file comes out of the merge as nobody has read it, and a weakened test can hide
+/// in that (issue 174), or a guarded line he never saw (build 307); the change goes back to its builder with main in it, as a
+/// conflict does.
 pub fn fits(p: &Place, main: &str, head: &str) -> Result<Result<(), String>> {
     if let Err(why) = super::git::dry_run(p, main, head)? {
         return Ok(Err(why));
     }
     let from = super::git::merge_base(p, main, head)?;
-    let mut both: Vec<String> = Vec::new();
-    for t in tests_named(p, main, &from, head)? {
+    let moved = |path: &str| -> Result<bool> {
         let theirs = [
             "diff",
             "--quiet",
@@ -464,73 +483,34 @@ pub fn fits(p: &Place, main: &str, head: &str) -> Result<Result<(), String>> {
             from.as_str(),
             main,
             "--",
-            t.path.as_str(),
+            path,
         ];
-        if !both.contains(&t.path) && p.git(&p.repo, &theirs)?.status.code() != Some(0) {
+        Ok(p.git(&p.repo, &theirs)?.status.code() != Some(0))
+    };
+    let mut both: Vec<String> = Vec::new();
+    for t in tests_named(p, main, &from, head)? {
+        if !both.contains(&t.path) && moved(&t.path)? {
             both.push(t.path);
+        }
+    }
+    if !both.is_empty() {
+        return Ok(Err(format!(
+            "main changed the same tests meanwhile, in {}",
+            both.join(", ")
+        )));
+    }
+    for (_, path) in super::git::paths(p, main, head)? {
+        if is_held(&path) && moved(&path)? {
+            both.push(path);
         }
     }
     Ok(match both.is_empty() {
         true => Ok(()),
         false => Err(format!(
-            "main changed the same tests meanwhile, in {}",
+            "main changed the same guarded files meanwhile, in {}",
             both.join(", ")
         )),
     })
-}
-
-/// Main's guard over `base..head`, as it ended; none where main has no guard, and why where it could not be started.
-fn run_guard(
-    p: &Place,
-    dir: &Path,
-    main: &str,
-    base: &str,
-    head: &str,
-) -> Result<Option<std::io::Result<std::process::Output>>> {
-    // No guard on main is an answer; a question git did not answer is not.
-    let found = p.git_ok(&p.repo, &["ls-tree", main, "--", "scripts/keel-guard.py"])?;
-    let blob = found
-        .split_whitespace()
-        .nth(2)
-        .unwrap_or_default()
-        .to_string();
-    if blob.is_empty() {
-        return Ok(None);
-    }
-    let o = p.git(&p.repo, &["cat-file", "blob", &blob])?;
-    anyhow::ensure!(
-        o.status.success(),
-        "main's keel guard could not be read: {}",
-        String::from_utf8_lossy(&o.stderr).trim()
-    );
-    std::fs::create_dir_all(p.gates())?;
-    let script = p.gates().join(format!("keel-guard-{blob}.py"));
-    std::fs::write(&script, &o.stdout)?;
-    let mut c = std::process::Command::new("python3");
-    c.arg(&script)
-        .args([
-            "--repo",
-            &dir.to_string_lossy(),
-            "--base",
-            base,
-            "--head",
-            head,
-            "--quiet",
-        ])
-        .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
-    for (k, v) in &p.env {
-        c.env(k, v);
-    }
-    let run = theseus_kernel::children::spawn(
-        theseus_kernel::children::Kind::Owned,
-        || c.spawn(),
-        |c| Some(c.id()),
-    )
-    .and_then(std::process::Child::wait_with_output);
-    Ok(Some(run))
 }
 
 /// The findings main's guard printed (`--quiet`): each open one (`  <path>:<line>: <rule>: …`, under its heading)
@@ -545,13 +525,111 @@ fn guard_hits(out: &str) -> Vec<Hit> {
     let mut hits = Vec::new();
     for l in out.lines() {
         let t = l.trim();
-        if let Some(f) = t.strip_prefix("keel: acked: ") {
+        if let Some(path) = t.strip_prefix("keel: only a signature: ") {
+            hits.push(Hit {
+                class: SIGNATURE.into(),
+                at: path.into(),
+            });
+        } else if let Some(path) = t.strip_prefix("keel: signed: ") {
+            hits.push(Hit {
+                class: SIGNED.into(),
+                at: path.into(),
+            });
+        } else if let Some(f) = t.strip_prefix("keel: acked: ") {
             hits.push(hit(format!("{f} [acknowledged by a signed Keel: trailer]")));
         } else if is_finding(t) && finding_rule(t).is_some() {
             hits.push(hit(t.to_string()));
         }
     }
     hits
+}
+
+/// The files of `hits` that only the owner's signature passes and that are not signed.
+pub fn unsigned_alone(hits: &[Hit]) -> Vec<&str> {
+    (hits.iter())
+        .filter(|h| h.class == SIGNATURE)
+        .map(|h| h.at.as_str())
+        .collect()
+}
+
+/// The files main's guard has a finding in, acknowledged or not, each once.
+pub fn guarded_files(hits: &[Hit]) -> Vec<String> {
+    let mut all: Vec<String> = (hits.iter())
+        .filter(|h| h.class == KEEL_GUARD && finding_rule(&h.at).is_some())
+        .filter_map(|h| Some(h.at.split_once(": ")?.0.rsplit_once(':')?.0.to_string()))
+        .collect();
+    all.sort();
+    all.dedup();
+    all
+}
+
+/// What main's guard said when it did not read the change at all.
+pub fn unread(hits: &[Hit]) -> Option<&str> {
+    (hits.iter())
+        .find(|h| h.class == KEEL_GUARD && finding_rule(&h.at).is_none())
+        .map(|h| h.at.as_str())
+}
+
+/// Whether the owner's signature on the change names every protected thing of `hits`: then his press needs no code. A file
+/// the guard has nothing to say about counts as well (`CLASSES` holds more than the guard), and so does each line that is
+/// no file's name: a format, a limit, a package. An empty list is signed by nobody.
+pub fn all_signed(hits: &[Hit]) -> bool {
+    let signed: Vec<&str> = (hits.iter())
+        .filter(|h| h.class == SIGNED)
+        .map(|h| h.at.as_str())
+        .collect();
+    let named = |h: &Hit| match h.class.as_str() {
+        SIGNED => true,
+        SIGNATURE => false,
+        DEPENDENCY => signed.iter().any(|s| s.ends_with("Cargo.lock")),
+        // `<path>:<line>: …`, or a file's name, then a colon or a blank and its words.
+        _ => (signed.iter()).any(|s| {
+            (h.at.strip_prefix(s))
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', ' ']))
+        }),
+    };
+    !signed.is_empty() && hits.iter().all(named)
+}
+
+/// The files whose lines a card names by what they say, beside the config's: the packages, and the store's format.
+const NAMED_BY_LINE: &[&str] = &[
+    "Cargo.lock",
+    "cockpit/package-lock.json",
+    "crates/theseus-store/src/store.rs",
+];
+
+/// Whether `path` is one that a card can name as protected: in a class, in the sealed sets, of the config, or in
+/// [`NAMED_BY_LINE`]. The files main's guard has a finding in, it compares by itself.
+fn is_held(path: &str) -> bool {
+    let of = |all: &[&str]| all.iter().any(|p| matches(p, path));
+    CLASSES.iter().any(|c| of(c.paths))
+        || of(CONFIG_PATHS)
+        || of(NAMED_BY_LINE)
+        || SEALED_PATHS
+            .iter()
+            .any(|k| path == *k || (k.ends_with('/') && path.starts_with(k)))
+}
+
+/// The protected files that `base..merge` changes and that `merge` holds otherwise than `commit`, which the owner said yes to:
+/// main moved one of them too, so nobody has read what the two make together (build 307).
+pub(crate) fn held_otherwise(
+    p: &Place,
+    base: &str,
+    merge: &str,
+    commit: &str,
+) -> Result<Vec<String>> {
+    let changed = super::git::paths(p, base, merge)?;
+    let mut other = vec![];
+    for (_, path) in changed.into_iter().filter(|(_, path)| is_held(path)) {
+        let at = |rev: &str| {
+            let at = format!(":(literal){path}");
+            p.git_ok(&p.repo, &["ls-tree", "--full-tree", rev, "--", &at])
+        };
+        if at(merge)? != at(commit)? {
+            other.push(path);
+        }
+    }
+    Ok(other)
 }
 
 /// The rule of a finding line, `<path>:<line>: <rule>: <old> -> <new>`, when it names one of the guard's rules.
@@ -651,6 +729,14 @@ pub fn card_lines(hits: &[Hit]) -> String {
                     out.push_str(&format!("- {a}\n"));
                 }
             }
+            SIGNATURE => out.push_str(&format!(
+                "Passed by your 1Password signature alone, and not signed: {}\n",
+                at.join(", ")
+            )),
+            SIGNED => out.push_str(&format!(
+                "Signed with your 1Password key already: {}\n",
+                at.join(", ")
+            )),
             SEALED => {
                 out.push_str(&format!("The sealed exam set's code: {}\n", at.join(", ")));
             }

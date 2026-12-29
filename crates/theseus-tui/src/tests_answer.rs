@@ -270,3 +270,50 @@ fn a_floor_hold_card_carries_the_daemons_words() {
         "{said:?}"
     );
 }
+
+/// A yes that counts only as his press on Discord is neither offered nor sent from here: the pane says where, and a no still goes.
+#[tokio::test]
+async fn a_yes_that_counts_on_discord_alone_is_not_offered_here() {
+    let world = asking(|q| {
+        q.tool = theseus_protocol::work::ask::OWN_CARD.into();
+        q.input = json!({"protected": "The gate: scripts/gate.sh"});
+        q.reason = "Merge this change?".into();
+        q.plain = Some(theseus_protocol::PlainWords {
+            who: "Theseus".into(),
+            what: "merge a change".into(),
+            detail: longest_card(),
+            ..Default::default()
+        });
+    });
+    let mut rig = Rig::new(160, 24, script(world));
+    rig.shows("ready  DM +1").await;
+    rig.press(&[KeyCode::Tab]).await;
+    rig.shows("Theseus wants to merge a change").await;
+    rig.shows("a yes counts only as your press").await;
+    rig.shows("[n] decline").await;
+    let text = rig.screen().join("\n");
+    assert!(
+        !text.contains("[y]") && !text.contains("theseus answer"),
+        "{text}"
+    );
+    rig.press(&[KeyCode::Char('y')]).await;
+    assert!(
+        rig.daemon().asked("work.answer").is_empty()
+            && rig.daemon().asked("action.confirm").is_empty()
+    );
+}
+
+/// While the whole question is still read, a yes to one of the daemon's own cards is not offered: whether it counts from here is in
+/// that. Any other question's keys are as they were.
+#[test]
+fn a_question_still_being_read_offers_no_yes_that_may_not_count() {
+    use crate::board::Question;
+    let keys = |tool: &str| {
+        let mut p = pending("act_1", "Merge this change?");
+        p.tool = tool.into();
+        let said = crate::card::lines(Question::Brief(&p), 100, None, 0);
+        said.last().unwrap().1.clone()
+    };
+    assert_eq!(keys("self.contribute.ack"), "  [n] decline");
+    assert_eq!(keys("proc.run"), "  [y] approve  [n] decline");
+}

@@ -1046,12 +1046,36 @@ async fn a_card_that_was_not_written_down_is_not_asked_twice() {
     assert_eq!(p.pass().await.joined.len(), 1);
 }
 
+/// While one of those still waits, its yes counts only as his press too, and it is posted for that at once.
+#[tokio::test]
+async fn an_old_guarded_card_is_posted_at_once_and_names_no_terminal() {
+    let p = own(|_| {}).await;
+    let (branch, head) = p.r.seed("trim-the-sails", PROVED, SONNET);
+    let core = &p.r.core;
+    core.contribute_plan_old(&branch, &head, "The gate: scripts/gate.sh");
+    core.bind_places(vec![crate::places::BoundPlace {
+        target: "discord:dm:42".into(),
+        name: "DM @owner".into(),
+        private: true,
+        ..Default::default()
+    }]);
+    assert_eq!(core.escalate_questions(theseus_protocol::now_unix_ms()), 1);
+    let posts = core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    let body = (posts.iter().map(crate::outbox::body_of))
+        .find(|b| b["kind"] == crate::needs_you::KIND)
+        .unwrap();
+    assert!(
+        body["press_alone"] == true && !body.to_string().contains("theseus answer"),
+        "{body}"
+    );
+}
+
 /// A card of the kind that was asked before this road is ended, and the change is asked about anew.
 #[tokio::test]
 async fn an_old_card_is_ended_and_a_new_one_asks() {
     let p = own(|_| {}).await;
     let (branch, head) = p.r.seed("trim-the-sails", PROVED, SONNET);
-    let old = p.r.core.contribute_plan_old(&branch, &head);
+    let old = p.r.core.contribute_plan_old(&branch, &head, "");
     assert_eq!(
         p.r.core.confirm_list().unwrap().len(),
         1,

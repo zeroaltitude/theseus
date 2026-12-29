@@ -23,6 +23,7 @@ use super::rules::{Rules, Touches};
 use super::At;
 use crate::fact::rsi_contribute::SelfTaken;
 use crate::owner_note::Kind as Note;
+use crate::owner_proof::door;
 use crate::rpc::Core;
 use crate::rsi::join::contribute::push::{self, Pushed, To};
 use crate::rsi::join::contribute::sending::{self, Sending};
@@ -281,13 +282,20 @@ impl Core {
         if let Some(f) = &seams.before_push {
             f(taking.tries);
         }
+        let (p, base, s) = (at.place.clone(), m.base.clone(), signed.clone());
+        let judged = match blocking(move || door::judged(&p, &base, &s, None, None)).await? {
+            Ok(j) => j,
+            Err(why) => {
+                self.takes_refused(t, (&why, false))?;
+                return Ok(None);
+            }
+        };
         // The last look before main moves: its writer may have changed it, and he may have halted, while the gate ran and it was signed.
         if self.takes_still(at, t).await?.is_none() || refused(self).is_some() {
             return Ok(None);
         }
         let (p, r, url) = (at.place.clone(), at.remote.clone(), own_url(at)?);
-        let (base, s) = (m.base.clone(), signed.clone());
-        match blocking(move || git::push_main(&p, (&r, &url), &base, &s)).await? {
+        match blocking(move || door::push_main(&p, (&r, &url), &judged)).await? {
             git::Pushed::Done => Ok(Some(signed)),
             git::Pushed::Moved(_) => {
                 again(self)?;

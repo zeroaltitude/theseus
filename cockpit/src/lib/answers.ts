@@ -25,11 +25,22 @@ export function toneOf(o: AnswerOption): Tone {
  *  an answer that does not count, and says where to answer instead. */
 export const mayAnswer = (c: ConfirmRequest): boolean => c.may_answer !== false
 
-/** The buttons: the question's options in order; none when this connection may not answer. */
+/** Whether a yes counts only as the owner's own press on its card in his Discord DM: a change that touches something guarded. The
+ *  daemon's rule is `work::ask::press_alone`, by which it refuses every other yes. A no counts here too. */
+export const pressAlone = (c: Pick<ConfirmRequest, 'tool' | 'input'>): boolean => {
+  const said = (c.input as { protected?: unknown } | null)?.protected
+  return (c.tool === 'self.contribute.ack' || c.tool === 'self.publish.ack') && typeof said === 'string' && said.trim() !== ''
+}
+
+/** What such a card says in place of its Approve. */
+export const PRESS_ALONE = 'Approve it on its card in your Discord DM with Theseus: a yes counts nowhere else. A no counts here too.'
+
+/** The buttons: the question's options in order; none when this connection may not answer, and no yes where the daemon would
+ *  refuse it. */
 export function buttonsOf(c: ConfirmRequest): AnswerButton[] {
   if (!mayAnswer(c)) return []
   const options = c.options && c.options.length > 0 ? c.options : legacyOptions(c)
-  return options.map((o) => ({ id: o.id, label: o.label, tone: toneOf(o), takesNote: o.takes_note, title: o.effect }))
+  return options.filter((o) => !pressAlone(c) || o.id === 'decline').map((o) => ({ id: o.id, label: o.label, tone: toneOf(o), takesNote: o.takes_note, title: o.effect }))
 }
 
 /** The `work.answer` params of pressing `option`, with the note only where the option takes one, and the code from the
@@ -46,11 +57,12 @@ export function answerParams(c: ConfirmRequest, option: string, note: string, co
  *  code" or "second proof: given here 3 hours ago, good for 21 hours more". None for a question that asks for none. */
 export function proofLine(c: ConfirmRequest): string | null {
   if (!c.needs_proof) return null
+  if (pressAlone(c)) return 'second proof: the form on its Discord card asks for the code'
   return c.proof?.line ?? 'second proof: needed, enter the code from your authenticator app'
 }
 
 /** Whether the card shows the code field: the question needs the proof and no earlier one from this place covers it. */
-export const needsCode = (c: ConfirmRequest): boolean => Boolean(c.needs_proof) && c.proof?.code_needed !== false
+export const needsCode = (c: ConfirmRequest): boolean => Boolean(c.needs_proof) && c.proof?.code_needed !== false && !pressAlone(c)
 
 /** Whether an open window of this place covers the question, so Approve goes through with no code (issue 22). */
 export const goesThrough = (c: ConfirmRequest): boolean => Boolean(c.needs_proof) && c.proof?.code_needed === false

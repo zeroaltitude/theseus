@@ -379,6 +379,36 @@ pub(crate) fn join_held(store: &crate::store::Store, t: &TaskRecord) -> Result<H
     })
 }
 
+/// Why `item` takes no new change now, for a session outside the loop (`owner_work::take`): its newest green branch
+/// joined, or waits for its review or the owner's card. One rejected, in conflict with main or held takes another.
+pub(crate) fn spoken_for(store: &crate::store::Store, item: &str) -> Result<Option<&'static str>> {
+    let Some(seen) = Seen::read(store)? else {
+        return Ok(Some(
+            "cannot be judged yet: the record of the joins is still being read after a start; try again in a minute",
+        ));
+    };
+    let Some(g) = seen.greens.iter().rev().find(|g| g.item == item) else {
+        return Ok(None);
+    };
+    if seen.joined.contains(&g.branch) {
+        return Ok(Some("is on main already: a new change is a new task"));
+    }
+    let key = (g.branch.clone(), g.head.clone());
+    if seen.conflicted.contains(&key) || seen.stopped.contains_key(&key) {
+        return Ok(None);
+    }
+    let waits = match seen.verdicts.get(&key).map(|(v, _)| v.as_str()) {
+        None | Some("accept") => true,
+        Some("fix") => {
+            seen.fixing(&g.branch, "review").is_some()
+                || !(seen.fixes.iter()).any(|f| f.branch == g.branch && f.point == "review")
+        }
+        Some(_) => false,
+    };
+    Ok(waits
+        .then_some("has a finished change already, which waits for its review or the owner's card"))
+}
+
 /// Reviewing and joining, and the held branches: each green branch's newest
 /// head that has not joined.
 fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
@@ -593,6 +623,12 @@ impl Core {
         let by_id: HashMap<&str, &TaskRecord> = tasks.iter().map(|t| (t.id.as_str(), t)).collect();
         let now = theseus_protocol::now_unix_ms();
         let pending = self.kernel.pending_confirms().unwrap_or_default();
+        // What the owner asked for, built outside the loop, is in none of its build queues (`owner_work`): it is
+        // seen again as a green branch.
+        let ours: Vec<TaskRecord> = (tasks.iter())
+            .filter(|t| !crate::rsi::owner_work::taken(t))
+            .cloned()
+            .collect();
         let mut q = Queues::default();
         // Ready, in the backlog's order; parking, the twice rejected.
         for id in &order {
@@ -600,7 +636,11 @@ impl Core {
                 continue;
             };
             // A finding filed from chat waits a minute after its note is written (issue 57).
-            if t.state != TaskState::Proposed || self.rsi.pipeline.chat_holds.held(t) {
+            if t.state != TaskState::Proposed
+                || crate::rsi::owner_work::taken(t)
+                || crate::rsi::owner_work::attempting(&t.id)
+                || self.rsi.pipeline.chat_holds.held(t)
+            {
                 continue;
             }
             let (n, findings, at) = rejections(t);
@@ -627,7 +667,7 @@ impl Core {
             }
         }
         // Building, ended, dropped, and the owner's.
-        for t in &tasks {
+        for t in &ours {
             match t.state {
                 TaskState::InProgress => {
                     let Some((session, at)) = started(t) else {
@@ -680,8 +720,8 @@ impl Core {
             }
         }
         branches(&mut q, &seen, &by_id);
-        closed(&mut q, &tasks, place);
-        stale(&mut q, &tasks);
+        closed(&mut q, &ours, place);
+        stale(&mut q, &ours);
         q.tasks = tasks;
         Ok(Some(q))
     }

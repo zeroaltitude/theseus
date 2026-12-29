@@ -2151,7 +2151,7 @@ impl Lane {
             LedgerKind::DiscordMessageOut,
             None,
             json!({"place": self.label, "target": self.target, "message_id": m.id.to_string(), "channel": channel.to_string(), "part": key, "ping": ping, "held": wants && !ping,
-                   "chars": content.chars().count(), "buttons": matches!(buttons, Buttons::Confirm(_) | Buttons::GoOn(..) | Buttons::Decline(_) | Buttons::Accept(_)),
+                   "chars": content.chars().count(), "buttons": !matches!(buttons, Buttons::Keep | Buttons::Clear),
                    "menu": matches!(buttons, Buttons::ShouldHaveAsked(_)), "mentions": mentioned}),
         );
         Ok((m.id.get(), m.content))

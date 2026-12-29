@@ -425,7 +425,18 @@ impl Core {
             }
             queues::Held::No => {}
         }
-        if w.tasks[&id].state != TaskState::Failed && !aside::is_set_aside(&w.tasks[&id]) {
+        if crate::rsi::owner_work::attempting(&id) {
+            return Err(BadItem(format!(
+                "{id}: something works on it right now, an attempt from a conversation or the loop as it clears the last one away; ask \
+                 again when that has ended"
+            ))
+            .into());
+        }
+        // One taken up outside the loop is given back to it (`owner_work`), unless its change waits at the join.
+        let owners = crate::rsi::owner_work::taken(&w.tasks[&id])
+            && queues::spoken_for(&self.store, &id)?.is_none();
+        if w.tasks[&id].state != TaskState::Failed && !owners && !aside::is_set_aside(&w.tasks[&id])
+        {
             return Err(BadItem(format!(
                 "{id} is {}: only a failed item can be retried (or one that was set aside, which \
                  this brings back, or one whose finished change is held at your card by its join, \

@@ -26,6 +26,8 @@ mod branches;
 
 mod exams;
 
+mod handed;
+
 mod narrow;
 
 mod patterns;
@@ -122,6 +124,17 @@ pub enum SelfCmd {
         #[arg(long, value_name = "LINE")]
         title: Option<String>,
     },
+    /// Hand in a finished, reviewed branch: Theseus looks at it and puts it before the owner as one card. Anyone's; it proves
+    /// nothing, and only the owner's press merges it. FILE is one JSON file (`-` reads standard input) with `name`, `commit`,
+    /// `title`, `what`, `guarded` (each guarded file as {path, words}), `tests`, `review`, `report`, and the commits as `bundle`
+    /// (a git bundle in base64) or the pushed `branch`. `docs/design/handed-in.md` shows one.
+    #[command(name = "hand-in")]
+    HandIn {
+        /// The JSON file, or `-`.
+        file: String,
+    },
+    /// The branches that were handed in, and how each stands.
+    Handed,
     /// The self branches Theseus built: each one's tree, gate verdict and frozen report.
     Branches,
     /// The self-exams: counted items by family and half, and today's candidates with their
@@ -250,6 +263,8 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: SelfCmd) -> Result<()> {
         SelfCmd::Move { item, rank } => backlog::move_item(conn, json, item, rank).await,
         SelfCmd::Retry { item } => backlog::retry_item(conn, json, item).await,
         SelfCmd::File { finding, title } => backlog::file_item(conn, json, finding, title).await,
+        SelfCmd::HandIn { file } => handed::hand_in(conn, json, &file).await,
+        SelfCmd::Handed => handed::list(conn, json).await,
         SelfCmd::Branches => branches::run(conn, json).await,
         SelfCmd::Exams => exams::run(conn, json).await,
         SelfCmd::Narrow { cmd } => narrow::run(conn, json, cmd).await,

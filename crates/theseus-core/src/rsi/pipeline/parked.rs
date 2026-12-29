@@ -178,7 +178,9 @@ impl Core {
         let Ok(Some(t)) = crate::task_graph::get(&self.store, item) else {
             return Vec::new();
         };
-        let mut sessions: Vec<String> = t.session.clone().into_iter().collect();
+        // A session outside the loop that has the item (`owner_work`) is no build of the loop's to end.
+        let owners = crate::rsi::owner_work::taken(&t);
+        let mut sessions: Vec<String> = t.session.clone().filter(|_| !owners).into_iter().collect();
         let mut out: Vec<String> = Vec::new();
         for e in &t.evidence {
             if let Some(s) = e.identity.strip_prefix("session:") {

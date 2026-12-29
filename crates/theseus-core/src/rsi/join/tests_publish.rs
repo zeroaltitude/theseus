@@ -84,6 +84,31 @@ pub(crate) fn owner_in_dm() -> crate::approval::Answerer {
     }
 }
 
+/// The owner's press of Approve on the card `question` in his DM, with the code his app shows: what a card that names
+/// guarded code takes. A card that asks for none takes it as a plain press.
+pub(crate) fn owner_presses(
+    core: &Core,
+    question: &str,
+) -> anyhow::Result<theseus_protocol::ActionConfirmResult> {
+    let secret = core.proofs.enrol_stand_in();
+    let code = crate::owner_proof::Proofs::stand_in_code(&secret, 0);
+    owner_presses_with(core, question, &code)
+}
+
+/// The same with the code `code`.
+pub(crate) fn owner_presses_with(
+    core: &Core,
+    question: &str,
+    code: &str,
+) -> anyhow::Result<theseus_protocol::ActionConfirmResult> {
+    let code = theseus_protocol::owner_proof::ProofCode::new(code);
+    let rides = crate::rpc::Rides {
+        code: Some(&code),
+        ..Default::default()
+    };
+    core.confirm_action_with(question, true, None, owner_in_dm(), rides)
+}
+
 /// The owner's yes to every publish card waiting on `core`: what a test that is about something else does where
 /// the join now waits for him. A card that names nothing protected is answered as the CLI answers; one that names
 /// something is pressed in his DM, the only yes it takes (issue 111). How many it answered.
@@ -92,7 +117,7 @@ pub(crate) fn owner_says_yes(core: &Core) -> usize {
     for c in &waiting {
         let protected = c.input["protected"].as_str().is_some_and(|t| !t.is_empty());
         match protected {
-            true => core.confirm_action(&c.correlation_id, true, None, owner_in_dm()),
+            true => owner_presses(core, &c.correlation_id),
             false => core.confirm_action(&c.correlation_id, true, None, "cli"),
         }
         .unwrap();

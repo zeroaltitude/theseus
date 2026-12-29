@@ -13,7 +13,7 @@ import { useTick } from '@/lib/hooks'
 import { decisionWords, diffLines, mailLines, previewFor } from '@/lib/toolwords'
 import { ago, cn, ms, short, usd } from '@/lib/format'
 import { changeQuestion } from '@/lib/taskgraph'
-import { answerParams, buttonsOf, goesThrough, hasWholeText, isKeep, keepNeedsCode, keepParams, needsCode, proofLine } from '@/lib/answers'
+import { answerParams, buttonsOf, goesThrough, hasWholeText, isKeep, keepNeedsCode, keepParams, needsCode, PRESS_ALONE, pressAlone, proofLine } from '@/lib/answers'
 import { deadlineOf, floorWords, waitedLabel } from '@/lib/heldquestion'
 import { JsonView } from './JsonView'
 import { Btn, Pill } from './ui'
@@ -187,6 +187,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
               </Btn>
             ))}
             {buttons.length === 0 && <span className="text-[11.5px] text-wait">this connection may not answer it: answer from the CLI (theseus answer {short(c.correlation_id)}), or a private place</span>}
+            {pressAlone(c) && <span className="text-[11.5px] text-wait">{PRESS_ALONE}</span>}
             {keep && <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="the secret's value (it goes to the daemon alone)" autoComplete="new-password" spellCheck={false} aria-label="the secret's value"
               className="num w-72 rounded-md bg-white/5 px-2.5 py-1.5 text-[12px] text-ink outline-none ring-1 ring-line placeholder:text-ink-faint focus:ring-live/40" />}
             {keep && <Btn tone="ok" busy={busy === 'keep'} title="Keep it in the vault: the daemon writes it with its own account and reads it back" onClick={keepIt}><CircleCheck size={13} /> Keep it</Btn>}

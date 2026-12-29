@@ -66,6 +66,7 @@ pub mod dependencies;
 pub(crate) mod fix;
 pub mod git;
 pub mod guard;
+pub mod handed;
 pub mod install;
 pub(crate) mod joining;
 pub mod keel;
@@ -103,6 +104,8 @@ mod tests_installing;
 mod tests_moved;
 #[cfg(test)]
 pub(crate) mod tests_notify;
+#[cfg(test)]
+mod tests_owner_asked;
 #[cfg(test)]
 mod tests_planted;
 #[cfg(test)]
@@ -236,7 +239,7 @@ impl Pass {
 }
 
 /// A green branch, as its `self.branch.built` row says it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct Built {
     item: String,
     branch: String,
@@ -245,6 +248,8 @@ struct Built {
     cost_usd: f64,
     why: String,
     session: Option<String>,
+    /// The model that built it, where its row says so (a session outside the loop may change model since).
+    model: Option<String>,
     at_ms: u64,
     /// This head is a fix's, made at review and approved (issue 36): what the fresh review is
     /// told of it. A second `fix` at it is a reject.
@@ -432,6 +437,7 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
                     cost_usd: d["cost_usd"].as_f64().unwrap_or(0.0),
                     why: s(d, "why"),
                     session: r.session_id.clone(),
+                    model: d["numbers"]["builder_model"].as_str().map(str::to_string),
                     at_ms: r.at_unix_ms,
                     fixed: None,
                 });
@@ -576,6 +582,10 @@ struct Run<'a> {
     public: Option<String>,
     /// The change as it is on GitHub, once he said yes to it (`contribute::ours`).
     put: Option<contribute::ours::Put>,
+    /// A builder's finished branch, which is merged here in place of a change of the loop's (`handed`).
+    handed: Option<handed::Landing>,
+    /// Why this run was held, once it was.
+    held: Option<String>,
     pass: &'a mut Pass,
 }
 
@@ -605,6 +615,8 @@ impl<'a> Run<'a> {
             keel: super::tree::KeelRange::Main,
             public: None,
             put: None,
+            handed: None,
+            held: None,
             pass,
         }
     }
@@ -651,6 +663,7 @@ impl Run<'_> {
             _ => json!({}),
         };
         n["held"] = json!(true);
+        self.held = Some(why.to_string());
         self.stop(phase, why, n);
     }
 
@@ -711,7 +724,8 @@ impl Core {
                 run.installs_left(&merge, &remote_of(&self.cfg)).await?;
             }
         }
-        let mut joined_one = false;
+        // What a builder handed in goes first.
+        let mut joined_one = self.handed_first(seams, &place, &seen, &mut pass).await;
         let book = contribute::book::Book::read(&self.store)?;
         // What goes on a pull request that is open comes before what is new: a new one may wait for a place among those.
         let mut built: Vec<&Built> = seen.built.iter().collect();

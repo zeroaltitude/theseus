@@ -147,6 +147,24 @@ pub fn choices_of(input: &Value) -> Vec<String> {
 /// The daemon's own card about something that was sent or offered (issues 160, 172, 180). It asks for a yes or a no, or, where
 /// its input has `choices`, for one of them, on every surface as an `owner_ask`'s are asked.
 pub const OWN_CARD: &str = "self.contribute.ack";
+/// The name of such a card before there was one road (issue 172): one may still wait where the loop is halted.
+pub const OLD_OWN_CARD: &str = "self.publish.ack";
+
+/// Whether a yes to `tool`'s question counts only as the owner's own press of Approve on its card, in his direct messages with
+/// Theseus on Discord: the card of a change that touches something guarded (issue 111). A no counts from anywhere. The daemon refuses
+/// every other yes by this, and each surface says by it where a yes counts.
+pub fn press_alone(tool: &str, input: &Value) -> bool {
+    let protected = input["protected"].as_str().unwrap_or_default();
+    matches!(tool, OWN_CARD | OLD_OWN_CARD) && !protected.trim().is_empty()
+}
+
+/// [`press_alone`] of a question as the board and the digest have it.
+pub fn press_alone_of(q: &super::Question) -> bool {
+    (q.tool.as_deref().zip(q.input.as_ref())).is_some_and(|(tool, input)| press_alone(tool, input))
+}
+
+/// Where the yes of [`press_alone`] counts, for a line on a screen that cannot give it.
+pub const PRESS_ALONE: &str = "a yes counts only as your press of Approve on its card in your Discord DM with Theseus; a no counts here too";
 
 /// The numbered answers of `tool`'s question, in order: an `owner_ask`'s options, or an own card's choices. None for a
 /// question that is a yes or a no.
@@ -337,5 +355,16 @@ mod tests {
         let none = AskInput::parse(&input(2)).unwrap();
         assert!(expired(&none).contains("no default"));
         assert_eq!(none.on_expiry(), "no default");
+    }
+
+    #[test]
+    fn a_yes_counts_by_the_press_alone_for_a_guarded_change_and_for_nothing_else() {
+        let guarded = json!({"protected": "The gate: scripts/gate.sh"});
+        assert!(press_alone(OWN_CARD, &guarded));
+        assert!(press_alone(OLD_OWN_CARD, &guarded), "one from before");
+        assert!(!press_alone("proc.run", &guarded));
+        for plain in [json!({"protected": " \n"}), json!({}), json!(null)] {
+            assert!(!press_alone(OWN_CARD, &plain), "{plain}");
+        }
     }
 }

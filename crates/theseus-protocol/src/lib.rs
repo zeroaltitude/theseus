@@ -63,6 +63,7 @@ pub mod plain;
 pub use plain::PlainWords;
 pub mod config_history;
 pub mod config_whole;
+pub mod handed;
 pub mod help;
 pub mod inspect;
 pub mod job_follow;

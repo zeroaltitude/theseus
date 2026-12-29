@@ -113,7 +113,7 @@ pub(in crate::rsi) fn address(p: &Place, remote: &str) -> Result<String> {
 
 /// `Err` when git would lead `url` on to another address by its settings of now. Asked when a yes is worked out and again
 /// before each push to a root of our own: which settings count can depend on the branch the clone is on.
-pub(in crate::rsi::join) fn as_written(p: &Place, url: &str) -> Result<()> {
+pub(crate) fn as_written(p: &Place, url: &str) -> Result<()> {
     if rewrites(p)?
         .iter()
         .any(|from| url.starts_with(from.as_str()))

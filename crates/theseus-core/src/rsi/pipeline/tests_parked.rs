@@ -405,6 +405,16 @@ async fn closing_an_items_trees_ends_its_session_and_withdraws_its_question() {
         item: item.clone(),
         ..Default::default()
     };
+    // A tick that read the item before he had it taken up: the attempt that runs now keeps its tree and what is in it (build 307).
+    let mine = tree::find(&r.f.place, &item).unwrap().dir.join("mine.txt");
+    std::fs::write(&mine, "not committed\n").unwrap();
+    let running = crate::rsi::owner_work::Attempting::at(&item).unwrap();
+    (r.core
+        .close_item_trees(&r.f.place, &entry, "closed", &mut w))
+    .await
+    .unwrap();
+    assert!(mine.exists(), "a running attempt's tree was removed");
+    drop(running);
     r.core
         .close_item_trees(&r.f.place, &entry, "closed", &mut w)
         .await

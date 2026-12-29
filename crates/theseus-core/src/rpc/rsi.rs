@@ -9,6 +9,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use theseus_protocol::handed::SelfHandedParams;
 use theseus_protocol::patterns::SelfPatternsParams;
 use theseus_protocol::rsi::{
     SelfBacklogParams, SelfDropParams, SelfFileParams, SelfHaltParams, SelfMoveParams,
@@ -21,7 +22,7 @@ use super::Core;
 use crate::approval::Refusal;
 
 /// The methods routed here.
-pub(super) const OWN: [&str; 16] = [
+pub(super) const OWN: [&str; 18] = [
     method::SELF_HALT,
     method::SELF_RESUME,
     method::SELF_LOG,
@@ -38,6 +39,8 @@ pub(super) const OWN: [&str; 16] = [
     method::SELF_PIPELINE,
     method::SELF_PATTERNS,
     method::SELF_PAUSE,
+    method::SELF_HANDED,
+    method::SELF_HAND_IN,
 ];
 
 impl Core {
@@ -81,6 +84,7 @@ impl Core {
                 let who = conn.answerer(p.author.clone(), p.discord.clone());
                 self.self_pause(&p, &who).map_err(pause_refused)
             }),
+            method::SELF_HANDED => route(params, |_: SelfHandedParams| Ok(self.self_handed()?)),
             method::SELF_BRANCHES => route(params, |p| Ok(self.self_branches(&p)?)),
             method::SELF_PIPELINE => route(params, |p| Ok(self.self_pipeline(&p)?)),
             method::SELF_EXAMS => route(params, |p| Ok(self.self_exams(&p, true)?)),
@@ -101,6 +105,39 @@ impl Core {
         let p: theseus_protocol::rsi::SelfNarrowParams = super::server::parse(or_empty(params))?;
         let who = conn.answerer(p.author.clone(), p.discord.clone());
         let r = self.self_narrow(&p, &who).await.map_err(narrow_refused)?;
+        super::server::reply(r)
+    }
+}
+
+impl Core {
+    /// The two of `self.*` that go through git before they answer.
+    pub(super) async fn rpc_self_awaited(
+        self: Arc<Self>,
+        name: &str,
+        params: Value,
+        conn: Conn<'_>,
+    ) -> Result<Value, RpcFailure> {
+        match name {
+            method::SELF_HAND_IN => self.rpc_self_hand_in(params, conn).await,
+            _ => self.rpc_self_revert(params, conn).await,
+        }
+    }
+
+    /// `self.hand_in`: a builder's finished branch, looked at whole before it answers (build 307).
+    async fn rpc_self_hand_in(
+        self: Arc<Self>,
+        params: Value,
+        conn: Conn<'_>,
+    ) -> Result<Value, RpcFailure> {
+        let p: theseus_protocol::handed::SelfHandInParams = super::server::parse(or_empty(params))?;
+        let who = conn.answerer(None, None);
+        let r = self
+            .self_hand_in(p, &who)
+            .await
+            .map_err(|e| match e.downcast::<Refusal>() {
+                Ok(r) => RpcFailure::new(error_code::REFUSED, format!("Not handed in: {}.", r.why)),
+                Err(e) => word_refused(e),
+            })?;
         super::server::reply(r)
     }
 }
@@ -127,7 +164,7 @@ impl Core {
 impl Core {
     /// `self.revert`: the owner's veto of a self-join (theseus-pw1q.10). It
     /// runs the whole revert, gate included, before it answers.
-    pub(super) async fn rpc_self_revert(
+    async fn rpc_self_revert(
         self: Arc<Self>,
         params: Value,
         conn: Conn<'_>,

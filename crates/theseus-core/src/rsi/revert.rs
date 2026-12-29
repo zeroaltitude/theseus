@@ -55,6 +55,9 @@ use super::Gate;
 use crate::approval::Answerer;
 use crate::rpc::{Act, Core};
 
+/// The words of an undo's message, before the merge it takes back: how it is found again. No other message on main may hold them.
+pub(crate) const UNDOES: &str = "undoes the self-join";
+
 pub use doing::Done;
 
 /// Why a revert runs.

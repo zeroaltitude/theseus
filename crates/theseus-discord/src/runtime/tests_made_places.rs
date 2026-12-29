@@ -194,6 +194,17 @@ async fn a_press_from_a_place_that_was_left_reaches_the_conversation_and_is_his_
 
 /// An open question of `session`, with its card in `at`.
 fn asks(core: &theseus_core::Core, session: &str, at: &str) -> String {
+    asks_as(core, session, at, |k, g| {
+        k.ask_budget(g, 2_000_000).unwrap().correlation_id
+    })
+}
+
+fn asks_as(
+    core: &theseus_core::Core,
+    session: &str,
+    at: &str,
+    ask: impl FnOnce(&theseus_kernel::Kernel, &theseus_kernel::TurnGuard) -> String,
+) -> String {
     let k = &core.kernel;
     let e = k
         .open_execution(
@@ -209,7 +220,7 @@ fn asks(core: &theseus_core::Core, session: &str, at: &str) -> String {
         .unwrap();
     k.wake(&e.id, "test").unwrap();
     let g = k.admit(&e.id).unwrap();
-    let q = k.ask_budget(&g, 2_000_000).unwrap().correlation_id;
+    let q = ask(k, &g);
     core.outbox
         .post(session, &e.id, at, json!({"kind": "card", "question": q}))
         .unwrap();
@@ -432,4 +443,44 @@ async fn a_message_for_a_task_that_is_over_goes_to_a_conversation_that_has_a_pla
     bind(format!("channel:{LAB}"), "ses_parent");
     let own = ("ses_parent".to_string(), Some(target_of(LAB)));
     assert_eq!(s.hearer(&to, Some(OLD), true), own);
+}
+
+/// A change of guarded code is answered yes by his press on its card in his DM alone: whatever the refusal says, the words that go to
+/// him name that card, and no command.
+#[tokio::test]
+async fn a_refused_press_on_a_guarded_change_names_no_command() {
+    let r = rig();
+    let dm = format!("discord:dm:{OWNER}");
+    let q = asks_as(&r.core, "ses_reef", &dm, |k, g| {
+        let change = theseus_kernel::Proposal {
+            tool: theseus_protocol::work::ask::OWN_CARD.into(),
+            args: json!({"question": "Merge it?", "protected": "The gate: scripts/gate.sh"}),
+            resource: None,
+            policy_context: json!({}),
+        };
+        let class = theseus_kernel::RetryClass::NonRepeatable;
+        (k.plan_confirm(g, &change, class, None).unwrap()).correlation_id
+    });
+    let said = |why: &str| {
+        let e = CallError {
+            code: theseus_protocol::error_code::REFUSED,
+            message: "refused".into(),
+            data: json!({"why": why}),
+        };
+        r.shared.not_counted(&e, &q, Some(OWNER))
+    };
+    let code = said("it needs your second proof: type the code, or answer with `theseus answer act_1 approve --code <digits>`");
+    assert!(
+        code.contains("the code from your authenticator app")
+            && code.contains("press Approve on its card"),
+        "{code}"
+    );
+    assert!(!code.contains("theseus answer"), "{code}");
+    let other = said("that code was used already");
+    assert!(
+        other.contains("that code was used already") && !other.contains("theseus answer"),
+        "{other}"
+    );
+    // A press through a task board or `/answer` in another private place is refused too: the DM is named, not "here".
+    assert!(other.contains("on its card in your DM"), "{other}");
 }

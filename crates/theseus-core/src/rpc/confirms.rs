@@ -462,6 +462,10 @@ impl Core {
         self.judge_owner_act_card(&who, &a, approve)?;
         // And typing into a Rex pane (issue 83).
         self.judge_rex_card(&who, &a, approve)?;
+        // And a change to main, before its code is looked at (build 307): a wrong place or hand spends none.
+        if crate::rsi::join::contribute::card::is(&a.tool) {
+            self.judge_contribute(&a, &who, approve, typed)?;
+        }
         // An answer to a question whose self build ended is late: recorded, and nothing else.
         if let Some(r) = crate::rsi::pipeline::parked::late(&a, &who) {
             self.refused(
@@ -601,7 +605,6 @@ impl Core {
         // A change of Theseus's own to send and merge, to use here, or a fault to report (issues 53, 160, 172): the answer
         // is kept, and the loop's next pass reads it; nothing is sent from here.
         if crate::rsi::join::contribute::card::is(&a.tool) {
-            self.judge_contribute(&a, &who, approve, typed)?;
             let chosen = ask.map(|(_, record)| record);
             let done = self.answer_contribute(&a, approve, note, (by, &via), grant, chosen)?;
             self.admission.notify_waiters();

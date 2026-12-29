@@ -405,6 +405,7 @@ pub fn holds_open(pid: u32, path: &Path) -> bool {
 pub mod fixture;
 pub use fixture::Fixture;
 pub mod model;
+pub mod owner_app;
 pub mod rpc;
 pub mod stdio;
 pub mod terminal;

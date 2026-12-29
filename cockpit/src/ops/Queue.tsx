@@ -8,6 +8,7 @@ import { Link } from 'react-router'
 import { motion } from 'motion/react'
 import { CircleCheck, Hourglass } from 'lucide-react'
 import type { WorkView } from '@protocol'
+import { pressAlone } from '@/lib/answers'
 import { cn, short } from '@/lib/format'
 import { useCalm } from '@/lib/calm'
 import { ConfirmCard } from '@/components/ConfirmCard'
@@ -132,7 +133,7 @@ export function Answers({ i, whole, note, onNote, past }: { i: QueueItem; whole:
           <ActBtn verb={i.kind === 'question' ? 'choice' : 'decline'} on={on} tone={i.kind === 'question' ? 'live' : 'fault'} onClick={() => {}}>{i.kind === 'question' ? 'Send' : 'Decline'}</ActBtn>
         </form>
       )}
-      {i.confirm && !whole && <span className={cn('text-[10.5px]', wholeCardOnly(i) ? 'font-semibold text-wait' : 'text-ink-faint')}>{wholeCardOnly(i) ? '⏎ read the whole card: it is answered there' : '⏎ the whole card'}</span>}
+      {i.confirm && !whole && <span className={cn('text-[10.5px]', wholeCardOnly(i) ? 'font-semibold text-wait' : 'text-ink-faint')}>{wholeCardOnly(i) ? (pressAlone(i.confirm) ? '⏎ read the whole card: approve it on Discord' : '⏎ read the whole card: it is answered there') : '⏎ the whole card'}</span>}
     </div>
   )
 }

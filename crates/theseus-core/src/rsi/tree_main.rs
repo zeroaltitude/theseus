@@ -82,7 +82,17 @@ pub fn bring_main_in(p: &Place, item: &str, branch: &str, main: &str) -> Result<
 
 /// `main` merged into the tree at `dir`, uncommitted: the paths left in conflict.
 fn merge_main(p: &Place, dir: &Path, main: &str) -> Result<Vec<String>> {
-    let o = p.git(dir, &["merge", "--no-commit", "--no-ff", "-q", main])?;
+    merged(p, dir, &["merge", "--no-commit", "--no-ff", "-q", main])
+}
+
+/// The change `head` makes since it left the tree's own commit, in the tree at `dir` as uncommitted work, with none of its
+/// commits (`rsi::owner_work`): the paths left in conflict.
+pub(crate) fn squash_in(p: &Place, dir: &Path, head: &str) -> Result<Vec<String>> {
+    merged(p, dir, &["merge", "--squash", "-q", head])
+}
+
+fn merged(p: &Place, dir: &Path, args: &[&str]) -> Result<Vec<String>> {
+    let o = p.git(dir, args)?;
     match o.status.code() {
         Some(0) => Ok(vec![]),
         Some(1) => {
@@ -94,14 +104,14 @@ fn merge_main(p: &Place, dir: &Path, main: &str) -> Result<Vec<String>> {
                 .collect();
             if paths.is_empty() {
                 bail!(
-                    "git could not merge main and named no path in conflict: {}",
+                    "git could not merge and named no path in conflict: {}",
                     String::from_utf8_lossy(&o.stderr).trim()
                 );
             }
             Ok(paths)
         }
         _ => bail!(
-            "git could not merge main into the tree: {}",
+            "git could not merge into the tree: {}",
             String::from_utf8_lossy(&o.stderr).trim()
         ),
     }

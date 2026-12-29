@@ -348,7 +348,7 @@ impl Place {
     /// In a worktree its git directory is named and its `.git` checked, and the ways config
     /// runs a program are off (`tree_git`); a directory that is neither the repo nor a
     /// worktree of it gets no git.
-    pub(super) fn git_command(&self, dir: &Path, args: &[&str]) -> Result<Command> {
+    pub(crate) fn git_command(&self, dir: &Path, args: &[&str]) -> Result<Command> {
         let mut c = super::tree_git::command(&self.repo, dir, args)?;
         c.env("GIT_TERMINAL_PROMPT", "0")
             .stdin(Stdio::null())
@@ -895,10 +895,11 @@ pub enum KeelRange {
     Empty,
     /// The gate as main's own script finds its range (a join's merge: `HEAD^1..HEAD`).
     Main,
-    /// The join's gate on the merge of a head the owner pressed yes to in his DM, on a card that named
-    /// what it touches: `THESEUS_KEEL_PRESSED` names that head, and main's keel guard takes the press as
-    /// the acknowledgement of each finding whose file the merge holds as that head had it.
-    Pressed(String),
+    /// The join's gate on the merge of a head the owner pressed yes to in his DM, with a fresh code, on a card
+    /// that named what it touches: `THESEUS_KEEL_PRESSED` names that head, and main's keel guard takes the press as
+    /// the acknowledgement of each finding whose file the merge holds as that head had it. The door asks the guard
+    /// once more by itself before main moves (`owner_proof::door`).
+    Pressed(Pressed),
 }
 
 impl KeelRange {
@@ -907,13 +908,13 @@ impl KeelRange {
         match self {
             KeelRange::Empty => vec![("THESEUS_KEEL_BASE".into(), "HEAD".into())],
             KeelRange::Main => Vec::new(),
-            KeelRange::Pressed(head) => vec![(PRESSED_ENV.into(), head.clone())],
+            KeelRange::Pressed(p) => vec![(PRESSED_ENV.into(), p.commit().to_string())],
         }
     }
 }
 
-/// The variable that hands main's keel guard the head the owner pressed yes to (issue 111).
-pub const PRESSED_ENV: &str = "THESEUS_KEEL_PRESSED";
+pub use crate::owner_proof::door::PRESSED_ENV;
+use crate::owner_proof::press::Pressed;
 
 /// Run main's gate on the tree (the door), at the background priority: a branch's own gate, whose
 /// keel range is empty ([`KeelRange::Empty`]).
