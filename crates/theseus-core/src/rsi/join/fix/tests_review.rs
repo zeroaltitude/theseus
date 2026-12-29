@@ -106,7 +106,10 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     // The lines of the commit it was made from are its own, by the row that ties the two.
     assert_eq!(v["from"], head.as_str());
     let opens = r.core.what_why_of(&branch, &fixed);
-    assert!(opens.starts_with("What: It trims.\nWhy: You sleep."), "{opens}");
+    assert!(
+        opens.starts_with("What: It trims.\nWhy: You sleep."),
+        "{opens}"
+    );
     let parent = git(
         &r.f.place.repo,
         &["rev-parse", &format!("refs/heads/{branch}^")],

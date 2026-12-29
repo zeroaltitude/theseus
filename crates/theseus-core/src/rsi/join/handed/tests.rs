@@ -332,20 +332,29 @@ async fn an_install_of_a_hand_in_opens_with_the_lines_of_that_merge() {
     let d = desk();
     let core = &d.r.core;
     let mut merges = vec![];
-    for (n, what) in ["It trims the sails.", "It paints the hull."].iter().enumerate() {
+    for (n, what) in ["It trims the sails.", "It paints the hull."]
+        .iter()
+        .enumerate()
+    {
         let c = d.builds("reef", &[(&format!("notes/{n}.txt"), "x\n")]);
         let mut p = d.file("reef", &c, &[]);
         (p.what_changes, p.why_it_matters) = (Some((*what).into()), Some("You sleep.".into()));
         d.hands_in(p).await.unwrap();
-        assert!(d.body().starts_with(&format!("What: {what}\nWhy: You sleep.\n")));
+        assert!(d
+            .body()
+            .starts_with(&format!("What: {what}\nWhy: You sleep.\n")));
         core.confirm_action(&d.card().correlation_id, true, None, owner_in_dm())
             .unwrap();
         assert_eq!(d.pass().await.joined.len(), 1, "{:?}", d.step());
         merges.push(d.main());
     }
     assert_ne!(merges[0], merges[1]);
-    assert!(core.what_why_of_merge(&merges[0]).starts_with("What: It trims the sails."));
-    assert!(core.what_why_of_merge(&merges[1]).starts_with("What: It paints the hull."));
+    assert!(core
+        .what_why_of_merge(&merges[0])
+        .starts_with("What: It trims the sails."));
+    assert!(core
+        .what_why_of_merge(&merges[1])
+        .starts_with("What: It paints the hull."));
 }
 
 /// A branch that touches nothing guarded takes a plain press, his terminal's too.

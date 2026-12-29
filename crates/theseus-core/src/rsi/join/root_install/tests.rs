@@ -639,30 +639,42 @@ async fn an_install_card_opens_with_the_lines_of_its_own_merge() {
     let t = rooted(SelfInstall::Ask, Some(true));
     let core = &t.r.core;
     let first = lines("The first change trims the sails.");
-    let (branch, head) = t.r.seed_saying("trim-the-sails", PROVED, SONNET, first.as_ref());
+    let (branch, head) =
+        t.r.seed_saying("trim-the-sails", PROVED, SONNET, first.as_ref());
     core.self_join_pass_yes(&t.r.seams()).await.unwrap();
     let merge = t.r.upstream_main();
     let top = "What: The first change trims the sails.\nWhy: You sleep.\n";
-    assert!(t.cards()[0].reason.starts_with(top), "{}", t.cards()[0].reason);
+    assert!(
+        t.cards()[0].reason.starts_with(top),
+        "{}",
+        t.cards()[0].reason
+    );
 
     // Another by the same name, before the install of the first is asked about.
     let second = lines("The second change paints the hull.");
     let next = "b".repeat(40);
-    core.rec(None).record(&crate::fact::rsi_pr::SelfBranchBuilt {
-        lines: second.as_ref(),
-        item: "paint",
-        issue: "",
-        branch: &branch,
-        head: Some(&next),
-        gate: "green",
-        report: None,
-        cost_usd: 0.0,
-        stopped_at: None,
-        why: "",
-        numbers: serde_json::Value::Null,
-    });
-    let place = core.tools.self_pr.place(&t.r.f.place.repo.display().to_string());
-    assert!(core.root_install_after_join(&place, &merge, &branch, "it").await);
+    core.rec(None)
+        .record(&crate::fact::rsi_pr::SelfBranchBuilt {
+            lines: second.as_ref(),
+            item: "paint",
+            issue: "",
+            branch: &branch,
+            head: Some(&next),
+            gate: "green",
+            report: None,
+            cost_usd: 0.0,
+            stopped_at: None,
+            why: "",
+            numbers: serde_json::Value::Null,
+        });
+    let place = core
+        .tools
+        .self_pr
+        .place(&t.r.f.place.repo.display().to_string());
+    assert!(
+        core.root_install_after_join(&place, &merge, &branch, "it")
+            .await
+    );
     let cards = t.cards();
     assert_eq!(cards.len(), 2);
     for c in &cards {
@@ -676,18 +688,19 @@ async fn an_install_card_opens_with_the_lines_of_its_own_merge() {
     assert_eq!(core.what_why_of_merge(&"c".repeat(40)), NONE);
     // A build made to leave the change out is not the change.
     let without = "d".repeat(40);
-    core.rec(None).record(&crate::fact::rsi_contribute::SelfContributed {
-        item: "it".into(),
-        branch,
-        head: head.clone(),
-        why: String::new(),
-        cost_usd: 0.0,
-        pull: None,
-        fork: None,
-        merge: Some(without.clone()),
-        built: json!({"without": head}),
-        done: false,
-    });
+    core.rec(None)
+        .record(&crate::fact::rsi_contribute::SelfContributed {
+            item: "it".into(),
+            branch,
+            head: head.clone(),
+            why: String::new(),
+            cost_usd: 0.0,
+            pull: None,
+            fork: None,
+            merge: Some(without.clone()),
+            built: serde_json::json!({"without": head}),
+            done: false,
+        });
     assert_eq!(core.what_why_of_merge(&without), NONE);
 }
 

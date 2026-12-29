@@ -15,7 +15,8 @@ calls `self.propose_change { item, issue, why, commit, asked, what_changes, why_
 - `commit` is what it built, as a commit or branch `[self] repo` has.
 - `asked` is the owner's own message that asks for it, quoted exactly (a conversation; a task's was proved at its start).
 - `what_changes` and `why_it_matters` are the two plain lines his card and the report open with (`rsi/what_why.rs`): one or two
-  sentences each, 240 characters at most, no path, id or name from the code. The reviewer says whether each is true of the diff,
+  sentences each, 240 characters at most, asked for with no path, id or name from the code. A check of the words' shape
+  sends back the common ones (`a/b/c.rs`, `some_name`) and misses others: it is a help, not a guarantee. The reviewer says whether each is true of the diff,
   and the card shows its answer. They prove nothing and replace no warning. A change without them says so on its card.
 
 The daemon opens a tree of the loop's own off a fresh `origin/main`, squashes the change onto it, and from there runs the

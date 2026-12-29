@@ -1150,7 +1150,7 @@ async fn a_yes_to_the_fork_is_no_yes_to_a_pull_request() {
     assert_eq!(again.len(), 1);
     assert!(again[0]
         .reason
-        .starts_with("Propose this fix to ship/yard?"));
+        .contains("\n\nPropose this fix to ship/yard?"));
 }
 
 /// The project says by now that it does not take such a change: nothing goes out, whether he was asked, had said yes, or was cut off in
