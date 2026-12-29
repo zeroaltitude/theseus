@@ -47,9 +47,34 @@ mod wire;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_flagged;
 
 /// The path the Responses API answers on, under the provider's `api_base`.
 const PATH: &str = "/responses";
+
+/// The error codes that say the request's content was refused.
+const FLAGGED_CODES: [&str; 3] = ["cyber_policy", "invalid_prompt", "content_policy_violation"];
+
+/// A failure reported inside a 200 stream, `ev` the event that reported it.
+/// A safety filter's refusal is told by its code, or by its words where the
+/// code is none we know; any other is a stream error.
+fn failure(ev: &serde_json::Value, message: String) -> ProviderError {
+    let code = [&ev["response"]["error"], &ev["error"], ev]
+        .iter()
+        .find_map(|e| e["code"].as_str());
+    let known = code.is_some_and(|c| FLAGGED_CODES.contains(&c));
+    if known || message.contains("content was flagged") {
+        return ProviderError::Flagged {
+            code: code.unwrap_or("flagged").into(),
+            message,
+        };
+    }
+    ProviderError::Stream {
+        kind: "response_failed".into(),
+        message,
+    }
+}
 
 /// Which of OpenAI's two protocols a provider speaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -380,16 +405,8 @@ impl OpenAi {
                         out.timing.window = pace.window();
                         return Ok(Some(response));
                     }
-                    // A failure reported inside a 200 stream is a stream
-                    // error, which is what the Anthropic arm calls one too,
-                    // so `class()` and `is_transient` read it unchanged.
-                    wire::Step::Failed(message) => {
-                        return Err(ProviderError::Stream {
-                            kind: "response_failed".into(),
-                            message,
-                        }
-                        .into())
-                    }
+                    // A failure reported inside a 200 stream ([`failure`]).
+                    wire::Step::Failed(message) => return Err(failure(&ev, message).into()),
                 }
             }
         }
@@ -434,13 +451,7 @@ impl OpenAi {
                         }
                     }
                     chat::Step::Piece => pace.piece(),
-                    chat::Step::Failed(message) => {
-                        return Err(ProviderError::Stream {
-                            kind: "response_failed".into(),
-                            message,
-                        }
-                        .into())
-                    }
+                    chat::Step::Failed(message) => return Err(failure(&ev, message).into()),
                 }
             }
         }

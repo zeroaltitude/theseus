@@ -662,6 +662,11 @@ pub enum ProviderError {
     Api { status: u16, message: String },
     #[error("stream error ({kind}): {message}")]
     Stream { kind: String, message: String },
+    /// The provider's safety filter refused the request's content inside a
+    /// 200 stream. It is about what was sent, so the same call is refused
+    /// again: not transient, unlike a broken stream.
+    #[error("the provider's safety filter refused the request ({code}): {message}")]
+    Flagged { code: String, message: String },
     #[error("stream ended without message_stop after {elapsed_ms} ms")]
     Truncated { elapsed_ms: u64 },
     /// A call the daemon did not send because its stop had begun
@@ -686,6 +691,7 @@ impl ProviderError {
             ProviderError::InvalidRequest { .. } => "invalid_request",
             ProviderError::Api { .. } => "api",
             ProviderError::Stream { .. } => "stream",
+            ProviderError::Flagged { .. } => "flagged",
             ProviderError::Truncated { .. } => "truncated",
             ProviderError::Stopping { .. } => STOPPING_CLASS,
         }
@@ -720,6 +726,7 @@ impl ProviderError {
                 ..
             } | ProviderError::Truncated { .. }
                 | ProviderError::Stream { .. }
+                | ProviderError::Flagged { .. }
         )
     }
 

@@ -160,6 +160,7 @@ const CLASS: &[&str] = &[
     "budget",
     "ecs",
     "group",
+    "flagged",
     "hand",
     "hands",
     "harness",
