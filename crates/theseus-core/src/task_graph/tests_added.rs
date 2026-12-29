@@ -520,3 +520,28 @@ async fn a_goal_is_his_only_where_the_records_say_he_said_it() {
     none.session = None;
     assert!(!his_goal(store, &none), "nothing to read");
 }
+
+/// The whole way, from his message to the change: a run that a conversation's model started and worded, after outside
+/// text, asks whatever Jev would say of it, and Jev is not asked. The same run started by him is added to at once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_report_a_run_the_model_worded_asks() {
+    use theseus_protocol::work::card::{Started, StartedBy};
+    for (by, made) in [(StartedBy::Conversation, false), (StartedBy::Owner, true)] {
+        let a = Asked::new().await;
+        let key = format!("session.started.{}", a.task().session.unwrap());
+        let started = Started::new(by, None);
+        let row = NewRecord::json(kinds::META, Some(&key), &started).unwrap();
+        a.core.store.append(&[row]).unwrap();
+        hears_from_outside(&a, true).await;
+        let before = a.task();
+        let res = a
+            .says(owner(), ADDS, (&a.run, "adds"), vec![a.call("widens")])
+            .await;
+        assert_eq!(res.awaiting_confirm.is_none(), made, "{by:?}");
+        assert_eq!(a.task().objective != before.objective, made, "{by:?}");
+        assert_eq!(words_asked(&a).len(), usize::from(made), "{by:?}");
+        if !made {
+            assert_eq!(proposed(&a.core)[0]["card"], "no_judgment");
+        }
+    }
+}
