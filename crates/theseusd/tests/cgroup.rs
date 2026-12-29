@@ -407,14 +407,13 @@ fn a_unit_restarts_while_a_job_lives_in_its_cgroup() {
 
 /// This program is the init of the sandboxes it starts itself, as the daemon is
 /// of its own (`/proc/self/exe job-sandbox`): taken before the tests' own main.
+/// Its arguments are read from the kernel: std has none this early on musl.
 #[used]
 #[link_section = ".init_array"]
 static ROLE: extern "C" fn() = {
     extern "C" fn role() {
-        if std::env::args_os()
-            .nth(1)
-            .is_some_and(|a| a == theseus_sandbox::INIT_ROLE)
-        {
+        let line = std::fs::read("/proc/self/cmdline").unwrap_or_default();
+        if line.split(|b| *b == 0).nth(1) == Some(theseus_sandbox::INIT_ROLE.as_bytes()) {
             theseus_sandbox::init_main();
         }
     }
