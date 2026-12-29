@@ -2071,7 +2071,8 @@ impl Lane {
         self.touch(&w.key);
         self.msgs.insert(w.key.clone(), (w.channel, m));
         self.shared.noted(m, w.channel, &w.key);
-        self.shared.replies.asked().landed(m, &w.key);
+        let asked = self.shared.replies.asked();
+        asked.landed(&self.shared.core.store, m, &w.key);
         if landed != w.content {
             // The nonce returned an earlier send of this message (the stream's,
             // or one before a restart): bring it to this state.

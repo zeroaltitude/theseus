@@ -309,6 +309,99 @@ async fn a_reply_answers_the_question_it_replies_to() {
     );
 }
 
+/// The store as a kill leaves it once these messages, and every post, are
+/// settled in it.
+async fn killed_when_settled(r: &Rig, messages: &[&Msg]) -> tempfile::TempDir {
+    let kept = |key: String| {
+        let of = r.core.store.get_meta::<serde_json::Value>(&key);
+        of.unwrap().is_some()
+    };
+    r.until("the cards settled, and the DM is known", || {
+        kept(format!("discord.heard.{ANA_DM}"))
+            && (messages.iter()).all(|m| kept(format!("discord.asked.{}", m.id)))
+            && r.core.outbox.open_targets().is_empty()
+    })
+    .await;
+    r.core.store.flush_waiting();
+    super::missed::killed(r.dir.path())
+}
+
+fn open(r: &Rig) -> Vec<String> {
+    let all = r.core.confirm_list().unwrap();
+    all.into_iter().map(|c| c.correlation_id).collect()
+}
+
+/// A `no` written as a reply to a card while Theseus was away is the answer to
+/// it once he is back, and no turn of its own; so is one after the restart.
+#[tokio::test]
+async fn a_reply_to_a_card_from_before_a_restart_answers_it() {
+    use super::missed::{run, typed, Model};
+    let r = rig("ww", |_| {}).await;
+    let (ids, at) = asked(&r, 2).await;
+    r.core.escalate_questions(at + 61_000);
+    r.until("the header and its cards", || {
+        dm(&r, "Needs you").len() >= 2 && !dm(&r, "2 questions need you").is_empty()
+    })
+    .await;
+    let header = dm(&r, "2 questions need you").remove(0);
+    let cards = dm(&r, "Needs you");
+    let proof = outside(r.dir.path());
+    let copy = killed_when_settled(&r, &[&header, &cards[0], &cards[1]]).await;
+    let fake = r.fake.clone();
+    r.stop();
+    let ana = (ANA, "ana");
+    fake.say_unheard(&typed(ana, None, "no 1"), Some(&header.id), false, 0);
+    let again = run(&fake, copy, &Model::new(vec![])).await;
+    again
+        .until("the missed reply answered", || open(&again) == ids[1..])
+        .await;
+    assert!(!proof.exists(), "it was a no");
+    let second = cards.iter().find(|c| {
+        let of = |b: &theseus_sim::fake_discord::Button| b.custom_id.contains(&ids[1]);
+        c.buttons.iter().any(of)
+    });
+    reply(&again, ana, None, "yes", &second.unwrap().id);
+    again
+        .until("the live reply answered", || open(&again).is_empty())
+        .await;
+    again.until("the held call ran", || proof.exists()).await;
+    let heard = again.ledger("discord.message.in");
+    assert!(heard.is_empty(), "neither was a turn: {heard:?}");
+}
+
+/// A `yes` and then a `no` to one card, both while Theseus was away: neither
+/// counts, nothing runs, each is told so, and the card can be answered.
+#[tokio::test]
+async fn a_yes_taken_back_while_away_runs_nothing() {
+    use super::missed::{run, typed, Model};
+    let r = rig("w", |_| {}).await;
+    let (ids, at) = asked(&r, 1).await;
+    r.core.escalate_questions(at + 61_000);
+    r.until("the card", || !dm(&r, "Needs you").is_empty())
+        .await;
+    let card = dm(&r, "Needs you").remove(0);
+    let proof = outside(r.dir.path());
+    let copy = killed_when_settled(&r, &[&card]).await;
+    let fake = r.fake.clone();
+    r.stop();
+    for text in ["yes", "no"] {
+        let said = typed((ANA, "ana"), None, text);
+        fake.say_unheard(&said, Some(&card.id), false, 0);
+    }
+    let again = run(&fake, copy, &Model::new(vec![])).await;
+    again
+        .until("both told", || {
+            dm(&again, "You answered this in more than one way").len() == 2
+        })
+        .await;
+    assert_eq!(open(&again), ids, "the card stands");
+    assert!(!proof.exists());
+    reply(&again, (ANA, "ana"), None, "no", &card.id);
+    again.until("answered", || open(&again).is_empty()).await;
+    let act = again.core.kernel.action(&ids[0]).unwrap().unwrap();
+    assert!(act.dispatched_at_ms.is_none(), "it never ran: {act:?}");
+}
+
 /// Someone else's reply to a card is refused by the core: a collaborator in a
 /// shared place. Nothing is answered, and the replier is told.
 #[tokio::test]

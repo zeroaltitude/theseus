@@ -109,8 +109,8 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   `trust`, an ask's number or its choice's text; to a header `approve 2`, `no 1`, `yes all`, `no all`, and a bare `yes` when
   one is open) is `work.answer` as the replier, with their `DiscordOrigin`, so the core judges it as a press; a counted one
   gets ✅, a refused one a reply saying why, and a bare `yes` to a header with several open lists them. Any other text is a
-  turn as ever. The message-to-question map is in memory (`Replies::asked`, planned by the lane, landed by the courier's
-  write hook), so after a restart a reply to an older card is an ordinary message. Tests: `tests_gateway/ask.rs`,
+  turn as ever. The message-to-question map (`Replies::asked`, planned by the lane, landed by the courier's
+  write hook) is kept in META `discord.asked.<message>`, so a reply counts after a restart too (build 313). Tests: `tests_gateway/ask.rs`,
   `tests_gateway/cards.rs`, `runtime/reply/answer.rs`.
   Capture's cards (`runtime/capture_card.rs`, theseus-slvl.5): the core's `standing_card` post goes to the owner's DM
   alone, as the seal card does (`Buttons::Standing`): a record `directive.v3` kept, with **Undo**

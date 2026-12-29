@@ -421,7 +421,7 @@ mod tests {
             choices: vec![],
         }];
         shared.replies.asked().plan("k", card);
-        shared.replies.asked().landed(777, "k");
+        shared.replies.asked().landed(&core.store, 777, "k");
         let author = json!({"id": "42", "username": "ana", "discriminator": "0",
             "global_name": null, "avatar": null, "bot": false, "public_flags": 0});
         let m: Message = serde_json::from_value(json!({

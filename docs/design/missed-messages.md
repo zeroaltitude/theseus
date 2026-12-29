@@ -43,9 +43,11 @@ Theseus listened there, and is left alone.
 A `/new` stands by itself until the next message has opened the conversation it asked for (META `discord.fresh.<place>`), so a restart
 between the two does not take the old one up again.
 
-One thing is not mended: a Discord *reply* that answers a card ("yes" as a reply to it) is read as an answer only by the
-process that posted the card, as before. Written while Theseus was away it is a message, and the card goes on waiting: the
-buttons on it work.
+A Discord *reply* that answers a card ("yes" as a reply to it) answers it whenever it was written: what each of the last 256 such
+messages asks stands in META `discord.asked.<message>`, written before the card's post settles. The answers are made in the order they
+were written. Where one person answered a question in two ways while Theseus was away ("yes", then "no"), neither
+counts, nothing runs, and each is told so in a reply: the card is answered once more. A card with no such record (a kill just after Discord
+took it, an older card) is known by its own buttons, when it asks for one approval.
 
 ## How it runs
 

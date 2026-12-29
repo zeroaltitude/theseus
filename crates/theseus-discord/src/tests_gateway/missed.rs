@@ -23,14 +23,14 @@ const HOUR: u64 = 60 * 60 * 1000;
 
 /// A model that runs `script`, then says "Noted.", and holds every answer
 /// while `held`.
-struct Model {
+pub(super) struct Model {
     script: FakeProvider,
     held: AtomicBool,
     asked: Mutex<Vec<String>>,
 }
 
 impl Model {
-    fn new(script: Vec<Scripted>) -> Arc<Self> {
+    pub(super) fn new(script: Vec<Scripted>) -> Arc<Self> {
         let more = (0..80).map(|_| Scripted::text("Noted."));
         Arc::new(Self {
             script: FakeProvider::scripted(script.into_iter().chain(more).collect()),
@@ -71,7 +71,7 @@ impl Provider for Model {
 
 /// The store in `dir` as a kill leaves it now: its log and its manifest. The
 /// index is made again from the log.
-fn killed(dir: &Path) -> tempfile::TempDir {
+pub(super) fn killed(dir: &Path) -> tempfile::TempDir {
     let to = tempfile::tempdir().unwrap();
     let (from, store) = (dir.join("store"), to.path().join("store"));
     std::fs::create_dir_all(store.join("wal")).unwrap();
@@ -83,7 +83,11 @@ fn killed(dir: &Path) -> tempfile::TempDir {
     to
 }
 
-async fn run(fake: &Arc<FakeDiscord>, dir: tempfile::TempDir, model: &Arc<Model>) -> Rig {
+pub(super) async fn run(
+    fake: &Arc<FakeDiscord>,
+    dir: tempfile::TempDir,
+    model: &Arc<Model>,
+) -> Rig {
     // The run before has left the gateway.
     for _ in 0..2000 {
         if fake.gateway_state().is_some_and(|g| !g.connected) {
@@ -119,7 +123,11 @@ async fn restarted(r: Rig, model: &Arc<Model>, away: impl FnOnce(&FakeDiscord)) 
     run(&fake, dir, model).await
 }
 
-fn typed<'a>(user: (u64, &'static str), channel: Option<u64>, content: &'a str) -> Typed<'a> {
+pub(super) fn typed<'a>(
+    user: (u64, &'static str),
+    channel: Option<u64>,
+    content: &'a str,
+) -> Typed<'a> {
     Typed {
         user: user.0,
         name: user.1,

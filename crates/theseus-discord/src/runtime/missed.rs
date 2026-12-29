@@ -872,10 +872,17 @@ impl Shared {
         if let Some(words) = cut_words(taken, left, short) {
             self.say_cut(at, cut, words);
         }
+        let passed = |id: u64, m: &Message, missed: bool| {
+            let old = now.saturating_sub(written_ms(m)) > MOST_MS;
+            missed && (old || cut.is_some_and(|c| id <= c))
+        };
+        let run = all
+            .iter()
+            .filter(|(id, (m, missed))| !passed(**id, m, *missed));
+        let crossed = self.cross(run.map(|(_, (m, _))| m));
         let mut groups: Vec<Group> = Vec::new();
         for (id, (m, missed)) in all {
-            let old = now.saturating_sub(written_ms(&m)) > MOST_MS;
-            if missed && (old || cut.is_some_and(|c| id <= c)) {
+            if passed(id, &m, missed) {
                 drop(self.claim(channel, id, Some(at.1)));
                 continue;
             }
@@ -884,6 +891,7 @@ impl Shared {
                 Group::add(&mut groups, self, to, i, written);
             }
         }
+        self.uncross(&crossed);
         if taken + left > 0 {
             tracing::info!(channel, taken, left, "discord: messages written while away");
             self.core.binding_ledger(
