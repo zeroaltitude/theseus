@@ -284,6 +284,37 @@ async fn the_gate_judges_command_as_the_bash_c_argv_it_runs_as() {
     assert_eq!(r.results(&res.session_id)[0].0, ResultStatus::Ok);
 }
 
+/// `fs_read {name}` reads the path, and is stored as that call; its result,
+/// a miss too, starts by naming `file_read` for a file given to the session.
+#[tokio::test]
+async fn a_read_by_name_reads_the_path_and_names_the_tool_that_takes_a_name() {
+    for (file, status) in [
+        ("sails.txt", ResultStatus::Ok),
+        ("oars.txt", ResultStatus::Error),
+    ] {
+        let r = rig(
+            vec![call("fs_read", json!({"name": file})), Scripted::text("ok")],
+            |_| {},
+        );
+        std::fs::write(r.root.join("sails.txt"), "jib\n").unwrap();
+        let res = r.turn().await;
+        let rs = r.results(&res.session_id);
+        assert_eq!(rs[0].0, status, "{}", rs[0].1);
+        assert!(
+            rs[0].1.starts_with(
+                "[ran as fs_read {path}: it has no name field; a file given to this session is \
+                 read by its name with file_read]\n"
+            ),
+            "{}",
+            rs[0].1
+        );
+        assert_eq!(rs[0].1.contains("jib"), status == ResultStatus::Ok);
+        let (tool, input) = r.stored_call(&res.session_id);
+        assert_eq!(tool, "fs.read");
+        assert_eq!(input, json!({ "path": file }));
+    }
+}
+
 /// A string where `argv`'s array goes runs as a shell line, and the result's
 /// first line says so.
 #[tokio::test]
