@@ -66,8 +66,9 @@ thing, so it is a different tool, with its own `[policy.tools]` line. It loads w
   another item's id. The note's once-per-span rule uses the same identity.
 - **The wall is `vault.use`'s**: the owner's own turn in a private place; never a task, a job, the self loop, an MCP
   session, a shared place, or a routine (`routine::grant::NEVER`).
-- **A key Theseus itself runs on is not sent** this way (the run form's `runs_on`, by reference and by value), in words
-  that point to the card form. Nor a value shorter than 8 characters, which the scrubber cannot mask.
+- **A key Theseus itself runs on is not sent** this way (`service.rs`, by reference and by value), in words
+  that point to the card form. That includes the model providers' and the judge's keys, which the run form lends: here they
+  could go to any public host the call names, and holding each to the address its own setting sends it to is not built. Nor a value shorter than 8 characters, which the scrubber cannot mask.
 - **The owner is told** once per item and host in a span, in an FYI note: the item, the field and the vault by the
   vault's names, the key's place, the method, the host and the path. None of the model's words; no Undo, since nothing
   stands.

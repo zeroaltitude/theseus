@@ -11,7 +11,8 @@
 //!   not counted as outside text here ([`same`]): that service already holds the key. A DELETE
 //!   asks every time (the tool's plan).
 //! - **The item** is read as the run form reads it (`check::reading`), once. An item Theseus
-//!   itself runs on is not sent ([`once::runs_on`]), nor a value too short to mask.
+//!   itself runs on is not sent (`service.rs`), one the run form lends included: this tool cannot
+//!   hold a key to the address its own setting sends it to. Nor is a value too short to mask.
 //! - **The value** is held on the board under `vault-use:<call>` before anything is sent, so every
 //!   exit masks it, and the answer is masked of it before it is stored: its text and every string
 //!   of its meta. The item is remembered by name (`used.rs`), so every start reads and masks it
@@ -32,6 +33,7 @@ use zeroize::Zeroizing;
 
 use super::check::{self, Read};
 use super::once;
+use super::service::{self, Service};
 use crate::node::{Body, Node};
 use crate::scrub::Scrubber;
 use crate::toolrun::{ToolRuntime, TurnCtx};
@@ -180,7 +182,7 @@ async fn read_key(
     )
     .await
     .map_err(|e| format!("Not sent: {e}"))?;
-    if once::runs_on(rt, &read).map_err(|e| format!("Not sent: {e}"))? {
+    if service::of(rt, &read).map_err(|e| format!("Not sent: {e}"))? != Service::Not {
         return Err(format!("Not sent: {RUNS_ON}"));
     }
     if !crate::scrub::protectable(read.value.expose()) {

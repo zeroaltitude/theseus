@@ -10,8 +10,9 @@
 //!   a configured grant's is, or a path with a `/` in the turn's working directory, to its
 //!   canonical file. What it does with the variable is the program's own.
 //! - **The item** is found and read as the card form's is (`check.rs`), and the value is kept,
-//!   not read twice. An item Theseus itself runs on is not given ([`runs_on`]): by what reads its
-//!   name in the settings, and by value. It goes by the card form.
+//!   not read twice. Of the keys Theseus itself runs on, a model provider's and the judge's are
+//!   lent, and the owner's note says so; any other goes by the card form (`service.rs`: by what
+//!   reads its name in the settings, and by value).
 //! - **The value** is held on the board from the moment it is read, so every exit masks it, and
 //!   the broker gives it to the next run of that file in this turn by its own argv
 //!   (`broker/once.rs`). The run's stored result is scrubbed of it.
@@ -27,13 +28,13 @@ use theseus_protocol::Plan;
 use theseus_tools::parse;
 
 use super::check::{self, Read};
+use super::service::{self, Service};
 use super::USE;
 use crate::broker::OnceGrant;
 use crate::node::{Body, Origin};
-use crate::secrets::SecretRef;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
-/// The answer for an item Theseus itself runs on.
+/// The answer for a key Theseus itself runs on that is not one it lends.
 pub const RUNS_ON: &str = "this item is a key Theseus itself runs on, so it is not given to a \
      program for one run: use `vault.use` with `name` (and `also`) instead, which puts it to the \
      owner on a card, as today";
@@ -359,9 +360,7 @@ pub(super) async fn run(
             .filter(|s| !s.is_empty()),
     )
     .await?;
-    if runs_on(rt, &read)? {
-        return Err(RUNS_ON.into());
-    }
+    let lent = lent_by(rt, &read, i.run.program.trim(), &file)?;
     // A value the scrubber cannot tell from chance is masked at no exit.
     if !crate::scrub::protectable(read.value.expose()) {
         return Err(SHORT.into());
@@ -389,6 +388,45 @@ pub(super) async fn run(
         },
         value,
     );
+    tell(tc, &checked, &program, &variable, lent.as_deref());
+    Ok((
+        format!(
+            "{variable} is ready for one run of {program} in this turn: run it by its own argv, \
+             as [\"{}\", …], with no `env` and not in the background ({}). The value is not \
+             shown and never passes through you; nothing was written to the settings.",
+            crate::secrets::look::clean(i.run.program.trim()),
+            file.display()
+        ),
+        json!({"once": true, "program": program, "variable": variable}),
+    ))
+}
+
+/// Which readers lend the item read to one run of `file` (called as `program`), in words, when it
+/// is a key Theseus itself runs on; None when it is not one. An error is the refusal.
+fn lent_by(
+    rt: &ToolRuntime,
+    read: &Read,
+    program: &str,
+    file: &std::path::Path,
+) -> Result<Option<String>, String> {
+    match service::of(rt, read)? {
+        Service::Not => Ok(None),
+        Service::Lent(_) if service::starts_others(program, file) => {
+            Err(service::STARTS_OTHERS.into())
+        }
+        Service::Lent(readers) => Ok(Some(readers.join(", "))),
+        Service::Card => Err(RUNS_ON.into()),
+    }
+}
+
+/// The owner's one note. `lent` is what reads the key, when Theseus itself runs on it.
+fn tell(
+    tc: &TurnCtx<'_>,
+    checked: &super::Checked,
+    program: &str,
+    variable: &str,
+    lent: Option<&str>,
+) {
     let short = crate::narrative::short(tc.session_id);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
@@ -396,7 +434,14 @@ pub(super) async fn run(
             "Theseus made \"{}\" from your vault ready for one run of {program}",
             checked.item
         ),
-        "It ends with that run, or with this turn if it does not run. Nothing was written to the settings.",
+        &format!(
+            "{}It ends with that run, or with this turn if it does not run. Nothing was written to the settings.",
+            lent.map(|by| format!(
+                "This is a key Theseus itself runs on ({by}). {program} can spend on it during that run, \
+                 and Theseus does not count what it spends. "
+            ))
+            .unwrap_or_default()
+        ),
         "To stop it being used at all, take it out of what Theseus's vault account can see.",
     );
     let note = crate::owner_note::detailed(
@@ -410,103 +455,4 @@ pub(super) async fn run(
         ],
     );
     crate::config_change::hold::tell_owner(tc, &note, USE);
-    Ok((
-        format!(
-            "{variable} is ready for one run of {program} in this turn: run it by its own argv, \
-             as [\"{}\", …], with no `env` and not in the background ({}). The value is not \
-             shown and never passes through you; nothing was written to the settings.",
-            crate::secrets::look::clean(i.run.program.trim()),
-            file.display()
-        ),
-        json!({"once": true, "program": program, "variable": variable}),
-    ))
-}
-
-/// Whether the item read is a key Theseus itself runs on: its reference is one a name Theseus
-/// reads is read from (in the settings running or as written, or the settings note's), or its
-/// value is one the board holds for Theseus now (such a name's, or any value held at run time).
-/// A name only a program's grant or an attached server's variable reads is not Theseus's own.
-pub(super) fn runs_on(rt: &ToolRuntime, read: &Read) -> Result<bool, String> {
-    let Some(core) = rt.jobs.core() else {
-        return Err(
-            "Theseus cannot read its own settings now, so it cannot tell whether \
-                    this item is a key it runs on"
-                .into(),
-        );
-    };
-    let written = core
-        .tools
-        .config_change
-        .file
-        .as_ref()
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|t| crate::Config::parse(&t).ok())
-        .map(|(c, _)| c);
-    let mut refs = vec![core.config_gate.reference()];
-    let mut names = Vec::new();
-    for cfg in std::iter::once(&*core.cfg).chain(written.as_ref()) {
-        for (name, reference) in &cfg.secrets {
-            if own(cfg, name) {
-                refs.push(reference.clone());
-                names.push(name.clone());
-            }
-        }
-    }
-    let c = &read.checked;
-    let same = |a: &str, b: &str, id: &str| a.eq_ignore_ascii_case(b) || a == id;
-    let by_ref = refs
-        .iter()
-        .filter_map(|r| SecretRef::parse(r).ok())
-        .any(|r| same(&r.vault, &c.vault, &read.vault_id) && same(&r.item, &c.item, &read.item_id));
-    // By value: every value the board holds that Theseus runs on: a configured name Theseus reads,
-    // and every value held at run time (a signed-in server's token, a consent's, a value a call
-    // returned), but not a name only a program's grant reads, and not the run form's own holds.
-    let configured: std::collections::BTreeSet<&String> = std::iter::once(&*core.cfg)
-        .chain(written.as_ref())
-        .flat_map(|c| c.secrets.keys())
-        .collect();
-    if let Some(why) = core.secrets.apart_refuses(&read.value) {
-        return Err(why.into());
-    }
-    let board = core.secrets.states();
-    let by_value = board.iter().any(|(name, state)| {
-        let crate::secrets::SecretState::Ready(v) = state else {
-            return false;
-        };
-        let theirs = match configured.contains(name) {
-            true => names.contains(name),
-            false => {
-                !name.starts_with(crate::broker::ONCE_HANDLE)
-                    && !name.starts_with(super::used::HANDLE)
-            }
-        };
-        theirs && v.expose() == read.value.expose()
-    });
-    Ok(by_ref || by_value)
-}
-
-/// Whether Theseus itself reads the secret `name` in `cfg`: a reader that names it by default,
-/// or any setting set to it that is not a program's variable or an attached server's.
-fn own(cfg: &crate::Config, name: &str) -> bool {
-    if super::default_readers(cfg).iter().any(|(f, _)| f == name) {
-        return true;
-    }
-    let Ok(v) = serde_json::to_value(cfg) else {
-        return true;
-    };
-    let mut leaves = std::collections::BTreeMap::new();
-    crate::config_change::diff::flatten(&v, &mut Vec::new(), &mut leaves);
-    leaves.iter().any(|(path, value)| {
-        let reads = match value {
-            Value::String(s) => s == name,
-            Value::Array(a) => a.iter().any(|x| x.as_str() == Some(name)),
-            _ => false,
-        };
-        let p: Vec<&str> = path.iter().map(String::as_str).collect();
-        let program = matches!(
-            p.as_slice(),
-            ["secrets", ..] | ["broker", "programs", _, "env", _] | ["mcp", "servers", _, "env", _]
-        );
-        reads && !program
-    })
 }

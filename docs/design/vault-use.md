@@ -81,14 +81,14 @@ second proof, nothing written to the settings, no restart. The model makes two c
    `PATH`, a loader's (`LD_*`, `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`), and Theseus's own (`THESEUS*`). A key's own name (`VENDOR_TOKEN`, `API_KEY`) is what the form is for.
 3. **The item** is found, its reference built and read once, as for the card (steps 1 to 4 above); the value is kept for
    the run, not read twice.
-4. **An item Theseus itself runs on is not given** (`once::runs_on`): an item whose reference a `[secrets]` name Theseus
+4. **An item Theseus itself runs on is given only when it is on a short list** (`service.rs`, below). It is an item whose reference a `[secrets]` name Theseus
    reads is read from (the main model, a provider, GitHub, Discord, the web search, the judge, the voice, Theseus's own MCP
    server, Google, an AWS account, any other setting but a program's variable or an attached server's variable), in the
    settings running or as written, or the settings note's; or whose value the board holds for Theseus now: such a name's,
    or any value held at run time (a signed-in server's token, a value a call returned), but not a name only a program's
-   grant reads and not the run form's own holds. A configured name that ONLY a program's grant or an attached server's
-   environment reads is not a key Theseus runs on; every other value the board holds is. The answer says it goes by the
-   card form (`vault.use` with `name`), which asks the owner as before. The vault session's own token is deliberately not
+   grant reads and not the run form's own holds. (An item with such a reference counts whichever of its fields is named.) A configured name that ONLY a program's grant or an attached server's
+   environment reads is not a key Theseus runs on; every other value the board holds is. For one not on the list the answer says
+   it goes by the card form (`vault.use` with `name`), which asks the owner as before. The vault session's own token is deliberately not
    compared.
 5. **A value shorter than the scrubber's floor** (8 characters) could be masked at no exit, and is not given.
 6. **The item is remembered, by name**, before the value can reach a program (`used.rs`; the META record `vault.used`: the
@@ -115,7 +115,42 @@ second proof, nothing written to the settings, no restart. The model makes two c
    vault listed them, the program's file name, the variable and the conversation's short id, never the model's words; that
    nothing was written to the settings, and that Theseus remembers the items it has used, by name, to keep masking their
    current values.
+   For a key
+   Theseus itself runs on it also says so, names what reads it ("the main model"), and says that the program can spend on
+   it during that run and that Theseus does not count what it spends.
    It has no Undo. The `secret.granted` row carries `once: true` and the vault, item and field by name.
+
+### A key Theseus itself runs on, lent for one run
+
+The owner, 2026-12-28: the use of such a key for one run should be a notice, not an approval. It loosens a rule, so what may
+be lent is a **positive list of settings** (`service::lent_as`), not a list of what may not:
+
+| Lent with the notice | Keeps the card |
+|---|---|
+| the main model's key (`[model] api_key_secret`) | the signing passphrase, the sudo password |
+| a `[providers]` entry's key | the Discord bot token, GitHub, AWS, Google |
+| the judge's key (`[judge] key_secret`) | Theseus's own MCP server's key, an attached server's key or token |
+| | the web search's and the voice's keys |
+| | the key to contribute with, the vault's own session, the settings note's item, a value held at run time, any setting not listed |
+
+- **Why these.** Such a key buys model calls: what it can lose is money and quota, and it does nothing in the owner's name.
+- **Why not the web search and the voice.** The search key is as harmless, but nobody has needed it for a run. A voice
+  vendor's key can, depending on the role it was made with, reach the account's other projects and recordings, and Theseus
+  cannot see that role. When in doubt a key stays off; adding one is a line in `lent_as` and a test.
+- **The kind is what reads the secret**, never the item's title. Every setting that reads the item or its value must be on
+  the list, in the settings running and in the file as written. A listed key that GitHub, a program's standing grant or an
+  attached server's variable reads too keeps the card, as does one with a second `[secrets]` name that nothing reads.
+- **Only the very value the listed setting reads now is lent**: the field's value must equal the one the board holds for it.
+  Another field of the item keeps the card, and so does a key changed in the vault since it was last read, a key not read
+  yet, and a note of which the setting reads one line (`#label`).
+- **Not to a shell, an interpreter or a program that starts others**, named as the program itself (`service::starts_others`).
+  This is a rule, not a wall: a script may start what it likes.
+- Everything else in this section holds as for any item: who may, the ask after outside text, one run, the masking.
+
+**What this lets happen that could not before.** A mistaken turn of the owner's own, or one steered by text the harness did
+not mark as outside, can hand such a key to a program with no yes first. That program can spend on it, and nothing stops it
+keeping or sending a copy, which works until the key is changed at its vendor: "one run" bounds what Theseus hands over,
+not what the program does. Theseus's budgets do not count or stop that spending. The owner learns of it from the note.
 
 A request the daemon itself makes carrying a key (no program) is not this form: it is `http.request` (issue 65,
 `key-request.md`), which reads, holds and masks the value as this form does and sends it in one HTTPS request.

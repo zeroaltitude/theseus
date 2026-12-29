@@ -78,7 +78,11 @@ account that vault, or move the item to one it sees. A vault reference is never 
 (`docs/design/vault-use.md`). For ONE run of a program or a script ("run ./call.sh with the key in Lantern key"), there is
 no card and nothing is written to the settings: Theseus reads the item, gives it to that one run in one variable, and tells
 you in a note. Nothing is written to the settings; Theseus remembers which items it used this way, by name only, and reads
-them again at each start so that it keeps masking their values. A key Theseus itself runs on still goes by the card.
+them again at each start so that it keeps masking their values. Of the keys Theseus itself runs on, a model
+provider's (`[model]`, `[providers]`) and the judge's are lent the same way, but not to a shell or an interpreter, and the
+note says that the program can spend on it. Theseus does not count that spending, and a program could keep a copy. Any other
+(signing, sudo, Discord, GitHub, AWS, Google, an MCP server's, the web search's, the voice's), or a key one of those settings
+reads too, still goes by the card. `http.request` sends none of them.
 
 To keep a NEW secret in the vault, ask Theseus to keep it: it puts one card that says which item and field, and whether it makes an
 item, adds a field or replaces a value. Then give the value yourself, where only you see it: `theseus vault keep` in your own terminal

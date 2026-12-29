@@ -603,18 +603,18 @@ async fn the_grant_is_one_run_of_one_program() {
 }
 
 /// An item Theseus itself runs on is not given to a program for one run: by what reads its name
-/// (the main model's key, Discord's by its default name) and by value (the same value kept under
-/// another item). The answer says, in fixed words, that it goes by the card. A key only a
+/// (GitHub's token, Discord's by its default name) and by value (the same value kept under another
+/// item). What it lends is `tests_once_service.rs`'s. The answer says, in fixed words, that it goes by the card. A key only a
 /// program's grant reads is not Theseus's own, and is given.
 #[tokio::test]
 async fn an_item_theseus_runs_on_keeps_its_card() {
     const OWN: &str = "op://Harbor/Lantern key/credential";
     let cases: Vec<(&str, Tweak)> = vec![
         (
-            "the main model's key",
+            "github's token",
             Box::new(|c: &mut crate::Config| {
                 c.secrets.insert("lantern_key".into(), OWN.into());
-                c.model.api_key_secret = "lantern_key".into();
+                c.github.token_secret = "lantern_key".into();
             }),
         ),
         (
@@ -641,15 +641,15 @@ async fn an_item_theseus_runs_on_keeps_its_card() {
         assert!(notes(&o.r).is_empty(), "{what}");
         assert_eq!(counted(&o), ["0"], "{what}");
     }
-    // By value: the main model's key, read from another item, has the same value.
+    // By value: GitHub's token, read from another item, has the same value.
     let o = rig_once_with(OutsideMode::default(), COUNTS, |c| {
         c.secrets
-            .insert("model_key".into(), "op://Dock/Other/credential".into());
-        c.model.api_key_secret = "model_key".into();
+            .insert("hub_key".into(), "op://Dock/Other/credential".into());
+        c.github.token_secret = "hub_key".into();
     });
     o.r.core
         .secrets
-        .hold("model_key", crate::secrets::Secret::new(VALUE.into()));
+        .hold("hub_key", crate::secrets::Secret::new(VALUE.into()));
     let sid = o.r.session();
     o.r.turn_with("vault_use", &sid, run_call("./call_lantern.sh"))
         .await;
