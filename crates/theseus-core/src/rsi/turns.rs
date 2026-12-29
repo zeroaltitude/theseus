@@ -49,6 +49,11 @@ pub const LONGEST: Duration = Duration::from_secs(2 * 3600);
 /// How long a job that still runs may show no compiler before its place is given back, for good: a server that `cargo run`
 /// became, but not a script on its way to its next compile.
 pub const QUIET: Duration = Duration::from_secs(600);
+/// How long the first compile waits for jobs that are none to leave it room under the bound on all jobs' memory; then it
+/// starts all the same: one of them may hold that memory for good.
+pub const FOR_ROOM: Duration = Duration::from_secs(600);
+/// What it waits for then, in words.
+const HELD: &str = "the jobs that run, which hold the memory all jobs together may have";
 
 /// Who compiles on this machine, and who waits to.
 #[derive(Default)]
@@ -66,6 +71,8 @@ struct Book {
     waited: HashMap<String, Duration>,
     /// A test's memory, in GB.
     memory: Option<u64>,
+    /// A test's group of all jobs: the room in it and its bound, in GB.
+    group: Option<(u64, u64)>,
 }
 
 struct Line {
@@ -179,13 +186,33 @@ impl std::fmt::Debug for Turns {
     }
 }
 
-/// What is available on this machine, in GB.
+/// What a compile could take now, in GB: what is available on this machine, or less where jobs have a bound of their
+/// own (build 313), past which the kernel would kill one.
 fn available_gb() -> Option<u64> {
     let text = std::fs::read_to_string("/proc/meminfo").ok()?;
-    theseus_tools::sys::parse_meminfo(&text).map(|m| m.available >> 30)
+    let machine = theseus_tools::sys::parse_meminfo(&text)?.available;
+    let jobs = theseus_kernel::cgroup::ready_jobs().and_then(theseus_kernel::cgroup::memory_room);
+    Some(jobs.map_or(machine, |j| j.min(machine)) >> 30)
+}
+
+/// The room under the bound on all jobs' memory, and the bound, in GB; none where they have none.
+fn group_gb() -> Option<(u64, u64)> {
+    use theseus_kernel::cgroup::{memory_max, memory_room, ready_jobs};
+    let jobs = ready_jobs()?;
+    Some((memory_room(jobs)? >> 30, memory_max(jobs)? >> 30))
 }
 
 impl Book {
+    /// Whether the line `id`, with nothing else compiling, has room among the jobs that are no compiles. A bound too small
+    /// for a heavy compile asks for half of itself.
+    fn first_has_room(&self, id: u64) -> bool {
+        let Some((room, max)) = self.group.or_else(group_gb) else {
+            return true;
+        };
+        let line = self.lines.iter().find(|l| l.id == id);
+        room >= HEAVY_GB.min(max / 2) || line.is_some_and(|l| l.since.elapsed() >= FOR_ROOM)
+    }
+
     /// What compiles no more is no line any more.
     fn tidy(&mut self) {
         self.lines.retain_mut(|l| !l.over());
@@ -204,7 +231,9 @@ impl Book {
             .filter(|l| l.runs)
             .map(|l| l.what.as_str())
             .collect();
-        let room = runs.is_empty() || {
+        let room = if runs.is_empty() {
+            self.first_has_room(id)
+        } else {
             let all = HEAVY_GB * (runs.len() as u64 + 1);
             self.memory.or_else(available_gb).is_some_and(|m| m >= all)
         };
@@ -214,6 +243,7 @@ impl Book {
                 let before = before.map_or("", |l| l.what.as_str());
                 Err([runs.as_slice(), &[before]].concat().join(", then "))
             }
+            _ if !room && runs.is_empty() => Err(HELD.to_string()),
             _ if !room => Err(runs.join(" and ")),
             _ => {
                 if let Some(l) = self.lines.iter_mut().find(|l| l.id == id) {
@@ -338,6 +368,13 @@ impl Turns {
             .collect();
         out.sort_by_key(|c| c.waits);
         out
+    }
+
+    /// A test's group of all jobs, in GB: the room in it, and its bound.
+    #[cfg(test)]
+    pub fn set_group(&self, room: u64, max: u64) {
+        self.book().group = Some((room, max));
+        self.moved.notify_all();
     }
 
     /// A test's memory, in GB.

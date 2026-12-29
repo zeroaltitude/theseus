@@ -21,7 +21,8 @@
 //!   named, which make it wait when they go beyond that list.
 //! - **Nothing at the start** (theseus-gyin): health reports the last real
 //!   L1 launch, from its job's completion, and `theseusd check` runs the
-//!   self-test on demand (`self_test`). An L1 job has no cgroup: its
+//!   self-test on demand (`self_test`). An L1 job has no cgroup but where the
+//!   unit keeps all jobs in a group (`theseus_kernel::cgroup`): its
 //!   processes are capped by `RLIMIT_NPROC`, so a daemon that runs as root,
 //!   whom Linux exempts from it, gets no L1 job at all (theseus-pv6i).
 

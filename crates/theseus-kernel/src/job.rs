@@ -758,6 +758,20 @@ fn cgroup_usage(args: &WrapperArgs, detail: &mut serde_json::Value) {
             detail["pids_refused"] = serde_json::json!(refused);
             detail["pids_max"] = serde_json::json!(jobs.pids_max);
         }
+        note_oom(cg, jobs, detail);
+    }
+}
+
+/// What the kernel killed of the job for memory, for its result's words.
+pub(crate) fn note_oom(
+    cg: &crate::cgroup::Job,
+    jobs: &crate::cgroup::Jobs,
+    detail: &mut serde_json::Value,
+) {
+    let killed = cg.oom_kills();
+    if killed > 0 {
+        detail["oom_kills"] = serde_json::json!(killed);
+        detail["jobs_memory_max"] = serde_json::json!(crate::cgroup::memory_max(jobs));
     }
 }
 

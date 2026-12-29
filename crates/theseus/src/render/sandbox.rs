@@ -16,11 +16,15 @@ pub fn cgroup_line(phases: &[StartupPhase]) -> Option<String> {
     Some(match (p.end_us, d["state"].as_str()) {
         (None, _) => "cgroup: checking".into(),
         (Some(_), Some("delegated")) => format!(
-            "cgroup: delegated · each L0 job in its own, up to {} processes and threads · {}",
+            "cgroup: delegated · each L0 job in its own, up to {} processes and threads{} · {}",
             match d["pids_max"].as_u64() {
                 Some(0) | None => "any number of".to_string(),
                 Some(n) => n.to_string(),
             },
+            d["memory_max"].as_u64().map_or(String::new(), |b| format!(
+                " · all jobs together up to {:.1} GB",
+                b as f64 / (1u64 << 30) as f64
+            )),
             text("dir")
         ),
         (Some(_), _) => format!(
