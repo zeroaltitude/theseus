@@ -144,8 +144,8 @@ Replace an item the settings read (refused). Overwrite another item (shown on th
   and the daemon's refusal and never a field. None holds the value, its length, a prefix or a digest.
 - **What is recorded when the gateway cannot read an event** (the review's note 1): the library's own text for a failed read is
   `event=<the whole raw JSON>`, and its source's message (serde's) can quote a fragment, so a form's value could have reached the
-  binding's `warn!` line, a `discord.error` row and health's `last_error`. `runtime::receive_words` records the kind in fixed words and
-  nothing derived from the event, not its length. The binding's other `board.error` sites format a `twilight_http` error (which can carry
+  binding's `warn!` line, a `discord.error` row and health's `last_error`. `runtime::gateway_read::receive_words` records the kind in
+  fixed words and nothing derived from the event, not its length. The binding's other `board.error` sites format a `twilight_http` error (which can carry
   Discord's response to a request the binding sent: the callback, a followup, a modal's response, an edit) or the daemon's refusal. No
   request the binding sends carries the value (the reply is the daemon's words by name, the modal holds the title, field and vault), and
   Discord does not echo a request's text in an error body, so none of them can carry it; the test sends a malformed form through the fake

@@ -225,6 +225,15 @@ impl PlaceView {
 }
 
 impl crate::turn::TurnRunner {
+    /// The place whose class and ceiling a session's turn has: where it
+    /// speaks, else its retired binding's.
+    pub(crate) fn classed_at(&self, session_id: &str) -> anyhow::Result<Option<String>> {
+        match self.outbox.speaks_at(session_id)? {
+            Some(current) => Ok(Some(current)),
+            None => self.outbox.retired_place(session_id),
+        }
+    }
+
     /// Where a session's turn speaks (the place rule, theseus-nbsh) and that
     /// place's ceiling: the session's place (a task's is its parent's,
     /// `outbox.target`), or, for a session no place runs on any more
@@ -237,14 +246,7 @@ impl crate::turn::TurnRunner {
     /// `rsi::roles`, a fork of one too) has that job's ceiling, whatever its place's; a builder's role has
     /// none. A session whose job cannot be read is offered the local reads alone.
     pub fn view_of(&self, session_id: &str) -> PlaceView {
-        let place = self
-            .outbox
-            .speaks_at(session_id)
-            .and_then(|current| match current {
-                Some(_) => Ok(current),
-                None => self.outbox.retired_place(session_id),
-            });
-        let view = match place {
+        let view = match self.classed_at(session_id) {
             Ok(p) => self.place_rule.place(&self.cfg, p.as_deref()),
             Err(e) => {
                 tracing::warn!(session_id, error = %format!("{e:#}"),

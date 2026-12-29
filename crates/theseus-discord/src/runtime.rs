@@ -88,6 +88,7 @@ mod extensions;
 pub(crate) mod failed_task;
 pub(crate) mod fold;
 pub(crate) mod forum;
+mod gateway_read;
 mod guild_thread;
 mod guilds;
 mod halt;
@@ -235,7 +236,24 @@ impl Board {
 /// token comes from the secret board once it resolves (theseus-qa0). Nothing
 /// waits for the binding (theseus-q4v): what must reach its places is in the
 /// outbox, and it delivers that when it can.
-pub async fn run(core: Arc<Core>, cfg: DiscordConfig, path: PathBuf) {
+///
+/// The call itself, before its future is first polled, tells the core that
+/// places are to be named (`Core::await_places`), so the daemon makes it before
+/// it starts the continuation driver. `connect` says when they all are; a
+/// binding that ends sooner, for any reason, drops its word.
+pub fn run(
+    core: Arc<Core>,
+    cfg: DiscordConfig,
+    path: PathBuf,
+) -> impl std::future::Future<Output = ()> + Send + 'static {
+    let awaited = cfg.enabled.then(|| core.await_places());
+    async move {
+        let _awaited = awaited;
+        bind_and_serve(core, cfg, path).await;
+    }
+}
+
+async fn bind_and_serve(core: Arc<Core>, cfg: DiscordConfig, path: PathBuf) {
     let board = Board::new(core.clone());
     if !cfg.enabled {
         board.state("disabled", Some("[discord].enabled = false".into()));
@@ -273,22 +291,6 @@ pub async fn run(core: Arc<Core>, cfg: DiscordConfig, path: PathBuf) {
     };
     if let Err(e) = serve(core, cfg, token, bindings, path, board.clone()).await {
         board.state("failed", Some(format!("{e:#}")));
-    }
-}
-
-/// What a failed gateway read is recorded as: its kind in fixed words, never the event. The library's
-/// own text for a deserializing failure is `event=<the whole raw JSON>`, and its source's message (serde's)
-/// can quote a fragment of it; an interaction event can carry a typed secret (the keep form's value), and
-/// this text goes to a log line, a durable `discord.error` row and health's `last_error`. So nothing derived
-/// from the payload is recorded: not a fragment, not its length.
-pub(crate) fn receive_words(e: &twilight_gateway::error::ReceiveMessageError) -> &'static str {
-    use twilight_gateway::error::ReceiveMessageErrorType as Kind;
-    match e.kind() {
-        Kind::Deserializing { .. } => {
-            "a gateway event could not be read (its content is not recorded)"
-        }
-        Kind::Reconnect => "failed to reconnect to the gateway",
-        _ => "the gateway could not be read (the reason is not recorded)",
     }
 }
 
@@ -441,6 +443,9 @@ async fn connect(
     // REST, so it goes out while the rest connects, or while the gateway is
     // down (theseus-q4v).
     shared.clone().start_lanes(bindings)?;
+    // With the file's places, told before the token came, that is every place:
+    // the threads and channels made for tasks came back with their lanes.
+    core.places_named();
     // A post for a place this file no longer names is refused, not kept
     // pending forever (theseus-l3m).
     shared.refuse_unbound();
@@ -556,7 +561,7 @@ async fn event_loop(
         let event = match item {
             Ok(e) => e,
             Err(e) => {
-                board.error("gateway receive", None, receive_words(&e));
+                board.error("gateway receive", None, gateway_read::receive_words(&e));
                 continue;
             }
         };

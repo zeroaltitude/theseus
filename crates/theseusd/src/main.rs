@@ -1612,6 +1612,11 @@ async fn after_serving(
     // wait on the same journal commit: theseus-qa0 measured `bind` at 11 ms
     // instead of 1 when it did.
     tokio::spawn(theseus_core::harness::run(core.clone()));
+    // The Discord binding's future is made before the driver starts, and
+    // spawned below: making it tells the core that places are to be named, so
+    // the driver leaves the work in them queued until they are.
+    let discord =
+        bindings.map(|path| theseus_discord::run(core.clone(), core.cfg.discord.clone(), path));
     tokio::spawn(theseus_core::harness::drive(core.clone()));
     tokio::spawn(core.clone().install_telemetry());
     // Each bound AWS account's check (row 29, C1): its key from the board,
@@ -1642,7 +1647,7 @@ async fn after_serving(
         // is open, then a long poll while one is.
         core.poll_hands_after_serving();
     }
-    if let Some(path) = bindings {
+    if let Some(discord) = discord {
         core.post_restart_notice();
         if core.cfg.web.enabled {
             let (bind, port) = (core.cfg.web.bind.clone(), core.cfg.web.port);
@@ -1657,11 +1662,7 @@ async fn after_serving(
         if core.cfg.mcp_server.enabled {
             mcp::start(core.clone());
         }
-        tokio::spawn(theseus_discord::run(
-            core.clone(),
-            core.cfg.discord.clone(),
-            path,
-        ));
+        tokio::spawn(discord);
     }
     let name = core.cfg.github.token_secret.clone();
     let t0 = Instant::now();

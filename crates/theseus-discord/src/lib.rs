@@ -61,6 +61,8 @@ mod tests_outbox;
 #[cfg(test)]
 mod tests_owner_note;
 #[cfg(test)]
+mod tests_places_awaited;
+#[cfg(test)]
 mod tests_planning;
 #[cfg(test)]
 mod tests_plans;

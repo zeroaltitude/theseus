@@ -116,10 +116,11 @@ pub async fn drive(core: Arc<Core>) {
     // queued; back off per execution instead of retrying every tick.
     let backoff: Arc<Mutex<HashMap<String, (std::time::Instant, u32)>>> =
         Arc::new(Mutex::new(HashMap::new()));
-    // Nothing waits for a channel binding (theseus-q4v): what a continuation
+    // No start waits for a channel binding (theseus-q4v): what a continuation
     // says reaches its channel through the outbox, whenever the binding
-    // delivers it. The driver's start is a phase of its own, which the
-    // lifecycle bench reads.
+    // delivers it. Only a continuation in a place a starting binding has not
+    // named waits, for its tools are that place's (`place_awaited`). The
+    // driver's start is a phase of its own, which the lifecycle bench reads.
     let t0 = std::time::Instant::now();
     core.startup_log
         .record("driver", true, t0, serde_json::Value::Null);
@@ -168,7 +169,7 @@ pub async fn drive(core: Arc<Core>) {
         };
         let now = core.kernel.now_ms();
         for e in execs {
-            let Some(e) = woken(&core, e, now) else {
+            let Some(e) = woken(&core, e, now).filter(|e| !core.place_awaited(e)) else {
                 continue;
             };
             if e.state != theseus_kernel::ExecState::Queued

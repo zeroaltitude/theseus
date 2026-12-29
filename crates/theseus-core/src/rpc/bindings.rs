@@ -1,10 +1,16 @@
 //! Channel bindings (M3c): each binding's latest status, which health shows.
 //!
 //! Nothing waits for a binding to start (theseus-q4v): what must reach its
-//! channels is in the outbox, and it delivers that when it can.
+//! channels is in the outbox, and it delivers that when it can. One thing
+//! does: a continuation in a place the starting binding has not named yet. A
+//! place's class is what the binding says of it, and an unnamed place is
+//! shared, so a private place's work taken up in a restart's first seconds ran
+//! its whole turn without the shell and file tools it had before. The driver
+//! leaves it queued until the binding has named its places
+//! ([`Core::await_places`]).
 
 use std::collections::BTreeMap;
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use serde_json::Value;
 use theseus_protocol::{BindingStatus, LedgerKind};
@@ -32,7 +38,57 @@ impl BindingBoard {
     }
 }
 
+/// A starting binding's word that it has places to name. Dropped, however the
+/// binding ended, no continuation waits for it.
+pub struct PlacesAwaited(Arc<Core>);
+
+impl Drop for PlacesAwaited {
+    fn drop(&mut self) {
+        self.0.places_named();
+    }
+}
+
 impl Core {
+    /// A binding is starting. Until it says [`places_named`](Self::places_named),
+    /// or the answer is dropped, the driver begins no continuation in a place
+    /// it has not named. Called before the driver starts.
+    pub fn await_places(self: &Arc<Self>) -> PlacesAwaited {
+        self.runner.place_rule.await_names();
+        PlacesAwaited(self.clone())
+    }
+
+    /// The binding has named every place it has, those its bindings file names
+    /// and those it made itself: what was held for them goes on.
+    pub fn places_named(&self) {
+        let held = self.runner.place_rule.named();
+        if held > 0 {
+            tracing::info!(
+                held,
+                "the binding named its places: the work held for them goes on"
+            );
+            self.admission.notify_waiters();
+        }
+    }
+
+    /// Whether `e` is queued for a turn that waits for a starting binding to
+    /// name its place.
+    /// A place that cannot be read is not waited for: the turn is a shared
+    /// place's (`TurnRunner::view_of`). A binding whose token could not be read
+    /// connects when a retry reads it, and the work waits as long: begun
+    /// without its tools, a task would end its turn and be over.
+    pub(crate) fn place_awaited(&self, e: &theseus_kernel::Execution) -> bool {
+        if e.state != theseus_kernel::ExecState::Queued {
+            return false;
+        }
+        let rule = &self.runner.place_rule;
+        let waits = (self.runner.classed_at(&e.session_id))
+            .is_ok_and(|place| rule.may_be_named(place.as_deref()));
+        if waits && rule.held_for_name(&e.id) {
+            tracing::info!(execution_id = %e.id, "held until the starting binding names its place");
+        }
+        waits
+    }
+
     /// The Discord binding's places, from its bindings file (the place rule,
     /// theseus-nbsh): each one's class follows from them. Told as the binding
     /// starts, before it reads a message from any of them; until then a guild
