@@ -342,7 +342,10 @@ fn asked_of(
 ///
 /// A summary's sources are this transcript's own earlier nodes, read above.
 /// From the current exchange's ask, a note the harness relayed (a wake, a
-/// clock line) counts as outside too. Every view the turn was built from is
+/// clock line) counts as outside too, and so does a recall there, whatever its
+/// sources: a recalled reply of Theseus's may repeat a page that only the
+/// conversation it is from holds, and could sway which task is named. Every
+/// view the turn was built from is
 /// read completely ([`outside_viewed`]). Anything that cannot be read counts
 /// as outside.
 ///
@@ -357,8 +360,9 @@ pub fn outside_admitted(
     let Some((nodes, from)) = read_from(store, session, ex) else {
         return true;
     };
+    let recall = |n: &crate::node::Node| matches!(n.body, Body::Recall { .. });
     nodes.iter().any(|n| foreign(store, n))
-        || nodes[from..].iter().any(|n| not_said_here(store, n))
+        || (nodes[from..].iter()).any(|n| recall(n) || not_said_here(store, n))
         || outside_viewed(store, turn, &nodes, None)
 }
 
@@ -414,11 +418,13 @@ fn foreign(store: &crate::store::Store, n: &crate::node::Node) -> bool {
     }
 }
 
-/// `n`, in the current exchange, is neither his message, nor Theseus's reply or call, nor a result.
+/// `n`, in the current exchange, is neither his message, nor Theseus's reply or call, nor a result, nor a recall of
+/// nothing but these ([`own_source`]).
 fn not_said_here(store: &crate::store::Store, n: &crate::node::Node) -> bool {
     match &n.body {
         Body::UserMessage { .. } => n.origin != Origin::Operator || !his(store, &n.id),
         Body::AssistantMessage { .. } | Body::ToolCall { .. } | Body::ToolResult { .. } => false,
+        Body::Recall { items, .. } => items.iter().any(|i| !own_source(store, &i.node_id)),
         _ => true,
     }
 }
@@ -592,35 +598,46 @@ fn outside_viewed(
     wanted.iter().any(|c| match read(store, c) {
         Ok(Some(v)) => v.shown.iter().any(|s| {
             (s.piece.marks.outside || s.piece.marks.author == Author::Other)
-                && !before.is_some_and(|ms| ended_before(store, nodes, &s.piece.range, ms))
+                && !before.is_some_and(|ms| ended_before(store, nodes, &s.piece, ms))
         }),
         _ => true,
     })
 }
 
-/// Everything `range` shows was said and read by `ms`: it is exchanges, or a fold of them, whose newest had ended, with no
-/// outside result that came late to it. A task's card and a recalled note are read for the message, so never.
+/// Everything `piece` shows was said and read by `ms`: it is an exchange, or a fold of them, and every one had ended, with
+/// no outside result that came late to any. A task's card and a recalled note are read for the message, so never; nor is
+/// what cannot be read whole.
 fn ended_before(
     store: &crate::store::Store,
     nodes: &[crate::node::Node],
-    range: &crate::view::SourceRange,
+    piece: &crate::view::Piece,
     ms: u64,
 ) -> bool {
     use crate::view::Space;
-    if !matches!(range.space, Space::Exchanges { .. } | Space::Folds { .. }) {
-        return false;
-    }
-    let turn = range.last.id.as_str();
-    let Ok(Some(ex)) = crate::exchange::exchange(store, turn) else {
+    use std::collections::BTreeSet;
+    let range = &piece.range;
+    let shown = match range.space {
+        Space::Folds { .. } => crate::ladder::fold::constituents(store, &piece.handle.0),
+        // The view lays exchanges one by one; a run of them would not name those between its ends.
+        Space::Exchanges { .. } if range.first.id == range.last.id => {
+            let one = crate::exchange::exchange(store, &range.last.id);
+            one.ok().flatten().map(|e| vec![e])
+        }
+        _ => None,
+    };
+    let Some(shown) = shown else {
         return false;
     };
     // What came late to an exchange of this transcript stands in it after his message, and is counted there.
-    let of = |n: &crate::node::Node| n.turn_id.as_deref() == Some(turn);
-    ex.end_ms.is_some_and(|end| end <= ms)
-        && (nodes.iter().any(of)
-            || strict_transcript(store, &ex.session_id).is_ok_and(|nodes| {
-                !(nodes.iter()).any(|n| of(n) && n.created_at_ms > ms && foreign(store, n))
-            }))
+    let here: BTreeSet<&str> = nodes.iter().filter_map(|n| n.turn_id.as_deref()).collect();
+    let elsewhere = || (shown.iter()).filter(|e| !here.contains(e.turn_id.as_str()));
+    let turns: BTreeSet<&str> = elsewhere().map(|e| e.turn_id.as_str()).collect();
+    let sessions: BTreeSet<&str> = elsewhere().map(|e| e.session_id.as_str()).collect();
+    let of = |n: &crate::node::Node| n.turn_id.as_deref().is_some_and(|t| turns.contains(t));
+    let late = |n: &crate::node::Node| of(n) && n.created_at_ms > ms && foreign(store, n);
+    (shown.iter()).all(|e| e.end_ms.is_some_and(|end| end <= ms))
+        && (sessions.into_iter())
+            .all(|s| strict_transcript(store, s).is_ok_and(|nodes| !nodes.iter().any(late)))
 }
 
 /// Whether the ladder lets `pack`, the version of `task_words` that judged,

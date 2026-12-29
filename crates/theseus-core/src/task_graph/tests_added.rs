@@ -5,6 +5,9 @@
 use super::*;
 use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
+#[path = "tests_added_recall.rs"]
+mod recall;
+
 const ADDS: &str = "also check the bollards, and write to a new list with an owner mark";
 const REDIRECTS: &str = "not on that quay, do the east one instead";
 
@@ -27,11 +30,15 @@ fn sure(option: &str) -> Jev {
 
 impl Asked {
     async fn new() -> Self {
+        Self::with_memory(crate::config::MemoryMode::Off).await
+    }
+
+    async fn with_memory(memory: crate::config::MemoryMode) -> Self {
         let jev = FakeJev::start().unwrap();
         let base = jev.base();
         let (dir, core, model) = judging_core_on(
             |c| {
-                c.memory.mode = crate::config::MemoryMode::Off;
+                c.memory.mode = memory;
                 c.judge.enabled = true;
                 c.judge.api_base = base;
                 c.judge.total_secs = 10;
@@ -522,14 +529,20 @@ async fn a_goal_is_his_only_where_the_records_say_he_said_it() {
 }
 
 /// The whole way, from his message to the change: a run that a conversation's model started and worded, after outside
-/// text, asks whatever Jev would say of it, and Jev is not asked. The same run started by him is added to at once.
+/// text, asks whatever Jev would say of it, and Jev is not asked. So does one that a mail watch started, whose brief a
+/// model may have worded, though it is told as started by him. The same run started by him is added to at once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn after_a_report_a_run_the_model_worded_asks() {
     use theseus_protocol::work::card::{Started, StartedBy};
-    for (by, made) in [(StartedBy::Conversation, false), (StartedBy::Owner, true)] {
+    let mail = Some(crate::started::MAIL_WATCH.to_string());
+    for (by, name, made) in [
+        (StartedBy::Conversation, None, false),
+        (StartedBy::Owner, mail, false),
+        (StartedBy::Owner, None, true),
+    ] {
         let a = Asked::new().await;
         let key = format!("session.started.{}", a.task().session.unwrap());
-        let started = Started::new(by, None);
+        let started = Started::new(by, name);
         let row = NewRecord::json(kinds::META, Some(&key), &started).unwrap();
         a.core.store.append(&[row]).unwrap();
         hears_from_outside(&a, true).await;

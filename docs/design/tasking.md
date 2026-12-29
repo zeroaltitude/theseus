@@ -310,9 +310,11 @@ the task and nothing of the call, says at its act bar (0.85) that the message is
 *What was read before his message does not count* (the owner, 2026-12-28; `judged::outside_since`). A task's report or a web
 page earlier in the conversation used to keep the card for good, and a conversation that starts tasks holds a report of
 each. Now only what the turn reads from outside from the opening of the current exchange on keeps it: a page, a search, a
-task's answer, another person's words, a recalled note from outside, the card of a task that has read a page. An exchange
-the view shows counts unless it had ended before his message. What cannot be read counts, however old. This is for this
-one change alone; `judged::outside_admitted` still reads the whole conversation.
+task's answer, another person's words, a recalled note from outside, the card of a task that has read a page. A recall is
+judged by its sources: one of nothing but his own words, Theseus's replies and plain results does not count. An exchange
+the view shows counts unless it had ended before his message, and a fold unless every exchange in it had. What cannot be
+read counts, however old. This is for this one change alone; `judged::outside_admitted` still reads the whole
+conversation, and counts any recall in the current exchange.
 
 *What older outside text can still sway* is which task is named: the model names it, and `addressed_task` is asked with the
 conversation beside his message. The judgment that decides is not shown the conversation, but words such as "also do the
@@ -324,7 +326,7 @@ it starts it, with no yes of his, and may do so after reading a page: a run reti
 any words of his about it. So when the conversation holds outside text, the judge reads of a run only what it is for, and
 only where the records prove that to be his own word: he started the run himself at the terminal or the web page, or its
 objective is the message of his that its arrangement quotes for it. Where any run it must read has a goal that a model
-worded, or that a page gave, the card asks.
+worded, or that a page gave, the card asks. A task that a mail watch started is one: a model may have worded its brief.
 
 *What is left.* His words, read alone, surely fit the one live run named, and he meant something that is not a live run
 here. Then his own words are on the wrong task of his, he is told, and Undo takes them back.
