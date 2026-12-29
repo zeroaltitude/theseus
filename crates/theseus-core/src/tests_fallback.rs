@@ -909,6 +909,22 @@ async fn a_hard_decline_is_not_retried() {
     }
 }
 
+/// A conversation the provider stopped for what the agent did in it is not
+/// sent again, and no other model goes on with it: the turn ends there, though
+/// its model has a fallback.
+#[tokio::test]
+async fn a_conversation_the_provider_stopped_goes_to_no_other_model() {
+    let r = rig(vec![refused("misalignment"), Scripted::text("never sent")]);
+    let sid = bound_session(&r.core);
+    let res = turn(&r.core, &sid, None).await;
+    assert_eq!(models(&r), [ROUTED]);
+    assert_eq!(res.stop_reason, "refusal", "{res:?}");
+    assert!(res.fallback.is_none(), "{res:?}");
+    for kind in ["provider.refusal_retry", "provider.fallback"] {
+        assert!(rows(&r.core, &sid, kind).is_empty(), "{kind}");
+    }
+}
+
 /// The bounds: one retry per refused request (the second refusal of a
 /// request goes to the fallback), and three per turn (a fourth refusal goes
 /// straight to it).

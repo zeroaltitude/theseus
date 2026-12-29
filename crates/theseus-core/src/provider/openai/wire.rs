@@ -516,11 +516,7 @@ pub fn step(ev: &Value, invalid: &mut BTreeMap<String, String>, on_delta: DeltaS
             Step::Done(ev.get("response").cloned().unwrap_or(Value::Null))
         }
         "response.failed" | "error" => Step::Failed(
-            ev.get("response")
-                .and_then(|r| r.get("error"))
-                .or_else(|| ev.get("error"))
-                .and_then(|e| e.get("message"))
-                .and_then(Value::as_str)
+            super::declined::said(ev, "message")
                 .unwrap_or("the provider reported a failed response")
                 .to_string(),
         ),

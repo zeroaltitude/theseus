@@ -250,7 +250,8 @@ impl TurnRunner {
                     break Ok(Err(e));
                 }
                 tokio::select! {
-                    r = &mut stream => break Ok(r),
+                    // A request the provider declined is the model's refusal to a turn.
+                    r = &mut stream => break Ok(r.or_else(ProviderError::refusal)),
                     _ = &mut woken => {}
                 }
                 sent = true;
