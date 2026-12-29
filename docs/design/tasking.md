@@ -328,6 +328,11 @@ worded, or that a page gave, the card asks. What is left: his
 words, read alone, surely fit the one live run named, and he meant something that is not a live run here. Then his own
 words are on the wrong task of his, he is told, and Undo takes them back.
 
+*Still open.* A run the model starts counts as the owner's (`task.rs`, `graph_record`), but the model writes its lines of what
+done means, and its objective too when no `objective` piece gives one, or the piece may quote text from outside. So a model
+swayed by older outside text could start a run worded to fit whatever he says next, and the judge would read those words. He
+is told of the start and of the change, and Undo takes the change back; nothing stops it before it applies.
+
 *What still asks.* A message about another task, or one the judgment is not sure of (a question, a forwarded or pasted
 instruction); outside text read since the exchange opened; after older outside text, a run whose goal is not his own word; any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it
 narrows; a pause or a resume through this tool; a budget; abandoning.
