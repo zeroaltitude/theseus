@@ -72,6 +72,7 @@ async fn ask(r: &Rig, input: &str) -> (String, u64) {
                 deadline_secs: None,
                 surface: None,
                 via: None,
+                messages: vec![],
             },
         )
         .await

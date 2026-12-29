@@ -46,6 +46,8 @@ pub struct Steered {
     /// Its submission's mark (issue 44), carried with it to the node it
     /// becomes; none for a message that has none.
     pub arrival: Option<Box<crate::exchange::OwnerMark>>,
+    /// The surface's messages it is made of (`crate::taken`).
+    pub messages: Vec<String>,
 }
 
 /// What the turn answers a message it took, once it ends: its result, or why
@@ -442,6 +444,7 @@ mod tests {
             reply_to: None,
             arrived: Instant::now(),
             arrival: None,
+            messages: vec![],
         }
     }
 

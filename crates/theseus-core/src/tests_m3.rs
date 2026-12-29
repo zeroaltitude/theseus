@@ -4463,6 +4463,7 @@ fn submit_params(
         route_at_ms: None,
         deadline_secs: None,
         via: None,
+        messages: vec![],
     }
 }
 

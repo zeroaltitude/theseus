@@ -453,12 +453,11 @@ impl FakeDiscord {
             allowed_mentions: Value::Null,
             mentions: vec![],
             author: BOT_ID.to_string(),
-            hook: None,
             versions: vec![content],
             buttons: buttons(&body["components"]),
             components_json: body["components"].clone(),
-            pinned: false,
             flags,
+            ..Msg::default()
         };
         st.messages.push(m.clone());
         Ok(m)
@@ -627,8 +626,8 @@ impl FakeDiscord {
                 hook: Some(name),
                 buttons: vec![],
                 components_json: json!([]),
-                pinned: false,
                 flags: body["flags"].as_u64().unwrap_or(0),
+                ..Msg::default()
             };
             st.messages.push(m.clone());
             m
@@ -741,12 +740,11 @@ mod tests {
             allowed_mentions: Value::Null,
             mentions: vec![],
             author: BOT_ID.to_string(),
-            hook: None,
             versions: vec!["Started both.".into()],
             buttons: vec![],
             components_json: json!([]),
-            pinned: false,
             flags: 0,
+            ..Msg::default()
         };
         st.messages.push(m);
     }

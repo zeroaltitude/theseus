@@ -1890,6 +1890,12 @@ impl TurnRunner {
                 .reply_to
                 .as_deref()
                 .and_then(|m| crate::recall::cite::origin_record(&node.id, "discord", m));
+            // So do the marks of every message the input is made of: none is
+            // taken in twice (`crate::taken`).
+            let kept: Vec<NewRecord> = origin
+                .into_iter()
+                .chain(crate::taken::records(&t.tc.sink.messages, &node.id))
+                .collect();
             let written = match &moved {
                 Some(runs_on) => t.tc.store.with_session(sid, |mut r| {
                     r.last_target = Some(runs_on.clone());
@@ -1898,7 +1904,7 @@ impl TurnRunner {
                         .into_iter()
                         .chain(Self::mark_with(&node, t.tc.sink.arrival.as_deref(), sid))
                         .chain(Self::person_with(t, t.tc.sink.arrival.as_deref()))
-                        .chain(origin.clone())
+                        .chain(kept.clone())
                         .chain([rec]);
                     Ok(self.admit_with(t, recs.collect()))
                 })?,
@@ -1912,7 +1918,7 @@ impl TurnRunner {
                         .into_iter()
                         .chain(Self::mark_with(&node, t.tc.sink.arrival.as_deref(), sid))
                         .chain(Self::person_with(t, t.tc.sink.arrival.as_deref()))
-                        .chain(origin)
+                        .chain(kept)
                         .collect(),
                 ),
             };

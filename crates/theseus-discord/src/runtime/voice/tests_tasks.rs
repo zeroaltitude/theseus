@@ -234,6 +234,7 @@ async fn asked(core: &Arc<Core>) -> String {
                 deadline_secs: None,
                 surface: None,
                 via: None,
+                messages: vec![],
             },
         )
         .await

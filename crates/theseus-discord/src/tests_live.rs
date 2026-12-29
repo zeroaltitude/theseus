@@ -116,6 +116,7 @@ impl Rig {
             route_at_ms: None,
             deadline_secs: None,
             via: None,
+            messages: vec![],
         };
         rpc.call(theseus_protocol::method::TURN_SUBMIT, p)
             .await

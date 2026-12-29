@@ -174,6 +174,11 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   that came after the request went ends it, so its error is not said again (theseus-07m8b). The request is built
   once for a turn of the place's own and a steer (`submit_params`), so the reply's target reaches both. Off, the
   message waits in `queued` and goes with the rest after the turn, as before. Tests: `runtime/tests_steer.rs`.
+- **What was written while Theseus was away** (build 313, `runtime/missed.rs`; `docs/design/missed-messages.md`): READY reads every
+  place from its floor (META `discord.heard.<channel>`); RESUMED reads nothing, Discord replays itself. A message comes in one way,
+  live or missed: `Shared::hear` (`runtime/inbound.rs`), and carries a `Receipt` that says it is dealt with when dropped. **A new path that
+  submits a message as a turn sends its ids in `TurnSubmitParams.messages` and keeps the receipt until the answer**; dropped before, the
+  message is lost when the daemon is killed in between. Tests: `tests_gateway/missed.rs` (`killed` copies the log as a kill leaves it).
 - **A place's session** (`runtime/succession.rs`, theseus-emqx): a place resumes its stored session when it can take
   turns and is not retired; otherwise it starts fresh, and nothing is opened at the bind, at `/new`, or when its
   session can take no more turns: its next message opens one (`Place::ready`) through `Core::bind_place_to`, which

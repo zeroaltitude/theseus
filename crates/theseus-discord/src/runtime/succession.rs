@@ -50,6 +50,11 @@ pub(crate) fn open_at_bind(core: &std::sync::Arc<theseus_core::Core>) {
 /// A place's mark that it was bound once (`Shared::first_bind`).
 const BOUND_META_PREFIX: &str = "discord.bound.";
 
+/// A place's mark that its next message opens a fresh session, from the
+/// `/new` until that message: a restart between the two does not take the old
+/// conversation up again.
+const FRESH_META_PREFIX: &str = "discord.fresh.";
+
 impl Shared {
     /// The stored session a place resumes on, if it exists, can take
     /// turns and is not retired; none, and the place starts fresh. With it,
@@ -59,7 +64,12 @@ impl Shared {
         key: &str,
         label: &str,
     ) -> anyhow::Result<(Option<String>, bool)> {
-        if let Some(sid) = self.core.outbox.place_session(key)? {
+        let asked = self
+            .core
+            .store
+            .get_meta::<bool>(&format!("{FRESH_META_PREFIX}{key}"))?;
+        let stored = self.core.outbox.place_session(key)?;
+        if let Some(sid) = stored.filter(|_| asked.is_none()) {
             if let Some(info) = self.session_info(&sid).await {
                 // Retired by hand or superseded; an empty one is used.
                 let retired = info
@@ -123,6 +133,10 @@ impl Shared {
         // The place's record, the supersession, and where the session's
         // posts go from now on.
         self.core.bind_place_to(key, &info.session_id)?;
+        let asked = format!("{FRESH_META_PREFIX}{key}");
+        if self.core.store.get_meta::<bool>(&asked)?.is_some() {
+            self.core.store.delete_meta(&asked)?;
+        }
         self.core.binding_ledger(
             LedgerKind::DiscordBound,
             Some(&info.session_id),
@@ -188,6 +202,10 @@ impl Place {
     /// that can take no more turns).
     pub(super) fn start_fresh(&mut self) {
         self.fresh = true;
+        let mark = format!("{FRESH_META_PREFIX}{}", self.key);
+        if let Err(e) = self.shared.core.store.put_meta(&mark, &true) {
+            tracing::warn!(error = %format!("{e:#}"), "a fresh start was not written down");
+        }
         // The ladder counts only what comes after it (issue 44, step 4).
         if let Err(e) = self
             .shared

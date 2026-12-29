@@ -50,7 +50,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use theseus_core::places::{BoundPlace, PlaceClass};
 use theseus_protocol::work::{WorkState, WorkView};
 use theseus_protocol::{PlaceCeiling, SessionRef, TurnSubmitParams, TurnSubmitResult};
@@ -670,6 +669,7 @@ impl Shared {
         };
         place.report();
         tokio::spawn(place.run(rx));
+        self.place_began(m.thread, Some(m.created_ms));
         Ok(())
     }
 
@@ -877,6 +877,7 @@ impl Shared {
         if let Some(tx) = place {
             let _ = tx.send(PlaceMsg::Unbind);
         }
+        self.place_ended(m.thread);
         let lanes = self.lanes.lock().unwrap();
         if let Some(lane) = lanes.get(&target) {
             self.retired.lock().unwrap().insert(target.clone());
@@ -1014,17 +1015,7 @@ impl Place {
     /// that started it hears it, with the shared redirect line, and the place
     /// says so: a message is never lost.
     pub(super) fn join_task(&mut self, m: Inbound, to: Joined, via: &str) {
-        self.last_activity_ms = theseus_protocol::now_unix_ms();
-        let mut row = json!({"place": self.label, "author": m.author,
-                             "chars": m.text.chars().count(),
-                             "message_id": m.message.to_string()});
-        row[via] = json!(true);
-        self.shared.core.binding_ledger(
-            theseus_protocol::LedgerKind::DiscordMessageIn,
-            Some(&self.session_id),
-            row,
-        );
-        let _ = self.lane.send(LaneMsg::Author(m.author_id));
+        self.came_in(&m, Some(via));
         let owner = self.shared.is_owner(m.author_id);
         // `close this` in the task's own place (build 306).
         let channel = (via == "task_thread").then_some(m.channel.get());
@@ -1044,7 +1035,11 @@ impl Place {
         let origin = m.origin();
         let parent_origin = origin.clone();
         let pending: Vec<Pending> = m.files.into_iter().collect();
+        let mut receipt = m.receipt;
         tokio::spawn(async move {
+            // Whichever session takes it, it is taken in there and dealt with
+            // once this is over.
+            let messages: Vec<String> = receipt.send().into_iter().collect();
             if close {
                 return shared.close_for_him(&to, &target, &author).await;
             }
@@ -1069,6 +1064,7 @@ impl Place {
                         discord: origin,
                         answer_at: None,
                     }),
+                    messages: messages.clone(),
                     ..Default::default()
                 };
                 let r = rpc
@@ -1110,6 +1106,7 @@ impl Place {
                     discord: parent_origin,
                     answer_at: None,
                 }),
+                messages,
                 ..Default::default()
             };
             let sent = rpc

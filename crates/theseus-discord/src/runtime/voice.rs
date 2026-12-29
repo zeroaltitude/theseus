@@ -841,6 +841,7 @@ impl Place {
                         deadline_secs: None,
                         via: Some(theseus_core::surface::VOICE.into()),
                         surface: Some("voice".into()),
+                        messages: vec![],
                     },
                 )
                 .await;

@@ -1333,7 +1333,12 @@ impl Core {
             ),
         ))
         .from_agent(conn.answerer(None, None).agent)
-        .with_arrival(arrival);
+        .with_arrival(arrival)
+        // A message id is Discord's own, which only the binding sends.
+        .with_messages(match conn.surface {
+            Surface::Discord => p.messages.clone(),
+            _ => Vec::new(),
+        });
         self.note_agent_input(&session.session_id, sink.agent.as_deref());
         let voice = p.surface.as_deref() == Some("voice");
         // What this message is, for the chat acts (chat-acts-are-tools, S43-1).

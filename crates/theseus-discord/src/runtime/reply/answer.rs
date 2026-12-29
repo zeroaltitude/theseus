@@ -21,6 +21,7 @@ use twilight_http::request::channel::reaction::RequestReactionType;
 use twilight_model::channel::message::AllowedMentions;
 use twilight_model::channel::Message;
 
+use super::super::missed::Receipt;
 use super::super::Shared;
 
 /// How many messages a reply can find.
@@ -138,7 +139,11 @@ pub(crate) fn read(text: &str, entries: &[Entry]) -> Said {
 impl Shared {
     /// Whether `m` answers a question it replies to; the answer is made off
     /// the gateway's path.
-    pub(in super::super) fn answers_question(self: &Arc<Self>, m: &Message) -> bool {
+    pub(in super::super) fn answers_question(
+        self: &Arc<Self>,
+        m: &Message,
+        receipt: &mut Receipt,
+    ) -> bool {
         let to = m
             .reference
             .as_ref()
@@ -152,7 +157,12 @@ impl Shared {
             return false;
         }
         let (shared, m) = (self.clone(), m.clone());
-        tokio::spawn(async move { shared.answer_by_reply(&m, &entries, said).await });
+        let Some(receipt) = self.accept(std::mem::take(receipt)) else {
+            return true;
+        };
+        tokio::spawn(async move {
+            shared.answer_by_reply(&m, &entries, said, receipt).await;
+        });
         true
     }
 
@@ -176,7 +186,7 @@ impl Shared {
             .collect()
     }
 
-    async fn answer_by_reply(&self, m: &Message, entries: &[Entry], said: Said) {
+    async fn answer_by_reply(&self, m: &Message, entries: &[Entry], said: Said, receipt: Receipt) {
         let origin = DiscordOrigin {
             user_id: m.author.id.to_string(),
             channel_id: m.channel_id.to_string(),
@@ -232,6 +242,10 @@ impl Shared {
                 refused.push(why.unwrap_or(&e.message).to_string());
             }
         }
+        // The answer stands: written down before Discord is told, so that no
+        // restart reads the message as a word.
+        drop(receipt);
+        self.write_heard();
         match (refused.first(), targets.len() > refused.len()) {
             (Some(why), _) => {
                 self.tell_replier(m, &format!("🔐 Your answer did not count: {why}"))

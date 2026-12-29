@@ -35,6 +35,8 @@ fn message(text: &str) -> Inbound {
         reply_unheld: None,
         task: None,
         bot: false,
+        missed: false,
+        receipt: Default::default(),
     }
 }
 

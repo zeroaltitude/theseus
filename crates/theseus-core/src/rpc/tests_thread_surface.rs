@@ -88,6 +88,7 @@ async fn submit(
             speaking,
             via: None,
             surface: None,
+            messages: vec![],
         },
     );
     let mut line = serde_json::to_string(&req).unwrap();

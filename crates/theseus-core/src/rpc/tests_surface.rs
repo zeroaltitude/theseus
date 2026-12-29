@@ -150,6 +150,7 @@ impl Rig {
             in_reply_to: None,
             route_at_ms: None,
             deadline_secs: None,
+            messages: vec![],
         };
         let (_, line) = call(
             1,

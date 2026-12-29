@@ -635,8 +635,16 @@ impl Shared {
     /// and its lane, which ends between posts and refuses the rest.
     async fn unbind(self: &Arc<Self>, key: &str, label: &str) {
         let target = format!("discord:{key}");
-        let (place, sid) = {
+        let (place, sid, gone) = {
             let mut r = self.routes.lock().unwrap();
+            let gone = match key.split_once(':') {
+                Some(("dm", u)) => u
+                    .parse()
+                    .ok()
+                    .and_then(|u: u64| r.dm_channel.get(&u).copied()),
+                Some((_, c)) => c.parse().ok(),
+                None => None,
+            };
             let place = match key.split_once(':') {
                 Some(("channel", id)) => id.parse().ok().and_then(|c: u64| {
                     r.users.remove(&c);
@@ -661,12 +669,16 @@ impl Shared {
                 r.by_session.remove(&sid);
                 Some(sid)
             });
-            (place, sid)
+            (place, sid, gone)
         };
         // An end told to the place just before it went reached nobody: the watch is read again without it.
         self.tasks.rewatch();
         if let Some(tx) = place {
             let _ = tx.send(PlaceMsg::Unbind);
+        }
+        // Bound again later, it answers what is written from then on.
+        if let Some(c) = gone {
+            self.place_ended(c);
         }
         {
             let lanes = self.lanes.lock().unwrap();

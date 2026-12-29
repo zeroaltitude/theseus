@@ -154,6 +154,7 @@ async fn ask(rpc: &RpcClient, sid: &str, input: &str) -> TurnSubmitResult {
             route_at_ms: None,
             deadline_secs: None,
             via: None,
+            messages: vec![],
         },
     )
     .await
