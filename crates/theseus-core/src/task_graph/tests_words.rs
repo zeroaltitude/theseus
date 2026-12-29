@@ -555,6 +555,27 @@ fn another_person_in_a_channel_saying_stop_changes_nothing() {
     );
 }
 
+/// One message makes one change: in both places at once it asks, though each alone would do. And the conversation's other
+/// live runs are those that were there when Jev was asked, or it asks.
+#[test]
+fn his_message_in_both_places_or_beside_other_runs_falls_to_the_card() {
+    let mut ev =
+        Fake::saying("msg_1", "staging only").judged(judgment("msg_1", TASK, Operation::Restricts));
+    let rec = task();
+    let new = format!("{OBJECTIVE}; staging only");
+    let mut lines = rec.acceptance.clone();
+    lines.push("staging only".into());
+    let one = narrowing("msg_1", &new);
+    assert_eq!(decide(&ev, &rec, &one), Ok(Kind::Narrows));
+    let both = Ask {
+        acceptance: Some(&lines),
+        ..narrowing("msg_1", &new)
+    };
+    assert_eq!(decide(&ev, &rec, &both), Err(Why::NotItsKind));
+    ev.others_changed = true;
+    assert_eq!(decide(&ev, &rec, &one), Err(Why::OtherRuns));
+}
+
 /// Every other check: each one alone sends the change to the card, judged or not.
 #[test]
 fn each_check_alone_falls_to_the_card() {
@@ -602,19 +623,6 @@ fn each_check_alone_falls_to_the_card() {
     assert_eq!(
         decide(&adds, &rec, &line(Kind::Narrows)),
         Err(Why::Kind(Kind::Widens))
-    );
-    // His message in both places at once: one message makes one change.
-    let both = Ask {
-        acceptance: Some(&lines),
-        ..narrowing("msg_1", &new)
-    };
-    assert_eq!(decide(&ok, &rec, &both), Err(Why::NotItsKind));
-    // The other live runs are not those that were there when Jev was asked.
-    let mut others = saying();
-    others.others_changed = true;
-    assert_eq!(
-        decide(&others, &rec, &narrowing("msg_1", &new)),
-        Err(Why::OtherRuns)
     );
     // A judgment the judge was unsure of.
     let unsure =

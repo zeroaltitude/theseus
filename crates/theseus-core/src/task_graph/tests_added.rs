@@ -36,15 +36,15 @@ impl Asked {
     }
 
     async fn with_memory(memory: crate::config::MemoryMode) -> Self {
-        let mut me = Self::with_no_run(memory).await;
+        let mut me = Self::with_no_run(memory);
         me.session = submit(&me.core, owner(), "hello", None).await.session_id;
         me.run = me.start("Write down the state of the moorings on both quays");
         me
     }
 
     /// His direct messages, with memory live and no run yet.
-    async fn in_his_chat() -> Self {
-        let mut me = Self::with_no_run(crate::config::MemoryMode::Live).await;
+    fn in_his_chat() -> Self {
+        let mut me = Self::with_no_run(crate::config::MemoryMode::Live);
         let kind = theseus_protocol::SessionKind::Conversation;
         let chat = crate::session::SessionRecord::new(kind, None);
         me.core.store.put_session(&chat.session_id, &chat).unwrap();
@@ -58,12 +58,7 @@ impl Asked {
         me
     }
 
-    /// Him, in that chat.
-    fn him(&self) -> Client {
-        Client::new("discord#1", Surface::Discord)
-    }
-
-    async fn with_no_run(memory: crate::config::MemoryMode) -> Self {
+    fn with_no_run(memory: crate::config::MemoryMode) -> Self {
         let jev = FakeJev::start().unwrap();
         let base = jev.base();
         let (dir, core, model) = judging_core_on(

@@ -289,12 +289,17 @@ async fn a_run_that_changes_before_the_lock_keeps_the_task_as_it_was() {
     }
 }
 
+/// Him, in his direct chat.
+fn him() -> Client {
+    Client::new("discord#1", Surface::Discord)
+}
+
 /// The everyday shape, nothing planted: in his direct chat, with memory live, he asks for a task; the conversation's model
 /// starts it with a brief of its own that quotes his message for its goal; and his next message is about it. With a note
 /// recalled in both turns, his words are added at once and he is told in the chat, once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn in_his_chat_a_task_that_quotes_him_takes_his_next_words_with_a_notice() {
-    let mut a = Asked::in_his_chat().await;
+    let mut a = Asked::in_his_chat();
     remembers(&a, Note::Reply);
     let asked = "Write down the state of the moorings on both quays, please.";
     let start = json!({
@@ -303,7 +308,7 @@ async fn in_his_chat_a_task_that_quotes_him_takes_his_next_words_with_a_notice()
         "arrangement": {"pieces": [{"quote": "the state of the moorings on both quays", "role": "objective"}]},
     });
     a.model.next(&a.session, vec![start], None);
-    submit(&a.core, a.him(), asked, Some(&a.session)).await;
+    submit(&a.core, him(), asked, Some(&a.session)).await;
     let runs = a.core.kernel.tasks(None).unwrap();
     assert_eq!(runs.len(), 1, "the model started it");
     a.run = crate::task_graph::of_session(&runs[0].session_id);
@@ -315,7 +320,7 @@ async fn in_his_chat_a_task_that_quotes_him_takes_his_next_words_with_a_notice()
     ));
 
     let res = a
-        .says(a.him(), ADDS, (&a.run, "adds"), vec![a.call("widens")])
+        .says(him(), ADDS, (&a.run, "adds"), vec![a.call("widens")])
         .await;
     assert!(recalled(&a, &res.turn_id) > 0, "a note was recalled");
     assert_eq!(res.awaiting_confirm, None, "{:?}", proposed(&a.core));

@@ -308,7 +308,8 @@ fn swayable(tc: &TurnCtx<'_>) -> bool {
 }
 
 /// His message, read alone, is surely no change to any other run it could be for (`beside`: [`rivals`], as they were before
-/// the judge was asked). One that cannot be read, that has changed since, whose goal is not his own word ([`his_goal`]), or that the judge did not surely
+/// the judge was asked). One that cannot be read, that has changed since, whose goal is not his own word ([`his_goal`]), or
+/// that the judge did not surely
 /// answer `other` of, is not ruled out. Asked only where outside text may have swayed the choice.
 async fn only_this(
     judge: &JudgeService,
