@@ -12,7 +12,8 @@
 # in its state: only the operator's message and the task as it stands.
 #
 # WHEN IT IS ASKED. As v1: only when the classify pack's `addressed_task` names exactly one task for the message AND the
-# message carries the operator's mark, in person (`theseus-core`'s `task_graph/judged.rs`). One message is asked about once.
+# message carries the operator's mark, in person (`theseus-core`'s `task_graph/judged.rs`). One message is asked about once,
+# but where the conversation holds text from outside: then also of each other live run of it, which must surely be `other`.
 id = "task_words"
 version = 2
 point = "gate"

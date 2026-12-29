@@ -21,8 +21,11 @@
 //! - the kind is one that `task.update` offers, and the call changes nothing beside the objective or acceptance;
 //! - this is not a task's own session; the call names the whole id; the version it names is the newest, and his message is
 //!   not older than it;
-//! - nothing the turn admitted came from outside or from another person (`judged::outside_admitted`), and the session is
-//!   not flagged steered;
+//! - nothing the turn admitted since the current exchange opened came from outside or from another person
+//!   (`judged::outside_since`), and the session is not flagged steered. A page or a task's report from before his message
+//!   does not count: it can sway the model's choice of task, and never the judgment, which reads his message and the task
+//!   alone; where there is one, his message must also be surely no change to any other live run of the conversation
+//!   (`judged::only_this`), or the judgment is kept as `unsure`;
 //! - the message carries the owner's mark (`exchange::mark`), in person, and is of the current exchange of this very
 //!   session;
 //! - his message has not authorised a change already: its one-use receipt (`task.receipt.<node>`) is not spent, for this
@@ -101,7 +104,7 @@ pub enum Operation {
 impl Operation {
     /// The kind of change his message makes when it is added to the task's
     /// objective; none for what is no such change.
-    fn adds_as(self) -> Option<Kind> {
+    pub(super) fn adds_as(self) -> Option<Kind> {
         match self {
             Operation::Restricts => Some(Kind::Narrows),
             Operation::Widens => Some(Kind::Widens),
@@ -448,8 +451,8 @@ pub struct Records<'a> {
     /// The class of the place the turn's words go to.
     pub class: crate::places::PlaceClass,
     pub task: bool,
-    /// Something the turn admitted came from outside or from another person,
-    /// or the session is flagged steered (`judged::outside_admitted`).
+    /// Something the turn admitted since his message came from outside or from another person
+    /// (`judged::outside_since`), or the session is flagged steered.
     pub outside: bool,
     /// A message has come for the running turn, which has not read it yet.
     pub waiting: bool,
@@ -462,7 +465,7 @@ impl<'a> Records<'a> {
             .ok()
             .flatten();
         let outside =
-            super::judged::outside_admitted(tc.store, tc.session_id, tc.turn_id, ex.as_ref());
+            super::judged::outside_since(tc.store, tc.session_id, tc.turn_id, ex.as_ref());
         let steered = super::judged::steered(tc.store, tc.session_id) || super::judged::carried(tc);
         Self {
             store: tc.store,

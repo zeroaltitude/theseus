@@ -916,8 +916,8 @@ step 8, after the card.
 - **Decision 6 is built, and it decides** (issue 176). The checks are written: an independent typed judgment
   of this exact message naming this task, this version and a change to it (it narrows, adds or redirects: since
   2026-12-28, *tasking.md*; before, only a narrowing); a kind that the tool offers; not a task's own
-  session; the whole id; the newest version, and his message not older than it; nothing the turn admitted from
-  outside or from another person; his mark, in person, of the current exchange of this session; his message's
+  session; the whole id; the newest version, and his message not older than it; nothing the turn admitted since
+  the exchange opened from outside or from another person (since 2026-12-28; before, nothing in the whole conversation); his mark, in person, of the current exchange of this session; his message's
   one-use receipt not spent; and the owner alone. The change keeps the objective word for word and adds his whole
   message beside it, never a part the model chose; the change's `task.updated` row names his message.
   Which message asks is the harness's to say, not the model's, which sees no message's id: the newest the turn has

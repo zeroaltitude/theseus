@@ -89,6 +89,11 @@ impl JudgeService {
     /// The classify pack's `addressed_task` answer for the message `node`: from
     /// the judgments landed and not yet written, else from the ledger. None
     /// when neither holds one, which is the card.
+    ///
+    /// An answer from the confirm bar (0.60) on counts, not only one at the act bar (0.90). How often it is `none` for a
+    /// correction sent just after a task starts ("not in that channel, make a new one") is not measured: of the 22 labelled
+    /// `classify.v6` cases two are about a live task, one that names the task and one that is not for it, and none has this
+    /// shape. A `none` there is a card he need not have had.
     pub(crate) fn addressed_task(&self, session: &str, node: &str) -> Option<String> {
         let landed = self
             .queue

@@ -9,11 +9,19 @@
 //!    message alone and the task as it stands; nothing of the proposal. The
 //!    answer is kept for that message, `task.judged.<node>`, once.
 //! 2. **Evidence that the words are his and current**, computed from the
-//!    turn's admitted inputs ([`outside_admitted`]): from the opening of the
+//!    turn's admitted inputs ([`outside_since`]): from the opening of the
 //!    current exchange, every node is his marked message, Theseus's own reply
 //!    or call, or a result not marked as outside; and no piece the turn's view
-//!    admitted came from outside or from another person. Anything else, or
-//!    anything unreadable, counts as outside.
+//!    admitted came from outside or from another person, but for an exchange
+//!    that had ended before his message. Anything else, or anything unreadable,
+//!    counts as outside. **What was here before his message does not count**
+//!    (the owner, 2026-12-28): the words added are his own, whole, and the
+//!    judgment reads them and the task, never the conversation.
+//!    What older outside text can still sway is which task is named: the model
+//!    names it, and `addressed_task` is asked with the conversation beside the
+//!    message. So where there is such text ([`outside_admitted`]), the same
+//!    question is asked of every other live run of this conversation
+//!    ([`only_this`]), and unless each is surely `other` the card stays.
 //! 3. **A one-use receipt**, `task.receipt.<node>`: one judged message
 //!    authorises one change, to one task, once. It is claimed under a lock
 //!    keyed by the message, in the frame of the change, so a replay, a second task or a later
@@ -125,13 +133,7 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
         return;
     };
     let base = task.version;
-    let words = theseus_judge::builders::TaskWordsInput {
-        message,
-        title: task.title.clone(),
-        objective: task.objective.clone(),
-        acceptance: task.acceptance.clone(),
-        state: task.state.as_str().to_string(),
-    };
+    let words = words_of(&message, &task);
     let Some((j, clipped)) = judge
         .judge_task_words(tc.session_id, node, (&task.id, base), words)
         .await
@@ -145,6 +147,13 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
         _ if clipped => Operation::Clipped,
         (true, Some(a)) => operation_of(a),
         _ => Operation::Unsure,
+    };
+    // Older outside text may have chosen this task among several: his words must fit no other.
+    let operation = match operation.adds_as() {
+        Some(_) if swayable(tc) && !only_this(judge, tc, node, &message, &task.id).await => {
+            Operation::Unsure
+        }
+        _ => operation,
     };
     let kept = Judged {
         change: JudgedChange {
@@ -168,6 +177,64 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
     if let Err(e) = written {
         tracing::warn!(error = %format!("{e:#}"), "a task words judgment was not kept; the change keeps its card");
     }
+}
+
+/// What the judge reads: his message and one task, and nothing else.
+fn words_of(message: &str, task: &super::TaskRecord) -> theseus_judge::builders::TaskWordsInput {
+    theseus_judge::builders::TaskWordsInput {
+        message: message.into(),
+        title: task.title.clone(),
+        objective: task.objective.clone(),
+        acceptance: task.acceptance.clone(),
+        state: task.state.as_str().to_string(),
+    }
+}
+
+/// The most other live runs his message is read against: past it, which one he means is not settled here, and the card asks.
+const MOST_OTHERS: usize = 8;
+
+/// The conversation holds text from outside, from whenever it is: it may have swayed which task was named.
+fn swayable(tc: &TurnCtx<'_>) -> bool {
+    let ex = crate::exchange::exchange(tc.store, tc.turn_id);
+    outside_admitted(
+        tc.store,
+        tc.session_id,
+        tc.turn_id,
+        ex.ok().flatten().as_ref(),
+    )
+}
+
+/// His message, read alone, is surely no change to any other live run of this conversation (those `addressed_task` chose
+/// among). One that cannot be read, or that the judge did not surely answer `other` of, is not ruled out.
+async fn only_this(
+    judge: &JudgeService,
+    tc: &TurnCtx<'_>,
+    node: &str,
+    message: &str,
+    task: &str,
+) -> bool {
+    let Ok(runs) = tc.kernel.tasks(Some(tc.execution_id)) else {
+        return false;
+    };
+    let others: Vec<String> = (runs.iter().filter(|e| !e.state.is_terminal()))
+        .map(|e| super::of_session(&e.session_id))
+        .filter(|id| id != task)
+        .collect();
+    if others.len() > MOST_OTHERS {
+        return false;
+    }
+    let ruled_out = others.iter().map(|id| async move {
+        let Ok(Some(other)) = super::get(tc.store, id) else {
+            return false;
+        };
+        let words = words_of(message, &other);
+        let read = judge.judge_task_words(tc.session_id, node, (id, other.version), words);
+        matches!(read.await, Some((j, false)) if j.actionable()
+        && j.answer(crate::judge::task_words::CHANGE).is_some_and(|a| {
+            a.band.band == theseus_judge::Band::Act && a.ran() == Some("other")
+        }))
+    });
+    (futures_util::future::join_all(ruled_out).await.iter()).all(|out| *out)
 }
 
 /// His message and the one task the judge says it addresses, when the
@@ -212,53 +279,90 @@ fn asked_of(
 /// clock line) counts as outside too. Every view the turn was built from is
 /// read completely ([`outside_viewed`]). Anything that cannot be read counts
 /// as outside.
+///
+/// A change in his own words asks the narrower [`outside_since`]; this one says whether older text could have swayed which
+/// task was named ([`only_this`]).
 pub fn outside_admitted(
     store: &crate::store::Store,
     session: &str,
     turn: &str,
     ex: Option<&crate::exchange::Exchange>,
 ) -> bool {
-    let Some(ask) = ex.and_then(|e| e.ask.as_deref()) else {
+    let Some((nodes, from)) = read_from(store, session, ex) else {
         return true;
     };
-    let Ok(nodes) = strict_transcript(store, session) else {
+    nodes.iter().any(|n| foreign(store, n))
+        || nodes[from..].iter().any(|n| not_said_here(store, n))
+        || outside_viewed(store, turn, &nodes, None)
+}
+
+/// [`outside_admitted`], of what came since the message that opened the current exchange, for one use alone: his whole
+/// newest message added to a task (`words.rs`). What the conversation held before it does not count, nor does a view's
+/// piece of an exchange that had ended by then ([`ended_before`]); everything from it on counts as strictly as there, and
+/// so does anything, however old, that cannot be read. Counted from the exchange's opening and not from a later message of
+/// his in it, since a page read between the two is one this very turn read.
+pub fn outside_since(
+    store: &crate::store::Store,
+    session: &str,
+    turn: &str,
+    ex: Option<&crate::exchange::Exchange>,
+) -> bool {
+    let Some((nodes, from)) = read_from(store, session, ex) else {
         return true;
     };
-    let Some(from) = nodes.iter().position(|n| n.id == ask) else {
-        return true;
-    };
-    let his = |id: &str| {
-        matches!(crate::exchange::mark(store, id),
-            Ok(Some(m)) if m.in_person && m.person().as_deref() == Some(crate::exchange::OWNER))
-    };
-    let inherited = nodes.iter().any(|n| match &n.body {
+    let since = &nodes[from..];
+    (since.iter()).any(|n| foreign(store, n) || not_said_here(store, n))
+        || outside_viewed(store, turn, &nodes, Some(nodes[from].created_at_ms))
+}
+
+/// The transcript, read strictly, and where in it the current exchange opens; none where either cannot be read.
+fn read_from(
+    store: &crate::store::Store,
+    session: &str,
+    ex: Option<&crate::exchange::Exchange>,
+) -> Option<(Vec<crate::node::Node>, usize)> {
+    let ask = ex.and_then(|e| e.ask.as_deref())?;
+    let nodes = strict_transcript(store, session).ok()?;
+    let from = nodes.iter().position(|n| n.id == ask)?;
+    Some((nodes, from))
+}
+
+/// `node` carries the owner's mark, in person.
+fn his(store: &crate::store::Store, node: &str) -> bool {
+    matches!(crate::exchange::mark(store, node),
+        Ok(Some(m)) if m.in_person && m.person().as_deref() == Some(crate::exchange::OWNER))
+}
+
+/// `n`, wherever it stands in the transcript, came from outside or from anyone but the owner in person.
+fn foreign(store: &crate::store::Store, n: &crate::node::Node) -> bool {
+    match &n.body {
         Body::UserMessage { .. } => match n.origin {
-            Origin::Operator => !his(&n.id),
+            Origin::Operator => !his(store, &n.id),
             Origin::Harness => n.author.as_deref().is_some_and(|a| a.starts_with("task:")),
             _ => true,
         },
         Body::ToolResult { .. } => crate::external::is_outside(n),
         Body::AssistantMessage { .. } | Body::ToolCall { .. } | Body::Summary { .. } => false,
-        Body::Recall { items, .. } => items.iter().any(|i| !own_source(store, &i.node_id, &his)),
+        Body::Recall { items, .. } => items.iter().any(|i| !own_source(store, &i.node_id)),
         _ => true,
-    });
-    let outside_node = inherited
-        || nodes[from..].iter().any(|n| match &n.body {
-            Body::UserMessage { .. } => n.origin != Origin::Operator || !his(&n.id),
-            Body::AssistantMessage { .. } | Body::ToolCall { .. } | Body::ToolResult { .. } => {
-                false
-            }
-            _ => true,
-        });
-    outside_node || outside_viewed(store, turn, &nodes)
+    }
+}
+
+/// `n`, in the current exchange, is neither his message, nor Theseus's reply or call, nor a result.
+fn not_said_here(store: &crate::store::Store, n: &crate::node::Node) -> bool {
+    match &n.body {
+        Body::UserMessage { .. } => n.origin != Origin::Operator || !his(store, &n.id),
+        Body::AssistantMessage { .. } | Body::ToolCall { .. } | Body::ToolResult { .. } => false,
+        _ => true,
+    }
 }
 
 /// A source a recall showed: it reads, and it is his marked message,
 /// Theseus's own reply or call, or a result not marked as outside.
-fn own_source(store: &crate::store::Store, node: &str, his: &dyn Fn(&str) -> bool) -> bool {
+fn own_source(store: &crate::store::Store, node: &str) -> bool {
     match store.get_node(node) {
         Ok(Some((_, n))) => match &n.body {
-            Body::UserMessage { .. } => n.origin == Origin::Operator && his(&n.id),
+            Body::UserMessage { .. } => n.origin == Origin::Operator && his(store, &n.id),
             Body::AssistantMessage { .. } | Body::ToolCall { .. } => true,
             Body::ToolResult { .. } => !crate::external::is_outside(&n),
             _ => false,
@@ -374,8 +478,14 @@ pub fn tailed(store: &crate::store::Store, session: &str, turn: &str) -> bool {
 /// the view of every compilation of the turn's own replies that was
 /// assembled as a view, must read; a missing or corrupt one counts as
 /// outside. A turn of a place not set to `view` has no view, and its inputs
-/// are its transcript.
-fn outside_viewed(store: &crate::store::Store, turn: &str, nodes: &[crate::node::Node]) -> bool {
+/// are its transcript. With `before`, a piece of what had ended by then is not
+/// counted ([`ended_before`]).
+fn outside_viewed(
+    store: &crate::store::Store,
+    turn: &str,
+    nodes: &[crate::node::Node],
+    before: Option<u64>,
+) -> bool {
     use crate::view::record::{read, ViewOfTurn, SEP, VIEW_TURN_PREFIX};
     use crate::view::Author;
     let prefix = format!("{VIEW_TURN_PREFIX}{turn}{SEP}");
@@ -414,12 +524,37 @@ fn outside_viewed(store: &crate::store::Store, turn: &str, nodes: &[crate::node:
         }
     }
     wanted.iter().any(|c| match read(store, c) {
-        Ok(Some(v)) => v
-            .shown
-            .iter()
-            .any(|s| s.piece.marks.outside || s.piece.marks.author == Author::Other),
+        Ok(Some(v)) => v.shown.iter().any(|s| {
+            (s.piece.marks.outside || s.piece.marks.author == Author::Other)
+                && !before.is_some_and(|ms| ended_before(store, nodes, &s.piece.range, ms))
+        }),
         _ => true,
     })
+}
+
+/// Everything `range` shows was said and read by `ms`: it is exchanges, or a fold of them, whose newest had ended, with no
+/// outside result that came late to it. A task's card and a recalled note are read for the message, so never.
+fn ended_before(
+    store: &crate::store::Store,
+    nodes: &[crate::node::Node],
+    range: &crate::view::SourceRange,
+    ms: u64,
+) -> bool {
+    use crate::view::Space;
+    if !matches!(range.space, Space::Exchanges { .. } | Space::Folds { .. }) {
+        return false;
+    }
+    let turn = range.last.id.as_str();
+    let Ok(Some(ex)) = crate::exchange::exchange(store, turn) else {
+        return false;
+    };
+    // What came late to an exchange of this transcript stands in it after his message, and is counted there.
+    let of = |n: &crate::node::Node| n.turn_id.as_deref() == Some(turn);
+    ex.end_ms.is_some_and(|end| end <= ms)
+        && (nodes.iter().any(of)
+            || strict_transcript(store, &ex.session_id).is_ok_and(|nodes| {
+                !(nodes.iter()).any(|n| of(n) && n.created_at_ms > ms && foreign(store, n))
+            }))
 }
 
 /// Whether the ladder lets `pack`, the version of `task_words` that judged,

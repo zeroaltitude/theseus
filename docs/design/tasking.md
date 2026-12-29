@@ -303,9 +303,23 @@ label and decides nothing, but it is still asked for: a patch left empty by mist
 nothing.
 
 *What must hold.* The message carries his mark, in person, alone with Theseus, in the current exchange of this
-conversation, and is the newest; nothing from outside was admitted; it has changed no task yet; the call names the whole
+conversation, and is the newest; nothing from outside was read since that exchange opened; it has changed no task yet; the call names the whole
 id and the newest version and is not a task's own; and an independent judgment (`task_words.v2`), shown his message and
 the task and nothing of the call, says at its act bar (0.85) that the message is a change to this very task.
+
+*What was read before his message does not count* (the owner, 2026-12-28; `judged::outside_since`). A task's report or a web
+page earlier in the conversation used to keep the card for good, and a conversation that starts tasks holds a report of
+each. Now only what the turn reads from outside from the opening of the current exchange on keeps it: a page, a search, a
+task's answer, another person's words, a recalled note from outside, the card of a task that has read a page. An exchange
+the view shows counts unless it had ended before his message. What cannot be read counts, however old. This is for this
+one change alone; `judged::outside_admitted` still reads the whole conversation.
+
+*What older outside text can still sway* is which task is named: the model names it, and `addressed_task` is asked with the
+conversation beside his message. The judgment that decides is not shown the conversation, but words such as "also do the
+east side" can fit two tasks when read alone. So when the conversation holds outside text, the same question is asked of
+every other live run of this conversation (at most 8), and unless each is surely `other` the card asks. What is left: his
+words, read alone, surely fit the one live run named, and he meant something that is not a live run here. Then his own
+words are on the wrong task of his, he is told, and Undo takes them back.
 
 *What still asks.* A message about another task, or one the judgment is not sure of (a question, a forwarded or pasted
 instruction); any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it
