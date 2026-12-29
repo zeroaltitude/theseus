@@ -40,6 +40,14 @@ your own DM counts on its own** — it is your surface, and the core checks that
 | `/wakes` | This place's pending wakes: when each is due, and its note |
 | "Make this a task" | A message command: turn the message you right-click into a task |
 
+## What you write while Theseus is away
+
+When Theseus is back after a restart or an outage, he reads what was written to him meanwhile, in your direct messages and in
+every bound channel, and answers it: nothing needs to be sent twice. Several messages in a row get one answer, under the last of
+them. He goes back at most a day and at most 50 messages in a place, and says there when he left some out. A button pressed or a
+slash command typed while he is away is not kept by Discord, which says at once that it failed: press it again when he is back, the
+card still works. How: [`design/missed-messages.md`](design/missed-messages.md).
+
 ## What is coming
 
 | command | what it does |

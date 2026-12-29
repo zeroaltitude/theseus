@@ -139,6 +139,13 @@ pub struct TurnSubmitParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub deadline_secs: Option<u64>,
+    /// The surface's own ids of the messages this input is made of, oldest
+    /// first (a Discord message's id): each is marked as taken in with the
+    /// input's node, so a message read again from the surface after a restart
+    /// never runs twice. Read from the Discord binding alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<String>>"))]
+    pub messages: Vec<String>,
 }
 
 #[cfg(test)]

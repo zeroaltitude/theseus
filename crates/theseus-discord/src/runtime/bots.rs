@@ -318,6 +318,8 @@ mod tests {
             reply_unheld: None,
             task: None,
             bot,
+            missed: false,
+            receipt: Default::default(),
         }
     }
 
@@ -430,7 +432,8 @@ mod tests {
             "components": [],
             "message_reference": {"type": 0, "message_id": "777", "channel_id": "50"}}))
         .unwrap();
-        assert!(shared.answers_question(&m), "the reply is an answer");
+        let taken = shared.answers_question(&m, &mut Default::default());
+        assert!(taken, "the reply is an answer");
         shared.clone().on_message(&m);
         assert_eq!(
             shared.bots.count(50, 1),

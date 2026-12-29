@@ -80,7 +80,7 @@ pub(super) fn message(shared: &Arc<Shared>, m: &twilight_model::channel::Message
     let (s, m) = (shared.clone(), m.clone());
     tokio::spawn(async move {
         s.know_made_place(channel, guild).await;
-        if !s.heard(&m) {
+        if !s.heard(&m, false, &mut Default::default()) {
             let close = super::task_words::asks_to_close(&m.content);
             s.point_on(channel, close).await;
         }

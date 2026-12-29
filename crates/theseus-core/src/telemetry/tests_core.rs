@@ -75,6 +75,7 @@ async fn submit(core: &Arc<crate::Core>, input: &str) -> theseus_protocol::Respo
         route_at_ms: None,
         deadline_secs: None,
         via: None,
+        messages: vec![],
     };
     let mut line =
         serde_json::to_string(&Request::new(Id::Num(1), method::TURN_SUBMIT, params)).unwrap();

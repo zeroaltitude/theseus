@@ -426,6 +426,9 @@ pub struct EventSink {
     /// This submission's owner's mark (issue 44): made where its live proof
     /// is, and written beside the node it becomes, never matched by text.
     pub arrival: Option<Box<crate::exchange::OwnerMark>>,
+    /// The ids of the surface's messages this submission is made of
+    /// (`crate::taken`), marked as taken in the frame of the node it becomes.
+    pub messages: Vec<String>,
 }
 
 impl EventSink {
@@ -439,7 +442,14 @@ impl EventSink {
             owner_prompt: false,
             agent: None,
             arrival: None,
+            messages: Vec::new(),
         }
+    }
+
+    /// The sink of a submission made of the surface's `messages`.
+    pub fn with_messages(mut self, messages: Vec<String>) -> Self {
+        self.messages = messages;
+        self
     }
 
     /// The sink of a submission whose mark is `arrival`.

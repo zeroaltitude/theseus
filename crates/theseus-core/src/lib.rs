@@ -170,6 +170,7 @@ pub mod sudo;
 pub mod surface;
 pub mod sweep;
 pub mod sweep_notice;
+pub mod taken;
 pub mod task;
 mod task_card;
 pub mod task_fan_out;

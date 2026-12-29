@@ -110,6 +110,7 @@ pub async fn ask(
         route_at_ms: a.route_at_ms,
         deadline_secs: a.deadline,
         via: Some("ask".into()),
+        messages: vec![],
     })?;
     let follow_for = spawned.then_some(a.follow_for);
     let shown = (a.thinking, a.trace, a.planning);

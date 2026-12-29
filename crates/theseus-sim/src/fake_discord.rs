@@ -60,6 +60,7 @@ mod emojis;
 mod events;
 mod forge;
 mod forums;
+mod listing;
 mod overwrites;
 mod reactions;
 mod threads;
@@ -113,7 +114,7 @@ impl Mode {
 }
 
 /// A message as the fake keeps it.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Default, Clone, Serialize)]
 pub struct Msg {
     pub id: String,
     pub channel: String,
@@ -133,6 +134,15 @@ pub struct Msg {
     /// Who wrote it: the bot, or the user who typed it (`say`), or the webhook
     /// (its id) that sent it.
     pub author: String,
+    /// The name of the user who typed it (`say`); empty for every other message.
+    #[serde(default)]
+    pub name: String,
+    /// It was typed by another bot (`say_bot`).
+    #[serde(default)]
+    pub by_bot: bool,
+    /// The files a user sent with it, as the gateway's payload names them.
+    #[serde(skip)]
+    pub attachments: Value,
     /// The name a webhook's message was sent under (theseus-sjzm); none for
     /// every other message.
     #[serde(default)]
@@ -568,6 +578,11 @@ struct State {
     drop_held: usize,
     /// Listing a channel's messages answers 503 (`fail_message_lists`).
     fail_message_lists: bool,
+    /// The same with 403, as for a bot that may not read the history.
+    refuse_message_lists: bool,
+    /// Opening a DM answers 503 (`fail_dm_opens`), and how often it did.
+    fail_dm_opens: bool,
+    failed_dm_opens: usize,
     /// Where a forum post's create waits (`hold_thread_creates`), and how many
     /// creates wait there now.
     thread_hold: Option<threads::HoldAt>,
@@ -794,6 +809,29 @@ impl FakeDiscord {
         self.state.lock().unwrap().fail_message_lists = on;
     }
 
+    /// While `on`, that read answers 403: the bot may not read the history.
+    pub fn refuse_message_lists(&self, on: bool) {
+        self.state.lock().unwrap().refuse_message_lists = on;
+    }
+
+    /// While `on`, a DM's channel is not to be had (503).
+    pub fn fail_dm_opens(&self, on: bool) {
+        self.state.lock().unwrap().fail_dm_opens = on;
+    }
+
+    /// Whether this request opens a DM and is refused, counted.
+    fn withholds_dm(&self, segs: &[&str]) -> bool {
+        let mut st = self.state.lock().unwrap();
+        let refused = st.fail_dm_opens && segs == ["users", "@me", "channels"];
+        st.failed_dm_opens += usize::from(refused);
+        refused
+    }
+
+    /// How often a DM's channel was asked for and not given.
+    pub fn failed_dm_opens(&self) -> usize {
+        self.state.lock().unwrap().failed_dm_opens
+    }
+
     /// How many message creates wait at that hold now.
     pub fn held_message_creates(&self) -> usize {
         self.state.lock().unwrap().drop_held
@@ -953,22 +991,49 @@ impl FakeDiscord {
     /// it, and kept with the channel's messages. Its id, or why it could
     /// not be sent.
     pub fn say(&self, t: &Typed<'_>) -> Result<String, String> {
-        self.say_to(t, None, false)
+        self.say_to(t, None, false, true)
     }
 
     /// `say`, as a reply to the message `reply_to` (theseus-sjzm): the
     /// gateway's payload carries the message reference, as Discord's does.
     pub fn say_reply(&self, t: &Typed<'_>, reply_to: &str) -> Result<String, String> {
-        self.say_to(t, Some(reply_to), false)
+        self.say_to(t, Some(reply_to), false, true)
     }
 
     /// `say` or `say_reply` by a bot account (issue 76): the gateway's author
     /// carries `bot: true`, as Discord's does for another bot's message.
     pub fn say_bot(&self, t: &Typed<'_>, reply_to: Option<&str>) -> Result<String, String> {
-        self.say_to(t, reply_to, true)
+        self.say_to(t, reply_to, true, true)
     }
 
-    fn say_to(&self, t: &Typed<'_>, reply_to: Option<&str>, bot: bool) -> Result<String, String> {
+    /// `say`, `say_reply` or `say_bot` while the bot does not listen (build
+    /// 313): the message stands in the channel, as `GET
+    /// /channels/<id>/messages` answers it, and no gateway carries it. It was
+    /// written `ago_ms` before now. Its id.
+    pub fn say_unheard(
+        &self,
+        t: &Typed<'_>,
+        reply_to: Option<&str>,
+        bot: bool,
+        ago_ms: u64,
+    ) -> String {
+        let id = self
+            .say_to(t, reply_to, bot, false)
+            .expect("a gateway is served");
+        let mut st = self.state.lock().unwrap();
+        if let Some(m) = st.messages.iter_mut().find(|m| m.id == id) {
+            m.created_ms = m.created_ms.saturating_sub(ago_ms);
+        }
+        id
+    }
+
+    fn say_to(
+        &self,
+        t: &Typed<'_>,
+        reply_to: Option<&str>,
+        bot: bool,
+        heard: bool,
+    ) -> Result<String, String> {
         let gw = self.gateway.get().ok_or("the fake serves no gateway")?;
         let file = match t.file {
             Some(p) => Some((
@@ -998,6 +1063,9 @@ impl FakeDiscord {
             st.next_id += 1;
             let id = st.next_id;
             st.messages.push(Msg {
+                name: t.name.to_string(),
+                by_bot: bot,
+                attachments: json!([]),
                 id: id.to_string(),
                 channel: at.channel.to_string(),
                 content: t.content.to_string(),
@@ -1042,13 +1110,13 @@ impl FakeDiscord {
             let url = format!("http://{}/{path}", self.addr);
             d["attachments"] = json!([{"id": (id + 1_000_000).to_string(), "filename": name,
                 "size": bytes.len(), "url": url, "proxy_url": url, "content_type": kind}]);
-            self.state
-                .lock()
-                .unwrap()
-                .files
-                .insert(path, (kind.to_string(), bytes));
+            let mut st = self.state.lock().unwrap();
+            st.files.insert(path, (kind.to_string(), bytes));
+            if let Some(m) = st.messages.iter_mut().find(|m| m.id == id.to_string()) {
+                m.attachments = d["attachments"].clone();
+            }
         }
-        if !gw.dispatch("MESSAGE_CREATE", d) {
+        if heard && !gw.dispatch("MESSAGE_CREATE", d) {
             return Err("no client is connected to the gateway".into());
         }
         Ok(id.to_string())
@@ -1363,7 +1431,7 @@ impl FakeDiscord {
         if delay > 0 {
             std::thread::sleep(Duration::from_millis(delay));
         }
-        if mode == Mode::Fail {
+        if mode == Mode::Fail || self.withholds_dm(&segs) {
             self.record(seen(&method, &path, "failed"));
             return reply(
                 stream,
@@ -1427,7 +1495,7 @@ impl FakeDiscord {
             }
             ("PUT", ["channels", c, "voice-status"]) => self.voice_status(stream, c, &body),
             ("GET", ["channels", c, "messages", "pins"]) => self.pins(stream, route, c),
-            ("GET", ["channels", c, "messages"]) => self.messages_list(stream, route, c),
+            ("GET", ["channels", c, "messages"]) => self.messages_list(stream, route, c, &full),
             ("GET", ["channels", c, "messages", m]) => self.message_read(stream, route, c, m),
             _ => {
                 self.record(seen(&method, route, "unknown"));
@@ -1536,11 +1604,10 @@ impl FakeDiscord {
                         created_ms: now,
                         allowed_mentions: allowed,
                         author: BOT_ID.to_string(),
-                        hook: None,
                         buttons: buttons(&body["components"]),
                         components_json: body["components"].clone(),
-                        pinned: false,
                         flags: body["flags"].as_u64().unwrap_or(0),
+                        ..Msg::default()
                     };
                     st.messages.push(m.clone());
                     (m, "created")
@@ -1661,32 +1728,6 @@ impl FakeDiscord {
             .map(|m| json!({"pinned_at": "2026-09-30T00:00:00.000000+00:00", "message": message_json(m)}))
             .collect();
         reply(stream, 200, &json!({"items": items, "has_more": false}))
-    }
-
-    /// `GET /channels/<c>/messages`: the channel's newest 100 messages, newest
-    /// first (`before`, `after` and `around` are not honoured).
-    fn messages_list(&self, stream: TcpStream, route: &str, channel: &str) -> std::io::Result<()> {
-        if self.state.lock().unwrap().fail_message_lists {
-            self.record(seen("GET", route, "failed"));
-            return reply(
-                stream,
-                503,
-                &json!({"message": "Service Unavailable (fake)", "code": 0}),
-            );
-        }
-        self.record(seen("GET", route, "read"));
-        let items: Vec<Value> = self
-            .state
-            .lock()
-            .unwrap()
-            .messages
-            .iter()
-            .rev()
-            .filter(|m| m.channel == channel)
-            .take(100)
-            .map(message_json)
-            .collect();
-        reply(stream, 200, &Value::Array(items))
     }
 
     /// `GET /channels/<c>/messages/<m>`: the message, or 404.
@@ -2104,9 +2145,8 @@ impl FakeDiscord {
                     versions: vec![content.clone()],
                     buttons: buttons(&data["components"]),
                     components_json: data["components"].clone(),
-                    pinned: false,
                     flags: data["flags"].as_u64().unwrap_or(0),
-                    hook: None,
+                    ..Msg::default()
                 };
                 if let Some(i) = interaction {
                     st.ephemerals.insert(i.to_string(), m);
@@ -2317,21 +2357,28 @@ fn message_json(m: &Msg) -> Value {
         .iter()
         .map(|id| json!({"id": id, "username": format!("user-{id}"), "discriminator": "0000", "avatar": null, "bot": false, "public_flags": 0}))
         .collect();
-    let bot = m.author == BOT_ID.to_string() || m.hook.is_some();
+    let ours = m.author == BOT_ID.to_string() || m.hook.is_some();
+    let bot = ours || m.by_bot;
     let name = match &m.hook {
         Some(h) => h.clone(),
+        None if !m.name.is_empty() => m.name.clone(),
         None if bot => "Theseus (fake)".to_string(),
         None => format!("user-{}", m.author),
     };
-    json!({
+    let mut j = json!({
         "id": m.id, "channel_id": m.channel, "content": m.content,
         "author": {"id": m.author, "username": name, "discriminator": "0000", "bot": bot},
         "webhook_id": m.hook.as_ref().map(|_| m.author.clone()),
-        "timestamp": "2026-09-30T00:00:00.000000+00:00", "edited_timestamp": null, "tts": false,
-        "mention_everyone": false, "mentions": mentions, "mention_roles": [], "attachments": [], "embeds": [],
+        "timestamp": listing::written_at(m.created_ms), "edited_timestamp": null, "tts": false,
+        "mention_everyone": false, "mentions": mentions, "mention_roles": [], "attachments": m.attachments.as_array().cloned().unwrap_or_default(), "embeds": [],
         "pinned": m.pinned, "type": 0, "nonce": m.nonce, "flags": m.flags,
         "components": if m.components_json.is_array() { m.components_json.clone() } else { json!([]) },
-    })
+    });
+    if let Some(to) = &m.reply_to {
+        j["type"] = json!(19);
+        j["message_reference"] = json!({"type": 0, "message_id": to, "channel_id": m.channel});
+    }
+    j
 }
 
 /// A file's bytes, as a CDN answers them (theseus-c9l6).

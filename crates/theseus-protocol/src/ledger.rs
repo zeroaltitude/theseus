@@ -120,6 +120,7 @@ ledger_kinds! {
     DiscordLabel = "discord.label",
     DiscordMessageIn = "discord.message.in",
     DiscordMessageOut = "discord.message.out",
+    DiscordMissed = "discord.missed",
     DiscordReady = "discord.ready",
     DiscordTighten = "discord.tighten",
     DiskBelowFloor = "disk.below_floor",

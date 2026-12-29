@@ -48,6 +48,7 @@ fn say(core: &Arc<Core>, place: &str, author_id: &str, author: &str, id: &str, t
         message_id: id,
         text,
         link: Some(format!("https://discord.com/channels/1/777/{id}")),
+        written_ms: None,
     });
 }
 

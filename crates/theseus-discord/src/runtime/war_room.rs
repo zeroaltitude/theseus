@@ -340,6 +340,8 @@ mod exit_tests_r4 {
             reply_unheld: None,
             task: None,
             bot: false,
+            missed: false,
+            receipt: Default::default(),
         };
         assert!(place.comment_on(&mut m, &made, "reef"));
         let text = core

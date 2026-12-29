@@ -112,4 +112,11 @@ route_at_ms?: number,
  * check reads the share used (theseus-2uy56). Kept in memory for the
  * session until it passes. Absent: no deadline, as before.
  */
-deadline_secs?: number, };
+deadline_secs?: number, 
+/**
+ * The surface's own ids of the messages this input is made of, oldest
+ * first (a Discord message's id): each is marked as taken in with the
+ * input's node, so a message read again from the surface after a restart
+ * never runs twice. Read from the Discord binding alone.
+ */
+messages?: Array<string>, };
