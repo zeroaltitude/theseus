@@ -363,8 +363,8 @@ export default function Ops() {
     const k = (e: KeyboardEvent) => {
       // ⌘A and ctrl+a pick everything shown on the Graph and the Board; any other chord is the browser's.
       if (e.altKey || ((e.metaKey || e.ctrlKey) && (keyName(e) !== 'mod+a' || !live.current.picks))) return
-      const at = e.target as HTMLElement | null
-      if (typingIn(at) || at?.closest?.('[data-own-keys]')) return // a form that asks once more has them too
+      if (typingIn(e.target as HTMLElement | null)) return
+      if ((e.target as HTMLElement | null)?.closest?.('[data-own-keys]')) return // a form that asks once more has the keys
       const { handlers: h, ctxs: c, focusItem: fi, keysOpen: ko, modal: mo } = live.current
       if (mo) return // a sheet or a menu has the keys
       if (ko && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); h.keys('?'); return }
