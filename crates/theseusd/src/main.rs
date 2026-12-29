@@ -768,6 +768,11 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     // takes it at once. Not before the copy's check: an exec of this image
     // would lose a signal already taken.
     let signals = Signals::register()?;
+    // Before any job can start: one born outside its group stays outside.
+    theseus_core::cgroup::ready_group_at_start(
+        cfg.tools.job_pids_max,
+        cfg.tools.jobs_memory_percent,
+    );
     // Records `providers`, `kernel`, and `core`, one after another.
     let core = Core::new(cfg, secrets, store, startup.clone(), gate)?;
     let _ = CORE.set(Arc::downgrade(&core));
@@ -1602,7 +1607,12 @@ async fn after_serving(
     core.mcp.start();
     // The daemon's own cgroup, readied for its jobs if systemd delegated it
     // (theseus-a5nv): asked once, as late after serving as the tender starts.
-    theseus_core::cgroup::find_after_serving(core.startup_log.clone(), core.cfg.tools.job_pids_max);
+    let tools = &core.cfg.tools;
+    theseus_core::cgroup::find_after_serving(
+        core.startup_log.clone(),
+        tools.job_pids_max,
+        tools.jobs_memory_percent,
+    );
     // The harness loop (heartbeat reconciler, wrapper notify socket) and the
     // driver (continuation turns: job results, confirms, restarts). Both
     // write to the disk at once, and a write beside the socket's `bind` can

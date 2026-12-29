@@ -605,6 +605,11 @@ pub struct ToolsConfig {
     /// cgroup is delegated: its processes and threads at once. 0: no cap.
     #[serde(default = "default_job_pids_max")]
     pub job_pids_max: u64,
+    /// How much of this machine's memory all jobs together may have, in percent
+    /// (build 313), where the daemon's unit keeps them in a group of their own
+    /// (`DelegateSubgroup=`). 0: no bound.
+    #[serde(default = "default_jobs_memory_percent")]
+    pub jobs_memory_percent: u64,
     /// `[tools] max_jobs` (theseus-v6bd): the most jobs that may be in
     /// flight at once, over the whole daemon. A call that would pass it is
     /// **refused with a named reason, never queued** (the owner,
@@ -695,6 +700,11 @@ fn default_pdf_page_images() -> bool {
 }
 fn default_job_pids_max() -> u64 {
     theseus_kernel::cgroup::DEFAULT_PIDS_MAX
+}
+/// A fifth of the machine stays for the daemon, what it keeps of its store in
+/// the page cache, and everything else that runs.
+fn default_jobs_memory_percent() -> u64 {
+    80
 }
 /// `[tools] max_jobs` (theseus-v6bd). 200 is the number the row was written
 /// against ("a configured cap refuses the 201st"), and it is far above
@@ -832,6 +842,7 @@ impl Default for ToolsConfig {
             path_prepend: Vec::new(),
             job_output_max_bytes: default_job_output_max_bytes(),
             job_pids_max: default_job_pids_max(),
+            jobs_memory_percent: default_jobs_memory_percent(),
             max_jobs: default_max_jobs(),
             pdf_page_images: default_pdf_page_images(),
             outputs_keep_days: outputs::keep_days(),
@@ -1858,6 +1869,13 @@ impl Config {
                 "tools.job_output_max_bytes = {} is under {MIN_JOB_OUTPUT_MAX_BYTES}: a job's output \
                  file keeps at least a page",
                 self.tools.job_output_max_bytes
+            );
+        }
+        if self.tools.jobs_memory_percent > 100 {
+            anyhow::bail!(
+                "tools.jobs_memory_percent = {} is over 100: it is a part of this machine's memory \
+                 (0: no bound)",
+                self.tools.jobs_memory_percent
             );
         }
         self.sandbox.validate()?;

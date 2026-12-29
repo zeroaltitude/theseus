@@ -35,7 +35,9 @@ mod view;
 pub use init::init_main;
 pub use report::{Exit, Lowered, Scratch, Started};
 pub use residue::{Residue, Stopped, LOOKS, SLICE};
-pub use spawn::{refusal, refused_here, spawn, SandboxChild, SpawnError, Stdio, ROOT_REFUSED};
+pub use spawn::{
+    refusal, refused_here, spawn, spawn_placed, SandboxChild, SpawnError, Stdio, ROOT_REFUSED,
+};
 pub use spec::{Facilities, Init, Limits, Spec, HOSTNAME, INIT_ROLE};
 pub use view::{DEVICES, MORE_DEVICES};
 

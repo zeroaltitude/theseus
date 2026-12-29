@@ -286,7 +286,7 @@ fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, 
 
 /// Why a run that ended is no answer of the command's, or none: its limit's words, the daemon's
 /// stop, or the signal that ended it.
-fn failure(e: &Ended, patience: &Patience) -> Option<String> {
+fn failure(e: &Ended, patience: &Patience, run: &Run) -> Option<String> {
     if let Some(left) = &e.left {
         return Some(format!("the run did not end whole: {left}"));
     }
@@ -295,6 +295,13 @@ fn failure(e: &Ended, patience: &Patience) -> Option<String> {
     }
     if e.how.starts_with("stopped") {
         return Some(e.how.clone());
+    }
+    // A command the kernel took processes from for memory says nothing of what it was asked: a gate it
+    // reddened is not red.
+    let oom = run.cg.as_ref().map_or(0, crate::cgroup::Job::oom_kills);
+    if oom > 0 && e.code != Some(0) {
+        let max = crate::cgroup::ready_jobs().and_then(crate::cgroup::memory_max);
+        return Some(crate::cgroup::out_of_memory(oom, max));
     }
     e.signal.map(|s| format!("ended by signal {s}"))
 }
@@ -407,7 +414,7 @@ pub fn run_logged(
         Ok(e) => Logged {
             code: e.code,
             timed_out: e.cut.is_some(),
-            failed: failure(&e, &patience),
+            failed: failure(&e, &patience, &owned),
             ran_past_limit_ms: detail
                 .pointer("/ran_past_limit_ms/noticed_at_ms")
                 .and_then(|v| v.as_u64()),
@@ -494,7 +501,7 @@ pub fn run_with(
             code: e.code,
             stdout,
             stderr,
-            failed: failure(&e, &patience),
+            failed: failure(&e, &patience, &owned),
         },
     };
     (run, kept)

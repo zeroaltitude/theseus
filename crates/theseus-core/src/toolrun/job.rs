@@ -188,6 +188,25 @@ fn cap_line(detail: &Value) -> Option<String> {
     ))
 }
 
+/// The kernel killed processes of it for memory (build 313): the bound on all
+/// jobs together was met, and what it did may have failed for that alone.
+fn memory_line(detail: &Value) -> Option<String> {
+    if let Some(why) = detail.get("group_error").and_then(Value::as_str) {
+        return Some(format!(
+            "[it ran outside the group of all jobs ({why}): its memory had no bound]\n"
+        ));
+    }
+    let n = detail
+        .get("oom_kills")
+        .and_then(Value::as_u64)
+        .filter(|n| *n > 0)?;
+    let max = detail.get("jobs_memory_max").and_then(Value::as_u64);
+    Some(format!(
+        "[{}]\n",
+        theseus_kernel::cgroup::out_of_memory(n, max)
+    ))
+}
+
 pub(super) fn read_result_file(path: Option<&str>) -> Tail {
     let Some(p) = path else {
         return Tail::default();
@@ -1416,8 +1435,9 @@ impl ToolRuntime {
             _ => header,
         };
         let header = format!(
-            "{header}{}{}{}",
+            "{header}{}{}{}{}",
             cap_line(&detail).unwrap_or_default(),
+            memory_line(&detail).unwrap_or_default(),
             super::not_started::uncapped(&detail).unwrap_or_default(),
             beside::line(
                 &a.execution_id,
@@ -1710,6 +1730,26 @@ mod tests {
                  what it did may have failed for that]\n"
             )
         );
+    }
+
+    /// A job the kernel took processes from for memory says so, what the bound
+    /// is and which setting it is, and that the fault may not be its own.
+    #[test]
+    fn a_job_killed_for_memory_says_so() {
+        assert_eq!(memory_line(&json!({"cpu_us": 5})), None);
+        assert_eq!(
+            memory_line(&json!({"oom_kills": 1, "jobs_memory_max": 107_374_182_400_u64}))
+                .as_deref(),
+            Some(
+                "[memory ran out (all jobs together get at most 100.0 GB, [tools] \
+                 jobs_memory_percent), and the kernel killed one of its processes: what it did may \
+                 have failed for that and for nothing of its own. Run it again with less at once]\n"
+            )
+        );
+        let two = memory_line(&json!({"oom_kills": 2})).unwrap();
+        assert!(two.contains("killed 2 of its processes"), "{two}");
+        let out = memory_line(&json!({"group_error": "No space left"})).unwrap();
+        assert!(out.contains("its memory had no bound"), "{out}");
     }
 
     #[test]
