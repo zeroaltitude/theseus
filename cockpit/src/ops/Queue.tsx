@@ -117,6 +117,7 @@ export function Answers({ i, whole, note, onNote, past, said }: { /** the answer
   const b = (verb: Verb | ButtonAct, a: Answer, tone: 'ok' | 'wait' | 'fault' | 'live', label: ReactNode, title?: string) =>
     answerOf(i, a) ? <ActBtn key={`${verb}:${a.verb}:${'n' in a ? a.n : ''}${'key' in a ? a.key : ''}`} verb={verb} on={on} tone={tone} busy={busy === `${i.key}:${a.verb}`} onClick={() => send(verb, a)} title={title}>{label}</ActBtn> : null
   const choices = i.view?.question?.choices ?? []
+  const stop = noOf(i)
   return (
     <div className="mt-2 flex flex-col gap-1.5">
       {i.proposal && <div className="text-[11.5px] text-think">{changeWords(i.proposal.record)}</div>}
@@ -124,7 +125,7 @@ export function Answers({ i, whole, note, onNote, past, said }: { /** the answer
         {(i.confirm || i.proposal) && i.kind !== 'question' && <>
           {b('approve', { verb: 'approve' }, 'ok', <>y · {i.confirm?.budget ? i.confirm.options?.[0]?.label ?? 'Reset' : i.confirm?.change || i.proposal ? 'Accept' : 'Approve'}</>)}
           {i.confirm && grantKey(i.confirm) && b('grant', { verb: 'grant' }, 'ok', <>{grantKey(i.confirm)} · {i.confirm.grant_offer!.words}</>)}
-          {note === null ? <ActBtn verb="decline" on={on} tone="fault" onClick={() => onNote({ key: i.key, text: '' })} title={noOf(i) ? noOf(i)!.effect : 'decline, with a note the model sees'}>n · {noOf(i)?.label ?? 'Decline'}…</ActBtn> : null}
+          {note === null ? <ActBtn verb="decline" on={on} tone="fault" onClick={() => onNote({ key: i.key, text: '' })} title={stop ? stop.effect : 'decline, with a note the model sees'}>n · {stop?.label ?? 'Decline'}…</ActBtn> : null}
         </>}
         {choices.slice(0, 6).map((c, n) => b('choice', { verb: 'choice', n: n + 1 }, 'live', <>{n + 1} · {c}</>))}
         {i.kind === 'question' && !wholeCardOnly(i) && note === null && <ActBtn verb="choice" on={on} tone="live" onClick={() => onNote({ key: i.key, text: '' })}>Something else…</ActBtn>}
@@ -132,7 +133,15 @@ export function Answers({ i, whole, note, onNote, past, said }: { /** the answer
         {said !== 'dismiss' && b('dismiss', { verb: 'dismiss' }, 'fault', 'd · Dismiss')}
         {i.kind === 'failure' && i.sessionId && <Link to={`/session/${i.sessionId}`} className="self-center text-[11.5px] text-live hover:underline">o · open</Link>}
       </div>
-      {note !== null && (
+      {note !== null && stop && (
+        // Its No takes no note and ends the task, so it is asked as that.
+        <form className="flex flex-wrap items-center gap-1.5" data-testid="stop-form" onSubmit={(e) => { e.preventDefault(); send('decline', { verb: 'decline' }) }} data-own-keys="" onKeyDown={(e) => { if (e.key === 'Escape') onNote(null) }}>
+          <span className="text-[11.5px] text-ink">{stop.label} it? {stop.effect.charAt(0).toUpperCase() + stop.effect.slice(1)}.</span>
+          <button type="submit" autoFocus disabled={!on('decline') || busy !== null} className="rounded-md px-2 py-1 text-[11.5px] font-medium text-fault ring-1 ring-fault/40 disabled:opacity-50">{stop.label}</button>
+          <button type="button" onClick={() => onNote(null)} className="rounded-md px-2 py-1 text-[11.5px] text-ink-dim ring-1 ring-line">Leave it waiting</button>
+        </form>
+      )}
+      {note !== null && !stop && (
         <form className="flex gap-1.5" onSubmit={(e) => { e.preventDefault(); send(i.kind === 'question' ? 'choice' : 'decline', i.kind === 'question' ? { verb: 'choice', n: 0, note } : { verb: 'decline', note }) }}>
           <input autoFocus value={note} onChange={(e) => onNote({ key: i.key, text: e.target.value })} onKeyDown={(e) => { if (e.key === 'Escape') onNote(null) }}
             placeholder={i.kind === 'question' ? 'your answer, in words' : 'note (optional; the model sees it)'} aria-label="note"

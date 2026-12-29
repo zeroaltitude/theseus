@@ -146,6 +146,33 @@ test('the full Operations page draws the suggested button too, first and marked'
   assert.match(await text('[data-testid="needs-why"] .nw-press'), /^Suggested/)
 }))
 
+test('Stop on a task\u2019s raise says that the task ends, and is sent by a second press alone, by the mouse and by the keys', { skip }, async () => {
+  const c = { ...confirm('act_b', { tool: 'budget.reset', budget: { spent_usd: 4.8, limit_usd: 5, needed_usd: 0.35, lifetime_usd: 9, go_on_usd: 12 } }), expires_at_ms: 0, options: [
+    { id: 'go_on', label: 'Go on', style: 'primary', takes_note: false, effect: 'it may spend up to $12.00, and the call runs' }, { id: 'stop', label: 'Stop', style: 'danger', takes_note: false, effect: 'the task ends' }] } as ReturnType<typeof confirm>
+  for (const by of ['mouse', 'keys']) {
+    const w = made(Date.now(), whyEach)
+    w.confirms = [c]
+    w.needs.act_b = NEEDS.budget_raise
+    s = await standIn(DIST, answersOf(w))
+    try {
+      await b.size(1440, 900, false)
+      await b.go(`http://127.0.0.1:${s.port}/ops?sel=q:act_b`, '[data-verb="decline"]')
+      if (by === 'mouse') await b.eval(`document.querySelector('[data-verb="decline"]').click()`)
+      else await b.key('n')
+      await b.until(`document.querySelector('[data-testid="stop-form"]')`)
+      const form = await text('[data-testid="stop-form"]')
+      assert.match(form, /The task ends\.\s+Stop\s+Leave it waiting/)
+      assert.doesNotMatch(form, /Decline|note/i)
+      assert.equal(await b.eval<number>(`document.querySelectorAll('input[aria-label="note"]').length`), 0)
+      assert.deepEqual(sent(), [], 'nothing is sent by the first press')
+      if (by === 'mouse') await b.eval(`document.querySelector('[data-testid="stop-form"] [type="submit"]').click()`)
+      else await b.enter()
+      await b.until(`!document.querySelector('[data-testid="stop-form"]')`)
+      assert.deepEqual(sent(), [['work.answer', { question_id: 'act_b', option: 'stop' }]])
+    } finally { await s.close() }
+  }
+})
+
 test('a failure is dismissed by the suggested button', { skip }, () => on('/?sel=f:exe_fell', '[data-testid="needs-why"]', async () => {
   assert.ok((await text('[data-testid="needs-why"]')).includes(NEEDS.failed.why))
   await press('Dismiss')

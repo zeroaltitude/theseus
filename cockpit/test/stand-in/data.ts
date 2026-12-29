@@ -1,7 +1,7 @@
 // A made-up Theseus to look at (GitHub issue 158): invented projects, tasks, a panel and conversations, in the wire
 // types' own shapes, all at times relative to `now`. Nothing here is from anyone's store. `server.ts` answers with it.
 import { readFileSync } from 'node:fs'
-import type { Habit, NeedsReason, PanelPart, PlanChange, PlanMore, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import type { ConfirmRequest, Habit, NeedsReason, PanelPart, PlanChange, PlanMore, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
 import { stagesOf } from './plans.ts'
 import { shelved } from '../shelve.ts'
 
@@ -9,7 +9,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { /** why each thing that waits for him does (`task.list`'s `needs`) */ needs: Record<string, NeedsReason>; /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** the questions that wait */ confirms?: ConfirmRequest[]; /** why each thing that waits for him does (`task.list`'s `needs`) */ needs: Record<string, NeedsReason>; /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {

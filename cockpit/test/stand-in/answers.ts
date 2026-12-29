@@ -81,7 +81,8 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'executions.watch': return { ...zero, executions }
       case 'execution.list': return { executions }
       case 'narrative.watch': return { lines: [] }
-      case 'confirm.list': return { confirms: [] }
+      case 'confirm.list': return { confirms: w.confirms ?? [] }
+      case 'work.answer': w.confirms = (w.confirms ?? []).filter((c) => c.correlation_id !== p.question_id); return {}
       case 'session.list': return { sessions: Array.isArray(p.ids) ? w.sessions.filter((s) => (p.ids as string[]).includes(s.session_id)) : w.sessions }
       case 'health': return healthOf(now, rows.length, w.sessions)
       case 'ledger.tail': {
