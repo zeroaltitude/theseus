@@ -96,6 +96,11 @@ impl Cuts {
         }
     }
 
+    /// No value is still loading: a mask reads every value there will be.
+    pub fn settled(&self) -> bool {
+        self.settled
+    }
+
     /// The spans the known values take in `text`, sorted, overlapping ones
     /// merged. When values of more than one board are known, each board's
     /// own spans are added: replacing a longer value first can leave

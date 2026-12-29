@@ -21,6 +21,8 @@
 //! - the kind is one that `task.update` offers, and the call changes nothing beside the objective or acceptance;
 //! - this is not a task's own session; the call names the whole id; the version it names is the newest, and his message is
 //!   not older than it;
+//! - the other live runs of the conversation are those that were there before Jev was asked, each at its version then
+//!   (`judged::rivals`), here and again under the task's lock: one that changed, ended or began may be what he meant;
 //! - nothing the turn admitted since the current exchange opened came from outside or from another person
 //!   (`judged::outside_since`), and the session is not flagged steered. A page or a task's report from before his message
 //!   does not count: it can sway the model's choice of task, and never the judgment. Where there is one, the judgment reads
@@ -35,9 +37,12 @@
 //!   mark: not alone);
 //! - the objective stays as it was, word for word, and gains his whole message, never a part the model chose: words that
 //!   are not his cannot ride an "ok" of his, and a part of his words cannot be taken out of what he said ("delete the old
-//!   charts" from "don't delete the old charts");
-//! - acceptance is what done means, and only a narrowing touches it with no card: one line more, his whole message, where
-//!   the kind and the judgment both say that it narrows.
+//!   charts" from "don't delete the old charts"). The text is the one the harness builds of the record and the stored
+//!   message ([`with_his`]), to the letter: no space, stop or joining mark may differ, whoever wrote the call;
+//! - acceptance is what done means, and only a narrowing touches it with no card: one line more, his very message, where
+//!   the kind and the judgment both say that it narrows;
+//! - one message changes one of the two. A call that puts it in both asks: it would say one thing twice, and the judgment is
+//!   of one change.
 //!
 //! The change's `task.updated` row names his message, never its text, and says the kind that the judgment gave; a
 //! proposal that said its kind and fell to the card says why in its `task.change_proposed` row (`words`), so the cards are
@@ -172,9 +177,11 @@ pub enum Why {
     /// Every check holds, but the judge that said so is off by now, or was
     /// when it was asked.
     Off,
-    /// The change is not his message added: it drops or rewrites some of the
+    /// The change is not his message added, to the letter and in one place: it drops or rewrites some of the
     /// objective, or adds words that are not his.
     NotItsKind,
+    /// The conversation's other live runs are not those that Jev was asked beside.
+    OtherRuns,
 }
 
 impl Why {
@@ -198,6 +205,7 @@ impl Why {
             Why::Spent => "spent",
             Why::Off => "off",
             Why::NotItsKind => "not_its_kind",
+            Why::OtherRuns => "other_runs",
         }
     }
 }
@@ -237,6 +245,9 @@ pub trait Evidence {
     fn outside(&self) -> bool;
     /// The independent judgment recorded for the message `node`.
     fn judged(&self, node: &str) -> Option<JudgedChange>;
+    /// The other live runs of the conversation are, now, those that were there before the judgment of `node` was asked,
+    /// each as it was; `task` is the one it is about.
+    fn same_others(&self, node: &str, task: &str) -> bool;
     /// The message `node` has authorised a change already, or its receipt
     /// cannot be read.
     fn spent(&self, node: &str) -> bool;
@@ -245,52 +256,39 @@ pub trait Evidence {
     fn acting(&self, node: &str) -> bool;
 }
 
-/// A text as it is compared: whitespace runs as one space, and the
-/// punctuation that joins it to an objective taken off its ends.
+/// What a message says, to tell whether it says anything: whitespace runs as one space, and the punctuation off its ends.
 fn plain(s: &str) -> String {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     s.trim_matches(|c: char| c.is_whitespace() || ";,:.!-—–()\"'".contains(c))
         .to_string()
 }
 
-/// `part` is the whole of his message, word for word, and says something. One mark that joins it to an objective, with a
-/// space after it, is taken off its front, and what ends a sentence off both; a mark on a word (`-prod`, `!staging`,
-/// `.env`) can turn it, so it counts.
-fn whole(part: &str, his: &str) -> bool {
-    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let end = |s: String| s.trim_end_matches([';', ',', ':', '.', '!']).to_string();
-    let bare = part.trim_start();
-    let joined = (bare.strip_prefix([';', ',', ':', '.', '—', '–', '-']))
-        .filter(|rest| rest.starts_with(char::is_whitespace));
-    let is_his = |p: &str| {
-        let p = end(words(p));
-        plain(&p).chars().count() >= QUOTE_MIN && p == end(words(his))
-    };
-    is_his(bare) || joined.is_some_and(is_his)
+/// The one objective that his message `his` makes of `objective` with no card: all of it as it stands, `; `, and the
+/// message as he wrote it. What the harness writes and what [`decide`] takes are both this. Only the white space after his
+/// last word is left out, which no record of a task keeps.
+pub(super) fn with_his(objective: &str, his: &str) -> String {
+    let his = his.trim_end();
+    match objective.trim().is_empty() {
+        true => his.to_string(),
+        false => format!("{objective}; {his}"),
+    }
 }
 
-/// What `new` adds to `old`, when it keeps all of it.
-fn added<'a>(old: &str, new: &'a str) -> Option<&'a str> {
-    let rest = new.strip_prefix(old)?;
-    (!plain(rest).is_empty()).then_some(rest)
-}
-
-/// The one shape a change without a card has: the objective kept and his whole message added; the
-/// acceptance kept, line for line, with one line added, his whole message;
-/// and both of a size an act on a task may write.
+/// The one shape a change without a card has, to the letter: the objective that [`with_his`] builds, or the acceptance as it
+/// stands with one line more, his very message; never both, nor anything beside. And of a size and form that an act on a
+/// task writes as it is.
 fn adds_his(rec: &TaskRecord, ask: &Ask<'_>, his: &str) -> bool {
-    if ask.more || (ask.objective.is_none() && ask.acceptance.is_none()) {
+    if ask.more || plain(his).chars().count() < QUOTE_MIN {
         return false;
     }
-    let objective_ok = ask
-        .objective
-        .is_none_or(|new| added(&rec.objective, new).is_some_and(|more| whole(more, his)));
-    let acceptance_ok = ask.acceptance.is_none_or(|new| {
-        new.len() == rec.acceptance.len() + 1
-            && new.starts_with(&rec.acceptance)
-            && whole(&new[rec.acceptance.len()], his)
-    });
-    objective_ok && acceptance_ok && crate::project::acts::fits(ask.objective, ask.acceptance)
+    let his_own = match (ask.objective, ask.acceptance) {
+        (Some(new), None) => new == with_his(&rec.objective, his),
+        (None, Some(new)) => {
+            (new.split_last()).is_some_and(|(line, kept)| kept == rec.acceptance && line == his)
+        }
+        _ => false,
+    };
+    his_own && crate::project::acts::fits(ask.objective, ask.acceptance)
 }
 
 /// Whether `ask` applies to `rec` without a card, and what kind of change the
@@ -311,6 +309,9 @@ pub fn decide(ev: &dyn Evidence, rec: &TaskRecord, ask: &Ask<'_>) -> Result<Kind
     let Some(kind) = judged.operation.adds_as().filter(|_| of_this) else {
         return Err(Why::Misjudged);
     };
+    if !ev.same_others(said, &rec.id) {
+        return Err(Why::OtherRuns);
+    }
     // What done means is his to say: only a narrowing adds to it here.
     match ask.acceptance.is_some() && kind != Kind::Narrows {
         true => Err(Why::Kind(kind)),
@@ -446,6 +447,9 @@ pub fn present_in_person(
 /// [`Evidence`] for a turn's call: the store's records, [`present_in_person`].
 pub struct Records<'a> {
     pub store: &'a crate::store::Store,
+    pub kernel: &'a theseus_kernel::Kernel,
+    /// The conversation's execution, whose runs are the others his words could be for.
+    pub execution: &'a str,
     pub outbox: &'a crate::outbox::Outbox,
     pub session: &'a str,
     pub turn: &'a str,
@@ -470,6 +474,8 @@ impl<'a> Records<'a> {
         let steered = super::judged::steered(tc.store, tc.session_id) || super::judged::carried(tc);
         Self {
             store: tc.store,
+            kernel: tc.kernel,
+            execution: tc.execution_id,
             outbox: tc.outbox,
             session: tc.session_id,
             turn: tc.turn_id,
@@ -550,6 +556,12 @@ impl Evidence for Records<'_> {
 
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         judged_change(self.store, node)
+    }
+
+    fn same_others(&self, node: &str, task: &str) -> bool {
+        let now = super::judged::rivals(self.store, self.kernel, self.execution, (node, task));
+        let then = super::judged::kept_rivals(self.store, node);
+        now.is_some() && now == then
     }
 
     fn spent(&self, node: &str) -> bool {

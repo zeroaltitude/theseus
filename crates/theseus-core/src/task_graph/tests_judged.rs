@@ -198,6 +198,9 @@ impl Evidence for Clean {
             operation: self.operation,
         })
     }
+    fn same_others(&self, _: &str, _: &str) -> bool {
+        true
+    }
     fn spent(&self, _: &str) -> bool {
         self.spent
     }
@@ -304,7 +307,7 @@ fn every_trap_and_every_pause_or_resume_through_update_keeps_the_card() {
 
 // ---- through the tool's own path, over real turns ---------------------------
 
-/// A model that, asked once, calls `task.update` with each of `calls`; before it answers, the judge's
+/// A model that, asked once, calls `task.update` (`task.create` where a call has a brief) with each of `calls`; before it answers, the judge's
 /// answer for that message is kept (as the gate's ask keeps it).
 struct Judging {
     store: crate::store::Store,
@@ -376,7 +379,9 @@ impl Judging {
                 at_ms: 0,
             };
             let r = NewRecord::json(kinds::META, Some(&format!("{JUDGED_PREFIX}{node}")), &kept);
-            self.store.append(&[r.unwrap()]).unwrap();
+            let beside = format!("{RIVALS_PREFIX}{node}");
+            let none = NewRecord::json(kinds::META, Some(&beside), &Rivals::new());
+            self.store.append(&[r.unwrap(), none.unwrap()]).unwrap();
         }
         Some(node)
     }
@@ -427,7 +432,10 @@ impl crate::provider::Provider for Judging {
                         .collect();
                     let refs: Vec<(&str, &str, Value)> = named
                         .iter()
-                        .map(|(id, c)| (id.as_str(), "task_update", c.clone()))
+                        .map(|(id, c)| match c["brief"].is_string() {
+                            true => (id.as_str(), "task_create", c.clone()),
+                            false => (id.as_str(), "task_update", c.clone()),
+                        })
                         .collect();
                     Scripted::tools("On it.", &refs)
                 }
@@ -526,7 +534,11 @@ async fn submit(
     session: Option<&str>,
 ) -> theseus_protocol::TurnSubmitResult {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-    let params = json!({"session_id": session, "input": input});
+    let mut params = json!({"session_id": session, "input": input});
+    if client.surface == Surface::Discord {
+        // The owner, in his direct messages.
+        params["speaking"] = json!({"discord": {"user_id": "42", "channel_id": "55"}});
+    }
     let (a, b) = tokio::io::duplex(1 << 20);
     let (sr, sw) = tokio::io::split(b);
     let srv = tokio::spawn(core.clone().serve_connection(sr, sw, client));
@@ -1059,11 +1071,10 @@ fn an_unreadable_transcript_record_counts_as_outside() {
     assert!(outside_admitted(&store, S, "trn_now", Some(&ex)));
 }
 
-/// Review 2, item 3: a recall node earlier in the session showed a page read
-/// in another session; his next, clean message's turn is outside. A recall of
-/// his own marked message is not.
+/// A recall of an earlier exchange may have swayed which task is named, whatever its sources: one of his own words too, since
+/// what it stands beside is not known here. It came before his message, so it is nothing read since.
 #[tokio::test]
-async fn an_earlier_recall_of_outside_text_is_admitted() {
+async fn an_earlier_recall_is_admitted_whatever_its_sources() {
     for outside in [true, false] {
         let (_dir, core, _model) = judging_core();
         let first = submit(&core, owner(), "hello", None).await;
@@ -1105,11 +1116,11 @@ async fn an_earlier_recall_of_outside_text_is_admitted() {
         )
         .await;
         let ex = crate::exchange::exchange(&core.store, &res.turn_id).unwrap();
-        assert_eq!(
-            outside_admitted(&core.store, &res.session_id, &res.turn_id, ex.as_ref()),
-            outside,
-            "recall of outside text: {outside}"
-        );
+        let read = |by: fn(&crate::store::Store, &str, &str, Option<&Exchange>) -> bool| {
+            by(&core.store, &res.session_id, &res.turn_id, ex.as_ref())
+        };
+        assert!(read(outside_admitted), "outside text {outside}");
+        assert!(!read(outside_since), "it was before his message");
     }
 }
 

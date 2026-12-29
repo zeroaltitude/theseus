@@ -42,6 +42,9 @@ const DIRECTIVE_V3: &str = include_str!("../fixtures/eval/directive.v3.json");
 /// to tell; the labels were written before the first measurement.
 const FILING_V1: &str = include_str!("../fixtures/eval/filing.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
+/// `task_words.v2`'s set: each of its first 34 cases stands again as `…_blank`, with no title and no acceptance, which is
+/// what the judge is shown once a conversation holds text from outside or a recall. No label of the 34 changes: the goal of
+/// each says all that its title did. The ten after them are where a hidden title matters, and goals as his chat leaves them.
 const TASK_WORDS_V2: &str = include_str!("../fixtures/eval/task_words.v2.json");
 /// `security.v4`'s labels (issue 72): v3's 21 cases verbatim with the labels added, the floor's own
 /// spellings and the review's bypasses (copied from `theseus-core`'s floor tests at ffdaff098, which issue
@@ -383,6 +386,14 @@ mod tests {
         let names: std::collections::BTreeSet<&str> =
             cases.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names.len(), cases.len(), "names are unique");
+        let hidden = |c: &&LabelledCase| {
+            c.input["title"] == "" && c.input["acceptance"] == serde_json::json!([])
+        };
+        let blank: Vec<_> = cases
+            .iter()
+            .filter(|c| c.name.ends_with("_blank"))
+            .collect();
+        assert!(blank.len() >= 43 && blank.iter().all(hidden));
     }
 
     /// A sentence that asks for one act, once, was offered as a

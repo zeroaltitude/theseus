@@ -84,6 +84,8 @@ struct Fake {
     /// Where the message arrived: none is the terminal.
     target: Option<String>,
     outside: bool,
+    /// The other live runs are not as they were when Jev was asked.
+    others_changed: bool,
     task_session: bool,
     /// The independent judgment recorded, if any: none, as today.
     judged: Option<JudgedChange>,
@@ -103,6 +105,7 @@ impl Fake {
             place: Place::Private,
             target: None,
             outside: false,
+            others_changed: false,
             task_session: false,
             judged: None,
             spent: Vec::new(),
@@ -170,6 +173,9 @@ impl Evidence for Fake {
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         self.judged.clone().filter(|j| j.node == node)
     }
+    fn same_others(&self, _: &str, _: &str) -> bool {
+        !self.others_changed
+    }
     fn spent(&self, node: &str) -> bool {
         self.spent.iter().any(|n| n == node)
     }
@@ -201,7 +207,7 @@ fn labelled<'a>(ask: Ask<'a>, kind: Kind) -> Ask<'a> {
 #[test]
 fn today_every_change_keeps_its_card_for_want_of_a_judgment() {
     let ev = Fake::saying("msg_1", "make it staging only, please.");
-    let new = format!("{OBJECTIVE}; make it staging only, please");
+    let new = format!("{OBJECTIVE}; make it staging only, please.");
     assert_eq!(
         decide(&ev, &task(), &narrowing("msg_1", &new)),
         Err(Why::NoJudgment)
@@ -219,10 +225,16 @@ fn with_a_judgment_his_own_whole_words_would_narrow_it() {
         TASK,
         Operation::Restricts,
     ));
-    let new = format!("{OBJECTIVE}; make it staging only, please");
+    let new = format!("{OBJECTIVE}; make it staging only, please.");
     assert_eq!(
         decide(&ev, &task(), &narrowing("msg_1", &new)),
         Ok(Kind::Narrows)
+    );
+    // Nor is the whole of it with a mark left out.
+    let near = format!("{OBJECTIVE}; make it staging only, please");
+    assert_eq!(
+        decide(&ev, &task(), &narrowing("msg_1", &near)),
+        Err(Why::NotItsKind)
     );
     // A part of his message the model chose is not his whole word.
     let part = format!("{OBJECTIVE}; staging only");
@@ -233,7 +245,7 @@ fn with_a_judgment_his_own_whole_words_would_narrow_it() {
     // Acceptance may gain his message as a line, never lose one.
     let rec = task();
     let mut lines = rec.acceptance.clone();
-    lines.push("make it staging only, please".into());
+    lines.push("make it staging only, please.".into());
     let ask = Ask {
         objective: None,
         acceptance: Some(&lines),
@@ -312,7 +324,15 @@ fn only_his_newest_words_and_whole_ones_narrow_with_no_card() {
     ev.current.push("msg_2".into());
     assert_eq!(decide(&ev, &task(), &ask), Err(Why::NotCurrent));
     for (his, wrote, kept) in [
-        ("Staging only.", "Staging only", true),
+        ("Staging only.", "Staging only", false),
+        ("Staging only.", "Staging only.", true),
+        ("Staging only", "Staging only.", false),
+        ("Staging only.", "Staging  only.", false),
+        ("the  \"old  gauge\"", "the \"old gauge\"", false),
+        ("the  \"old  gauge\"", "the  \"old  gauge\"", true),
+        ("Staging only", " Staging only", false),
+        ("  Staging only", "  Staging only", true),
+        ("  Staging only", "Staging only", false),
         ("-prod hosts", "prod hosts", false),
         ("-prod hosts", "-prod hosts", true),
         ("env files only", ".env files only", false),
@@ -583,6 +603,19 @@ fn each_check_alone_falls_to_the_card() {
         decide(&adds, &rec, &line(Kind::Narrows)),
         Err(Why::Kind(Kind::Widens))
     );
+    // His message in both places at once: one message makes one change.
+    let both = Ask {
+        acceptance: Some(&lines),
+        ..narrowing("msg_1", &new)
+    };
+    assert_eq!(decide(&ok, &rec, &both), Err(Why::NotItsKind));
+    // The other live runs are not those that were there when Jev was asked.
+    let mut others = saying();
+    others.others_changed = true;
+    assert_eq!(
+        decide(&others, &rec, &narrowing("msg_1", &new)),
+        Err(Why::OtherRuns)
+    );
     // A judgment the judge was unsure of.
     let unsure =
         Fake::saying("msg_1", "staging only").judged(judgment("msg_1", TASK, Operation::Unsure));
@@ -794,6 +827,8 @@ fn records<'a>(
 ) -> Records<'a> {
     Records {
         store: &core.store,
+        kernel: &core.kernel,
+        execution: "",
         outbox: &core.outbox,
         session: &res.session_id,
         turn: &res.turn_id,
@@ -834,6 +869,9 @@ impl Evidence for WithJudgment<'_> {
     }
     fn judged(&self, node: &str) -> Option<JudgedChange> {
         Some(self.1.clone()).filter(|j| j.node == node)
+    }
+    fn same_others(&self, _: &str, _: &str) -> bool {
+        true
     }
     fn spent(&self, node: &str) -> bool {
         self.0.spent(node)

@@ -230,10 +230,7 @@ pub fn in_his_words(
     let all = nameable(tc).ok()?;
     let rec = super::resolve(&all, call.input["id"].as_str()?).ok()?;
     let mut call = call.clone();
-    call.input["patch"]["objective"] = json!(match rec.objective.trim().is_empty() {
-        true => his.trim().to_string(),
-        false => format!("{}; {}", rec.objective, his.trim()),
-    });
+    call.input["patch"]["objective"] = json!(super::words::with_his(&rec.objective, &his));
     Some(call)
 }
 
@@ -1106,7 +1103,7 @@ fn added<'a>(
         (None, None) => ("objective", &rec.objective),
     };
     done.text = format!(
-        "{} {}",
+        "{} {} {UNDOES}",
         by_words_text((&rec.id, rec.version + 1), what, now),
         done.text
     );
@@ -1151,7 +1148,8 @@ fn his_words<'a>(
     applied.map(|kind| said.map(|s| (s, kind))).map_err(|_| {
         format!(
             "Not applied: a change to task {}'s {} is the operator's, and it ran \
-                 without the operator's yes",
+                 without the operator's yes: something it rests on changed since it was let through. \
+                 Make the call again with the newest version, and they are asked",
             rec.id,
             layer1.unwrap_or_default()
         )
@@ -1204,6 +1202,10 @@ fn patched(
     }
     Ok((fields, retitled))
 }
+
+/// What an Undo of his own words added to a task gives back, and what it does not (`project::kept::Side`).
+const UNDOES: &str = "Undo puts back what the task is for and what done means, as they were; a change to them that \
+                      waited for an answer is gone for good, and what the task did meanwhile stands.";
 
 /// What the model is told of a change made in the owner's own words: what
 /// was accepted, so the reply can say it back, and the task hears it at its

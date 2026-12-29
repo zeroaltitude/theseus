@@ -5,6 +5,8 @@
 use super::*;
 use theseus_judge::fake::{FakeJev, Scripted as Jev};
 
+#[path = "tests_added_exact.rs"]
+mod exact;
 #[path = "tests_added_recall.rs"]
 mod recall;
 
@@ -34,11 +36,40 @@ impl Asked {
     }
 
     async fn with_memory(memory: crate::config::MemoryMode) -> Self {
+        let mut me = Self::with_no_run(memory).await;
+        me.session = submit(&me.core, owner(), "hello", None).await.session_id;
+        me.run = me.start("Write down the state of the moorings on both quays");
+        me
+    }
+
+    /// His direct messages, with memory live and no run yet.
+    async fn in_his_chat() -> Self {
+        let mut me = Self::with_no_run(crate::config::MemoryMode::Live).await;
+        let kind = theseus_protocol::SessionKind::Conversation;
+        let chat = crate::session::SessionRecord::new(kind, None);
+        me.core.store.put_session(&chat.session_id, &chat).unwrap();
+        (me.core.outbox.bind_place("dm:42", &chat.session_id)).unwrap();
+        me.core.bind_places(vec![crate::places::BoundPlace {
+            target: "discord:dm:42".into(),
+            name: "DM".into(),
+            ..Default::default()
+        }]);
+        me.session = chat.session_id;
+        me
+    }
+
+    /// Him, in that chat.
+    fn him(&self) -> Client {
+        Client::new("discord#1", Surface::Discord)
+    }
+
+    async fn with_no_run(memory: crate::config::MemoryMode) -> Self {
         let jev = FakeJev::start().unwrap();
         let base = jev.base();
         let (dir, core, model) = judging_core_on(
             |c| {
                 c.memory.mode = memory;
+                c.places.owner = Some(vec!["discord:42".into()]);
                 c.judge.enabled = true;
                 c.judge.api_base = base;
                 c.judge.total_secs = 10;
@@ -46,17 +77,14 @@ impl Asked {
             |p| p.secrets = crate::tests_judge::board(),
         );
         crate::tests_judge::warm(&core);
-        let first = submit(&core, owner(), "hello", None).await;
-        let mut me = Self {
+        Self {
             _dir: dir,
             core,
             model,
             jev,
-            session: first.session_id,
+            session: String::new(),
             run: String::new(),
-        };
-        me.run = me.start("Write down the state of the moorings on both quays");
-        me
+        }
     }
 
     /// A run of his, begun later, so that nothing of it runs here.

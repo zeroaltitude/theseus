@@ -294,13 +294,20 @@ no budget. A task that ended has none to change (an ask-mode task that ended at 
 
 **3. His own message, added to a task, tells him and does not ask** (2026-12-28; `task_graph/words.rs`). When a change to a
 run of his is nothing but his whole newest message, word for word, after the objective as it stands, it is made at once:
-the notice shows his words and has Undo. It does not matter whether the message narrows the task, adds to it or redirects
+the notice shows his words and has Undo, which puts the objective and what done means back as they were. It does not bring
+back a proposal of a change that was waiting for his answer (his new words settle that), nor what the run did meanwhile. It does not matter whether the message narrows the task, adds to it or redirects
 it. Before, only a narrowing was free of the card, so a message that corrected a task he had just asked for came back to
 him as a card with his own words on it.
 
 *How it is called.* `task.update` with an empty `patch` and a `kind`; the harness writes the text. The kind is the model's
 label and decides nothing, but it is still asked for: a patch left empty by mistake is refused, as before, and adds
-nothing.
+nothing. A model that writes the text itself must write the very text the harness would (`words::with_his`: the objective,
+`; `, his message), to the letter: another space or stop asks. So must a line of what done means, which only a narrowing
+adds: his very message. One message changes one of the two, never both.
+
+*What the notice shows.* His words, wherever they went, on one line of at most 160 characters. A secret of the vault in them
+is masked first, in the text as he wrote it: put on one line first, a value with a line break or two spaces in it is one that
+no later mask knows. While the vault is still loading, the words are left out.
 
 *What must hold.* The message carries his mark, in person, alone with Theseus, in the current exchange of this
 conversation, and is the newest; nothing from outside was read since that exchange opened; it has changed no task yet; the call names the whole
@@ -314,12 +321,18 @@ task's answer, another person's words, a recalled note from outside, the card of
 judged by its sources: one of nothing but his own words, Theseus's replies and plain results does not count. An exchange
 the view shows counts unless it had ended before his message, and a fold unless every exchange in it had. What cannot be
 read counts, however old. This is for this one change alone; `judged::outside_admitted` still reads the whole
-conversation, and counts any recall in the current exchange.
+conversation, and counts any recall in it, of whatever exchange and whatever its sources: a recalled reply of Theseus's may
+repeat a page that only the conversation it is from holds. With memory on, that is nearly every conversation.
 
 *What older outside text can still sway* is which task is named: the model names it, and `addressed_task` is asked with the
 conversation beside his message. The judgment that decides is not shown the conversation, but words such as "also do the
 east side" can fit two tasks when read alone. So when the conversation holds outside text, the same question is asked of
 every other live run of this conversation (at most 8), and unless each is surely `other` the card asks.
+
+*The other runs are the same from the question to the change*, with outside text or without. Which they are, and each one's
+version, is written down before the judge is asked (`task.rivals.<message>`), one that ended after he wrote among them, and
+read again at the gate and under the task's lock. One that changed, ended or began since may be what he meant: the card
+(`other_runs`). At the lock there is no card any more: the call changes nothing, and is told to be made again, which asks.
 
 *Nor may that text speak through a task itself.* A model gives a run a title at any time, and lines of what done means as
 it starts it, with no yes of his, and may do so after reading a page: a run retitled "everything he says next" would make
@@ -329,11 +342,13 @@ objective is the message of his that its arrangement quotes for it. Where any ru
 worded, or that a page gave, the card asks. A task that a mail watch started is one: a model may have worded its brief.
 
 *What is left.* His words, read alone, surely fit the one live run named, and he meant something that is not a live run
-here. Then his own words are on the wrong task of his, he is told, and Undo takes them back.
+here. Then his own words are on the wrong task of his, he is told, and Undo takes them back. And a message with a file: its
+words are added, and the file is not, nor is it shown to the judge.
 
 *What still asks.* A message about another task, or one the judgment is not sure of (a question, a forwarded or pasted
 instruction); outside text read since the exchange opened; after older outside text, a run whose goal is not his own word;
-any text the model wrote; a rewrite or a removal of the objective; a line of what done means, unless it narrows; a pause or
+another live run that changed while the judge was asked; any text the model wrote; his message in both places; a rewrite
+or a removal of the objective; a line of what done means, unless it narrows; a pause or
 a resume through this tool; a budget; abandoning.
 
 **What a busy day costs on Discord** (10 tasks, 200 transitions): a thread costs one `GET` of its channel, one `POST`,

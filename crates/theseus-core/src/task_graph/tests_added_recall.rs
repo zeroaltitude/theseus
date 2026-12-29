@@ -6,7 +6,7 @@ use crate::config::MemoryMode;
 
 /// What the recall of a turn may find, in another conversation.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum Note {
+pub(super) enum Note {
     /// His own message, with his mark.
     His,
     /// A reply of Theseus's.
@@ -22,7 +22,7 @@ enum Note {
 const OLD: &str = "the bollards on the north quay were painted in spring";
 
 /// Memory finds `note` for every message from now on.
-fn remembers(a: &Asked, note: Note) {
+pub(super) fn remembers(a: &Asked, note: Note) {
     use crate::node::{Body, Node};
     let store = &a.core.store;
     let elsewhere =
@@ -74,7 +74,7 @@ fn remembers(a: &Asked, note: Note) {
 }
 
 /// How many notes the turn `turn` recalled.
-fn recalled(a: &Asked, turn: &str) -> usize {
+pub(super) fn recalled(a: &Asked, turn: &str) -> usize {
     let nodes = a.core.store.session_nodes(&a.session).unwrap();
     (nodes.iter())
         .filter(|(_, n)| n.turn_id.as_deref() == Some(turn))
@@ -229,4 +229,31 @@ async fn a_late_page_in_any_exchange_of_a_fold_counts() {
         }
     }
     assert!(wrong.is_empty(), "read wrongly: {wrong:?}");
+}
+
+/// A fork's transcript begins with what it inherited, as it was at the fork: a page that came to that exchange later, in the
+/// conversation it is from, stands only there. One stamped in the very millisecond of his message counts too.
+#[tokio::test]
+async fn a_page_late_to_an_exchange_a_fork_inherited_counts() {
+    let (_dir, core, _model) = judging_core();
+    let store = &core.store;
+    let first = submit(&core, owner(), "hello", None).await;
+    let inherited = store.session_nodes(&first.session_id).unwrap();
+    let mut nodes: Vec<_> = inherited.into_iter().map(|(_, n)| n).collect();
+    nodes.push(crate::node::Node::user(
+        "ses_fork",
+        Some("trn_fork"),
+        "sock#1",
+        "go on",
+    ));
+    let ids = [first.turn_id.as_str()];
+    crate::tests_view_record::fold_node(&core, "fold_one", "local", 1, &ids, 1);
+    let fold = crate::tests_view_record::fold_piece("local", 1, (ids[0], ids[0]), "fold_one");
+    let at = theseus_protocol::now_unix_ms();
+    assert!(ended_before(store, &nodes, &fold, at), "it had ended");
+    let page = read_a_page_in(store, &first.session_id, Some(&first.turn_id));
+    let page = store.get_node(&page).unwrap().unwrap().1;
+    for ms in [at.min(page.created_at_ms), page.created_at_ms] {
+        assert!(!ended_before(store, &nodes, &fold, ms), "a page came late");
+    }
 }

@@ -22,6 +22,8 @@
 //!    message. So where there is such text ([`outside_admitted`]), the same
 //!    question is asked of every other live run of this conversation
 //!    ([`only_this`]), and unless each is surely `other` the card stays.
+//!    With or without such text, the other live runs are written down before the judge is asked ([`rivals`]), and a change
+//!    applies only while they are the same, each at the same version: at the gate, and again under the task's lock.
 //!    Nor may that text speak through the task: a model may have written its
 //!    title, its lines of what done means, or a goal it worded itself, after
 //!    reading it. So then the judge reads of a run only what it is for, and
@@ -49,6 +51,12 @@ use crate::toolrun::TurnCtx;
 pub const JUDGED_PREFIX: &str = "task.judged.";
 /// `task.receipt.<node>`: the one change one message of his authorised.
 pub const RECEIPT_PREFIX: &str = "task.receipt.";
+
+/// `task.rivals.<node>`: the runs a judged message of his could else have been for, as they were before the judge was asked.
+pub const RIVALS_PREFIX: &str = "task.rivals.";
+
+/// Runs by id, each at its version, and whether it was live.
+pub type Rivals = std::collections::BTreeMap<String, (u64, bool)>;
 
 /// The judgment kept for one message: what it asks of which task, whether
 /// the pack was on when it was asked, and the
@@ -96,6 +104,33 @@ pub fn receipt_record(r: &Receipt) -> anyhow::Result<NewRecord> {
     NewRecord::json(kinds::META, Some(&format!("{RECEIPT_PREFIX}{}", r.node)), r)
 }
 
+/// The other runs that his message `node`, said to be about `task`, could be for: those of the conversation `execution` that
+/// are live, and those that ended since he wrote it. None where any of it cannot be read, which is no permission.
+pub fn rivals(
+    store: &crate::store::Store,
+    kernel: &theseus_kernel::Kernel,
+    execution: &str,
+    (node, task): (&str, &str),
+) -> Option<Rivals> {
+    let said_ms = crate::exchange::mark(store, node).ok()??.at_ms;
+    let runs = kernel.tasks(Some(execution)).ok()?;
+    let here = runs
+        .iter()
+        .map(|e| (super::of_session(&e.session_id), e))
+        .filter(|(id, e)| id != task && (!e.state.is_terminal() || e.updated_at_ms >= said_ms));
+    here.map(|(id, e)| {
+        let version = super::get(store, &id).ok()??.version;
+        Some((id, (version, !e.state.is_terminal())))
+    })
+    .collect()
+}
+
+/// The [`rivals`] written down before `node` was judged; none where there are none on record.
+pub fn kept_rivals(store: &crate::store::Store, node: &str) -> Option<Rivals> {
+    let kept = store.get_meta(&format!("{RIVALS_PREFIX}{node}"));
+    kept.ok().flatten()
+}
+
 /// The lock that arbitrates one message's receipt across tasks.
 pub fn lock_said<'a>(tc: &TurnCtx<'a>, node: &str) -> crate::store::SessionLock<'a> {
     tc.store.lock_task(&format!("said:{node}"))
@@ -138,6 +173,10 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
         return;
     };
     let base = task.version;
+    let beside = rivals(tc.store, tc.kernel, tc.execution_id, (node, &task.id));
+    let Some(beside) = beside else {
+        return;
+    };
     let swayed = swayable(tc);
     if swayed && !his_goal(tc.store, &task) {
         return;
@@ -159,7 +198,7 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
     };
     // Older outside text may have chosen this task among several: his words must fit no other.
     let operation = match operation.adds_as() {
-        Some(_) if swayed && !only_this(judge, tc, node, &message, &task.id).await => {
+        Some(_) if swayed && !only_this(judge, tc, node, &message, &beside).await => {
             Operation::Unsure
         }
         _ => operation,
@@ -180,9 +219,11 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
             .to_string(),
         at_ms: theseus_protocol::now_unix_ms(),
     };
-    let key = format!("{JUDGED_PREFIX}{node}");
-    let written = NewRecord::json(kinds::META, Some(&key), &kept)
-        .and_then(|r| tc.store.append(&[r]).map(drop));
+    let meta = |prefix: &str| format!("{prefix}{node}");
+    let written = NewRecord::json(kinds::META, Some(&meta(JUDGED_PREFIX)), &kept).and_then(|j| {
+        let beside = NewRecord::json(kinds::META, Some(&meta(RIVALS_PREFIX)), &beside)?;
+        tc.store.append(&[beside, j]).map(drop)
+    });
     if let Err(e) = written {
         tracing::warn!(error = %format!("{e:#}"), "a task words judgment was not kept; the change keeps its card");
     }
@@ -266,31 +307,24 @@ fn swayable(tc: &TurnCtx<'_>) -> bool {
     )
 }
 
-/// His message, read alone, is surely no change to any other live run of this conversation (those `addressed_task` chose
-/// among). One that cannot be read, whose goal is not his own word ([`his_goal`]), or that the judge did not surely
+/// His message, read alone, is surely no change to any other run it could be for (`beside`: [`rivals`], as they were before
+/// the judge was asked). One that cannot be read, that has changed since, whose goal is not his own word ([`his_goal`]), or that the judge did not surely
 /// answer `other` of, is not ruled out. Asked only where outside text may have swayed the choice.
 async fn only_this(
     judge: &JudgeService,
     tc: &TurnCtx<'_>,
     node: &str,
     message: &str,
-    task: &str,
+    beside: &Rivals,
 ) -> bool {
-    let Ok(runs) = tc.kernel.tasks(Some(tc.execution_id)) else {
-        return false;
-    };
-    let others: Vec<String> = (runs.iter().filter(|e| !e.state.is_terminal()))
-        .map(|e| super::of_session(&e.session_id))
-        .filter(|id| id != task)
-        .collect();
-    if others.len() > MOST_OTHERS {
+    if beside.len() > MOST_OTHERS {
         return false;
     }
-    let ruled_out = others.iter().map(|id| async move {
+    let ruled_out = beside.iter().map(|(id, (version, _))| async move {
         let Ok(Some(other)) = super::get(tc.store, id) else {
             return false;
         };
-        if !his_goal(tc.store, &other) {
+        if other.version != *version || !his_goal(tc.store, &other) {
             return false;
         }
         let words = words_of(message, &other, true);
@@ -335,16 +369,16 @@ fn asked_of(
 /// - every person's message carries the owner's in-person mark;
 /// - no message was relayed from a task's report, or written by an agent, a
 ///   tool, an MCP prompt or an import;
-/// - every source a recall put in front of the model reads, and is his marked
-///   message, Theseus's own reply or call, or a plain result;
+/// - there is no recall;
 /// - nothing else of unknown source (an imported text, a synthesis, a task's
 ///   arrangement) is there.
 ///
 /// A summary's sources are this transcript's own earlier nodes, read above.
-/// From the current exchange's ask, a note the harness relayed (a wake, a
-/// clock line) counts as outside too, and so does a recall there, whatever its
-/// sources: a recalled reply of Theseus's may repeat a page that only the
-/// conversation it is from holds, and could sway which task is named. Every
+/// A recall counts wherever it stands, whatever its sources: a
+/// recalled reply of Theseus's may repeat a page that only the conversation it
+/// is from holds, and could sway which task is named, in this exchange or a
+/// later one. From the current exchange's ask, a note the harness relayed (a
+/// wake, a clock line) counts too. Every
 /// view the turn was built from is
 /// read completely ([`outside_viewed`]). Anything that cannot be read counts
 /// as outside.
@@ -361,8 +395,8 @@ pub fn outside_admitted(
         return true;
     };
     let recall = |n: &crate::node::Node| matches!(n.body, Body::Recall { .. });
-    nodes.iter().any(|n| foreign(store, n))
-        || (nodes[from..].iter()).any(|n| recall(n) || not_said_here(store, n))
+    nodes.iter().any(|n| recall(n) || foreign(store, n))
+        || nodes[from..].iter().any(|n| not_said_here(store, n))
         || outside_viewed(store, turn, &nodes, None)
 }
 
@@ -628,13 +662,17 @@ fn ended_before(
     let Some(shown) = shown else {
         return false;
     };
-    // What came late to an exchange of this transcript stands in it after his message, and is counted there.
-    let here: BTreeSet<&str> = nodes.iter().filter_map(|n| n.turn_id.as_deref()).collect();
+    // What came late to an exchange of this session stands in its transcript after his message, and is counted there. What a
+    // fork inherited is as it was at the fork: what came to it later stands in the session it is from.
+    let own = nodes.last().map(|n| n.session_id.as_str());
+    let here: BTreeSet<&str> = (nodes.iter().filter(|n| Some(n.session_id.as_str()) == own))
+        .filter_map(|n| n.turn_id.as_deref())
+        .collect();
     let elsewhere = || (shown.iter()).filter(|e| !here.contains(e.turn_id.as_str()));
     let turns: BTreeSet<&str> = elsewhere().map(|e| e.turn_id.as_str()).collect();
     let sessions: BTreeSet<&str> = elsewhere().map(|e| e.session_id.as_str()).collect();
     let of = |n: &crate::node::Node| n.turn_id.as_deref().is_some_and(|t| turns.contains(t));
-    let late = |n: &crate::node::Node| of(n) && n.created_at_ms > ms && foreign(store, n);
+    let late = |n: &crate::node::Node| of(n) && n.created_at_ms >= ms && foreign(store, n);
     (shown.iter()).all(|e| e.end_ms.is_some_and(|end| end <= ms))
         && (sessions.into_iter())
             .all(|s| strict_transcript(store, s).is_ok_and(|nodes| !nodes.iter().any(late)))

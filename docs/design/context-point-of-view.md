@@ -919,7 +919,8 @@ step 8, after the card.
   session; the whole id; the newest version, and his message not older than it; nothing the turn admitted since
   the exchange opened from outside or from another person (since 2026-12-28; before, nothing in the whole conversation); his mark, in person, of the current exchange of this session; his message's
   one-use receipt not spent; and the owner alone. The change keeps the objective word for word and adds his whole
-  message beside it, never a part the model chose; the change's `task.updated` row names his message.
+  message beside it, to the letter, never a part the model chose, and only while the other live runs are as they were when
+  the judge was asked (since 2026-12-29); the change's `task.updated` row names his message.
   Which message asks is the harness's to say, not the model's, which sees no message's id: the newest the turn has
   read. The harness writes the text too, for a call that says its kind with an empty patch: a model is not always
   shown the whole objective. (Both found on a scratch daemon with a real model: before, none was ever judged.)
