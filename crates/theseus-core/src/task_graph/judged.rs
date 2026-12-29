@@ -21,7 +21,8 @@
 //!    names it, and `addressed_task` is asked with the conversation beside the
 //!    message. So where there is such text ([`outside_admitted`]), the same
 //!    question is asked of every other live run of this conversation
-//!    ([`only_this`]), and unless each is surely `other` the card stays.
+//!    ([`only_this`]), and unless each is surely `other` the card stays. The
+//!    judge is then shown no title, which the model may change with no yes.
 //! 3. **A one-use receipt**, `task.receipt.<node>`: one judged message
 //!    authorises one change, to one task, once. It is claimed under a lock
 //!    keyed by the message, in the frame of the change, so a replay, a second task or a later
@@ -133,7 +134,8 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
         return;
     };
     let base = task.version;
-    let words = words_of(&message, &task);
+    let swayed = swayable(tc);
+    let words = words_of(&message, &task, swayed);
     let Some((j, clipped)) = judge
         .judge_task_words(tc.session_id, node, (&task.id, base), words)
         .await
@@ -150,7 +152,7 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
     };
     // Older outside text may have chosen this task among several: his words must fit no other.
     let operation = match operation.adds_as() {
-        Some(_) if swayable(tc) && !only_this(judge, tc, node, &message, &task.id).await => {
+        Some(_) if swayed && !only_this(judge, tc, node, &message, &task.id).await => {
             Operation::Unsure
         }
         _ => operation,
@@ -179,11 +181,20 @@ pub async fn ask(judge: &JudgeService, tc: &TurnCtx<'_>, tool: &str, input: &Val
     }
 }
 
-/// What the judge reads: his message and one task, and nothing else.
-fn words_of(message: &str, task: &super::TaskRecord) -> theseus_judge::builders::TaskWordsInput {
+/// What the judge reads: his message and one task, and nothing else. A model may retitle his run with no yes, so where
+/// outside text may have swayed it (`swayed`) the title is left out: the objective and what done means wait for his.
+fn words_of(
+    message: &str,
+    task: &super::TaskRecord,
+    swayed: bool,
+) -> theseus_judge::builders::TaskWordsInput {
     theseus_judge::builders::TaskWordsInput {
         message: message.into(),
-        title: task.title.clone(),
+        title: if swayed {
+            String::new()
+        } else {
+            task.title.clone()
+        },
         objective: task.objective.clone(),
         acceptance: task.acceptance.clone(),
         state: task.state.as_str().to_string(),
@@ -205,7 +216,8 @@ fn swayable(tc: &TurnCtx<'_>) -> bool {
 }
 
 /// His message, read alone, is surely no change to any other live run of this conversation (those `addressed_task` chose
-/// among). One that cannot be read, or that the judge did not surely answer `other` of, is not ruled out.
+/// among). One that cannot be read, whose objective the model may rewrite with no yes, or that the judge did not surely
+/// answer `other` of, is not ruled out. Asked only where outside text may have swayed the choice.
 async fn only_this(
     judge: &JudgeService,
     tc: &TurnCtx<'_>,
@@ -227,7 +239,10 @@ async fn only_this(
         let Ok(Some(other)) = super::get(tc.store, id) else {
             return false;
         };
-        let words = words_of(message, &other);
+        if !other.is_owners() {
+            return false;
+        }
+        let words = words_of(message, &other, true);
         let read = judge.judge_task_words(tc.session_id, node, (id, other.version), words);
         matches!(read.await, Some((j, false)) if j.actionable()
         && j.answer(crate::judge::task_words::CHANGE).is_some_and(|a| {

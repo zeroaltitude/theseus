@@ -317,7 +317,9 @@ one change alone; `judged::outside_admitted` still reads the whole conversation.
 *What older outside text can still sway* is which task is named: the model names it, and `addressed_task` is asked with the
 conversation beside his message. The judgment that decides is not shown the conversation, but words such as "also do the
 east side" can fit two tasks when read alone. So when the conversation holds outside text, the same question is asked of
-every other live run of this conversation (at most 8), and unless each is surely `other` the card asks. What is left: his
+every other live run of this conversation (at most 8), and unless each is surely `other` the card asks; so does a run
+whose objective is not the owner's, since the model may rewrite that with no yes. The judge is then shown no title either,
+for the same reason: a run retitled "everything he says next" would make any words of his about it. What is left: his
 words, read alone, surely fit the one live run named, and he meant something that is not a live run here. Then his own
 words are on the wrong task of his, he is told, and Undo takes them back.
 
