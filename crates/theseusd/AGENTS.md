@@ -31,7 +31,12 @@ Key modules: `main.rs`, `web.rs`, `install/`. Read by: (a binary).
   child, and removes all five, so no job inherits them and none can take the daemon's listener. `READY=1`
   is said in `serve_socket` once the listener is up (and in the `--stdio` arm once its one connection is
   being served), `STOPPING=1` at a clean stop but **never** at a restart in place, whose pid lives on
-  through the exec. A socket systemd passed on fd 3 is adopted instead of bound (`activated` in the
+  through the exec. systemd takes no `STOPPING=1` back: it kills what is still there at `TimeoutStopSec=`, READY or
+  not. A restart rings the `shutdown` wake too, so `select!` may take either arm: what was asked for is read once, in
+  `src/ending.rs` (`Ended`), the only caller of `stopping`, and everything after the loop goes by that. SIGINT and
+  SIGTERM are a stop during a restart as well, found right before the exec if the loop was over (`ending::signalled`).
+  `config_copy.rs` holds both, with a stand-in for systemd's socket; `THESEUS_TEST_RESTART_ARM_LAST` and
+  `THESEUS_TEST_EXEC_HOLD` are its plants. A socket systemd passed on fd 3 is adopted instead of bound (`activated` in the
   `socket` startup phase) and its path is not unlinked at the stop: the socket unit owns it. `WATCHDOG=1`
   goes at half of systemd's own `WATCHDOG_USEC`, and **no unit this binary installs sets `WatchdogSec=`**,
   so a watchdog is the operator's own drop-in, never a default. Known limit: a restart in place (the

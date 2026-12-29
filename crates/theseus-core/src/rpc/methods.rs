@@ -269,10 +269,10 @@ impl Core {
     }
 
     /// The daemon stops (roadmap row 51): the index tender gets SIGTERM and
-    /// is never waited for, unless the daemon restarts in place onto the
-    /// vault's changed note, whose next image takes the tender over.
-    pub fn stop_index_tender(&self) {
-        self.index.stop(self.restart_requested().is_some());
+    /// is never waited for, unless the daemon is `restarting` in place, whose
+    /// next image takes the tender over.
+    pub fn stop_index_tender(&self, restarting: bool) {
+        self.index.stop(restarting);
     }
 
     /// The daemon stops: each language server's connection ends, and the

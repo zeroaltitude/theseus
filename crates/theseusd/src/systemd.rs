@@ -239,8 +239,9 @@ impl Notify {
         self.send(&format!("READY=1\nSTATUS={}\n", one_line(status)));
     }
 
-    /// `STOPPING=1`: a clean stop has begun, so systemd does not wait out its
-    /// timeout and does not read the exit as a crash.
+    /// `STOPPING=1`: a clean stop has begun. `READY=1` does not take it back:
+    /// systemd kills a process still there after the unit's `TimeoutStopSec=`,
+    /// so a restart in place never says it (`ending`, the one caller).
     pub(crate) fn stopping(&self) {
         self.send("STOPPING=1\nSTATUS=stopping\n");
     }
