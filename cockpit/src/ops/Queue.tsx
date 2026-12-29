@@ -135,7 +135,7 @@ export function Answers({ i, whole, note, onNote, past, said }: { /** the answer
       </div>
       {note !== null && stop && (
         // Its No takes no note and ends the task, so it is asked as that.
-        <form className="flex flex-wrap items-center gap-1.5" data-testid="stop-form" onSubmit={(e) => { e.preventDefault(); send('decline', { verb: 'decline' }) }} data-own-keys="" onKeyDown={(e) => { if (e.key === 'Escape') onNote(null) }}>
+        <form className="flex flex-wrap items-center gap-1.5" data-testid="stop-form" onSubmit={(e) => { e.preventDefault(); send('decline', { verb: 'stop' }) }} data-own-keys="" onKeyDown={(e) => { if (e.key === 'Escape') onNote(null) }}>
           <span className="text-[11.5px] text-ink">{stop.label} it? {stop.effect.charAt(0).toUpperCase() + stop.effect.slice(1)}.</span>
           <button type="submit" autoFocus disabled={!on('decline') || busy !== null} className="rounded-md px-2 py-1 text-[11.5px] font-medium text-fault ring-1 ring-fault/40 disabled:opacity-50">{stop.label}</button>
           <button type="button" onClick={() => onNote(null)} className="rounded-md px-2 py-1 text-[11.5px] text-ink-dim ring-1 ring-line">Leave it waiting</button>

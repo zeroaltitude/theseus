@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs'
 import { boardRows, unaskedCards } from '../src/ops/board.ts'
 import { callOf, needOfItem, needOfRow, shortSuggest } from '../src/ops/needs.ts'
 import { answerOf, queueOf } from '../src/ops/queue.ts'
+import { bulkVerbs } from '../src/ops/selection.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { confirm, NOW, record, view } from './ops-fixtures.ts'
 import { answersOf } from './stand-in/answers.ts'
@@ -53,9 +54,18 @@ test('a change that waits and a job that failed in one conversation are both lis
   assert.deepEqual([...set.queue.map((i) => needOfItem(needs, i)), ...set.waiting.map((r) => needOfRow(needs, r))], [NEEDS.change_gone, NEEDS.failed])
 })
 
-test('a No on a task\u2019s raise is its Stop, which that question takes, and elsewhere a decline', () => {
-  const no = (id: string) => answerOf(queueOf({ confirms: [confirm('act_b', { tool: 'budget.reset', budget: { spent_usd: 4.8, limit_usd: 5, needed_usd: 0.35, lifetime_usd: 9, go_on_usd: 12 }, options: [{ id: 'go_on', label: 'Go on' }, { id, label: id }] } as Parameters<typeof confirm>[1])], views: [] })[0], { verb: 'decline' })!.params.option
-  assert.deepEqual([no('stop'), no('decline')], ['stop', 'decline'])
+test('a task\u2019s raise takes no decline, so that a list of several never ends a task; its Stop is an answer of its own', () => {
+  const ask = (id: string, no: string) => confirm(id, { tool: 'budget.reset', budget: { spent_usd: 4.8, limit_usd: 5, needed_usd: 0.35, lifetime_usd: 9, go_on_usd: 12 }, options: [{ id: 'go_on', label: 'Go on' }, { id: no, label: no }] } as Parameters<typeof confirm>[1])
+  const [task, talk] = [ask('act_t', 'stop'), ask('act_c', 'decline')].map((c) => queueOf({ confirms: [c], views: [] })[0])
+  assert.equal(answerOf(task, { verb: 'decline' }), null)
+  assert.equal(answerOf(task, { verb: 'stop' })!.params.option, 'stop')
+  assert.equal(answerOf(talk, { verb: 'decline' })!.params.option, 'decline')
+  assert.equal(answerOf(talk, { verb: 'stop' }), null)
+  // What the bar of several offers: the ordinary No alone.
+  const rows = boardRows({ views: [view('exe_home', 'conversation', 'needs_you', { session_id: 'ses_home' }, 'needs_you')], tasks: [], sessions: [], records: [], queue: [task, talk], now: NOW, past: false })
+  const no = bulkVerbs(rows, [task, talk]).find((v) => v.verb === 'decline')!
+  assert.deepEqual(no.items.map((x) => x.params), [{ question_id: 'act_c', option: 'decline', note: undefined }])
+  assert.equal(bulkVerbs(rows, [task]).find((v) => v.verb === 'decline')!.items.length, 0)
 })
 
 test('a budget row is named by what is asked: a raise to its figure, or a reset', () => {

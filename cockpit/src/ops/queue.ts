@@ -208,6 +208,8 @@ export const grantKey = (c: Pick<ConfirmRequest, 'grant_offer'>): 'a' | 'e' | nu
 export type Answer =
   | { verb: 'approve' | 'grant' }
   | { verb: 'decline'; note?: string }
+  /** A task's raise: its No ends the task (`noOf`). Only what says so before the press sends it. */
+  | { verb: 'stop' }
   | { verb: 'choice'; n: number; note?: string }
   | { verb: 'retry' | 'dismiss' }
 
@@ -227,8 +229,11 @@ export function answerOf(i: QueueItem, a: Answer): { method: string; params: Rec
     case 'grant':
       return i.confirm?.grant_offer && !settingsQuestion(i.confirm) ? { method: 'work.answer', params: { question_id: qid, option: 'approve_grant' } } : null
     case 'decline':
-      if (!qid || i.kind === 'question') return null
-      return { method: 'work.answer', params: { question_id: qid, ...(noOf(i) ? { option: 'stop' } : { option: 'decline', note: a.note?.trim() || undefined }) } }
+      // One whose No ends the task takes no decline, from here or from a list of several.
+      if (!qid || i.kind === 'question' || noOf(i)) return null
+      return { method: 'work.answer', params: { question_id: qid, option: 'decline', note: a.note?.trim() || undefined } }
+    case 'stop':
+      return qid && noOf(i) ? { method: 'work.answer', params: { question_id: qid, option: 'stop' } } : null
     case 'choice': {
       if (wholeCardOnly(i)) return null
       const option = a.n === 0 ? 'choice:other' : choiceOption(i, a.n)
