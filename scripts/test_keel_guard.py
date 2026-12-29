@@ -1284,6 +1284,88 @@ class Press(Case):
         self.assertNotIn("was not counted", out)
 
 
+class SignatureAlone(Case):
+    """What the owner's press never acknowledges (build 307): who may sign, the guard, how the gate asks it, how his
+    signature is asked for, and the proof his press needs. His signature does."""
+
+    HELD = ("scripts/keel-signers", "scripts/keel-guard.py", "scripts/test_keel_guard.py", "scripts/keel-ack.sh",
+            "scripts/keel-ssh-sign.sh", "crates/theseus-core/src/owner_proof/press.rs",
+            "crates/theseus-core/src/owner_proof/totp.rs", "crates/theseus-core/src/rpc/proof_gate.rs",
+            "crates/theseus-core/src/rpc/owner_proof.rs", "crates/theseus-protocol/src/owner_proof.rs",
+            "crates/theseus-discord/src/runtime/proof_form.rs")
+
+    def setUp(self):
+        super().setUp()
+        guard = importlib.util.spec_from_file_location("keel_guard", GUARD)
+        self.mod = importlib.util.module_from_spec(guard)
+        guard.loader.exec_module(self.mod)
+
+    def pressed(self, files, more=None):
+        """`files` as main has them; the lane changes each (and `more`), main merges it, and he pressed for that head."""
+        self.repo.git("checkout", "-q", "main")
+        self.repo.commit(files, "as main has them")
+        self.repo.git("checkout", "-q", "-B", "lane")
+        self.repo.commit({**{p: t + "# changed\n" for p, t in files.items()}, **(more or {})}, "the change")
+        self.repo.env["THESEUS_KEEL_PRESSED"] = self.repo.git("rev-parse", "HEAD").strip()
+        self.repo.git("checkout", "-q", "main")
+        self.repo.git("merge", "-q", "--no-ff", "-m", "Merge lane", "lane")
+        return self.findings()
+
+    def test_the_list_is_what_the_owner_named(self):
+        named = {p for p in self.mod.SIGNATURE_ALONE if not p.endswith("/")}
+        self.assertEqual(named, {p for p in self.HELD if "/owner_proof/" not in p})
+        self.assertEqual([p for p in self.mod.SIGNATURE_ALONE if p.endswith("/")],
+                         ["crates/theseus-core/src/owner_proof/"])
+        for path in named:
+            self.assertIn(path, self.mod.KEEL_FILES)
+
+    def test_a_press_acknowledges_none_of_them(self):
+        for path in self.HELD:
+            with self.subTest(path=path):
+                self.repo.env.pop("THESEUS_KEEL_PRESSED", None)
+                at_main = "signer none\n" if path == "scripts/keel-signers" else "one\n"
+                code, out = self.pressed({path: at_main})
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"keel: only a signature: {path}\n", out)
+                self.assertNotIn("acked by the owner's press", out)
+
+    def test_a_new_file_of_the_proof_is_one_of_them(self):
+        code, out = self.pressed({"crates/demo/src/a.txt": "a\n"},
+                                 {"crates/theseus-core/src/owner_proof/another.rs": "pub fn any() {}\n"})
+        self.assertEqual(code, 1, out)
+        self.assertIn("keel: only a signature: crates/theseus-core/src/owner_proof/another.rs", out)
+
+    def test_the_rest_of_a_pressed_change_is_still_acknowledged_beside_it(self):
+        code, out = self.pressed({"scripts/long-files.txt": LONG, "scripts/keel-ack.sh": "one\n"},
+                                 {"scripts/long-files.txt": sub(LONG, "big.rs 3000", "big.rs 3200")})
+        self.assertEqual(code, 1, out)
+        self.assertIn("scripts/long-files.txt:2: ceiling-raised", out)
+        self.assertIn("acked by the owner's press", out)
+        self.assertEqual(out.count("keel: only a signature: "), 1, out)
+
+    def test_how_the_gate_asks_the_guard_is_one_of_them_and_its_other_lines_are_not(self):
+        gate = "#!/usr/bin/env bash\n# the keel guard first\npython3 scripts/keel-guard.py\nALLOWANCE=${THESEUS_GATE_BENCH_ALLOWANCE:-65}\n"
+        code, out = self.pressed({"scripts/gate.sh": gate}, {"scripts/gate.sh": sub(gate, "python3 scripts/keel-guard.py", "true")})
+        self.assertEqual(code, 1, out)
+        self.assertIn("keel: only a signature: scripts/gate.sh", out)
+
+    def test_a_signature_acknowledges_them(self):
+        """The rule is about the press alone: `acked` asks nothing of the path."""
+        finding = self.mod.Finding("keel-file", "scripts/keel-guard.py", 1, "a", "b")
+
+        class Tree:
+            repo, head = ".", None
+            blob = staticmethod(lambda spec: "the same")
+            new = staticmethod(lambda path: "the same")
+
+        real, self.mod.git = self.mod.git, lambda *a, **k: ""
+        try:
+            self.assertTrue(self.mod.acked(finding, [("keel-file", ["scripts/keel-guard.py"], "a" * 40)], Tree))
+        finally:
+            self.mod.git = real
+        self.assertFalse(self.mod.press_acks(finding, "a" * 40, Tree))
+
+
 class Ranges(Case):
     def test_a_merge_is_judged_whole_against_its_first_parent(self):
         self.repo.commit({"scripts/long-files.txt": sub(LONG, "big.rs 3000", "big.rs 3200")}, "raise")
@@ -1642,7 +1724,8 @@ class SealedWatch(Case):
                      "rsi/sealed/runner.rs", "rsi/sealed/relay.rs", "toolrun/guarded.rs", "config/self_improve.rs",
                      "rsi/sealed/tests.rs", "rsi/sealed/tests_reach.rs", "rsi/sealed/hold.rs"):
             self.assertIn(self.CORE + want, self.mod.KEEL_FILES)
-        self.assertEqual(self.mod.KEEL_PREFIXES, ("crates/theseus-exam/exam/", "scripts/ci/"))
+        self.assertEqual(self.mod.KEEL_PREFIXES, ("crates/theseus-exam/exam/", "scripts/ci/",
+                                                  "crates/theseus-core/src/owner_proof/"))
 
     def test_an_edit_to_each_watched_path_is_a_finding(self):
         for path in self.watched:
@@ -2257,6 +2340,24 @@ class Acks(unittest.TestCase):
         self.assertNotIn("keel: acked:", out)
         self.assertIn("which scripts/keel-signers does not list as a signer's", out)
         self.assertRegex(out, r"  scripts/long-files.txt:\d+: ceiling-raised")
+
+    def test_each_file_a_signature_names_is_printed_once_as_it_was_signed(self):
+        """What the join asks a code for is what his signature does not name (build 307)."""
+        self.classed(f"signer gpg {self.listed}\n")
+        self.repo.commit({"scripts/keel-ack.sh": "ask him\n", "docs/notes.md": "a note\n", "docs/other.md": "one\n"}, "more")
+        self.repo.commit({}, "keel: signed\n\nKeel: ceiling-raised scripts/long-files.txt — agreed\n"
+                             "Keel: keel-file scripts/keel-ack.sh,docs/notes.md — agreed\n", sign=self.listed)
+        code, out = self.repo.guard()
+        self.assertEqual(code, 0, out)
+        signed = [l for l in out.splitlines() if l.startswith("keel: signed: ")]
+        self.assertEqual(sorted(signed), ["keel: signed: docs/notes.md", "keel: signed: scripts/keel-ack.sh",
+                                          "keel: signed: scripts/long-files.txt"])
+        # A file that moved since he signed is signed no more, and one nobody's key signed is not at all.
+        self.repo.commit({"docs/notes.md": "another\n"}, "after it")
+        self.assertNotIn("keel: signed: docs/notes.md", self.repo.guard()[1])
+        self.repo.git("checkout", "-q", "HEAD^^")
+        self.repo.commit({}, "keel: x\n\nKeel: keel-file scripts/keel-ack.sh — agreed\n", sign=self.stranger)
+        self.assertNotIn("keel: signed:", self.repo.guard()[1])
 
     def test_an_owner_key_acks_every_rule_and_a_test_needs_none(self):
         self.classed(f"routine gpg {self.stranger}\nowner gpg {self.listed}\n")

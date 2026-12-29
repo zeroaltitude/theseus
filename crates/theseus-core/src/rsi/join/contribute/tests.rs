@@ -10,7 +10,7 @@ use theseus_protocol::rsi::{SelfMode, SelfRevertParams};
 use theseus_protocol::ConfirmRequest;
 
 use super::book::{Book, PullState, Step};
-use super::card::ACK;
+use super::card::{Ask, ACK};
 use super::fake::{Fake, KEY};
 use crate::approval::Answerer;
 use crate::config::contribute::Choice;
@@ -131,10 +131,12 @@ impl Port {
 
     pub(super) fn answer(&self, what: &str, yes: bool) {
         let c = self.card(what);
-        self.r
-            .core
-            .confirm_action(&c.correlation_id, yes, None, owner_in_dm())
-            .unwrap();
+        let core = &self.r.core;
+        match yes {
+            true => crate::rsi::join::tests_publish::owner_presses(core, &c.correlation_id),
+            false => core.confirm_action(&c.correlation_id, false, None, owner_in_dm()),
+        }
+        .unwrap();
     }
 
     fn fork_branches(&self) -> Vec<String> {
@@ -574,11 +576,42 @@ async fn the_card_that_ends_a_standing_yes_says_what_follows() {
             "so does what was already agreed to under it and has not gone out",
             "What you approved yourself, on its own card, still goes",
             "being sent at that very moment is not stopped",
+            "unless another permission, your settings included, still covers it",
+            "tries to remove a branch still waiting for its pull request; one that somebody else has added to is left \
+             alone",
         ] {
             assert!(body.contains(want), "{want}: {body}");
         }
         assert_eq!(body.contains("Your settings"), settings, "{body}");
+        // A yes to answers alone puts no branch up, and its card speaks of none.
+        let answers = super::book::Always {
+            id: "grt_2".into(),
+            root: ROOT.into(),
+            answers: true,
+            ..Default::default()
+        };
+        core.store.append(&[answers.row().unwrap()]).unwrap();
+        let body = (end.look)(core, &json!({"id": "grt_2"})).unwrap().body;
+        assert!(!body.contains("branch"), "{body}");
     }
+}
+
+/// A branch that somebody went on with since is theirs: it stays when the yes ends, and he is asked all the same.
+#[tokio::test]
+async fn a_branch_that_moved_stays_when_the_yes_ends() {
+    let p = cut_off_under_always(true, false).await;
+    let Some(Ask::Send { sending, .. }) = p.book().changes[1].agreed.clone() else {
+        panic!("no sending was agreed to");
+    };
+    let at = format!("refs/heads/{}", sending.branch);
+    let tree = format!("{at}^{{tree}}");
+    let made = git(&p.fork, &["commit-tree", &tree, "-p", &at, "-m", "mine"]);
+    git(&p.fork, &["update-ref", &at, made.trim()]);
+    end_the_yes(&p.r.core);
+    p.pass().await;
+    p.card("send");
+    assert_eq!((p.fork_branches().len(), p.hub.st().pulls.len()), (2, 1));
+    assert_eq!(git(&p.fork, &["rev-parse", &at]).trim(), made.trim());
 }
 
 /// What went out while the yes stood, and whose answer alone was lost, is followed and not asked about.
@@ -592,6 +625,30 @@ async fn what_was_out_before_the_yes_ended_stays() {
     assert!(p.cards().is_empty());
     assert_eq!((p.fork_branches().len(), p.hub.st().pulls.len()), (2, 2));
     assert_eq!(p.book().changes[1].send, Step::Done);
+}
+
+/// A branch handed to him because GitHub would not open its pull request is sent, not waiting: it stays when the yes ends.
+#[tokio::test]
+async fn a_branch_left_for_him_to_propose_stays_when_the_yes_ends() {
+    let p = port(|c| c.self_improve.install = SelfInstall::Off).await;
+    let yes = super::book::Always {
+        id: "grt_1".into(),
+        login: "sailor".into(),
+        root: ROOT.into(),
+        fork: FORK.into(),
+        propose: true,
+        answers: false,
+    };
+    p.r.core.store.append(&[yes.row().unwrap()]).unwrap();
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.hub.st().no_pulls = true;
+    p.pass().await;
+    assert!(p.cards().is_empty());
+    assert_eq!(p.book().changes[0].send, Step::Done);
+    end_the_yes(&p.r.core);
+    p.pass().await;
+    assert!(p.cards().is_empty());
+    assert_eq!((p.fork_branches().len(), p.hub.st().pulls.len()), (1, 0));
 }
 
 /// His own press on the very card is not the standing yes: that one ended, what he pressed for still goes.
@@ -1010,8 +1067,10 @@ async fn a_marked_clone_pushes_no_main() {
         &place.repo,
         &["config", crate::rsi::join::git::NO_MAIN_KEY, "never"],
     );
-    let e =
-        crate::rsi::join::git::push_main(place, ("origin", "origin"), &base, &base).unwrap_err();
+    let judged = crate::owner_proof::door::judged(place, &base, &base, None, None)
+        .unwrap()
+        .unwrap();
+    let e = crate::owner_proof::door::push_main(place, ("origin", "origin"), &judged).unwrap_err();
     assert!(
         format!("{e:#}").contains("the root's main is not pushed from it"),
         "{e:#}"

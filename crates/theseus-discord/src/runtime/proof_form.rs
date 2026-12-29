@@ -44,19 +44,45 @@ const DESCRIPTION: usize = 100;
 /// a line cut in the middle of a sentence.
 const NEEDED: &str = "second proof: needed, enter the code from your authenticator app";
 
+/// What a yes to a change of the project's main is for: the change's title, and the first digits of the commit its card
+/// named. None for any other question.
+pub(crate) fn change_of(req: &ConfirmRequest) -> Option<(String, String)> {
+    if req.tool != theseus_protocol::work::ask::OWN_CARD {
+        return None;
+    }
+    let what = &req.input["what"];
+    let commit = (what["sending"]["commit"].as_str()).or(what["commit"].as_str())?;
+    // plain cut: a commit's first digits
+    let commit = commit.chars().take(12).collect();
+    Some((req.input["title"].as_str()?.to_string(), commit))
+}
+
 /// The form: one short input for the code. `line` is the daemon's words for
 /// this place, said whole or, when they are too long for a description, as
 /// [`NEEDED`]; `required` is false for a form that an earlier proof would
-/// cover (the press answers instead of opening one: `covered`).
-pub(crate) fn modal(question: &str, line: &str, required: bool) -> Value {
+/// cover (the press answers instead of opening one: `covered`). For a `change`
+/// to main the form names it, and its commit, beside the field.
+pub(crate) fn modal(
+    question: &str,
+    line: &str,
+    required: bool,
+    change: Option<(String, String)>,
+) -> Value {
     let said = if line.chars().count() <= DESCRIPTION {
         line
     } else {
         NEEDED
     };
+    let (title, said) = match change {
+        Some((title, commit)) => (
+            format!("Approve: {title}"),
+            format!("Your yes to commit {commit}, and to nothing else. Each code works once."),
+        ),
+        None => ("Second proof".to_string(), said.to_string()),
+    };
     json!({"type": 9, "data": {
         "custom_id": format!("{MODAL}{question}"),
-        "title": clip("Second proof", 45),
+        "title": clip(&title, 45),
         "components": [{
             "type": LABEL,
             "label": "Code from your authenticator app",
@@ -149,7 +175,7 @@ impl Shared {
             return true;
         }
         let line = req.proof.as_ref().map_or(NEEDED, |p| p.line.as_str());
-        self.respond_modal(i, &modal(&req.correlation_id, line, true))
+        self.respond_modal(i, &modal(&req.correlation_id, line, true, change_of(&req)))
             .await;
         true
     }
@@ -254,7 +280,12 @@ mod tests {
     /// code is needed and optional when an earlier proof covers it.
     #[test]
     fn the_form_has_one_code_input_and_says_which_footing_it_is() {
-        let needed = modal("act_0000reef", "second proof: needed, enter the code", true);
+        let needed = modal(
+            "act_0000reef",
+            "second proof: needed, enter the code",
+            true,
+            None,
+        );
         let input = &needed["data"]["components"][0]["component"];
         assert_eq!(input["custom_id"], "code");
         assert_eq!(input["required"], true);
@@ -264,6 +295,7 @@ mod tests {
             "act_0000reef",
             "second proof: given here 3 hours ago",
             false,
+            None,
         );
         let input = &given["data"]["components"][0]["component"];
         assert_eq!(input["required"], false);
@@ -272,6 +304,43 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("given here 3 hours ago"));
+    }
+
+    /// The form for a change to main says which: its title, and the commit its card named, whole within Discord's limits.
+    #[test]
+    fn the_form_for_a_change_names_it_and_its_commit() {
+        let ask = |tool: &str, what: serde_json::Value| ConfirmRequest {
+            tool: tool.into(),
+            input: json!({"title": "Trim the sails of the outer jib before the wind turns", "what": what}),
+            ..Default::default()
+        };
+        let own = theseus_protocol::work::ask::OWN_CARD;
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        for what in [
+            json!({"sending": {"commit": commit}}),
+            json!({"commit": commit}),
+        ] {
+            let m = modal(
+                "act_0000reef",
+                "second proof: needed",
+                true,
+                change_of(&ask(own, what)),
+            );
+            let title = m["data"]["title"].as_str().unwrap();
+            assert!(title.starts_with("Approve: Trim the sails"), "{title}");
+            assert!(title.chars().count() <= 45, "{title}");
+            let said = m["data"]["components"][0]["description"].as_str().unwrap();
+            assert_eq!(
+                said,
+                "Your yes to commit 0123456789ab, and to nothing else. Each code works once."
+            );
+            assert!(said.chars().count() <= DESCRIPTION);
+        }
+        assert_eq!(change_of(&ask(own, json!({"ask": "keep"}))), None);
+        assert_eq!(
+            change_of(&ask("config.ack", json!({"commit": commit}))),
+            None
+        );
     }
 
     /// A secret to keep opens no form in Discord, whatever its standing: the
@@ -298,11 +367,11 @@ mod tests {
     #[test]
     fn a_line_too_long_for_the_description_is_replaced_whole_never_cut() {
         let long = "second proof: ".to_string() + &"word ".repeat(30);
-        let m = modal("act_0000reef", &long, true);
+        let m = modal("act_0000reef", &long, true, None);
         let said = m["data"]["components"][0]["description"].as_str().unwrap();
         assert_eq!(said, NEEDED);
         assert!(said.chars().count() <= DESCRIPTION);
-        let whole = modal("act_0000reef", &"x".repeat(DESCRIPTION), true);
+        let whole = modal("act_0000reef", &"x".repeat(DESCRIPTION), true, None);
         assert_eq!(
             whole["data"]["components"][0]["description"]
                 .as_str()

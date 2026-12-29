@@ -21,9 +21,10 @@ use serde_json::{json, Value};
 use theseus_protocol::rsi::SelfMode;
 
 use super::attribute::Joined;
-use super::{Cause, Seams};
+use super::{Cause, Seams, UNDOES};
 use crate::fact::rsi_join::{SelfJoinReopened, SelfJoinStopped};
 use crate::fact::rsi_revert::{SelfReverted, SelfVetoed};
+use crate::owner_proof::door;
 use crate::rpc::Core;
 use crate::rsi::join::contribute::book::{Book, Change, Opened, PullState, Step, Tried};
 use crate::rsi::join::contribute::card::Ask;
@@ -463,6 +464,14 @@ impl Core {
             let _ = tree::close(place, &t);
             return Ok(Some(held));
         }
+        let (p, b, s) = (place.clone(), base.clone(), signed.clone());
+        let judged = match blocking(move || door::judged(&p, &b, &s, None, None)).await? {
+            Ok(judged) => judged,
+            Err(why) => {
+                let _ = tree::close(place, &t);
+                return Ok(Some(self.revert_held(j, "keel", &why, true)));
+            }
+        };
         put.c.merge = Some(Tried {
             commit: signed.clone(),
             gate: Verdict::Green.name().into(),
@@ -470,9 +479,9 @@ impl Core {
         });
         put.c.here = Step::Agreed;
         Book::update(&self.store, |b| b.pass(&put.c))?;
-        let (p, r, s) = (place.clone(), remote.to_string(), signed.clone());
+        let (p, r) = (place.clone(), remote.to_string());
         let to = put.l.own.clone().unwrap_or_else(|| r.clone());
-        let pushed = blocking(move || git::push_main(&p, (&r, &to), &base, &s)).await;
+        let pushed = blocking(move || door::push_main(&p, (&r, &to), &judged)).await;
         let _ = tree::close(place, &t);
         Ok(match pushed {
             Ok(git::Pushed::Done) => {
@@ -835,7 +844,7 @@ fn undo_of(
             "log",
             "--format=%H",
             "--fixed-strings",
-            &format!("--grep=undoes the self-join {}", j.merge),
+            &format!("--grep={UNDOES} {}", j.merge),
             &base,
         ],
     )?;
@@ -889,7 +898,7 @@ fn undo_of(
     };
     let title = format!("Take back: {}", called(p, j)?);
     let text = format!(
-        "This undoes the self-join {}, {why}. Everything in it was public before.",
+        "This {UNDOES} {}, {why}. Everything in it was public before.",
         j.merge
     );
     let by = (put.w.by.0.as_str(), put.w.by.1.as_str());

@@ -81,12 +81,36 @@ impl Core {
         })
     }
 
+    /// The task `name` goes on, for `who`, the owner: what `theseus task resume` does (`owner_acts::again`). `raise` is the new
+    /// limit his card named, if any ([`Self::pursuit_raise`]): with another one now, nothing is done.
+    pub(crate) fn task_let_go(
+        &self,
+        name: &str,
+        who: &Answerer,
+        raise: Option<u64>,
+    ) -> Result<TaskPauseResult, String> {
+        self.plan_held(name, false, who).map_err(|e| e.message)?;
+        self.task_held(name, false, who, Some(raise))
+            .map_err(|e| format!("{e:#}"))
+    }
+
     /// Hold (`on`) or release the task `name` for `who`, the owner.
     pub fn task_hold(
         &self,
         name: &str,
         on: bool,
         who: &Answerer,
+    ) -> anyhow::Result<TaskPauseResult> {
+        self.task_held(name, on, who, None)
+    }
+
+    /// [`Self::task_hold`]; with `seen`, only while a pursuit's new limit is still that.
+    fn task_held(
+        &self,
+        name: &str,
+        on: bool,
+        who: &Answerer,
+        seen: Option<Option<u64>>,
     ) -> anyhow::Result<TaskPauseResult> {
         let (verb, m) = match on {
             true => ("Pausing", method::TASK_PAUSE),
@@ -111,6 +135,9 @@ impl Core {
         // end (`end_and_wake`), which reads the hold in the same lock.
         // A pursuit's record is written under its task's lock, before the execution's, as a cancel's is.
         let _lock = self.pursuit_lock(&id)?;
+        if seen.is_some_and(|seen| seen != self.pursuit_raise(&session_id, found)) {
+            anyhow::bail!("what it may spend changed since the card was made");
+        }
         if !on {
             self.pursuit_raised(&session_id, found, by);
         }
@@ -139,13 +166,17 @@ impl Core {
         })
     }
 
+    /// The budget that his Go on would give the pursuit of `session`, whose execution is `e`, where it waits because of money.
+    pub(crate) fn pursuit_raise(&self, session: &str, e: &Execution) -> Option<u64> {
+        let p = crate::pursuit::read(&self.store, session).ok().flatten()?;
+        crate::pursuit::raise(&p, &self.kernel, e)
+    }
+
     /// His Go on gives a pursuit that waits because of money more of it ([`crate::pursuit::raise`]): the task's own
     /// limit first, in a frame of its own (it takes the locks of every execution above), so the kernel's hard multiple
     /// is never under the pursuit's. Where the raise finds no room (a limit that asks), the kernel asks for itself.
     fn pursuit_raised(&self, session: &str, e: &Execution, by: &str) {
-        let to = (crate::pursuit::read(&self.store, session).ok().flatten())
-            .and_then(|p| crate::pursuit::raise(&p, &self.kernel, e))
-            .filter(|to| *to > e.budget.limit_micros);
+        let to = (self.pursuit_raise(session, e)).filter(|to| *to > e.budget.limit_micros);
         let Some(to) = to else { return };
         let by = format!("task.resume by {by}");
         if let Err(e) = self.kernel.change_task_limit(&e.id, to, &by) {

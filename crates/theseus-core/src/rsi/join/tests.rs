@@ -821,7 +821,7 @@ async fn a_keel_class_is_named_on_the_card_and_joins_on_the_press() {
             match c.input["branch"].as_str() == Some(a.as_str()) {
                 true => assert!(
                     body.contains("(keel): scripts/long-files.txt")
-                        && body.contains("It touches what is protected"),
+                        && body.contains("It changes guarded code."),
                     "{body}"
                 ),
                 false => assert!(
@@ -829,14 +829,7 @@ async fn a_keel_class_is_named_on_the_card_and_joins_on_the_press() {
                     "{body}"
                 ),
             }
-            r.core
-                .confirm_action(
-                    &c.correlation_id,
-                    true,
-                    None,
-                    super::tests_publish::owner_in_dm(),
-                )
-                .unwrap();
+            super::tests_publish::owner_presses(&r.core, &c.correlation_id).unwrap();
         }
     }
     assert!(r.posts().is_empty(), "no keel card: {:?}", r.posts());
@@ -1034,7 +1027,11 @@ async fn nothing_is_pushed_without_a_signature() {
     // An unsigned commit is refused at the push itself, too.
     let t = super::git::detached(&r.f.place, "probe", "self/probe", "origin/main").unwrap();
     let head = git(&t.dir, &["rev-parse", "HEAD"]);
-    let e = super::git::push_main(&r.f.place, ("origin", "origin"), &head, &head).unwrap_err();
+    let judged = crate::owner_proof::door::judged(&r.f.place, &head, &head, None, None)
+        .unwrap()
+        .unwrap();
+    let e =
+        crate::owner_proof::door::push_main(&r.f.place, ("origin", "origin"), &judged).unwrap_err();
     assert!(format!("{e:#}").contains("is not signed"), "{e:#}");
     crate::rsi::tree::close(&r.f.place, &t).unwrap();
 }

@@ -14,6 +14,8 @@
 //! - **One way to do it.** An act calls the core function its terminal command calls, which judges the presser again and
 //!   writes its row; `by` there says who pressed, on which card, and from where ([`Pressed::by`]).
 //!
+//! - **Three take his second proof as well** ([`again`], `OwnerAct::code`): what sets work going again (build 307).
+//!
 //! Registered only on a daemon started from a settings file, and deferred everywhere (the `owner-acts` family).
 
 use std::sync::Arc;
@@ -30,6 +32,7 @@ use crate::policy::{Decision, Posture};
 use crate::rpc::Core;
 use crate::toolrun::TurnCtx;
 
+pub mod again;
 pub mod grant;
 pub mod reopen;
 pub mod settle;
@@ -44,6 +47,9 @@ pub struct OwnerAct {
     pub wire: &'static str,
     /// What it does, for the refusals: "`tool` can ...".
     pub what: &'static str,
+    /// His press takes his second proof as well (`owner_proof`): it lets work and spending go on. A code given in that place
+    /// earlier covers it.
+    pub code: bool,
     pub description: &'static str,
     pub schema: fn() -> Value,
     /// The call in one line, or why its input is not one.
@@ -55,14 +61,35 @@ pub struct OwnerAct {
 }
 
 /// Every act.
-pub static ACTS: &[OwnerAct] = &[grant::END, reopen::REOPEN, settle::SETTLE];
+pub static ACTS: &[OwnerAct] = &[
+    grant::END,
+    reopen::REOPEN,
+    settle::SETTLE,
+    again::SELF_RESUME,
+    again::SELF_RETRY,
+    again::TASK_RESUME,
+];
 
 /// The tools' names, for the config's check of `[policy.tools]`.
-pub const NAMES: [&str; 3] = [grant::TOOL, reopen::TOOL, settle::TOOL];
+pub const NAMES: [&str; 6] = [
+    grant::TOOL,
+    reopen::TOOL,
+    settle::TOOL,
+    again::RESUME,
+    again::RETRY,
+    again::TASK,
+];
 
 /// The act `tool` names.
 pub fn of(tool: &str) -> Option<&'static OwnerAct> {
     ACTS.iter().find(|a| a.tool == tool)
+}
+
+/// The mark that has the card `question` of `tool` ask for his second proof; none for an act that takes his press alone.
+pub fn mark(tool: &str, question: &str) -> anyhow::Result<Option<theseus_store::NewRecord>> {
+    (of(tool).filter(|a| a.code))
+        .map(|_| crate::owner_proof::mark(question, false))
+        .transpose()
 }
 
 /// What a yes from words is told.

@@ -2,7 +2,7 @@
 //! `tests_tree`'s throwaway repository and its stand-in gate: a stand-in
 //! model calls the tool, edits the tree with `fs.write`, and calls it again.
 //! - mode off: no tool; mode act: offered;
-//! - a session whose principal is not `"self"` is refused, writing nothing;
+//! - a session whose principal is not `"self"` is refused without the owner's words, writing nothing (`tests_owner_work`);
 //! - a green attempt: one `self.branch.built` row, a frozen report ending
 //!   `<!-- REPORT COMPLETE -->`, the branch kept in `[self] repo` and never
 //!   pushed (issue 53), the tree closed;
@@ -73,7 +73,7 @@ pub(crate) struct Rig {
     _work: tempfile::TempDir,
 }
 
-fn rig(mode: SelfMode, remote: Option<&str>) -> Rig {
+pub(crate) fn rig(mode: SelfMode, remote: Option<&str>) -> Rig {
     rig_with(mode, remote, |_| {})
 }
 
@@ -169,6 +169,17 @@ impl Rig {
 
     /// One turn whose model makes `call`, and the result it read.
     pub(crate) async fn turn(&self, sid: &str, tool: &str, input: Value) -> String {
+        self.turn_as(sid, None, tool, input).await
+    }
+
+    /// [`Self::turn`], its input arriving with `mark` (a guest's, a bot's).
+    pub(crate) async fn turn_as(
+        &self,
+        sid: &str,
+        mark: Option<crate::exchange::OwnerMark>,
+        tool: &str,
+        input: Value,
+    ) -> String {
         self.model.calls.lock().unwrap().push((tool.into(), input));
         let rec: SessionRecord = self.core.store.get_session(sid).unwrap().unwrap();
         let (live, _) = self.core.live_profile();
@@ -185,7 +196,7 @@ impl Rig {
                 session: rec,
                 input: Some("go on".into()),
                 target,
-                sink: EventSink::new(self.core.bus.clone(), sid, None),
+                sink: EventSink::new(self.core.bus.clone(), sid, None).with_arrival(mark),
                 author: "test".into(),
                 attachments: vec![],
                 arrived: None,
@@ -197,7 +208,7 @@ impl Rig {
         self.last_result()
     }
 
-    fn last_result(&self) -> String {
+    pub(crate) fn last_result(&self) -> String {
         let reqs = self.model.requests.lock().unwrap();
         let last = reqs.last().unwrap();
         let blocks = last.messages.last().unwrap()["content"].clone();
@@ -217,7 +228,7 @@ impl Rig {
         tools.contains(WIRE)
     }
 
-    fn rows(&self) -> Vec<Value> {
+    pub(crate) fn rows(&self) -> Vec<Value> {
         self.core
             .store
             .ledger_tail::<crate::ledger::LedgerRow>(100_000)
@@ -280,11 +291,14 @@ async fn mode_off_offers_no_tool_and_act_does() {
 }
 
 #[tokio::test]
-async fn a_session_that_is_not_self_cannot_call_it() {
+async fn a_session_that_is_not_self_needs_the_owners_words() {
     let r = rig(SelfMode::Act, None);
     let sid = r.session("operator");
     let said = r.turn(&sid, WIRE, propose()).await;
-    assert!(said.contains("runs only in a self session"), "{said}");
+    assert!(
+        said.contains("`asked` must quote the owner's own message"),
+        "{said}"
+    );
     assert!(
         !r.f.place.trees().join("trim-the-sails").exists(),
         "no tree"

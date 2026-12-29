@@ -1110,7 +1110,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   expires approvals (`expire_questions`, `question_due`); at expiry `expire_ask` writes the same record with `expired`, and
   the result says the default applied or that no one answered. The brief of a task says when to ask (`task::brief_text`).
   **The always-on channel** (`needs_you.rs`, `[notify]` in `config/notify.rs`): the driver's tick reads the open questions from the
-  kernel (not the push, which is seeded by the first watcher), and one still open after `escalate_after_secs` (60) with no
+  kernel (not the push, which is seeded by the first watcher). One whose yes counts only as his press on its card
+  (`work::ask::press_alone`: a change of guarded code) is posted at once; any other still open after `escalate_after_secs` (60) with no
   screen open (`Bus::interactive_watchers`), or `escalate_with_screen_secs` (300) with one, gets one `needs_you` outbox post to
   the owner's DM on that tick, whatever the pacer's window: the window paces the buzz, never the card (theseus-27p6w), so a post made while it is closed is `silent: true` and does not take it (the courier pings it otherwise). With `[notify] dm_cards` (on; off, the one-line posts of before byte for byte) each such question is a card of its own (theseus-suvpe): `needs_you/words.rs` words it in three lines from the request's structured fields (what, why, what yes does; the asker of a self task is "Theseus's self-repair: <backlog title>" from its task record), several due together are a header post (`header: true`, which pings) and a card post each (`silent: true`), and the Discord binding gives each its buttons, Details and a reply that answers it. The outbox indexes it as the question's card
   **Plain words and fail open** (theseus-cudar; the owner, 2026-10-19 20:08 and 2026-10-20 07:26): an approval's request carries `plain` (`ConfirmRequest::plain`, worded once by `needs_you/plain.rs`, from `Core::plain_of` in `rpc/confirms.rs` and at ask time in `toolrun.rs`): who asks (the asker's name, never a raw id but one short tag), what (a verb and a friendly object: `object_of` names an earlier run's report "its own report from the 05:12 run", the store "Theseus's own store (conversation content)", a path keeps its end), the model's one-line reason (the last line of the assistant message that made the call, `reason_line`), a risk badge (`risk_of`: read-only, writes, runs a program, network, spends, touches secrets) and what Yes and No do. The Discord card, its settle line (`card.line`, so an Expired card keeps the whole question), the Details press, `theseus answer` and both TUI panes read it; a request with none keeps the gate's reason. **Where the reason comes from** (theseus-zcn80): `needs_you::rule_clause` reads the clause of the reason's last `— approve (…)` (the owner's own posture has none), and `plain` words it once for every surface: `held` is the floor, outside text, the clause, else "`tool` is set to ask"; `why` is the model's line, else the clause. Discord's `why it asks` reads the same clause, and `words.rs` the same `held`. A thread's session is asked by its thread's title (`Core::asker_name`). **Self-improvement fails open** (`toolrun/order.rs`, `ToolPolicy::fails_open`, `own_tree::fail_open`): a self session's call that the policy layer holds for approval runs with a notice (`tool.notified`, "self-improvement fails open") unless it is the floor (store, spool, bindings, the 1Password token, sealed sets), a task's layer 1, an AWS call, a private address, an approve-listed program or argument, an approve-listed path other than the state dir's own, a write or a run in the state dir, or an L1 call; every later layer (web text, a place's floor, a language server's start) still holds it. `self.evidence` (`rsi/evidence.rs`, registered with `[self] mode = "act"`, self sessions only) reads ledger rows of a cause key in a time range, an item's earlier reports and the gate files, plain names inside `self/reports` and `self/gates`, so a self session never searches the state dir or its store; a started item's brief names its earlier reports (`evidence::briefing`).
@@ -1320,6 +1321,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `.drift`: old rows still read and nothing shows them) went with them; `[self.sealed]`'s keys and `[self] sealed_dir`
   load as retired. The self-exams keep their keyed split, and the half meant for the sets is dropped unreviewed, as
   before. Main's keel guard still holds the old paths (`rsi/join/keel.rs`'s `SEALED_PATHS`).
+- **A change the owner asked for, outside the loop** (`rsi/owner_work.rs`, `docs/design/self-owner-asked.md`):
+  `self.propose_change` also takes `{ commit, asked }` from his own private turn, or a task it started (a grant in the
+  frame that opens it). The commit is squashed onto fresh main in a tree of the loop's, then the attempt is a self
+  build's. An item with `owner-asked:` evidence is in none of the loop's build queues; `self retry` gives it back.
 - **The self backlog** (theseus-pw1q.7; `rsi/backlog.rs` and `rsi/backlog/`): the nightly read (`backlog_night`; its
   tender, `backlog_after_serving`, runs an hour after consolidation, only with `[self] mode = "act"`) asks `rsi::gate`
   first and between its phases, reads the last day's ledger by kind (failed calls and turns, provider errors, invalid
@@ -1424,7 +1429,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   offer to the project is `join/takes/`, `docs/design/taking-in.md`: read by a turn without a tool, decided by his press, gated on
   GitHub and never run here):
   one commit made for sending, checked for anything of his own, one `self.contribute.ack` confirm card that shows all
-  of it (no authenticator code; an agent's yes refused), a `self.join.stopped {phase: "publish", numbers.parked}` row,
+  of it (a fresh authenticator code where it names something protected; an agent's yes refused), a `self.join.stopped {phase: "publish", numbers.parked}` row,
   and the join parks (`Pass::parked`: the pass's one join, reviews go on). The yes counts for exactly what its card
   named; a no writes the held row; the card never expires (`rpc::confirms::expire_questions`). After the yes: a branch,
   a pull request, and the merge below, of that commit. What the root's people say on it is read and answered on his yes
@@ -1437,6 +1442,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   hands the build and the restart to a `systemd-run --user` unit (`join/install.rs`); the new daemon's
   `self_installed_after_serving` writes `self.installed` and the notice once. Tests: `rsi/join/tests.rs` (a
   throwaway origin, a stand-in gpg, stand-in tests and reviewer), and each module's own.
+  **A branch that is handed in** (build 307; `rsi/join/handed/`, `docs/design/handed-in.md`): `intake.rs` looks at the commit and asks
+  one card (`Ask::Handed`), `land.rs` merges it with the join's own steps (`Run`). **The door to main** is `owner_proof/door.rs`: the
+  only push of main, which asks main's guard itself; `owner_proof/tests_door.rs` fails on another one, and on another file that names
+  the guard's variable. A press counts as `owner_proof::press::Pressed`, made from the record alone. `owner_proof/`, `rpc/proof_gate.rs`
+  and what else the guard's `SIGNATURE_ALONE` lists pass by the owner's signature only: put nothing there that changes often.
+  **The owner's acts** (`owner_acts/`): a model may only raise the card for one exact item; `again.rs` holds the three that take his
+  second proof (`self_resume`, `self_retry`, `task_resume`).
   **Self-narrow** (theseus-pw1q.15; `aws/narrow/`, `rsi/narrow.rs`, `fact/rsi_narrow.rs`): Theseus proposes a narrower
   policy for a hand role (`theseus-hand-owner`, `-read`) from what CloudTrail showed it calling, checks it, and sends it
   to the owner's card; an IAM change is the hard keel, so nothing applies without the owner's yes. The weekly pass

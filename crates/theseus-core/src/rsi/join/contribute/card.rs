@@ -19,6 +19,7 @@ use crate::approval::{Answerer, Refusal, Surface};
 use crate::fact::answer::CallAnswered;
 use crate::fact::rsi_join::{SelfJoinStopped, TestSaid};
 use crate::outbox::Closed;
+use crate::owner_proof::press::Pressed;
 use crate::rpc::{Act, Core};
 use crate::session::SessionRecord;
 use crate::turn::OPERATOR;
@@ -27,7 +28,7 @@ use crate::turn::OPERATOR;
 pub const ACK: &str = theseus_protocol::work::ask::OWN_CARD;
 /// The name of the card a join asked before there was one road (issue 172). One that waits is ended at the first pass
 /// after the update, and the change is asked about anew: that card named other content.
-const OLD_ACK: &str = "self.publish.ack";
+const OLD_ACK: &str = theseus_protocol::work::ask::OLD_OWN_CARD;
 /// The META key prefix of the question last asked of a branch, written in the frame that plans it.
 const ASKED: &str = "self.contribute.asked.";
 /// The meta key of the session the questions are planned on.
@@ -38,11 +39,20 @@ const SUPERSEDED: &str = "superseded";
 pub const AGENT_REFUSAL: &str =
     "an agent's process is not the owner, and only the owner answers this: press it in the DM, or answer from \
      your own terminal";
+/// The same, on a card that names guarded parts: no terminal is named, for a yes there counts no more than the agent's. (The
+/// terminal adds "ask them to run it" to what says `agent's process`, so this does not.)
+pub const AGENT_NOT_THE_PRESS: &str =
+    "an agent is not the owner, and this change touches what is protected: a yes to it counts only as the owner's own press of \
+     Approve on its card in their Discord DM with Theseus, not at a terminal and not in the web UI";
+/// The same, for a yes that somebody wants to give in his name.
+pub const NOT_IN_WORDS: &str =
+    "this change touches what is protected, so a yes to it counts only as the owner's own press of Approve on its card in his \
+     Discord DM with Theseus: not in words, not at a terminal, not in the web UI";
 /// What an answer that is not the press in the DM is told, on a card that names guarded parts: that press is the keel's
 /// acknowledgement (issue 111), and no other answer is.
 pub const NOT_THE_PRESS: &str =
-    "this change touches what is protected, and your yes to it is the keel's acknowledgement for this commit: \
-     only your own press on its card in your DM answers it yes";
+    "this change touches what is protected, and your yes to it stands for your signature on this commit: only your own press \
+     on its card in your DM answers it yes";
 
 /// What words in a chat are told, on a card with numbered answers: some of them are said in public under his name, or move main.
 pub const BY_PRESS: &str =
@@ -131,6 +141,8 @@ pub enum Ask {
     },
     /// The long parts of the setup's plan of this id.
     Setup { id: String },
+    /// Merge a builder's finished branch, as the very commit it is (`join::handed`, build 307).
+    Handed(Box<crate::rsi::join::handed::Offered>),
     /// Open an issue on the root with exactly this.
     Report {
         /// The account that would speak; none on a card of before there were two to tell apart.
@@ -159,6 +171,19 @@ impl Ask {
                     && joins.is_some() == l.ours()
             }
             _ => false,
+        }
+    }
+
+    /// The commit a yes to it merges into main; none for one that merges nothing.
+    pub fn merges(&self) -> Option<&str> {
+        match self {
+            Self::Send {
+                sending,
+                joins: Some(_),
+                ..
+            } => Some(&sending.commit),
+            Self::Handed(o) => Some(&o.commit),
+            _ => None,
         }
     }
 
@@ -217,6 +242,7 @@ impl Card {
             Ask::Report { .. } => "report",
             Ask::MeToo { .. } => "me_too",
             Ask::Theirs { .. } => "theirs",
+            Ask::Handed(_) => "handed",
         };
         key_of(kind, &self.branch)
     }
@@ -235,6 +261,17 @@ pub enum Stands {
 /// What the question `a` asks.
 pub fn ask_of(a: &Action) -> Option<Ask> {
     serde_json::from_value(a.proposal.as_ref()?.args["what"].clone()).ok()
+}
+
+/// The commit that a yes to `a` stands for his signature on: then the yes is his press with a fresh code (`owner_proof::press`),
+/// and no other. None for a card that merges nothing or names nothing protected, and for one whose protected things he has
+/// signed already.
+pub fn signs_for(a: &Action) -> Option<String> {
+    let protected = a.proposal.as_ref()?.args["protected"].as_str()?;
+    let ask = ask_of(a)?;
+    let signed = matches!(&ask, Ask::Handed(o) if o.signed);
+    let takes = !protected.trim().is_empty() && !signed;
+    ask.merges().filter(|_| takes).map(str::to_string)
 }
 
 /// The third button of a card that sends: the same, for every change from now on.
@@ -312,6 +349,7 @@ impl Core {
             return Ok(None);
         };
         let same = ask_of(&a).as_ref() == Some(&card.ask)
+            && self.contribute_marked(&a)
             && (a.proposal.as_ref())
                 .is_some_and(|p| p.args["protected"] == card.protected.as_str());
         let stands = self.contribute_stands(&id)?;
@@ -320,13 +358,13 @@ impl Core {
 
     /// A card as a join asked it before there was one road, for the test of what becomes of it.
     #[cfg(test)]
-    pub(super) fn contribute_plan_old(&self, branch: &str, head: &str) -> String {
+    pub(super) fn contribute_plan_old(&self, branch: &str, head: &str, protected: &str) -> String {
         let rec = self.publish_session().unwrap();
         let exec = rec.execution_id.unwrap();
         let proposal = Proposal {
             tool: OLD_ACK.into(),
             args: json!({"question": "Yes publishes this change to main.", "branch": branch, "head": head,
-                         "title": "Trim the sails", "protected": "", "installs": false}),
+                         "title": "Trim the sails", "protected": protected, "installs": false}),
             resource: None,
             policy_context: json!({}),
         };
@@ -381,8 +419,13 @@ impl Core {
             RetryClass::NonRepeatable,
             None,
             |a| {
-                let asked = NewRecord::json(kinds::META, Some(&key), &a.correlation_id)?;
-                Ok(vec![asked])
+                let mut records =
+                    vec![NewRecord::json(kinds::META, Some(&key), &a.correlation_id)?];
+                // Where his yes stands for his signature, it takes a fresh code each time (build 307).
+                if signs_for(a).is_some() {
+                    records.push(crate::owner_proof::mark(&a.correlation_id, true)?);
+                }
+                Ok(records)
             },
         );
         let ended = self
@@ -404,12 +447,52 @@ impl Core {
         let Some(a) = self.kernel.action(id)? else {
             return Ok(Stands::Ended);
         };
-        Ok(match (book::answer(&self.store, id)?, ask_of(&a)) {
+        let said = book::answer(&self.store, id)?;
+        // A yes from before the code was asked, or whose code is not on record, is asked for again (build 307).
+        if let (Some(Said::Yes), Some(commit)) = (said, signs_for(&a)) {
+            if let Err(why) = Pressed::of(&self.store, &self.kernel, id, &commit)? {
+                tracing::info!(
+                    question = id,
+                    why,
+                    "self-contribute: a yes that does not count is asked again"
+                );
+                return Ok(Stands::Ended);
+            }
+        }
+        Ok(match (said, ask_of(&a)) {
             (Some(Said::Yes), Some(ask)) => Stands::Yes(Box::new(ask)),
             (Some(Said::No), _) => Stands::No,
             (None, Some(_)) if a.state == ActionState::Planned => Stands::Waiting,
             _ => Stands::Ended,
         })
+    }
+
+    /// Whether the card `a` asks for the code it must ask for.
+    pub(super) fn contribute_marked(&self, a: &Action) -> bool {
+        signs_for(a).is_none()
+            || crate::owner_proof::marked(&self.store, &a.correlation_id) == Some(true)
+    }
+
+    /// His press for `commit`, the change `branch` that is sent and merged; or why there is none.
+    pub(in crate::rsi::join) fn contribute_pressed(
+        &self,
+        branch: &str,
+        commit: &str,
+    ) -> Result<Result<Pressed, &'static str>> {
+        self.contribute_pressed_as("send", branch, commit)
+    }
+
+    /// The same, of the kind of card `what`.
+    pub(in crate::rsi::join) fn contribute_pressed_as(
+        &self,
+        what: &str,
+        branch: &str,
+        commit: &str,
+    ) -> Result<Result<Pressed, &'static str>> {
+        match self.store.get_meta::<String>(&key_of(what, branch))? {
+            Some(id) => Pressed::of(&self.store, &self.kernel, &id, commit),
+            None => Ok(Err("no card of it is on record")),
+        }
     }
 
     /// End the question `id`, still waiting, because what it asked is not what would be done any more. False when he answered it
@@ -420,11 +503,21 @@ impl Core {
             Stands::Ended => return Ok(true),
             Stands::Yes(_) | Stands::No => return Ok(false),
         }
-        if let Some(a) = self.kernel.action(id)? {
-            let by = (SUPERSEDED, SUPERSEDED);
-            self.contribute_settle(&a, false, Some(why), by, (None, None))?;
+        self.contribute_withdraw(id, why)
+    }
+
+    /// The question `id`, which was read as waiting, is ended with no answer of his. False when he answered it since: that
+    /// stands, whatever was about to take its place.
+    pub(in crate::rsi::join) fn contribute_withdraw(&self, id: &str, why: &str) -> Result<bool> {
+        let Some(a) = self.kernel.action(id)? else {
+            return Ok(true);
+        };
+        let by = (SUPERSEDED, SUPERSEDED);
+        match self.contribute_settle(&a, false, Some(why), by, (None, None)) {
+            Ok(()) => Ok(true),
+            Err(_) if book::answer(&self.store, id)?.is_some() => Ok(false),
+            Err(e) => Err(e),
         }
-        Ok(true)
     }
 
     /// `Err` when `who` may not say yes to `a`: an agent's process never may, and a card that names guarded parts
@@ -437,13 +530,14 @@ impl Core {
         typed: bool,
     ) -> Result<()> {
         let protected = (a.proposal.as_ref())
-            .and_then(|p| p.args["protected"].as_str())
-            .is_some_and(|t| !t.trim().is_empty());
-        let pressed = who.surface == Surface::Discord && who.via() == "discord:dm";
+            .is_some_and(|p| theseus_protocol::work::ask::press_alone(&a.tool, &p.args));
+        // Words are no press, also in his DM.
+        let pressed = who.surface == Surface::Discord && who.via() == "discord:dm" && !typed;
         let by_words = typed && !crate::ask::choices_in(a).is_empty();
         let why = match (who.agent.is_some(), protected && !pressed) {
             _ if !approve => return Ok(()),
-            (true, _) => AGENT_REFUSAL,
+            (true, true) => AGENT_NOT_THE_PRESS,
+            (true, false) => AGENT_REFUSAL,
             _ if by_words => BY_PRESS,
             (false, true) => NOT_THE_PRESS,
             (false, false) => return Ok(()),
@@ -580,6 +674,10 @@ impl Core {
         self.kernel.frame(&[&a.execution_id], |k| {
             match approve {
                 true => k.bind_confirm(corr, OPERATOR, &proposal).map(drop)?,
+                // Read under the lock his answer is written under: one that came first stands (build 307).
+                false if by == SUPERSEDED && book::answer(&self.store, corr)?.is_some() => {
+                    anyhow::bail!("{corr} was answered meanwhile")
+                }
                 false => {
                     k.decline_action(corr, by, note.unwrap_or("the owner declined"))
                         .map(drop)?;
@@ -627,20 +725,13 @@ pub(super) fn standing() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The question as the person sees it: its card, `confirm.list`.
-pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> ConfirmRequest {
-    let args = a
-        .proposal
-        .as_ref()
-        .map(|p| p.args.clone())
-        .unwrap_or_default();
-    let text = |k: &str| args[k].as_str().unwrap_or_default().to_string();
-    let question = text("question");
-    let (what, held) = match ask_of(a) {
+/// What a yes does, in a line, and why it is his alone to say.
+fn in_plain(ask: Option<Ask>, title: &str) -> (String, &'static str) {
+    match ask {
         Some(Ask::Send { joins: Some(j), .. }) => (
             match j.installs {
-                Installs::Yes => format!("merge and install its own fix: {}", text("title")),
-                _ => format!("merge its own fix: {}", text("title")),
+                Installs::Yes => format!("merge and install its own fix: {}", title),
+                _ => format!("merge its own fix: {}", title),
             },
             "it publishes a change of Theseus and moves main, so only you may allow it",
         ),
@@ -649,20 +740,27 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
             propose: true,
             ..
         }) => (
-            format!("propose a fix to {root}: {}", text("title")),
+            format!("propose a fix to {root}: {}", title),
             "it puts a change where anyone can read it, under your name, so only you may allow it",
         ),
         Some(Ask::Send { fork, .. }) => (
-            format!("put a fix on {fork}: {}", text("title")),
+            format!("put a fix on {fork}: {}", title),
             "it puts a change where anyone can read it, under your name, so only you may allow it",
         ),
         Some(Ask::Report { root, .. }) => (
-            format!("report a fault to {root}: {}", text("title")),
+            format!("report a fault to {root}: {}", title),
             "it writes where anyone can read it, under your name, so only you may allow it",
         ),
         Some(Ask::MeToo { root, number, .. }) => (
             format!("say on report #{number} of {root} that it is seen here too"),
             "it is a mark under your name where anyone can see it, so only you may allow it",
+        ),
+        Some(Ask::Handed(o)) => (
+            match o.installs {
+                Installs::Yes => format!("merge and install a builder's branch: {}", title),
+                _ => format!("merge a builder's branch: {}", title),
+            },
+            "it moves main, so only you may allow it",
         ),
         // Nothing that somebody else wrote stands in this line: it is read in more places than the card.
         Some(Ask::Theirs {
@@ -672,15 +770,15 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
             "only you say what this project takes, and what is said there in your name",
         ),
         Some(Ask::Answer { text: t, .. }) if t.is_empty() => (
-            format!("go on with the merge of its own fix: {}", text("title")),
+            format!("go on with the merge of its own fix: {}", title),
             "somebody of the project said something about it, so you choose",
         ),
         Some(Ask::Answer { root, .. }) => (
-            format!("answer on a pull request to {root}: {}", text("title")),
+            format!("answer on a pull request to {root}: {}", title),
             "it writes where anyone can read it, under your name, so only you may allow it",
         ),
         Some(Ask::Keep { .. }) => (
-            format!("go on using a fix that was declined: {}", text("title")),
+            format!("go on using a fix that was declined: {}", title),
             "it is your own Theseus, so you choose",
         ),
         Some(Ask::Setup { .. }) => (
@@ -688,10 +786,22 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
             "it installs and builds on your machine, so only you may allow it",
         ),
         _ => (
-            format!("use a fix in your own Theseus: {}", text("title")),
+            format!("use a fix in your own Theseus: {}", title),
             "it changes what your Theseus runs, so only you may allow it",
         ),
-    };
+    }
+}
+
+/// The question as the person sees it: its card, `confirm.list`.
+pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> ConfirmRequest {
+    let args = a
+        .proposal
+        .as_ref()
+        .map(|p| p.args.clone())
+        .unwrap_or_default();
+    let text = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+    let question = text("question");
+    let (what, held) = in_plain(ask_of(a), &text("title"));
     let plain = PlainWords {
         who: "Theseus".into(),
         what,

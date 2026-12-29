@@ -438,6 +438,8 @@ async fn a_second_press_waits_for_the_firsts_confirmation_to_end() {
         press("first").unwrap();
         let confirm = |core: &Core| core.kernel.action(id).unwrap().unwrap().confirm.unwrap();
         let first = confirm(&a.core);
+        // Its very end is still its own.
+        assert!(!first.expired(first.expires_at_ms) && first.expired(first.expires_at_ms + 1));
         if past {
             move_clock_to(first.expires_at_ms + 1);
             press("second").unwrap();
@@ -676,6 +678,7 @@ fn every_act_is_deferred_everywhere() {
     assert_eq!(tools, crate::owner_acts::NAMES);
     let mut driven: Vec<&str> = cases().iter().map(|c| c.tool).collect();
     driven.dedup();
+    driven.extend(again::DRIVEN.map(|(tool, _)| tool));
     assert_eq!(tools, driven, "every act has its case here");
     for a in crate::owner_acts::ACTS {
         assert!(started.tools.registry.get(a.tool).is_some());
@@ -749,4 +752,264 @@ async fn a_settle_needs_the_owners_figure_or_his_forgiveness() {
         assert!(got.contains(says), "{got}");
     }
     assert!(!(settle().done)(&core, &input));
+}
+
+/// The three that set work going again (`owner_acts::again`, build 307): each takes his second proof, and a code given in a place
+/// covers the next ones there for a day.
+mod again {
+    use super::*;
+    use crate::approval::Answerer;
+    use crate::owner_proof::Proofs;
+    use crate::rpc::Rides;
+    use theseus_protocol::owner_proof::ProofCode;
+
+    fn in_dm() -> Answerer {
+        Answerer {
+            label: "discord:owner".into(),
+            surface: crate::approval::Surface::Discord,
+            discord: Some(theseus_protocol::DiscordOrigin {
+                user_id: OWNER.to_string(),
+                channel_id: "900000000000000008".into(),
+                guild_id: None,
+            }),
+            agent: None,
+        }
+    }
+
+    fn press(core: &Core, q: &str, code: Option<&str>) -> Result<(), String> {
+        let code = code.map(ProofCode::new);
+        let rides = Rides {
+            code: code.as_ref(),
+            ..Default::default()
+        };
+        core.confirm_action_with(q, true, None, in_dm(), rides)
+            .map(drop)
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    /// The model calls `wire` with `input` in the owner's DM: the question, or what it was told instead.
+    async fn calls(
+        core: &Arc<Core>,
+        fake: &FakeProvider,
+        wire: &str,
+        input: Value,
+    ) -> Result<theseus_protocol::ConfirmRequest, String> {
+        fake.script.lock().unwrap().extend([
+            Scripted::tools("On it.", &[("t1", wire, input)]),
+            Scripted::text("Done."),
+        ]);
+        let sid = session(core, &format!("dm:{OWNER}"));
+        let res = owners_turn(core, &sid, "let it go on").await;
+        match res.stop_reason.as_str() {
+            "awaiting_confirm" => Ok(core.pending_confirms(&sid).unwrap().remove(0)),
+            _ => Err(said(core, &sid).join("\n")),
+        }
+    }
+
+    fn rig() -> (Arc<Core>, Arc<FakeProvider>, tempfile::TempDir) {
+        let dir = crate::scratch::tempdir();
+        let fake = Arc::new(FakeProvider::scripted(vec![]));
+        (rig_with(dir.path(), fake.clone()), fake, dir)
+    }
+
+    /// Each act here, and the name a model calls it by.
+    pub(super) const DRIVEN: [(&str, &str); 3] = [
+        ("self.resume", "self_resume"),
+        ("self.retry", "self_retry"),
+        ("task.resume", "task_resume"),
+    ];
+
+    /// The wall, as for the others: a shared channel, another person's turn, a task, and what an agent's process typed.
+    #[tokio::test]
+    async fn only_his_own_private_turn_may_ask() {
+        for (tool, wire) in DRIVEN {
+            for place in ["shared", "guest", "task", "agent"] {
+                let (core, fake, _dir) = rig();
+                let trusted = "channel:900000000000000078";
+                core.bind_places(vec![crate::places::BoundPlace {
+                    target: format!("discord:{trusted}"),
+                    name: "#lab".into(),
+                    private: true,
+                    ..Default::default()
+                }]);
+                fake.script.lock().unwrap().extend([
+                    Scripted::tools("On it.", &[("t1", wire, json!({}))]),
+                    Scripted::text("Done."),
+                ]);
+                let dm = format!("dm:{OWNER}");
+                let sid = session(
+                    &core,
+                    match place {
+                        "shared" => "channel:900000000000000077",
+                        "guest" => trusted,
+                        _ => dm.as_str(),
+                    },
+                );
+                let (sid, says) = match place {
+                    "shared" => (sid, "not offered in a shared one"),
+                    "guest" => (sid, crate::config_change::wall::OTHERS_TAIL),
+                    "agent" => {
+                        let key = crate::rpc::agent_input_key(&sid);
+                        core.store.put_meta(&key, &"claude".to_string()).unwrap();
+                        (sid, "not his own hand")
+                    }
+                    _ => {
+                        let mut rec = SessionRecord::new(SessionKind::Task, None);
+                        rec.task = Some(crate::session::TaskOf {
+                            parent_session: sid,
+                            parent_execution: "exe_none".into(),
+                            by: "call_none".into(),
+                            target: None,
+                            arrangement: None,
+                            check: None,
+                            notify_done: false,
+                        });
+                        core.store.put_session(&rec.session_id, &rec).unwrap();
+                        (rec.session_id, "not for a task's session")
+                    }
+                };
+                let res = match place {
+                    "guest" => {
+                        let mark = crate::config_change::tests_wall::mark_of(OWNER + 404, false);
+                        turn_as(&core, &sid, "do it", |s| s.with_arrival(Some(mark))).await
+                    }
+                    _ => owners_turn(&core, &sid, "do it").await,
+                };
+                assert_ne!(res.stop_reason, "awaiting_confirm", "{tool} {place}");
+                let told = said(&core, &sid).join("\n");
+                assert!(told.contains(says), "{tool} {place}: {told}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_halt_is_released_with_a_code_and_the_next_act_there_with_a_press_alone() {
+        let (core, fake, _dir) = rig();
+        let halt = theseus_protocol::rsi::SelfHaltParams {
+            why: Some("the harbour is full".into()),
+            ..Default::default()
+        };
+        core.self_halt(&halt, &crate::test_support::owner_cli())
+            .unwrap();
+        let q = calls(&core, &fake, "self_resume", json!({})).await.unwrap();
+        let body = q.preview.clone().unwrap().body;
+        println!("{body}");
+        assert!(
+            body.contains("Let self-improvement go on.") && body.contains("the harbour is full"),
+            "{body}"
+        );
+        assert!(q.needs_proof && !q.needs_fresh_proof);
+        assert!(press(&core, &q.correlation_id, None)
+            .unwrap_err()
+            .contains("no authenticator app is enrolled"));
+        let secret = core.proofs.enrol_stand_in();
+        assert!(press(&core, &q.correlation_id, None)
+            .unwrap_err()
+            .contains("second proof"));
+        assert!(press(&core, &q.correlation_id, Some("000000")).is_err());
+        assert!(core.self_state().halted, "nothing yet");
+        press(
+            &core,
+            &q.correlation_id,
+            Some(&Proofs::stand_in_code(&secret, 0)),
+        )
+        .unwrap();
+        core.continue_execution(&q.execution_id).await.unwrap();
+        assert!(!core.self_state().halted);
+        assert!(rows(&core, "self.resumed")[0]["by"]
+            .as_str()
+            .unwrap()
+            .contains("by the card of self_resume"));
+
+        // For a day, once is enough in this place; and what is not halted makes no card.
+        assert!(calls(&core, &fake, "self_resume", json!({}))
+            .await
+            .unwrap_err()
+            .contains("not halted"));
+        core.self_halt(&halt, &crate::test_support::owner_cli())
+            .unwrap();
+        let q = calls(&core, &fake, "self_resume", json!({})).await.unwrap();
+        press(&core, &q.correlation_id, None).unwrap();
+        core.continue_execution(&q.execution_id).await.unwrap();
+        assert!(!core.self_state().halted, "with no code");
+    }
+
+    #[tokio::test]
+    async fn a_paused_task_goes_on_and_one_that_is_not_makes_no_card() {
+        let (core, fake, _dir) = rig();
+        let me = crate::test_support::owner_cli();
+        assert!(calls(&core, &fake, "task_resume", json!({}))
+            .await
+            .unwrap_err()
+            .contains("No task is paused"));
+        let p = theseus_protocol::task_start::TaskStartParams {
+            brief: "Survey the north quay".into(),
+            start_after_ms: Some(3_600_000),
+            budget_usd: Some(0.25),
+            ..Default::default()
+        };
+        let task = core.task_start(&p, me.clone()).unwrap().session_id;
+        core.task_hold(&task, true, &me).unwrap();
+        let listed = calls(&core, &fake, "task_resume", json!({}))
+            .await
+            .unwrap_err();
+        assert!(listed.contains("Survey the north quay"), "{listed}");
+        let q = calls(&core, &fake, "task_resume", json!({"task": task}))
+            .await
+            .unwrap();
+        let body = q.preview.clone().unwrap().body;
+        println!("{body}");
+        assert!(
+            body.contains("\"Survey the north quay\"") && body.contains("of its limit of"),
+            "{body}"
+        );
+        assert!(q.needs_proof);
+        core.proofs.open_stand_in_window("discord:dm");
+        press(&core, &q.correlation_id, None).unwrap();
+        core.continue_execution(&q.execution_id).await.unwrap();
+        assert!(!core.runner.task_paused(&task));
+        assert!(calls(&core, &fake, "task_resume", json!({"task": task}))
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn a_change_that_failed_is_tried_again() {
+        let (core, fake, _dir) = rig();
+        let none = calls(&core, &fake, "self_retry", json!({}))
+            .await
+            .unwrap_err();
+        assert!(none.contains("nothing to try again"), "{none}");
+        let me = crate::test_support::owner_cli();
+        let p = theseus_protocol::rsi::SelfFileParams {
+            finding: "The beat's notice repeats its last line.".into(),
+            ..Default::default()
+        };
+        let id = core.self_file(&p, &me).unwrap().item;
+        assert!(calls(&core, &fake, "self_retry", json!({"item": id}))
+            .await
+            .unwrap_err()
+            .contains("has not stopped"));
+        let mut t = crate::task_graph::get(&core.store, &id).unwrap().unwrap();
+        t.state = theseus_protocol::tasks::TaskState::Failed;
+        core.store
+            .append(&[crate::task_graph::record(&t).unwrap()])
+            .unwrap();
+        let q = calls(&core, &fake, "self_retry", json!({"item": id}))
+            .await
+            .unwrap();
+        println!("{}", q.preview.clone().unwrap().body);
+        assert!(q.needs_proof);
+        core.proofs.open_stand_in_window("discord:dm");
+        press(&core, &q.correlation_id, None).unwrap();
+        core.continue_execution(&q.execution_id).await.unwrap();
+        let t = crate::task_graph::get(&core.store, &id).unwrap().unwrap();
+        assert_eq!(t.state, theseus_protocol::tasks::TaskState::Proposed);
+        assert!(t
+            .evidence
+            .last()
+            .unwrap()
+            .by
+            .contains("by the card of self_retry"));
+    }
 }

@@ -8,9 +8,11 @@ use theseus_protocol::tasks::{TaskEvidence, TaskState};
 
 use super::contribute::book::Tried;
 use super::contribute::ours::Still;
+use super::handed::Landing;
 use super::install::Started;
 use super::{blocking, dependencies, git, keel, lock, lock_dir, moved, refused, stats, Run, TRIES};
 use crate::fact::rsi_join::SelfJoinAgain;
+use crate::owner_proof::door;
 use crate::rsi::base_red;
 use crate::rsi::rerun;
 use crate::rsi::tree::{self, GateRun, Tree, Verdict};
@@ -42,13 +44,29 @@ impl Run<'_> {
     /// When its card named protected things, main's gate on the merge takes his press as the keel's acknowledgement, for
     /// the commit that card named alone (issue 111).
     pub(super) async fn landed(&mut self, remote: &str) -> Result<bool> {
-        if !self.phase("lock") {
-            return Ok(false);
-        }
         self.keel = match self.put.as_ref().and_then(|p| p.c.pressed()) {
             None => tree::KeelRange::Main,
-            Some(commit) => tree::KeelRange::Pressed(commit.to_string()),
+            Some(commit) => match self.core.contribute_pressed(&self.b.branch, commit)? {
+                Ok(pressed) => tree::KeelRange::Pressed(pressed),
+                // Asked anew before this (`ours`); a record that went since is no yes.
+                Err(why) => {
+                    self.stop("keel", why, Value::Null);
+                    return Ok(false);
+                }
+            },
         };
+        let Some(merge) = self.locked(remote).await? else {
+            return Ok(false);
+        };
+        self.installs_left(&merge, remote).await?;
+        Ok(true)
+    }
+
+    /// The tries under the join's lock: the merge that main moved to, or none.
+    pub(super) async fn locked(&mut self, remote: &str) -> Result<Option<String>> {
+        if !self.phase("lock") {
+            return Ok(None);
+        }
         let core = self.core.clone();
         let holder = format!(
             "theseusd self-join {} (pid {})",
@@ -67,7 +85,7 @@ impl Run<'_> {
             Ok(h) => h,
             Err(why) => {
                 self.stop("lock", &why, Value::Null);
-                return Ok(false);
+                return Ok(None);
             }
         };
         let done = self.joined(remote).await;
@@ -79,11 +97,7 @@ impl Run<'_> {
         if let Err(e) = held.release(&said) {
             tracing::warn!(error = %format!("{e:#}"), "self-join: the join lock was not released");
         }
-        let Some(merge) = done? else {
-            return Ok(false);
-        };
-        self.installs_left(&merge, remote).await?;
-        Ok(true)
+        done
     }
 
     /// The remote's main of now.
@@ -225,7 +239,8 @@ impl Run<'_> {
 
     /// Under the lock: the tries. The merge when it reached main.
     async fn joined(&mut self, remote: &str) -> Result<Option<String>> {
-        let Some(message) = self.put.as_ref().map(super::contribute::ours::Put::message) else {
+        let own = self.put.as_ref().map(super::contribute::ours::Put::message);
+        let Some(message) = own.or(self.handed.as_ref().map(Landing::message)) else {
             return Ok(None);
         };
         for attempt in 1..=TRIES {
@@ -236,7 +251,11 @@ impl Run<'_> {
             }
         }
         let why = format!("main moved before each of {TRIES} pushes");
-        self.hold("push", &why, Value::Null);
+        match self.handed.is_some() {
+            // His yes stands: the next pass goes on with it.
+            true => self.stop("push", &why, Value::Null),
+            false => self.hold("push", &why, Value::Null),
+        }
         Ok(None)
     }
 
@@ -273,6 +292,10 @@ impl Run<'_> {
         if let Some(f) = &self.seams.before_push {
             f(attempt);
         }
+        let Some(judged) = self.at_the_door(&m.base, &signed).await? else {
+            close(self);
+            return Ok(Try::Stopped);
+        };
         // Merged by a hand while the gate ran: the next try finds how, and makes nothing more of it.
         let still = self.still_agreed().await?;
         if still != Still::Open {
@@ -284,16 +307,12 @@ impl Run<'_> {
         }
         let tried = tried(&m, &signed, (&run, &reran, &known), attempt);
         self.tried(&tried)?;
-        let (p, r, base, s) = (
-            self.place.clone(),
-            remote.to_string(),
-            m.base.clone(),
-            signed.clone(),
-        );
-        let to = self.put.as_ref().and_then(|p| p.l.own.clone());
+        let (p, r) = (self.place.clone(), remote.to_string());
+        let to = (self.put.as_ref().and_then(|p| p.l.own.clone()))
+            .or(self.handed.as_ref().map(|l| l.own.clone()));
         let pushed = blocking(move || {
             let to = to.unwrap_or_else(|| r.clone());
-            git::push_main(&p, (&r, &to), &base, &s)
+            door::push_main(&p, (&r, &to), &judged)
         });
         let pushed = pushed.await;
         close(self);
@@ -329,6 +348,36 @@ impl Run<'_> {
         }
     }
 
+    /// What the door says of the signed merge `merge` on `base` (`owner_proof::door`): none when it does not pass, which is held.
+    pub(super) async fn at_the_door(
+        &mut self,
+        base: &str,
+        merge: &str,
+    ) -> Result<Option<door::Judged>> {
+        let (p, b, m, keel) = (
+            self.place.clone(),
+            base.to_string(),
+            merge.to_string(),
+            self.keel.clone(),
+        );
+        // What a builder handed in with his signature on it is held to that commit as well.
+        let whole = self.handed.as_ref().map(|l| l.offered.commit.clone());
+        let judged = blocking(move || {
+            let pressed = match &keel {
+                tree::KeelRange::Pressed(pressed) => Some(pressed),
+                _ => None,
+            };
+            door::judged(&p, &b, &m, pressed, whole.as_deref())
+        });
+        Ok(match judged.await? {
+            Ok(j) => Some(j),
+            Err(why) => {
+                self.hold("keel", &why, Value::Null);
+                None
+            }
+        })
+    }
+
     /// Whether main holds the builder's own head already, which only a hand puts there: closed as joined by hand when his
     /// retry asked (`joined_by_hand`), else held for him.
     pub(super) async fn on_main(&mut self, remote: &str) -> Result<bool> {
@@ -358,20 +407,21 @@ impl Run<'_> {
         main: &str,
         message: &str,
     ) -> Result<std::result::Result<Merged, ()>> {
-        let Some(put) = self.put.clone() else {
+        let own = (self.put.as_ref()).map(|p| (p.s.commit.clone(), p.c.by_hand()));
+        let theirs = (self.handed.as_ref()).map(|l| (l.offered.commit.clone(), None));
+        // Merged on GitHub by a hand: as this commit, which need not hold ours (a squash).
+        let Some((commit, by_hand)) = own.or(theirs) else {
             return Ok(Err(()));
         };
         let (p, base, h, b, m, limit, after_fold) = (
             self.place.clone(),
             main.to_string(),
-            put.s.commit.clone(),
+            commit,
             self.b.branch.clone(),
             message.to_string(),
             self.seams.stats_limit,
             self.seams.after_fold.clone(),
         );
-        // Merged on GitHub by a hand: as this commit, which need not hold ours (a squash).
-        let by_hand = put.c.by_hand();
         let cuts = self.core.tools.scrubber.cuts();
         let merged = blocking(move || {
             if git::holds(&p, &base, &h)? {
@@ -413,6 +463,10 @@ impl Run<'_> {
             // He said yes to it, and merged it himself: it is done, and nothing is claimed of a gate.
             Err(Refused::OnMain) => {
                 self.joined_by_hand()?;
+                Ok(Err(()))
+            }
+            Err(Refused::Conflict(why)) if self.handed.is_some() => {
+                self.hold("merge", &why, Value::Null);
                 Ok(Err(()))
             }
             Err(Refused::Conflict(why)) => {
@@ -487,13 +541,18 @@ impl Run<'_> {
             self.b.branch,
             &self.b.head[..self.b.head.len().min(12)]
         );
-        let dropped = prior + 1 >= MAX_CONFLICTS;
-        let brought = if dropped {
+        // The owner's own change stays with the session that has it: never dropped, and no tree is made for the loop.
+        let owners = self.owners();
+        let dropped = !owners && prior + 1 >= MAX_CONFLICTS;
+        let brought = if dropped || owners {
             None
         } else {
             self.main_into_tree(remote).await
         };
         let mut text = match (dropped, &brought) {
+            _ if owners => {
+                crate::rsi::owner_work::back_card(&self.b.branch, &item, "no longer fits main", why)
+            }
             (true, _) => conflict_dropped_card(&self.b.branch, &item, why),
             (false, Some(_)) => moved::moved_card(&self.b.branch, &item, why),
             (false, None) => conflict_card(&self.b.branch, &item, why),
@@ -507,12 +566,14 @@ impl Run<'_> {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(mut task) = crate::task_graph::get(&self.core.store, &item)? {
                 let now = theseus_protocol::now_unix_ms();
-                task.state = if dropped {
-                    TaskState::Failed
-                } else {
-                    TaskState::Proposed
-                };
-                task.session = None;
+                if !owners {
+                    task.state = if dropped {
+                        TaskState::Failed
+                    } else {
+                        TaskState::Proposed
+                    };
+                    task.session = None;
+                }
                 task.version += 1;
                 task.updated_at_ms = now;
                 task.evidence.push(TaskEvidence {

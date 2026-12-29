@@ -339,6 +339,9 @@ pub fn coarse(ms: u64) -> String {
 pub fn answer_commands(q: &Question, room: usize) -> String {
     let id = short_id(&q.id);
     let base = format!("theseus answer {id}");
+    if theseus_protocol::work::ask::press_alone_of(q) {
+        return format!("Approve on its card in your Discord DM · {base} decline");
+    }
     let ids: Vec<&str> = q
         .options
         .iter()

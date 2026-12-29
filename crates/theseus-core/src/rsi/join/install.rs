@@ -564,12 +564,17 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
     let build_usd = j["cost_usd"].as_f64().unwrap_or(0.0);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
-        &format!("Theseus changed itself: {}", s(j, "what")),
+        &match s(j, "branch").strip_prefix(super::handed::NAMED) {
+            Some(name) => format!("Theseus runs a builder's branch now: {name}"),
+            None => format!("Theseus changed itself: {}", s(j, "what")),
+        },
         &format!("Why: {}", s(j, "why")),
         &format!(
             "It is {}, installed and {}. It cost {}.",
             if review.is_some() {
                 "tested, reviewed"
+            } else if s(j, "branch").starts_with(super::handed::NAMED) {
+                "tested, and reviewed as its builder says"
             } else {
                 "tested (no review of it was found)"
             },

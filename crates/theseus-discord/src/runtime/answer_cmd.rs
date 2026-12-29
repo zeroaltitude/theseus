@@ -112,8 +112,9 @@ fn settings_words(r: &ConfirmRequest) -> String {
             Some(whole) => format!("🔔 {whole}"),
             None => format!(
             "🔔 {}\nThis is longer than one message can show whole, so it is not answered from \
-             here: read it on its own message, or with `theseus answer`, and answer it there.",
-            r.plain.as_ref().map_or_else(String::new, |p| settings::md(&p.what))
+             here: read it on its own message{}, and answer it there.",
+            r.plain.as_ref().map_or_else(String::new, |p| settings::md(&p.what)),
+            settings::or_answer(r)
         ),
         };
     format!(

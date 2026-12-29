@@ -293,6 +293,8 @@ pub mod method {
         SELF_EXAMS = "self.exams", SELF_REVERT = "self.revert", SELF_PIPELINE = "self.pipeline", SELF_PATTERNS = "self.patterns",
         /// Pause or unpause new self builds (issue 6, theseus-7glm6; `rsi::SelfPauseParams`): a state of the running daemon, cleared by its restart.
         SELF_PAUSE = "self.pause",
+        /// A builder's finished branch, handed in for one card of the owner's, and how each stands (build 307; `handed::SelfHandInParams`). Anyone's at a terminal: it proves nothing.
+        SELF_HAND_IN = "self.hand_in", SELF_HANDED = "self.handed",
         /// Narrower policies for the hand roles (theseus-pw1q.15; `rsi::SelfNarrowParams`). The owner's to apply.
         SELF_NARROW = "self.narrow",
         /// Google Workspace (`google`): the one-time consent, the revoke, and the status. The CLI's alone.

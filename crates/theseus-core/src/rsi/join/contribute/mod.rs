@@ -53,7 +53,7 @@ pub(in crate::rsi) mod ours;
 pub mod private;
 pub mod push;
 pub mod report;
-pub(in crate::rsi) mod road;
+pub(crate) mod road;
 pub mod sending;
 pub mod talk;
 #[cfg(test)]
@@ -409,6 +409,7 @@ impl Run<'_> {
         let a = self.core.kernel.action(q)?;
         Ok(a.is_some_and(|a| {
             card::ask_of(&a).as_ref() == Some(&card.ask)
+                && self.core.contribute_marked(&a)
                 && (a.proposal.as_ref())
                     .is_some_and(|p| p.args["protected"].as_str() == Some(card.protected.as_str()))
         }))
@@ -1278,6 +1279,18 @@ impl Core {
         }
         let root = Root::new(p, main);
         self.contribute_private(&parts, Some(item), &|t, w| root.holds(t, w))
+    }
+
+    /// Whether `parts` of somebody else's work, on the root's main `main`, hold a secret or anything of the person's own.
+    pub(super) fn contribute_clean(
+        &self,
+        p: &tree::Place,
+        main: &str,
+        parts: private::Parts<'_>,
+    ) -> Result<Result<(), String>> {
+        let root = Root::new(p, main);
+        let found = self.contribute_private(parts, None, &|t, w| root.holds(t, w))?;
+        Ok(found.map_err(|k| k.why().to_string()))
     }
 
     /// The secrets and everything of the person's own in `parts`; `public` answers what the root holds already.

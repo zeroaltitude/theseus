@@ -24,7 +24,6 @@ const VALUE: &str = "INVENTED-FORM-VALUE-8841";
 /// The owner's Discord user, and a stranger.
 const ANA: u64 = 200_000_000_000_000_001;
 const MALLORY: u64 = 200_000_000_000_000_777;
-const CODE_PROMPT: &str = "Code from your authenticator app: ";
 
 struct Rig {
     s: Served,
@@ -104,58 +103,13 @@ impl Rig {
         }
     }
 
-    /// The owner pairs an authenticator app (at a terminal, as a person does), and ends the
-    /// window that pairing opens, so the next keep asks for a code.
+    /// The owner pairs an authenticator app, and ends the window that pairing opens, so the next keep asks for a code.
     fn pair(&self) {
-        let xdg = self.s.path("xdg-state").display().to_string();
-        let secret = self.vault.path().join("pairing").display().to_string();
-        let run = |args: &[&str], steps: &[(&str, &str)]| {
-            let mut argv = vec![
-                self.cli.display().to_string(),
-                "--socket".into(),
-                self.s.path("sock").display().to_string(),
-            ];
-            argv.extend(args.iter().map(|a| a.to_string()));
-            common::terminal::typed_at_a_terminal(
-                &argv,
-                &[("XDG_STATE_HOME", &xdg), ("PTY_SECRET_FILE", &secret)],
-                steps,
-                "",
-            )
-        };
-        let (code, out) = run(&["owner", "proof", "enroll"], &[(CODE_PROMPT, "{code:-1}")]);
-        assert_eq!(code, 0, "{out}\n{}", self.s.log());
-        let (code, out) = run(&["owner", "proof", "lock"], &[]);
-        assert_eq!(code, 0, "{out}");
+        common::owner_app::pair(&self.s, &self.cli, &self.vault.path().join("pairing"));
     }
 
-    /// The code an authenticator app shows now, from the secret the pairing printed.
     fn code_now(&self) -> String {
-        use theseus_core::owner_proof::totp::{code_at_step, step_at, Secret};
-        let text = std::fs::read_to_string(self.vault.path().join("pairing")).unwrap();
-        let mut bits = 0u32;
-        let mut have = 0;
-        let mut bytes = Vec::new();
-        for c in text.trim().bytes() {
-            let v = match c {
-                b'A'..=b'Z' => c - b'A',
-                b'2'..=b'7' => c - b'2' + 26,
-                _ => continue,
-            };
-            bits = (bits << 5) | u32::from(v);
-            have += 5;
-            if have >= 8 {
-                have -= 8;
-                bytes.push((bits >> have) as u8);
-                bits &= (1 << have) - 1;
-            }
-        }
-        let secret = Secret::from_bytes(bytes.try_into().expect("the secret's length"));
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        code_at_step(&secret, step_at(now))
+        common::owner_app::code_now(&self.vault.path().join("pairing"))
     }
 
     /// The owner asks for a key in their direct messages, and the card Theseus posts there.

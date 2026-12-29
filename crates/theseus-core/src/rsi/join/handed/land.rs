@@ -1,0 +1,307 @@
+//! A handed-in branch that he said yes to, merged: the join's own steps (`joining`), with this commit as what is merged.
+
+use std::sync::Arc;
+
+use anyhow::Result;
+use serde_json::Value;
+
+use super::{Book, Handed, Offered, Step, NAMED};
+use crate::owner_note::Kind as Note;
+use crate::owner_proof::press::Pressed;
+use crate::rpc::Core;
+use crate::rsi::join::contribute::book::Tried;
+use crate::rsi::join::contribute::card::Stands;
+use crate::rsi::join::contribute::ours::{Installs, Still};
+use crate::rsi::join::contribute::road::Road;
+use crate::rsi::join::{blocking, git, keel, remote_of, short, Built, Pass, Run, Seams, Seen};
+use crate::rsi::signers;
+use crate::rsi::tree::{KeelRange, Place};
+
+/// What the join merges here instead of a change of its own.
+#[derive(Debug, Clone)]
+pub(in crate::rsi::join) struct Landing {
+    pub offered: Offered,
+    pub protected: String,
+    /// The address main is pushed to.
+    pub own: String,
+}
+
+/// The message of the merge of the branch `name`, as main will have it.
+pub(super) fn message(name: &str, title: &str) -> String {
+    format!(
+        "Merge {name}: {title}\n\nA builder's finished branch. The owner said yes to this commit, and the project's gate \
+         accepted this merge."
+    )
+}
+
+impl Landing {
+    /// The message of the merge: no word of the builder's but the title, which was looked at with the rest.
+    pub fn message(&self) -> String {
+        message(&self.offered.name, &self.offered.title)
+    }
+
+    /// Whether his yes still is what the book has.
+    pub fn still(&self, core: &Core) -> Result<Still> {
+        let agreed = Book::read(&core.store)?
+            .of(self.offered.id)
+            .is_some_and(|h| h.step == Step::Agreed);
+        Ok(match agreed {
+            true => Still::Open,
+            false => Still::Ended,
+        })
+    }
+
+    /// The merge that main is about to be moved to, written before the push.
+    pub fn tried(&self, core: &Core, t: &Tried) -> Result<()> {
+        let installs = self.offered.installs != Installs::No;
+        core.handed_kept(&self.offered, vec![], |h| {
+            h.merge = Some(t.clone());
+            h.installs = installs;
+        })
+    }
+}
+
+impl Core {
+    /// [`Self::handed_pass`], whose trouble holds none of the loop's own changes back.
+    pub(in crate::rsi::join) async fn handed_first(
+        self: &Arc<Self>,
+        seams: &Seams,
+        place: &Place,
+        seen: &Seen,
+        pass: &mut Pass,
+    ) -> bool {
+        match self.handed_pass(seams, place, seen, pass).await {
+            Ok(merged) => merged,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "self-handed: a branch that was handed in did not go on");
+                false
+            }
+        }
+    }
+
+    /// Every branch that was handed in, as far as it goes now. True when one was merged.
+    async fn handed_pass(
+        self: &Arc<Self>,
+        seams: &Seams,
+        place: &Place,
+        seen: &Seen,
+        pass: &mut Pass,
+    ) -> Result<bool> {
+        for h in Book::read(&self.store)?.handed {
+            match &h.step {
+                Step::Open => self.handed_ask(&h)?,
+                Step::Asked(q) => match self.contribute_stands(q)? {
+                    Stands::Waiting => {}
+                    Stands::No => self.handed_moves(&h, Step::No)?,
+                    // It ended with no answer that counts: asked anew at once.
+                    Stands::Ended => self.handed_ask(&h)?,
+                    Stands::Yes(_) => self.handed_moves(&h, Step::Agreed)?,
+                },
+                _ => {}
+            }
+        }
+        for h in Book::read(&self.store)?.handed {
+            let mut run = Run::of(self, seams, place, &built(&h), seen, pass);
+            let told = |t: &Tried| seen.merges.iter().any(|m| m.merge == t.commit);
+            let told = h.merge.as_ref().is_some_and(told);
+            let done = match &h.step {
+                Step::Agreed => run.handed(&h, told).await?,
+                // Merged, and its install was cut off.
+                Step::Merged(m) if h.installs => {
+                    run.handed_installs(&h, m).await?;
+                    false
+                }
+                _ => false,
+            };
+            // One merge a pass, as the join's own.
+            if done {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// `h` goes to `to`, if it still stands where it was read: another hand-in may have taken its place meanwhile.
+    fn handed_moves(&self, h: &Handed, to: Step) -> Result<()> {
+        let _one = super::intake::one();
+        self.handed_kept(&h.offered, vec![], |now| {
+            if now.step == h.step {
+                now.step = to;
+            }
+        })
+    }
+
+    /// `h` is not merged, `why`: written and told in one frame. The builder reads it in `self handed`.
+    fn handed_refused(&self, h: &Handed, why: &str) -> Result<()> {
+        let o = &h.offered;
+        let note = crate::owner_note::note(
+            Note::Fyi,
+            &format!("Not merged: {}", o.title),
+            why,
+            &format!(
+                "Main is as it was, and nothing waits for you. Its builder ({}) brings it anew if it is still wanted: branch \
+                 {}, commit {}.",
+                o.by,
+                o.name,
+                short(&o.commit)
+            ),
+        );
+        let why = why.to_string();
+        self.contribute_told(&note, |frame| {
+            self.handed_kept(o, frame, |h| {
+                h.installs = false;
+                h.step = Step::Refused(why);
+            })
+        })
+    }
+}
+
+/// A handed-in branch as the join's steps know a change: it has no item of the backlog.
+fn built(h: &Handed) -> Built {
+    Built {
+        branch: format!("{NAMED}{}", h.offered.name),
+        head: h.offered.commit.clone(),
+        why: h.offered.title.clone(),
+        at_ms: h.at_ms,
+        ..Built::default()
+    }
+}
+
+impl Run<'_> {
+    /// Merge `h`. True when main holds it.
+    async fn handed(&mut self, h: &Handed, told: bool) -> Result<bool> {
+        let (core, remote) = (self.core.clone(), remote_of(&self.core.cfg));
+        let o = &h.offered;
+        let (cfg, p, r, c) = (
+            core.cfg.clone(),
+            self.place.clone(),
+            remote.clone(),
+            o.commit.clone(),
+        );
+        let merge = h.merge.as_ref().map(|t| t.commit.clone());
+        let read = blocking(move || {
+            let road = Road::of(&cfg, &p, &r)?.and_then(|l| l.own);
+            git::fetch(&p, &r)?;
+            let main = git::main_of(&p, &r)?;
+            let by_us = match &merge {
+                Some(m) => git::known(&p, m)? && git::holds(&p, &main, m)?,
+                None => false,
+            };
+            Ok((road, by_us, git::holds(&p, &main, &c)?))
+        });
+        let (own, by_us, there) = read.await?;
+        if let (true, Some(t)) = (by_us, &h.merge) {
+            // A stop, or a lost answer, came after main was moved.
+            self.handed_merged(h, t, told).await?;
+            return Ok(true);
+        }
+        if there {
+            core.handed_kept(o, vec![], |h| {
+                h.installs = false;
+                h.step = Step::Merged(h.offered.commit.clone());
+            })?;
+            return Ok(false);
+        }
+        let Some(own) = own else {
+            core.handed_refused(
+                h,
+                "this Theseus does not merge into the project's main any more",
+            )?;
+            return Ok(false);
+        };
+        self.keel = match h.protected.trim().is_empty() || o.signed {
+            true => KeelRange::Main,
+            false => match core.handed_pressed(o)? {
+                Ok(pressed) => KeelRange::Pressed(pressed),
+                Err(why) => {
+                    tracing::info!(name = %o.name, why, "self-handed: his yes is asked for again");
+                    core.handed_kept(o, vec![], |h| h.step = Step::Open)?;
+                    return Ok(false);
+                }
+            },
+        };
+        self.handed = Some(Landing {
+            offered: o.clone(),
+            protected: h.protected.clone(),
+            own,
+        });
+        let merged = self.locked(&remote).await?;
+        if let Some(why) = self.held.take() {
+            core.handed_refused(h, &why)?;
+            return Ok(false);
+        }
+        if merged.is_none() {
+            return Ok(false);
+        }
+        let now = Book::read(&core.store)?;
+        let now = (now.handed.into_iter().rev()).find(|n| n.offered == *o);
+        if let Some((now, Some(t))) = now.map(|n| (n.clone(), n.merge)) {
+            self.handed_merged(&now, &t, true).await?;
+        }
+        Ok(true)
+    }
+
+    /// Main holds `t`: written, told where it was not before, and its install handed on.
+    async fn handed_merged(&mut self, h: &Handed, t: &Tried, row: bool) -> Result<()> {
+        if !row {
+            self.joined_as(t, None)?;
+        }
+        let (o, m) = (&h.offered, t.commit.clone());
+        let then = match o.installs {
+            Installs::Yes => "It is built and installed now, and Theseus restarts on it.",
+            Installs::Asks => "A card asks about installing it.",
+            Installs::No => "It is not installed.",
+        };
+        let note = crate::owner_note::note(
+            Note::Fyi,
+            &format!("Merged: {}", o.title),
+            "main's gate was green on the merge",
+            &format!("As {}. {then}", short(&m)),
+        );
+        self.core.contribute_told(&note, |frame| {
+            self.core
+                .handed_kept(o, frame, |h| h.step = Step::Merged(m.clone()))
+        })?;
+        self.handed_installs(h, &t.commit).await
+    }
+
+    async fn handed_installs(&mut self, h: &Handed, merge: &str) -> Result<()> {
+        let remote = remote_of(&self.core.cfg);
+        if (self.install_agreed(merge, &remote, h.offered.installs)).await? {
+            (self.core).handed_kept(&h.offered, vec![], |h| h.installs = false)?;
+        }
+        Ok(())
+    }
+
+    /// Whether what the commit touches is what his card named, by the guard of the main it is merged on. If not he is asked anew.
+    pub(in crate::rsi::join) async fn handed_named(
+        &mut self,
+        l: &Landing,
+        main: &str,
+    ) -> Result<bool> {
+        let hits = self.protected(main, &l.offered.commit).await?;
+        let (now, signed) = (keel::card_lines(&hits), keel::all_signed(&hits));
+        let (p, m) = (self.place.clone(), main.to_string());
+        if blocking(move || signers::signs(&p, &m)).await? != Some(true) {
+            self.hold("keel", signers::NOT_LISTED, Value::Null);
+            return Ok(false);
+        }
+        if now == l.protected && signed == l.offered.signed {
+            return Ok(true);
+        }
+        let why = "main names other protected things in it than his card did, so he is asked again";
+        self.stop("merge", why, Value::Null);
+        self.core.handed_kept(&l.offered, vec![], |h| {
+            h.protected = now;
+            h.offered.signed = signed;
+            h.step = Step::Open;
+        })?;
+        Ok(false)
+    }
+}
+
+impl Core {
+    fn handed_pressed(&self, o: &Offered) -> Result<Result<Pressed, &'static str>> {
+        self.contribute_pressed_as("handed", &o.name, &o.commit)
+    }
+}

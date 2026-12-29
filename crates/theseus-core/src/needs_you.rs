@@ -111,7 +111,9 @@ impl Core {
                         true => u64::MAX,
                         false => crate::ask::expiry_of(a, ttl),
                     };
+                // One that only his press here can answer waits for no screen: none could answer it.
                 (now >= a.planned_at_ms.saturating_add(wait)
+                    || press_alone(a)
                     || self.outbox.prompted.has(&a.session_id))
                     && now < expires
                     && !self.outbox.has_card(&a.correlation_id)
@@ -245,7 +247,16 @@ impl Core {
                 )
             })
             .collect();
-        let bodies = match (self.cfg.notify.dm_cards, named.as_slice()) {
+        // One whose yes counts only as his press on its card always has that card, by itself: in a post for several it would have no
+        // button of its own, with `dm_cards` off none at all, and a stop between the header and the cards would leave it told of
+        // and never posted.
+        let (alone, named): (Vec<_>, Vec<_>) =
+            (named.into_iter()).partition(|(a, _, _)| press_alone(a));
+        let mut bodies: Vec<_> = (alone.iter())
+            .map(|(a, req, who)| card_body(a, req, who, None))
+            .collect();
+        bodies.extend(match (self.cfg.notify.dm_cards, named.as_slice()) {
+            (_, []) => vec![],
             (true, [(a, req, who)]) => vec![card_body(a, req, who, None)],
             (true, many) => {
                 let mut v = vec![header_body(many)];
@@ -258,7 +269,13 @@ impl Core {
             }
             (false, [(a, req, who)]) => vec![body_of(a, req, who)],
             (false, many) => vec![batch_body_of(many)],
-        };
+        });
+        // One of them pings, as one post for the several did.
+        if !alone.is_empty() {
+            for body in bodies.iter_mut().skip(1) {
+                body["silent"] = json!(true);
+            }
+        }
         for mut body in bodies {
             if !loud {
                 body["silent"] = json!(true);
@@ -353,6 +370,7 @@ pub fn card_body(
                 crate::config_change::vault_keep::answer_line(&short)
             )
         }
+        _ if press_alone(a) => "\n-# only your press here counts as a yes".to_string(),
         _ => format!("\n-# answer with `theseus answer {short} approve` or `decline`"),
     });
     json!({
@@ -363,6 +381,7 @@ pub fn card_body(
         "prompt": w.what,
         "choices": choices,
         "by_press": req.tool == theseus_protocol::work::ask::OWN_CARD,
+        "press_alone": press_alone(a),
         "expires_at_ms": (req.expires_at_ms > 0).then_some(req.expires_at_ms),
         "held": is_held(req),
         "requested_at_ms": req.requested_at_ms,
@@ -373,6 +392,12 @@ pub fn card_body(
         "floor": req.floor,
         "post": post_of(req),
     })
+}
+
+/// Whether a yes to `a` counts only as his press on its card (`work::ask::press_alone`).
+fn press_alone(a: &Action) -> bool {
+    (a.proposal.as_ref())
+        .is_some_and(|p| theseus_protocol::work::ask::press_alone(&a.tool, &p.args))
 }
 
 /// The words a GitHub act posts, whole, for the post that draws them (issue 93): the
@@ -467,6 +492,9 @@ pub fn body_of(a: &Action, req: &ConfirmRequest, who: &str) -> serde_json::Value
         _ if crate::config_change::vault_keep::is_keep(a) => {
             crate::config_change::vault_keep::answer_line(&short)
         }
+        _ if press_alone(a) => "answer it on its card in your direct messages with Theseus on \
+            Discord: a yes counts nowhere else"
+            .to_string(),
         _ if settings.is_some() => "this changes Theseus's own text or settings: open Theseus to \
             read the whole card, and answer it there"
             .to_string(),
