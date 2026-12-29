@@ -34,7 +34,7 @@ fn remembers(a: &Asked, note: Note) {
         let mut records = vec![n.record().unwrap()];
         if marked {
             let mark = OwnerMark {
-                node: n.id.clone(),
+                node: n.id,
                 in_person: true,
                 owner_handle: None,
                 peer: Peer::Person,
