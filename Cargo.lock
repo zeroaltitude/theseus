@@ -7095,6 +7095,7 @@ dependencies = [
  "rust-embed",
  "serde",
  "serde_json",
+ "signal-hook",
  "tempfile",
  "theseus-core",
  "theseus-discord",
