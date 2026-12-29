@@ -580,7 +580,7 @@ impl Run<'_> {
             planted_revert: v.planted.into(),
             proof_check: v.checked.map(Into::into),
             tests: v.tests,
-            lines: v.lines,
+            lines: v.lines.zip(self.b.lines.clone()),
             reasons: v.reasons,
             cost_usd: v.cost_usd,
             public: self.public.clone(),

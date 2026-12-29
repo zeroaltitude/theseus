@@ -230,14 +230,21 @@ impl Core {
             let said = row("self.review.verdict", &|d| {
                 d["head"] == head && d["verdict"] == "accept" && !super::join::unproven_accept(d)
             })?
-            .and_then(|d| serde_json::from_value(d["lines"].clone()).ok());
+            .and_then(|d| {
+                let word: Said = serde_json::from_value(d["lines"].clone()).ok()?;
+                let read: Lines = serde_json::from_value(d["lines_read"].clone()).ok()?;
+                Some((read, word))
+            });
             // A fix made at review is a commit of its own on the one the builder gave the lines with.
             let mut at = head.to_string();
             loop {
                 if let Some(d) = row("self.branch.built", &|d| {
                     d["head"] == at.as_str() && d["gate"] == "green"
                 })? {
-                    return Ok((Lines::of(&d), said));
+                    let lines = Lines::of(&d);
+                    // Its word on other lines is none on these.
+                    let said = said.filter(|(read, _)| lines.as_ref() == Some(read));
+                    return Ok((lines, said.map(|(_, word)| word)));
                 }
                 let fix = row("self.fix.verdict", &|d| {
                     d["head"] == at.as_str() && super::join::fix::accepted_at_review(d)

@@ -159,3 +159,35 @@ async fn an_accept_owes_its_word_on_the_two_lines() {
         "no form was taken, so nothing is accepted"
     );
 }
+
+/// A review's word is of the lines it read: lines written since are not called true by it.
+#[tokio::test]
+async fn a_word_on_other_lines_is_not_shown_beside_these() {
+    let (r, _) = asked(Some(&lines()), Arc::new(Says(said(true, "")))).await;
+    let row = r.rows("self.review.verdict")[0].clone();
+    let (branch, head) = (
+        row["branch"].as_str().unwrap(),
+        row["head"].as_str().unwrap(),
+    );
+    let now = r.core.what_why_of(branch, head);
+    assert!(now.contains("says both lines are true"), "{now}");
+    let newer = Lines::read(Some("Theseus sails alone."), Some("You may sleep."));
+    r.core
+        .rec(None)
+        .record(&crate::fact::rsi_pr::SelfBranchBuilt {
+            lines: newer.unwrap().as_ref(),
+            item: "trim-the-sails",
+            issue: "theseus-sail1",
+            branch,
+            head: Some(head),
+            gate: "green",
+            report: None,
+            cost_usd: 0.0,
+            stopped_at: None,
+            why: "Trim the sails before the wind.",
+            numbers: serde_json::Value::Null,
+        });
+    let now = r.core.what_why_of(branch, head);
+    assert!(now.starts_with("What: Theseus sails alone."), "{now}");
+    assert!(now.contains("Checked: no."), "{now}");
+}

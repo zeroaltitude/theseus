@@ -41,7 +41,8 @@ pub struct SelfReviewVerdict {
     /// field (`join::unproven_accept`).
     pub tests: Vec<TestSaid>,
     /// What it said of the two lines the card opens with. Absent where the change has none, or it said nothing of them.
-    pub lines: Option<crate::rsi::what_why::Said>,
+    /// Beside it, those lines as it read them: its word is of these alone, and of none written later for the same commit.
+    pub lines: Option<(crate::rsi::what_why::Said, crate::rsi::what_why::Lines)>,
     pub reasons: Vec<String>,
     pub cost_usd: f64,
     /// The commit made for sending that the reviewer was given whole (issues 160 and 172). Absent where it could not be
@@ -79,8 +80,9 @@ impl Fact for SelfReviewVerdict {
         if let Some(commit) = &self.public {
             row["public"] = json!(commit);
         }
-        if let Some(l) = &self.lines {
-            row["lines"] = json!(l);
+        if let Some((word, read)) = &self.lines {
+            row["lines"] = json!(word);
+            row["lines_read"] = json!(read);
         }
         row
     }
