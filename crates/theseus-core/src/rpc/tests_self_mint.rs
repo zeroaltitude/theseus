@@ -237,6 +237,41 @@ fn sh() -> Arc<crate::own_bench::whole::tests::Sh> {
     sh
 }
 
+/// A halt while the writer's model answers ends the mint at once: the answer is not waited for, no other call is made, and
+/// the item is closed with why.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_halt_ends_the_writers_turn_and_the_mint() {
+    let base = minting(|m| m.per_night = 1);
+    let gate = crate::provider::RequestGate::at(0);
+    let model = Arc::new(FakeProvider {
+        gate: Some(gate.clone()),
+        ..Default::default()
+    });
+    let c = Core::build(Parts::for_tests(
+        (*base.cfg).clone(),
+        model.clone(),
+        base.store.clone(),
+    ))
+    .unwrap();
+    let t = now();
+    seed(&c, &repo(), t, None);
+    let s = c.backlog_night(t).unwrap().started.remove(0);
+    let (item, placeholder) = (s.item.clone(), s.mint.clone().unwrap());
+    let halt = async {
+        gate.reached().await;
+        c.self_halt(&SelfHaltParams::default(), &Answerer::from("the CLI"))
+            .unwrap();
+    };
+    // The gate is never opened: only the halt can end this.
+    let both = async { tokio::join!(c.mint_run(s, placeholder), halt) };
+    tokio::time::timeout(std::time::Duration::from_secs(20), both)
+        .await
+        .expect("the halt ended the mint");
+    assert_eq!(model.requests().len(), 1);
+    let it = crate::task_graph::get(&c.store, &item).unwrap().unwrap();
+    assert_eq!(it.state, theseus_protocol::tasks::TaskState::Failed);
+}
+
 /// A started mint, ready to validate: its pending record and the core.
 fn started() -> (Arc<Core>, crate::rsi::mint::run::Pending) {
     started_with(crate::scrub::Scrubber::default())

@@ -61,6 +61,12 @@ pub trait Arms {
     /// An arm is about to run, and `held_usd` is the mint's with it: spent, or
     /// set aside for this arm.
     fn held(&self, _held_usd: f64) {}
+
+    /// Why no further arm may run (the kill switch), asked before each is
+    /// reserved.
+    fn halted(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The A/B replay's result.
@@ -188,6 +194,10 @@ pub async fn ab_replay<A: Arms>(
     'turns: for turn in check.iter().take(caps.turns) {
         let mut pair: Vec<ArmFacts> = Vec::new();
         for arm in [Arm::A, Arm::B] {
+            if let Some(why) = arms.halted() {
+                stopped = Some(why);
+                break 'turns;
+            }
             let left = caps.mint_usd - spent;
             if left <= 0.0 {
                 stopped = Some(format!(
