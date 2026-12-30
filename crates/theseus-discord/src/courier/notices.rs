@@ -66,6 +66,8 @@ pub(super) struct State {
     /// When the waiting FYIs are tried again.
     until: Option<tokio::time::Instant>,
     attempt: u32,
+    /// The post being written is a report that left its place (`aside.rs`).
+    pub(super) guarded: bool,
 }
 
 impl State {
@@ -113,7 +115,7 @@ impl Lane {
         content: &str,
         dm: (u64, String),
     ) -> (u64, String) {
-        match self.notices.fell.as_deref() == Some(&a.correlation_id) {
+        match self.notices_refused(&a.correlation_id) {
             true => dm,
             false => self.informed(post_kind(a), body, content, dm),
         }
@@ -220,6 +222,11 @@ impl Lane {
             .find(|a| !parked.contains(&a.correlation_id))
     }
 
+    /// Whether the notices place refused post `corr`, which went back to its place.
+    pub(super) fn notices_refused(&self, corr: &str) -> bool {
+        self.notices.fell.as_deref() == Some(corr)
+    }
+
     /// Take what planning `a` left: `Some(Some(dm))` when its write goes to
     /// the notices place as an FYI, `Some(None)` for any other post. While
     /// that place is waited out, an FYI for it goes aside untried and `None`
@@ -237,7 +244,7 @@ impl Lane {
     /// counted: `None` when an FYI's write there met an absent or busy
     /// Discord, and it waits aside ([`Lane::park`]); the DM's write when the
     /// place refused a new FYI for good and no earlier send of it may have
-    /// landed (`notices` is then emptied, and `extra` names the DM);
+    /// landed, or refused a report that left its place (`notices` is then emptied, and `extra` names the DM);
     /// otherwise `wrote` itself.
     pub(super) async fn through_notices(
         &mut self,
@@ -254,7 +261,11 @@ impl Lane {
             return None;
         }
         let create = w.message.is_none() && !self.msgs.contains_key(&w.key);
-        if !create || maybe_landed {
+        if self.notices.guarded {
+            // Never lost: its own place gets a message of its own, whatever stands in the other.
+            self.msgs.remove(&w.key);
+            self.sent.remove(&w.key);
+        } else if !create || maybe_landed {
             return Some(wrote);
         }
         self.notices.fell = Some(a.correlation_id.clone());

@@ -13,6 +13,25 @@ sometimes things come in that are relevant to the conversation, so as much as po
   both async and urgent goes to the DM.
 - With no announcement place bound, everything goes to the DM, as it always did.
 
+## A report that asks nothing (the owner's word of 2026-12-29)
+
+*"I want DMs and channels to typically read more like conversations."* One kind of post leaves his DM and his private
+channels for the announcement place: **the report of a task that succeeded and needs nothing from him**. Failures, stops,
+budgets, questions, start lines, progress and changes with Undo stay where they were, and so does a routine's report.
+
+- **The core decides** (`crates/theseus-core/src/task/informs.rs`), in the frame that ends the run, and marks the report
+  `"announce": true`. That the run ended well is not enough. The report stays when the task the run was opened for is not
+  done by the run's own word (it named what only he can give, or said nothing), when a record above or below it waits for
+  him, when it left him a task of his own, when it or what it started has a question open, or when a line of its words
+  ends as a question. What cannot be read stays. A request in words that is no question is not seen.
+- **Only where he alone reads** (`crates/theseus-discord/src/courier/aside.rs`): a plain text channel, bound private, that a
+  read of Discord made right before each request shows only the owners and the bot can view. With a role that sees
+  everything, that takes the bot's Server Members intent. Anything else, and the report is in its own place.
+- **Never lost:** refused there, it goes to its own place, also when an earlier send may have landed, so an outage can leave
+  a second copy. A Discord that is only away is waited for.
+- **His reply** to it reaches the conversation that started the task (`runtime/task_moved.rs`), also one he wrote while the
+  daemon was down. Anyone else's is an ordinary message of that channel.
+
 ## What a note says (issue 163)
 
 The owner pasted seven notices and asked "Can you explain these?" A notice that needs explaining has failed at its one job. The

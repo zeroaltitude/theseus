@@ -339,6 +339,7 @@ mod exit_tests_r4 {
             reply_turn: None,
             reply_unheld: None,
             task: None,
+            answers: None,
             bot: false,
             missed: false,
             receipt: Default::default(),

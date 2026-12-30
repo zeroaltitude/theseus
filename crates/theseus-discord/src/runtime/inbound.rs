@@ -35,6 +35,8 @@ pub(super) struct Inbound {
     /// The task whose Follow mirror this message replies to
     /// (theseus-esxyb): the owner's word to that task.
     pub(super) task: Option<String>,
+    /// The message it answers, when that may be a report that was moved to this channel (`task_moved.rs`).
+    pub(super) answers: Option<u64>,
     /// A bot wrote it, one the place lists (issue 76): its words are a turn's
     /// alone. It runs no control and joins no turn already running.
     pub(super) bot: bool,
@@ -191,6 +193,7 @@ impl Shared {
             reply_unheld: self.reply_unheld_of(m),
             // A bot speaks to no task through its Follow mirror (issue 76).
             task: self.reply_task_of(m).filter(|_| !bot),
+            answers: self.answers_here(m),
             bot,
             missed,
             receipt: self.accept(receipt)?,

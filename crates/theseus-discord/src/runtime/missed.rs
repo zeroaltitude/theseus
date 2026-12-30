@@ -23,6 +23,9 @@
 //!   in: who may speak, what addresses Theseus, and a bot's limit are asked
 //!   there. Messages one person wrote one after another are one turn
 //!   ([`PlaceMsg::Missed`]).
+//! - **In the announcement channel** (`notify_channel.rs`), which is no conversation, only his replies to a task's
+//!   message that was moved there are run ([`Shared::moved_report`]); nothing else written there is answered late. Its
+//!   route is known some time after the connection, and it is read then.
 //! - **With a bound**: none older than [`MOST_MS`], and the last [`MOST`] in a
 //!   place. What is left out is said there ([`cut_words`]).
 //!
@@ -356,7 +359,7 @@ async fn write_changes(s: Arc<Shared>) {
 impl Shared {
     /// The guild of a channel whose messages are Theseus's to hear (none for a
     /// DM). None when it runs no place, or when it only carries what Theseus
-    /// says there (the task home, the announcements, an index card).
+    /// says there (the task home, an index card).
     fn hears_in(&self, channel: u64) -> Option<Option<Id<GuildMarker>>> {
         {
             let r = self.routes.lock().unwrap();
@@ -368,10 +371,7 @@ impl Shared {
             }
         }
         let posts = &self.task_posts;
-        if posts.notify.is_it(channel)
-            || posts.home.is_home(channel)
-            || posts.index_of(channel).is_some()
-        {
+        if posts.home.is_home(channel) || posts.index_of(channel).is_some() {
             return None;
         }
         let bound = self.place_bits.get(&format!("channel:{channel}")).guild;
@@ -437,7 +437,8 @@ impl Shared {
 
     /// The records of channels whose place went while the daemon was down.
     fn forget_gone_places(&self, routed: &BTreeSet<u64>) {
-        let tasks: BTreeSet<u64> = (self.task_threads.all().iter()).map(|m| m.thread).collect();
+        let mut tasks: BTreeSet<u64> = (self.task_threads.all().iter()).map(|m| m.thread).collect();
+        tasks.extend(self.recorded_notify_channel()); // routed later
         let mut st = self.missed.state.lock().unwrap();
         let gone: Vec<u64> = (st.kept(&self.core.store).iter().copied())
             .filter(|c| !routed.contains(c) && !tasks.contains(c))
@@ -855,6 +856,13 @@ impl Shared {
         for m in live {
             all.insert(m.id.get(), (m, false));
         }
+        let notify = self.task_posts.notify.is_it(channel);
+        if notify {
+            for id in theseus_store::blocking(|| self.not_to_a_task(&all)) {
+                all.remove(&id);
+                drop(self.claim(channel, id, Some(at.1)));
+            }
+        }
         let ours: Vec<(u64, u64)> = (all.iter())
             .filter(|(_, (m, missed))| *missed && self.is_for_us(m))
             .map(|(id, (m, _))| (*id, written_ms(m)))
@@ -868,7 +876,7 @@ impl Shared {
         // Where only an @mention is for Theseus, others' talk alone can fill
         // the pages: nothing is said of that.
         let mentions = self.routes.lock().unwrap().mention_only.contains(&channel);
-        let short = read.short && !(mentions && left == 0);
+        let short = read.short && !((mentions || notify) && left == 0);
         if let Some(words) = cut_words(taken, left, short) {
             self.say_cut(at, cut, words);
         }
@@ -904,6 +912,18 @@ impl Shared {
         for g in groups {
             g.send(self, now);
         }
+    }
+
+    /// Those of `all`, missed in the announcement channel, that are no reply of his to a task's message moved there.
+    fn not_to_a_task(&self, all: &BTreeMap<u64, (Message, bool)>) -> Vec<u64> {
+        let to_a_task = |m: &Message| {
+            let answered = self.answers_here(m)?;
+            self.moved_report(m.channel_id.get(), answered)
+        };
+        (all.iter())
+            .filter(|(_, (m, missed))| *missed && to_a_task(m).is_none())
+            .map(|(id, _)| *id)
+            .collect()
     }
 
     /// Those of `read` that no session has taken in, and that were not dealt
@@ -984,7 +1004,10 @@ impl Group {
         written: Option<u64>,
     ) {
         let words = parse_control(&i.text).is_none() && !s.task_threads.is_thread(i.channel.get());
-        let reply = i.reply_turn.is_some() || i.reply_unheld.is_some() || i.task.is_some();
+        let reply = i.reply_turn.is_some()
+            || i.reply_unheld.is_some()
+            || i.task.is_some()
+            || i.answers.is_some();
         let open = words && !i.bot && !reply;
         let written = written.filter(|_| words);
         if let Some(g) = groups.last_mut() {
@@ -1206,6 +1229,27 @@ mod tests {
         s.place_ended(50);
         s.write_heard();
         assert_eq!(saved(&s, 50), None, "gone with its place");
+    }
+
+    /// The announcement channel is routed some time after the connection: what is known of it is kept until then, and
+    /// what is known of a place that is gone is not.
+    #[tokio::test]
+    async fn the_announcement_channel_is_not_forgotten_before_it_stands() {
+        let d = tempfile::tempdir().unwrap();
+        let core = crate::runtime::tests::core_edited(d.path(), vec![], |_| {});
+        let s = crate::runtime::shared_for_tests(&core);
+        for c in [50, 60] {
+            drop(s.accept(s.claim(c, 10, None).unwrap()).unwrap());
+        }
+        s.write_heard();
+        let made = json!({"guild": "7", "channel": 50, "wanted": "theseus-notify"});
+        core.store
+            .put_meta("discord.notify_channel", &made)
+            .unwrap();
+        let next = crate::runtime::shared_for_tests(&core);
+        next.forget_gone_places(&BTreeSet::new());
+        next.write_heard();
+        assert!(saved(&next, 50).is_some() && saved(&next, 60).is_none());
     }
 
     /// A task's thread made less than a minute ago holds nothing to read; the

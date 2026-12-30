@@ -33,6 +33,13 @@ impl Shared {
 impl Place {
     /// A message for the place's actor: a task thread's, or the usual.
     pub(super) async fn handle_in(&mut self, m: PlaceMsg) {
+        let m = match m {
+            PlaceMsg::Inbound(i) => match self.moved_reply(i).await {
+                Some(i) => PlaceMsg::Inbound(i),
+                None => return,
+            },
+            m => m,
+        };
         match m {
             PlaceMsg::Inbound(i) if self.shared.task_threads.is_thread(i.channel.get()) => {
                 self.task_message(i);

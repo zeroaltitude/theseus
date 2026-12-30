@@ -21,6 +21,7 @@
 //! waits until the place has shown its call (`LaneMsg::Asked`), at most
 //! `CARD_WAIT`; what the place showed before that goes first.
 
+mod aside;
 pub(crate) mod ask;
 mod board;
 mod catchup;
@@ -762,7 +763,7 @@ impl Lane {
     /// written to the DM instead (`notices.rs`).
     async fn deliver(&mut self, a: &Action) -> Result<(), SendErr> {
         let t0 = std::time::Instant::now();
-        self.notices.dm = None;
+        (self.notices.dm, self.notices.guarded) = (None, false);
         self.folding.gone.clear();
         let mut plan = match self.planned(a).await {
             Ok(p) => p,
@@ -1686,7 +1687,8 @@ impl Lane {
     /// A task's report (DD7): one message, in the place the task reports to,
     /// under a key of its own, so it posts once.
     async fn report_post(&mut self, body: &Value, corr: &str) -> Result<Plan, SendErr> {
-        let channel = self.place_channel().await?;
+        let here = self.place_channel().await?;
+        let channel = self.aside(body, corr, here);
         // A task that wrote nothing of its own carries its words in the post.
         let said = body["node"]
             .as_str()
@@ -2097,13 +2099,19 @@ impl Lane {
                 .create_v2((channel, key, content), mentions, (wants, ping))
                 .await;
         }
+        self.still_his(channel).await?;
+        // Discord may answer a nonce it has seen with the first message, wherever that is.
+        let nonce = match self.is_aside(channel) {
+            true => nonce(&format!("{key}@{channel}")),
+            false => nonce(key),
+        };
         let mut allowed = json!({"parse": [], "replied_user": false});
         if !mentions.is_empty() {
             allowed["users"] = json!(mentions.iter().map(u64::to_string).collect::<Vec<_>>());
         }
         let mut body = json!({
             "content": content,
-            "nonce": nonce(key),
+            "nonce": nonce,
             "enforce_nonce": true,
             "allowed_mentions": allowed,
         });
@@ -2161,6 +2169,7 @@ impl Lane {
         if matches!(buttons, Buttons::V2) {
             return self.edit_v2(channel, message, content).await;
         }
+        self.still_his(channel).await?;
         let none = AllowedMentions::default();
         let comps = match buttons {
             Buttons::Keep | Buttons::V2 => None,

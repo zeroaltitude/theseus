@@ -1,8 +1,12 @@
 //! Who can view a guild channel: the place rule's one read of a channel bound
 //! `private = true` (theseus-nbsh), at the binding's start, which health
-//! shows. A child of `runtime`, apart from it for the shape budget's file
+//! shows; and whether a channel is the owner's alone right now, which a task's
+//! report asks before it leaves his conversation (`courier/aside.rs`). A child of `runtime`, apart from it for the shape budget's file
 //! ceiling.
 
+use std::time::Duration;
+
+use twilight_model::channel::ChannelType;
 use twilight_model::guild::Permissions;
 use twilight_model::id::marker::RoleMarker;
 use twilight_model::id::Id;
@@ -16,7 +20,53 @@ pub(crate) struct View {
     pub(super) viewers: Vec<viewers::Member>,
 }
 
+/// How long the read of who can view a channel may take: past it nothing is known.
+const READ_WITHIN: Duration = Duration::from_secs(10);
+
 impl Shared {
+    /// Why the guild channel `channel` is not shown to be the owners' and the bot's alone, as Discord has it now; none
+    /// when it is. What cannot be read shows nothing.
+    pub(crate) async fn not_his_alone(&self, channel: u64) -> Option<String> {
+        match tokio::time::timeout(READ_WITHIN, self.others_in(channel)).await {
+            Ok(Ok(others)) => others,
+            Ok(Err(e)) => Some(format!("who can view it could not be read: {e:#}")),
+            Err(_) => Some("who can view it could not be read in time".into()),
+        }
+    }
+
+    /// The channel's own overwrites and the guild's roles are enough when they let in nobody else and no role sees
+    /// everything; else every member is read.
+    async fn others_in(&self, channel: u64) -> anyhow::Result<Option<String>> {
+        anyhow::ensure!(self.bot_id() != 0, "the bot is not known yet");
+        let ch = self.http.channel(Id::new(channel)).await?.model().await?;
+        // A thread's viewers are its parent's, and an announcement channel is followed from other servers.
+        if ch.kind != ChannelType::GuildText {
+            return Ok(Some("it is not a plain text channel".into()));
+        }
+        let guild = ch
+            .guild_id
+            .ok_or_else(|| anyhow::anyhow!("it is not a guild channel"))?;
+        let guild = self.http.guild(guild).await?.model().await?;
+        let owners = self.owner_ids();
+        let let_in = super::notify_channel::viewable_by_others(
+            &serde_json::to_value(&ch)?,
+            &guild.id.to_string(),
+            &owners,
+            self.bot_id(),
+        );
+        let sees_all = guild.roles.iter().any(|r| {
+            let bot = r.tags.as_ref().and_then(|t| t.bot_id).map(Id::get);
+            r.permissions.contains(Permissions::ADMINISTRATOR) && bot != Some(self.bot_id())
+        });
+        if !let_in && !sees_all && owners.contains(&guild.owner_id.get()) {
+            return Ok(None);
+        }
+        anyhow::ensure!(self.members_intent().await, viewers::NO_INTENT_AUDIENCE);
+        let viewers = self.view(channel).await?.viewers;
+        let other = viewers.into_iter().find(|m| !owners.contains(&m.id));
+        Ok(other.map(|m| format!("{} can view it", m.name)))
+    }
+
     /// Who can view a channel bound `private = true`, read once at the
     /// binding's start (the place rule, theseus-nbsh), for health. Never
     /// before a turn: the operator's word is trusted, and this checks it.

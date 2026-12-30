@@ -163,6 +163,7 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
 ///   stop no work of his (the AWS month warning, the Google upkeep note, a
 ///   background sweep's rule notice, a routine's dropped call). The day
 ///   ceiling's stop does not set it: it can stop work, so it stays in his DM.
+///   A task's report sets it when it only informs him (`task::informs`).
 /// - `"announce": false`: conversational, so it stays in the owner's DM
 ///   whatever its kind or its head says. Used for an FYI born of a turn or a
 ///   press of his (a vault key used, a call held, his veto done), which an

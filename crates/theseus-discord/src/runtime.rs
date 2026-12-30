@@ -104,6 +104,7 @@ pub(crate) mod reply;
 mod reply_turn;
 mod source;
 pub(crate) mod task_home;
+mod task_moved;
 mod task_words;
 pub(crate) use jev::{
     buttons as jev_buttons, labeled_text as jev_labeled_text, notice_text as jev_notice_text,

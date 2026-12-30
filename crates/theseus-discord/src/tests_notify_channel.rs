@@ -10,6 +10,8 @@ use crate::tests_default_forum::{bindings, dm_lines, guild, rig_in, REEL};
 use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, LAB};
 use crate::tests_task_threads::until;
 
+mod reports;
+
 const NAME: &str = "theseus-notify";
 
 /// The forum's rig with the announcement channel on, `binds` the file, `g` the
