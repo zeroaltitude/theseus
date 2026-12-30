@@ -608,7 +608,9 @@ fn a_months_spend_never_passes_its_stop_through_its_last_run() {
             }
             let helper = helped.then(|| {
                 let id = new_id("act");
-                let t = w.kernel.open_task(&run, &id, RUN, None, false, |_| Ok(vec![]));
+                let t = w
+                    .kernel
+                    .open_task(&run, &id, RUN, None, false, |_| Ok(vec![]));
                 w.kernel.admit(&t.unwrap().task.id).unwrap()
             });
             let by = helper.as_ref().unwrap_or(&run);
