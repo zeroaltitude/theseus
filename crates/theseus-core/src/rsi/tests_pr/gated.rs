@@ -11,11 +11,14 @@ fn input() -> Input {
         why: "Trim the sails.".into(),
         commit: None,
         asked: None,
+        what_changes: None,
+        why_it_matters: None,
     }
 }
 
 fn open(i: &Input) -> Attempt<'_> {
     Attempt {
+        lines: None,
         i,
         tree: Tree {
             slug: "trim".into(),

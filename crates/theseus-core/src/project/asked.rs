@@ -729,8 +729,8 @@ pub fn act<'a>(
 /// Whose hand a change's row names: Theseus's, and the owner's message where his own words made it (issue 176).
 fn hand_of(tc: &TurnCtx<'_>, seen: &Asked) -> Value {
     let mut who = json!({"by": THESEUS, "session": tc.session_id});
-    if let Some((_, said)) = &seen.narrows {
-        who["words"] = json!({"said": said, "kind": "narrows"});
+    if let Some(his) = &seen.his_message {
+        who["words"] = json!({"said": his.said, "kind": his.kind.as_str()});
     }
     who
 }
@@ -769,8 +769,24 @@ pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
         Some(q) => format!("{} {q}", c.said()),
         None => c.said(),
     };
-    json!({"kind": KIND, "text": text, "undo": c.id, "back": c.undo(), "asks": c.asks,
-           crate::outbox::ANNOUNCE_KEY: false})
+    // The titles stand again in the menus under it.
+    let mut asks = c.asks.clone();
+    for a in &mut asks {
+        a.title = crate::scrub::leave_unmaskable_out(&a.title);
+    }
+    checked(
+        json!({"kind": KIND, "text": text, "undo": c.id, "back": c.undo(), "asks": asks,
+                 crate::outbox::ANNOUNCE_KEY: false}),
+    )
+}
+
+/// `body` with its text as it may be shown: the whole of it, as rendered, is checked for a value too short for any mask, so
+/// that no title, excerpt or later step of the wording is passed by.
+fn checked(mut body: Value) -> Value {
+    if let Some(text) = body["text"].as_str() {
+        body["text"] = crate::scrub::leave_unmaskable_out(text).into();
+    }
+    body
 }
 
 /// The message about `c` written over with `body`.
@@ -795,7 +811,7 @@ pub fn own_place<'s>(outbox: &crate::outbox::Outbox, session: Option<&'s str>) -
 
 /// The turn's message with nothing in it to take back: `said`, and no button.
 pub fn told_body(c: &theseus_protocol::plan::PlanChange, said: &str) -> Value {
-    json!({"kind": KIND, "text": said, "undo": c.id, crate::outbox::ANNOUNCE_KEY: false})
+    checked(json!({"kind": KIND, "text": said, "undo": c.id, crate::outbox::ANNOUNCE_KEY: false}))
 }
 
 /// Whether the message `post` still says what is so: one that waited while the change was taken back, or was told again in

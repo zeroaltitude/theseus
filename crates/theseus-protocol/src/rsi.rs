@@ -777,6 +777,14 @@ pub struct SelfRetryParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub from_job: Option<String>,
+    /// Bring back what is set aside, and nothing else: an item that no longer is, or is no longer at `version`, is refused
+    /// in words. Without it this is the retry of any item that has one, as `theseus self retry` asks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bring_back: bool,
+    /// The item's version as the asker saw it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub version: Option<u64>,
 }
 
 /// `self.retry`'s answer: the item is proposed again, at this rank; or, with `rechecked`, its

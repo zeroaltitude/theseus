@@ -595,6 +595,11 @@ impl Core {
             head: c.head.clone(),
             item: c.item.clone(),
             title: c.title.clone(),
+            // A comment is no change: its card says what is said there, and nothing before it.
+            opening: match text.is_empty() {
+                true => self.what_why_of(&c.branch, &c.head),
+                false => String::new(),
+            },
             question,
             protected: String::new(),
             yes: yes.into(),

@@ -73,7 +73,7 @@ impl ToolRuntime {
         calls: &[Call<'_>],
         declined: bool,
     ) -> Result<Batch> {
-        // A task's narrowing in the owner's own words: the harness writes the text (issue 176).
+        // The owner's own message added to a task: the harness writes the text (issue 176).
         let written: Vec<Option<ToolUse>> =
             calls.iter().map(|c| self.in_his_words(tc, c)).collect();
         let calls: Vec<Call<'_>> = (calls.iter().zip(&written))

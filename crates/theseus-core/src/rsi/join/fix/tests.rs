@@ -87,6 +87,7 @@ impl Fixer for StandIn {
         let accept = self.approve;
         Box::pin(async move {
             Ok(Review {
+                lines: None,
                 accept,
                 fix: false,
                 reasons: vec![match accept {
@@ -141,6 +142,7 @@ fn only_a_red_in_the_changes_own_work_is_a_fixers() {
 fn the_fixers_form_says_whether_and_why_and_none_is_a_none() {
     let form = |v: &str, why: &[&str]| {
         Some(crate::verdict_form::Form {
+            lines: None,
             verdict: v.into(),
             reasons: why.iter().map(|w| (*w).to_string()).collect(),
             checked: None,
@@ -346,6 +348,7 @@ fn the_review_offers_a_fix_only_when_one_may_be_made() {
         .resolve_target(&live, Some("fable"), None, None)
         .unwrap();
     let ask = |offer: Option<(u64, u64)>, fixed: Option<&str>| Ask {
+        lines: None,
         branch: "self/20261014-trim".into(),
         head: "abc".into(),
         item: "trim".into(),
@@ -403,6 +406,7 @@ impl crate::rsi::join::review::Reviewer for ScriptedReview {
         let (profile, model) = (ask.target.profile.clone(), ask.target.model.clone());
         Box::pin(async move {
             Ok(Review {
+                lines: None,
                 accept: word == "accept",
                 fix: word == "fix",
                 reasons: vec![format!(

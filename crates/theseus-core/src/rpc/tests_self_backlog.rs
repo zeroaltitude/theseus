@@ -841,6 +841,7 @@ fn a_green_build_frees_its_slot_for_the_night() {
     assert_eq!(building.len(), 3);
     // One of them builds green: its branch waits on a review.
     c.rec(None).record(&SelfBranchBuilt {
+        lines: None,
         item: &building[0],
         issue: "theseus-sail1",
         branch: "self/20261026-sail-1",
@@ -874,6 +875,7 @@ mod base_reds_clear;
 mod infra;
 mod issues;
 mod refusals;
+mod settle;
 mod tree_gone;
 
 /// A `judge.report` row for `pack`: `failed` of `calls` in the last day.

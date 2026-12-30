@@ -166,9 +166,18 @@ pub struct Asked {
     pub pieces: usize,
     /// What the run of a task says of it, in place of an act.
     pub verdict: Option<(String, Verdict)>,
-    /// A run of the owner's that his own message only narrows (`task_graph::words`), and that message: the one act on
-    /// a run there is.
-    pub narrows: Option<(String, String)>,
+    /// His own message, added whole to a run of his (`task_graph::words`): the one act on a run there is.
+    pub his_message: Option<HisMessage>,
+}
+
+/// A message of the owner's that is added, word for word, to the run of his it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HisMessage {
+    pub task: String,
+    /// The message's node.
+    pub said: String,
+    /// What it does to the task, as the judgment of it says.
+    pub kind: graph::words::Kind,
 }
 
 /// An act that will not do, in words.
@@ -478,6 +487,7 @@ fn name_of(a: &PlanAct) -> &'static str {
         PlanAct::Edit { .. } => "edit",
         PlanAct::Done { .. } => "done",
         PlanAct::Drop { .. } => "drop",
+        PlanAct::OwnSettle { .. } => "own_settle",
         PlanAct::Reopen { .. } => "reopen",
         PlanAct::Mine { .. } => "mine",
         PlanAct::Give { .. } => "give",
@@ -584,7 +594,12 @@ impl Desk<'_> {
     fn task(&self, name: &str) -> Result<String, No> {
         let id = self.id(name)?;
         let t = self.get(&id)?;
-        if self.asked.narrows.as_ref().is_some_and(|(t, _)| *t == id) {
+        if self
+            .asked
+            .his_message
+            .as_ref()
+            .is_some_and(|h| h.task == id)
+        {
             return Ok(id);
         }
         if t.session.is_some() {
@@ -654,6 +669,12 @@ impl Desk<'_> {
     fn resolved(&self, a: &PlanAct) -> Result<PlanAct, No> {
         let mut a = a.clone();
         match &mut a {
+            // Its own request settles it (`Core::own_settled`), and nothing of the plan.
+            PlanAct::OwnSettle { .. } => {
+                return no(
+                    "that is Theseus's own list for improving itself: `theseus self` manages it",
+                )
+            }
             PlanAct::New { .. }
             | PlanAct::Undo { .. }
             | PlanAct::Seen { .. }
@@ -721,6 +742,12 @@ impl Desk<'_> {
     /// The act on the copy; its sentence, where what became of the records does not say it.
     fn act(&mut self, a: &PlanAct) -> Result<Option<String>, No> {
         match a {
+            // Its own request settles it (`Core::own_settled`), and nothing of the plan.
+            PlanAct::OwnSettle { .. } => {
+                return no(
+                    "that is Theseus's own list for improving itself: `theseus self` manages it",
+                )
+            }
             PlanAct::New { .. } => return self.new_project(a),
             PlanAct::Add { .. } => return self.add(a),
             PlanAct::Edit { id, patch } => self.edit(id, patch)?,
@@ -1275,8 +1302,8 @@ impl Desk<'_> {
             }
         }
         self.take_in_person(id)?;
-        // What narrows a run of his is his whole message, word for word.
-        let words = match self.asked.narrows.is_some() {
+        // What a run of his gains with no card is his whole message, word for word.
+        let words = match self.asked.his_message.is_some() {
             true => HIS.to_string(),
             false => self.hand.words(),
         };

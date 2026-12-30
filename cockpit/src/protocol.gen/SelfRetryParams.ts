@@ -4,4 +4,13 @@ import type { DiscordOrigin } from "./DiscordOrigin";
 /**
  * `self.retry`'s params: the owner's. A failed item is queued again.
  */
-export type SelfRetryParams = { item: string, author?: string, discord?: DiscordOrigin, from_job?: string, };
+export type SelfRetryParams = { item: string, author?: string, discord?: DiscordOrigin, from_job?: string, 
+/**
+ * Bring back what is set aside, and nothing else: an item that no longer is, or is no longer at `version`, is refused
+ * in words. Without it this is the retry of any item that has one, as `theseus self retry` asks.
+ */
+bring_back?: boolean, 
+/**
+ * The item's version as the asker saw it.
+ */
+version?: number, };

@@ -6,7 +6,7 @@ import type { StartedBy } from "./StartedBy";
  */
 export type Started = { by: StartedBy, 
 /**
- * The agent's program (`claude`), for an agent's.
+ * The agent's program (`claude`), for an agent's; `mail watch` for a task that one of the owner's watches started.
  */
 name?: string, 
 /**

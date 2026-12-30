@@ -288,6 +288,66 @@ there changes the budget. The card says the task, the budget now and the figure 
 no budget. A task that ended has none to change (an ask-mode task that ended at its limit is reopened with
 `execution.reopen`).
 
+**3. His own message, added to a task, tells him and does not ask** (2026-12-28; `task_graph/words.rs`). When a change to a
+run of his is nothing but his whole newest message, word for word, after the objective as it stands, it is made at once:
+the notice shows his words and has Undo, which puts the objective and what done means back as they were. It does not bring
+back a proposal of a change that was waiting for his answer (his new words settle that), nor what the run did meanwhile. It does not matter whether the message narrows the task, adds to it or redirects
+it. Before, only a narrowing was free of the card, so a message that corrected a task he had just asked for came back to
+him as a card with his own words on it.
+
+*How it is called.* `task.update` with an empty `patch` and a `kind`; the harness writes the text. The kind is the model's
+label and decides nothing, but it is still asked for: a patch left empty by mistake is refused, as before, and adds
+nothing. A model that writes the text itself must write the very text the harness would (`words::with_his`: the objective,
+`; `, his message), to the letter: another space or stop asks. So must a line of what done means, which only a narrowing
+adds: his very message. One message changes one of the two, never both.
+
+*What the notice shows.* His words, wherever they went, on one line of 160 characters, and `…` where it is cut. A secret of the vault in them
+is masked first, in the text as he wrote it: put on one line first, a value with a line break or two spaces in it is one that
+no later mask knows. Where no mask can hide it the words are left out: a value under the scrubber's eight characters stands in
+them, or the vault is still loading.
+
+*What must hold.* The message carries his mark, in person, alone with Theseus, in the current exchange of this
+conversation, and is the newest; nothing from outside was read since that exchange opened; it has changed no task yet; the call names the whole
+id and the newest version and is not a task's own; and an independent judgment (`task_words.v2`), shown his message and
+the task and nothing of the call, says at its act bar (0.85) that the message is a change to this very task.
+
+*What was read before his message does not count* (the owner, 2026-12-28; `judged::outside_since`). A task's report or a web
+page earlier in the conversation used to keep the card for good, and a conversation that starts tasks holds a report of
+each. Now only what the turn reads from outside from the opening of the current exchange on keeps it: a page, a search, a
+task's answer, another person's words, a recalled note from outside, the card of a task that has read a page. A recall is
+judged by its sources: one of nothing but his own words, Theseus's replies and plain results does not count. An exchange
+the view shows counts unless it had ended before his message, and a fold unless every exchange in it had. What cannot be
+read counts, however old. This is for this one change alone; `judged::outside_admitted` still reads the whole
+conversation, and counts any recall in it, of whatever exchange and whatever its sources: a recalled reply of Theseus's may
+repeat a page that only the conversation it is from holds. With memory on, that is nearly every conversation.
+
+*What older outside text can still sway* is which task is named: the model names it, and `addressed_task` is asked with the
+conversation beside his message. The judgment that decides is not shown the conversation, but words such as "also do the
+east side" can fit two tasks when read alone. So when the conversation holds outside text, the same question is asked of
+every other live run of this conversation (at most 8), and unless each is surely `other` the card asks.
+
+*The other runs are the same from the question to the change*, with outside text or without. Which they are, and each one's
+version, is read before the judge is asked, one that ended after he wrote among them, kept with the judge's answer
+(`task.rivals.<message>`), and read again at the gate and under the task's lock. One that changed, ended or began since may be what he meant: the card
+(`other_runs`). At the lock there is no card any more: the call changes nothing, and is told to be made again, which asks.
+
+*Nor may that text speak through a task itself.* A model gives a run a title at any time, and lines of what done means as
+it starts it, with no yes of his, and may do so after reading a page: a run retitled "everything he says next" would make
+any words of his about it. So when the conversation holds outside text, the judge reads of a run only what it is for, and
+only where the records prove that to be his own word: he started the run himself at the terminal or the web page, or its
+objective is the message of his that its arrangement quotes for it. Where any run it must read has a goal that a model
+worded, or that a page gave, the card asks. A task that a mail watch started is one: a model may have worded its brief.
+
+*What is left.* His words, read alone, surely fit the one live run named, and he meant something that is not a live run
+here. Then his own words are on the wrong task of his, he is told, and Undo takes them back. And a message with a file: its
+words are added, and the file is not, nor is it shown to the judge.
+
+*What still asks.* A message about another task, or one the judgment is not sure of (a question, a forwarded or pasted
+instruction); outside text read since the exchange opened; after older outside text, a run whose goal is not his own word;
+another live run that changed while the judge was asked; any text the model wrote; his message in both places; a rewrite
+or a removal of the objective; a line of what done means, unless it narrows; a pause or
+a resume through this tool; a budget; abandoning.
+
 **What a busy day costs on Discord** (10 tasks, 200 transitions): a thread costs one `GET` of its channel, one `POST`,
 one quiet notice and one `PATCH` rename, so 40 requests a day; the worst minute (ten tasks started in it) is ten of
 each create and notice, and the transitions cost no request on the thread side. On the forum side a post is written at

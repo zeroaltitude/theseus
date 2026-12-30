@@ -41,6 +41,7 @@ impl Watch {
         let outcome = of_row(&json!({"gate": gate, "numbers": {"gate_secs": secs, "exit": exit}}));
         watch(&self.r.core, &self.place, &branch, outcome, exit);
         self.r.core.rec(None).record(&SelfBranchBuilt {
+            lines: None,
             item: "x1",
             issue: "theseus-sail1",
             branch: &branch,

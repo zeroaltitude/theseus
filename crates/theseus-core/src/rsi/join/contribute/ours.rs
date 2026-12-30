@@ -726,6 +726,7 @@ impl Run<'_> {
             );
         }
         self.verdict(super::super::Said {
+            lines: None,
             reviewer: match jev {
                 true => "Jev, on what may be public",
                 false => "Theseus's check of what may be public",

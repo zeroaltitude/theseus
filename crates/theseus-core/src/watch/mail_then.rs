@@ -128,7 +128,7 @@ impl Core {
         // The owner chose this when they set the watch (`Act::Watch`, from a
         // private place), so the task is theirs: the CLI's answer.
         let who = Answerer {
-            label: "mail watch".into(),
+            label: crate::started::MAIL_WATCH.into(),
             surface: Surface::Cli,
             discord: None,
             agent: None,

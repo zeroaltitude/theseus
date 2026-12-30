@@ -67,7 +67,7 @@ async fn a_keel_touching_change_runs_to_the_card_and_joins_on_the_press_alone() 
         "the whole words, never cut"
     );
     assert!(
-        body.starts_with("Yes publishes this change to main AND installs it"),
+        body.contains("\n\nYes publishes this change to main AND installs it"),
         "{body}"
     );
     assert!(
@@ -130,7 +130,7 @@ async fn a_plain_change_says_it_touches_nothing_protected() {
     let c = card_of(&r, &branch);
     let body = c.preview.map(|p| p.body).unwrap_or_default();
     assert!(
-        body.starts_with("Yes publishes this change to main. It is not installed by this yes."),
+        body.contains("\n\nYes publishes this change to main. It is not installed by this yes."),
         "{body}"
     );
     assert!(body.contains("It touches nothing protected."), "{body}");
