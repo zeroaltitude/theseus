@@ -811,9 +811,9 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # "fs.patch" = "notify"
 # the universal shell: the one worth pinning stricter than enforcement
 # "proc.run" = "approve"
-# a command as root: every call asks, whatever this table says, and a line for
-# it loads only as approve
-# "proc.sudo" = "approve"
+# a command as root: it runs and you are told the exact command as it starts;
+# "approve" has every call wait for your own press. "open" does not load
+# "proc.sudo" = "notify"
 # the acting Rex tools (docs/rex.md): with no line, or "approve", every call
 # waits for your own press on a card that shows exactly what is sent. "notify"
 # runs it without a card and tells you at once, where the card would have gone,
@@ -1219,8 +1219,9 @@ keep_by_discord = true
 
 # ---------------------------------------------------------------- sudo
 # proc.sudo runs one command as root, through its own tool and never a shell
-# command: every call waits for your own press of Approve on a card that shows
-# the command, its directory and its time limit, and no setting lowers that.
+# command: it runs and tells you the exact command, its directory and its time
+# limit as it starts, or waits for your own press of Approve where
+# [policy.tools] "proc.sudo" = "approve".
 # Without a password, sudo runs with -n, so only what sudoers lets run without
 # one runs, and its refusal says so. With one, `sudo -v` reads it on its input
 # and the command then runs with `sudo -n` and no input, so the command never

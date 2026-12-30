@@ -29,19 +29,19 @@ impl SudoConfig {
 }
 
 impl crate::config::Config {
-    /// `[sudo]`, and `proc.sudo`'s line in `[policy.tools]`: the line may only
-    /// say `approve`, since every call asks whatever it says; a password names
+    /// `[sudo]`, and `proc.sudo`'s line in `[policy.tools]`: `notify` or
+    /// `approve`, never `open`, since the owner is always told; a password names
     /// a `[secrets]` entry that no `[broker]` entry hands to a program.
     pub(crate) fn validate_sudo(&self) -> Result<()> {
         if let Some(p) = self
             .policy
             .tools
             .get(crate::sudo::TOOL)
-            .filter(|p| **p != Posture::Approve)
+            .filter(|p| **p == Posture::Open)
         {
             bail!(
-                "policy.tools.\"{}\" = \"{}\": proc.sudo asks the owner before every call, and no \
-                 setting lowers that; remove the line",
+                "policy.tools.\"{}\" = \"{}\": a command run as root is always told to the owner; \
+                 say \"notify\" (it runs and tells) or \"approve\" (it asks first)",
                 crate::sudo::TOOL,
                 p.as_str()
             );

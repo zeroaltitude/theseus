@@ -858,7 +858,7 @@ impl ToolRuntime {
         });
         let launched = self.spawn(
             tc,
-            (tool.name(), &call.id),
+            (tool.name(), call, ran_at),
             sudo.as_ref(),
             spool,
             &args,
@@ -898,7 +898,7 @@ impl ToolRuntime {
             tool: tool.name(),
             correlation_id,
             pid,
-            argv: &spec.argv,
+            argv: &crate::sudo::told::argv(tc.scrubber, tool.name(), &spec.argv),
             cwd: &spec.cwd,
             timeout_secs: spec.timeout_secs,
             granted: granted.as_deref(),
@@ -1116,11 +1116,12 @@ impl ToolRuntime {
     /// spawn, as its input, or nowhere. An approved `proc.sudo` is asked once more at the spawn
     /// itself, under its session's door (issue 93): another participant's input that has reached
     /// the daemon and is not in the record yet (in its lane, an untaken steer, waiting for its
-    /// admission) refuses it, and one arriving now enters after it.
+    /// admission) refuses it, and one arriving now enters after it. One he did not press for is told
+    /// to him there first, or does not start (`sudo::told`).
     fn spawn(
         &self,
         tc: &TurnCtx<'_>,
-        (tool, call_id): (&str, &str),
+        (tool, call, ran_at): (&str, &ToolUse, Posture),
         sudo: Option<&crate::sudo::Prepared>,
         spool: &Spool,
         args: &WrapperArgs,
@@ -1131,9 +1132,10 @@ impl ToolRuntime {
             return started(self.launcher.launch(spool, args, waiting.done()));
         };
         self.job_waits.steers.inbound.held(tc.session_id, |others| {
-            if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, call_id, others) {
+            if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, &call.id, others) {
                 return Err(why);
             }
+            crate::sudo::told::tell(self, tc, call, ran_at)?;
             started(match &p.stdin {
                 Some(bytes) => self.launcher.launch_fed(spool, args, waiting.done(), bytes),
                 None => self.launcher.launch(spool, args, waiting.done()),

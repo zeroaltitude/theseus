@@ -112,10 +112,9 @@ fn the_schema_is_a_plain_object_and_the_description_says_every_call_asks() {
     assert_eq!(s["additionalProperties"], false);
     let d = Sudo.description();
     assert!(
-        d.contains("Every call waits for the owner's own press of Approve"),
+        d.contains("the owner is told the exact command, its directory and its time limit"),
         "{d}"
     );
-    assert!(d.contains("no setting lowers that"), "{d}");
 }
 
 fn decision(posture: Posture) -> Decision {
@@ -130,7 +129,7 @@ fn decision(posture: Posture) -> Decision {
     d
 }
 
-/// Whatever came before, a sudo call asks, with its own reason, no notice and
+/// Where his settings say `approve`, a sudo call asks whatever came before, with its own reason, no notice and
 /// no grant; any other call's decision is as it was.
 #[test]
 fn a_sudo_call_asks_whatever_came_before_and_no_other_call_is_touched() {
@@ -479,9 +478,9 @@ fn a_result_is_scrubbed_of_the_password_and_a_refusal_says_how_to_name_one() {
 /// `[sudo]` and `proc.sudo`'s `[policy.tools]` line, as the config loads
 /// them: absent is the default (the owner's config has neither); a password
 /// names a `[secrets]` entry no `[broker]` entry hands out; and the line may
-/// only say `approve`.
+/// say `notify` or `approve`, never `open`.
 #[test]
-fn the_config_names_a_secret_and_never_loosens_the_tool() {
+fn the_config_names_a_secret_and_never_silences_the_tool() {
     let base = crate::Config::example();
     base.validate().unwrap();
     assert!(base.sudo.is_default());
@@ -512,17 +511,17 @@ fn the_config_names_a_secret_and_never_loosens_the_tool() {
     })
     .unwrap_err();
     assert!(handed.contains("goes to sudo alone"), "{handed}");
-    for p in [Posture::Open, Posture::Notify] {
-        let loosened = check(&|c| {
+    let silenced = check(&|c| {
+        c.policy.tools.insert(TOOL.into(), Posture::Open);
+    })
+    .unwrap_err();
+    assert!(silenced.contains("always told to the owner"), "{silenced}");
+    for p in [Posture::Notify, Posture::Approve] {
+        check(&|c| {
             c.policy.tools.insert(TOOL.into(), p);
         })
-        .unwrap_err();
-        assert!(loosened.contains("no setting lowers that"), "{loosened}");
+        .unwrap();
     }
-    check(&|c| {
-        c.policy.tools.insert(TOOL.into(), Posture::Approve);
-    })
-    .unwrap();
     // As TOML, the table loads, and one it does not know is refused.
     let t: crate::config::sudo::SudoConfig =
         toml::from_str("password = \"sudo_password\"").unwrap();

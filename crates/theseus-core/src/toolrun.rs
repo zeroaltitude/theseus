@@ -1302,7 +1302,7 @@ impl ToolRuntime {
         g: &Gated,
     ) -> Option<PolicyNotified> {
         let notice = g.decision.notify.clone()?;
-        Some(PolicyNotified {
+        let told = PolicyNotified {
             session_id: tc.session_id.into(),
             turn_id: tc.turn_id.into(),
             tool_use_id: call.id.clone(),
@@ -1316,7 +1316,8 @@ impl ToolRuntime {
             task: tc.task.is_some().then(|| crate::task::short(tc.session_id)),
             by: None,
             judgment: None,
-        })
+        };
+        Some(crate::sudo::told::masked(tc.scrubber, told))
     }
 
     /// The gate for one call (§3.17). The toollet's own typed parse names the
@@ -1390,8 +1391,7 @@ impl ToolRuntime {
         // 0d sits inside `decided`: the refusals, then `undo.v1`, then the
         // order, with the verdict read on both sides of it
         // (`toolrun/reversible.rs`). `proc.sudo` is the owner's own act
-        // (lane D): refused outside his own turn, before any card, and it
-        // asks whatever the order and 0d made of it (`decided_or_walled`).
+        // (lane D): refused outside his own turn, before 0d (`decided_or_walled`).
         let planned = match planned {
             Err(e) => Err(e),
             Ok(plan) => {
