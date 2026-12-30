@@ -20,7 +20,7 @@ A change to what a session carries (a membership, guidance, a context file) appl
 ## How it works
 
 - **Four layers, in the order the provider caches them** (`crates/theseus-core/src/compiler/layers.rs`): the
-  header (the built-in persona, the tools note, the profile's system prompt, your standing block for the place), the
+  header (the built-in persona, the tools note, the profile's system prompt), the
   personas' context files, the project layer (system context files and the guidance of the session's categories, the
   topics among them), and the messages. The view renders these sections afresh; identical sections can share the
   provider's cache, with no saved prefix library.

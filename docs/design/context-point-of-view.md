@@ -419,7 +419,7 @@ For a conversation where the owner is alone. Sizes are typical / cap, in tokens 
 
 | # | Slot | What it holds | Selected by | Typical / cap |
 |---|---|---|---|---|
-| A | **Frame** | tools, header and standing orders, persona, project layers, the session block | as built | 13,000 to 20,000 (measured: 13,430 at the terminal, the median of fresh compiles; 19,641 in the main conversation, its one fresh compile) |
+| A | **Frame** | tools, header, persona, project layers, the session block | as built | 13,000 to 20,000 (measured: 13,430 at the terminal, the median of fresh compiles; 19,641 in the main conversation, its one fresh compile) |
 | B | **Who and where** | accepted facts about the person; the place and who is present | facts by subject; the binding | 800 / 1,500 |
 | C | **Waiting** | what is certainly waiting between them, from any place: questions Theseus has parked for him, tasks waiting on him, a message of his still being answered elsewhere | records that exist today | 300 / 1,000 |
 | D | **In play** | the work at hand and the things named in the last three exchanges here: card, current facts, open tasks a line each | at hand; the touch index | 800 / 3,000 |

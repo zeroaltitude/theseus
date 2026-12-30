@@ -1,5 +1,7 @@
 # The capture bar: `directive.v3` (issue 101)
 
+**History.** Capture, its pack and the standing records are retired in build 315: [`standing-records-retired.md`](standing-records-retired.md).
+
 ## What happened
 
 On 2026-12-11 the owner asked a question in his DM: why some cards gave him nothing he could judge a classification by.

@@ -131,8 +131,6 @@ reader's own thread is clear to it. A frozen view asks again after all of a call
   notice (`report_shown`, `withheld_report`); its body stays in the task's session.
 - **What every turn reads besides the view**: an earlier `Recall` node's sources are admitted again under the
   current turn (`readmit_sources`); the place digest names and counts other threads only for the owner alone
-  (`digest_threads`); look.work gives another conversation's words only where the gate admits it; a standing record
-  kept from another conversation's message is held where the gate does not admit that conversation
-  (`standing_held`).
+  (`digest_threads`); look.work gives another conversation's words only where the gate admits it.
 - **`view::gate::Admitted::new` is private to its module**; `admit_checked` beside it is the gate's construction
   (the contract's authorized amendment), with a `cfg(test)` constructor for the view's own tests.

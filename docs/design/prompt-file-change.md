@@ -67,6 +67,10 @@ differs from the other files:
   that is put to him first (`on_disk`), so a yes never accepts a line its card did not show.
 - His yes writes the file and accepts that text (`Core::held_written`), for what the file was carried as before the write
   (`Core::carried_as`), which is what the change was checked against. A yes that is a reply to the card counts too.
+- **The owner card's Keep** is a yes to one line there (`prompt_file/direct.rs`, `Core::add_own_line`): no second card, and held to everything
+  above. With another text on disk nothing is written, he is told to accept his file first, and his question stays open.
+- **The standing records in force when they were retired** are offered once as lines there, on one card the daemon asks by itself
+  (`prompt_file/offer.rs`; [`standing-records-retired.md`](standing-records-retired.md)).
 - The tool's text says when a rule belongs here (about him, or for every place) and when in a repository's own
   `AGENTS.md` (an ordinary edit and commit).
 
