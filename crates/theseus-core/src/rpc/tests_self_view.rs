@@ -207,6 +207,7 @@ async fn a_reviewers_second_turn_after_a_restart_holds_its_claim_and_first_answe
     let scratch = crate::scratch::dir("review");
     let (live, _) = c.live_profile();
     let ask = Ask {
+        lines: None,
         branch: "self/retry-backoff".into(),
         head: "abc123".into(),
         item: "tsk_review_item".into(),

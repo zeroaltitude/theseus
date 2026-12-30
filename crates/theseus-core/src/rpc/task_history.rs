@@ -168,6 +168,7 @@ impl Core {
             more: beside.more,
             next: beside.next,
             late: beside.late,
+            needs: Default::default(),
         })
     }
 
@@ -234,6 +235,7 @@ impl Core {
             more: beside.more,
             next: beside.next,
             late: beside.late,
+            needs: Default::default(),
             tasks: info.cloned().into_iter().collect(),
             records: kept,
             details: detail.into_iter().collect(),

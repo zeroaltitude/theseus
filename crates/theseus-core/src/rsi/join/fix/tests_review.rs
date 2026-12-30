@@ -56,6 +56,17 @@ fn task(r: &Rig, id: &str) -> TaskRecord {
     crate::task_graph::get(&r.core.store, id).unwrap().unwrap()
 }
 
+/// The lines of the commit a fix was made from are the fix's own, by the row that ties the two.
+fn lines_followed(r: &Rig, v: &serde_json::Value, head: &str) {
+    assert_eq!(v["from"], head);
+    let (branch, fixed) = (v["branch"].as_str().unwrap(), v["head"].as_str().unwrap());
+    let opens = r.core.what_why_of(branch, fixed);
+    assert!(
+        opens.starts_with("What: It trims.\nWhy: You sleep."),
+        "{opens}"
+    );
+}
+
 /// The review asks for a fix: the fixer (the reviewer's profile) repairs it in the item's tree,
 /// the code commits it, the gate runs again, the builder's model accepts it, and the branch moves
 /// to the new head in `[self] repo`, never pushed (issue 53), with its tree closed. The next pass
@@ -64,7 +75,8 @@ fn task(r: &Rig, id: &str) -> TaskRecord {
 #[tokio::test]
 async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     let r = rig(|_| {});
-    let (branch, head) = r.seed("trim", PROVED, SONNET);
+    let lines = crate::rsi::what_why::Lines::read(Some("It trims."), Some("You sleep.")).unwrap();
+    let (branch, head) = r.seed_saying("trim", PROVED, SONNET, lines.as_ref());
     item(&r, "trim");
     let review = scripted(&["fix", "accept"]);
     let fixer = StandIn::writing(&[("note.txt", "named plainly\n")]);
@@ -102,6 +114,7 @@ async fn a_reviews_fix_is_made_gated_proved_reviewed_afresh_and_joined() {
     );
     let fixed = v["head"].as_str().unwrap().to_string();
     assert_ne!(fixed, head);
+    lines_followed(&r, &v, &head);
     let parent = git(
         &r.f.place.repo,
         &["rev-parse", &format!("refs/heads/{branch}^")],
@@ -264,6 +277,7 @@ async fn a_branch_being_fixed_is_named_so_in_the_view() {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim".into(),
             branch: branch.clone(),
             head: head.clone(),
@@ -313,6 +327,7 @@ fn asked_fix(r: &Rig, branch: &str, head: &str) {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim".into(),
             branch: branch.into(),
             head: head.into(),
@@ -401,6 +416,7 @@ async fn a_head_with_an_unapproved_fixers_commit_is_not_reviewed() {
         .unwrap();
     // The seeded head was judged before: only the head with the fixer's commit is up now.
     let v = crate::fact::rsi_join::SelfReviewVerdict {
+        lines: None,
         item: "trim".into(),
         branch: branch.clone(),
         head: head.clone(),
@@ -426,6 +442,7 @@ async fn a_head_with_an_unapproved_fixers_commit_is_not_reviewed() {
     r.core
         .rec(Some(&session))
         .record(&crate::fact::rsi_pr::SelfBranchBuilt {
+            lines: None,
             item: "trim",
             issue: "theseus-sail1",
             branch: &branch,
@@ -513,6 +530,7 @@ async fn a_join_main_moved_under_says_how_often_its_gate_ran() {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim".into(),
             branch: branch.clone(),
             head: head2.clone(),

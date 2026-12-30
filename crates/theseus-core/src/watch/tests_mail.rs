@@ -470,6 +470,10 @@ async fn a_reply_deadline_fires_the_follow_up() {
         !crate::external::read_any(&r.core.store, &task),
         "the owner's words: nothing outside"
     );
+    assert!(
+        !crate::started::by_owner(&r.core.store, &task),
+        "a model may have worded its brief: it is not taken as his own word"
+    );
     assert_eq!(rows(&r.core, "watch.expired").len(), 1);
     assert_eq!(cursor_of(&r.core, &id).as_deref(), Some(""));
     // Without a follow-up the deadline only says it gave up.

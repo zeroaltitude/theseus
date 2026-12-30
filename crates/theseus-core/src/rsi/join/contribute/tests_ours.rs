@@ -818,6 +818,7 @@ async fn a_change_of_nothing_goes_back_and_holds_no_other_up() {
     p.r.core
         .rec(None)
         .record(&crate::fact::rsi_pr::SelfBranchBuilt {
+            lines: None,
             item: &id,
             issue: "theseus-sail1",
             branch: &branch,

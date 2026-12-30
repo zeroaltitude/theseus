@@ -465,6 +465,7 @@ impl Why {
             without: None,
             helps: None,
             offers: self.offers(),
+            reason: None,
         }
     }
 }
@@ -544,6 +545,11 @@ pub struct TaskStage {
     /// The first buttons; none where no press of his would hold.
     #[serde(default)]
     pub offers: Vec<StageOffer>,
+    /// Why it waits for him and what is suggested (`needs_reason`), where it does: the daemon sends it once, beside what
+    /// else needs him (`tasks::TaskListResult::needs`).
+    #[serde(skip)]
+    #[cfg_attr(test, ts(skip))]
+    pub reason: Option<crate::needs_reason::NeedsReason>,
 }
 
 impl TaskStage {

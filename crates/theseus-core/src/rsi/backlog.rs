@@ -118,6 +118,26 @@ pub const PRINCIPAL: &str = "self";
 pub(crate) fn filed_by_loop(t: &TaskRecord) -> bool {
     t.origin.principal == PRINCIPAL && t.origin.session.starts_with("self:")
 }
+/// The items that the backlog holds, and of each whether the loop mined it: a Won't do on such a one is remembered with its
+/// cause ([`Work::drop_item`]), and the cause of what a person filed is that item's alone.
+pub(crate) fn held(store: &crate::store::Store) -> Result<std::collections::HashMap<String, bool>> {
+    Ok((State::read(store)?.items.into_iter())
+        .map(|(id, m)| (id, !filed::is_person(&m.cause)))
+        .collect())
+}
+
+/// What the backlog says of `t`, where it is of its list; `held` is [`held`]'s answer.
+pub(crate) fn filed_as(
+    t: &TaskRecord,
+    held: &std::collections::HashMap<String, bool>,
+) -> Option<theseus_protocol::needs_reason::Filed> {
+    let mined = held.get(&t.id);
+    (mined.is_some() || filed_by_loop(t)).then(|| theseus_protocol::needs_reason::Filed {
+        set_aside: aside::is_set_aside(t),
+        held: mined.is_some(),
+        mined: mined == Some(&true),
+    })
+}
 /// The parent task's title.
 pub const PARENT_TITLE: &str = "Self-improvement backlog";
 

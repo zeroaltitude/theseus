@@ -38,6 +38,7 @@ fn resolved(r: &Rig) -> (String, String) {
     });
     r.core.store.put_session(&s.session_id, &s).unwrap();
     r.core.rec(Some(&s.session_id)).record(&SelfBranchBuilt {
+        lines: None,
         item: "tsk_sails",
         issue: "theseus-sail1",
         branch: &t.branch,

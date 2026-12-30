@@ -15,6 +15,7 @@ app stands for his signature, wherever he is. The signature still works, and a f
 | `commit` | the commit to merge, all 40 digits |
 | `bundle` or `branch` | the commits: a git bundle in base64 (`git bundle create F origin/main..BRANCH`), or the name of the branch as it is pushed to the project |
 | `title`, `what` | the change in a line; what it does, for the owner, in a few plain sentences |
+| `what_changes`, `why_it_matters` | the two plain lines the card opens with, both or neither: one or two sentences each, 240 characters at most, in plain words (the common shapes of a path, an id or a name from the code are sent back, not all of them). Without them the card says nobody wrote them |
 | `guarded` | a list of `{"path", "words"}`: each guarded file that main's guard has a finding in, and what changes there |
 | `tests`, `review` | what was tested and how it came out; who reviewed it and what they said |
 | `report` | the builder's whole report. It is kept beside the loop's own reports and is not on the card |

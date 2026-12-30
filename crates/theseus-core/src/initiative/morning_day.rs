@@ -279,6 +279,7 @@ mod tests {
                 without: None,
                 helps: None,
                 offers: vec![],
+                reason: None,
             }),
             does: "yours".into(),
             ..Default::default()

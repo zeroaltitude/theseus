@@ -914,24 +914,26 @@ step 8, after the card.
   yet: the matcher is wired into the view (§5.4), but the card's check (`task_graph::joined::StoreCards`) is given
   the store's sources, which name nothing.
 - **Decision 6 is built, and it decides** (issue 176). The checks are written: an independent typed judgment
-  of this exact message naming this task, this version and a narrowing; the kind `narrows`; not a task's own
-  session; the whole id; the newest version, and his message not older than it; nothing the turn admitted from
-  outside or from another person; his mark, in person, of the current exchange of this session; his message's
-  one-use receipt not spent; and the owner alone. A narrowing keeps the objective word for word and adds his whole
-  message beside it, never a part the model chose; the change's `task.updated` row names his message.
+  of this exact message naming this task, this version and a change to it (it narrows, adds or redirects: since
+  2026-12-28, *tasking.md*; before, only a narrowing); a kind that the tool offers; not a task's own
+  session; the whole id; the newest version, and his message not older than it; nothing the turn admitted since
+  the exchange opened from outside or from another person (since 2026-12-28; before, nothing in the whole conversation); his mark, in person, of the current exchange of this session; his message's
+  one-use receipt not spent; and the owner alone. The change keeps the objective word for word and adds his whole
+  message beside it, to the letter, never a part the model chose, and only while the other live runs are as they were when
+  the judge was asked (since 2026-12-29); the change's `task.updated` row names his message.
   Which message asks is the harness's to say, not the model's, which sees no message's id: the newest the turn has
-  read. The harness writes the text too, for a call that says `narrows` with an empty patch: a model is not always
+  read. The harness writes the text too, for a call that says its kind with an empty patch: a model is not always
   shown the whole objective. (Both found on a scratch daemon with a real model: before, none was ever judged.)
-  The kind the model declares is only its label: the judgment is `task_words.v1`'s, asked at the gate of a
-  `task.update` that says it narrows, only when `addressed_task` names exactly one task and the message is his
-  in person; it reads his message alone and the task, nothing of the proposal, and answers `restricts`, `pauses`,
-  `resumes` or `other` (kept as `task.judged.<node>`). Outside text is judged from the current exchange's nodes and
+  The kind the model declares is only its label: the judgment is `task_words.v2`'s, asked at the gate of a
+  `task.update` that adds his message, only when `addressed_task` names exactly one task and the message is his
+  in person; it reads his message alone and the task, nothing of the proposal, and answers `restricts`, `adds`,
+  `redirects`, `pauses`, `resumes` or `other` (kept as `task.judged.<node>`). Outside text is judged from the current exchange's nodes and
   the turn's view, failing closed; one message spends one receipt (`task.receipt.<node>`), under a lock keyed by
-  the message. A clean narrowing applies with no card,
+  the message. A change that passes applies with no card,
   made as every change of a task is: the owner is told, and it has Undo. Anything else keeps its card, and the
   `task.change_proposed` row says why (`words.card`: `no_judgment`, `misjudged`, `outside`, `spent`, `off`, …; one
-  with no message of his is `no_words`). `[judge.packs."task_words.v1"] rung = "off"`, or its rollback,
-  puts every change back on a card. **Only narrowing can act**: a pause still goes to the card (the judge records
+  with no message of his is `no_words`). `[judge.packs."task_words.v2"] rung = "off"`, or its rollback,
+  puts every change back on a card. **A pause or a resume cannot act**: a pause still goes to the card (the judge records
   `pauses`, but the durable cardless pause path is not built), and a resume keeps its card in every state: it
   starts work again.
 - **Asking the task itself is built** (`task_graph/ask.rs`, the tool `task.ask`). The conversation model puts one
@@ -1253,6 +1255,8 @@ memory or time.
 6. **A change to a task's objective in his own current words is applied without a card** when it only narrows or
    pauses the task, under the four checks of §7. **Yes.** Anything that widens or replaces still gets the card.
    To be revisited if the fourth check (only narrows or pauses) makes for too many cards; step 8 counts them.
+   *Revisited on 2026-12-28:* what is only his own whole message, added to the task it is about, applies and tells him,
+   whether it narrows, adds or redirects (*tasking.md*).
 7. **`/new`. Yes**: in his words, "a place-bound conversational marker to exclude the direct parental lineage of
    conversation nodes with that place bound to them". Nothing of that place's earlier conversation is shown as
    its conversation; his own earlier words there are still part of his past; nothing is erased.

@@ -16,7 +16,7 @@ use crate::node::{Body, Node, Origin, ResultStatus};
 use crate::provider::{DeltaSink, FakeProvider, ProviderError, ProviderFuture, Scripted};
 use crate::secrets::{Secret, SecretBoard};
 use crate::store::Store;
-use crate::task_graph::judged::{Judged, JUDGED_PREFIX};
+use crate::task_graph::judged::{Judged, Rivals, JUDGED_PREFIX, RIVALS_PREFIX};
 use crate::task_graph::words::{JudgedChange, Operation};
 use crate::tests_places::last_user;
 
@@ -97,7 +97,9 @@ impl Model {
             at_ms: 0,
         };
         let r = NewRecord::json(kinds::META, Some(&format!("{JUDGED_PREFIX}{node}")), &kept);
-        store.append(&[r.unwrap()]).unwrap();
+        let beside = format!("{RIVALS_PREFIX}{node}");
+        let none = NewRecord::json(kinds::META, Some(&beside), &Rivals::new());
+        store.append(&[r.unwrap(), none.unwrap()]).unwrap();
     }
 }
 

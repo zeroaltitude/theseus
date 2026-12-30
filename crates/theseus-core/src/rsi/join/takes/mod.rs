@@ -876,6 +876,7 @@ fn takes_card(
         unread,
     );
     Some(Card {
+        opening: String::new(),
         ask: Ask::Theirs {
             login: login.into(),
             root: root.into(),

@@ -208,7 +208,10 @@ pub struct Card {
     pub head: String,
     pub item: String,
     pub title: String,
-    /// The whole words, as every surface shows them.
+    /// What it opens with, above everything else: what the change does for him and why (`rsi::what_why`). Empty on a card
+    /// that is about no change of Theseus's.
+    pub opening: String,
+    /// The whole words after that, as every surface shows them.
     pub question: String,
     /// The guarded parts it touches, or empty.
     pub protected: String,
@@ -399,7 +402,7 @@ impl Core {
             .context("the publish session has no execution")?;
         let mut args = json!({
             "what": card.ask, "question": card.question, "branch": card.branch, "head": card.head, "item": card.item,
-            "title": card.title, "protected": card.protected, "yes": card.yes, "no": card.no,
+            "title": card.title, "protected": card.protected, "yes": card.yes, "no": card.no, "opening": card.opening,
         });
         let choices = card.ask.choices();
         if !choices.is_empty() {
@@ -792,6 +795,27 @@ fn in_plain(ask: Option<Ask>, title: &str) -> (String, &'static str) {
     }
 }
 
+/// The words of a card, whole and the same on every surface: what it opens with, then its question. One about a change that was
+/// asked before cards opened so says that it has no such lines.
+fn opened(ask: Option<&Ask>, args: &serde_json::Value) -> String {
+    let question = args["question"].as_str().unwrap_or_default();
+    let of_change = match ask {
+        Some(Ask::Answer { text, .. }) => text.is_empty(),
+        Some(Ask::Theirs { .. } | Ask::MeToo { .. } | Ask::Setup { .. } | Ask::Report { .. }) => {
+            false
+        }
+        _ => true,
+    };
+    let opening = match args["opening"].as_str() {
+        None if of_change => crate::rsi::what_why::NONE,
+        o => o.unwrap_or_default(),
+    };
+    match opening {
+        "" => question.to_string(),
+        o => format!("{o}\n\n{question}"),
+    }
+}
+
 /// The question as the person sees it: its card, `confirm.list`.
 pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> ConfirmRequest {
     let args = a
@@ -800,7 +824,7 @@ pub fn confirm_request(a: &Action, session: &SessionRecord, ttl_ms: u64) -> Conf
         .map(|p| p.args.clone())
         .unwrap_or_default();
     let text = |k: &str| args[k].as_str().unwrap_or_default().to_string();
-    let question = text("question");
+    let question = opened(ask_of(a).as_ref(), &args);
     let (what, held) = in_plain(ask_of(a), &text("title"));
     let plain = PlainWords {
         who: "Theseus".into(),
