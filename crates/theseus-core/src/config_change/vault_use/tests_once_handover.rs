@@ -112,6 +112,8 @@ async fn another_participants_message_ends_the_key() {
             reply_to: None,
             arrived: std::time::Instant::now(),
             arrival: None,
+            messages: vec![],
+            at_once: Default::default(),
         };
         let offer = core.tools.job_waits.steers.offer(&at, said);
         // It stands while the turn runs.
