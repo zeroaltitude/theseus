@@ -129,3 +129,16 @@ async fn a_record_that_waits_for_him_or_is_missing_takes_the_mark() {
         .unwrap();
     assert!(!only(), "a question of its own work is open");
 }
+
+/// A read that failed is no answer: a routine's mark that cannot be read keeps the report.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_routines_mark_that_cannot_be_read_takes_the_mark() {
+    let (r, body) = reported(|_| Scripted::text("Fourteen boats.")).await;
+    let e = exec(&r.core, body["execution_id"].as_str().unwrap());
+    let only = || informs::only(&r.core.store, &r.core.kernel, &e, None);
+    assert!(only());
+    // Whether it is a routine's run cannot be read.
+    let mark = format!("{}{}", theseus_protocol::routines::RUN_PREFIX, e.session_id);
+    r.core.store.put_meta(&mark, &"no mark").unwrap();
+    assert!(!only(), "its routine's mark cannot be read");
+}

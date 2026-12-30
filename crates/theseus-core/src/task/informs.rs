@@ -16,8 +16,6 @@ use crate::task_graph as graph;
 /// Whether `e`, a task that has just ended with `said` as its last words, succeeded and leaves the owner nothing to do.
 pub fn only(store: &Store, kernel: &Kernel, e: &Execution, said: Option<&str>) -> bool {
     e.state == ExecState::Complete
-        // A routine speaks where he asked it to.
-        && !crate::routine::watch::is_run(store, &e.session_id)
         && !said.is_some_and(asks)
         && leaves_nothing(store, kernel, &e.session_id).unwrap_or_else(|err| {
             tracing::warn!(error = %format!("{err:#}"), task = %e.session_id, "what a task leaves was not read: its report stays in its place");
@@ -25,16 +23,69 @@ pub fn only(store: &Store, kernel: &Kernel, e: &Execution, said: Option<&str>) -
         })
 }
 
-/// Whether a line of `text` ends as a question: his to answer, for all that is known here.
+/// The words that speak to him, or of what is still to be done or decided. No list of them is whole: this one is wide,
+/// since a report that stays for a word of it is only where every report was.
+const ASKING: &[&str] = &[
+    "you",
+    "your",
+    "yours",
+    "please",
+    "approve",
+    "approval",
+    "permission",
+    "decide",
+    "decision",
+    "recommend",
+    "owner",
+    "awaiting",
+    "waiting",
+    "blocked",
+    "needs",
+    "sign-off",
+];
+
+/// The same, of two words.
+const ASKING_PAIRS: &[(&str, &str)] = &[
+    ("need", "to"),
+    ("has", "to"),
+    ("have", "to"),
+    ("should", "i"),
+    ("should", "we"),
+    ("shall", "i"),
+    ("sign", "off"),
+    ("action", "needed"),
+    ("action", "required"),
+    ("next", "step"),
+    ("next", "steps"),
+    ("let", "me"),
+    ("before", "merging"),
+    ("ready", "to"),
+    ("ready", "for"),
+];
+
+/// Whether `text` may ask him something: a question anywhere in it, or a word that speaks to him or of what is left.
 fn asks(text: &str) -> bool {
-    let end = |l: &str| {
-        l.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '?')
-            .ends_with('?')
+    let words: Vec<String> = (text.split_whitespace())
+        .filter(|w| !w.contains("://"))
+        .map(|w| w.to_lowercase().replace('\u{2019}', "'"))
+        .collect();
+    let bare = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+        w.split('\'').next().unwrap_or(w).to_string()
     };
-    text.lines().any(end)
+    let bared: Vec<String> = words.iter().map(|w| bare(w)).collect();
+    words.iter().any(|w| w.contains('?'))
+        || bared.iter().any(|w| ASKING.contains(&w.as_str()))
+        || bared
+            .windows(2)
+            .any(|w| ASKING_PAIRS.contains(&(w[0].as_str(), w[1].as_str())))
 }
 
 fn leaves_nothing(store: &Store, kernel: &Kernel, session: &str) -> Result<bool> {
+    // A routine speaks where he asked it to.
+    if crate::routine::watch::read_run(store, session)? {
+        return Ok(false);
+    }
     let all = graph::all(store)?;
     let by_id = |id: &str| all.iter().find(|t| t.id == id);
     let Some(run) = by_id(&graph::of_session(session)) else {
@@ -109,6 +160,13 @@ mod tests {
             "Done.\n\nShall I push it?",
             "**Which buoy?**\nThe rest is done.",
             "Ready (push?).",
+            "Can you approve the release? Everything else is ready.",
+            "Everything else is ready. Please sign the commit.",
+            "The gate is green. It needs to be merged by hand.",
+            "Your call: merge it, or leave it for the train.",
+            "The owner has to press Approve first.",
+            "I am waiting for the key.",
+            "I recommend the second plan.",
         ] {
             assert!(super::asks(t), "{t}");
         }

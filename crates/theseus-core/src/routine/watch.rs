@@ -80,11 +80,14 @@ pub fn streak(env: &Env<'_>, spec: &RoutineSpec) -> u32 {
 
 /// Whether the run `task_session` is a routine's (it has its mark).
 pub fn is_run(store: &Store, task_session: &str) -> bool {
-    store
-        .get_meta::<theseus_protocol::routines::RunMark>(&format!("{RUN_PREFIX}{task_session}"))
-        .ok()
-        .flatten()
-        .is_some()
+    read_run(store, task_session).unwrap_or(false)
+}
+
+/// [`is_run`], with the error when its mark cannot be read.
+pub fn read_run(store: &Store, task_session: &str) -> anyhow::Result<bool> {
+    let mark = format!("{RUN_PREFIX}{task_session}");
+    let mark = store.get_meta::<theseus_protocol::routines::RunMark>(&mark)?;
+    Ok(mark.is_some())
 }
 
 /// A routine run's report that the routine's own notice replaces: a run that
