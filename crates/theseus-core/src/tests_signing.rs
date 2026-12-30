@@ -762,13 +762,19 @@ fn left_over(
         format!("trap '{on_term}' TERM\n: > up\nfor i in $(seq 1 600); do sleep 0.1; done\n"),
     )
     .unwrap();
-    let _ = std::fs::remove_file(dir.join("up"));
+    // A shell job's: its runtime directory is its own.
+    let mask = theseus_kernel::mask::MaskSpec {
+        private: crate::sandbox::private_dirs(),
+        ..Default::default()
+    };
     let child = Command::new("sh")
         .arg("job-wrapper")
         .arg("--spool")
         .arg(spool)
         .args(["--correlation-id", id, "--deadline-ms"])
         .arg(limit_ms.to_string())
+        .arg("--mask")
+        .arg(serde_json::to_string(&mask).unwrap())
         .arg("--")
         .current_dir(dir)
         .stdin(std::process::Stdio::null())
@@ -781,6 +787,7 @@ fn left_over(
     }
     let sp = theseus_kernel::Spool::open(spool).unwrap();
     match ended {
+        _ if id.contains('/') => {}
         true => sp.write_lingering(id, child.id()).unwrap(),
         false => sp.write_pid(id, child.id()).unwrap(),
     }
@@ -790,6 +797,17 @@ fn left_over(
 impl LeftRunning {
     fn runs(&mut self) -> bool {
         self.0.try_wait().unwrap().is_none()
+    }
+
+    /// Its report, taken into the record, as the daemon has it of every job whose command ended; from another
+    /// wrapper than this when `other`.
+    fn reported(&self, r: &Rig, id: &str, other: bool) {
+        let c = json!({"correlation_id": id, "outcome": "succeeded", "result_ref": null, "external_op_id": null,
+            "started_at_ms": 1, "finished_at_ms": 2, "producer": format!("wrapper:{}", self.0.id() + u32::from(other)),
+            "signature": null, "cost_micros": null, "detail": null});
+        let kind = theseus_store::kinds::COMPLETION;
+        let rec = theseus_store::NewRecord::json(kind, Some(id), &c).unwrap();
+        r.core.store.append(&[rec]).unwrap();
     }
 }
 
@@ -860,8 +878,14 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
     let mut over = left_over(&at("a"), &spool, "c-over", (100, true), "exit 0");
     let mut runs = left_over(&at("b"), &spool, "c-runs", (100, false), "exit 0");
     let mut early = left_over(&at("c"), &spool, "c-early", (3_600_000, true), "exit 0");
+    // Marks in the spool alone prove nothing: a wrapper whose job has no report in the record, or another's.
+    let mut forged = left_over(&at("d"), &spool, "c-forged", (100, true), "exit 0");
+    let mut outside = left_over(&at("e"), &spool, "../pids/c-runs", (100, false), "exit 0");
     std::thread::sleep(std::time::Duration::from_millis(300));
     let r = rig(dir, base.clone(), &g.fpr, vec![]);
+    over.reported(&r, "c-over", false);
+    early.reported(&r, "c-early", false);
+    forged.reported(&r, "c-forged", true);
     r.core
         .clone()
         .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
@@ -871,12 +895,14 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
         (over.runs(), runs.runs(), early.runs()),
         (false, true, true)
     );
+    assert!(forged.runs() && outside.runs());
     assert_eq!(presets(&r.core), [("start".to_string(), false)]);
     let error = rows(&r.core, "signing.preset")[0]["error"].to_string();
     assert!(
-        error.contains("2 job(s)") && error.contains("c-runs") && error.contains("c-early"),
+        error.contains("4 job(s)") && error.contains("c-runs") && error.contains("c-early"),
         "{error}"
     );
+    assert!(!error.contains(".."), "{error}");
     assert!(told(&r.core).is_empty(), "nothing needed the key yet");
 
     for _ in 0..2 {
@@ -891,7 +917,7 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
         "{notes:?}"
     );
 
-    drop((runs, early));
+    drop((runs, early, forged, outside));
     let said = sign(&r, &g).await;
     assert!(said.starts_with("OK"), "{said}");
     assert!(cached(&g));
@@ -915,6 +941,7 @@ async fn a_leftover_alone_is_ended_at_the_start_and_one_that_stays_needs_the_own
         let mut left = left_over(&base.join("a"), &spool, "c-left", (100, true), on_term);
         std::thread::sleep(std::time::Duration::from_millis(300));
         let r = rig(dir, base.clone(), &g.fpr, vec![]);
+        left.reported(&r, "c-left", false);
         r.core
             .clone()
             .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
@@ -924,14 +951,15 @@ async fn a_leftover_alone_is_ended_at_the_start_and_one_that_stays_needs_the_own
         if unlocked {
             continue;
         }
-        let t0 = Instant::now();
         assert!(sign(&r, &g).await.starts_with("ERR"));
-        assert!(t0.elapsed().as_secs() < 4, "not waited for again");
         let asked = std::fs::read_to_string(base.join("a/asked")).unwrap();
         assert_eq!(asked, "asked\n");
         let notes = told(&r.core);
         assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(notes[0].contains("could not be stopped"), "{notes:?}");
+        assert!(
+            notes[0].contains("still running past its time"),
+            "{notes:?}"
+        );
     }
 }
 

@@ -23,7 +23,7 @@ const TOLD: &str = "signing:locked_told";
 pub(super) enum Why {
     /// Jobs of before the last restart still run.
     Jobs(Vec<Before>),
-    /// The agent, the passphrase or the vetting refused, in its own words.
+    /// The agent, the passphrase or the vetting refused, or the look at the jobs failed, in its own words.
     Refused(String),
 }
 
@@ -51,9 +51,8 @@ impl Why {
                     .map_or("no limit read".into(), |l| format!("limit {}", at(l)));
                 let how = match b.stage {
                     Stage::Runs => "its command runs",
-                    Stage::Left => "ended, a program it left runs until the limit",
-                    Stage::Over => "ended, a program it left still runs",
-                    Stage::Stays => "ended, a program it left was not stopped",
+                    Stage::Left => "ended, a program it left runs within the limit",
+                    Stage::Over | Stage::Stays => "ended, a program it left was not stopped",
                 };
                 format!("{} from {}: {how}, {limit}", b.job, at(b.at_ms))
             })
@@ -116,14 +115,14 @@ impl Why {
                 Kind::Fyi,
                 format!("{safe}, and a program that a job of {since} left behind is still running."),
                 format!(
-                    "Nothing to do: that program is stopped at {}, and the next commit then unlocks the key.",
+                    "Nothing to do: its time is up at {}, and the first commit after that unlocks the key.",
                     first.limit_ms.map_or("the job's limit".into(), at)
                 ),
             ),
             Stage::Over | Stage::Stays => (
                 Kind::Action,
-                format!("{safe}, and a program that a job of {since} left behind could not be stopped."),
-                "Ask Theseus to find that program and end it: the next commit then unlocks the key.".to_string(),
+                format!("{safe}, and a program that a job of {since} left behind is still running past its time."),
+                "Ask Theseus what that program is, and to end it if nothing needs it: the next commit then unlocks the key.".to_string(),
             ),
         };
         let said = note(kind, title, &what, &then);
@@ -135,8 +134,8 @@ impl Why {
 /// A signature found the key locked and it stays so: the owner is told, once while it lasts.
 pub(super) fn tell(core: &crate::Core, why: &Why) {
     let needs = why.needs_somebody();
-    let told = core.store.get_meta::<bool>(TOLD).ok().flatten();
-    if told.is_some_and(|t| t || !needs) {
+    let said = core.store.get_meta::<bool>(TOLD).ok().flatten();
+    if said.is_some_and(|t| t || !needs) {
         return;
     }
     let text = core.tools.scrubber.scrub(&why.words()).0;
@@ -158,9 +157,15 @@ pub(super) fn tell(core: &crate::Core, why: &Why) {
     }
 }
 
-/// The key is unlocked: a lock that comes later is told afresh.
+/// Whether the owner was told of a lock that is not known to be over.
+pub(super) fn told(core: &crate::Core) -> bool {
+    core.store.get_meta::<bool>(TOLD).ok().flatten().is_some()
+}
+
+/// Every part of the key is unlocked: a lock that comes later is told afresh. Called with the preset's lock
+/// held, as [`tell`] is, so neither undoes the other.
 pub(super) fn over(core: &crate::Core) {
-    if core.store.get_meta::<bool>(TOLD).ok().flatten().is_some() {
+    if told(core) {
         if let Some(Err(e)) = core.unless_closed(|| core.store.delete_meta(TOLD)) {
             tracing::warn!(error = %format!("{e:#}"), "signing: the mark of what was told stays");
         }
@@ -175,8 +180,7 @@ mod tests {
 
     fn job(stage: Stage, from: u64) -> Before {
         Before {
-            pid: 1,
-            start: 1,
+            proc: theseus_kernel::tree::Proc { pid: 1, start: 1 },
             job: format!("act_{from}"),
             stage,
             at_ms: theseus_protocol::now_unix_ms() - from * HOUR,
@@ -197,7 +201,7 @@ mod tests {
             (
                 Why::Jobs(vec![job(Stage::Left, 0)]),
                 Kind::Fyi,
-                "is stopped at",
+                "its time is up at",
             ),
             // One that needs somebody decides, whatever else holds it.
             (
@@ -207,7 +211,7 @@ mod tests {
                     job(Stage::Left, 0),
                 ]),
                 Kind::Action,
-                "could not be stopped",
+                "still running past its time",
             ),
             (
                 Why::Refused("the agent did not answer: gone".into()),

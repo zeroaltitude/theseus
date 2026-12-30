@@ -136,11 +136,12 @@ impl Signing {
         };
         let _one = self.presetting.lock().await;
         let outcome = match before::clear(core, self.since, &self.asked).await {
-            jobs if jobs.is_empty() => self
+            Ok(jobs) if jobs.is_empty() => self
                 .preset_now(name, agent, parts)
                 .await
                 .map_err(held::Why::Refused),
-            jobs => Err(held::Why::Jobs(jobs)),
+            Ok(jobs) => Err(held::Why::Jobs(jobs)),
+            Err(e) => Err(held::Why::Refused(e)),
         };
         let error = outcome.as_ref().err().map(held::Why::row);
         core.signing_row(&SigningPreset {
@@ -155,6 +156,21 @@ impl Signing {
             Err(_) => {}
         }
         outcome.is_ok()
+    }
+
+    /// A lock the owner was told of may be over, one part found unlocked by hand: it is when every part
+    /// is.
+    async fn unlocked(&self, core: &crate::Core, agent: &Path, parts: &Parts) {
+        let _one = self.presetting.lock().await;
+        let Ok(mut a) = door::Agent::open(agent).await else {
+            return;
+        };
+        for part in &parts.sign {
+            if !a.cached(part).await.unwrap_or(false) {
+                return;
+            }
+        }
+        held::over(core);
     }
 
     /// The preset, on one connection to the agent at `agent`, and only when the agent that answers
@@ -1398,8 +1414,8 @@ impl door::Desk for Desk {
                 signing
                     .preset(&self.core, &self.agent, &self.parts, "locked")
                     .await;
-            } else {
-                held::over(&self.core);
+            } else if held::told(&self.core) {
+                signing.unlocked(&self.core, &self.agent, &self.parts).await;
             }
         })
     }

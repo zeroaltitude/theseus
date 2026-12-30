@@ -503,6 +503,21 @@ fn what_a_job_left_running_is_ended_at_the_jobs_limit() {
     assert_eq!(c.outcome, theseus_kernel::Outcome::Succeeded, "{c:?}");
 }
 
+/// A leftover that never rests, one short orphan after another for the wrapper to reap, is stopped at the
+/// limit like any other: no look at the tree waits for it to be still.
+#[test]
+fn a_leftover_that_keeps_forking_is_ended_at_the_limit_too() {
+    let rig = Rig::new();
+    let script = "( setsid sh -c 'echo $$ > churn.tmp; mv churn.tmp churn.pid; \
+         while [ -d \"$1\" ]; do ( true & ); done' sh \"$1\" > /dev/null 2>&1 < /dev/null & ); \
+         while [ ! -e churn.pid ]; do sleep 0.02; done";
+    let limits = (None, job::DEFAULT_OUTPUT_MAX_BYTES);
+    let wrapper = rig.start_limited("act_churn", script, limits, 1_500);
+    let churn = rig.pid("churn.pid");
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    assert!(!alive(churn), "the leftover outlived its job");
+}
+
 /// At its limit a job in the operator's own view loses what it left running, but for a key agent,
 /// which may serve all of that view: the agent runs on, and the wrapper with it.
 #[test]

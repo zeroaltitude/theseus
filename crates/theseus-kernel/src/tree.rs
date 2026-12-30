@@ -195,6 +195,15 @@ pub fn signal(p: Proc, sig: libc::c_int) -> bool {
     !matches!(reach(p, sig), Reached::Not)
 }
 
+/// `sig` to `p` through a pidfd alone, checked against its start time once it is
+/// open, for a caller that would sooner send nothing than reach another process:
+/// where the host has no pidfds, nothing is sent. The pidfd, which tells `p`'s
+/// exit ([`exited`]); none when the signal was not sent.
+pub fn signal_through_pidfd(p: Proc, sig: libc::c_int) -> Option<OwnedFd> {
+    let fd = open_pidfd(p.pid)?;
+    (stat(p.pid)?.start == p.start && send(&fd, sig).is_ok()).then_some(fd)
+}
+
 /// How a signal reached `p`.
 enum Reached {
     /// Through its pidfd, kept for a wait on its exit.
@@ -469,7 +478,7 @@ pub(crate) fn stop_with(
 }
 
 /// Whether the process behind a pidfd has exited: its pidfd polls readable.
-pub(crate) fn exited(fd: &OwnedFd) -> bool {
+pub fn exited(fd: &OwnedFd) -> bool {
     use std::os::fd::AsRawFd;
     let mut p = libc::pollfd {
         fd: fd.as_raw_fd(),

@@ -1079,16 +1079,9 @@ fn stop_at_the_limit(own_runtime: bool) {
         stop_tree(STOP_GRACE, &mut serde_json::json!({}));
         return;
     }
-    let mut scan = |_: u32| {
-        let mut left = whole_tree();
-        for agent in left.clone().iter().filter(|p| is_key_agent(p.pid)) {
-            let below = crate::tree::descendants(agent.pid);
-            left.retain(|p| p != agent && !below.contains(p));
-        }
-        left
-    };
+    let mut scan = |_: u32| all_but_agents();
     // An agent left is a child left, so the reap cannot say the rest is gone:
-    // the scan does, and it is whole.
+    // a scan that finds nothing does.
     let mut reap = || match reap_all() {
         crate::tree::Left::Some => crate::tree::Left::Unknown,
         left => left,
@@ -1108,32 +1101,19 @@ const KEY_AGENTS: [&str; 4] = ["gpg-agent", "keyboxd", "dirmngr", "scdaemon"];
 /// end; the daemon, started again, then took it for a job of before and would
 /// not unlock the signing key.
 ///
-/// The agents alone are ended, each by its own pid.
-fn agents_left_alone() -> Vec<crate::tree::Proc> {
-    let left = whole_tree();
-    match left.iter().all(|p| is_key_agent(p.pid)) {
-        true => left,
-        false => Vec::new(),
-    }
-}
-
-/// Whether `pid` is one of GnuPG's own daemons, by its name.
-pub fn is_key_agent(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/comm"))
-        .is_ok_and(|c| KEY_AGENTS.contains(&c.trim_end()))
-}
-
-/// Every live process below this wrapper, none missed.
-///
 /// A look at a live tree can miss a process whose parent exits meanwhile
-/// (`tree::descendants`), and one missed may be using an agent. Whatever is
+/// (`tree::descendants`), and one missed may be using the agent. Whatever is
 /// left hangs below the wrapper's own children, so such an exit is one of
 /// theirs, and the wrapper's to reap: with none to reap once the look is over,
-/// it missed nothing; with one, it looks again.
-fn whole_tree() -> Vec<crate::tree::Proc> {
+/// it missed nothing; with one, it looks again. The agents alone are ended,
+/// each by its own pid.
+fn agents_left_alone() -> Vec<crate::tree::Proc> {
     loop {
         reap_all();
         let left = crate::tree::descendants(std::process::id());
+        if !left.iter().all(is_key_agent) {
+            return Vec::new();
+        }
         let mut status = 0;
         // SAFETY: waitpid writes the status alone.
         match unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } {
@@ -1143,6 +1123,38 @@ fn whole_tree() -> Vec<crate::tree::Proc> {
             _ => {}
         }
     }
+}
+
+/// Whether `p` is one of GnuPG's own daemons, by its name.
+fn is_key_agent(p: &crate::tree::Proc) -> bool {
+    std::fs::read_to_string(format!("/proc/{}/comm", p.pid))
+        .is_ok_and(|c| KEY_AGENTS.contains(&c.trim_end()))
+}
+
+/// How often [`all_but_agents`] looks again for what a look may have missed.
+const LOOKS: u32 = 100;
+
+/// What is below this wrapper but the key agents and what they started. One look
+/// is enough while it finds something, which the stop then sees to; that nothing
+/// is left is said only of a look that missed nothing (`agents_left_alone`),
+/// or after `LOOKS` of them, so a tree that never rests holds up no stop.
+fn all_but_agents() -> Vec<crate::tree::Proc> {
+    for _ in 0..LOOKS {
+        reap_all();
+        let mut left = crate::tree::descendants(std::process::id());
+        let agents: Vec<_> = left.iter().copied().filter(is_key_agent).collect();
+        for agent in &agents {
+            let below = crate::tree::descendants(agent.pid);
+            left.retain(|p| p != agent && !below.contains(p));
+        }
+        let mut status = 0;
+        // SAFETY: waitpid writes the status alone.
+        let missed = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } > 0;
+        if !left.is_empty() || !missed {
+            return left;
+        }
+    }
+    Vec::new()
 }
 
 /// What a command line says of the job wrapper it may be (theseus-6qy). The

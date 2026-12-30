@@ -114,7 +114,7 @@ runs with the view the build that started it gave it: it never unlocks an agent 
 B2 and B1). What the mask cannot do is change the view of a job that is already running: a job started before an install
 keeps the view its own build gave it until it ends. What such a job left
 running does not hold the key past the job's limit: the wrapper stops it then, and for a wrapper of a build from before that
-rule the daemon asks, once, before it presets (`signing/before.rs`: its command ended, its limit passed, never killed). The
+rule the daemon asks, once, before it presets (`signing/before.rs`: its command's report is in the record, its limit passed, its view its own; never killed). The
 rule itself has no exception: while any wrapper of before is there, nothing is preset, and the owner is told what holds it
 the first time a signature needed the key (`signing/held.rs`).
 
