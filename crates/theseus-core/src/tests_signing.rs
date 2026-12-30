@@ -93,6 +93,11 @@ impl Drop for Gpg {
 
 /// A home with an ed25519 key that signs and a subkey that only encrypts, both under [`PASS`].
 fn gnupg(dir: &Arc<tempfile::TempDir>) -> Gpg {
+    gnupg_under(dir, PASS)
+}
+
+/// [`gnupg`], its keys under `pass`: none when it is empty.
+fn gnupg_under(dir: &Arc<tempfile::TempDir>, pass: &str) -> Gpg {
     use std::os::unix::fs::PermissionsExt;
     let home = dir.path().canonicalize().unwrap().join("gnupg");
     std::fs::create_dir(&home).unwrap();
@@ -111,7 +116,7 @@ fn gnupg(dir: &Arc<tempfile::TempDir>) -> Gpg {
         "--pinentry-mode",
         "loopback",
         "--passphrase",
-        PASS,
+        pass,
     ];
     let mut args = loopback.to_vec();
     args.extend([
@@ -694,6 +699,9 @@ impl LeftRunning {
 
 impl Drop for LeftRunning {
     fn drop(&mut self) {
+        for p in theseus_kernel::tree::descendants(self.0.id()) {
+            theseus_kernel::tree::signal(p, libc::SIGKILL);
+        }
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
@@ -747,27 +755,54 @@ async fn a_job_a_restart_left_running_holds_the_preset_until_it_ends() {
     assert!(cached(&g));
 }
 
-/// A wrapper of before as a finished job leaves it, whose `limit_ms` is up or not: it catches SIGTERM as
-/// a wrapper does and then does `on_term`, and is marked lingering, its pid file gone, when its command has `ended`.
+/// Whose runtime directory what a stand-in's command left has.
+#[derive(Clone, Copy, PartialEq)]
+enum View {
+    /// Its own, made as the light mask makes it.
+    Own,
+    /// The operator's, whatever its wrapper was asked for.
+    Operators,
+}
+
+/// A wrapper of before as a finished job leaves it, whose `limit_ms` is up or not: asked for a runtime directory of
+/// the job's own, it keeps a program in `view`, catches SIGTERM as a wrapper does and then does `on_term`
+/// (`$kid` is the program), and is marked lingering, its pid file gone, when its command has `ended`. When a file
+/// `go` comes it stops reading as a wrapper: its process goes on under another command line.
 fn left_over(
     dir: &Path,
     spool: &Path,
     id: &str,
-    (limit_ms, ended): (u64, bool),
+    (limit_ms, ended, view): (u64, bool, View),
     on_term: &str,
 ) -> LeftRunning {
     std::fs::create_dir_all(dir).unwrap();
+    // SAFETY: geteuid cannot fail.
+    let runtime = format!("/run/user/{}", unsafe { libc::geteuid() });
+    let kid = match view {
+        View::Own => format!(
+            "unshare -Urm sh -c 'mount -t tmpfs theseus-mask {runtime} && : > up; exec sleep 60'"
+        ),
+        View::Operators => "sh -c ': > up; exec sleep 60'".into(),
+    };
     std::fs::write(
         dir.join("job-wrapper"),
-        format!("trap '{on_term}' TERM\n: > up\nfor i in $(seq 1 600); do sleep 0.1; done\n"),
+        format!(
+            "{kid} &\nkid=$!\ntrap '{on_term}' TERM\n\
+             while kill -0 $kid; do [ -e go ] && exec sleep 60; read -t 0.05 x <> quiet; done\n"
+        ),
     )
     .unwrap();
-    // A shell job's: its runtime directory is its own.
+    assert!(Command::new("mkfifo")
+        .arg(dir.join("quiet"))
+        .status()
+        .unwrap()
+        .success());
     let mask = theseus_kernel::mask::MaskSpec {
         private: crate::sandbox::private_dirs(),
         ..Default::default()
     };
-    let child = Command::new("sh")
+    // `bash`, whose `read` waits with no process of its own beside the program.
+    let child = Command::new("bash")
         .arg("job-wrapper")
         .arg("--spool")
         .arg(spool)
@@ -782,16 +817,19 @@ fn left_over(
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
+    let left = LeftRunning(child);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !dir.join("up").exists() {
+        assert!(std::time::Instant::now() < until, "{id} did not start");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let sp = theseus_kernel::Spool::open(spool).unwrap();
     match ended {
         _ if id.contains('/') => {}
-        true => sp.write_lingering(id, child.id()).unwrap(),
-        false => sp.write_pid(id, child.id()).unwrap(),
+        true => sp.write_lingering(id, left.0.id()).unwrap(),
+        false => sp.write_pid(id, left.0.id()).unwrap(),
     }
-    LeftRunning(child)
+    left
 }
 
 impl LeftRunning {
@@ -844,6 +882,9 @@ async fn sign(r: &Rig, g: &Gpg) -> String {
             }
         }
     }
+    // The door reads on once it has said what became of the signature: its answer to this comes after.
+    write.write_all(b"BYE\n").await.unwrap();
+    while lines.next_segment().await.unwrap().is_some() {}
     last
 }
 
@@ -875,12 +916,24 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
     let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
     std::fs::create_dir_all(&spool).unwrap();
     let at = |n: &str| base.join(n);
-    let mut over = left_over(&at("a"), &spool, "c-over", (100, true), "exit 0");
-    let mut runs = left_over(&at("b"), &spool, "c-runs", (100, false), "exit 0");
-    let mut early = left_over(&at("c"), &spool, "c-early", (3_600_000, true), "exit 0");
+    let mut over = left_over(&at("a"), &spool, "c-over", (100, true, View::Own), END);
+    let mut runs = left_over(&at("b"), &spool, "c-runs", (100, false, View::Own), END);
+    let mut early = left_over(
+        &at("c"),
+        &spool,
+        "c-early",
+        (3_600_000, true, View::Own),
+        END,
+    );
     // Marks in the spool alone prove nothing: a wrapper whose job has no report in the record, or another's.
-    let mut forged = left_over(&at("d"), &spool, "c-forged", (100, true), "exit 0");
-    let mut outside = left_over(&at("e"), &spool, "../pids/c-runs", (100, false), "exit 0");
+    let mut forged = left_over(&at("d"), &spool, "c-forged", (100, true, View::Own), END);
+    let mut outside = left_over(
+        &at("e"),
+        &spool,
+        "../pids/c-runs",
+        (100, false, View::Own),
+        END,
+    );
     std::thread::sleep(std::time::Duration::from_millis(300));
     let r = rig(dir, base.clone(), &g.fpr, vec![]);
     over.reported(&r, "c-over", false);
@@ -913,7 +966,7 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
     let notes = told(&r.core);
     assert_eq!(notes.len(), 1, "once: {notes:?}");
     assert!(
-        notes[0].contains("still running past its time") && notes[0].contains("c-runs"),
+        notes[0].contains("still there past its time") && notes[0].contains("c-runs"),
         "{notes:?}"
     );
 
@@ -932,13 +985,19 @@ async fn a_leftover_alone_is_ended_at_the_start_and_one_that_stays_needs_the_own
     if !can_run() {
         return;
     }
-    for (on_term, unlocked) in [("exit 0", true), ("echo asked >> asked", false)] {
+    for (on_term, unlocked) in [(END, true), ("echo asked >> asked", false)] {
         let (dir, base) = base();
         let g = gnupg(&dir);
         relaunched(&g);
         let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
         std::fs::create_dir_all(&spool).unwrap();
-        let mut left = left_over(&base.join("a"), &spool, "c-left", (100, true), on_term);
+        let mut left = left_over(
+            &base.join("a"),
+            &spool,
+            "c-left",
+            (100, true, View::Own),
+            on_term,
+        );
         std::thread::sleep(std::time::Duration::from_millis(300));
         let r = rig(dir, base.clone(), &g.fpr, vec![]);
         left.reported(&r, "c-left", false);
@@ -957,10 +1016,183 @@ async fn a_leftover_alone_is_ended_at_the_start_and_one_that_stays_needs_the_own
         let notes = told(&r.core);
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(
-            notes[0].contains("still running past its time"),
+            notes[0].contains("asked it to end, and it has not"),
             "{notes:?}"
         );
     }
+}
+
+/// What a wrapper asked to stop does: its job's program first, then itself.
+const END: &str = "kill $kid; exit 0";
+
+/// A job of before is over when its wrapper is seen to exit and not sooner. One that no longer reads as a job's
+/// wrapper, though its process is the same, still holds the key; so does one only its lingering marker names, its
+/// command line spelling the spool another way. Each let the key be unlocked before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_job_of_before_holds_the_key_until_it_is_seen_to_exit() {
+    if !can_run() {
+        return;
+    }
+    for spelled in [false, true] {
+        let (dir, base) = base();
+        let g = gnupg(&dir);
+        relaunched(&g);
+        let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+        std::fs::create_dir_all(&spool).unwrap();
+        let other = base.join("other-name");
+        std::os::unix::fs::symlink(&spool, &other).unwrap();
+        let named = if spelled { &other } else { &spool };
+        let early = (3_600_000, true, View::Own);
+        let mut left = left_over(&base.join("a"), named, "c-held", early, END);
+        let pid = left.0.id();
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let r = rig(dir, base.clone(), &g.fpr, vec![]);
+        r.core
+            .clone()
+            .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+            .await;
+        assert_eq!(
+            presets(&r.core),
+            [("start".to_string(), false)],
+            "spelled another way: {spelled}"
+        );
+        std::fs::write(base.join("a/go"), "").unwrap();
+        let reads = || std::fs::read_to_string(format!("/proc/{pid}/cmdline")).unwrap();
+        while reads().contains("job-wrapper") {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(sign(&r, &g).await.starts_with("ERR"));
+        assert!(left.runs() && !cached(&g));
+        let notes = told(&r.core);
+        assert!(
+            notes.len() == 1 && notes[0].contains("never seen to end"),
+            "{notes:?}"
+        );
+        drop(left);
+        let said = sign(&r, &g).await;
+        assert!(said.starts_with("OK"), "{said}");
+    }
+}
+
+/// The view a job was asked to have is no evidence of the one it has: one whose program runs in the operator's own
+/// view is not asked to stop, its report, its marker and its limit whatever they say, and the owner is told why.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_leftover_in_the_operators_view_is_left_alone_and_the_owner_is_told_why() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&dir);
+    relaunched(&g);
+    let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+    std::fs::create_dir_all(&spool).unwrap();
+    let theirs = (100, true, View::Operators);
+    let mut left = left_over(&base.join("a"), &spool, "c-view", theirs, END);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let r = rig(dir, base, &g.fpr, vec![]);
+    left.reported(&r, "c-view", false);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    assert!(left.runs(), "it was asked to stop");
+    assert!(sign(&r, &g).await.starts_with("ERR"));
+    assert!(left.runs() && !cached(&g));
+    let notes = told(&r.core);
+    assert!(
+        notes.len() == 1 && notes[0].contains("key agent your own programs use"),
+        "{notes:?}"
+    );
+}
+
+/// A finished job whose marker is gone is not told as one whose command runs, with nothing to do: within its limit
+/// the owner reads when its time is up, and that he hears again if it needs him; and he does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_finished_job_with_no_marker_is_not_told_as_a_running_one() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&dir);
+    relaunched(&g);
+    let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+    std::fs::create_dir_all(&spool).unwrap();
+    let left = left_over(
+        &base.join("a"),
+        &spool,
+        "c-lost",
+        (6_000, true, View::Own),
+        END,
+    );
+    let since = std::time::Instant::now();
+    std::fs::remove_file(spool.join("lingering/c-lost")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let r = rig(dir, base, &g.fpr, vec![]);
+    left.reported(&r, "c-lost", false);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    assert!(sign(&r, &g).await.starts_with("ERR"));
+    // A loaded machine may take the whole limit to get here.
+    let first = told(&r.core);
+    if since.elapsed() < std::time::Duration::from_secs(5) {
+        assert!(
+            first.len() == 1 && first[0].contains("its time is up at"),
+            "{first:?}"
+        );
+        assert!(
+            first[0].contains("told again only if it needs you"),
+            "{first:?}"
+        );
+    }
+    tokio::time::sleep(std::time::Duration::from_secs(7)).await;
+    for _ in 0..2 {
+        assert!(sign(&r, &g).await.starts_with("ERR"));
+    }
+    let notes = told(&r.core);
+    assert!(
+        notes.len() <= 2
+            && notes
+                .last()
+                .unwrap()
+                .contains("no record that its command ended"),
+        "{notes:?}"
+    );
+}
+
+/// The owner is told that a commit can't be signed when one was not, not when the key only read as locked: one with
+/// no passphrase never reads as unlocked, and signs.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_signature_that_is_made_is_never_told_as_one_that_was_not() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg_under(&dir, "");
+    relaunched(&g);
+    let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+    std::fs::create_dir_all(&spool).unwrap();
+    let _left = left_over(
+        &base.join("a"),
+        &spool,
+        "c-runs",
+        (100, false, View::Own),
+        END,
+    );
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let r = rig(dir, base, &g.fpr, vec![]);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    let said = sign(&r, &g).await;
+    assert!(said.starts_with("OK"), "{said}");
+    assert_eq!(
+        presets(&r.core).last(),
+        Some(&("locked".to_string(), false))
+    );
+    assert!(told(&r.core).is_empty(), "{:?}", told(&r.core));
 }
 
 /// The commit a job makes through the door, in a repository of its own under `work`.

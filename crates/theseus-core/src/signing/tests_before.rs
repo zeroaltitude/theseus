@@ -1,0 +1,178 @@
+//! What a look through `/proc` says of a job of before, with each read that a test cannot bring about stood in for:
+//! refused, failed, empty or cut short, none of them is an exit. The whole path, a real agent's: `tests_signing.rs`.
+
+use super::*;
+use std::io;
+use std::process::{Child, Command, Stdio};
+
+/// A process of this test's that reads as a wrapper of `spool`, killed when dropped.
+struct StandIn(Child);
+
+impl StandIn {
+    fn of(dir: &std::path::Path, spool: &Spool) -> Self {
+        std::fs::write(dir.join("job-wrapper"), "read x\n:\n").unwrap();
+        let child = Command::new("sh")
+            .args(["job-wrapper", "--spool"])
+            .arg(spool.dir())
+            .args(["--correlation-id", "c-1", "--"])
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let me = Self(child);
+        while !super::super::wrapper_of(
+            &std::fs::read(format!("/proc/{}/cmdline", me.0.id())).unwrap(),
+            spool.dir(),
+        ) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        me
+    }
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spool() -> (tempfile::TempDir, Spool) {
+    let dir = tempfile::tempdir().unwrap();
+    let spool = Spool::open(&dir.path().join("spool")).unwrap();
+    (dir, spool)
+}
+
+/// The wrapper is there, and `file` of it reads as `read` gives it: the look finds it, or says that it could not
+/// tell, and is never the clean look that unlocks the key.
+#[test]
+fn a_read_that_says_nothing_never_clears_the_look() {
+    let (dir, spool) = spool();
+    let w = StandIn::of(dir.path(), &spool);
+    let pid = w.0.id();
+    let (live, why) = survey(&spool, u64::MAX, &proc_read::read);
+    assert!(
+        why.is_none() && live.len() == 1 && live[0].proc.pid == pid,
+        "{why:?}"
+    );
+    let err = |code| Read::Failed(io::Error::from_raw_os_error(code));
+    type Gives<'a> = &'a dyn Fn() -> Read;
+    let cases: [(&str, Gives); 6] = [
+        ("cmdline", &|| err(libc::EACCES)),
+        ("cmdline", &|| err(libc::EIO)),
+        ("cmdline", &|| Read::Bytes(vec![])),
+        ("cmdline", &|| {
+            Read::Bytes(b"theseusd\0job-wrapper\0--spo".to_vec())
+        }),
+        ("stat", &|| err(libc::EACCES)),
+        ("stat", &|| Read::Bytes(b"cut".to_vec())),
+    ];
+    for (file, gives) in cases {
+        let look = |p: u32, f: &str| match p == pid && f == file {
+            true => gives(),
+            false => proc_read::read(p, f),
+        };
+        let (live, why) = survey(&spool, u64::MAX, &look);
+        assert!(
+            live.is_empty() && why.is_some_and(|w| w.contains(&pid.to_string())),
+            "{file}"
+        );
+    }
+    // One read that says nothing, and then one that does.
+    let first = std::cell::Cell::new(true);
+    let look = |p: u32, f: &str| match p == pid && f == "cmdline" && first.take() {
+        true => Read::Bytes(vec![]),
+        false => proc_read::read(p, f),
+    };
+    let (live, why) = survey(&spool, u64::MAX, &look);
+    assert!(why.is_none() && live.len() == 1);
+}
+
+/// A record of the spool that cannot be read is no clean look either; one that names nobody says nothing.
+#[test]
+fn a_record_that_cannot_be_read_is_said() {
+    let (_dir, spool) = spool();
+    std::fs::write(spool.dir().join("lingering/c-empty"), "").unwrap();
+    assert!(survey(&spool, 0, &proc_read::read).1.is_none());
+    std::fs::create_dir(spool.dir().join("lingering/c-odd")).unwrap();
+    assert!(survey(&spool, 0, &proc_read::read).1.is_some());
+}
+
+/// One found stays, whatever a later look finds or cannot read, until its exit is seen: by its pidfd, or, with
+/// none, by a `/proc` that no longer has it.
+#[test]
+fn one_found_is_kept_until_its_exit_is_seen() {
+    let (dir, spool) = spool();
+    let mut w = StandIn::of(dir.path(), &spool);
+    let pid = w.0.id();
+    let proc = tree::Proc {
+        pid,
+        start: tree::stat(pid).unwrap().start,
+    };
+    let b = Before {
+        proc,
+        job: "c-1".into(),
+        stage: Stage::Runs,
+        at_ms: 0,
+        limit_ms: None,
+    };
+    let (watch, nobody) = (Watch::default(), Watch::default());
+    let gone = |_: u32, _: &str| Read::Gone;
+    let failed = |_: u32, _: &str| Read::Failed(io::Error::from_raw_os_error(libc::EACCES));
+    assert_eq!(watch.keep(vec![b.clone()], &proc_read::read).len(), 1);
+    nobody.0.lock().unwrap().held.insert(proc, (b, None));
+    watch.unread();
+    for look in [&gone as Look, &failed] {
+        let held = watch.keep(vec![], look);
+        assert_eq!(held.len(), 1, "its pidfd says it runs");
+        assert_eq!(held[0].stage, Stage::Stays(Alone::Unread));
+    }
+    assert_eq!(nobody.keep(vec![], &failed).len(), 1);
+    assert_eq!(nobody.keep(vec![], &proc_read::read).len(), 1);
+    w.0.kill().unwrap();
+    w.0.wait().unwrap();
+    assert_eq!(
+        nobody.keep(vec![], &failed).len(),
+        1,
+        "a look that fails sees no exit"
+    );
+    assert!(nobody.keep(vec![], &proc_read::read).is_empty());
+    assert!(
+        watch.keep(vec![], &failed).is_empty(),
+        "its pidfd says it exited"
+    );
+}
+
+/// Which command lines may be the front of a wrapper's of this spool: none of another program's, whole or not, so
+/// a title a program gave itself never keeps the key locked.
+#[test]
+fn only_the_front_of_a_wrappers_command_line_may_be_one() {
+    let (_dir, spool) = spool();
+    let ours = spool.dir().display();
+    let front = format!("theseusd\0job-wrapper\0--spool\0{ours}");
+    for cut in [
+        "",
+        "these",
+        "theseusd\0",
+        "theseusd\0job-w",
+        "theseusd\0job-wrapper\0",
+        "theseusd\0job-wrapper\0--spool\0/sp",
+        &front,
+        &format!("{front}\0--correlation-id\0"),
+        // A wrapper of this spool, whole, that names no job.
+        &format!("{front}\0--\0"),
+    ] {
+        assert!(may_be_cut(cut.as_bytes(), &spool), "{cut:?}");
+    }
+    for not in [
+        "sh\0",
+        "/opt/chrome --type=zygote",
+        "sshd: me@pts/0",
+        "theseusd\0--config\0/x\0",
+        "git\0commit\0-m\0job-wra",
+        "theseusd\0job-wrapper\0--spool\0/another/spool\0--correl",
+        "theseusd\0job-wrapper\0--\0",
+    ] {
+        assert!(!may_be_cut(not.as_bytes(), &spool), "{not:?}");
+    }
+}

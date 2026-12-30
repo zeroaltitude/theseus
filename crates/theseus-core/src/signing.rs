@@ -99,8 +99,10 @@ pub struct Signing {
     since: Option<u64>,
     /// The agent the setup vetted, when it gave a door: the only one the daemon presets into.
     vetted: std::sync::Mutex<Option<Vetted>>,
-    /// The jobs of before asked to end what they left running ([`before::clear`]): once each.
-    asked: before::Asked,
+    /// The jobs of before found so far, and those asked to end what they left running ([`before::clear`]).
+    watch: before::Watch,
+    /// Why the latest try to unlock the key failed, for the signature that then fails; none once it is unlocked.
+    kept_locked: std::sync::Mutex<Option<held::Why>>,
 }
 
 impl Signing {
@@ -112,7 +114,8 @@ impl Signing {
             presetting: tokio::sync::Mutex::default(),
             since: now_ticks(),
             vetted: std::sync::Mutex::default(),
-            asked: before::Asked::default(),
+            watch: before::Watch::default(),
+            kept_locked: std::sync::Mutex::default(),
         }
     }
 
@@ -127,15 +130,14 @@ impl Signing {
     /// Preset the passphrase into the agent at `agent` for each part of `parts` that may sign, and
     /// record it (`because`: `start` or `locked`). One at a time, and never while a job of this
     /// daemon's spool that started before it still runs ([`before::found`]); what such a job left
-    /// running past its limit is ended first ([`before::clear`]). A signature that finds the key
-    /// locked and cannot have it unlocked is told to the owner ([`held::tell`]). True when it was
-    /// set.
-    async fn preset(&self, core: &crate::Core, agent: &Path, parts: &Parts, because: &str) -> bool {
+    /// running past its limit is ended first ([`before::clear`]). One a signature asked for that fails is
+    /// kept for that signature's end ([`Signing::unsigned`]).
+    async fn preset(&self, core: &crate::Core, agent: &Path, parts: &Parts, because: &str) {
         let Some(name) = &self.passphrase else {
-            return false;
+            return;
         };
         let _one = self.presetting.lock().await;
-        let outcome = match before::clear(core, self.since, &self.asked).await {
+        let outcome = match before::clear(core, self.since, &self.watch).await {
             Ok(jobs) if jobs.is_empty() => self
                 .preset_now(name, agent, parts)
                 .await
@@ -150,12 +152,27 @@ impl Signing {
             because,
             error: error.as_deref(),
         });
-        match &outcome {
-            Ok(()) => held::over(core),
-            Err(why) if because == "locked" => held::tell(core, why),
+        match outcome {
+            Ok(()) => self.is_unlocked(core),
+            Err(why) if because == "locked" => *self.kept_locked.lock().unwrap() = Some(why),
             Err(_) => {}
         }
-        outcome.is_ok()
+    }
+
+    /// Every part of the key is unlocked: nothing is left to tell of a lock.
+    fn is_unlocked(&self, core: &crate::Core) {
+        let mut kept = self.kept_locked.lock().unwrap();
+        *kept = None;
+        held::over(core);
+    }
+
+    /// A signature was asked for and not made. When the key could not be unlocked for it, the owner is told
+    /// ([`held::tell`]), under the lock [`Signing::is_unlocked`] takes, so neither undoes the other.
+    fn unsigned(&self, core: &crate::Core) {
+        let kept = self.kept_locked.lock().unwrap();
+        if let Some(why) = kept.as_ref() {
+            held::tell(core, why);
+        }
     }
 
     /// A lock the owner was told of may be over, one part found unlocked by hand: it is when every part
@@ -170,7 +187,7 @@ impl Signing {
                 return;
             }
         }
-        held::over(core);
+        self.is_unlocked(core);
     }
 
     /// The preset, on one connection to the agent at `agent`, and only when the agent that answers
@@ -1414,7 +1431,11 @@ impl door::Desk for Desk {
                 signing
                     .preset(&self.core, &self.agent, &self.parts, "locked")
                     .await;
-            } else if held::told(&self.core) {
+                return;
+            }
+            // Whatever this signature comes to, it is not for a lock.
+            *signing.kept_locked.lock().unwrap() = None;
+            if held::told(&self.core) {
                 signing.unlocked(&self.core, &self.agent, &self.parts).await;
             }
         })
@@ -1435,6 +1456,9 @@ impl door::Desk for Desk {
             pid,
             error,
         });
+        if error.is_some() {
+            self.core.tools.signing.unsigned(&self.core);
+        }
     }
 
     fn refused(&self, refused: &filter::Refused, pid: Option<u32>) {

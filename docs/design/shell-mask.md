@@ -114,9 +114,17 @@ runs with the view the build that started it gave it: it never unlocks an agent 
 B2 and B1). What the mask cannot do is change the view of a job that is already running: a job started before an install
 keeps the view its own build gave it until it ends. What such a job left
 running does not hold the key past the job's limit: the wrapper stops it then, and for a wrapper of a build from before that
-rule the daemon asks, once, before it presets (`signing/before.rs`: its command's report is in the record, its limit passed, its view its own; never killed). The
-rule itself has no exception: while any wrapper of before is there, nothing is preset, and the owner is told what holds it
-the first time a signature needed the key (`signing/held.rs`).
+rule the daemon asks, once, before it presets (`signing/before.rs`: a report in the record names it and its command's exit, its limit passed, and every process it left
+shows, in its own mounts, a runtime directory the mask made; never killed). Without that evidence it is left alone, and the
+owner is told why. The mask a job was asked for is not evidence: a directory not there at its start was passed over.
+The rule itself has no exception: while any wrapper of before is there, nothing is preset. One found stays found until its
+exit is seen, and a process that cannot be told from one refuses the preset. The owner is told what holds the key the first
+time a signature fails for it, and once more if it comes to need him (`signing/held.rs`).
+
+A job's report is what its writer said: nothing authenticates it, and running as the daemon's user is not the reason it is
+believed. What keeps a job from writing one is its view, which hides the spool and the store; a job of an older build may
+have had another. So a report decides only whether a job's own wrapper is asked to stop that job's own processes. It never
+unlocks the key, which waits for the wrapper's exit whatever the record says.
 
 A cover holds only for a path there when a child starts (review r3's B2): a directory made later shows in the child.
 So the daemon makes what it covers of a GnuPG home that is a directory and not there yet, this user's alone (0700, as
