@@ -48,12 +48,16 @@ pub fn record(id: &str, causes: &[Cause]) -> anyhow::Result<NewRecord> {
     NewRecord::json(kinds::META, Some(&format!("{PREFIX}{id}")), &causes)
 }
 
-/// What is kept of `id`: nothing for one that kept none, or whose record does not read.
+/// What is kept of `id`: nothing for one that kept none.
+fn read(store: &Store, id: &str) -> anyhow::Result<Vec<Cause>> {
+    let kept = store.get_meta(&format!("{PREFIX}{id}"))?;
+    Ok(kept.unwrap_or_default())
+}
+
+/// [`read`], where a record that does not read shows nothing.
 fn kept(store: &Store, id: &str) -> Vec<Cause> {
-    let read = store.get_meta::<Vec<Cause>>(&format!("{PREFIX}{id}"));
-    read.inspect_err(|e| tracing::warn!(error = %e, id, "a cause does not read"))
-        .ok()
-        .flatten()
+    read(store, id)
+        .inspect_err(|e| tracing::warn!(error = %e, id, "a cause does not read"))
         .unwrap_or_default()
 }
 
@@ -75,12 +79,16 @@ fn of_pending(store: &Store, w: &PendingWake) -> Vec<Cause> {
 }
 
 /// Keep that `who` had a hand in when `w` runs, beside what made it: whoever moves a wake or lets a held
-/// one go on causes its turn too. Written before the change it is of, so none runs without it.
+/// one go on causes its turn too. Written before the change it is of, which is not made on an error: what is
+/// kept is never guessed at, or a reader that later finds the record would find no one else in it.
 pub fn also(store: &Store, w: &PendingWake, who: Cause) -> anyhow::Result<()> {
     /// Two changes of one wake keep both.
     static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut all = of_pending(store, w);
+    let mut all = read(store, &w.id)?;
+    if all.is_empty() {
+        all.push(Cause::Unshown);
+    }
     if !all.contains(&who) {
         all.push(who);
         store.append(&[record(&w.id, &all)?])?;

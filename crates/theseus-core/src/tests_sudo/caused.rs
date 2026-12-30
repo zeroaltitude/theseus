@@ -251,6 +251,30 @@ async fn the_owners_held_wake_an_agent_lets_go_on_waits_and_his_own_word_runs_it
     }
 }
 
+/// Where what made his held wake cannot be read just then, no one lets it go on: the change would leave no
+/// trace of who made it, and the record, once it reads again, names him alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_wake_whose_cause_does_not_read_is_not_let_go_on() {
+    let s = scene(vec![wake("9h"), Scripted::text("Set.")]);
+    s.says(true, WEATHER).await;
+    let w = pending(&s);
+    let kernel = &s.r.core.kernel;
+    kernel
+        .pause_wake(&execution(&s), &w.id, None, "test")
+        .unwrap();
+    let key = format!("cause.{}", w.id);
+    let store = &s.r.core.store;
+    let his: Value = store.get_meta(&key).unwrap().unwrap();
+    store.put_meta(&key, &"not a cause").unwrap();
+    let who = crate::tests_m3::surface("sock#1", crate::approval::Surface::Cli)
+        .behind(crate::peer_proc::Behind::Agent("claude".into()));
+    let resume = theseus_protocol::method::WAKE_RESUME;
+    let res = crate::tests_m3::rpc_as(&s.r.core, who, resume, json!({"wake": w.id})).await;
+    assert!(res.is_err(), "{res:?}");
+    store.put_meta(&key, &his).unwrap();
+    assert!(pending(&s).paused_at_ms.is_some(), "still held");
+}
+
 /// The owner's wake a guest's turn moved is the guest's doing too, whatever the owner wrote since; one his
 /// own turn moved is his.
 #[tokio::test(flavor = "multi_thread")]
