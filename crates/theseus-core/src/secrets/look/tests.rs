@@ -409,7 +409,11 @@ async fn the_owners_vault_is_never_written() {
                 .await;
             assert!(matches!(kept, Err(KeepStop::NotWritten(_))), "{kept:?}");
         }
-        assert!(logged(d.path()).is_empty(), "{vault}: {:?}", logged(d.path()));
+        assert!(
+            logged(d.path()).is_empty(),
+            "{vault}: {:?}",
+            logged(d.path())
+        );
     }
     let d = tempfile::tempdir().unwrap();
     let op = stub(d.path(), "ok");

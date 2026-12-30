@@ -110,7 +110,7 @@ pub struct ForJob {
     /// hooks and its fsmonitor pinned off (`GIT_PINS`, theseus-ur1t).
     pub git_pinned: bool,
     /// The path a run that took a one-run grant by a bare name is launched as: the file the
-    /// grant was matched to, never a second search of the PATH.
+    /// grant was matched to, never a second search of the PATH ([`ForJob::lay`]).
     pub launch: Option<PathBuf>,
 }
 
@@ -872,7 +872,7 @@ fn resolved(
 }
 
 mod once;
-pub use once::{Judged, OnceGrant, OnceRun, HANDLE as ONCE_HANDLE};
+pub use once::{OnceGrant, OnceRun, HANDLE as ONCE_HANDLE};
 
 #[cfg(test)]
 mod tests;

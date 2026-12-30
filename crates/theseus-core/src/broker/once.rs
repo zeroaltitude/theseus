@@ -11,8 +11,8 @@
 //!   of their own. So a run his approval let go still takes it, and once a later message (his, a
 //!   wake's, a task's report) is in the session, the next call of the session ends it
 //!   ([`Broker::once_turn`]); a run of another turn gets nothing.
-//! - A run in the background is not given it: its row says why. Nor is one the caller judges the
-//!   key should not go to any more ([`OnceRun::judge`], from what the grant was [`Judged`] on).
+//! - A run in the background is not given it: its row says why. A run that takes one is given it
+//!   only at its spawn, after the caller's last look (`vault_use::once::hand_over`).
 //! - A run that takes one is launched as the very path matched here (`ForJob::launch`), so the
 //!   kernel does not search the PATH again and pass over a file this process may not execute.
 //! - What a run given a value printed is scrubbed of it before its result is kept
@@ -44,19 +44,8 @@ pub struct OnceGrant {
     pub handle: String,
     /// The vault, the item and the field, as the vault listed them.
     pub vault: [String; 3],
-    /// What the conversation and the settings were when the key was judged.
-    pub judged: Judged,
-}
-
-/// What a one-run grant was judged on, to be judged again when it is handed over.
-#[derive(Debug, Clone, Default)]
-pub struct Judged {
-    /// The transcript's last position then: what came after it was not judged.
-    pub after: u64,
-    /// When the session's injection flag was raised, if it held one.
-    pub flag: Option<u64>,
-    /// For a key Theseus itself runs on, the settings file as it was read (its digest).
-    pub settings: Option<String>,
+    /// Why it was read, as its rows say it.
+    pub reason: String,
 }
 
 impl OnceGrant {
@@ -77,11 +66,8 @@ impl OnceGrant {
     }
 }
 
-/// Why a one-run grant is not to be handed over now, or None.
-pub type JudgeOnce<'a> = &'a (dyn Fn(&OnceGrant) -> Option<String> + Sync);
-
 /// A job's facts a one-run grant is matched against, as `for_job_of` takes them: its argv, where it runs and on what PATH, the posture it ran at, whether it
-/// runs in the background, its correlation id, and what judges the grant again.
+/// runs in the background, and its correlation id.
 #[derive(Clone, Copy)]
 pub struct OnceRun<'a> {
     pub argv: &'a [String],
@@ -90,7 +76,6 @@ pub struct OnceRun<'a> {
     pub ran_at: Posture,
     pub background: bool,
     pub correlation_id: &'a str,
-    pub judge: JudgeOnce<'a>,
 }
 
 /// The one-run grants a run takes, and the path that launches the file they name.
@@ -147,8 +132,8 @@ pub(super) struct Table {
     live: Mutex<Vec<OnceGrant>>,
     /// Each job given a value, by its correlation id: the variable and its handle.
     given: Mutex<BTreeMap<String, Vec<(String, String)>>>,
-    /// Each handle's vault, item and field.
-    names: Mutex<BTreeMap<String, [String; 3]>>,
+    /// Each handle's vault, item and field, and why it was read.
+    names: Mutex<BTreeMap<String, ([String; 3], String)>>,
 }
 
 impl Broker {
@@ -160,7 +145,7 @@ impl Broker {
             .names
             .lock()
             .unwrap()
-            .insert(g.handle.clone(), g.vault.clone());
+            .insert(g.handle.clone(), (g.vault.clone(), g.reason.clone()));
         let mut live = self.once.live.lock().unwrap();
         live.retain(|o| {
             o.session != g.session
@@ -287,9 +272,9 @@ impl Broker {
             .collect()
     }
 
-    /// Give the job `run` the one-run grants of `turn` its run takes, into `out`; each is
-    /// taken, given or not. A run in the background, at a looser posture than the grant's, or
-    /// one `run.judge` says no to is not given it, and the row says why.
+    /// Take the one-run grants of `turn` that the job `run` takes, into `out`: what its spawn
+    /// will give it ([`ForJob::lay`]), or not. A run in the background, or at a looser posture
+    /// than the grant's, is not given it, and the row says why.
     pub fn once_for_job(&self, turn: (&str, &str), run: &OnceRun<'_>, out: &mut ForJob) {
         let OnceRun {
             argv,
@@ -298,7 +283,6 @@ impl Broker {
             ran_at,
             background,
             correlation_id,
-            judge,
         } = *run;
         let taken = match self.once_take(turn, argv, cwd, job_path) {
             Ok(t) => t,
@@ -324,8 +308,6 @@ impl Broker {
                     posture.as_str(),
                     ran_at.as_str()
                 ))
-            } else if let Some(why) = judge(&o) {
-                Some(why)
             } else {
                 match self.board.get(&o.handle) {
                     Some(v) => {
@@ -345,7 +327,6 @@ impl Broker {
                         .entry(correlation_id.to_string())
                         .or_default()
                         .push((o.variable.clone(), o.handle.clone()));
-                    self.count(&grant);
                     // A path in `argv[0]` is one file already.
                     if argv.first().is_some_and(|a| !a.contains('/')) {
                         out.launch = Some(taken.launch.clone());
@@ -361,8 +342,20 @@ impl Broker {
     /// and field it was read from. None for any other grant.
     pub fn once_row(&self, g: &Grant) -> Option<Value> {
         let names = self.once.names.lock().unwrap();
-        let [vault, item, field] = names.get(&g.secret)?;
+        let ([vault, item, field], _) = names.get(&g.secret)?;
         Some(json!({"once": true, "vault": {"vault": vault, "item": item, "field": field}}))
+    }
+
+    /// Why the one-run value under `handle` was read, as its call said it.
+    pub fn once_reason(&self, handle: &str) -> Option<String> {
+        Some(self.once.names.lock().unwrap().get(handle)?.1.clone())
+    }
+
+    /// Count what a spawn gave from one-run grants.
+    pub fn once_counted(&self, given: &[Grant]) {
+        for g in given {
+            self.count(g);
+        }
     }
 
     /// `text`, a job's output, with each value a one-run grant gave the job `correlation_id`
@@ -386,5 +379,47 @@ impl Broker {
             return text;
         }
         crate::scrub::Scrubber::with_values(values).scrub(&text).0
+    }
+}
+
+impl ForJob {
+    /// Give nothing of what was taken: each thing is withheld, for `why`.
+    pub fn withhold_all(&mut self, why: &str) {
+        self.env.clear();
+        self.launch = None;
+        self.git_pinned = false;
+        let taken = std::mem::take(&mut self.granted);
+        self.withheld
+            .extend(taken.into_iter().map(|g| (g, why.to_string())));
+    }
+
+    /// Put what was taken into the job's arguments, at its spawn: its variables, over any of
+    /// their names, and the very file the grant was matched to.
+    pub fn lay(&self, args: &mut theseus_kernel::job::WrapperArgs) {
+        for (k, v) in &self.env {
+            args.env.retain(|(ek, _)| ek != k);
+            args.env.push((k.clone(), v.expose().to_string()));
+        }
+        self.pin(&mut args.env);
+        if let (Some(first), Some(path)) = (
+            args.argv.first_mut(),
+            self.launch.as_deref().and_then(Path::to_str),
+        ) {
+            *first = path.to_string();
+        }
+        args.redact.extend(
+            self.granted
+                .iter()
+                .filter_map(|g| Some((g.variable.clone()?, g.secret.clone()))),
+        );
+    }
+
+    /// Join what a one-run grant came to, for the job's rows and its note.
+    pub fn join(&mut self, once: ForJob) {
+        self.env.extend(once.env);
+        self.granted.extend(once.granted);
+        self.withheld.extend(once.withheld);
+        self.indirect = self.indirect.take().or(once.indirect);
+        self.git_pinned |= once.git_pinned;
     }
 }

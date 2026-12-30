@@ -2,8 +2,7 @@
 //! a vault item for one variable of one run of one program, and the next run of that program in
 //! the turn has it. No card, no code, no settings written, no restart; one told note; the value
 //! in no exit, and the stored result of a run that printed it carries the scrubber's marker. The
-//! form asks first after outside text and in a turn the owner's message did not begin, keeps the
-//! wall, gives nothing for an item Theseus runs on, and gives each grant to one run only.
+//! form asks nothing, keeps the wall, and gives each grant to one run only.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -213,7 +212,7 @@ async fn a_run_use_is_one_step_with_no_card_and_no_code() {
     ] {
         assert!(told[0].contains(part), "{part} in {}", told[0]);
     }
-    assert!(!told[0].contains("run the lantern script"), "{}", told[0]);
+    assert!(told[0].contains("Its reason: \"run the lantern script with its key once\""));
     // The daemon's own steps: lists, one get, one read; no second read for the run.
     assert_eq!(
         logged(&o.vault),
@@ -319,53 +318,9 @@ async fn a_printed_key_is_masked_in_what_the_model_reads() {
     assert!(!text.contains(VALUE), "after a restart: {text}");
 }
 
-/// A guest's words read since the owner's last message: the run form is asked at the gate
-/// before the vault is read, at both settings, with Approve and Decline only; Approve runs it.
-#[tokio::test]
-async fn after_outside_text_it_asks_first_at_both_settings() {
-    for outside in [OutsideMode::Notify, OutsideMode::Ask] {
-        let o = rig_once_with(outside, COUNTS, |_| {});
-        let r = &o.r;
-        let sid = r.session();
-        crate::tests_security::history_exchange(
-            &r.core,
-            "ses_guest_lantern",
-            "turn_guest_lantern",
-            ("discord:channel:77", "discord:7"),
-            "a guest asks to run the lantern script",
-        );
-        r.steps(
-            &sid,
-            vec![
-                ("context_history", json!({"open": "turn_guest_lantern"})),
-                ("vault_use", run_call("./call_lantern.sh")),
-            ],
-        )
-        .await;
-        let asks = r.asked();
-        assert_eq!(asks.len(), 1, "{outside:?}: {asks:?}");
-        assert_eq!(asks[0].tool, USE, "{outside:?}");
-        assert_eq!(asks[0].grant_offer, None, "{outside:?}: two answers only");
-        assert!(
-            asks[0].reason.contains(crate::config_change::OUTSIDE_HOLD),
-            "{outside:?}: {}",
-            asks[0].reason
-        );
-        assert!(logged(&o.vault).is_empty(), "{outside:?}: nothing read yet");
-        assert!(held(r).is_empty(), "{outside:?}");
-        r.core
-            .confirm_action(&asks[0].correlation_id, true, None, "cli")
-            .unwrap();
-        r.try_continue(&sid).await.unwrap();
-        let (status, text) = r.result_of(&sid, "p2");
-        assert_eq!(status, ResultStatus::Ok, "{outside:?}: {text}");
-        assert_eq!(held(r).len(), 1, "{outside:?}: approved, it ran");
-    }
-}
-
 /// The wall as it is for the card form: a job's, the self loop's and an MCP client's
-/// executions, a task's session and a shared place are refused in the wall's words, and a
-/// routine never has the tool.
+/// executions and a shared place are refused in the wall's words, and a routine never has the tool.
+/// Whose task may is `tests_once_read.rs`'s.
 #[tokio::test]
 async fn nobody_but_the_owners_own_turn_may() {
     use theseus_kernel::Authority;
@@ -406,9 +361,6 @@ async fn nobody_but_the_owners_own_turn_may() {
             .unwrap();
         sessions.push((principal.to_string(), sid));
     }
-    let parent = crate::config_change::tests_work_global::conversation(&r).await;
-    let task = crate::config_change::tests_work_global::task(&r, &parent, "Chart the reef", None);
-    sessions.push(("task".into(), task.session_id.clone()));
     sessions.push(("shared".into(), r.session_at("channel:2")));
     for (who, sid) in sessions {
         r.turn_with("vault_use", &sid, run_call("./call_lantern.sh"))
@@ -447,11 +399,10 @@ async fn nobody_but_the_owners_own_turn_may() {
     assert!(held(&r).is_empty());
 }
 
-/// A turn a wake began in the owner's own private place is asked first, before the vault is
-/// read: the driver runs the due wake's turn, whose note the turn's catch-up writes as a harness
-/// message, and the owner's own message did not begin it.
+/// A turn a wake began in the owner's own private place is lent with a note and no question: the
+/// driver runs the due wake's turn, whose note the turn's catch-up writes as a harness message.
 #[tokio::test]
-async fn a_turn_a_wake_began_is_asked_first() {
+async fn a_turn_a_wake_began_is_lent() {
     use theseus_kernel::{NewWake, Purpose, WakeRun};
     let o = rig_once();
     let r = &o.r;
@@ -484,27 +435,14 @@ async fn a_turn_a_wake_began_is_asked_first() {
         .unwrap();
     r.call_next("vault_use", run_call("./call_lantern.sh"));
     r.drive();
-    let asked = || -> Vec<theseus_protocol::ConfirmRequest> {
-        r.asked()
-            .into_iter()
-            .filter(|q| q.session_id == sid)
-            .collect()
-    };
     for _ in 0..200 {
-        if !asked().is_empty() {
+        if !notes(r).is_empty() {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    let asks = asked();
-    assert_eq!(asks.len(), 1, "the wake's use is asked: {asks:?}");
-    assert_eq!(asks[0].tool, USE);
-    assert_eq!(asks[0].grant_offer, None);
-    assert!(
-        asks[0].reason.contains(once::NOT_BEGUN),
-        "{}",
-        asks[0].reason
-    );
+    assert_eq!(notes(r).len(), 1, "{:?}", notes(r));
+    assert!(r.asked().is_empty(), "{:?}", r.asked());
     let wake = r
         .core
         .store
@@ -516,8 +454,6 @@ async fn a_turn_a_wake_began_is_asked_first() {
                 && n.author.as_deref().is_some_and(|a| a.starts_with("wake:"))
         });
     assert!(wake, "the wake's note is a harness message");
-    assert!(logged(&o.vault).is_empty(), "the vault was not read");
-    assert!(held(r).is_empty());
 }
 
 /// A read that fails: an error by class, nothing held, no grant, no note.
@@ -600,82 +536,6 @@ async fn the_grant_is_one_run_of_one_program() {
         "{withheld:?}"
     );
     assert_eq!(r.rows("secret.granted").len(), 1, "no second grant");
-}
-
-/// An item Theseus itself runs on is not given to a program for one run: by what reads its name
-/// (GitHub's token, Discord's by its default name) and by value (the same value kept under another
-/// item). What it lends is `tests_once_service.rs`'s. The answer says, in fixed words, that it goes by the card. A key only a
-/// program's grant reads is not Theseus's own, and is given.
-#[tokio::test]
-async fn an_item_theseus_runs_on_keeps_its_card() {
-    const OWN: &str = "op://Harbor/Lantern key/credential";
-    let cases: Vec<(&str, Tweak)> = vec![
-        (
-            "github's token",
-            Box::new(|c: &mut crate::Config| {
-                c.secrets.insert("lantern_key".into(), OWN.into());
-                c.github.token_secret = "lantern_key".into();
-            }),
-        ),
-        (
-            "discord's default name",
-            Box::new(|c: &mut crate::Config| {
-                let name = c.discord.token_secret.clone();
-                c.secrets.insert(name, OWN.into());
-            }),
-        ),
-    ];
-    for (what, tweak) in cases {
-        let o = rig_once_with(OutsideMode::default(), COUNTS, tweak);
-        let sid = o.r.session();
-        o.r.steps(
-            &sid,
-            vec![("vault_use", run_call("./call_lantern.sh")), script_run()],
-        )
-        .await;
-        let (status, text) = o.r.result_of(&sid, "p1");
-        assert_eq!(status, ResultStatus::Error, "{what}: {text}");
-        assert!(text.contains(RUNS_ON_WORDS), "{what}: {text}");
-        assert!(text.contains("`vault.use` with `name`"), "{what}: {text}");
-        assert!(held(&o.r).is_empty(), "{what}");
-        assert!(notes(&o.r).is_empty(), "{what}");
-        assert_eq!(counted(&o), ["0"], "{what}");
-    }
-    // By value: GitHub's token, read from another item, has the same value.
-    let o = rig_once_with(OutsideMode::default(), COUNTS, |c| {
-        c.secrets
-            .insert("hub_key".into(), "op://Dock/Other/credential".into());
-        c.github.token_secret = "hub_key".into();
-    });
-    o.r.core
-        .secrets
-        .hold("hub_key", crate::secrets::Secret::new(VALUE.into()));
-    let sid = o.r.session();
-    o.r.turn_with("vault_use", &sid, run_call("./call_lantern.sh"))
-        .await;
-    let (status, text) = o.r.result(&sid);
-    assert_eq!(status, ResultStatus::Error, "{text}");
-    assert!(text.contains(RUNS_ON_WORDS), "{text}");
-    // A vendor's key that only a program's grant reads is given.
-    let o = rig_once_with(OutsideMode::default(), COUNTS, |c| {
-        c.secrets.insert("vendor_key".into(), OWN.into());
-        c.broker.programs.insert(
-            "lantern-cli".into(),
-            crate::config::ProgramGrant {
-                env: [("TOKEN".to_string(), "vendor_key".to_string())].into(),
-                aws_account: None,
-            },
-        );
-    });
-    let sid = o.r.session();
-    o.r.steps(
-        &sid,
-        vec![("vault_use", run_call("./call_lantern.sh")), script_run()],
-    )
-    .await;
-    let (status, text) = o.r.result_of(&sid, "p1");
-    assert_eq!(status, ResultStatus::Ok, "{text}");
-    assert_eq!(counted(&o), [VALUE.len().to_string()]);
 }
 
 /// The key Theseus contributes with (issue 160) is in no use of one run: not from its own item, not from another that

@@ -739,23 +739,21 @@ impl ToolRuntime {
                 sandbox::for_job(self, class, spec, path.as_deref(), ran_at, correlation_id).await
             }
         };
-        // A one-run grant of this turn (issue 64): never to a run in the background.
-        let background = call.input.get("background").and_then(Value::as_bool) == Some(true);
-        let turn = crate::config_change::vault_use::once::held_turn(self, tc);
-        let run = crate::broker::OnceRun {
-            argv: &spec.argv,
-            cwd: &spec.cwd,
-            job_path: path.as_deref(),
-            ran_at,
-            background,
-            correlation_id,
-            judge: &|g| {
-                crate::config_change::vault_use::once::handover(self, tc, g, correlation_id)
-            },
-        };
+        // A one-run grant of this turn (issue 64), taken here and given at the spawn, after the
+        // last look (`Self::spawn`): never to a run in the background.
+        let mut once = crate::broker::ForJob::default();
         if sudo.is_none() {
+            let turn = crate::config_change::vault_use::once::held_turn(self, tc);
+            let run = crate::broker::OnceRun {
+                argv: &spec.argv,
+                cwd: &spec.cwd,
+                job_path: path.as_deref(),
+                ran_at,
+                background: call.input.get("background").and_then(Value::as_bool) == Some(true),
+                correlation_id,
+            };
             self.broker
-                .once_for_job((tc.session_id, &turn), &run, &mut brokered);
+                .once_for_job((tc.session_id, &turn), &run, &mut once);
         }
         // The view a self builder's command runs in keeps one more directory (`builder_view`); it
         // may also reach the registries, and keeps package caches of its own inside that folder
@@ -806,7 +804,7 @@ impl ToolRuntime {
             correlation_id: correlation_id.into(),
             deadline_ms: spec.timeout_secs * 1000,
             notify_socket: self.notify_socket.clone(),
-            argv: launched_as(&spec.argv, brokered.launch.as_deref()),
+            argv: spec.argv.clone(),
             cwd: Some(spec.cwd.clone()),
             env,
             umask: theseus_kernel::umask::operator(),
@@ -826,7 +824,7 @@ impl ToolRuntime {
         };
         // The values go with the spawn, as its environment, or nowhere; the
         // copies here are wiped either way.
-        let wipe = |args: &mut WrapperArgs| {
+        let wipe = |args: &mut WrapperArgs, brokered: &crate::broker::ForJob| {
             for (k, v) in args.env.iter_mut() {
                 if brokered.env.iter().any(|(g, _)| g == k) {
                     v.zeroize();
@@ -838,7 +836,7 @@ impl ToolRuntime {
         // there yet, and reached nothing: the job is not started
         // (theseus-36to).
         if let Some(a) = Self::told_to_stop(tc.kernel, correlation_id)? {
-            wipe(&mut args);
+            wipe(&mut args, &brokered);
             return self.not_started(tc, &a, call, tool.name()).map(Err);
         }
         // What lies beside the work, for its result's `[new files]` line.
@@ -860,16 +858,21 @@ impl ToolRuntime {
                 paths,
             })
         });
+        #[cfg(test)]
+        if !once.granted.is_empty() {
+            super::waits::inbound::seam::at_launch(tc.session_id).await;
+        }
         let launched = self.spawn(
             tc,
-            (tool.name(), &call.id),
-            sudo.as_ref(),
+            (tool.name(), &call.id, correlation_id),
+            (sudo.as_ref(), &mut once),
             spool,
-            &args,
+            &mut args,
             waiting,
         );
         drop(sudo);
-        wipe(&mut args);
+        brokered.join(once);
+        wipe(&mut args, &brokered);
         let pid = match launched {
             Ok(p) => p,
             Err(why) => {
@@ -1120,19 +1123,28 @@ impl ToolRuntime {
     /// spawn, as its input, or nowhere. An approved `proc.sudo` is asked once more at the spawn
     /// itself, under its session's door (issue 93): another participant's input that has reached
     /// the daemon and is not in the record yet (in its lane, an untaken steer, waiting for its
-    /// admission) refuses it, and one arriving now enters after it.
+    /// admission) refuses it, and one arriving now enters after it. A job that took a one-run
+    /// grant has its last look there too, and goes on without the key when that says no.
     fn spawn(
         &self,
         tc: &TurnCtx<'_>,
-        (tool, call_id): (&str, &str),
-        sudo: Option<&crate::sudo::Prepared>,
+        (tool, call_id, correlation_id): (&str, &str, &str),
+        (sudo, once): (Option<&crate::sudo::Prepared>, &mut crate::broker::ForJob),
         spool: &Spool,
-        args: &WrapperArgs,
+        args: &mut WrapperArgs,
         waiting: &super::waits::Waiting,
     ) -> std::result::Result<u32, String> {
         let started = |r: Result<u32>| r.map_err(|e| format!("could not start the job: {e}"));
         let Some(p) = sudo else {
-            return started(self.launcher.launch(spool, args, waiting.done()));
+            if once.granted.is_empty() {
+                return started(self.launcher.launch(spool, args, waiting.done()));
+            }
+            return self.job_waits.steers.inbound.held(tc.session_id, |others| {
+                use crate::config_change::vault_use::once::hand_over;
+                hand_over(self, tc, (correlation_id, &args.argv), others, once);
+                once.lay(args);
+                started(self.launcher.launch(spool, args, waiting.done()))
+            });
         };
         self.job_waits.steers.inbound.held(tc.session_id, |others| {
             if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, call_id, others) {
@@ -1668,16 +1680,6 @@ impl ToolRuntime {
             .or_else(|| self.proc_path());
         (cwd, path)
     }
-}
-
-/// A job's argv as it is launched: its program by `path` when a one-run grant was matched to the
-/// file there (`ForJob::launch`), else as the call wrote it.
-fn launched_as(argv: &[String], path: Option<&Path>) -> Vec<String> {
-    let mut argv = argv.to_vec();
-    if let (Some(first), Some(path)) = (argv.first_mut(), path.and_then(Path::to_str)) {
-        *first = path.to_string();
-    }
-    argv
 }
 
 #[cfg(test)]

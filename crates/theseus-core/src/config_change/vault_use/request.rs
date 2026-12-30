@@ -18,7 +18,8 @@
 //!   of its meta. The item is remembered by name (`used.rs`), so every start reads and masks it
 //!   again.
 //! - **The hold is read again when the call runs**, as the run form's is: outside text an earlier
-//!   call of the same response read stops it, unless the owner approved this call ([`AGAIN`]).
+//!   call of the same response read stops it, unless the owner approved this call, and his yes
+//!   covers only what was there when he gave it ([`AGAIN`]).
 //! - **The owner is told** once per item and host in a span: the item, the field and the vault
 //!   by the vault's names, the method, the host and the path. None of the model's words.
 //! - **After a restart** a request that was out answers that its outcome is not known
@@ -113,11 +114,12 @@ pub(crate) fn ask_first(tc: &TurnCtx<'_>, input: &Value, plan: Plan) -> Plan {
 }
 
 /// The hold read again when the call runs: outside text an earlier call of the same response
-/// read, unless the owner approved this very call.
+/// read, unless the owner approved this very call and nothing came after his yes.
 fn held_since(tc: &TurnCtx<'_>, c: &Checked, correlation_id: &str) -> bool {
     let (host, own) = (c.host(), selectors(&c.input.key));
     let skip = |n: &Node| same(n, &host, &own);
-    once::hold_reason_for(tc, WHAT, &skip).is_some() && !once::approved(tc, correlation_id)
+    once::hold_reason_for(tc, WHAT, &skip).is_some()
+        && !once::approved_since(tc, correlation_id, &skip)
 }
 
 /// Whether the owner was told of this item and host in this span: an earlier answer in it with

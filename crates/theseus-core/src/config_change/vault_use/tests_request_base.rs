@@ -10,7 +10,8 @@ use serde_json::json;
 
 use super::tests_once_exits::leaves;
 use super::tests_request::{
-    call, last, notes, read_vault, rig_req, rig_req_with, rig_typed, serve, Req, RUNS_ON_WORDS, VALUE,
+    call, last, notes, read_vault, rig_req, rig_req_with, rig_typed, serve, Req, RUNS_ON_WORDS,
+    VALUE,
 };
 use crate::config::WebToolsConfig;
 use crate::content::OutsideMode;

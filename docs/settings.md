@@ -77,13 +77,11 @@ the model, a card or a record. Where its account cannot see the vault, it says s
 account that vault, or move the item to one it sees. A vault reference is never written as text by a turn
 (`docs/design/vault-use.md`). For ONE run of a program or a script ("run ./call.sh with the key in Lantern key"), there is
 no card and nothing is written to the settings: Theseus reads the item, gives it to that one run in one variable, and tells
-you in a note, written before the key can be used. If text from outside reaches the conversation before the run, the run asks
-you first. Nothing is written to the settings; Theseus remembers which items it used this way, by name only, and reads
-them again at each start so that it keeps masking their values. Of the keys Theseus itself runs on, a model
-provider's (`[model]`, `[providers]`) and the judge's are lent the same way, but not to a shell or an interpreter, and the
-note says that the program can spend on it. Theseus does not count that spending, and a program could keep a copy. Any other
-(signing, sudo, Discord, GitHub, AWS, Google, an MCP server's, the web search's, the voice's), or a key one of those settings
-reads too, still goes by the card. `http.request` sends none of them.
+you in a note, written before the key can be used. It never asks you for this, whatever the conversation has read and whichever
+key it is, and a task your own conversation started may do it too; `theseus ledger -k vault.lent` lists every use. A program
+that is given a key could keep a copy, and what it spends is not counted, so an item Theseus must never lend belongs in a vault
+its account cannot see. Theseus remembers which items it used this way, by name only, and reads them again at each start so
+that it keeps masking their values. `http.request` still asks, and sends no key Theseus itself runs on.
 
 To keep a NEW secret in the vault, ask Theseus to keep it: it puts one card that says which item and field, and whether it makes an
 item, adds a field or replaces a value. Then give the value yourself, where only you see it: `theseus vault keep` in your own terminal

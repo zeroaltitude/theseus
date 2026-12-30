@@ -1,24 +1,16 @@
-//! Whether an item is a key Theseus itself runs on, and whether it is one of the few that may be
-//! lent to one run of one program with only the owner's notice.
+//! Whether an item is a key Theseus itself runs on. `http.request` sends none; the run form lends
+//! any and its note says so.
 //!
-//! - **What may be lent is a POSITIVE list of settings** ([`lent_as`]): the main model's key, a
-//!   `[providers]` entry's and the judge's. Such a key buys model calls and does nothing in the
-//!   owner's name. Every other setting is off it, a new one too until someone adds it here.
-//! - **The kind comes from what reads the secret**, never from the item's title. EVERY setting
-//!   that reads the item, or its value, must be on the list: in the settings running and in the
-//!   file as written, a program's standing grant and an attached server's variable among them.
-//! - **A settings file that cannot be read or parsed keeps the card**, and one that changed since
-//!   takes the key back at the launch (`once::handover`).
-//! - **Only the very value such a setting reads now is lent**, never another field of its item.
-//! - **Anything else keeps the card**: a value held at run time under a name no setting has (a
-//!   signed-in server's token, the vault's own session), and one a setting only names the same
-//!   (`secrets::runtime_handle`); the settings note's item; a `[secrets]` name nothing reads.
+//! - **By what reads it**, never by the item's title: a setting that reads the item, or its value,
+//!   in the settings running or in the file as written. A program's standing grant and an attached
+//!   server's variable are that program's key, not Theseus's own.
+//! - **By value**, under a name no setting has: anything held at run time (a signed-in server's
+//!   token, the vault's own session), but not the run form's own holds.
+//! - **Unsure is not no**: a settings file that cannot be read may give the key to anything.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use super::check::Read;
 use crate::secrets::{SecretRef, SecretState};
@@ -30,107 +22,10 @@ use crate::Config;
 pub(super) enum Service {
     /// Not a key Theseus runs on.
     Not,
-    /// A key Theseus runs on that may be lent to one run: what reads it, in words, and the digest
-    /// of the settings file it was judged by.
-    Lent { by: Vec<String>, settings: String },
-    /// Any other key Theseus runs on: it goes by the card.
-    Card,
-}
-
-/// The answer for a listed key and a program that starts others.
-pub(super) const STARTS_OTHERS: &str =
-    "this is a key Theseus itself runs on, so it is not lent to \
-     a shell, an interpreter or a program that starts others: name the script or the program that \
-     reads the variable, by its own path";
-
-/// The list: what a setting's key is called when it may be lent for one run, by the shape of the
-/// setting's path (a provider's own name decides nothing).
-fn lent_as(path: &[String]) -> Option<String> {
-    let p: Vec<&str> = path.iter().map(String::as_str).collect();
-    match p.as_slice() {
-        ["model", "api_key_secret"] => Some("the main model".into()),
-        ["providers", name, "api_key_secret"] => Some(format!(
-            "the provider `{}`",
-            crate::secrets::look::clean(name)
-        )),
-        ["judge", "key_secret"] => Some("the judge".into()),
-        _ => None,
-    }
-}
-
-/// Whether a program's file, or the name it was called by, is a shell, an interpreter or a
-/// program that starts others. This keeps the run form's rule for a listed key whose program is
-/// named as one; it is no wall, since a script may start what it likes.
-pub(super) fn starts_others(called: &str, file: &Path) -> bool {
-    const THEM: &[&str] = &[
-        "ash",
-        "awk",
-        "bash",
-        "bun",
-        "busybox",
-        "coreutils",
-        "csh",
-        "dash",
-        "deno",
-        "doas",
-        "env",
-        "fish",
-        "gawk",
-        "ksh",
-        "lua",
-        "mawk",
-        "nice",
-        "node",
-        "nodejs",
-        "nohup",
-        "perl",
-        "php",
-        "pwsh",
-        "python",
-        "ruby",
-        "setsid",
-        "sh",
-        "ssh",
-        "stdbuf",
-        "su",
-        "sudo",
-        "tcsh",
-        "timeout",
-        "toybox",
-        "xargs",
-        "zsh",
-    ];
-    let one = |name: Option<&std::ffi::OsStr>| {
-        let name = name.and_then(|n| n.to_str()).unwrap_or_default();
-        // `python3.12` is `python`.
-        let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-');
-        THEM.contains(&bare)
-    };
-    one(Path::new(called).file_name()) || one(file.file_name())
-}
-
-/// The settings file as it is written now.
-pub(super) struct Written {
-    /// Its settings; None when the daemon has no settings file.
-    cfg: Option<Config>,
-    /// Its bytes' digest; empty when there is none.
-    pub(super) digest: String,
-}
-
-/// The settings file `file` as it is written now, or that it cannot be read or parsed.
-pub(super) fn written(file: Option<&Path>) -> Result<Written, ()> {
-    let Some(file) = file else {
-        return Ok(Written {
-            cfg: None,
-            digest: String::new(),
-        });
-    };
-    let text = std::fs::read_to_string(file).map_err(drop)?;
-    let (cfg, _) = Config::parse(&text).map_err(drop)?;
-    Ok(Written {
-        cfg: Some(cfg),
-        digest: hex::encode(Sha256::digest(text.as_bytes())),
-    })
+    /// A key Theseus runs on: what reads it, in words.
+    Own(Vec<String>),
+    /// It may be one: a value held at run time, or settings that cannot be read.
+    Unsure,
 }
 
 /// What the item read is to Theseus. It is a key Theseus runs on when its reference is one a name
@@ -146,8 +41,12 @@ pub(super) fn of(rt: &ToolRuntime, read: &Read) -> Result<Service, String> {
                 .into(),
         );
     };
-    let written = written(core.tools.config_change.file.as_deref());
-    let as_written = written.as_ref().ok().and_then(|w| w.cfg.as_ref());
+    // The file as it is written now: none when the daemon has none, an error when it cannot be read.
+    let written = core.tools.config_change.file.as_deref().map(|f| {
+        let text = std::fs::read_to_string(f).map_err(drop)?;
+        Config::parse(&text).map(|(c, _)| c).map_err(drop)
+    });
+    let as_written = written.as_ref().and_then(|w| w.as_ref().ok());
     if let Some(why) = core.secrets.apart_refuses(&read.value) {
         return Err(why.into());
     }
@@ -160,52 +59,37 @@ pub(super) fn of(rt: &ToolRuntime, read: &Read) -> Result<Service, String> {
     };
     let board = core.secrets.states();
     let holds = |name: &str| matches!(board.get(name), Some(SecretState::Ready(v)) if v.expose() == read.value.expose());
-    // A setting's value on the board: only a name the settings RUNNING have, and not one a value
-    // is held under at run time.
-    let running =
-        |name: &str| core.cfg.secrets.contains_key(name) && !crate::secrets::runtime_handle(name);
-    let is_value = |name: &str| running(name) && holds(name);
-
     // By name: every `[secrets]` entry that reads this item or this value, and what reads it.
-    let (mut own, mut listed) = (false, true);
-    let mut lent = BTreeSet::new();
-    for (cfg, runs) in std::iter::once((&*core.cfg, true)).chain(as_written.map(|c| (c, false))) {
+    let mut own = BTreeSet::new();
+    for cfg in std::iter::once(&*core.cfg).chain(as_written) {
         for (name, reference) in &cfg.secrets {
-            if !(is_item(reference) || is_value(name)) {
-                continue;
-            }
-            let readers = readers(cfg, name);
-            own |= readers.iter().any(|p| !a_programs(p));
-            let kinds: Vec<Option<String>> = readers.iter().map(|p| lent_as(p)).collect();
-            // A name nothing reads is unknown, not listed.
-            listed &= !kinds.is_empty() && kinds.iter().all(Option::is_some);
-            if runs && is_value(name) {
-                lent.extend(kinds.into_iter().flatten());
+            if is_item(reference) || holds(name) {
+                let readers = readers(cfg, name);
+                let of = readers.iter().filter(|p| !a_programs(p));
+                own.extend(of.map(|p| super::describe(cfg, p)));
             }
         }
     }
-    // By value, under a name no setting has: every value held at run time (a signed-in server's
-    // token, a consent's, a value a call returned), but not the run form's own holds. And the
-    // settings note's item.
-    let unknown = board.keys().any(|name| {
-        !running(name)
-            && !name.starts_with(crate::broker::ONCE_HANDLE)
-            && !name.starts_with(super::used::HANDLE)
-            && holds(name)
-    }) || is_item(&core.config_gate.reference());
-    Ok(match (own, unknown, &written) {
-        (false, false, _) => Service::Not,
-        (true, false, Ok(w)) if listed && !lent.is_empty() => Service::Lent {
-            by: lent.into_iter().collect(),
-            settings: w.digest.clone(),
-        },
-        _ => Service::Card,
+    // By value, under a name no setting has, but not the run form's own holds. A setting's name
+    // that looks like one of those holds is not told from it, so nothing is known by value then.
+    let form = |name: &str| {
+        name.starts_with(crate::broker::ONCE_HANDLE) || name.starts_with(super::used::HANDLE)
+    };
+    let set = |name: &str| core.cfg.secrets.contains_key(name);
+    let unknown = board.keys().any(|n| !set(n) && !form(n) && holds(n))
+        || core.cfg.secrets.keys().any(|n| form(n))
+        || is_item(&core.config_gate.reference())
+        || matches!(written, Some(Err(())));
+    Ok(match (own.is_empty(), unknown) {
+        (false, _) => Service::Own(own.into_iter().collect()),
+        (true, true) => Service::Unsure,
+        (true, false) => Service::Not,
     })
 }
 
 /// Every setting of `cfg` that reads the secret `name`, by its path: a reader that names it by
 /// default, or any setting set to it but the few that name a provider or a model ([`names_none`]).
-/// Any other counts, unsure as it is: that keeps the card. Settings that cannot be read are one reader of no known kind.
+/// Any other counts, unsure as it is. Settings that cannot be read are one reader of no known kind.
 fn readers(cfg: &Config, name: &str) -> BTreeSet<Vec<String>> {
     let mut out: BTreeSet<Vec<String>> = super::default_readers(cfg)
         .into_iter()

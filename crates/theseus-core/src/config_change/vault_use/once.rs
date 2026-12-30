@@ -1,24 +1,26 @@
-//! `vault.use`'s run form (issue 64): the owner's own turn names a vault item for one variable
-//! of one run of one program, and nothing stays. No card, no code, no settings, no restart.
+//! `vault.use`'s run form (issue 64): the owner's own turn, or a task of his own conversation, names
+//! a vault item for one variable of one run of one program, and nothing stays. No card, no code, no
+//! settings, no restart.
 //!
-//! - **The wall is the card form's** (`wall.rs`), and a routine never has the tool.
-//! - **It asks first** at the gate, before anything is read, when the turn has read text from
-//!   outside since the owner's last message (at both `outside` settings), when the session is
-//!   flagged, or when the owner's own message did not begin the turn (a wake, a task's report, a
-//!   note the harness wrote): [`ask_first`]. Approved, it runs as below.
+//! - **It only reads, and is never asked for** (the owner, 2026-12-30: reading what the vault he
+//!   gave Theseus holds is always allowed, with a notice): whatever began the turn, whatever it
+//!   read, whichever key it is. A message a job or an agent's process sent is not his, and is asked
+//!   ([`ask_an_agent`]).
+//! - **The wall** is `wall::read_refusal`: his own turn in a private place, or a task it started.
+//!   It is read when the form is called and again at the spawn, under the session's door, so
+//!   another participant's input that has reached the daemon stops the key ([`hand_over`]).
 //! - **The program** is resolved when the form is called: a bare name on the daemon's PATH, as
 //!   a configured grant's is, or a path with a `/` in the turn's working directory, to its
 //!   canonical file. What it does with the variable is the program's own.
 //! - **The item** is found and read as the card form's is (`check.rs`), and the value is kept,
-//!   not read twice. Of the keys Theseus itself runs on, a model provider's and the judge's are
-//!   lent, and the owner's note says so; any other goes by the card form (`service.rs`: by what
-//!   reads its name in the settings, and by value).
+//!   not read twice.
 //! - **The value** is held on the board from the moment it is read, so every exit masks it, and
 //!   the broker gives it to the next run of that file in this turn by its own argv
 //!   (`broker/once.rs`). The run's stored result is scrubbed of it.
-//! - **The owner is told** in one FYI note: the item, the field and the vault by the names the
-//!   vault listed, the program's file name, the variable and the conversation's short id; none
-//!   of the model's words.
+//! - **The owner is told**, and **a row is kept** (`vault.lent`), before the value can be used: one
+//!   when it is made ready, in the frame of the note, and one before the program starts. A row that
+//!   cannot be written gives no key. How the run ended is its own row, `action.*`, by the same
+//!   `correlation_id`.
 
 use std::path::PathBuf;
 
@@ -30,40 +32,29 @@ use theseus_tools::parse;
 use super::check::{self, Read};
 use super::service::{self, Service};
 use super::USE;
-use crate::broker::{Judged, OnceGrant};
+use crate::broker::{ForJob, OnceGrant};
+use crate::config_change::wall;
 use crate::node::{Body, Origin};
+use crate::scrub::Scrubber;
 use crate::toolrun::{ToolRuntime, TurnCtx};
-
-/// The answer for a key Theseus itself runs on that is not one it lends.
-pub const RUNS_ON: &str = "this item is a key Theseus itself runs on, so it is not given to a \
-     program for one run: use `vault.use` with `name` (and `also`) instead, which puts it to the \
-     owner on a card, as today";
 
 /// The hold's words when the owner's own message did not begin the turn.
 pub const NOT_BEGUN: &str = "this turn was not begun by your own message (a wake, a task's \
      report or a note began it)";
 
-/// The answer when outside text reached the conversation after the gate judged this call.
-pub const AGAIN: &str = "text from outside reached this conversation after this call was \
-     checked, so nothing was read from the vault: call `vault.use` again, on its own, and the \
-     owner is asked first";
+/// Why a run is not given a key made ready for it: asked at its spawn ([`hand_over`]).
+pub const NOT_NOW: &str = "another participant's message reached this conversation, or it is no \
+     longer the owner's own";
+/// [`NOT_NOW`], for the row.
+pub const NO_ROW: &str = "its use could not be written on the ledger";
 
-/// Why a run is not given a key made ready before outside text, a flag or a changed settings file
-/// came: judged again as it is handed over ([`handover`]).
-pub const SINCE_OUTSIDE: &str = "text from outside reached this conversation after the key was \
-     made ready, so it was not handed over: use `vault.use` again, and the owner is asked first";
-/// [`SINCE_OUTSIDE`], for the settings.
-pub const SINCE_SETTINGS: &str =
-    "Theseus's settings file changed, or could not be read, after the \
-     key was made ready, so it was not handed over: use `vault.use` again";
-
-/// The answer when the owner's note could not be written: it stands in the card's place.
+/// The answer when the owner's note, and the row with it, could not be written.
 pub const UNTOLD: &str = "the owner could not be told that the key would be used, so it was not \
      made ready: nothing was given";
 
 /// The answer for a variable that steers how a program is found or started ([`steers`]).
 pub const STEERS: &str = "`run.variable` may not be PATH, a loader's variable (LD_*, DYLD_*), a \
-     shell's start file (BASH_ENV, ENV) or a name Theseus keeps for itself (THESEUS*): choose another name for the variable the program reads";
+     shell's start file (BASH_ENV, ENV), GNUPGHOME or a name Theseus keeps for itself (THESEUS*): choose another name for the variable the program reads";
 
 /// The answer for a value too short to be masked.
 pub const SHORT: &str = "the field's value is too short for Theseus to mask wherever it could \
@@ -71,6 +62,9 @@ pub const SHORT: &str = "the field's value is too short for Theseus to mask wher
 
 /// What the run form asks to do, as the hold says it.
 const WHAT: &str = "give a key from Theseus's vault to a program for one run";
+
+/// The run form's own hold, in words ([`ask_an_agent`]).
+pub const NOT_TYPED: &str = "a job or another program sent this turn's message, not you";
 
 /// The longest a variable's name may be.
 const MAX_VARIABLE: usize = 64;
@@ -114,14 +108,28 @@ pub(super) fn plan(input: &Value) -> Result<Plan, String> {
     })
 }
 
-/// The gate's hold on the run form, at both `outside` settings: outside text since the owner's
-/// last message, the session's flag, or a turn the owner's own message did not begin.
-pub(crate) fn ask_first(tc: &TurnCtx<'_>, plan: Plan) -> Plan {
-    ask_first_for(tc, WHAT, &|_| false, plan)
+/// The gate's one hold on the run form: a turn whose own message was not the owner's typing, though
+/// it came where the place rule lets it be his input: a job's submission, or an agent's process
+/// behind the command line or the web. A turn with no message of its own (a wake, a report, a job
+/// that ended) goes on what he began, and a task's brief is Theseus's; neither is asked.
+pub(crate) fn ask_an_agent(tc: &TurnCtx<'_>, mut plan: Plan) -> Plan {
+    let typed = || match tc.store.session_nodes(tc.session_id) {
+        Ok(nodes) => nodes.iter().any(|(_, n)| {
+            n.turn_id.as_deref() == Some(tc.turn_id)
+                && n.origin == Origin::Operator
+                && matches!(n.body, Body::UserMessage { .. })
+                && !crate::content::harness_own(n.origin, n.author.as_deref())
+        }),
+        Err(_) => true,
+    };
+    if tc.sink.agent.is_some() || (!tc.sink.owner && typed()) {
+        plan.authority = Some(format!("{WHAT}: {NOT_TYPED}"));
+    }
+    plan
 }
 
-/// [`ask_first`] for the call that asks to do `what`, with the results `skip` names not counted
-/// as outside text (`http.request`'s earlier answers from the same host with the same item).
+/// The gate's hold on `http.request`, which asks to do `what` ([`hold_reason_for`]), with the results
+/// `skip` names not counted as outside text (its earlier answers from the same host with the same item).
 pub(crate) fn ask_first_for(
     tc: &TurnCtx<'_>,
     what: &str,
@@ -134,16 +142,9 @@ pub(crate) fn ask_first_for(
     plan
 }
 
-/// Why the run form is put to the owner first, or None: outside text since the owner's own last
-/// message ([`outside_since_owners_message`]), the session's flag, or a turn the owner's own
-/// typed input did not begin ([`begun_by_owner`]). Read at the gate, and again when the call
-/// runs (`run`).
-fn hold_reason(tc: &TurnCtx<'_>) -> Option<String> {
-    hold_reason_for(tc, WHAT, &|_| false)
-}
-
-/// [`hold_reason`] for the call that asks to do `what`, with the results `skip` names not
-/// counted as outside text.
+/// Why `http.request` is put to the owner first, or None: outside text since the owner's own last
+/// message ([`outside_since_owners_message`]), the session's flag, or a turn the owner's own typed
+/// input did not begin ([`begun_by_owner`]). Read at the gate, and again when the call runs.
 pub(super) fn hold_reason_for(
     tc: &TurnCtx<'_>,
     what: &str,
@@ -256,7 +257,7 @@ pub(crate) fn turn_ended(rt: &ToolRuntime, kernel: &theseus_kernel::Kernel, sess
 }
 
 /// A call of the turn `tc`: the session's one-run grants that another turn left end.
-fn end_other_turns(rt: &ToolRuntime, tc: &TurnCtx<'_>) {
+pub(crate) fn end_other_turns(rt: &ToolRuntime, tc: &TurnCtx<'_>) {
     if rt.broker.has_once(tc.session_id) {
         rt.broker.once_turn(tc.session_id, &turn_of(tc));
     }
@@ -280,13 +281,29 @@ pub(crate) fn turn_of(tc: &TurnCtx<'_>) -> String {
         .unwrap_or_else(|| tc.turn_id.to_string())
 }
 
-/// Whether the owner approved the call `correlation_id` itself, on its card.
-pub(super) fn approved(tc: &TurnCtx<'_>, correlation_id: &str) -> bool {
-    tc.kernel
-        .action(correlation_id)
-        .ok()
-        .flatten()
-        .is_some_and(|a| a.confirm.is_some())
+/// Whether the owner approved the call `correlation_id` itself, on its card, and no outside text
+/// (but what `skip` names) and no flag came after his yes: it covers what was there when he gave it.
+pub(super) fn approved_since(
+    tc: &TurnCtx<'_>,
+    correlation_id: &str,
+    skip: &dyn Fn(&crate::node::Node) -> bool,
+) -> bool {
+    let action = tc.kernel.action(correlation_id).ok().flatten();
+    let Some(at) = action.and_then(|a| Some(tc.kernel.confirmed_at_ms(a.confirm.as_ref()?))) else {
+        return false;
+    };
+    let Ok(nodes) = tc.store.session_nodes(tc.session_id) else {
+        return false;
+    };
+    let read = nodes
+        .iter()
+        .any(|(_, n)| n.created_at_ms > at && crate::external::is_outside(n) && !skip(n));
+    let rec = tc
+        .store
+        .get_session::<crate::session::SessionRecord>(tc.session_id);
+    let data = rec.ok().flatten().and_then(|r| r.data);
+    let flag = data.and_then(|d| d.label(crate::content::Flag::Injection).map(|l| l.at_ms));
+    !read && flag.is_none_or(|f| f <= at)
 }
 
 /// A variable's name: letters, digits and `_`, not starting with a digit, as the settings take a
@@ -300,10 +317,11 @@ fn valid_variable(v: &str) -> bool {
 /// Whether a variable steers how a program is found, loaded or started, or is one Theseus keeps
 /// for itself: `PATH` (which a job's call may not set either), a dynamic loader's (`LD_*`,
 /// `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`, which a script's own first line may run),
+/// `GNUPGHOME`, which says what the job's view covers (`Sandbox::mask_for`, before the spawn),
 /// and the names no job is given (`toolrun::kept_env`). Any other name is what the form is for.
 fn steers(v: &str) -> bool {
     let n = v.to_ascii_uppercase();
-    matches!(n.as_str(), "PATH" | "BASH_ENV" | "ENV")
+    matches!(n.as_str(), "PATH" | "BASH_ENV" | "ENV" | "GNUPGHOME")
         || n.starts_with("DYLD_")
         || crate::toolrun::kept_env(&n)
 }
@@ -327,16 +345,20 @@ fn program_file(rt: &ToolRuntime, tc: &TurnCtx<'_>, program: &str) -> Result<Pat
     Ok(file)
 }
 
-/// Run the run form for the call `correlation_id` of the turn `tc`; the wall has passed. An
-/// error is the result the model reads.
+/// Run the run form for the call `correlation_id` of the turn `tc`. An error is the result the
+/// model reads.
 pub(super) async fn run(
     rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     input: &Value,
     correlation_id: &str,
 ) -> Result<(String, Value), String> {
+    if let Some(why) = wall::read_refusal(rt, tc, 0) {
+        return Err(wall::for_tool(why, USE));
+    }
     let i: Input = parse(input)?;
-    if crate::config_change::card::reason_line(&i.reason).is_empty() {
+    let reason = crate::config_change::card::reason_line(&i.reason);
+    if reason.is_empty() {
         return Err("give a reason in the owner's words, one line".into());
     }
     let variable = i.run.variable.trim().to_string();
@@ -348,12 +370,6 @@ pub(super) async fn run(
     }
     if steers(&variable) {
         return Err(STEERS.into());
-    }
-    // Outside text that came after the gate judged this call (an earlier call of its response):
-    // asked for, unless the owner approved this very call.
-    let mut judged = judged_now(tc);
-    if hold_reason(tc).is_some() && !approved(tc, correlation_id) {
-        return Err(AGAIN.into());
     }
     let file = program_file(rt, tc, i.run.program.trim())?;
     let Some(reader) = rt.look.reader().filter(|r| !r.has_no_vault()) else {
@@ -374,10 +390,7 @@ pub(super) async fn run(
             .filter(|s| !s.is_empty()),
     )
     .await?;
-    let lent = lent_by(rt, &read, i.run.program.trim(), &file)?.map(|(by, settings)| {
-        judged.settings = Some(settings);
-        by
-    });
+    let service = service::of(rt, &read)?;
     // A value the scrubber cannot tell from chance is masked at no exit.
     if !crate::scrub::protectable(read.value.expose()) {
         return Err(SHORT.into());
@@ -390,17 +403,35 @@ pub(super) async fn run(
         .and_then(|f| f.to_str())
         .unwrap_or_default()
         .to_string();
+    let handle = format!("{}{correlation_id}", crate::broker::ONCE_HANDLE);
+    // A reason that holds the value says it nowhere.
+    let mask = Scrubber::with_values(vec![(value.expose().to_string(), variable.clone())]);
+    let reason = mask.scrub(&reason).0;
+    let names = [
+        checked.vault.clone(),
+        checked.item.clone(),
+        checked.field.clone(),
+    ];
+    let ready = json!({"state": "ready", "form": correlation_id, "program": program,
+        "file": file, "variable": variable, "reason": reason,
+        "vault": {"vault": names[0], "item": names[1], "field": names[2]}});
     // The note stands in the card's place: written before the key can be used, or no key.
-    tell(tc, &checked, &program, &variable, lent.as_deref())?;
+    let what = Told {
+        checked: &checked,
+        program: &program,
+        variable: &variable,
+        reason: &reason,
+    };
+    tell(tc, &what, &service, ready)?;
     rt.broker.grant_once(
         OnceGrant {
             session: tc.session_id.into(),
             turn: turn_of(tc),
             file: file.clone(),
             variable: variable.clone(),
-            handle: format!("{}{correlation_id}", crate::broker::ONCE_HANDLE),
-            vault: [checked.vault.clone(), checked.item.clone(), checked.field],
-            judged,
+            handle,
+            vault: names,
+            reason,
         },
         value,
     );
@@ -416,124 +447,87 @@ pub(super) async fn run(
     ))
 }
 
-/// What the conversation is now, for a key judged now. Read before it is judged, so what comes
-/// meanwhile counts as after.
-fn judged_now(tc: &TurnCtx<'_>) -> Judged {
-    Judged {
-        after: tc
-            .store
-            .session_nodes(tc.session_id)
-            .ok()
-            .and_then(|n| n.last().map(|(at, _)| *at))
-            .unwrap_or_default(),
-        flag: flagged_at(tc),
-        settings: None,
-    }
-}
-
-/// When the session's injection flag was raised, if it holds one.
-fn flagged_at(tc: &TurnCtx<'_>) -> Option<u64> {
-    let rec = tc
-        .store
-        .get_session::<crate::session::SessionRecord>(tc.session_id);
-    let data = rec.ok().flatten()?.data?;
-    data.label(crate::content::Flag::Injection).map(|l| l.at_ms)
-}
-
-/// Whether outside text or a flag came to the conversation after `judged`: whether each did. A
-/// history that cannot be read counts as outside text. (A message, anyone's, ends the grant
-/// itself: [`turn_of`].)
-fn came_since(tc: &TurnCtx<'_>, judged: &Judged) -> (bool, bool) {
-    let outside = match tc.store.session_nodes(tc.session_id) {
-        Ok(nodes) => {
-            let from = nodes.partition_point(|(at, _)| *at <= judged.after);
-            outside_since_owners_message(&nodes[from..], &|_| false)
-        }
-        Err(_) => true,
-    };
-    let flag = flagged_at(tc);
-    (outside, flag.is_some() && flag != judged.flag)
-}
-
-/// At the gate: the grants of the session's earlier turns end, then the hold on a job that would take a one-run grant: outside text, or a flag, that came
-/// after the key was made ready. The owner's yes to this run lets it have the key.
-pub(crate) fn ask_run(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value, mut plan: Plan) -> Plan {
-    end_other_turns(rt, tc);
-    if plan.authority.is_some() || !rt.broker.has_once(tc.session_id) {
-        return plan;
-    }
-    let (cwd, path) = rt.runs_at(&plan, input);
-    let waiting = rt
-        .broker
-        .once_waiting(tc.session_id, plan.argv.as_deref(), cwd, path);
-    let said = waiting.iter().find_map(|g| {
-        let (outside, flagged) = came_since(tc, &g.judged);
-        let way = crate::config_change::flag_way(tc);
-        crate::config_change::hold_words(WHAT, outside, flagged, &way)
-    });
-    if said.is_some() {
-        plan.authority = said;
-    }
-    plan
-}
-
-/// Why the grant `g` is not handed to the job `correlation_id` at its launch, or None: outside
-/// text or a flag since it was judged, unless the owner approved this very run; or, for a key
-/// Theseus itself runs on, a settings file that is not the one it was judged by.
-pub(crate) fn handover(
+/// At the spawn of the job `correlation_id`, under its session's door (`waits::inbound`): the wall
+/// once more, with the `others` inputs of another participant's that are in flight, then a row of
+/// each key `once` holds, written before the program starts. A no, or a row that cannot be
+/// written, gives none of them, and the run goes on without.
+pub(crate) fn hand_over(
     rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
-    g: &OnceGrant,
-    correlation_id: &str,
-) -> Option<String> {
-    let judged = &g.judged;
-    if let Some(was) = &judged.settings {
-        let now = service::written(rt.config_change.file.as_deref());
-        if now.ok().map(|w| w.digest).as_ref() != Some(was) {
-            return Some(SINCE_SETTINGS.into());
+    (correlation_id, argv): (&str, &[String]),
+    others: usize,
+    once: &mut ForJob,
+) {
+    if wall::read_refusal(rt, tc, others).is_some() {
+        return once.withhold_all(NOT_NOW);
+    }
+    let values = once
+        .env
+        .iter()
+        .map(|(var, v)| (v.expose().to_string(), var.clone()));
+    let mask = Scrubber::with_values(values.collect());
+    let args: Vec<String> = argv.iter().skip(1).map(|a| mask.scrub(a).0).collect();
+    let rows: anyhow::Result<Vec<_>> = (once.granted.iter())
+        .map(|g| {
+            let form = g.secret.strip_prefix(crate::broker::ONCE_HANDLE);
+            let mut row = json!({"state": "handed", "form": form, "correlation_id": correlation_id,
+                "program": g.to, "args": args, "variable": g.variable,
+                "reason": rt.broker.once_reason(&g.secret)});
+            if let (Some(row), Some(Value::Object(names))) =
+                (row.as_object_mut(), rt.broker.once_row(g))
+            {
+                row.extend(names);
+            }
+            tc.ledger_record(theseus_protocol::LedgerKind::VaultLent, row)
+        })
+        .collect();
+    match rows.and_then(|r| Ok(tc.store.append(&r)?)) {
+        Ok(_) => rt.broker.once_counted(&once.granted),
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "a key's use was not written: not given");
+            once.withhold_all(NO_ROW);
         }
     }
-    (came_since(tc, judged) != (false, false) && !approved(tc, correlation_id))
-        .then(|| SINCE_OUTSIDE.to_string())
 }
 
-/// Which readers lend the item read to one run of `file` (called as `program`), in words, and the
-/// settings file they were read from, when it is a key Theseus itself runs on; None when it is not
-/// one. An error is the refusal.
-fn lent_by(
-    rt: &ToolRuntime,
-    read: &Read,
-    program: &str,
-    file: &std::path::Path,
-) -> Result<Option<(String, String)>, String> {
-    match service::of(rt, read)? {
-        Service::Not => Ok(None),
-        Service::Lent { .. } if service::starts_others(program, file) => {
-            Err(service::STARTS_OTHERS.into())
-        }
-        Service::Lent { by, settings } => Ok(Some((by.join(", "), settings))),
-        Service::Card => Err(RUNS_ON.into()),
-    }
+/// What the owner is told of.
+struct Told<'a> {
+    checked: &'a super::Checked,
+    program: &'a str,
+    variable: &'a str,
+    reason: &'a str,
 }
 
-/// The owner's one note, written now: an error is that it was not. `lent` is what reads the key,
-/// when Theseus itself runs on it. Where notes fold, its closed line says the same in one line
-/// (`outbox::CLOSED_KEY`).
-fn tell(
-    tc: &TurnCtx<'_>,
-    checked: &super::Checked,
-    program: &str,
-    variable: &str,
-    lent: Option<&str>,
-) -> Result<(), String> {
+/// The owner's one note, and the row `ready` with it, written now: an error is that they were not.
+/// Where notes fold, its closed line says the same in one line (`outbox::CLOSED_KEY`).
+fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> Result<(), String> {
     let clean = crate::secrets::look::clean;
+    let Told {
+        checked,
+        program,
+        variable,
+        reason,
+    } = what;
+    let own = match service {
+        Service::Not => String::new(),
+        Service::Own(by) => format!(
+            "This is a key Theseus itself runs on: {}. {program} can do with it what Theseus can, \
+             and Theseus does not count what it spends. ",
+            by.join("; ")
+        ),
+        Service::Unsure => "This may be a key Theseus itself runs on. ".into(),
+    };
+    let (outside, flagged) = crate::config_change::outside_text(tc);
+    let read = match (outside, flagged) {
+        (_, true) => "This conversation is flagged: something it read may be steering it. ",
+        (true, false) => "This conversation had read text from outside. ",
+        (false, false) => "",
+    };
     let closed = format!(
-        "a key was lent for one run: \"{}\"{}, to {}",
+        "a key was lent for one run: \"{}\", to {}",
         clean(&checked.item),
-        lent.map(|by| format!(" ({by})")).unwrap_or_default(),
         clean(program)
     );
-    let short = crate::narrative::short(tc.session_id);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!(
@@ -541,15 +535,13 @@ fn tell(
             checked.item
         ),
         &format!(
-            "{}It ends with that run, or with this turn if it does not run. Nothing was written to the settings.",
-            lent.map(|by| format!(
-                "This is a key Theseus itself runs on ({by}). {program} can spend on it during that run, \
-                 and Theseus does not count what it spends. "
-            ))
-            .unwrap_or_default()
+            "Its reason: \"{}\". {read}{own}It ends with that run, or with this turn if it does not \
+             run. Nothing was written to the settings.",
+            clean(reason)
         ),
         "To stop it being used at all, take it out of what Theseus's vault account can see.",
     );
+    let kind = tc.task.map_or("conversation", |_| "task");
     let note = crate::owner_note::detailed(
         &said,
         &[
@@ -557,11 +549,14 @@ fn tell(
                 "field \"{}\" in the vault \"{}\", given as {variable}",
                 checked.field, checked.vault
             ),
-            &format!("conversation {short}"),
+            &format!("{kind} {}", crate::narrative::short(tc.session_id)),
         ],
     );
-    crate::config_change::hold::tell_owner_now(tc, &note, &closed).map_err(|e| {
-        tracing::warn!(error = %e, tool = USE, "the owner's note was not written");
-        UNTOLD.to_string()
-    })
+    tc.ledger_record(theseus_protocol::LedgerKind::VaultLent, ready)
+        .map_err(|e| format!("{e:#}"))
+        .and_then(|row| crate::config_change::hold::tell_owner_now(tc, &note, &closed, row))
+        .map_err(|e| {
+            tracing::warn!(error = %e, tool = USE, "the owner's note was not written");
+            UNTOLD.to_string()
+        })
 }

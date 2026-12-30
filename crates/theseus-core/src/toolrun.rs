@@ -1360,10 +1360,8 @@ impl ToolRuntime {
         let routine_grant = tc
             .task
             .and_then(|t| self.routines.grant_for(tc.kernel, tc.store, t));
-        // A one-run grant ends with its turn (issue 64), and a run that would take one asks when
-        // outside text came since it was made ready.
-        let planned = planned
-            .map(|p| crate::config_change::vault_use::once::ask_run(self, tc, &call.input, p));
+        // A one-run grant ends with its turn: a later turn's call finds none (issue 64).
+        crate::config_change::vault_use::once::end_other_turns(self, tc);
         // A GitHub act's pull request's author, which its grant and its offer name (issue 92).
         self.before_a_message(tc, self.github_author(tc, tool, &call.input))
             .await;

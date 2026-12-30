@@ -25,7 +25,9 @@
 //! or a shared place. The design: `docs/design/vault-use.md`.
 //!
 //! **The run form** (issue 64, `once.rs`) puts the item to use for one run of one program, with
-//! no card and no settings: `run: {program, variable}` in place of `name` and `also`.
+//! no card and no settings: `run: {program, variable}` in place of `name` and `also`. It only reads,
+//! so it is never asked for: the owner is told, and a row is kept (the owner, 2026-12-30). The tasks
+//! of his own private conversation may use it too.
 //!
 //! **`http.request`** (issue 65, `request.rs`) sends one request with a vault item as its key,
 //! by the run form's wall, ask and reading.
@@ -453,11 +455,12 @@ pub async fn run(
     input: &Value,
     correlation_id: &str,
 ) -> Result<(String, Value), String> {
-    if let Some(why) = super::wall::refusal_for(tc, USE) {
-        return Err(why);
-    }
+    // The run form only reads: its wall lets in the tasks of the owner's own conversation too.
     if once::is_run(input) {
         return once::run(rt, tc, input, correlation_id).await;
+    }
+    if let Some(why) = super::wall::refusal_for(tc, USE) {
+        return Err(why);
     }
     // Run again after a restart, it answers with what the first run asked.
     if let Ok(done) = super::proposed_by_call(tc, correlation_id) {
@@ -575,9 +578,8 @@ impl Tool for VaultUse {
          Theseus's PATH or a script by its path (`./call.sh`), and the environment variable it reads. The daemon \
          reads the item and gives it to the next run of that program in this turn, run by its own argv (never a \
          shell, an interpreter or `env` around it, not in the background): no card and no code, nothing written to \
-         the settings, and the owner is told. A key Theseus itself runs on is lent so only when it is a model \
-         provider's or the judge's (what the program spends on it is not counted, so say why it is needed), and \
-         never to a shell or an interpreter; any other goes by the card. To keep a secret in the settings, \
+         the settings, and the owner is told, with your reason. A task of the owner's own conversation may do \
+         this too. To keep a secret in the settings, \
          give a `name` of your choosing and, \
          in `also`, the settings that should read that name (a provider's `api_key_secret`, a server's \
          `auth_secret`), written as for `config.propose`: the daemon checks its account can read the item, builds \

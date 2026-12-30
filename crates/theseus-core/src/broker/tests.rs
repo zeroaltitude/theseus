@@ -614,7 +614,7 @@ fn a_one_run_grant_is_taken_by_one_of_many_runs_at_once() {
             variable: "LANTERN_TOKEN".into(),
             handle: format!("{ONCE_HANDLE}{i}"),
             vault: Default::default(),
-            judged: Default::default(),
+            reason: String::new(),
         };
         broker.grant_once(g, Secret::new("INVENTED-VALUE-1".into()));
         let gate = std::sync::Barrier::new(4);
@@ -629,7 +629,6 @@ fn a_one_run_grant_is_taken_by_one_of_many_runs_at_once() {
                             ran_at: Posture::Notify,
                             background: false,
                             correlation_id: "act",
-                            judge: &|_| None,
                         };
                         let mut out = ForJob::default();
                         gate.wait();

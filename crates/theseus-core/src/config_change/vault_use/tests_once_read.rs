@@ -17,6 +17,7 @@ use crate::config_change::tests_work_global as work;
 use crate::content::OutsideMode;
 use crate::node::ResultStatus;
 use crate::secrets::look::tests::logged;
+use crate::session::SessionRecord;
 
 fn form() -> (&'static str, Value) {
     ("vault_use", run_call("./call_lantern.sh"))
@@ -55,7 +56,11 @@ async fn outside_text_and_a_flag_are_told_and_never_asked() {
                     o.r.run_turn(&sid).await;
                 }
             }
-            assert!(o.r.asked().is_empty(), "{mode:?} {order}: {:?}", o.r.asked());
+            assert!(
+                o.r.asked().is_empty(),
+                "{mode:?} {order}: {:?}",
+                o.r.asked()
+            );
             assert_eq!(counted(&o), [full()], "{mode:?} {order}");
             let told = notes(&o.r);
             assert_eq!(told.len(), 1, "{mode:?} {order}: {told:?}");
@@ -121,7 +126,11 @@ async fn a_read_is_on_the_ledger_by_name() {
     let sid = o.r.session();
     let mut call = run_call("./call_lantern.sh");
     call["reason"] = json!(format!("light the lamp {VALUE}"));
-    let run = proc(json!(["./call_lantern.sh", "--bright", format!("k={VALUE}")]));
+    let run = proc(json!([
+        "./call_lantern.sh",
+        "--bright",
+        format!("k={VALUE}")
+    ]));
     o.r.steps(&sid, vec![("vault_use", call), ("proc_run", run)])
         .await;
     let rows = lent(&o.r);
@@ -158,11 +167,16 @@ async fn no_row_no_key() {
         let o = rig_once();
         let sid = o.r.session();
         let want = format!("\"state\":\"{state}\"");
-        o.r.core.store.fail_turn_frame(move |records| {
+        let hit = move |records: &[theseus_store::NewRecord]| {
             records
                 .iter()
                 .any(|r| String::from_utf8_lossy(&r.payload).contains(&want))
-        });
+        };
+        // The form's call writes outside the turn's frames, the spawn in one.
+        match state {
+            "ready" => o.r.core.store.fail_plain_frame(hit),
+            _ => o.r.core.store.fail_turn_frame(hit),
+        }
         o.r.steps(&sid, vec![form(), script_run()]).await;
         assert_eq!(counted(&o), ["0"], "{state}");
         assert!(o.r.rows("secret.granted").is_empty(), "{state}");
@@ -188,7 +202,17 @@ async fn a_task_of_the_owners_own_conversation_is_lent() {
     let task = work::task(&o.r, &parent, "Chart the reef", None);
     let (status, text) = lend_in(&o, &task.session_id).await;
     assert_eq!(status, ResultStatus::Ok, "{text}");
-    let under = work::task(&o.r, &task.session_id, "Sound the bay", None);
+    // One the task itself started, by its call.
+    let under = work::task(&o.r, &parent, "Sound the bay", None);
+    o.r.core
+        .store
+        .update_session(&under.session_id, |rec: &mut SessionRecord| {
+            let of = rec.task.as_mut().unwrap();
+            of.parent_session.clone_from(&task.session_id);
+            of.parent_execution.clone_from(&task.id);
+            Ok(vec![])
+        })
+        .unwrap();
     let (status, text) = lend_in(&o, &under.session_id).await;
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert_eq!(counted(&o), [full(), full()]);
