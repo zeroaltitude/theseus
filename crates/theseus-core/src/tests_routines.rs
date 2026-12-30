@@ -34,6 +34,8 @@ pub(crate) struct Model {
     pub(crate) delay_ms: AtomicU64,
     call: Mutex<Option<Value>>,
     pub(crate) text: Mutex<String>,
+    /// What each answer is billed at; none: the stand-in's own.
+    usage: Mutex<Option<theseus_protocol::Usage>>,
 }
 
 fn answers_a_call(req: &ProviderRequest) -> bool {
@@ -66,6 +68,13 @@ impl Provider for Model {
                     }
                     Scripted::text(&self.text.lock().unwrap().clone())
                 }
+            };
+            let answer = match self.usage.lock().unwrap().clone() {
+                Some(usage) => Scripted::Billed {
+                    usage,
+                    then: Box::new(answer),
+                },
+                None => answer,
             };
             FakeProvider::scripted(vec![answer])
                 .stream_message(req, on_delta)
@@ -106,6 +115,7 @@ fn rig_with(tune: impl FnOnce(&mut Config)) -> Rig {
         delay_ms: AtomicU64::new(0),
         call: Mutex::default(),
         text: Mutex::new("Tide at 06:12.".into()),
+        usage: Mutex::default(),
     });
     let core = Core::build(crate::rpc::Parts::for_tests(cfg, model.clone(), store)).unwrap();
     core.bind_places(vec![crate::places::BoundPlace {
@@ -526,6 +536,33 @@ async fn a_run_past_its_month_goes_on_and_he_is_told() {
     (due.spent_micros, due.available_micros) = (4_600_000, 400_000);
     let (p, _) = plan(&env(&r), &spec, &due).unwrap();
     assert!(matches!(p, RoutinePlan::Skip { why: "budget", .. }));
+}
+
+/// A run that spends past its carve takes the month past its own money: he is told as it does, not when the next run is due.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_month_passed_while_a_run_goes_is_told_then() {
+    let r = rig();
+    let made = made(&r.core, json!({"month_usd": 1.0, "budget_usd": 0.5})).await;
+    *r.model.usage.lock().unwrap() = Some(theseus_protocol::Usage {
+        input_tokens: 1_000,
+        output_tokens: 150_000,
+        ..Default::default()
+    });
+    let id = made["id"].as_str().unwrap();
+    rpc(&r.core, "routine.run_now", json!({ "id": id }))
+        .await
+        .unwrap();
+    until("the run's report", 30, || reports(&r.core).len() == 1).await;
+    let listed = rpc(&r.core, "routine.list", json!({})).await.unwrap();
+    let spent = listed["routines"][0]["month_spent_usd"].as_f64().unwrap();
+    assert!((1.0..2.0).contains(&spent), "${spent}");
+    let told = rule_posts(&r);
+    assert_eq!(told.len(), 1, "{told:#?}");
+    assert!(
+        told[0].contains("Tide check's month has reached its $1"),
+        "{}",
+        told[0]
+    );
 }
 
 /// Rule D14 (theseus-3i6d1): a spent month tells the owner which rule skipped the run, once: where it reports to his own

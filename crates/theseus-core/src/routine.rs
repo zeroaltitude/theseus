@@ -1168,16 +1168,44 @@ fn month_over(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, left: u64) {
         },
         stop => stop.saturating_sub(left),
     };
-    env.outbox.notify_over(crate::rule_notice::Over {
+    tell_month(env.outbox, spec, &now, held, due.stop_micros);
+}
+
+/// A call of `run`, or of a task below it, was paid: when that took its
+/// routine's month past its own money, or a further multiple of it, the owner
+/// is told now, and not when the next run is due. Nothing for any other task.
+pub(crate) fn month_checked(
+    (kernel, store, outbox): (&Kernel, &Store, &Outbox),
+    run: &Execution,
+) -> Result<()> {
+    let mut top = run.clone();
+    while let (Some(p), SessionKind::Task) = (top.parent.clone(), top.kind) {
+        let Some(above) = kernel.execution(&p)? else {
+            return Ok(());
+        };
+        top = above;
+    }
+    let spent = top.budget.spent_micros;
+    if !top.is_routine() || spent < top.budget.limit_micros {
+        return Ok(());
+    }
+    if let Some(spec) = spec_of(store, &top.session_id) {
+        tell_month(outbox, &spec, &spec.month, spent, kernel.month_stop(&top));
+    }
+    Ok(())
+}
+
+fn tell_month(outbox: &Outbox, spec: &RoutineSpec, month: &str, held: u64, stop: u64) {
+    outbox.notify_over(crate::rule_notice::Over {
         what: &format!("{}'s month", spec.title),
-        scope: &format!("{}:{now}", spec.session_id),
+        scope: &format!("{}:{month}", spec.session_id),
         key: &format!(
             "theseus routine update {} --month <usd>",
             short(&spec.session_id)
         ),
         line: spec.month_micros,
         spent: held,
-        stop: due.stop_micros,
+        stop,
     });
 }
 
