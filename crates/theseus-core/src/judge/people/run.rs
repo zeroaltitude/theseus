@@ -491,6 +491,8 @@ impl JudgeService {
             .collect();
         let need = built.judge.inner().reserve_micros(&again);
         tokio::time::sleep(pause).await;
+        // The retry is a judgment of the day it is made on.
+        let today = &spend::local_day(theseus_protocol::now_unix_ms());
         if cap.is_some_and(|cap| spent_all.saturating_add(need) > cap) {
             return (ids, spent_all, true);
         }

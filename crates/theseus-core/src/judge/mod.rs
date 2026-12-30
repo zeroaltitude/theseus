@@ -88,6 +88,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
+use anyhow::Context as _;
 use theseus_judge::breaker::{BreakerConfig, Status};
 use theseus_judge::{Ask, ClientConfig, JevClient, JevJudge, KeySource, Mode, Recording};
 use theseus_protocol::judge::JudgeHealth;
@@ -786,52 +787,121 @@ impl JudgeService {
         }
     }
 
-    /// The budget's frame (a new block, a crash's booked rest, the day's
-    /// pause), then its sentences. False: not written.
+    /// The budget's frame (a new block, a crash's booked rest, a line passed,
+    /// the day's pause) with the owner's posts of what it says and the mark
+    /// that he was told, then its sentences. Under the `blocks` lock. False:
+    /// not written, and what it says is still to be told.
     fn write_budget(&self, records: &[theseus_store::NewRecord], said: &[spend::Said]) -> bool {
-        match self.store.append(records) {
+        let is_account = |r: &&theseus_store::NewRecord| {
+            r.kind == theseus_store::kinds::META && r.key.as_deref() == Some(spend::META_KEY)
+        };
+        let mut frame: Vec<_> = (records.iter())
+            .filter(|r| !is_account(r))
+            .cloned()
+            .collect();
+        let core = self.core();
+        // One whose post cannot be made is not marked as told.
+        let (mut told, mut untold, mut posts) = (Vec::new(), Vec::new(), Vec::new());
+        for s in said {
+            match self.stage_said(core.as_deref(), s) {
+                Ok(post) => {
+                    told.push(s.clone());
+                    if let Some((a, rows)) = post {
+                        posts.push(a);
+                        frame.extend(rows);
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "judge: the owner's notice of the day's money was not made");
+                    untold.push(s.clone());
+                }
+            }
+        }
+        // The account as it is now: a deferred frame may follow a newer one.
+        frame.extend(self.budget.record_telling(&told));
+        let written = self.store.append(&frame);
+        self.budget.untold(&untold);
+        match written {
             Ok(_) => {
+                self.budget.told(&told);
+                if let Some(c) = &core {
+                    posts.iter().for_each(|a| c.outbox.posted(a));
+                }
                 if let Some(n) = self.narrator.get() {
                     let rec = self.rec(n, None, None);
                     said.iter().for_each(|s| s.announce(&rec));
                 }
-                self.rule_told(said);
                 true
             }
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "judge: the budget's frame was not written");
-                self.budget.untold(said);
+                self.budget.untold(&told);
+                for s in &told {
+                    if let (Some(c), spend::Said::Paused { day, .. }) = (&core, s) {
+                        c.outbox.rule_unsaid(crate::rule_notice::Rule::D1, day);
+                    }
+                }
                 false
             }
         }
     }
 
-    /// The owner is told of the day's first skip, with the rule and the
-    /// figure (theseus-3i6d1, D1): a `Said::Paused` is written once a day, so
-    /// this speaks once a day too.
-    fn rule_told(&self, said: &[spend::Said]) {
-        let Some(core) = self.core() else { return };
-        for s in said {
-            if let spend::Said::Paused {
+    /// The owner's post of `s`, for the budget's frame: a line passed (the
+    /// limit, each multiple of it), and the day's first skip with the rule and
+    /// the figure (theseus-3i6d1, D1). None for what is no news of his, or was
+    /// told already.
+    fn stage_said(
+        &self,
+        core: Option<&crate::rpc::Core>,
+        s: &spend::Said,
+    ) -> anyhow::Result<Option<(theseus_kernel::Action, Vec<theseus_store::NewRecord>)>> {
+        use crate::rule_notice::{over_text, Notice, Over, Rule};
+        let usd = theseus_kernel::micros_to_usd;
+        let outbox = || core.map(|c| &c.outbox).context("the daemon is stopping");
+        match s {
+            spend::Said::OverLine {
+                day,
+                line,
+                multiple,
+                stop,
+                held,
+                ..
+            } => {
+                // What he has heard, not what was claimed: a frame between may have failed.
+                let was = self.budget.heard(day, *line);
+                if *multiple <= was {
+                    return Ok(None);
+                }
+                let over = Over {
+                    what: "Today's small judgments",
+                    scope: day,
+                    key: "[judge] limit_usd_per_day",
+                    line: *line,
+                    spent: *held,
+                    stop: *stop,
+                };
+                outbox()?
+                    .stage_line(over_text(&over, was, *multiple))
+                    .map(Some)
+            }
+            spend::Said::Paused {
                 day,
                 limit,
                 spent,
                 needed,
-            } = s
-            {
-                core.outbox.notify_rule(
-                    None,
-                    crate::rule_notice::Notice {
-                        rule: crate::rule_notice::Rule::D1,
-                        limit_usd: theseus_kernel::micros_to_usd(*limit),
-                        spent_usd: theseus_kernel::micros_to_usd(*spent),
-                        or_held: true,
-                        next_usd: theseus_kernel::micros_to_usd(*needed),
-                        scope: day,
-                        ..crate::rule_notice::Notice::default()
-                    },
-                );
-            }
+            } => outbox()?.stage_rule(
+                None,
+                Notice {
+                    rule: Rule::D1,
+                    limit_usd: usd(*limit),
+                    spent_usd: usd(*spent),
+                    or_held: true,
+                    next_usd: usd(*needed),
+                    scope: day,
+                    ..Notice::default()
+                },
+            ),
+            spend::Said::Booked { .. } | spend::Said::Resumed { .. } => Ok(None),
         }
     }
 
@@ -1068,7 +1138,7 @@ pub(crate) struct Beside {
 impl Beside {
     /// Write it on a blocking thread, beside the call; awaited after the
     /// call, before the reservation is settled.
-    fn spawn(mut self, me: &Weak<JudgeService>) -> Option<tokio::task::JoinHandle<()>> {
+    fn spawn(self, me: &Weak<JudgeService>) -> Option<tokio::task::JoinHandle<()>> {
         if self.records.is_empty() {
             return None;
         }
@@ -1076,13 +1146,6 @@ impl Beside {
         Some(tokio::task::spawn_blocking(move || {
             if let Some(svc) = me.upgrade() {
                 let _blocks = svc.blocks.lock().unwrap_or_else(PoisonError::into_inner);
-                // The deferred frame may follow a newer checkpoint. Keep its facts,
-                // but never put an older budget snapshot back in the store.
-                self.records.retain(|r| {
-                    !(r.kind == theseus_store::kinds::META
-                        && r.key.as_deref() == Some(spend::META_KEY))
-                });
-                self.records.extend(svc.budget.record());
                 svc.write_budget(&self.records, &self.said);
             }
         }))

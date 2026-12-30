@@ -223,6 +223,8 @@ pub struct JudgeOverLine<'a> {
     pub day: &'a str,
     pub line_micros: u64,
     pub multiple: u64,
+    /// The highest multiple said before it: one step may pass several.
+    pub was: u64,
     pub stop_micros: u64,
     pub spent_micros: u64,
 }
@@ -232,7 +234,7 @@ impl Fact for JudgeOverLine<'_> {
 
     fn row(&self) -> Value {
         json!({"what": "live", "day": self.day, "line_micros": self.line_micros,
-            "multiple": self.multiple,
+            "multiple": self.multiple, "was": self.was,
             "stop_micros": (self.stop_micros != u64::MAX).then_some(self.stop_micros),
             "spent_micros": self.spent_micros})
     }
@@ -248,9 +250,17 @@ impl Fact for JudgeOverLine<'_> {
         say.line(
             NarrativePart::Session,
             format!(
-                "Judging is at {}x its {} limit for today{then}",
+                "Judging is at {}x its {} limit for today{}{then}",
                 self.multiple,
-                usd(self.line_micros)
+                usd(self.line_micros),
+                match self.multiple > self.was + 1 {
+                    true => format!(
+                        " (past {}x to {}x in one step)",
+                        self.was + 1,
+                        self.multiple
+                    ),
+                    false => String::new(),
+                }
             ),
         );
     }
