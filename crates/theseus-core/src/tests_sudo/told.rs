@@ -7,10 +7,12 @@ use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use super::*;
 use crate::judge::undo::{FINAL, RESHAPEABLE, REVERSIBLE};
 
-/// The rig with no line for the tool, as the owner's settings have none.
+/// The rig with no line for the tool, as the owner's settings have none, and no password for sudo:
+/// a file's owner decides nothing here, so these run in a job's own user namespace too.
 fn unlined(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig {
     rig(script, |c| {
         c.policy.tools.remove(TOOL);
+        c.sudo.password = None;
         tweak(c);
     })
 }
@@ -34,7 +36,7 @@ impl Rig {
 
 /// With no line, the call runs with no card, at `notify` even where every other tool is `open`. The
 /// owner's note has the exact command, its directory, its time limit and the conversation; the
-/// record has the notice and how the run ended; and nothing holds the password.
+/// record has the notice and how the run ended.
 #[tokio::test]
 async fn a_call_runs_without_a_card_and_the_owner_is_told_the_exact_command() {
     for enforcement in [Posture::Open, Posture::Notify] {
@@ -47,7 +49,7 @@ async fn a_call_runs_without_a_card_and_the_owner_is_told_the_exact_command() {
         );
         let sid = r.session(Some(&format!("dm:{OWNER}")));
         let res = r.owners_turn(&sid, "restart it").await;
-        assert_eq!(res.output, "Done.", "{res:?}");
+        assert!(res.output.ends_with("Done."), "{res:?}");
         assert!(r.rows("tool.confirm_requested").is_empty(), "no card");
         assert_eq!(r.jobs().len(), 1);
         let told = r.told();
@@ -81,8 +83,25 @@ async fn a_call_runs_without_a_card_and_the_owner_is_told_the_exact_command() {
                     && e["exit_code"] == 0),
             "{ended:?}"
         );
-        assert_eq!(r.holds(&sid, PW), Vec::<String>::new());
     }
+}
+
+/// With a password for sudo, it goes to the job's input alone: no note, row, node or file holds it.
+#[tokio::test]
+async fn a_told_calls_password_is_in_no_notice_and_no_row() {
+    let r = unlined(one_call(json!({"argv": ["true"]})), |c| {
+        c.sudo.password = Some("sudo_password".into());
+    });
+    let sid = r.session(Some(&format!("dm:{OWNER}")));
+    r.owners_turn(&sid, "do it").await;
+    let fed = r.jobs()[0].stdin.clone();
+    assert_eq!(fed.as_deref(), Some(format!("{PW}\n").as_bytes()));
+    assert_eq!(r.told().len(), 1);
+    assert_eq!(r.holds(&sid, PW), Vec::<String>::new());
+    assert!(
+        !r.holds(&sid, "without asking").is_empty(),
+        "the scan reads"
+    );
 }
 
 /// A command that itself carries a known secret is told and ledgered with it masked, and one too

@@ -91,9 +91,9 @@ fn the_plan_says_what_runs_as_root_where_and_for_how_long() {
 }
 
 /// Its schema is one object with no combinator at its root (issue 71), and
-/// offers no env, steps or sandbox; its description says every call asks.
+/// offers no env, steps or sandbox; its description says the owner is told.
 #[test]
-fn the_schema_is_a_plain_object_and_the_description_says_every_call_asks() {
+fn the_schema_is_a_plain_object_and_the_description_says_the_owner_is_told() {
     let s = Sudo.input_schema();
     assert_eq!(s["type"], "object");
     for root in ["oneOf", "anyOf", "allOf"] {

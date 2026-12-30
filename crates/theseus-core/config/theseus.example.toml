@@ -1220,8 +1220,8 @@ keep_by_discord = true
 # ---------------------------------------------------------------- sudo
 # proc.sudo runs one command as root, through its own tool and never a shell
 # command: it runs and tells you the exact command, its directory and its time
-# limit as it starts, or waits for your own press of Approve where
-# [policy.tools] "proc.sudo" = "approve".
+# limit as it starts, or waits for your own press of Approve where the tool's
+# line in the policy section says approve.
 # Without a password, sudo runs with -n, so only what sudoers lets run without
 # one runs, and its refusal says so. With one, `sudo -v` reads it on its input
 # and the command then runs with `sudo -n` and no input, so the command never

@@ -26,8 +26,8 @@ does not belong under sudo:
 
 - `argv` (one program, no shell) or `command` (a line, run as `/bin/bash -c <line>`), exactly one;
 - `cwd`, `timeout_secs` and `background`, as `proc.run`'s;
-- no `env` (sudo resets the environment anyway), no `steps` (one call is one program, told or pressed as one), no `sandbox` (L1's user
-  namespace is exactly where sudo cannot work).
+- no `env` (sudo resets the environment anyway), no `steps` (one call is one program, told or pressed as one), no
+  `sandbox` (L1's user namespace is exactly where sudo cannot work).
 
 Its jobs are `proc.run`'s: a run past its time limit goes on in the background and `job_read`, `job_wait` and `job_stop`
 take it; `background` starts one so at once.
@@ -63,7 +63,8 @@ though the fixed ask hid half of it:
 What stays as it was:
 
 - **No second yes is offered.** A card offers a grant only for `plan.present` (edits mode) and for the held looks
-  ("Approve and clear"); neither names this tool, and a call group (issue 98) neither covers nor is offered for it. Earned autonomy and scoped "don't ask again" grants no longer exist.
+  ("Approve and clear"); neither names this tool, and a call group (issue 98) neither
+  covers nor is offered for it. Earned autonomy and scoped "don't ask again" grants no longer exist.
 - **One press is one call.** A press binds one action, which is one call (`authorize`), and the tool has no `steps`.
   Two calls in one response raise two cards.
 - **No sandbox.** `rsi::own_tree::l1_of` never binds this tool to L1, so `[sandbox] default = "l1"` or an `l1_argv` entry
