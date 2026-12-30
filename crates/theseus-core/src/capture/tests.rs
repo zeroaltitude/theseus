@@ -5,6 +5,7 @@ use theseus_protocol::{StandingKind, StandingRecord, StandingScope};
 
 use super::state::{Candidate, Open, State, WEEK_MS};
 use super::*;
+use crate::owner_words::owner_alone;
 
 fn verdict(heard: Heard, band: Band, confidence: f64) -> Verdict {
     Verdict {

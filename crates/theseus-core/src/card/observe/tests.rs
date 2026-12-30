@@ -96,7 +96,7 @@ fn asked(r: &Rig) -> Vec<crate::provider::ProviderRequest> {
 
 /// The owner says `text` in `sid`: the note `turn.submit` makes, then the turn.
 async fn says(core: &Arc<Core>, sid: &str, text: &str) {
-    core.runner.standing.expected.note_owner(sid, text);
+    core.runner.own_words.note_owner(sid, text);
     turn(core, sid, text).await;
     // An exchange end that finds the last one's decision still running makes
     // none (as `people.v1`'s): the next waits for the last.
@@ -330,7 +330,7 @@ async fn a_place_or_sender_that_is_not_the_owner_alone_gives_no_request() {
     deciding().insert(sid.clone());
     for i in 0..EVERY {
         let t = format!("Mooring line {i}: is it chafing at low tide?");
-        r.core.runner.standing.expected.note_owner(&sid, &t);
+        r.core.runner.own_words.note_owner(&sid, &t);
         turn(&r.core, &sid, &t).await;
     }
     deciding().remove(&sid);
@@ -377,14 +377,14 @@ async fn turn_submit_notes_only_the_owners_own_messages() {
             p.as_object_mut()
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
-            crate::tests_capture::call_on(&core, surface, "turn.submit", p).await
+            crate::tests_call::call_on(&core, surface, "turn.submit", p).await
         }
     };
     let own = |text: &str| {
         node_ids(&r.core, &sid)
             .into_iter()
             .find(|(_, t)| t == text)
-            .map(|(id, _)| r.core.runner.standing.expected.is_owner(&id))
+            .map(|(id, _)| r.core.runner.own_words.is_owner(&id))
     };
     sent(Surface::Cli, json!({}), "cli words").await;
     let job = sent(Surface::Cli, json!({"opened_from": sid}), "job words").await;
@@ -782,7 +782,7 @@ async fn the_sweep_reads_what_never_came_due_and_skips_tasks_and_shared_places()
     exchange(&r.core, &shared, 2, 1).await;
     for text in ["Mooring line 0: is it chafing?", M1] {
         let n = Node::user_with(&task, None, "op", text, vec![]);
-        r.core.runner.standing.expected.mark_owner(&n.id);
+        r.core.runner.own_words.mark_owner(&n.id);
         let rec = theseus_store::NewRecord::json(theseus_store::kinds::NODE, Some(&n.id), &n)
             .unwrap()
             .scoped(&task);
@@ -913,7 +913,7 @@ async fn a_tasks_session_reads_none_of_the_notes() {
         rec.session_id
     };
     // Why it needs a guard of its own: a task's place is its parent's, so
-    // `capture::owner_alone` says yes to it, as it does to the owner's turn.
+    // `owner_words::owner_alone` says yes to it, as it does to the owner's turn.
     assert!(
         r.core.owner_alone_in(&task),
         "a task's place is no longer its parent's: re-read this guard"

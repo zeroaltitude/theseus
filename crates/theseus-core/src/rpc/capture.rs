@@ -2,8 +2,6 @@
 //! drops an ask, an undo of a kept record labels its judgment, and the lists
 //! (`standing.list`) show the open asks and the week's repeats.
 
-use crate::approval::Surface;
-use crate::peer_proc::Behind;
 use anyhow::{anyhow, bail};
 use serde_json::json;
 use theseus_protocol::learning::JudgeLabelParams;
@@ -213,33 +211,6 @@ impl Core {
         if self.capture_wanted(p, conn) {
             self.runner.standing.expected.note(session, &p.input);
         }
-        // What he mentions as something to do (issue 167): wherever it is he himself.
-        if self.cfg.judge.enabled
-            && self.cfg.tasks.listens()
-            && Self::owner_message(p, conn)
-            && !Self::agents(conn)
-        {
-            let who = conn.answerer(
-                p.author.clone(),
-                p.speaking.as_ref().map(|s| s.discord.clone()),
-            );
-            if crate::places::owner_anywhere(&who, &self.runner.place_rule, &self.cfg).is_ok() {
-                self.runner.standing.expected.note_his(session, &p.input);
-            }
-        }
-        // The exchange-end observer reads these, with capture off too.
-        if self.cfg.card.observe && Self::owner_message(p, conn) {
-            self.runner.standing.expected.note_owner(session, &p.input);
-        }
-    }
-
-    /// Whether this message is the owner's own: not a job's (`opened_from`),
-    /// a prompt's, or through the MCP server or an unnamed surface.
-    fn owner_message(p: &TurnSubmitParams, conn: Conn<'_>) -> bool {
-        p.opened_from.is_none()
-            && p.prompt.is_none()
-            && p.attachments.is_empty()
-            && !matches!(conn.surface, Surface::Mcp | Surface::Unnamed)
     }
 
     /// The rule `expect_capture` notes by, for the router's early judge too
@@ -251,16 +222,5 @@ impl Core {
             && self.cfg.judge.enabled
             && Self::owner_message(p, conn)
             && !Self::agents(conn)
-    }
-
-    /// Whether an agent's process holds this CLI or web connection, as its answers are read
-    /// (`Conn::answerer`, theseus-5rvss): its turn is no message of the owner's own, though it
-    /// carries no job's marker, so capture hears nothing of it (issue 57). Asked last: the walk
-    /// of the peer's processes is paid once a connection, by the first turn that gets this far.
-    fn agents(conn: Conn<'_>) -> bool {
-        matches!(
-            (conn.surface, conn.peer.behind()),
-            (Surface::Cli | Surface::Web, Behind::Agent(_))
-        )
     }
 }

@@ -77,20 +77,6 @@ pub(crate) fn parse(custom_id: &str) -> Option<(String, String)> {
     ok.then(|| (verb.to_string(), id.to_string()))
 }
 
-/// What the presser hears of a refusal or a failure.
-pub(super) fn failed(e: &crate::rpc_client::CallError) -> String {
-    match e.code == theseus_protocol::error_code::REFUSED {
-        true => format!(
-            "🔐 Your answer did not count: {}.",
-            e.data
-                .get("why")
-                .and_then(Value::as_str)
-                .unwrap_or(&e.message)
-        ),
-        false => format!("⚠️ {}", e.message),
-    }
-}
-
 impl Shared {
     /// A card button: an undo is `standing.revoke`, the rest `standing.answer`,
     /// as the presser from where they pressed. The reply is theirs alone.
@@ -122,7 +108,7 @@ impl Shared {
                 .await
             {
                 Ok(_) => format!("↩️ Undone: {id} leaves every prompt at its next turn."),
-                Err(e) => failed(&e),
+                Err(e) => super::card_question::failed(&e),
             },
             _ => match self
                 .rpc
@@ -146,7 +132,7 @@ impl Shared {
                     ),
                     None => "Not kept.".to_string(),
                 },
-                Err(e) => failed(&e),
+                Err(e) => super::card_question::failed(&e),
             },
         };
         self.followup(i, &text).await;

@@ -8,7 +8,9 @@
 use theseus_kernel::ExecState;
 
 use super::*;
+use crate::approval::Client;
 use crate::peer_proc::Behind;
+use crate::tests_call::call_as;
 
 /// The same words from an agent's CLI and web connections, with no marker, are put to Jev for
 /// nothing; the owner's own on the CLI are heard and kept.

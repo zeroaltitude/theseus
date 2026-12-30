@@ -27,8 +27,8 @@ impl TurnRunner {
         };
         // The owner's own message, for the card's observer (theseus-6f8t0):
         // marked with the judge off too.
-        if self.standing.expected.take_owner(t.tc.session_id, text) {
-            self.standing.expected.mark_owner(&node.id);
+        if self.own_words.take_owner(t.tc.session_id, text) {
+            self.own_words.mark_owner(&node.id);
         }
         // What the turn's tools are chosen by, with the judge off too.
         if !steered {
@@ -81,9 +81,9 @@ impl TurnRunner {
         let capture = noted
             && self.cfg.standing.capture
             && t.tc.task.is_none()
-            && crate::capture::owner_alone(class, place.as_deref());
+            && crate::owner_words::owner_alone(class, place.as_deref());
         // What he mentions as something of his own to do (issue 167): wherever it is he himself.
-        let todo = self.standing.expected.take_his(t.tc.session_id, text) && t.tc.task.is_none();
+        let todo = self.own_words.take_his(t.tc.session_id, text) && t.tc.task.is_none();
         // The owner's correction by a press or a reaction (theseus-q31l): it
         // places the turn, or the persona, and neither is asked again. A slash
         // command is not the message he meant: the correction waits for that.

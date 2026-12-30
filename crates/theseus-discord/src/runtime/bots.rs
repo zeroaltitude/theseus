@@ -38,7 +38,7 @@
 //! a running turn any way (one started from the CLI, say) ends that turn's
 //! chat-act claim (`chat_acts::Board::others_joined`). The settings wall passes
 //! the owner's own turn in a channel bound private and refuses a bot's or a
-//! guest's there (issue 91); the capture paths still read `capture::owner_alone`
+//! guest's there (issue 91); the capture paths still read `owner_words::owner_alone`
 //! (the terminal and an owner's DM) and refuse every guild channel.
 
 use std::collections::{HashMap, VecDeque};

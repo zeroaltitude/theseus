@@ -51,8 +51,6 @@ use theseus_judge::client::Answer;
 use theseus_judge::{Judgment, Mode};
 use theseus_protocol::{StandingKind, StandingRecord, StandingScope};
 
-use crate::places::PlaceClass;
-
 pub mod act;
 pub mod expect;
 pub mod settled;
@@ -76,13 +74,6 @@ pub fn captured_key(judgment: &str) -> String {
 /// A correction below the asking band is noted from this share of
 /// `correction` on, to wait for a second.
 pub const CANDIDATE_FLOOR: f64 = 0.15;
-
-/// The one rule for whose words these are: the CLI and the web UI (no place)
-/// and a DM with an owner (a DM's class is private only for an owner's). A
-/// guild channel bound private is not one: anyone it lets in writes there.
-pub fn owner_alone(class: PlaceClass, place: Option<&str>) -> bool {
-    class == PlaceClass::Private && place.is_none_or(|p| p.starts_with("discord:dm:"))
-}
 
 /// What the owner said, as the directive pack's `kind` named it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

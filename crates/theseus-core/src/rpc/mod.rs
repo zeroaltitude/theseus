@@ -64,6 +64,7 @@ mod memory;
 mod methods;
 mod modes;
 pub(crate) mod own_file;
+mod own_words;
 mod owner_input;
 mod owner_press;
 mod owner_proof;
@@ -1005,6 +1006,7 @@ impl Core {
             // Built after serving, by one META scan (theseus-8kk.1).
             ontology: Default::default(),
             standing: Default::default(),
+            own_words: Default::default(),
             persona: Default::default(),
             threads: Default::default(),
             run_compiles: Default::default(),

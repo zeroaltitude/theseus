@@ -220,6 +220,8 @@ pub struct TurnRunner {
     pub ontology: crate::ontology::Board,
     /// The owner's standing records (theseus-a7vi), in memory.
     pub standing: crate::standing::Board,
+    /// Which messages were noted, and marked, as the owner's own words.
+    pub own_words: crate::owner_words::OwnWords,
     /// Personas' last-seen state and sessions' own choices (theseus-slvl.2).
     pub persona: crate::persona::Board,
     /// The threads (theseus-nhew), in memory.

@@ -243,7 +243,7 @@ pub fn filter(parsed: Parsed, records: &[Shown], held: &Held<'_>) -> Filtered {
         let similar = records.iter().position(|r| {
             it.contradicts.is_none()
                 && (cluster::similar(&r.text, &it.text)
-                    || crate::capture::words::same(&r.text, &it.text))
+                    || crate::card::words::same(&r.text, &it.text))
         });
         // A named contradiction wins over a named restatement of the same item.
         if let Some(r) = it.restates.filter(|_| it.contradicts.is_none()).or(similar) {
@@ -252,7 +252,7 @@ pub fn filter(parsed: Parsed, records: &[Shown], held: &Held<'_>) -> Filtered {
             }
             continue;
         }
-        let same = |t: &String| crate::capture::words::same(t, &it.text);
+        let same = |t: &String| crate::card::words::same(t, &it.text);
         if held.asked.iter().any(same)
             || held.earlier.iter().any(|t| cluster::similar(t, &it.text))
             || out.keep.iter().any(|k| cluster::similar(&k.text, &it.text))

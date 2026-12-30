@@ -10,10 +10,9 @@ use theseus_judge::Judgment;
 use theseus_protocol::{StandingAsk, StandingKind, StandingRecord, StandingScope};
 
 use super::state::{Candidate, Kept, Open, State};
-use super::{
-    ask_line, decide, kept_line, owner_alone, scope_of, surface_name, words, Plan, Verdict,
-};
+use super::{ask_line, decide, kept_line, scope_of, surface_name, words, Plan, Verdict};
 use crate::fact;
+use crate::owner_words::owner_alone;
 use crate::rpc::Core;
 use crate::standing::{self, Scope};
 

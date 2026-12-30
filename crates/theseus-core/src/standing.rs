@@ -31,12 +31,11 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 use theseus_protocol::{StandingKind, StandingRecord, StandingScope};
 use theseus_store::{kinds, NewRecord, Store as _};
 
 use crate::compiler::situation::Unadmitted;
-use crate::compiler::{Compiled, RequestSpec};
+use crate::compiler::{Compiled, RequestSpec, StandingUsed};
 use crate::places::PlaceClass;
 use crate::store::Store;
 
@@ -131,15 +130,6 @@ pub fn live<'a>(
         .collect();
     out.sort_by(|a, b| (a.since_ms, &a.id).cmp(&(b.since_ms, &b.id)));
     out
-}
-
-/// A record the block listed, as a manifest names it (store format 29).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StandingUsed {
-    pub id: String,
-    /// Its text was in the block; false in a shared place for a preference or
-    /// a fact, whose text is private.
-    pub shown: bool,
 }
 
 /// What a turn's compile carries of the records: the block's text, and what
@@ -416,7 +406,7 @@ pub struct Board {
     records: RwLock<Option<Arc<Vec<StandingRecord>>>>,
     writes: Mutex<()>,
     /// What capture keeps between messages (theseus-slvl.5), and the
-    /// messages noted as the owner's own.
+    /// messages it is to hear.
     pub capture: crate::capture::state::Capture,
     pub expected: crate::capture::expect::Expected,
 }

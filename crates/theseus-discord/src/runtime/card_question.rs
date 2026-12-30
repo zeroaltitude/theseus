@@ -32,6 +32,20 @@ pub(crate) const MODAL: &str = "card:m:";
 /// The modal's one field.
 const FIELD: &str = "words";
 
+/// What the presser hears of a refusal or a failure.
+pub(super) fn failed(e: &crate::rpc_client::CallError) -> String {
+    match e.code == theseus_protocol::error_code::REFUSED {
+        true => format!(
+            "🔐 Your answer did not count: {}.",
+            e.data
+                .get("why")
+                .and_then(Value::as_str)
+                .unwrap_or(&e.message)
+        ),
+        false => format!("⚠️ {}", e.message),
+    }
+}
+
 /// A press of the card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Press {
@@ -178,7 +192,7 @@ impl Shared {
                 .await;
             let words = match read {
                 Ok(l) => edit_words(&l, &press.id, theseus_protocol::now_unix_ms()),
-                Err(e) => Err(super::capture_card::failed(&e)),
+                Err(e) => Err(failed(&e)),
             };
             match words {
                 Ok(w) => self.respond_modal(i, &modal(&press.id, &w)).await,
@@ -267,7 +281,7 @@ impl Shared {
                 }
                 told(option, &done)
             }
-            Err(e) => super::capture_card::failed(&e),
+            Err(e) => failed(&e),
         };
         self.followup(i, &said).await;
     }

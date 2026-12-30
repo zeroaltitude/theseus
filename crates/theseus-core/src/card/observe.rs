@@ -14,7 +14,7 @@
 //!
 //! It copies `people.v1` live (`judge/people/live.rs`) and keeps its
 //! discipline: never a task's session, never a place the owner is not alone
-//! in (`capture::owner_alone`), spawned after the turn's last frame and one
+//! in (`owner_words::owner_alone`), spawned after the turn's last frame and one
 //! decision a session at a time, a due rule (`exchange_end::due`) and a mark of
 //! its own (META `card.observe.<session>`), the lines scrubbed, the call
 //! through the session's Google and privacy marks, reserved on `[card]
@@ -175,7 +175,7 @@ impl Core {
     pub(crate) fn owner_alone_in(&self, sid: &str) -> bool {
         let class = self.runner.class_of(sid);
         let place = self.outbox.try_target(sid).ok().flatten();
-        crate::capture::owner_alone(class, place.as_deref())
+        crate::owner_words::owner_alone(class, place.as_deref())
     }
 
     /// The observation call's target and provider: `[card] profile` when it
@@ -448,10 +448,10 @@ impl Core {
         else {
             return Ok(None);
         };
-        let expected = &self.runner.standing.expected;
+        let words = &self.runner.own_words;
         let owner: Vec<&(u64, Node)> = after
             .iter()
-            .filter(|(_, n)| is_human(n) && n.created_at_ms >= floor && expected.is_owner(&n.id))
+            .filter(|(_, n)| is_human(n) && n.created_at_ms >= floor && words.is_owner(&n.id))
             .collect();
         // Past the cap the mark stops at the last line read.
         let through = match owner.get(extract::MAX_LINES - 1) {

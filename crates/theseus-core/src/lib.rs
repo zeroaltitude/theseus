@@ -110,6 +110,7 @@ pub mod own_bench;
 pub mod owner_acts;
 pub mod owner_note;
 pub mod owner_proof;
+pub mod owner_words;
 mod pace;
 pub mod pacer;
 pub mod pack_names;
@@ -299,6 +300,8 @@ mod tests_bot_turns;
 mod tests_budget_loop;
 #[cfg(test)]
 mod tests_budgets;
+#[cfg(test)]
+mod tests_call;
 #[cfg(test)]
 mod tests_call_ids;
 #[cfg(test)]

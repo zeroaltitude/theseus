@@ -1256,6 +1256,7 @@ impl Core {
         crate::turn::clock_step::set_deadline(&session.session_id, conn.arrived, p.deadline_secs)
             .map_err(RpcFailure::invalid)?;
         self.expect_capture(&p, conn, &session.session_id);
+        self.note_own_words(&p, conn, &session.session_id);
         let arrival = self.arrival_of(&p, conn, (&place_home, arrived), &session.session_id);
         // A one-run daemon's client follows the session's later turns, so
         // its connection hears them from the start (theseus-mqxk).
