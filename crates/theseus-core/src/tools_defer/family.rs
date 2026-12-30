@@ -161,7 +161,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "prompt-files",
-        "read and change the files that are Theseus's own prompt text (its context files and each persona's file), on the owner's word; the daemon writes them after the owner's yes, so do not use the shell or a file tool for them",
+        "read and change the files that are Theseus's own prompt text (its context files and each persona's file), or put the owner's own AGENTS.md, changed on disk, to him to accept, on his word; the daemon does it after his yes on a card, so do not use the shell or a file tool for them",
     ),
     (
         "sign-in",

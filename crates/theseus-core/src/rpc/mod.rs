@@ -846,9 +846,13 @@ impl Core {
         let startup = kernel
             .startup(
                 Some(&spool),
-                &crate::aws::hands::overdue::Evidence(&WrapperEvidence {
-                    spool: spool.clone(),
-                }),
+                &crate::toolrun::behind::Evidence {
+                    of: &crate::aws::hands::overdue::Evidence(&WrapperEvidence {
+                        spool: spool.clone(),
+                    }),
+                    store: &store,
+                    board: None,
+                },
             )
             .context("kernel startup")?;
         startup_log.record(

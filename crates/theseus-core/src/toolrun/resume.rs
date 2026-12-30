@@ -42,6 +42,8 @@ impl ToolRuntime {
         // but once one of the batch is declined, none of them asks
         // (theseus-6i0): the model hears the decline before the next card.
         let (mut fresh, mut declined) = (Vec::new(), false);
+        // An approved call its turn let go of: what was to start after it does not (build 314).
+        let mut behind = false;
         for mut u in pending {
             let node = calls.get(u.id.as_str()).copied();
             // A gated call goes on as it was gated and shown to him: the harness may have written its text (issue 176).
@@ -58,6 +60,13 @@ impl ToolRuntime {
                     out.wrote += 1;
                     continue;
                 }
+            }
+            if matches!(place, Pending::NeverPlanned) && behind && !has_input {
+                let started = Instant::now();
+                self.not_run(tc, &u, super::behind::AFTER_ONE_BEHIND)?;
+                out.answered(&u, done(ResultStatus::Cancelled), started);
+                out.wrote += 1;
+                continue;
             }
             if matches!(place, Pending::NeverPlanned) && !has_input {
                 fresh.push(u);
@@ -105,6 +114,7 @@ impl ToolRuntime {
                 Pending::Settled(a) => self.answer_settled(tc, &u, &a)?,
                 Pending::Cancelled(a) => done(self.answer_cancelled(tc, &u, &a)?),
             };
+            behind |= self.went_behind(&u, &outcome);
             if let CallOutcome::Background { correlation_id } = &outcome {
                 out.background.push(correlation_id.clone());
             }
@@ -653,7 +663,7 @@ fn dispatched(a: &Action) -> bool {
 
 /// What a call reads when a restart interrupted it while it ran (`check_dispatched`), and a use of a repeated
 /// id one of whose actions was dispatched.
-const INTERRUPTED: &str =
+pub(super) const INTERRUPTED: &str =
     "The harness restarted while this call was running, and whether it completed \
                            cannot be established. Check the current state before retrying.";
 

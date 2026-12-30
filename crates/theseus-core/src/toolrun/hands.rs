@@ -68,18 +68,41 @@ impl ToolRuntime {
             session_id: tc.session_id,
             extension: None,
         };
-        let planned =
-            match start::plan(&starter, &aws, correlation_id, &call.id, r, backend, &over).await? {
+        // It asks AWS where hands run, and plans the group in one frame after that: given up before, nothing began.
+        let plan = Box::pin(start::plan(
+            &starter,
+            &aws,
+            correlation_id,
+            &call.id,
+            r,
+            backend,
+            &over,
+        ));
+        let planned = match self.before_a_message(tc, plan).await {
+            Some(p) => match p? {
                 Ok(p) => p,
                 Err(why) => return fail(&why),
-            };
-        let wave = planned.wave.len();
-        let ctx = group::Ctx {
-            kernel: tc.kernel,
-            store: tc.store,
-            aws: &aws,
+            },
+            None => return fail(super::behind::NOT_STARTED),
         };
-        start::launch_first(&ctx, planned).await;
+        let wave = planned.wave.len();
+        // The launch goes on by itself when a message comes first: the answer is `background` either way.
+        match self.jobs.core() {
+            Some(core) => {
+                let aws = aws.clone();
+                let wave = super::behind::Wave { core, aws, planned };
+                let launched = tokio::spawn(wave.launch());
+                self.before_a_message(tc, launched).await;
+            }
+            None => {
+                let ctx = group::Ctx {
+                    kernel: tc.kernel,
+                    store: tc.store,
+                    aws: &aws,
+                };
+                start::launch_first(&ctx, planned).await;
+            }
+        }
         let a = tc.kernel.action(correlation_id)?;
         if let Some(a) = a.filter(|a| a.state.is_settled()) {
             let r = Self::hands_result(tc.store, &a, &call.id, tool.name());

@@ -211,7 +211,8 @@ file, a broker grant; issue 116), reads no command line, and runs each tool
 at its posture (`open`, `notify`, or `approve`); an approval is bound to the exact arguments and
 expires after 15 minutes. `proc.run` runs in the detached job wrapper: if it takes
 longer than `[tools].proc_sync_secs`, the turn continues without it and the result comes back
-later, even across a daemon restart, as a late result the model reads in a continuation turn. Since 2026-10-05 `proc.run` also takes `steps`: up to 16 programs run in turn, stopping at the first that
+later, even across a daemon restart, as a late result the model reads in a continuation turn. Any other call goes on behind its turn
+the same way: after that long in a conversation, and within seconds when a message waits (`docs/design/no-call-holds-the-conversation.md`). Since 2026-10-05 `proc.run` also takes `steps`: up to 16 programs run in turn, stopping at the first that
 fails, with one result and one approval for the whole batch, judged as its strictest step and run in one sandbox
 class; and `fs.patch` recounts a hunk header whose line counts are off (spec Part III Item 175).
 

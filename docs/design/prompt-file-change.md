@@ -30,6 +30,29 @@ is refused in words that name the tool, and there is no way to name it from outs
   fingerprint or a line of the card. `replace` is applied by the daemon to the file as it is now: each `old` must be
   found **exactly once** (an occurrence that overlaps another counts), no two replacements may touch the same text,
   at most 40. The whole `text` is also accepted.
+- `config.propose_file { file?, on_disk: true, reason }` puts what already lies on disk to the owner for his accept: the
+  next section.
+
+## What lies on disk, for the owner's accept (`prompt_file/accept.rs`, build 315)
+
+Theseus carries the version the owner last accepted of his own instruction file (`<state_dir>/AGENTS.md`) and of each
+context file; one changed by hand is named to the model and not read (`project_context/own_file.rs`, `held.rs`). He
+accepts it at a terminal (`theseus own-file accept`), or on a card. The line that names the file tells the model to ask.
+
+- **Which file:** the owner's own without `file` (or by its own path), or a context file the settings name. A persona's
+  file is not held, so there is nothing of it to accept.
+- **The card** has the text on disk whole, with what changes against the accepted version marked, up to `ROOM` (5,500
+  characters: a chat draws it as several messages); else the lines that change; else a summary. Each of the last two says
+  that it is not the whole. `config.whole` has both texts whole: Details on the card in Discord (at most twelve messages, the
+  text on disk first; a longer one says that it is cut and where the rest is), `theseus config show`, the button in the
+  web UI. A triple backtick in the text is written `\u{0060}` three times.
+- **The yes** is judged as any settings card's: the owner, in a private place, no agent's process, no code. Words in the
+  conversation accept nothing, and the model's answer tool offers only a no. This one card also takes a yes that is a
+  **reply to the card itself** in Discord (`accept::takes_reply`, `Rides::on_card`); every other settings card is a press.
+- **Bound to what was shown.** The question holds the disk's digest, the text, and the number of the version it was
+  compared with. At the yes each must be so still, or nothing is accepted (`config.declined`, `refused`, with why).
+- **It writes nothing** to the file. The record is the accept's own row, `own_file.accepted`; there is no
+  `config.changed` row, no copy and no undo, as for the terminal's accept. The conversation is told how the card ended.
 
 ## Which file (`prompt_file::named`, `resolve`)
 

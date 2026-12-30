@@ -333,6 +333,18 @@ pub struct TurnGuard {
     pub turn: u64,
     pub started_at_ms: u64,
     held: Arc<Mutex<HashSet<ExecutionId>>>,
+    /// It holds nothing: a call that went on behind its turn ([`Kernel::behind`]).
+    behind: bool,
+}
+
+/// `require_turn` for an action planned with `guard`. A call that went on
+/// behind its turn may still ask the owner a question (`asks`), whether a turn
+/// runs now or not, as long as its execution has not ended.
+fn require_turn_or_behind(e: &Execution, guard: &TurnGuard, asks: bool) -> Result<()> {
+    if guard.behind && asks && !e.state.is_terminal() {
+        return Ok(());
+    }
+    require_turn(e)
 }
 
 impl std::fmt::Debug for TurnGuard {
@@ -1145,7 +1157,21 @@ impl Kernel {
             turn: e.turns + 1,
             started_at_ms: self.now_ms(),
             held: self.held.clone(),
+            behind: false,
         })
+    }
+
+    /// The hand of a call of `of`'s turn that goes on after its loop has let it
+    /// go: it holds no turn and frees none when dropped. All it can do that
+    /// needs a turn is ask the owner a question (`plan_confirm`).
+    pub fn behind(&self, of: &TurnGuard) -> TurnGuard {
+        TurnGuard {
+            execution_id: of.execution_id.clone(),
+            turn: of.turn,
+            started_at_ms: of.started_at_ms,
+            held: Arc::default(),
+            behind: true,
+        }
     }
 
     /// Write `e`, queued, as running the turn `guard` holds: the admission's
@@ -1571,7 +1597,7 @@ impl Kernel {
         let mut e = self
             .execution(&guard.execution_id)?
             .ok_or_else(|| KernelError::UnknownExecution(guard.execution_id.clone()))?;
-        require_turn(&e)?;
+        require_turn_or_behind(&e, guard, keep_proposal && reserve_micros == 0)?;
         let now = self.now_ms();
         let mut frame = Vec::new();
         let mut reservation_id = None;

@@ -657,7 +657,7 @@ fn health(core: &Core) -> String {
         } else {
             "not accepting"
         },
-        h.kernel.turns_held,
+        u64::from(h.kernel.turns_held) + h.kernel.calls_behind,
         h.kernel.admission_ceiling,
         h.kernel.spend_limit_usd
     );

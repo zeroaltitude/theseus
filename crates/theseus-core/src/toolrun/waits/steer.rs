@@ -316,6 +316,19 @@ impl Watch {
         }
     }
 
+    /// Resolves when a message waits and `least` has passed since `t0`: the
+    /// work begun then has had its time (`toolrun/behind.rs`).
+    pub async fn past(&self, t0: tokio::time::Instant, least: std::time::Duration) {
+        loop {
+            self.raised().await;
+            tokio::time::sleep(least.saturating_sub(t0.elapsed())).await;
+            // One withdrawn meanwhile keeps nobody waiting.
+            if self.pending() {
+                return;
+            }
+        }
+    }
+
     /// Resolves when a message waits (at once if one does); never, for a
     /// turn that takes none.
     pub async fn raised(&self) {

@@ -15,6 +15,7 @@ impl Core {
             accepting: st.accepting,
             admission_ceiling: st.admission_ceiling,
             turns_held: st.turns_held,
+            calls_behind: self.tools.behind.count(),
             executions_by_state: st.executions_by_state,
             waiting_split: self.waiting_split(&st.waiting_by_wake),
             actions_by_state: st.actions_by_state,

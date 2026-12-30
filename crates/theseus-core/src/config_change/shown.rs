@@ -137,9 +137,15 @@ pub struct Diff {
 }
 
 pub fn diff(before: &str, after: &str) -> Diff {
+    diff_with(before, after, CONTEXT)
+}
+
+/// [`diff`], with `context` lines around each change: as many as both texts
+/// have shows them whole.
+pub fn diff_with(before: &str, after: &str, context: usize) -> Diff {
     let d = TextDiff::from_lines(before, after);
     let mut out = Diff::default();
-    for group in d.grouped_ops(CONTEXT) {
+    for group in d.grouped_ops(context) {
         let mut hunk = Hunk {
             old: (group[0].old_range().start + 1, 0),
             new: (group[0].new_range().start + 1, 0),
@@ -204,6 +210,17 @@ impl Diff {
     /// whole: more than `room` characters, or a line holding a triple
     /// backtick, which would close the block early.
     pub fn block(&self, room: usize) -> Option<String> {
+        let held = self
+            .hunks
+            .iter()
+            .any(|h| h.rows.iter().any(|r| r.text.contains("```")));
+        (!held).then(|| self.fenced(room)).flatten()
+    }
+
+    /// [`Self::block`], for a text that may hold code blocks of its own, as an
+    /// instruction file does: a triple backtick on a line is written out as
+    /// `\u{0060}` three times, which no reader takes for the block's end.
+    pub fn fenced(&self, room: usize) -> Option<String> {
         let mut out = String::from("```diff\n");
         for h in &self.hunks {
             out.push_str(&format!(
@@ -211,15 +228,12 @@ impl Diff {
                 h.old.0, h.old.1, h.new.0, h.new.1
             ));
             for r in &h.rows {
-                if r.text.contains("```") {
-                    return None;
-                }
                 out.push(match r.kind {
                     Kind::Context => ' ',
                     Kind::Removed => '-',
                     Kind::Added => '+',
                 });
-                out.push_str(&r.text);
+                out.push_str(&r.text.replace("```", "\\u{0060}\\u{0060}\\u{0060}"));
                 out.push('\n');
                 if r.no_break {
                     out.push_str("\\ no line break at the end of the file\n");

@@ -170,6 +170,17 @@ pub struct Copied {
     sources: Vec<String>,
 }
 
+impl Copied {
+    pub fn sources(&self) -> &[String] {
+        &self.sources
+    }
+}
+
+/// What `tool`'s result copies, from the sources kept with it.
+pub fn again(tool: &str, sources: Vec<String>) -> Copied {
+    copied(tool, &mut serde_json::json!({ KEY: sources }))
+}
+
 /// What `tool`'s result copies, taken out of its `meta`: none, and `meta` as it was, for any tool
 /// [`COPIERS`] does not name.
 pub fn copied(tool: &str, meta: &mut Value) -> Copied {
@@ -184,6 +195,8 @@ pub fn copied(tool: &str, meta: &mut Value) -> Copied {
 }
 
 /// The result `node`'s edges: one from it to each distinct source.
+///
+/// (A result that waits for a turn keeps its [`Copied::sources`], and [`again`] makes them its edges then.)
 pub fn edges(node: &str, c: &Copied) -> Result<Vec<NewRecord>> {
     let mut seen = std::collections::HashSet::new();
     (c.sources.iter())

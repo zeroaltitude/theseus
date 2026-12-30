@@ -361,6 +361,8 @@ impl Core {
             )));
         };
         let approve = route(kind, &chosen.id)?;
+        // The binding's word for a reply to the card (`reply/answer.rs`); the model's answer tool does not come by here.
+        let on_card = p.typed && p.on_card && who.surface == crate::approval::Surface::Discord;
         let proof_by = who.clone();
         if p.watch {
             self.bus.watch(&a.session_id, conn.client, conn.tx.clone());
@@ -374,6 +376,7 @@ impl Core {
                 super::confirms::Rides {
                     code: p.code.as_ref(),
                     typed: p.typed,
+                    on_card,
                     ..Default::default()
                 },
             )
@@ -526,6 +529,7 @@ impl Core {
                     ask: Some((&option, record)),
                     code: p.code.as_ref(),
                     typed: p.typed,
+                    on_card: false,
                     grant: None,
                 },
             )
