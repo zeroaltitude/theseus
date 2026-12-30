@@ -328,16 +328,7 @@ impl Core {
             };
             loops += 1;
             total += cost;
-            if left.is_none() {
-                self.outbox.notify_over(crate::rule_notice::Over {
-                    what: "The replay of a past turn",
-                    scope: &format!("{}:{}", p.session, p.turn),
-                    key: "[route_bench] whole_usd",
-                    line: usd_line,
-                    spent: total,
-                    stop: usd_cap,
-                });
-            }
+            self.replay_over(p, left, (usd_line, usd_cap), total);
             let said = said_of_response(&resp, cost);
             final_text = said.text.clone();
             add(&mut replay, said);
@@ -397,6 +388,28 @@ fn cap_of<T, E>(called: &Result<anyhow::Result<T>, E>) -> Option<CapReached> {
 }
 
 impl Core {
+    /// One replay is past its line, and goes on: the owner is told, once a multiple.
+    /// Not where the caller has a cap of its own (`left`), which is the caller's to tell.
+    fn replay_over(
+        &self,
+        p: &TurnReplayParams,
+        left: Option<u64>,
+        (line, stop): (u64, u64),
+        spent: u64,
+    ) {
+        if left.is_some() {
+            return;
+        }
+        self.outbox.notify_over(crate::rule_notice::Over {
+            what: "The replay of a past turn",
+            scope: &format!("{}:{}", p.session, p.turn),
+            key: "[route_bench] whole_usd",
+            line,
+            spent,
+            stop,
+        });
+    }
+
     /// The owner is told that one replay stopped at what a replay may cost (D18), where that is what bound: it stops alone.
     /// A caller's own cap is the caller's to tell. `(limit, spent, left)` in micros, `left` what the caller had when it began.
     fn replay_stopped(

@@ -319,6 +319,18 @@ impl Core {
         );
     }
 
+    /// An audit is past its line, and goes on: the owner is told, once a multiple.
+    fn told_audit_over(&self, id: &str, (line, stop): (Micros, Micros), held: Micros) {
+        self.outbox.notify_over(crate::rule_notice::Over {
+            what: "The check of past judgments",
+            scope: id,
+            key: "[judge] audit_limit_usd",
+            line,
+            spent: held,
+            stop,
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn audit_run(
         &self,
@@ -389,14 +401,7 @@ impl Core {
             let Ok(charge) = charge.map_err(|why| r.stopped = Some(why)) else {
                 break;
             };
-            self.outbox.notify_over(crate::rule_notice::Over {
-                what: "The check of past judgments",
-                scope: &id,
-                key: "[judge] audit_limit_usd",
-                line,
-                spent: spent.saturating_add(need),
-                stop: limit,
-            });
+            self.told_audit_over(&id, (line, limit), spent.saturating_add(need));
             r.asked += 1;
             // The request is one judgment's state.
             let started_ms = theseus_protocol::now_unix_ms();
