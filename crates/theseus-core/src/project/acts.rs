@@ -478,6 +478,7 @@ fn name_of(a: &PlanAct) -> &'static str {
         PlanAct::Edit { .. } => "edit",
         PlanAct::Done { .. } => "done",
         PlanAct::Drop { .. } => "drop",
+        PlanAct::OwnSettle { .. } => "own_settle",
         PlanAct::Reopen { .. } => "reopen",
         PlanAct::Mine { .. } => "mine",
         PlanAct::Give { .. } => "give",
@@ -654,6 +655,12 @@ impl Desk<'_> {
     fn resolved(&self, a: &PlanAct) -> Result<PlanAct, No> {
         let mut a = a.clone();
         match &mut a {
+            // Its own request settles it (`Core::own_settled`), and nothing of the plan.
+            PlanAct::OwnSettle { .. } => {
+                return no(
+                    "that is Theseus's own list for improving itself: `theseus self` manages it",
+                )
+            }
             PlanAct::New { .. }
             | PlanAct::Undo { .. }
             | PlanAct::Seen { .. }
@@ -721,6 +728,12 @@ impl Desk<'_> {
     /// The act on the copy; its sentence, where what became of the records does not say it.
     fn act(&mut self, a: &PlanAct) -> Result<Option<String>, No> {
         match a {
+            // Its own request settles it (`Core::own_settled`), and nothing of the plan.
+            PlanAct::OwnSettle { .. } => {
+                return no(
+                    "that is Theseus's own list for improving itself: `theseus self` manages it",
+                )
+            }
             PlanAct::New { .. } => return self.new_project(a),
             PlanAct::Add { .. } => return self.add(a),
             PlanAct::Edit { id, patch } => self.edit(id, patch)?,
