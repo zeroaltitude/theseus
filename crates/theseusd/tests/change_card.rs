@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use common::model::FakeModel;
 use common::{table, Served};
 use serde_json::{json, Value};
+use theseus_judge::fake::{FakeJev, Scripted};
 use theseus_sim::fake_discord::commands::Sender;
 use theseus_sim::fake_discord::{FakeDiscord, Modal, Msg, Pressed};
 
@@ -44,6 +45,19 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&o.stdout).trim().to_string()
 }
 
+/// A stand-in for Jev who says of every text that it reveals nothing private.
+fn jev_clears_all() -> FakeJev {
+    let jev = FakeJev::start().unwrap();
+    jev.script("reveals", Scripted::Noul(0.03));
+    jev
+}
+
+fn judged_by(t: &mut toml::Table, base: &str) {
+    let j = table(t, "judge");
+    j.insert("enabled".into(), true.into());
+    j.insert("api_base".into(), base.into());
+}
+
 struct Rig {
     s: Served,
     fake: Arc<FakeDiscord>,
@@ -51,6 +65,8 @@ struct Rig {
     /// The project: `up.git`, the builder's clone, Theseus's clone, and the pairing's secret.
     at: tempfile::TempDir,
     _model: FakeModel,
+    /// Jev clears what is handed in: without his word there is no card.
+    _jev: FakeJev,
 }
 
 impl Rig {
@@ -93,6 +109,8 @@ impl Rig {
         git(&clone, &["config", "user.name", "Reef"]);
         git(&clone, &["config", "user.email", "reef@example.invalid"]);
         let model = FakeModel::start(|_| vec![]);
+        let jev = jev_clears_all();
+        let judge = jev.base();
         let key = at.path().join("model-key");
         std::fs::write(&key, "test-secret-value-0000").unwrap();
         std::fs::set_permissions(&key, std::os::unix::fs::PermissionsExt::from_mode(0o600))
@@ -122,6 +140,7 @@ impl Rig {
                         .unwrap()
                         .insert("api_base".into(), base.clone().into());
                 }
+                judged_by(t, &judge);
                 let d = table(t, "discord");
                 d.insert("enabled".into(), true.into());
                 d.insert("rest_proxy".into(), rest.into());
@@ -146,6 +165,7 @@ impl Rig {
             cli,
             at,
             _model: model,
+            _jev: jev,
         };
         common::owner_app::pair(&r.s, &r.cli, &r.at.path().join("pairing"));
         // The stand-in has a client once the first message is there, and takes a press then.
