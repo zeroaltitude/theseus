@@ -670,6 +670,19 @@ fn a_machine_whose_programs_cannot_be_listed_recognises_nothing() {
     has(&m.kept(), "cannot be looked into");
 }
 
+/// The count is in the decision and its notice where the call runs, and not in the words of one that asks.
+#[test]
+fn the_decision_and_its_notice_say_what_was_passed_over() {
+    let look = Look::Unused("3 passed over".into());
+    let open = Decision::new(Posture::Open, "open".into());
+    let notify = (open.clone()).at_least(Posture::Notify, "told", "s", "proc.run", "rm");
+    let d = told(notify, &look);
+    assert!(d.reason.ends_with("; 3 passed over"), "{}", d.reason);
+    assert!(d.notify.unwrap().rule.ends_with("; 3 passed over"));
+    let asks = open.at_least(Posture::Approve, "asks", "s", "proc.run", "rm");
+    assert_eq!(told(asks.clone(), &look).reason, asks.reason);
+}
+
 /// What ended has nothing open, and the kernel's own threads are no programs.
 #[test]
 fn an_ended_program_and_a_kernel_thread_are_no_programs() {

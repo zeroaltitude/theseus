@@ -468,6 +468,26 @@ mod tests {
         Ok(j)
     }
 
+    /// The build root is a place of its own, unset by default, and its change is the owner's.
+    #[test]
+    fn the_build_root_is_a_deep_absolute_path_and_the_owners() {
+        assert_eq!(JudgeConfig::default().build_root, None);
+        for (root, good) in [
+            ("/srv/builds", true),
+            ("/srv", false),
+            ("/", false),
+            ("", false),
+            ("srv/builds", false),
+            ("/srv/builds/..", false),
+        ] {
+            let j = cfg(&format!("build_root = {root:?}")).unwrap();
+            assert_eq!(j.validate().is_ok(), good, "{root:?}");
+        }
+        let path = ["judge".to_string(), "build_root".to_string()];
+        assert!(crate::config::sensitivity::is_sensitive(&path));
+        assert!(crate::config::sensitivity::GATE_TABLES.contains(&"judge"));
+    }
+
     /// Without a key's entry the judge is off, and the template's defaults
     /// are these: its placeholder key leaves it off too.
     #[test]

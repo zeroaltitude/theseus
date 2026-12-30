@@ -733,7 +733,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   never "(no output)": theseus-f7tz), a `proc.run` batch's steps in `toolrun/steps.rs` (each a job
   under the call's one correlation id, the next launched once one exits 0, the turn's wait held across them so
   the drain never settles the call between two; theseus-7gir.3) and its gate in `toolrun/batch.rs` (`judge`: each
-  step as the call alone, the strictest taken), which calls of one response run together in `toolrun/parallel.rs`
+  step as the call alone, the strictest taken; a hold on the removal of an unused build folder under `[judge]
+  build_root` lowered by `toolrun/own_builds.rs`, `docs/design/undo-own-builds.md`: a new kind of file cargo writes at a
+  folder's top is added to its closed list), which calls of one response run together in `toolrun/parallel.rs`
   (theseus-d1hi: reads with reads; writes with writes to other paths; programs with programs; at most `[tools]
   parallel_runs`, `parallel_reads` or `parallel_writes` of a group at once; two programs to one terminal or MCP server,
   naming one file, or sharing an operand (a service, container, host, port, directory: `toolrun/operands.rs`, the rule
