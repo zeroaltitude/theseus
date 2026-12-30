@@ -10,7 +10,7 @@ use serde_json::Value;
 use theseus_protocol::work::{AnswerOption, WorkState};
 
 use super::board_v2::short;
-use super::v2::{container, text};
+use super::v2::{button, container, row, text, Look};
 use crate::runtime::emoji::state;
 
 /// A button's `custom_id` prefix.
@@ -37,10 +37,17 @@ pub fn buttons(question: &str, options: &[AnswerOption]) -> Vec<Value> {
     super::answer_v2::controls(question, options)
 }
 
-/// A waiting card: its words and its buttons.
-pub fn waiting(question: &str, content: &str, options: &[AnswerOption]) -> Vec<Value> {
+/// A waiting card: its words and its buttons, and a `last` one of its own,
+/// `(custom_id, label)`: Details, on a card whose text is not all on it.
+pub fn waiting(
+    question: &str,
+    content: &str,
+    options: &[AnswerOption],
+    last: Option<(String, &str)>,
+) -> Vec<Value> {
     let mut inner = vec![text(content)];
     inner.extend(buttons(question, options));
+    inner.extend(last.map(|(id, label)| row(vec![button(id, label, Look::Secondary)])));
     vec![container(Some(RED), inner)]
 }
 
@@ -95,7 +102,7 @@ mod tests {
     fn the_buttons_are_the_questions_options_on_wa_ids() {
         let q = question(QuestionKind::Approval, 0);
         let opts = answer_options(&q);
-        let card = waiting(&q.id, "**Approve?** `fs.write` create", &opts);
+        let card = waiting(&q.id, "**Approve?** `fs.write` create", &opts, None);
         assert_eq!(validate(&card), Ok(()));
         assert_eq!(
             custom_ids(&card),
@@ -107,7 +114,7 @@ mod tests {
     #[test]
     fn an_ask_with_many_choices_draws_one_select_and_stays_valid() {
         let q = question(QuestionKind::Ask, 30);
-        let card = waiting(&q.id, "Which one?", &answer_options(&q));
+        let card = waiting(&q.id, "Which one?", &answer_options(&q), None);
         assert_eq!(validate(&card), Ok(()));
         assert_eq!(custom_ids(&card), ["ws:abcdef"]);
         assert!(serde_json::to_string(&card)

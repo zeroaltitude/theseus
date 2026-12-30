@@ -78,13 +78,28 @@ impl Core {
     }
 }
 
-/// Forget the texts a settled question kept.
-pub fn drop_kept(state: &std::path::Path, args: &Value) {
+/// Forget the texts a settled question kept, but for one that a card still
+/// waiting shows (`waiting`: the arguments of each): two cards about one text
+/// share its copy.
+pub fn drop_kept(state: &std::path::Path, args: &Value, waiting: &[Value]) {
     let sha = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+    let shared = |k: &str| {
+        waiting
+            .iter()
+            .any(|w| is_card(w) && w[k].is_string() && w[k] == args[k])
+    };
     if is_card(args) {
-        write::drop_kept(state, Kept::FileBase, &sha("base_sha256"));
-        write::drop_kept(state, Kept::FileNew, &sha("candidate_sha256"));
-    } else if args["base_kept"].as_bool() == Some(true) {
+        if !shared("base_sha256") {
+            write::drop_kept(state, Kept::FileBase, &sha("base_sha256"));
+        }
+        if !shared("candidate_sha256") {
+            write::drop_kept(state, Kept::FileNew, &sha("candidate_sha256"));
+        }
+    } else if args["base_kept"].as_bool() == Some(true)
+        && !waiting
+            .iter()
+            .any(|w| w["base_kept"] == true && w["base_sha256"] == args["base_sha256"])
+    {
         write::drop_kept(state, Kept::SettingsBase, &sha("base_sha256"));
     }
 }

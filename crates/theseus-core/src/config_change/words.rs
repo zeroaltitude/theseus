@@ -94,6 +94,27 @@ pub fn file(path: &str, added: usize, removed: usize, undoing: Option<u32>) -> S
     }
 }
 
+/// What accepting an instruction file as it is on disk says (build 315).
+pub fn accept(
+    path: &str,
+    whose: crate::project_context::own_file::Whose,
+    added: usize,
+    removed: usize,
+) -> String {
+    use crate::project_context::own_file::Whose;
+    let path = super::shown::escape_line(path).0;
+    let n = |k: usize| crate::narrative::count(k as u64, "line", "lines");
+    let which = match whose {
+        Whose::Own => "the owner's own instruction file",
+        Whose::Context => "the context file",
+    };
+    format!(
+        "accept what is on disk of {which} `{path}` ({} added, {} removed); no restart",
+        n(added),
+        n(removed)
+    )
+}
+
 /// What attaching or removing an MCP server says, from the marker the daemon
 /// keeps on the question: `op` and the server's `name`.
 pub fn mcp(marker: &Value, restart: bool) -> String {
@@ -219,6 +240,10 @@ pub fn plain_of(args: &Value) -> Option<PlainWords> {
             "installs that build and restarts Theseus.",
         ),
         (_, true) => ("restarts Theseus", "restarts Theseus."),
+        _ if super::prompt_file::accept::is_card(args) => (
+            "changes the text that goes into every later prompt",
+            "accepts the file as it is on disk, exactly as shown; it takes effect with the next message.",
+        ),
         _ if file => (
             "changes the text that goes into every later prompt",
             "has the daemon write the file itself; it takes effect with the next message.",

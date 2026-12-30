@@ -66,6 +66,9 @@ pub struct Rides<'a> {
     /// The answer was typed or spoken as words: it can carry no proof and is
     /// covered by no window (`proof_gate`).
     pub typed: bool,
+    /// And the words are a person's reply to the question's own card in Discord,
+    /// never the model's answer tool (`judge_typed_settings`).
+    pub on_card: bool,
     /// The offer taken, on a card of a change to contribute (issue 160): checked against what the card offered.
     pub grant: Option<&'a theseus_protocol::grants::GrantAnswer>,
 }
@@ -431,6 +434,7 @@ impl Core {
             ask,
             code,
             typed,
+            on_card,
             grant,
         } = rides;
         let who = by.into();
@@ -512,7 +516,7 @@ impl Core {
         // A settings question or a floor hold is not answered by words, in the
         // owner's name (after the proof gate, which says its own words first
         // for a question that needs a code).
-        self.judge_typed_settings(&who, &a, approve, typed)?;
+        self.judge_typed_settings(&who, &a, approve, (typed, on_card))?;
         let via = who.via();
         if a.tool == BUDGET_TOOL {
             return self.answer_budget(&a, approve, note, by, &via);

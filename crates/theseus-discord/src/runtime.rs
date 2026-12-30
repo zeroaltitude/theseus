@@ -52,7 +52,7 @@ use asked::asked_menu;
 use asked::parse_asked_pick;
 mod command_reply;
 pub(crate) mod keep_form;
-pub(crate) use ask::{again_buttons, buttons as ask_buttons, card_buttons};
+pub(crate) use ask::{again_buttons, buttons as ask_buttons, card_buttons, details_id};
 pub(crate) use asked::{asked_button, asked_controls};
 mod audience;
 mod board;

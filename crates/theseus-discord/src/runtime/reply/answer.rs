@@ -56,6 +56,14 @@ pub(crate) struct Entry {
     pub choices: Vec<String>,
 }
 
+/// What a card with an Approve and a Decline holds: its one question.
+pub(crate) fn one(question: &str) -> Vec<Entry> {
+    vec![Entry {
+        question: question.to_string(),
+        choices: Vec::new(),
+    }]
+}
+
 #[derive(Default)]
 struct State {
     /// What a write holds, by its key, until it lands.
@@ -145,6 +153,10 @@ fn by_its_buttons(m: &Message, bot: u64) -> Option<Vec<Entry>> {
             Value::Object(o) => {
                 let id = o.get("custom_id").and_then(Value::as_str);
                 out.extend(id.and_then(parse_confirm_id).map(|p| p.corr));
+                // A V2 card's Approve or Decline names its question's end.
+                let v2 = id.and_then(crate::render::card_v2::parse);
+                let of = v2.filter(|(_, o)| matches!(*o, "approve" | "decline"));
+                out.extend(of.map(|(q, _)| q.to_string()));
                 o.values().for_each(|v| walk(v, out));
             }
             _ => {}
@@ -159,9 +171,7 @@ fn by_its_buttons(m: &Message, bot: u64) -> Option<Vec<Entry>> {
     if asked.len() != 1 {
         return None;
     }
-    let question = asked.into_iter().next()?;
-    let choices = vec![];
-    Some(vec![Entry { question, choices }])
+    asked.into_iter().next().map(|q| one(&q))
 }
 
 /// The questions `said` may be about.
@@ -393,6 +403,8 @@ impl Shared {
                         author: Some(author.clone()),
                         discord: Some(origin.clone()),
                         typed: true,
+                        // A header holds several, and shows none whole.
+                        on_card: entries.len() == 1,
                         ..Default::default()
                     },
                 )
@@ -520,6 +532,10 @@ mod tests {
             None
         );
         assert_eq!(found("7", &["other"]), None);
+        // A V2 card's buttons carry the question's end.
+        let v2 = ["wa:00feed:approve", "wa:00feed:decline"];
+        assert_eq!(found("7", &v2), Some(one("00feed")));
+        assert_eq!(found("7", &["wa:00feed:choice:0"]), None);
     }
 
     #[test]

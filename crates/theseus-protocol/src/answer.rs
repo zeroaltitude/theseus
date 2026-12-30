@@ -51,6 +51,12 @@ pub struct WorkAnswerParams {
     /// ever makes the daemon stricter.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub typed: bool,
+    /// The typed words are a person's reply to this question's own card: the
+    /// message with its buttons, which holds no other question, never the
+    /// header of several, and never spoken. The Discord binding says so; the accept
+    /// of an instruction file is the one settings card that takes it as a yes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_card: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
