@@ -66,11 +66,22 @@ pub fn named(cfg: &crate::config::Config, given: &str) -> Option<PathBuf> {
 }
 
 /// The configured spellings that resolve to the file at `real`, a
-/// canonical path, in order.
+/// canonical path, in order; the file itself may be gone from its directory.
 pub fn spellings_of(cfg: &crate::config::Config, real: &Path) -> Vec<PathBuf> {
     paths(cfg)
         .into_iter()
-        .filter(|p| std::fs::canonicalize(p).is_ok_and(|r| r == real))
+        .filter(|p| {
+            std::fs::canonicalize(p)
+                .ok()
+                .or_else(|| {
+                    Some(
+                        std::fs::canonicalize(p.parent()?)
+                            .ok()?
+                            .join(p.file_name()?),
+                    )
+                })
+                .is_some_and(|r| r == real)
+        })
         .collect()
 }
 
@@ -202,7 +213,7 @@ pub fn base_refusal(
 ) -> Option<String> {
     spellings_of(cfg, real).into_iter().find_map(|spelling| {
         let look = look(store, files, &spelling);
-        let base = Disk::written(look.disk.found.clone(), text);
+        let base = base_of(&look, text);
         if base.cut || look.size.is_some_and(|(_, cut)| cut) {
             return Some(format!(
                 "{} is longer than the {} bytes of it Theseus carries, so no change to it is \
@@ -213,7 +224,7 @@ pub fn base_refusal(
             ));
         }
         let accepted = matches!(&look.accepted,
-            Accepted::Some(n) if n.digest.is_some() && n.digest == base.digest);
+            Accepted::Some(n) if n.digest == base.digest);
         (!accepted).then(|| {
             format!(
                 "{} is not the version of it you accepted, so no change to it is asked: accept \
@@ -223,6 +234,48 @@ pub fn base_refusal(
                 Whose::Context.accept(&spelling)
             )
         })
+    })
+}
+
+/// The text a change is built on, as the reader would read it; no file at all
+/// when `look` found none.
+fn base_of(look: &Look, text: &str) -> Disk {
+    match &look.disk.found {
+        Some(f) => Disk::written(Some(f.clone()), text),
+        None => Disk::default(),
+    }
+}
+
+/// [`base_refusal`], for the owner's own instruction file: why a change to it
+/// may not be asked, or written, on the base `text` (empty for no file).
+pub fn own_base_refusal(
+    cfg: &crate::config::Config,
+    store: &crate::store::Store,
+    files: &ContextFiles,
+    text: &str,
+) -> Option<String> {
+    let look = Look::of(cfg, store, files);
+    let base = base_of(&look, text);
+    let path = look.path.display();
+    if base.cut || look.size.is_some_and(|(_, cut)| cut) {
+        return Some(format!(
+            "{path} is longer than the {} bytes of it Theseus carries, so no change to it is \
+             asked: the owner changes it at his terminal",
+            crate::narrative::thousands(crate::context_files::MAX_BYTES as u64)
+        ));
+    }
+    let accepted = match &look.accepted {
+        Accepted::Some(n) => n.digest == base.digest,
+        // Nothing accepted and nothing there: nothing a yes would hide.
+        Accepted::None | Accepted::Unread => look.disk.found.is_none(),
+        _ => false,
+    };
+    (!accepted).then(|| {
+        format!(
+            "{path} on disk is not the version of it the owner accepted, so no change to it is \
+             asked: put what is on disk to him first (`config.propose_file` with `on_disk`), and \
+             ask the change when he has answered"
+        )
     })
 }
 

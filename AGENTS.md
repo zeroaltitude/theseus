@@ -209,6 +209,9 @@ Each traces to the Part III item that taught it.
 - **Commits** are signed (`git commit -S`), one per green sub-step. The subject is `area: what changed (issue N)`,
   the area in lower case (`kernel`, `cli`, `docs`, …); the body says what changed and why. A trailer names the agent, as `Co-Authored-By: Tabitha/Claude <noreply@anthropic.com>` does, or the
   pilot's `Co-Authored-By: Theseus (Claude Opus 5.5) <noreply@anthropic.com>`.
+- **A merge conflict** is resolved by what each side meant: read both against the merge-base
+  (`git diff $(git merge-base HEAD MERGE_HEAD) HEAD -- <file>`, then the same to `MERGE_HEAD`), keep both intents, and at
+  the end diff each file against `main`, so that nothing of either side is lost.
 - **Every branch that changes behaviour is reviewed** by another session on a different model, under the impact rule
   (two rounds at most; `docs/working-agreement.md` §6). The step's record is its GitHub issue, plus a design note
   under `docs/design/` and the nearest `AGENTS.md` where it taught something. Take every time from `date`.

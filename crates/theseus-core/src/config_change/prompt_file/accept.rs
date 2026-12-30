@@ -38,11 +38,16 @@ pub fn is_card(args: &Value) -> bool {
     args["kind"] == KIND && args["accept"].is_object()
 }
 
-/// Whether a yes written as a reply to the card itself counts for `a`. It is
-/// the owner's own hand on one card, which shows him what he accepts; every
-/// other settings card takes a press.
+/// Whether a yes written as a reply to the card itself counts for `a`: an
+/// accept, and a change of the owner's own instruction file, which is its
+/// accept too. It is the owner's own hand on one card, which shows him what
+/// he accepts; every other settings card takes a press.
 pub fn takes_reply(a: &Action) -> bool {
-    a.tool == crate::config_change::ACK && a.proposal.as_ref().is_some_and(|p| is_card(&p.args))
+    let args = a.proposal.as_ref().map(|p| &p.args);
+    a.tool == crate::config_change::ACK
+        && args.is_some_and(|args| {
+            is_card(args) || (args["kind"] == KIND && args["file"]["own"] == true)
+        })
 }
 
 /// The number of the version that stands, as the card and the yes compare it.
@@ -214,7 +219,7 @@ pub fn question(f: &Facts<'_>) -> (String, bool) {
 
 /// The file `given` names, the owner's own without one or by its own path.
 fn look_of(core: &Core, given: Option<&str>) -> Result<(Look, Whose), String> {
-    let own = core.cfg.state_dir().join(crate::project_context::USER_FILE);
+    let own = super::own_path(&core.cfg);
     let given = given
         .map(str::trim)
         .filter(|g| !g.is_empty() && crate::config::expand(g) != own);

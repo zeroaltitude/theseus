@@ -206,7 +206,23 @@ impl Core {
         Ok(Some(false))
     }
 
-    /// The context file at `path`, which the daemon itself has just written
+    /// What the file at `path`, a canonical path, is carried as: the owner's
+    /// own instruction file, and each context file the settings name that
+    /// resolves to it. Read before the daemon writes it, so what the yes
+    /// accepts is what the change was checked against, and no more: a link
+    /// that led nowhere until the write is no part of it.
+    pub(crate) fn carried_as(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, Whose)> {
+        let own = Look::of(&self.cfg, &self.store, &self.runner.context_files).path;
+        let is_own = (own.parent().zip(own.file_name()))
+            .and_then(|(d, n)| Some(d.canonicalize().ok()?.join(n)))
+            .is_some_and(|p| p == path);
+        let named = held::spellings_of(&self.cfg, path);
+        (is_own.then_some((own, Whose::Own)).into_iter())
+            .chain(named.into_iter().map(|s| (s, Whose::Context)))
+            .collect()
+    }
+
+    /// The file carried `as_these` ([`Core::carried_as`]), which the daemon itself has just written
     /// with `text` at the owner's yes (`write_prompt_file`): that yes is the
     /// accept, and the version kept is `text` as the reader reads it, never
     /// the file read back. Nothing for a path the settings do not name as a
@@ -214,19 +230,22 @@ impl Core {
     /// stands: the file then differs from its accepted version, and the
     /// owner is told so as for any other change.
     ///
-    /// Every configured spelling that resolves to the file written is
-    /// accepted. The words of the last accept that was not kept, which are
+    /// Every one of them is accepted. The words of the last accept that was not kept, which are
     /// logged; none when every one was.
     pub(crate) fn held_written(
         &self,
-        path: &std::path::Path,
+        as_these: &[(std::path::PathBuf, Whose)],
         text: &str,
         by: &str,
         via: &str,
     ) -> Option<&'static str> {
         let mut said = None;
-        for spelling in held::spellings_of(&self.cfg, path) {
-            let mut look = held::look(&self.store, &self.runner.context_files, &spelling);
+        let files = &self.runner.context_files;
+        for (path, whose) in as_these {
+            let mut look = match whose {
+                Whose::Own => Look::of(&self.cfg, &self.store, files),
+                Whose::Context => held::look(&self.store, files, path),
+            };
             look.disk = own_file::Disk::written(look.disk.found.clone(), text);
             if matches!(&look.accepted, Accepted::Some(_)) && !look.differs() {
                 continue;
@@ -238,7 +257,7 @@ impl Core {
                 via,
                 own_file::HOW_ACCEPT,
             );
-            let Err(e) = self.own_file_kept(&look, &v, false, Whose::Context) else {
+            let Err(e) = self.own_file_kept(&look, &v, false, *whose) else {
                 continue;
             };
             let words = if e.is::<own_file::Unconfirmed>() {
