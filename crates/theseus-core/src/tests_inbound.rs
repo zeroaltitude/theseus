@@ -105,7 +105,7 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 /// Health's lines once the turn's judged point has read the ladder: the
 /// three packs the owner put live stand as his adoption, under the
 /// config (26a).
-const INBOUND_ALONE: [&str; 35] = [
+const INBOUND_ALONE: [&str; 34] = [
     "loop.v3: off",
     "security.v6: off (by the config; on the ladder: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v6: live",
@@ -114,7 +114,6 @@ const INBOUND_ALONE: [&str; 35] = [
     "effort.v3: live",
     "work.v1: live",
     "focus.v1: live",
-    "directive.v3: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md))",
     "onto.v2: off",
     "same_thing.v1: live",
     "two_things.v1: live",

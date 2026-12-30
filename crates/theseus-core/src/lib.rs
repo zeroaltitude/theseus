@@ -20,7 +20,6 @@ pub mod broker;
 pub mod bus;
 pub mod call_groups;
 pub mod cancel;
-pub mod capture;
 pub mod card;
 pub mod catalog;
 pub mod category_recall;
@@ -161,7 +160,6 @@ pub mod session;
 pub(crate) mod shelves;
 pub mod signing;
 pub mod standing;
-pub mod standing_proposals;
 mod started;
 pub mod startup;
 pub mod store;
@@ -306,8 +304,6 @@ mod tests_call;
 mod tests_call_ids;
 #[cfg(test)]
 mod tests_cancel;
-#[cfg(test)]
-mod tests_capture;
 #[cfg(test)]
 mod tests_ceilings;
 #[cfg(test)]
@@ -615,6 +611,8 @@ mod tests_own_file_accept;
 #[cfg(test)]
 mod tests_own_file_start;
 #[cfg(test)]
+mod tests_own_words;
+#[cfg(test)]
 mod tests_owner_acts;
 #[cfg(test)]
 mod tests_owner_note;
@@ -796,6 +794,8 @@ mod tests_spend_window;
 mod tests_split;
 #[cfg(test)]
 mod tests_stack;
+#[cfg(test)]
+mod tests_standing_history;
 #[cfg(test)]
 mod tests_status_cache;
 #[cfg(test)]

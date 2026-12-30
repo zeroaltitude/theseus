@@ -117,7 +117,6 @@ pub const WIRED: &[&str] = &[
     inbound::WORK_PACK,
     // What is in focus: the route's marks (issue 115).
     focus::FOCUS_PACK,
-    inbound::DIRECTIVE_PACK,
     onto::ONTO_PACK,
     onto::judged::SAME_PACK,
     onto::judged::SPLIT_PACK,
@@ -184,12 +183,11 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 35] = [
+pub const ASKED_IN_PLACE: [&str; 34] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
     inbound::WORK_PACK,
-    inbound::DIRECTIVE_PACK,
     inbound::SPLIT_PACK,
     onto::ONTO_PACK,
     focus::FOCUS_PACK,

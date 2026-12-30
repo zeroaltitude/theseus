@@ -395,7 +395,7 @@ mod tests {
         ("seal_card", Route::Dm, "a card (no producer)"),
         ("link_card", Route::Dm, "a card (no producer)"),
         ("initiative", Route::Announces, "the morning note"),
-        ("standing_card", Route::Dm, "his own words, kept or asked"),
+        ("standing_card", Route::Dm, "a card (no producer)"),
         ("plan_told", Route::Dm, "names his tasks, which are his alone"),
         ("digest", Route::Announces, "the posted digest"),
         ("privacy_warning", Route::Dm, "no producer"),

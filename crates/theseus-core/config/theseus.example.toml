@@ -1460,7 +1460,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # confident are useful). A wake's result and a task's report are turns and
 # speak as the session's persona already; a message the daemon starts on its
 # own (the morning note, a consolidation finding) is one short model call that
-# carries the persona's file and your standing orders, off every turn's path.
+# carries the persona's file and your own instruction file, off every turn's path.
 # A 👍 or 👎 on such a message (`theseus persona rate`) is recorded, and
 # `theseus persona` shows the week's promises kept and verdicts.
 # [initiative]
@@ -1580,19 +1580,11 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # max_milestones = 32                     # the most milestones one task_create makes
 
 # ---------------------------------------------------------------- standing
-# What the owner's words become (theseus-slvl.5). `directive.v3` reads the
-# owner's own messages in a private place (the CLI, the web UI, a DM), in the
-# request the other inbound packs ride: what it hears in its act band (0.75 and
-# up: a preference, a fact, a correction) is kept as a standing record with a
-# notice and an undo; its confirm band, every order, and a correction said twice
-# below that, are asked; and a message that says a live record again is counted (`theseus standing` shows the week's count).
-# `theseus packs rollback directive.v3` turns the pack off.
-# [standing]
-# capture = true                          # false: nothing is captured, asked or counted
 # A yes said in words that the harness could not place answers nothing and says so where
 # approvals go. With this on, the turn that yes starts also carries a harness fact naming
 # what was and was not approved, in that turn's request alone, so the model does not act on
 # the half the owner did not approve (theseus-2yowd).
+# [standing]
 # yes_fact = false                        # true: the starting turn is told what the yes did
 
 # ---------------------------------------------------------------- people

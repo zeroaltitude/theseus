@@ -227,11 +227,11 @@ fn the_effort_and_work_slices_are_their_own_states() {
 
 /// `restricted_models` left the state with route.v12 (issue 46): no model is kept off a session for its
 /// origin, so the fact was always `allowed` and nothing asked about it. Neither the route slice nor the
-/// shared inbound state (classify, onto, directive, split) carries it, whatever the input's field says, and
+/// shared inbound state (classify, onto, todo, split) carries it, whatever the input's field says, and
 /// every other key is as it was.
 #[test]
 fn no_judge_state_carries_restricted_models() {
-    let directive = crate::pack::by_name("directive.v3").unwrap();
+    let classify = crate::pack::by_name("classify.v6").unwrap();
     for r in [RestrictedModels::Allowed, RestrictedModels::NotAllowed] {
         let mut f = facts();
         f.restricted_models = r;
@@ -253,7 +253,7 @@ fn no_judge_state_carries_restricted_models() {
         );
         assert_eq!(keys(&route), ROUTE_STATE_KEYS);
         let shared = crate::builders::prepare(
-            &directive,
+            &classify,
             &crate::builders::Input::Inbound(i.clone()),
             &NoScrub,
         )

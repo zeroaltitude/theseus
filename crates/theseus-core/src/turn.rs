@@ -217,8 +217,6 @@ pub struct TurnRunner {
     pub pass: Arc<crate::memory_pass::MemoryPass>,
     /// The ontology's snapshot (theseus-8kk.1), built after serving.
     pub ontology: crate::ontology::Board,
-    /// The owner's standing records (theseus-a7vi), in memory.
-    pub standing: crate::standing::Board,
     /// Which messages were noted, and marked, as the owner's own words.
     pub own_words: crate::owner_words::OwnWords,
     /// Personas' last-seen state and sessions' own choices (theseus-slvl.2).

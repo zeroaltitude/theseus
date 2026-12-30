@@ -70,10 +70,6 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("security.v6", include_str!("../packs/security.v6.toml")),
     // v6 since issue 101, part 2: the conversation so far is `here`, this place's own exchanges.
     ("classify.v6", include_str!("../packs/classify.v6.toml")),
-    // v2 stays for its stored judgments; v3 is capture's since issue 101 (a question is no standing record, the act
-    // bar at 0.75).
-    ("directive.v2", include_str!("../packs/directive.v2.toml")),
-    ("directive.v3", include_str!("../packs/directive.v3.toml")),
     ("rerank.v1", include_str!("../packs/rerank.v1.toml")),
     // v22 since issue 131, part 3: route.v21 (the reply's shape, `tools` and `history`, beside `model`) with the
     // trivial and quick turns (a greeting, a thank-you, a remark that asks for nothing, a one-line answer, needing no
@@ -184,6 +180,9 @@ pub const RETIRED: &[&str] = &[
     "content.v3",
     "security.v1",
     "directive.v1",
+    // Capture's: nothing is kept of what the owner's words order since build 315.
+    "directive.v2",
+    "directive.v3",
     "role.v1",
     "continue.v1",
     // The cross-thread recall judge (theseus-98bz.10): no turn asks it since the cross step went (XD3).
@@ -350,6 +349,14 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     (
         "directive.v1",
         include_str!("../packs/retired/directive.v1.toml"),
+    ),
+    (
+        "directive.v2",
+        include_str!("../packs/retired/directive.v2.toml"),
+    ),
+    (
+        "directive.v3",
+        include_str!("../packs/retired/directive.v3.toml"),
     ),
     ("role.v1", include_str!("../packs/retired/role.v1.toml")),
     (

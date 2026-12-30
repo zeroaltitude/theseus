@@ -616,8 +616,6 @@ events! {
     ActionOutputEnd(crate::job_follow::ActionOutputEnd) = notify::ACTION_OUTPUT_END,
     /// The self-improvement switch moved (theseus-pw1q.19).
     SelfChanged(crate::rsi::SelfChanged) = notify::SELF_CHANGED,
-    /// A record kept from the owner's words, or a question about them (theseus-slvl.5).
-    StandingNoticed(crate::standing::StandingNoticed) = notify::STANDING_NOTICED,
     /// A calendar refresh found a change; no content (theseus-jid7t.1).
     CalendarChanged(crate::calendar::CalendarChanged) = notify::CALENDAR_CHANGED,
 }
@@ -645,7 +643,6 @@ impl Event {
             Event::JudgeNoticed(e) => Some(&e.session_id),
             Event::TaskChanged(e) => Some(&e.session_id),
             Event::WakeNoticed(e) => Some(&e.session_id),
-            Event::StandingNoticed(e) => Some(&e.session_id),
             Event::SessionMode(e) => Some(&e.session_id),
             Event::SessionProject(e) => Some(&e.session_id),
             Event::WorkChanged(_)
@@ -703,7 +700,6 @@ impl Event {
             | Event::ActionOutputChunk(_)
             | Event::ActionOutputEnd(_)
             | Event::SelfChanged(_)
-            | Event::StandingNoticed(_)
             | Event::CalendarChanged(_)
             | Event::EventsLost(_) => None,
         }

@@ -254,7 +254,7 @@ pub struct Config {
     /// `[projects]`: long-term work (theseus-n5ui2), `config/projects.rs`.
     #[serde(default)]
     pub projects: ProjectsConfig,
-    /// `[standing]`: what the owner's words become, `config/standing.rs` (theseus-slvl.5).
+    /// `[standing]`: whether a turn is told what a yes did, `config/standing.rs`.
     #[serde(default)]
     pub standing: StandingConfig,
     /// `[threads]`: threads on virtual places (theseus-nhew), `config/threads.rs`.

@@ -90,6 +90,8 @@ const DIGEST: &str =
 const REPLAY: &str = "past turns are no longer replayed at night on cheaper models (issue 176): nothing acted on what it \
                       found. `theseus model replay` still sends one past turn to another model when you ask";
 
+const STANDING: &str = "standing records are retired (build 315): a rule for every conversation is a line of your own \
+                        instruction file, the AGENTS.md in Theseus's state directory; ask Theseus to add it";
 const STALE: &str = "the owner card no longer asks whether a standing record still holds: those records are retired \
                      (build 315)";
 
@@ -198,7 +200,8 @@ pub const RETIRED: &[Retired] = &[
     // The nightly replay of past turns on cheaper models, and the label a judged match became (issue 176).
     r("route_bench", "replay_day_usd", REPLAY),
     r("route_bench", "whole_label_bar", REPLAY),
-    // The owner card's questions about standing records (build 315).
+    // The standing records, and the owner card's questions about them (build 315).
+    r("standing", "capture", STANDING),
     r("card", "stale_per_night", STALE),
 ];
 

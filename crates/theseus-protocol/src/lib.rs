@@ -118,7 +118,6 @@ pub mod signals;
 mod speed;
 pub mod stage;
 pub mod standing;
-pub mod standing_proposals;
 mod status;
 mod submit;
 pub mod surface;
@@ -198,7 +197,6 @@ pub use rewind::{
 pub use sessions::{RetiredReason, SessionLink, SessionRetired, SessionState};
 pub use speed::{Decode, Window, SPEED_MIN_TOKENS};
 pub use standing::*;
-pub use standing_proposals::*;
 pub use status::*;
 pub use submit::{SessionOpenParams, TurnSubmitParams};
 pub use tasks::{TaskDetail, TaskListParams, TaskListResult};

@@ -14,11 +14,6 @@ export const CONFIG_VERBS: readonly VerbDef[] = [
   { id: 'project_trust', label: 'Trust a project’s folder', on, methods: ['project.trust'], posture: 'ask' },
   { id: 'project_untrust', label: 'Stop trusting a project’s folder', on, methods: ['project.untrust'], posture: 'arm' },
   { id: 'project_create', label: 'Start a project', on, methods: ['project.create'], posture: 'ask' },
-  // Standing rules: add one, and answer what Theseus noticed.
-  { id: 'standing_add', label: 'Add a standing rule', on, methods: ['standing.add'], posture: 'ask' },
-  { id: 'standing_keep', label: 'Keep a proposed standing rule', on, methods: ['standing.keep'], posture: 'ask' },
-  { id: 'standing_dismiss', label: 'Dismiss a proposed standing rule', on, methods: ['standing.dismiss'], posture: 'do' },
-  { id: 'standing_answer', label: 'Answer a question about a standing rule', on, methods: ['standing.answer'], posture: 'arm' },
   // The tool servers, the search index, and the pinned models.
   { id: 'mcp_restart', label: 'Restart a tool server', on, methods: ['mcp.restart'], posture: 'ask' },
   { id: 'index_rebuild', label: 'Rebuild the search index', on, methods: ['index.rebuild'], posture: 'ask' },

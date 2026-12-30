@@ -156,8 +156,7 @@ impl Core {
     /// The judgment's `judge.call` row; or, while the judge's sink has not
     /// written it yet (its window is 2 s), the `tool.notified` row of the
     /// notice that names it, which carries its pack and call, so a notice's
-    /// label counts the moment the notice is seen; or the `standing.captured`
-    /// row of the record it kept.
+    /// label counts the moment the notice is seen.
     pub(crate) fn judgment_row(&self, judgment: &str) -> anyhow::Result<LedgerRow> {
         if let Some(r) = self.store.ledger_by_key(judgment)? {
             let row: LedgerRow = r.decode()?;
@@ -170,15 +169,7 @@ impl Core {
         if let Some(r) = self.store.ledger_by_key(&key)? {
             return r.decode();
         }
-        // A record `directive.v3` kept names its judgment and its pack
-        // (theseus-slvl.5): the owner's undo labels it at once.
-        match self
-            .store
-            .ledger_by_key(&crate::capture::captured_key(judgment))?
-        {
-            Some(r) => Ok(r.decode()?),
-            None => anyhow::bail!("no judgment is named {judgment}"),
-        }
+        anyhow::bail!("no judgment is named {judgment}")
     }
 
     /// The pack a judgment was of (`content.v2`), as its row says. A label

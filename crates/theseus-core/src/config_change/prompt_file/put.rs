@@ -161,7 +161,7 @@ pub fn put_file(
         crate::config_change::waiting::FILE_CHECKED,
         crate::config_change::waiting::waiting(tc)
     );
-    crate::config_change::ask(rt, tc, proposal, correlation_id, &said, Needs::Card)?;
+    crate::config_change::ask(tc, proposal, correlation_id, &said, Needs::Card)?;
     Ok((
         said,
         json!({"file": path, "candidate": new_sha, "shown_whole": whole}),

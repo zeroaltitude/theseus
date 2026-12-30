@@ -34,7 +34,6 @@ pub(super) fn of(buttons: &Buttons) -> Vec<Component> {
         Buttons::ContentRemove(s, f) => crate::runtime::content::buttons(s, f),
         Buttons::Defcon(ms) => crate::runtime::defcon::buttons(*ms),
         Buttons::Again(q) => crate::runtime::again_buttons(q),
-        Buttons::Standing(mode, id, wide) => crate::runtime::capture_buttons(mode, id, *wide),
         Buttons::CardQuestion(id) => crate::runtime::card_question::buttons(id),
         Buttons::Plan(id, asks) => crate::runtime::plan_buttons(id, asks),
         Buttons::Sources(session, srcs, offer) => {

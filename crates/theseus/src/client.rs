@@ -310,7 +310,7 @@ pub fn job_session() -> Option<String> {
 /// Operations page's verbs (theseus-5iqf8: a session's model hold, a task's home and its start), and an MCP
 /// server's sign-in and sign-out (issue 55: it keeps a credential the daemon renews unattended), and the
 /// terminal UI's clears (issue 139: a job that could clear rows would hide work from the owner's list).
-pub const OPERATORS: [(&str, &str); 121] = [
+pub const OPERATORS: [(&str, &str); 116] = [
     (method::CONFIG_HISTORY, "theseus config history"),
     (method::MCP_LOGIN_BEGIN, "theseus mcp login"),
     (method::MCP_LOGIN_FINISH, "theseus mcp login"),
@@ -321,8 +321,6 @@ pub const OPERATORS: [(&str, &str); 121] = [
     (method::GOOGLE_REVOKE, "theseus google revoke"),
     (method::VOICE_AUDITION, "theseus persona voice audition"),
     (method::INITIATIVE_RATE, "theseus persona rate"),
-    (method::STANDING_KEEP, "theseus standing keep"),
-    (method::STANDING_DISMISS, "theseus standing dismiss"),
     (method::PERSONA_IMPORT, "theseus persona import"),
     (method::PERSONA_ADD, "theseus persona add"),
     (method::PERSONA_SOUL, "theseus persona soul"),
@@ -397,23 +395,17 @@ pub const OPERATORS: [(&str, &str); 121] = [
     (method::LIST_UNCLEAR, "theseus tui"),
     (method::LIST_KEEP, "theseus tasks --keep"),
     (method::LIST_KEPT, "theseus tasks --keep"),
-    (method::STANDING_ADD, "theseus standing add"),
     (method::PROJECT_TRUST, "theseus project trust"),
     (method::UNDO_ALLOW, "theseus undo allow"),
     (method::PROJECT_UNTRUST, "theseus project untrust"),
     (method::OWN_FILE_ACCEPT, "theseus own-file accept"),
     (method::CARD_PROPOSE, "theseus card propose"),
-    (
-        method::CARD_ANSWER,
-        "theseus card keep|edit|decline|end|scope",
-    ),
+    (method::CARD_ANSWER, "theseus card keep|edit|decline"),
     (method::CARD_DONE, "theseus card done"),
-    (method::STANDING_REVOKE, "theseus standing revoke"),
     (method::TOLD_UNDO, "theseus told undo"),
     (method::GRANTS_END, "theseus grants end"),
     (method::DEFCON_ACK, "theseus defcon ack"),
     (method::DEFCON_LOCK, "theseus defcon lock"),
-    (method::STANDING_ANSWER, "theseus standing answer"),
     (method::SELF_DROP, "theseus self drop"),
     (method::SELF_MOVE, "theseus self move"),
     (method::SELF_RETRY, "theseus self retry"),
@@ -605,22 +597,6 @@ mod tests {
             let e = refuse_in_a_job(m, Some("ses_0000aa1b2c3")).unwrap_err();
             assert!(e.to_string().contains(command), "{e}");
         }
-    }
-
-    /// A job's process cannot write the owner's standing records
-    /// (theseus-a7vi): they ride every prompt of their scope. The list is a
-    /// read, and goes.
-    #[test]
-    fn a_jobs_process_cannot_write_standing_records() {
-        for m in [
-            method::STANDING_ADD,
-            method::STANDING_REVOKE,
-            method::STANDING_ANSWER,
-        ] {
-            let e = refuse_in_a_job(m, Some("ses_0000aa1b2c3")).unwrap_err();
-            assert!(e.to_string().contains("theseus standing"), "{e}");
-        }
-        assert!(refuse_in_a_job(method::STANDING_LIST, Some("ses_0000aa1b2c3")).is_ok());
     }
 
     /// A job's process cannot grant or take back a repository's trust

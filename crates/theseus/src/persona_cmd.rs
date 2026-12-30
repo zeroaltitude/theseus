@@ -129,7 +129,7 @@ pub enum PersonaCmd {
     },
     /// Carry an agent's workspace over as a persona, unchanged: its persona files are copied
     /// byte for byte into the state dir, the persona's soul is pointed at the first, a specialization card is
-    /// drafted for you to read, and the agent's feedback is proposed as standing records. Yours alone.
+    /// drafted for you to read, and the feedback in the agent's notes is listed. Yours alone.
     Import {
         /// The agent's workspace folder (SOUL.md, IDENTITY.md, USER.md, AGENTS.md, MEMORY.md, memory/).
         #[arg(long, value_name = "DIR")]

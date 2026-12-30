@@ -149,7 +149,6 @@ async fn submit(core: &Arc<Core>, sid: &str, input: &str) -> theseus_protocol::R
     let srv = tokio::spawn(core.clone().serve_connection(sr, sw, "test".into()));
     let (cr, mut cw) = tokio::io::split(client);
     let params = TurnSubmitParams {
-        surface: None,
         dir: None,
         carried: false,
         prompt: None,
@@ -169,6 +168,7 @@ async fn submit(core: &Arc<Core>, sid: &str, input: &str) -> theseus_protocol::R
         deadline_secs: None,
         via: None,
         messages: vec![],
+        surface: None,
     };
     let mut line =
         serde_json::to_string(&Request::new(Id::Num(1), method::TURN_SUBMIT, params)).unwrap();

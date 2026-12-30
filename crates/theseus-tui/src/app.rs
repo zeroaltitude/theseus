@@ -22,7 +22,6 @@ use crate::detail::Detail;
 use crate::follow::Follow;
 use crate::notice::{Delivery, Notices};
 use crate::selfview::SelfView;
-use crate::standing::{self, Standing};
 use theseus_client::seen::{self, Seen};
 use theseus_protocol::notices::{self, Viewer};
 use theseus_protocol::work::ask;
@@ -77,9 +76,6 @@ pub enum Purpose {
     Health,
     /// `self.log`, for the self view (theseus-pw1q.19).
     SelfLog,
-    /// `standing.list` for the session in focus on this surface, for the
-    /// header's pill and the list `p` opens (theseus-slvl.4).
-    Standing(String),
     /// `work.digest`: what happened since the operator last looked (theseus-qkoi3).
     Digest,
     /// `work.look`: the operator was shown the board here (issue 46).
@@ -201,8 +197,6 @@ pub enum Mode {
     Help,
     /// `l`: what Theseus changed about itself (theseus-pw1q.19).
     SelfView,
-    /// `p`: the standing records that hold in the session in focus.
-    Standing,
     /// `H`: the Horizon section has the keys (theseus-nuhsz).
     Horizon,
 }
@@ -272,8 +266,6 @@ pub struct App {
     pub sync_warn: Option<String>,
     /// The self view's last read (theseus-pw1q.19).
     pub selfview: SelfView,
-    /// The standing records that hold in the session in focus here.
-    pub standing: Option<Standing>,
     /// The daemon's own work (theseus-jn17m): the `Theseus` root and its jobs,
     /// from `work.watch` naming `system`, by id, kept by the position rule.
     /// The header says the root collapsed (`⚙ importing 41/120`).
@@ -344,7 +336,6 @@ impl App {
             follow: None,
             follow_generation: 0,
             selfview: SelfView::default(),
-            standing: None,
             system: Default::default(),
             horizon: Default::default(),
         }
@@ -669,7 +660,6 @@ impl App {
         ];
         if let Some(sid) = self.detail.as_ref().map(|d| d.session_id.clone()) {
             out.extend(read_session(&sid));
-            out.push(read_standing(&sid));
         }
         out.extend(self.follow_reconnected());
         if self.mode == Mode::SelfView {
@@ -959,7 +949,6 @@ impl App {
             Purpose::Inspect(sid) => self.inspected(&sid, v),
             Purpose::Clear(what) => self.cleared(&what, v),
             Purpose::Unclear(what) => self.uncleared(&what, v),
-            Purpose::Standing(sid) => self.standing_read(&sid, v),
             Purpose::Health => self.health_read(v),
             Purpose::Kept | Purpose::Keep => self.kept_read(v),
             Purpose::NewTask => self.task_started(v),
@@ -978,15 +967,14 @@ impl App {
     }
 
     /// A turn's answer, at its end (its events said the rest): the sources its
-    /// reply cited (theseus-ejdk), and the standing records, which may have
-    /// changed while the turn ran (theseus-slvl.4).
+    /// reply cited (theseus-ejdk).
     fn submitted(&mut self, sid: &str, v: Value) -> Vec<Effect> {
         if let Ok(r) = serde_json::from_value::<theseus_protocol::TurnSubmitResult>(v) {
             if let Some(d) = self.detail.as_mut().filter(|d| d.session_id == sid) {
                 d.cited(&r.cites);
             }
         }
-        vec![read_standing(sid)]
+        Vec::new()
     }
 
     /// The answer to `execution.dismiss` or `task.retry` (theseus-7zgsm): a
@@ -1035,7 +1023,6 @@ impl App {
                 | Purpose::Health
                 | Purpose::Kept
                 | Purpose::Work
-                | Purpose::Standing(_)
                 | Purpose::Digest
                 | Purpose::Look
         ) {
@@ -1118,7 +1105,6 @@ impl App {
             }
             Purpose::Unfollow => return,
             Purpose::SelfLog => method::SELF_LOG,
-            Purpose::Standing(_) => method::STANDING_LIST,
             Purpose::HorizonAct(_) => "the Horizon section",
             Purpose::Digest => method::WORK_DIGEST,
             Purpose::Look => method::WORK_LOOK,
@@ -1190,8 +1176,6 @@ impl App {
         self.mark_shown();
         self.save_at = Some(self.now_ms + SAVE_AFTER_MS);
         out.extend(read_session(sid));
-        self.standing = None;
-        out.push(read_standing(sid));
         out.extend(self.follow_up());
         out
     }
@@ -1213,7 +1197,7 @@ impl App {
         }
         match self.mode.clone() {
             Mode::Horizon => self.horizon_key(k),
-            Mode::Help | Mode::Standing => {
+            Mode::Help => {
                 self.mode = Mode::Normal;
                 Vec::new()
             }
@@ -1274,32 +1258,6 @@ impl App {
         }
     }
 
-    /// `standing.list`'s answer for `sid`, kept while that session is in focus.
-    fn standing_read(&mut self, sid: &str, v: Value) {
-        if self.detail.as_ref().is_some_and(|d| d.session_id == sid) {
-            self.standing = Standing::read(sid, v);
-        }
-    }
-
-    /// `p`: the standing records of the session in focus, read again.
-    fn standing_key(&mut self) -> Vec<Effect> {
-        let Some(sid) = self.detail.as_ref().map(|d| d.session_id.clone()) else {
-            self.flash = Some((Tag::Dim, "open a session first (enter)".to_string()));
-            return Vec::new();
-        };
-        self.mode = Mode::Standing;
-        vec![read_standing(&sid)]
-    }
-
-    /// The header's pill: the live records that hold in the session in focus.
-    pub fn standing_pill(&self) -> Option<String> {
-        let d = self.detail.as_ref()?;
-        self.standing
-            .as_ref()
-            .filter(|s| s.session == d.session_id)?
-            .pill()
-    }
-
     fn normal_key(&mut self, k: KeyEvent) -> Vec<Effect> {
         self.flash = None;
         // A narrow screen showing a session: the arrows scroll it, and enter
@@ -1322,7 +1280,7 @@ impl App {
                     return out;
                 }
             }
-            KeyCode::Char('p') => return self.parent_key().unwrap_or_else(|| self.standing_key()),
+            KeyCode::Char('p') => return self.parent_key().unwrap_or_default(),
             KeyCode::Char(c @ ('I' | 'P')) => return self.row_key(c),
             KeyCode::Down | KeyCode::Char('j') => self.step(1),
             KeyCode::Up | KeyCode::Char('k') => self.step(-1),
@@ -1839,7 +1797,7 @@ impl App {
             }
             // The self view takes no paste.
             Mode::SelfView | Mode::Drawers => {}
-            Mode::Normal | Mode::Help | Mode::Standing | Mode::Horizon | Mode::Armed(..) => {
+            Mode::Normal | Mode::Help | Mode::Horizon | Mode::Armed(..) => {
                 if let Mode::Armed(arm, _) = self.mode {
                     let not = match arm {
                         Arm::Stop | Arm::StopAll => "not stopped",
@@ -2005,15 +1963,6 @@ fn pasted(text: &str) -> String {
         }
     }
     out
-}
-
-/// `standing.list` for `sid` on this surface (theseus-slvl.4).
-fn read_standing(sid: &str) -> Effect {
-    call(
-        method::STANDING_LIST,
-        standing::params(sid),
-        Purpose::Standing(sid.to_string()),
-    )
 }
 
 pub(crate) fn call(method: &'static str, params: Value, purpose: Purpose) -> Effect {

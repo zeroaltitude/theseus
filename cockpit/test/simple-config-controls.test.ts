@@ -17,7 +17,6 @@ const protocol = readdirSync(join(ROOT, 'crates/theseus-protocol/src')).filter((
 
 const EXPECT: Record<string, string> = {
   project_trust: 'project.trust|ask', project_untrust: 'project.untrust|arm', project_create: 'project.create|ask',
-  standing_add: 'standing.add|ask', standing_keep: 'standing.keep|ask', standing_dismiss: 'standing.dismiss|do', standing_answer: 'standing.answer|arm',
   mcp_restart: 'mcp.restart|ask', index_rebuild: 'index.rebuild|ask', profile_release: 'profile.release|ask', profile_unpin: 'profile.unpin|ask',
   import_erase: 'import.erase|ask', judge_learn: 'judge.learn|ask', judge_backfill: 'judge.backfill|ask',
   persona_preview: 'persona.import|do', persona_import: 'persona.import|ask', persona_set: 'persona.set|do',
@@ -59,7 +58,7 @@ test('each live row that points at the controls tab names a panel that is there,
   const ids = new Set(readFileSync(join(ROOT, 'cockpit/src/simple/config/Controls.tsx'), 'utf8').matchAll(/at\('(\w+)'/g).map((m) => m[1]))
   const called = new Set(CONFIG_VERBS.flatMap((v) => v.methods))
   const rows = LIVE.filter((s) => 'tab' in s.at && s.at.tab === 'controls')
-  assert.equal(rows.length, 11)
+  assert.equal(rows.length, 10)
   for (const s of rows) {
     assert.ok('tab' in s.at && s.at.section && ids.has(s.at.section), s.id)
     for (const m of s.methods) assert.ok(called.has(m), `${s.id}: ${m}`)

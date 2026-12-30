@@ -25,7 +25,7 @@
 //! project's items) is reached by matching his words.**
 //!
 //! ⛔ That is the claim, and it is narrower than "no code path reads his
-//! text": `expect_correction` and `expect_capture` read his words too, but hand
+//! text": `expect_correction` reads his words too, but hands
 //! a hint to Jev rather than acting. The read of the whole turn path for issue 13
 //! found no other place acting on a match of a message's text. The rest of issue
 //! 13's notes for the core are in `docs/design/trust-tools-and-data.md`.

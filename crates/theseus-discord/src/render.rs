@@ -124,11 +124,9 @@ pub enum Buttons {
     SelfNote(Vec<(String, String)>),
     /// The self-halt note's Resume (theseus-6s7ll).
     SelfResume,
-    /// A capture's card (theseus-slvl.5): `(mode, id, everywhere)`, a kept record's Undo or an ask's keep and not.
-    Standing(String, String, bool),
     /// What Theseus changed of his plan (issue 157): the undo's id; and what he is asked about the new ones of it (issue 167).
     Plan(String, Vec<theseus_protocol::help::PlanAsk>),
-    /// A live owner-card question (theseus-6f8t0): `(ask, proposal id)`.
+    /// A live owner-card question (theseus-6f8t0): its proposal's id.
     CardQuestion(String),
     /// A content label's one Remove button, for this `(session, flag)` (theseus-9ymz0).
     ContentRemove(String, String),

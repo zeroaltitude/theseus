@@ -7,7 +7,7 @@
 use super::{Turn, TurnRunner};
 use crate::config::PackMode;
 use crate::judge::inbound::{author_of, place_kind, Inbound, PersonaCtx};
-use crate::node::{AttachmentContent, Body, Node, Origin};
+use crate::node::{AttachmentContent, Body, Node};
 
 impl TurnRunner {
     /// `node` is this turn's input, written; `author` the client that sent
@@ -32,12 +32,6 @@ impl TurnRunner {
         }
         // What the turn's tools are chosen by, with the judge off too.
         if !steered {
-            // The owner's own words that began this turn, for a settings question
-            // of it to put to rest (`capture::settled`): not a report or a wake
-            // the turn read first, not a message steered in.
-            if node.origin == Origin::Operator {
-                self.standing.expected.note_input(t.tc.turn_id, &node.id);
-            }
             t.route.ask = crate::scrub::safe::head(text, crate::tools_defer::want::ASK_CHARS)
                 .0
                 .to_string();
@@ -73,15 +67,6 @@ impl TurnRunner {
         let images = attachments
             .iter()
             .any(|a| matches!(a.content, AttachmentContent::Image { .. }));
-        // The owner's own words, in a place only the owner writes in: the
-        // note `turn.submit` made is spent either way (theseus-slvl.5). A
-        // message the router judged early (thread-route) asked `directive.v3`
-        // in that call, by the same rule (`Core::capture_wanted`).
-        let noted = self.standing.expected.take(t.tc.session_id, text);
-        let capture = noted
-            && self.cfg.standing.capture
-            && t.tc.task.is_none()
-            && crate::owner_words::owner_alone(class, place.as_deref());
         // What he mentions as something of his own to do (issue 167): wherever it is he himself.
         let todo = self.own_words.take_his(t.tc.session_id, text) && t.tc.task.is_none();
         // The owner's correction by a press or a reaction (theseus-q31l): it
@@ -90,37 +75,33 @@ impl TurnRunner {
         if !steered && !crate::judge::inbound::slash_command(text) {
             self.correction_point(t, route == PackMode::Live);
         }
-        let early = self
-            .judge
-            .inbound_early(Inbound {
-                session_id: t.tc.session_id.into(),
-                execution_id: t.tc.execution_id.into(),
-                turn_id: t.tc.turn_id.into(),
-                node_id: node.id.clone(),
-                text: text.clone(),
-                place_kind: place_kind(place.as_deref(), author, class),
-                author: author_of(class).into(),
-                kernel: self.kernel.clone(),
-                route,
-                helpers: !steered && self.offers_helpers(t, route),
-                placed: t.route.steer.is_some(),
-                joined: steered,
-                task: t.tc.task.is_some(),
-                own: super::defer_step::is_self(author),
-                persona: match steered {
-                    true => PersonaCtx::default(),
-                    false => self.persona_asked(t, text, class),
-                },
-                capture,
-                todo,
-                data_names: self.cfg.privacy.data_names(),
-                attachments: attachments.clone(),
-            })
-            .map(|e| (e, None));
+        let early = self.judge.inbound_early(Inbound {
+            session_id: t.tc.session_id.into(),
+            execution_id: t.tc.execution_id.into(),
+            turn_id: t.tc.turn_id.into(),
+            node_id: node.id.clone(),
+            text: text.clone(),
+            place_kind: place_kind(place.as_deref(), author, class),
+            author: author_of(class).into(),
+            kernel: self.kernel.clone(),
+            route,
+            helpers: !steered && self.offers_helpers(t, route),
+            placed: t.route.steer.is_some(),
+            joined: steered,
+            task: t.tc.task.is_some(),
+            own: super::defer_step::is_self(author),
+            persona: match steered {
+                true => PersonaCtx::default(),
+                false => self.persona_asked(t, text, class),
+            },
+            todo,
+            data_names: self.cfg.privacy.data_names(),
+            attachments: attachments.clone(),
+        });
         let mut breaker_open = false;
-        let wait = early.and_then(|(e, said)| {
+        let wait = early.and_then(|e| {
             breaker_open = e.breaker_open;
-            e.adopt(&mut t.trace, said)
+            e.adopt(&mut t.trace)
         });
         if steered {
             return;

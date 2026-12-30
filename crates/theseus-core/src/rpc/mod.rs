@@ -76,7 +76,6 @@ pub(crate) use methods::ledger_tags;
 pub(crate) use spend::AXES as SPEND_AXES;
 mod agenda;
 mod call_groups;
-mod capture;
 mod card;
 mod defcon;
 mod digest;
@@ -137,7 +136,6 @@ mod session_find;
 mod session_profile;
 mod sessions;
 mod standing;
-mod standing_proposals;
 mod stop_all;
 mod task_budget;
 mod task_history;
@@ -339,8 +337,7 @@ pub struct Core {
     pub conns: Arc<crate::conns::Connections>,
     /// The spool's last sweep since the daemon started (theseus-2ij).
     last_sweep: std::sync::Mutex<Option<theseus_protocol::SpoolSweep>>,
-    /// Every owner-card proposal write is serialised here (theseus-kxb8d), as
-    /// `standing::Board` serialises the records' board with its own `writes`.
+    /// Every owner-card proposal write is serialised here (theseus-kxb8d).
     /// Taken by `Core::card_frame` and nowhere else.
     pub(crate) card_writes: std::sync::Mutex<()>,
     /// Serializes the complete persona read/check/file/metadata transaction.
@@ -1002,7 +999,6 @@ impl Core {
             place_rule: Default::default(),
             // Built after serving, by one META scan (theseus-8kk.1).
             ontology: Default::default(),
-            standing: Default::default(),
             own_words: Default::default(),
             persona: Default::default(),
             threads: Default::default(),

@@ -1,10 +1,9 @@
-//! The persona import's facts (theseus-a8n7): the import itself, and the
-//! owner's answer to a proposed standing record. Rows hold ids, counts and
+//! The persona import's fact (theseus-a8n7). A row holds ids, counts and
 //! digests, never the agent's words.
 
 use serde_json::{json, Value};
+use theseus_protocol::LedgerKind;
 use theseus_protocol::NarrativePart::Session;
-use theseus_protocol::{LedgerKind, StandingProposal};
 
 use super::{Fact, Say};
 
@@ -39,34 +38,6 @@ impl Fact for PersonaImported<'_> {
                 self.version,
                 self.files,
                 self.feedback
-            ),
-        );
-    }
-}
-
-/// The owner kept or dismissed a proposal (`standing.proposal_answered`).
-pub struct StandingProposalAnswered<'a> {
-    pub proposal: &'a StandingProposal,
-    pub who: &'a str,
-    pub via: &'a str,
-}
-
-impl Fact for StandingProposalAnswered<'_> {
-    const KIND: Option<LedgerKind> = Some(LedgerKind::StandingProposalAnswered);
-
-    fn row(&self) -> Value {
-        let p = self.proposal;
-        json!({"id": p.id, "persona": p.persona, "kind": p.kind.name(), "answer": p.state,
-               "record": p.record, "who": self.who, "via": self.via})
-    }
-
-    fn narrate(&self, say: &mut Say<'_>) {
-        let p = self.proposal;
-        say.line(
-            Session,
-            format!(
-                "Standing: {} {} the proposal {} for persona {}.",
-                self.who, p.state, p.id, p.persona
             ),
         );
     }

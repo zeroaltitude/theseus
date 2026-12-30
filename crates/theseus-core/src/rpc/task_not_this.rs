@@ -18,13 +18,27 @@ use theseus_protocol::{error_code, method};
 
 use super::confirms::Act;
 use super::server::{parse, reply, Conn, RpcFailure};
-use super::standing::failure;
 use super::Core;
-use crate::approval::Answerer;
+use crate::approval::{Answerer, Refusal};
 use crate::ledger::LedgerRow;
 
 /// How many of the ledger's newest rows are read for the task's offer.
 const OFFER_SCAN: usize = 2_000;
+
+/// A refusal on the wire is `REFUSED`, with its reason.
+fn failure(e: anyhow::Error) -> RpcFailure {
+    match e.downcast::<Refusal>() {
+        Ok(r) => RpcFailure {
+            code: error_code::REFUSED,
+            message: format!(
+                "\"not this\" from {} does not count: {}. The task goes on.",
+                r.who, r.why
+            ),
+            data: json!({"who": r.who, "via": r.via, "why": r.why}),
+        },
+        Err(e) => RpcFailure::invalid(e),
+    }
+}
 
 impl Core {
     /// `task.cancel` and `task.not_this`: the two that stop a task.

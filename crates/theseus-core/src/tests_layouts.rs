@@ -905,8 +905,7 @@ fn a_format_28_store_opens_with_no_standing_records_and_takes_them() {
         .unwrap()
         .unwrap();
     assert!(read.manifest.standing.is_empty());
-    let board = crate::standing::Board::default();
-    assert!(board.all(&store).unwrap().is_empty());
+    assert!(crate::standing::read_all(&store).unwrap().is_empty());
     let r = theseus_protocol::StandingRecord {
         id: "std_00000028".into(),
         kind: theseus_protocol::StandingKind::Order,
@@ -917,9 +916,7 @@ fn a_format_28_store_opens_with_no_standing_records_and_takes_them() {
         source: "the CLI".into(),
         ends: None,
     };
-    board
-        .write(&store, |_| Ok(vec![r.clone()]), |_, _| Ok(vec![]))
-        .unwrap();
+    put_standing(&store, &r);
     store
         .append(&[theseus_store::NewRecord::json(kinds::LEDGER, None, &"x").unwrap()])
         .unwrap();
@@ -928,10 +925,7 @@ fn a_format_28_store_opens_with_no_standing_records_and_takes_them() {
     assert_eq!(moved["format"], 62);
     drop(store);
     let again = crate::store::Store::open(&path).unwrap();
-    assert_eq!(
-        *crate::standing::Board::default().all(&again).unwrap(),
-        vec![r]
-    );
+    assert_eq!(crate::standing::read_all(&again).unwrap(), vec![r]);
 }
 
 /// A store of format 29, whose ledger holds rows with no chain (theseus-bmkxk):
@@ -1446,6 +1440,13 @@ fn a_format_33_standing_record_reads_and_a_surface_scope_writes_back() {
     assert_eq!(serde_json::from_str::<StandingRecord>(&bytes).unwrap(), new);
 }
 
+/// A standing record as a build that wrote them left it: a META record of its own.
+pub(crate) fn put_standing(store: &crate::store::Store, r: &theseus_protocol::StandingRecord) {
+    let key = crate::standing::key(&r.id);
+    let rec = theseus_store::NewRecord::json(kinds::META, Some(&key), r).unwrap();
+    store.append(&[rec]).unwrap();
+}
+
 /// A store of format 33 that holds a standing record: the build opens it,
 /// reads the record, takes a surface-scoped one, and moves the manifest to 49,
 /// which an older build then refuses.
@@ -1457,27 +1458,22 @@ fn a_format_33_store_with_standing_records_takes_a_surface_scope() {
     {
         let store = crate::store::Store::open(&path).unwrap();
         let old: StandingRecord = serde_json::from_str(STANDING_AT_33).unwrap();
-        crate::standing::Board::default()
-            .write(&store, |_| Ok(vec![old.clone()]), |_, _| Ok(vec![]))
-            .unwrap();
+        put_standing(&store, &old);
     }
     let manifest = path.join("MANIFEST.json");
     std::fs::write(&manifest, r#"{"format": 33, "engine": "redb"}"#).unwrap();
 
     let store = crate::store::Store::open(&path).unwrap();
-    let board = crate::standing::Board::default();
-    assert_eq!(board.all(&store).unwrap().len(), 1);
+    assert_eq!(crate::standing::read_all(&store).unwrap().len(), 1);
     let mut next: StandingRecord = serde_json::from_str(STANDING_AT_33).unwrap();
     next.id = "std_00000332".into();
     next.scope = StandingScope::Surface("terminal".into());
-    board
-        .write(&store, |_| Ok(vec![next.clone()]), |_, _| Ok(vec![]))
-        .unwrap();
+    put_standing(&store, &next);
     let moved: Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     assert_eq!(moved["format"], 62);
     drop(store);
     let again = crate::store::Store::open(&path).unwrap();
-    let all = crate::standing::Board::default().all(&again).unwrap();
+    let all = crate::standing::read_all(&again).unwrap();
     assert_eq!(all.len(), 2);
     assert!(all
         .iter()

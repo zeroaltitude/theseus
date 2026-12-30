@@ -306,7 +306,7 @@ pub fn put(
          card. You are told when it is settled.\n{}",
         crate::config_change::waiting::waiting(tc)
     );
-    crate::config_change::ask(rt, tc, proposal, correlation_id, &said, Needs::Card)?;
+    crate::config_change::ask(tc, proposal, correlation_id, &said, Needs::Card)?;
     Ok((
         said,
         json!({"file": path, "digest": digest, "shown_whole": whole}),

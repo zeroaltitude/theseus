@@ -73,7 +73,6 @@ impl Rig {
                 "classify.v6",
                 "split.v1",
                 "route.v24",
-                "directive.v3",
                 "onto.v2",
                 "content.v5",
             ] {
@@ -167,7 +166,6 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "effort.v3: live",
             "work.v1: live",
             "focus.v1: live",
-            "directive.v3: off (by the config; on the ladder: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md)))",
             "onto.v2: off",
             // The sweep's merge and split packs, live from their landing (theseus-nzzz4).
             "same_thing.v1: live",
@@ -207,7 +205,7 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "about_owner.v1: live",
         ])
     );
-    assert_eq!(rig.rows("pack.mode").len(), 4, "one adoption row each");
+    assert_eq!(rig.rows("pack.mode").len(), 3, "one adoption row each");
     assert!(rig.rows("judge.call").is_empty());
     rig.stop(d);
 }
@@ -405,8 +403,8 @@ fn the_ladder_moves_over_the_socket_and_an_old_max_mode_turns_it_off_after_a_res
     assert_eq!(moved(&rig), 1, "the approved card wrote its mode");
     let rows = rig.rows("pack.mode").len();
     assert_eq!(
-        rows, 6,
-        "the four live packs' adoptions, the canary, and the approved card"
+        rows, 5,
+        "the three live packs' adoptions, the canary, and the approved card"
     );
     rig.stop(d);
     let path = rig.path("config.toml");

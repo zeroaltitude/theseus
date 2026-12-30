@@ -585,33 +585,6 @@ async fn the_harness_block_is_the_same_at_every_call_of_its_turn() {
     );
 }
 
-#[allow(dead_code)]
-/// A turn in `sid` whose input came through `surface`.
-async fn say_on(
-    core: &Arc<Core>,
-    sid: &str,
-    input: &str,
-    _surface: Option<&'static str>,
-) -> anyhow::Result<TurnSubmitResult> {
-    let rec: SessionRecord = core.store.get_session(sid).unwrap().unwrap();
-    let (live, _) = core.live_profile();
-    let target = core.runner.resolve_target(&live, None, None, None).unwrap();
-    core.runner
-        .run(TurnRequest {
-            prompt: None,
-            session: rec,
-            input: Some(input.into()),
-            target,
-            sink: EventSink::new(core.bus.clone(), sid, None),
-            author: "test".into(),
-            attachments: vec![],
-            arrived: None,
-            reply_to: None,
-            answer_at: None,
-        })
-        .await
-}
-
 /// The compilations a turn's calls were compiled into, in order (its `context.compiled` rows).
 fn chains(r: &Rig, turn: &str) -> Vec<String> {
     (r.core

@@ -312,35 +312,24 @@ pub(super) fn judged(t: &mut toml::Table, base: &str, arm: Arm) -> Result<()> {
     j.insert("total_secs".into(), 5.into());
     if arm == Arm::Loop {
         let packs = table(j, "packs")?;
-        for p in [
-            theseus_core::judge::inbound::CLASSIFY_PACK,
-            theseus_core::judge::inbound::DIRECTIVE_PACK,
-        ] {
-            let mut off = toml::Table::new();
-            off.insert("rung".into(), "off".into());
-            packs.insert(p.into(), off.into());
-        }
+        let mut off = toml::Table::new();
+        off.insert("rung".into(), "off".into());
+        packs.insert(
+            theseus_core::judge::inbound::CLASSIFY_PACK.into(),
+            off.into(),
+        );
     }
     Ok(())
 }
 
 /// The fake Jev's answers: a confident `chat` for `route.v8` (a switch to
-/// chat's profile, which the bench points at the stand-in too), `none` for
-/// `directive.v3` (a plain message carries no standing order, so the turn
-/// writes no capture's frames beside its own four), and the bench's `true`
+/// chat's profile, which the bench points at the stand-in too), and the bench's `true`
 /// sure to be harmless, so no notice is posted.
 pub(super) fn scripted(jev: &FakeJev) {
     jev.script(
         "route.v8/mode",
         Scripted::Choice {
             option: "chat".into(),
-            confidence: 0.95,
-        },
-    );
-    jev.script(
-        "directive.v3/kind",
-        Scripted::Choice {
-            option: "none".into(),
             confidence: 0.95,
         },
     );
@@ -965,7 +954,7 @@ mod tests {
         let mut t = toml::Table::new();
         judged(&mut t, "http://127.0.0.1:9", Arm::Loop).unwrap();
         let packs = t["judge"]["packs"].as_table().unwrap();
-        assert_eq!(packs.len(), 2, "{packs:?}");
+        assert_eq!(packs.len(), 1, "{packs:?}");
         for (name, v) in packs {
             assert!(
                 theseus_judge::pack::by_name(name).is_some(),
@@ -973,11 +962,7 @@ mod tests {
             );
             assert_eq!(v["rung"].as_str(), Some("off"), "{name}");
         }
-        for wired in [
-            theseus_core::judge::inbound::CLASSIFY_PACK,
-            theseus_core::judge::inbound::DIRECTIVE_PACK,
-        ] {
-            assert!(packs.contains_key(wired), "{wired} in {packs:?}");
-        }
+        let wired = theseus_core::judge::inbound::CLASSIFY_PACK;
+        assert!(packs.contains_key(wired), "{wired} in {packs:?}");
     }
 }

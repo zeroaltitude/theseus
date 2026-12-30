@@ -26,7 +26,7 @@ import { TWICE_MS } from './keys'
 import { useOpsUi } from './ui'
 import { ActBtn } from './ActBtn'
 import { EventDetail } from './EventDetail'
-import { Facts, RecordBlock, Section, StandingBlock } from './InspectorSections'
+import { Facts, RecordBlock, Section } from './InspectorSections'
 import { JoinPane } from './JoinPane'
 import { Live } from './Live'
 import { bodyOf, carriedWords, dismissOf, jobFacts, jobStoppable, NONE_KEYS, NONE_WORDS, recordFacts, isEndedRecord, runAgainOf, runningJob, stepView, taskFacts } from './sections'
@@ -269,7 +269,7 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
   )
 }
 
-/** A task's or conversation's sections: facts, Live, the last turns with the composer, Record, Standing. */
+/** A task's or conversation's sections: facts, Live, the last turns with the composer, Record. */
 function Sections({ r, cx, now }: { r: OpsRow; cx: InspectorCx; now: number }) {
   const facts = taskFacts(r, now).filter((l) => l.label !== 'spend')
   const rec = recordFacts(cx.records.find((t) => t.session === r.sessionId), now)
@@ -280,7 +280,6 @@ function Sections({ r, cx, now }: { r: OpsRow; cx: InspectorCx; now: number }) {
       {facts.length > 0 && <Section title="Facts"><Facts lines={facts} /></Section>}
       {r.sessionId && cx.joined !== r.sessionId && <Section title="Transcript" hint={<Link className="text-live" to={`/session/${r.sessionId}`}>open the deck for more</Link>}><JoinPane key={r.sessionId} sessionId={r.sessionId} session={r.session} compact /></Section>}
       {rec && <Section title="Record"><RecordBlock f={rec} /></Section>}
-      {r.sessionId && <Section title="Standing"><StandingBlock sessionId={r.sessionId} /></Section>}
     </>
   )
 }

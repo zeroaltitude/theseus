@@ -469,14 +469,7 @@ pub fn restart(
         "Asked the owner:\n{question}Nothing restarts until they say yes, from a private place."
     );
     // A plain restart changes no setting: its own card, and the card's yes alone.
-    ask(
-        rt,
-        tc,
-        proposal,
-        correlation_id,
-        &said,
-        proof_seam::Needs::Card,
-    )?;
+    ask(tc, proposal, correlation_id, &said, proof_seam::Needs::Card)?;
     Ok((said, json!({})))
 }
 
@@ -777,7 +770,7 @@ pub(crate) fn put_using(
         waiting::waiting(tc),
         show::before(base, &settings)
     );
-    ask(rt, tc, proposal, correlation_id, &said, needs)?;
+    ask(tc, proposal, correlation_id, &said, needs)?;
     Ok((
         said,
         json!({"settings": settings.len(), "candidate": digest}),
@@ -835,7 +828,6 @@ fn too_big(settings: &[diff::Setting]) -> Result<usize, String> {
 /// The question, its card, and the record that answers a call run again, in
 /// one frame on the proposing execution.
 pub(crate) fn ask(
-    _rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     proposal: Proposal,
     correlation_id: &str,

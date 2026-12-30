@@ -4439,7 +4439,6 @@ fn submit_params(
     attachments: Vec<theseus_protocol::Attachment>,
 ) -> theseus_protocol::TurnSubmitParams {
     theseus_protocol::TurnSubmitParams {
-        surface: None,
         dir: None,
         carried: false,
         prompt: None,
@@ -4458,6 +4457,7 @@ fn submit_params(
         route_at_ms: None,
         deadline_secs: None,
         via: None,
+        surface: None,
         messages: vec![],
     }
 }

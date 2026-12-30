@@ -2,7 +2,7 @@
 //! turn reads one person's record by name or by id (the role facts, the guidance, the handles, the sessions that
 //! hold them, Jev's open proposals with the evidence lines), a person on the never list answers "held" and nothing
 //! else, a bare first name two people hold answers "two people", an unknown name answers the nearest, and
-//! another person's words are quoted as outside text. The `standing` and `sessions` parts are read here too.
+//! another person's words are quoted as outside text. The `sessions` part is read here too.
 //! Every name is invented.
 
 use serde_json::{json, Value};
@@ -348,30 +348,6 @@ async fn jevs_evidence_is_quoted_as_text_from_outside() {
     assert!(
         by_key.contains("\"Wren: I own the mooring survey\""),
         "{by_key}"
-    );
-}
-
-/// `standing`, as the CLI look reads it: the owner's records and open asks, each text one quoted line.
-#[tokio::test]
-async fn standing_reads_as_the_cli_look_does() {
-    let r = rig();
-    let (_, text, outside) = look(&r, json!({"what": ["standing"]})).await;
-    assert!(text.contains("Standing: no records."), "{text}");
-    assert!(!outside);
-    r.core
-        .standing_add(
-            &theseus_protocol::standing::StandingAddParams {
-                text: "INVENTED-ORDER never touch the \"lamp\" room".into(),
-                ..Default::default()
-            },
-            "the CLI",
-        )
-        .unwrap();
-    let (_, text, _) = look(&r, json!({"what": ["standing"]})).await;
-    assert!(text.contains("Standing records (1;"), "{text}");
-    assert!(
-        text.contains("\"INVENTED-ORDER never touch the 'lamp' room\""),
-        "{text}"
     );
 }
 

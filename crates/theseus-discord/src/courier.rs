@@ -1098,7 +1098,7 @@ impl Lane {
             // (theseus-pw1q.8), a self-join's card or notice (theseus-pw1q.9), a narrower policy for a
             // hand role and the red after its apply (theseus-pw1q.15), and Jev's privacy warning
             // (theseus-gasov), and a home past its size (theseus-jg1eg): the owner's DM alone.
-            // An old seal or link card a store still holds is a plain note: threads are gone.
+            // An old seal, link or standing card a store still holds is a plain note: threads and those records are gone.
             "jev_notice" | "jev_paused" | "spend_ceiling" | "self_digest" | "retraction"
             | "self_keel" | "seal_card" | "self_join" | "self_narrow" | "self_narrow_red"
             | "initiative" | "standing_card" | "plan_told" | "digest" | "privacy_warning"
@@ -1819,15 +1819,6 @@ impl Lane {
                     body["text"].as_str().unwrap_or("").to_string(),
                     format!("cardq:{}", a.correlation_id),
                     Buttons::CardQuestion(id),
-                )
-            }
-            // What `directive.v3` kept, or asks about (theseus-slvl.5).
-            "standing_card" => {
-                let (mode, id, everywhere) = crate::runtime::capture_card(body);
-                (
-                    body["text"].as_str().unwrap_or("").to_string(),
-                    format!("standing:{}", a.correlation_id),
-                    Buttons::Standing(mode, id, everywhere),
                 )
             }
             // What Theseus changed of his plan in this turn, with Undo (issue 157).

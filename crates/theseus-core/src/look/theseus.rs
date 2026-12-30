@@ -51,7 +51,7 @@ const PARTS: [&str; 4] = ["profiles", "providers", "health", "build"];
 /// (`process.rs`, `journal.rs`), which a call names; and this turn's view (issue 44, `look/view.rs`), which the
 /// look reads with the turn's own presence. The parts that run a program (`process`, `log`) and `view` come last,
 /// in this order, after the words the others give.
-const ASKABLE: [&str; 14] = [
+const ASKABLE: [&str; 13] = [
     "profiles",
     "providers",
     "health",
@@ -59,7 +59,6 @@ const ASKABLE: [&str; 14] = [
     "ontology",
     "proposals",
     "person",
-    "standing",
     "sessions",
     "ledger",
     "spend",
@@ -255,9 +254,9 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
             "health" => health(core),
             "ontology" => ontology(core, ask.matching.as_deref()),
             "proposals" => proposals(core, ask),
-            // The person is read with the turn's lens, by the look itself (`look.rs`); the two lists, with the
+            // The person is read with the turn's lens, by the look itself (`look.rs`); the lists, with the
             // call's input, by `programs`.
-            "person" | "standing" | "sessions" | "ledger" | "spend" => continue,
+            "person" | "sessions" | "ledger" | "spend" => continue,
             _ => build(core),
         };
         out.push_str(&part);
@@ -267,8 +266,8 @@ pub(super) fn words(core: &Core, target: Option<&Target>, parts: &[&str], ask: &
 }
 
 /// The words of the parts that run a program, `process` then `log`, as they are given (after the others' words, as
-/// `view`'s are), and the log's counts; with them the two lists that read the call's own input (`standing`,
-/// `sessions`), first, and whether `sessions` printed a title (text from outside). The journal is asked for on this task and read, cleaned and masked on a
+/// `view`'s are), and the log's counts; with them the list that reads the call's own input (`sessions`),
+/// first, and whether `sessions` printed a title (text from outside). The journal is asked for on this task and read, cleaned and masked on a
 /// blocking thread, with the scrubber and the cuts the call was given. A program that gave no answer is said in
 /// the part's place and costs the call nothing else.
 pub(super) async fn programs(
@@ -281,10 +280,6 @@ pub(super) async fn programs(
     class: PlaceClass,
 ) -> (String, Option<Value>, bool) {
     let mut out = String::new();
-    if parts.contains(&"standing") {
-        out.push_str(&lists::standing(core));
-        out.push('\n');
-    }
     let mut outside = false;
     if parts.contains(&"sessions") {
         let (said, titled) = lists::sessions(core, lists::before_of(input));
@@ -697,7 +692,7 @@ pub(super) fn schema() -> Value {
         "properties": {
             "what": {
                 "type": "array",
-                "description": "Parts: profiles, providers, health, build, ontology, proposals, person (alone; name or id), standing, sessions (before), process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context), ledger (kind or family `action.`; by kind|tool|day; id jdg_ opens), spend (by day|place|session|model|person|topic). Omit: profiles, providers, health, build.",
+                "description": "Parts: profiles, providers, health, build, ontology, proposals, person (alone; name or id), sessions (before), process (the daemon's pid, uptime, memory, binary, unit), log (its journal), view (this turn's context), ledger (kind or family `action.`; by kind|tool|day; id jdg_ opens), spend (by day|place|session|model|person|topic). Omit: profiles, providers, health, build.",
                 "items": {"type": "string", "enum": ASKABLE}
             },
             "limit": {

@@ -1433,7 +1433,6 @@ fn warm_after_serving(core: &Arc<Core>) {
     // DEFCON (issue 87): its cache, by one META read, so the footer says its level from the first reply; then its
     // tender (the window's signal rows, the floor, the judge, decay and the ledger walk), two seconds on.
     core.defcon_after_serving();
-    core.warm_standing();
     core.warm_forecasts();
     core.warm_persona();
     core.warm_threads();
