@@ -15,7 +15,8 @@
 //! One that would take it past `[kernel] spend_limit_hard_multiple` times the
 //! line (10 by default, 0 never) is refused before any spend ([`Reserved::Stopped`]: which line, where it stands, what is
 //! left) and writes a `self.budget.stopped` row, once for each branch and
-//! line. The branch is kept as it is. A turn of a `"self"`-principal session
+//! line; the owner is told once for the branch's stop, and once for the day's
+//! however many branches run into it. The branch is kept as it is. A turn of a `"self"`-principal session
 //! reserves its every model call this way (`turn/self_budget_step.rs`); the
 //! per-loop caps (the pack writer's, consolidation's, the replay's) are
 //! unchanged and their spend is not counted here twice: a loop that has its
@@ -27,7 +28,9 @@
 //! day back from the store. A reservation left open by a process that ended
 //! is settled at its worst case, by the first use after the start (a frame
 //! that writes a `self.budget.settled` row for each), never released: money
-//! that may have been spent counts as spent.
+//! that may have been spent counts as spent. A settlement whose frame was not
+//! written stays open at its worst case and is written by the next use, so it
+//! takes room from no later day.
 //!
 //! **Off writes nothing.** With `[self] mode = "off"` every call returns
 //! [`Reserved::Stopped`] with [`Line::Off`] and reads and writes nothing.
@@ -177,7 +180,8 @@ pub(super) struct State {
     day_told: u64,
     branches: BTreeMap<String, BranchAcct>,
     open: BTreeMap<String, Open>,
-    /// The line a reservation with no branch last stopped at.
+    /// The line a reservation with no branch last stopped at, and the day whose
+    /// stop the owner was told of, whichever branch ran into it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped: Option<String>,
 }
@@ -299,10 +303,22 @@ pub(super) fn root_in(store: &Store, mut rec: crate::task_graph::TaskRecord) -> 
     rec.id
 }
 
+/// A step that is over and whose settlement is to be written.
+#[derive(Debug)]
+struct Ended {
+    id: String,
+    branch: Option<String>,
+    spent: Micros,
+    /// The local day it ended on, which its spend is counted on.
+    day: String,
+}
+
 #[derive(Default)]
 struct Inner {
     loaded: bool,
     st: State,
+    /// Settlements whose frame was not written: the next use writes them.
+    unwritten: Vec<Ended>,
 }
 
 /// The self budget: its lines, and the account.
@@ -540,8 +556,9 @@ impl Budget {
         let now = theseus_protocol::now_unix_ms();
         let mut g = self.lock();
         self.load(&mut g, now)?;
+        g.st.roll(&day_of(now));
+        self.write_ended(&mut g, now);
         let st = &mut g.st;
-        st.roll(&day_of(now));
         // The branch's line first, then the day's. Each stops at `times` it.
         let branch_stop = crate::rule_notice::stops_at(self.branch_line, self.times);
         let day_stop = crate::rule_notice::stops_at(self.day_line, self.times);
@@ -567,7 +584,13 @@ impl Budget {
             };
             let seen = st.stopped_at(branch).clone();
             if seen.as_ref() != Some(&key) {
-                *st.stopped_at(branch) = Some(key);
+                let day_seen = st.stopped.clone();
+                // The day has one stop, and every branch runs into the same one.
+                let told = line == Line::Day && day_seen.as_ref() == Some(&key);
+                *st.stopped_at(branch) = Some(key.clone());
+                if line == Line::Day {
+                    st.stopped = Some(key.clone());
+                }
                 let f = BudgetStopped {
                     branch,
                     line: line.name(),
@@ -576,14 +599,21 @@ impl Budget {
                     asked_usd: stopped.asked_usd,
                     kind,
                 };
-                let scope = branch.map_or_else(|| format!("day:{}", st.day), str::to_string);
+                let scope = match (line, branch) {
+                    (Line::Branch, Some(b)) => b.to_string(),
+                    _ => key,
+                };
                 // Told once with the row, in its frame.
                 let row = crate::fact::row(&f, None, None);
                 let written = row
                     .and_then(|r| Ok((r, st.record()?)))
-                    .and_then(|r| self.stopped_frame(&scope, r, &stopped));
+                    .and_then(|(r, account)| match told {
+                        true => self.store.append(&[r, account]).map(|_| ()),
+                        false => self.stopped_frame(&scope, (r, account), &stopped),
+                    });
                 if let Err(e) = written {
                     *st.stopped_at(branch) = seen;
+                    st.stopped = day_seen;
                     return Err(e);
                 }
             }
@@ -675,42 +705,71 @@ impl Budget {
         if !self.on() {
             return Ok(());
         }
-        let actual = usd_to_micros(actual_usd);
         let now = theseus_protocol::now_unix_ms();
         let mut g = self.lock();
         self.load(&mut g, now)?;
-        let st = &mut g.st;
-        let Some(open) = st.open.remove(&r.id) else {
+        g.st.roll(&day_of(now));
+        self.write_ended(&mut g, now);
+        let e = Ended {
+            id: r.id,
+            branch: r.branch,
+            spent: usd_to_micros(actual_usd),
+            day: day_of(now),
+        };
+        let written = self.settle_ended(&mut g.st, &e, now);
+        if written.is_err() {
+            g.unwritten.push(e);
+        }
+        written
+    }
+
+    /// Write the settlements whose own frame was not written. One that fails
+    /// again waits for the next use, its hold still open.
+    fn write_ended(&self, g: &mut Inner, now: u64) {
+        for e in std::mem::take(&mut g.unwritten) {
+            if let Err(why) = self.settle_ended(&mut g.st, &e, now) {
+                tracing::warn!(reservation = %e.id, error = %format!("{why:#}"), "self budget: a settlement is still not written");
+                g.unwritten.push(e);
+            }
+        }
+    }
+
+    /// Settle what a step spent, in one frame with its row. A frame that is not
+    /// written leaves the hold open, at its worst case, which is the safe side.
+    fn settle_ended(&self, st: &mut State, e: &Ended, now: u64) -> Result<()> {
+        let Some(open) = st.open.remove(&e.id) else {
             return Ok(());
         };
-        st.roll(&day_of(now));
-        st.day_spent += actual;
-        if let Some(b) = &r.branch {
+        // One of an earlier day counts to its branch and not to today.
+        let of_today = match e.day == st.day {
+            true => e.spent,
+            false => 0,
+        };
+        st.day_spent += of_today;
+        if let Some(b) = &e.branch {
             let acct = st.branches.entry(b.clone()).or_default();
-            acct.spent += actual;
+            acct.spent += e.spent;
             acct.last_ms = now;
         }
         let f = BudgetSettled {
-            reservation: &r.id,
-            branch: r.branch.as_deref(),
+            reservation: &e.id,
+            branch: e.branch.as_deref(),
             kind: &open.kind,
-            spent_usd: micros_to_usd(actual),
-            released_usd: micros_to_usd(open.micros.saturating_sub(actual)),
+            spent_usd: micros_to_usd(e.spent),
+            released_usd: micros_to_usd(open.micros.saturating_sub(e.spent)),
             recovered: false,
         };
         // Spend past the hold, or a hold of yesterday's, may pass a line here.
-        let mut told = self.tell_over(st, r.branch.as_deref());
+        let mut told = self.tell_over(st, e.branch.as_deref());
         let rows = told.frame(crate::fact::row(&f, None, None), st);
-        if let Err(e) = rows.and_then(|r| self.store.append(&r)) {
-            unmark_over(st, r.branch.as_deref(), &told.over);
-            // The settle's frame failed: the hold stays open, at its worst
-            // case, which is the safe side; a restart settles it.
-            st.open.insert(r.id, open);
-            st.day_spent -= actual;
-            if let Some(acct) = r.branch.as_ref().and_then(|b| st.branches.get_mut(b)) {
-                acct.spent -= actual;
+        if let Err(why) = rows.and_then(|r| self.store.append(&r)) {
+            unmark_over(st, e.branch.as_deref(), &told.over);
+            st.open.insert(e.id.clone(), open);
+            st.day_spent -= of_today;
+            if let Some(acct) = e.branch.as_ref().and_then(|b| st.branches.get_mut(b)) {
+                acct.spent -= e.spent;
             }
-            return Err(e);
+            return Err(why);
         }
         self.posted(&told.posts);
         Ok(())

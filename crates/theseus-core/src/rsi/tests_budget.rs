@@ -427,3 +427,57 @@ fn a_view_before_the_first_use_leaves_another_days_holds_out() {
     let v = b.view().unwrap();
     assert_eq!((v.day_spent_usd, v.branches[0].spent_usd), (0.0, 90.0));
 }
+
+/// The tests' clock at noon of a day, and then of the day after it.
+fn next_day() {
+    theseus_protocol::time::move_clock_to(theseus_protocol::now_unix_ms() + 24 * 3_600_000);
+}
+
+/// A settlement that was not written takes nothing from the days after it: the next use writes it, on the branch and on
+/// the day it ended.
+#[test]
+fn a_settlement_that_was_not_written_holds_no_money_of_a_later_day() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (_d, s) = store();
+    let b = budget(&s, SelfMode::Act, &lines(100.0, 30.0));
+    let r = granted(b.reserve("turn", Some("tsk_a"), 20.0).unwrap());
+    s.fail_plain_frame(|_| true);
+    b.settle(r, 2.0).unwrap_err();
+    // The same day it is written by the next step, at what it cost.
+    let r = granted(b.reserve("turn", Some("tsk_a"), 25.0).unwrap());
+    s.fail_plain_frame(|_| true);
+    b.settle(r, 25.0).unwrap_err();
+    next_day();
+    let r = granted(b.reserve("turn", Some("tsk_b"), 30.0).unwrap());
+    b.settle(r, 30.0).unwrap();
+    let v = b.view().unwrap();
+    assert_eq!(v.day_spent_usd, 30.0, "{v:?}");
+    let a = v.branches.iter().find(|x| x.branch == "tsk_a").unwrap();
+    assert_eq!((a.spent_usd, a.open_usd), (27.0, 0.0), "{v:?}");
+    assert_eq!(rows(&s, "self.budget.settled").len(), 3);
+}
+
+/// The day has one stop: the owner is told once, whichever branches run into it, and after a restart too.
+#[test]
+fn branches_that_run_into_the_days_stop_tell_it_once() {
+    let (r, posts) = told();
+    let new = || {
+        Budget::new(SelfMode::Act, &lines(100.0, 10.0), r.core.store.clone())
+            .stops_at(1)
+            .told_to(r.core.outbox.clone())
+    };
+    let b = new();
+    spend(&b, "tsk_a", 9.0, 9.0);
+    let stops = || posts().iter().filter(|t| t.contains("rule D3")).count();
+    for branch in [Some("tsk_a"), Some("tsk_b"), None] {
+        stopped(b.reserve("turn", branch, 2.0).unwrap());
+        assert_eq!(stops(), 1, "{branch:?}: {:#?}", posts());
+    }
+    stopped(new().reserve("turn", Some("tsk_c"), 2.0).unwrap());
+    assert_eq!(stops(), 1);
+    assert_eq!(
+        rows(&r.core.store, "self.budget.stopped").len(),
+        3,
+        "a row a branch"
+    );
+}
