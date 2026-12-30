@@ -185,9 +185,16 @@ impl JudgeService {
         if need > left {
             // The owner is told once a day (theseus-3i6d1, D9).
             if let Some(core) = self.core() {
-                let limit_usd = core
-                    .runner
-                    .day_stop_usd(core.cfg.ontology.sweep_usd_per_day);
+                let line = usd_to_micros(core.cfg.ontology.sweep_usd_per_day);
+                let stop = core.runner.day_stop(line);
+                let limit_usd = theseus_kernel::micros_to_usd(stop);
+                // The sweep's own word first: its mark outlives a restart, and the rule's does not.
+                core.runner.sweep_heads_up(
+                    crate::sweep_notice::SweepId::Ontology,
+                    line,
+                    stop.saturating_sub(left),
+                    need,
+                );
                 core.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {

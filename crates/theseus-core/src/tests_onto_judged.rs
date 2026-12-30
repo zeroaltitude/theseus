@@ -582,3 +582,35 @@ async fn the_sweep_mark_survives_a_stop() {
     assert_eq!(kept.asked.keys().collect::<Vec<_>>(), [&first]);
     assert!(kept.spent_usd > 0.0, "{kept:?}");
 }
+
+/// The day's stop is told once, a restart and another refusal after it included.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_sweeps_stop_is_told_once_over_a_restart() {
+    let _clock = crate::test_support::pin_mid_period();
+    let r = rig(FakeJev::start().unwrap(), |_| {});
+    crate::tests_day_ceiling::bind_dm(&r.core);
+    plant_pair(&r.core);
+    let line = r.core.runner.cfg.ontology.sweep_usd_per_day;
+    let mark = Mark {
+        day: crate::judge::spend::local_day(fresh()),
+        spent_usd: r.core.runner.day_stop_usd(line) - 1e-6,
+        ..Mark::default()
+    };
+    r.core.store.put_meta(MARK, &mark).unwrap();
+    let refused = |core: Arc<Core>| async move {
+        let mut swept = core.onto_sweep(fresh()).unwrap();
+        core.onto_sweep_judged(fresh(), &mut swept).await.unwrap();
+        told(&core).1
+    };
+    assert_eq!(refused(r.core.clone()).await, 1);
+    let mut p = Parts::for_tests(
+        (*r.core.cfg).clone(),
+        Arc::new(FakeProvider::scripted(texts(1))),
+        r.core.store.clone(),
+    );
+    p.secrets = board();
+    let next = Core::build(p).unwrap();
+    warm(&next);
+    crate::tests_day_ceiling::bind_dm(&next);
+    assert_eq!(refused(next).await, 1, "no second word of it");
+}
