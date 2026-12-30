@@ -23,8 +23,13 @@ fn lines(branch_usd: f64, day_usd: f64) -> SelfBudgetConfig {
     }
 }
 
+/// A budget that stops at its line, for the stop's own mechanics.
 fn budget(store: &Store, mode: SelfMode, cfg: &SelfBudgetConfig) -> Budget {
-    Budget::new(mode, cfg, store.clone())
+    Budget::new(mode, cfg, store.clone()).stops_at(1)
+}
+
+fn ten_times(store: &Store, cfg: &SelfBudgetConfig) -> Budget {
+    Budget::new(SelfMode::Act, cfg, store.clone())
 }
 
 fn granted(r: Reserved) -> Reservation {
@@ -221,4 +226,48 @@ fn the_mode_off_spends_nothing_and_writes_no_row() {
         .get_meta::<crate::rsi::budget::State>(crate::rsi::budget::BUDGET_KEY)
         .unwrap()
         .is_none());
+}
+
+/// A line only tells (the owner: nothing stops on a budget before the 10x
+/// rule): past it the step still goes, one row and notice at the line and one
+/// at each further multiple, and it is refused only past ten times.
+#[test]
+fn a_line_tells_at_each_multiple_and_stops_only_at_ten_times() {
+    let (_dir, st) = store();
+    let b = ten_times(&st, &lines(10.0, 1000.0));
+    spend(&b, "tsk_a", 9.0, 9.0);
+    assert!(rows(&st, "self.budget.over").is_empty());
+    spend(&b, "tsk_a", 2.0, 2.0);
+    spend(&b, "tsk_a", 2.0, 2.0);
+    let over = rows(&st, "self.budget.over");
+    assert_eq!(over.len(), 1, "{over:?}");
+    assert_eq!(
+        (over[0]["line"].as_str(), over[0]["multiple"].as_u64()),
+        (Some("branch"), Some(1))
+    );
+    // $13 spent: $8 more passes twice the line.
+    spend(&b, "tsk_a", 8.0, 8.0);
+    assert_eq!(rows(&st, "self.budget.over").len(), 2);
+    // $21 spent: $79 more is exactly ten times, and a cent past it is not.
+    spend(&b, "tsk_a", 79.0, 79.0);
+    let s = stopped(b.reserve("turn", Some("tsk_a"), 0.01).unwrap());
+    assert_eq!(
+        (s.line, s.line_usd, s.spent_usd),
+        (Line::Branch, 100.0, 100.0)
+    );
+}
+
+/// The day's line tells and stops the same way, across branches.
+#[test]
+fn the_days_line_tells_and_stops_only_at_ten_times() {
+    let (_dir, st) = store();
+    let b = ten_times(&st, &lines(1000.0, 30.0));
+    spend(&b, "tsk_a", 25.0, 25.0);
+    spend(&b, "tsk_b", 10.0, 10.0);
+    let over = rows(&st, "self.budget.over");
+    assert_eq!(over.len(), 1, "{over:?}");
+    assert_eq!(over[0]["line"], "day");
+    spend(&b, "tsk_c", 265.0, 265.0);
+    let s = stopped(b.reserve("backlog", None, 0.01).unwrap());
+    assert_eq!((s.line, s.line_usd), (Line::Day, 300.0));
 }

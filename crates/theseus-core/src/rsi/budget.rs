@@ -8,8 +8,10 @@
 //! **Reserve before spending.** A self loop calls [`Budget::reserve`] with its
 //! worst case before it spends, and [`Budget::settle`] with what it spent
 //! after, so a loop never overruns a line by the cost of its last call. A
-//! reservation that would take either line past its limit is refused before
-//! any spend ([`Reserved::Stopped`]: which line, where it stands, what is
+//! reservation that passes a line is granted, and the owner is told once at
+//! the line and once at each further multiple of it (`self.budget.over`).
+//! One that would take it past `[kernel] spend_limit_hard_multiple` times the
+//! line (10) is refused before any spend ([`Reserved::Stopped`]: which line, where it stands, what is
 //! left) and writes a `self.budget.stopped` row, once for each branch and
 //! line. The branch is kept as it is. A turn of a `"self"`-principal session
 //! reserves its every model call this way (`turn/self_budget_step.rs`); the
@@ -40,7 +42,7 @@ use theseus_protocol::rsi::{SelfBranchSpend, SelfBudgetView, SelfMode};
 use theseus_store::{kinds, NewRecord};
 
 use crate::config::self_improve::SelfBudgetConfig;
-use crate::fact::rsi_budget::{BudgetReserved, BudgetSettled, BudgetStopped};
+use crate::fact::rsi_budget::{BudgetOver, BudgetReserved, BudgetSettled, BudgetStopped};
 use crate::store::Store;
 
 /// The account's META record.
@@ -72,8 +74,10 @@ impl Line {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stopped {
     pub line: Line,
-    /// The line itself, in dollars.
+    /// Where it stopped, in dollars: `times` the line.
     pub line_usd: f64,
+    /// `[kernel] spend_limit_hard_multiple`.
+    pub times: u64,
     /// What the line's account holds, settled and reserved together.
     pub spent_usd: f64,
     /// What is left under the line (never negative).
@@ -88,17 +92,29 @@ impl std::fmt::Display for Stopped {
             Line::Off => f.write_str(
                 "self-improvement is off ([self] mode = \"off\"), so nothing self-directed spends",
             ),
-            l => write!(
-                f,
-                "the self budget's {} line, ${:.2}, stops this: ${:.2} is spent or reserved, \
-                 ${:.2} is left, and the call asked for ${:.2}. The work is kept as it is; \
-                 raising the line is the owner's.",
-                l.name(),
-                self.line_usd,
-                self.spent_usd,
-                self.left_usd,
-                self.asked_usd
-            ),
+            l => {
+                // Past one time the line, the figure is the stop, not the line.
+                match self.times {
+                    1 => write!(
+                        f,
+                        "the self budget's {} line, ${:.2}, stops this",
+                        l.name(),
+                        self.line_usd
+                    )?,
+                    n => write!(
+                        f,
+                        "the self budget stops this at ${:.2}, {n} times its {} line",
+                        self.line_usd,
+                        l.name()
+                    )?,
+                }
+                write!(
+                    f,
+                    ": ${:.2} is spent or reserved, ${:.2} is left, and the call asked for ${:.2}. \
+                     The work is kept as it is; raising the line is the owner's.",
+                    self.spent_usd, self.left_usd, self.asked_usd
+                )
+            }
         }
     }
 }
@@ -139,6 +155,9 @@ struct BranchAcct {
     /// Settled spend.
     spent: Micros,
     last_ms: u64,
+    /// The highest multiple of the line the owner was told of.
+    #[serde(default)]
+    told: u64,
     /// The line this branch last stopped at (the row is written once for it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped: Option<String>,
@@ -151,6 +170,9 @@ pub(super) struct State {
     pub(super) day: String,
     /// The day's settled spend, every branch and every loop together.
     day_spent: Micros,
+    /// The highest multiple of the day's line told today.
+    #[serde(default)]
+    day_told: u64,
     branches: BTreeMap<String, BranchAcct>,
     open: BTreeMap<String, Open>,
     /// The line a reservation with no branch last stopped at.
@@ -163,6 +185,7 @@ impl State {
         if self.day != day {
             self.day = day.to_string();
             self.day_spent = 0;
+            self.day_told = 0;
         }
     }
 
@@ -207,6 +230,47 @@ impl State {
     }
 }
 
+/// A line newly passed, and what was marked before it.
+struct Passed {
+    line: Line,
+    limit: Micros,
+    held: Micros,
+    multiple: u64,
+    was: u64,
+}
+
+/// A granted reservation's frame: its row, a row for each line passed, and the account.
+fn over_rows(
+    reserved: &BudgetReserved<'_>,
+    over: &[Passed],
+    branch: Option<&str>,
+    st: &State,
+) -> Result<Vec<NewRecord>> {
+    let mut rows = vec![crate::fact::row(reserved, None, None)?];
+    for p in over {
+        let o = BudgetOver {
+            branch: branch.filter(|_| p.line == Line::Branch),
+            line: p.line.name(),
+            line_usd: micros_to_usd(p.limit),
+            spent_usd: micros_to_usd(p.held),
+            multiple: p.multiple,
+        };
+        rows.push(crate::fact::row(&o, None, None)?);
+    }
+    rows.push(st.record()?);
+    Ok(rows)
+}
+
+/// The frame was not written: nothing was told.
+fn unmark_over(st: &mut State, branch: Option<&str>, over: &[Passed]) {
+    for p in over {
+        match (p.line, branch.and_then(|b| st.branches.get_mut(b))) {
+            (Line::Branch, Some(acct)) => acct.told = p.was,
+            _ => st.day_told = p.was,
+        }
+    }
+}
+
 fn day_of(ms: u64) -> String {
     crate::judge::spend::local_day(ms)
 }
@@ -239,6 +303,9 @@ pub struct Budget {
     mode: SelfMode,
     branch_line: Micros,
     day_line: Micros,
+    /// A line stops at this many times itself (`[kernel]
+    /// spend_limit_hard_multiple`; 0 never); before that it only tells.
+    times: u64,
     store: Store,
     inner: Mutex<Inner>,
     /// Each session's branch (`None`: not a self session), found once.
@@ -263,12 +330,49 @@ impl Budget {
             mode,
             branch_line: usd_to_micros(cfg.branch_usd),
             day_line: usd_to_micros(cfg.day_usd),
+            times: theseus_kernel::default_hard_multiple(),
             store,
             inner: Mutex::new(Inner::default()),
             sessions: Mutex::new(HashMap::new()),
             principals: Mutex::new(HashMap::new()),
             outbox: None,
         }
+    }
+
+    /// Where a line stops: `times` it.
+    pub fn stops_at(mut self, times: u64) -> Self {
+        self.times = times;
+        self
+    }
+
+    /// The day's stop, in dollars.
+    pub fn day_stop_usd(&self) -> f64 {
+        micros_to_usd(crate::rule_notice::stops_at(self.day_line, self.times))
+    }
+
+    /// The owner is told a line was passed, and that the work goes on.
+    fn told_over(&self, line: Line, branch: Option<&str>, day: &str, limit: Micros, held: Micros) {
+        let Some(o) = &self.outbox else { return };
+        let (what, scope, key) = match (line, branch) {
+            (Line::Branch, Some(b)) => (
+                format!("Self-improvement build {b}"),
+                b,
+                "[self.budget] branch_usd",
+            ),
+            _ => (
+                "Today's self-improvement".to_string(),
+                day,
+                "[self.budget] day_usd",
+            ),
+        };
+        o.notify_over(crate::rule_notice::Over {
+            what: &what,
+            scope,
+            key,
+            line: limit,
+            spent: held,
+            stop: crate::rule_notice::stops_at(limit, self.times),
+        });
     }
 
     /// The owner is told of a first stop (theseus-3i6d1, D2 and D3).
@@ -347,35 +451,28 @@ impl Budget {
     ) -> Result<Reserved> {
         let asked = usd_to_micros(worst_case_usd);
         if !self.on() {
-            return Ok(Reserved::Stopped(Stopped {
-                line: Line::Off,
-                line_usd: 0.0,
-                spent_usd: 0.0,
-                left_usd: 0.0,
-                asked_usd: micros_to_usd(asked),
-            }));
+            return Ok(self.off(asked));
         }
         let now = theseus_protocol::now_unix_ms();
         let mut g = self.lock();
         self.load(&mut g, now)?;
         let st = &mut g.st;
         st.roll(&day_of(now));
-        // The branch's line first, then the day's.
+        // The branch's line first, then the day's. Each stops at `times` it.
+        let branch_stop = crate::rule_notice::stops_at(self.branch_line, self.times);
+        let day_stop = crate::rule_notice::stops_at(self.day_line, self.times);
         let line = branch
-            .map(|b| (Line::Branch, self.branch_line, st.branch_total(b)))
-            .filter(|(_, line, held)| held.saturating_add(asked) > *line)
+            .map(|b| (Line::Branch, branch_stop, st.branch_total(b)))
+            .filter(|(_, stop, held)| held.saturating_add(asked) > *stop)
             .or_else(|| {
                 let held = st.day_spent + st.open_total();
-                (held.saturating_add(asked) > self.day_line).then_some((
-                    Line::Day,
-                    self.day_line,
-                    held,
-                ))
+                (held.saturating_add(asked) > day_stop).then_some((Line::Day, day_stop, held))
             });
         if let Some((line, limit, held)) = line {
             let stopped = Stopped {
                 line,
                 line_usd: micros_to_usd(limit),
+                times: self.times,
                 spent_usd: micros_to_usd(held),
                 left_usd: micros_to_usd(limit.saturating_sub(held)),
                 asked_usd: micros_to_usd(asked),
@@ -434,16 +531,67 @@ impl Budget {
             reserved_usd: micros_to_usd(asked),
             day_usd: micros_to_usd(st.day_spent + st.open_total()),
         };
-        let rows = crate::fact::row(&f, None, None).and_then(|r| Ok([r, st.record()?]));
+        // Each line passed, told once at each multiple of it, in this frame.
+        let over = self.mark_over(st, branch);
+        let rows = over_rows(&f, &over, branch, st);
         if let Err(e) = rows.and_then(|r| self.store.append(&r)) {
             st.open.remove(&id);
+            unmark_over(st, branch, &over);
             return Err(e);
+        }
+        for p in over {
+            self.told_over(p.line, branch, &st.day, p.limit, p.held);
         }
         Ok(Reserved::Granted(Reservation {
             id,
             branch: branch.map(str::to_string),
             micros: asked,
         }))
+    }
+
+    /// The lines `st` has newly passed a multiple of, marked as told.
+    fn mark_over(&self, st: &mut State, branch: Option<&str>) -> Vec<Passed> {
+        let mut over = Vec::new();
+        if let Some(b) = branch {
+            let held = st.branch_total(b);
+            let multiple = held.checked_div(self.branch_line).unwrap_or(0);
+            let acct = st.branches.entry(b.to_string()).or_default();
+            if multiple > acct.told {
+                over.push(Passed {
+                    line: Line::Branch,
+                    limit: self.branch_line,
+                    held,
+                    multiple,
+                    was: acct.told,
+                });
+                acct.told = multiple;
+            }
+        }
+        let held = st.day_spent + st.open_total();
+        let multiple = held.checked_div(self.day_line).unwrap_or(0);
+        if multiple > st.day_told {
+            over.push(Passed {
+                line: Line::Day,
+                limit: self.day_line,
+                held,
+                multiple,
+                was: st.day_told,
+            });
+            st.day_told = multiple;
+        }
+        over
+    }
+
+    /// The mode off: nothing is granted, and nothing is written.
+    fn off(&self, asked: Micros) -> Reserved {
+        Reserved::Stopped(Stopped {
+            line: Line::Off,
+            line_usd: 0.0,
+            times: self.times,
+            spent_usd: 0.0,
+            left_usd: 0.0,
+            asked_usd: micros_to_usd(asked),
+        })
     }
 
     /// Settle a reservation at what the step spent: the spend joins the day

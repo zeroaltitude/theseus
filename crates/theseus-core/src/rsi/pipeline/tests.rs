@@ -400,10 +400,10 @@ async fn the_room_carries_the_load_the_guard_holds_on_and_its_line() {
 async fn the_budgets_day_line_stops_new_starts_and_says_so() {
     let r = rig_with(2, 1.0);
     let b = &r.core.runner.self_budget;
-    let crate::rsi::budget::Reserved::Granted(res) = b.reserve("test", None, 1.0).unwrap() else {
+    let crate::rsi::budget::Reserved::Granted(res) = b.reserve("test", None, 10.0).unwrap() else {
         panic!("the reservation fits the line");
     };
-    b.settle(res, 1.0).unwrap();
+    b.settle(res, 10.0).unwrap();
     let t = r.tick().await;
     assert!(t.started.is_empty(), "{t:?}");
     assert_eq!(t.hold.as_deref(), Some("budget"));
@@ -413,7 +413,7 @@ async fn the_budgets_day_line_stops_new_starts_and_says_so() {
         held[0]["why"]
             .as_str()
             .unwrap()
-            .contains("day line is reached: $1.00 of $1.00"),
+            .contains("day line is reached: $10.00 of $10.00"),
         "{held:?}"
     );
     assert_eq!(r.view().room.hold.as_deref(), Some("budget"));

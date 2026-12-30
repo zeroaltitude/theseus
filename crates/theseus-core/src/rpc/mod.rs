@@ -1012,7 +1012,8 @@ impl Core {
                 &cfg.self_improve.budget,
                 store.clone(),
             )
-            .told_to(outbox.clone()),
+            .told_to(outbox.clone())
+            .stops_at(cfg.kernel.spend_limit_hard_multiple),
             effort_refusals: Default::default(),
             yes_facts: Default::default(),
             exchanges: Default::default(),

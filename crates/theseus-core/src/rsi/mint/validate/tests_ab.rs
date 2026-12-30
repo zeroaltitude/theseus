@@ -133,7 +133,7 @@ fn rig(day: f64) -> (tempfile::TempDir, Budget) {
         branch_usd: 10.0,
         day_usd: day,
     };
-    (dir, Budget::new(SelfMode::Act, &cfg, store))
+    (dir, Budget::new(SelfMode::Act, &cfg, store).stops_at(1))
 }
 
 fn ids(n: usize) -> Vec<String> {

@@ -1310,8 +1310,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `rpc_prefixed`. Tests: `rpc/tests_self.rs`.
   **The self budget** (theseus-pw1q.3; `rsi/budget.rs`): one account for all self-improvement, `[self.budget] branch_usd`
   ($10) and `day_usd` ($30, the local day), the owner's hard keel. `Budget::reserve(kind, branch, worst_usd)` before
-  spending, `settle(reservation, actual)` after; a refusal (`Stopped`: line, spent, left) writes `self.budget.stopped`
-  once per branch and line. The account is one META record (`self.budget`) written with each row's frame; the first use
+  spending, `settle(reservation, actual)` after. A line only tells (`self.budget.over` and a notice, at the line and each
+  further multiple); a refusal (`Stopped`) comes only past `[kernel] spend_limit_hard_multiple` times it, and writes
+  `self.budget.stopped` once per branch and line. The other day lines (sweeps, card, initiative, notes, ladder) work the
+  same way (`rule_notice::stops_at`, `Outbox::notify_over`). The account is one META record (`self.budget`) written with each row's frame; the first use
   after a start settles a hold the old process left open at its worst case. A task session whose record has
   `origin.principal == rsi::SELF_PRINCIPAL` reserves each model call in `turn/self_budget_step.rs` (its branch is the
   root task's id; a failure of class `self_budget` ends the turn with the budget's words); other sessions pay one
