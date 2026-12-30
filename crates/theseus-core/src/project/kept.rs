@@ -272,8 +272,13 @@ fn his_words(what: &str, whole: &str, from: usize) -> String {
     if crate::scrub::holds_unmaskable(&line) {
         return said;
     }
-    let shown = crate::scrub::safe::head_marked(&line, HIS_WORDS_SHOWN);
-    format!("{said}: \u{201c}{shown}\u{201d}")
+    let cut = crate::scrub::safe::head_marked(&line, HIS_WORDS_SHOWN);
+    let shown = format!("{said}: \u{201c}{cut}\u{201d}");
+    // The cut's ellipsis, and the quotes, can end a short value: the excerpt is checked as it is shown.
+    if crate::scrub::holds_unmaskable(&shown) {
+        return said;
+    }
+    shown
 }
 
 /// `2026-12-25`, by the daemon's clock.

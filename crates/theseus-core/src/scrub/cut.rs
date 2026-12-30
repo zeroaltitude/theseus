@@ -76,6 +76,37 @@ pub fn holds_unmaskable(text: &str) -> bool {
     })
 }
 
+/// `text` with every copy of a value [`holds_unmaskable`] finds in it written as `[left out]`: for a message that is sent all
+/// the same, checked whole once it is rendered.
+pub fn leave_unmaskable_out(text: &str) -> String {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for board in SecretBoard::live() {
+        for s in board.states().values() {
+            let SecretState::Ready(v) = s else { continue };
+            let v = v.expose().trim();
+            if v.is_empty() || v.len() >= MIN_VALUE {
+                continue;
+            }
+            // Every start, so that copies that overlap are all taken.
+            let starts = text.char_indices().map(|(at, _)| at);
+            spans.extend(
+                (starts.filter(|&at| text[at..].starts_with(v))).map(|at| (at, at + v.len())),
+            );
+        }
+    }
+    spans.sort_unstable();
+    let (mut out, mut done) = (String::new(), 0);
+    for (from, to) in spans {
+        if from >= done {
+            out.push_str(&text[done..from]);
+            out.push_str("[left out]");
+        }
+        done = done.max(to);
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
 impl Cuts {
     /// Knows the ready values of every [`SecretBoard`] alive in the process,
     /// for a cut with no scrubber at hand (`scrub::safe`); settled only when

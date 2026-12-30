@@ -444,3 +444,70 @@ async fn in_his_chat_a_task_that_quotes_him_takes_his_next_words_with_a_notice()
     assert!(told[0].said().contains(ADDS));
     assert!(told[0].post.is_some(), "told where he speaks");
 }
+
+/// The notice as the list of what changed holds it, and as its message is posted to him.
+fn notice(a: &Asked) -> [String; 2] {
+    let told = a.told()[0].clone();
+    let posted = crate::project::asked::undo_body(&told);
+    let posted = posted["text"].as_str().expect("its text").to_string();
+    [told.said(), posted]
+}
+
+/// The excerpt as it is shown is checked: a value that only the cut's ellipsis completes is not shown.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_short_secret_the_cuts_ellipsis_completes_is_left_out() {
+    let lead: String = "also check the lamps "
+        .repeat(8)
+        .chars()
+        .take(156)
+        .collect();
+    let said = format!("{lead}7306 and then the bollards");
+    let value = "7306\u{2026}";
+    assert!(value.len() < 8, "too short to be masked");
+    let board = crate::secrets::SecretBoard::empty();
+    board.hold("shed_pin", crate::secrets::Secret::new(value.into()));
+    let a = Asked::new().await;
+    a.says(owner(), &said, (&a.run, "adds"), vec![a.call("widens")])
+        .await;
+    assert!(a.task().objective.ends_with(&said), "the change applies");
+    for told in notice(&a) {
+        assert!(!told.contains(value), "{told}");
+        assert!(told.contains("changed by your own words"), "{told}");
+    }
+}
+
+/// The task's title is copied into the notice, and a short value in it is left out of what is posted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_short_secret_in_the_title_is_left_out_of_the_notice() {
+    let a = Asked::new().await;
+    let before = a.task();
+    let value: String = before
+        .title
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let value = before.title.split_whitespace().last().unwrap_or(&value);
+    assert!(value.len() < 8, "too short to be masked: {value}");
+    let board = crate::secrets::SecretBoard::empty();
+    board.hold("shed_pin", crate::secrets::Secret::new(value.into()));
+    let said = "the north quay only.";
+    a.says(owner(), said, (&a.run, "adds"), vec![a.call("widens")])
+        .await;
+    assert!(a.task().objective.ends_with(said), "the change applies");
+    let [_, posted] = notice(&a);
+    assert!(!posted.contains(value), "{posted}");
+    assert!(posted.contains("[left out]"), "{posted}");
+    assert!(posted.contains("changed by your own words"), "{posted}");
+    // The title stands under the notice too, in the question's menu.
+    let mut change = a.told()[0].clone();
+    change.asks = vec![theseus_protocol::help::PlanAsk {
+        task: before.id.clone(),
+        seen: String::new(),
+        title: before.title.clone(),
+        choices: Vec::new(),
+        answered: None,
+    }];
+    let body = crate::project::asked::undo_body(&change);
+    assert!(!body["text"].as_str().unwrap().contains(value), "{body}");
+    assert!(!body["asks"].to_string().contains(value), "{body}");
+}
