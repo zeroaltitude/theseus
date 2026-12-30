@@ -276,7 +276,7 @@ pub fn risk_of(req: &ConfirmRequest) -> &'static str {
 
 /// The clause a rule gives for asking: the text of the reason's last
 /// `— approve (…)`, any `§` reference cut, and no "layer 1:" before a hold's
-/// words (`config_change::hold_words`), which is the gate's name and not the
+/// words (`config_change::outside_words`), which is the gate's name and not the
 /// owner's. None when the owner's own posture
 /// asks (`enforcement = approve`, a `[policy.…]` setting, a tightening) or the
 /// reason says nothing: those need no clause. The one reading of a reason that
@@ -293,7 +293,7 @@ pub fn rule_clause(reason: &str) -> Option<String> {
     let clause =
         clause.trim_matches(|c: char| c == ',' || c == ';' || c == ':' || c.is_whitespace());
     let clause = match clause.strip_prefix("layer 1: ") {
-        Some(said) if crate::config_change::is_hold_words(said) => said,
+        Some(said) if said.contains(crate::config_change::OUTSIDE_HOLD) => said,
         _ => clause,
     };
     let posture = ["enforcement = approve", "[policy.", "tightened by"];
@@ -301,19 +301,9 @@ pub fn rule_clause(reason: &str) -> Option<String> {
         .then(|| clause.to_string())
 }
 
-/// The rule's clause as a card for `req` says it: [`rule_clause`], and for a
-/// held look whose card offers "Approve and clear" (issue 54), without the way
-/// to clear the flag, which that answer does.
+/// The rule's clause as a card for `req` says it: [`rule_clause`].
 pub fn card_clause(req: &ConfirmRequest) -> Option<String> {
-    let clause = rule_clause(&req.reason)?;
-    let clears = req
-        .grant_offer
-        .as_ref()
-        .is_some_and(|o| o.kind == theseus_protocol::grants::KIND_CLEAR);
-    Some(match clears {
-        true => crate::config_change::without_way(&clause).to_string(),
-        false => clause,
-    })
+    rule_clause(&req.reason)
 }
 
 /// Why the gate holds the call, in words: the floor, the rule's own clause,

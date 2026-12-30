@@ -327,7 +327,7 @@ pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
     if name != SHOW {
         return plan;
     }
-    let (outside, _) = super::outside_text(tc);
+    let outside = super::outside_text(tc);
     held(name, outside, plan)
 }
 

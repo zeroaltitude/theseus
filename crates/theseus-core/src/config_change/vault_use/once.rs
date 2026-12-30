@@ -101,7 +101,8 @@ pub(super) fn plan(input: &Value) -> Result<Plan, String> {
 }
 
 /// The gate's hold on the run form, at both `outside` settings: outside text since the owner's
-/// last message, the session's flag, or a turn the owner's own message did not begin.
+/// last message, or a turn the owner's own message did not begin. No label an item carries asks here (build 316):
+/// `item_labels::context::standing_in` lists those in front of the model, for who tells the owner of a key's use.
 pub(crate) fn ask_first(tc: &TurnCtx<'_>, plan: Plan) -> Plan {
     ask_first_for(tc, WHAT, &|_| false, plan)
 }
@@ -121,7 +122,7 @@ pub(crate) fn ask_first_for(
 }
 
 /// Why the run form is put to the owner first, or None: outside text since the owner's own last
-/// message ([`outside_since_owners_message`]), the session's flag, or a turn the owner's own
+/// message ([`outside_since_owners_message`]), or a turn the owner's own
 /// typed input did not begin ([`begun_by_owner`]). Read at the gate, and again when the call
 /// runs (`run`).
 fn hold_reason(tc: &TurnCtx<'_>) -> Option<String> {
@@ -139,9 +140,7 @@ pub(super) fn hold_reason_for(
         Ok(nodes) => outside_since_owners_message(&nodes, skip),
         Err(_) => true,
     };
-    let (_, steered) = crate::config_change::outside_text(tc);
-    let way = crate::config_change::flag_way(tc);
-    crate::config_change::hold_words(what, outside, steered, &way)
+    crate::config_change::outside_words(what, outside)
         .or_else(|| (!begun_by_owner(tc)).then(|| format!("{what}: {NOT_BEGUN}")))
 }
 

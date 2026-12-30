@@ -17,7 +17,7 @@ pub struct Facts<'a> {
     pub settings: &'a [Setting],
     /// The turn has read outside text since the owner's last message.
     pub outside_text: bool,
-    /// And Theseus's own check flagged what it read as trying to steer it.
+    /// An item in the context of this request carries an `injection` label.
     pub steered: bool,
     pub reason: &'a str,
     /// How long a restart waits for a running turn to end, in seconds.
@@ -31,21 +31,19 @@ pub struct Facts<'a> {
     pub used: Option<&'a str>,
 }
 
-/// What a card says of text read from outside: the same words for every card
-/// that has them.
+/// What a card says of text read from outside, and of an item in front of the model that the check says steers: the
+/// same words for every card that has them.
 pub(super) fn care_lines(outside_text: bool, steered: bool) -> String {
-    if !(outside_text || steered) {
-        return String::new();
+    let steer = "Theseus's check says something in front of it for this request seems to be trying to steer it";
+    match (outside_text, steered) {
+        (false, false) => String::new(),
+        (true, _) => format!(
+            "Take care: since your last message this conversation has read text from outside (a page, a search or a \
+             server), so the request may not be only yours.{}\n",
+            if steered { format!(" {steer}.") } else { String::new() }
+        ),
+        (false, true) => format!("Take care: {steer}, so the request may not be only yours.\n"),
     }
-    let mut out = String::from(
-        "Take care: since your last message this conversation has read text from outside (a \
-         page, a search or a server), so the request may not be only yours.",
-    );
-    if steered {
-        out.push_str(" Theseus's check flagged what it read as trying to steer it.");
-    }
-    out.push('\n');
-    out
 }
 
 /// The model's reason on one line, cut at [`REASON_CHARS`], with any character
@@ -127,16 +125,7 @@ pub fn restart_question(f: &RestartFacts<'_>) -> String {
             crate::narrative::count(u64::from(f.waiting), "execution is", "executions are")
         ));
     }
-    if f.outside_text || f.steered {
-        out.push_str(
-            "Take care: since your last message this conversation has read text from outside (a \
-             page, a search or a server), so the request may not be only yours.",
-        );
-        if f.steered {
-            out.push_str(" Theseus's check flagged what it read as trying to steer it.");
-        }
-        out.push('\n');
-    }
+    out.push_str(&care_lines(f.outside_text, f.steered));
     let why = reason_line(f.reason);
     if !why.is_empty() {
         out.push_str(&format!("Theseus's reason, in its own words: \"{why}\"\n"));
@@ -228,16 +217,7 @@ fn lines(f: &Facts<'_>) -> String {
     if let Some(l) = super::press::line(f.settings) {
         out.push_str(&l);
     }
-    if f.outside_text || f.steered {
-        out.push_str(
-            "Take care: since your last message this conversation has read text from outside (a \
-             page, a search or a server), so the request may not be only yours.",
-        );
-        if f.steered {
-            out.push_str(" Theseus's check flagged what it read as trying to steer it.");
-        }
-        out.push('\n');
-    }
+    out.push_str(&care_lines(f.outside_text, f.steered));
     let why = reason_line(f.reason);
     if !why.is_empty() {
         out.push_str(&format!("Theseus's reason, in its own words: \"{why}\"\n"));
@@ -417,5 +397,10 @@ mod tests {
             used: None,
         });
         assert!(q.contains("trying to steer it"), "{q}");
+        let alone = care_lines(false, true);
+        assert!(
+            alone.contains("trying to steer it") && !alone.contains("since your last message"),
+            "{alone}"
+        );
     }
 }

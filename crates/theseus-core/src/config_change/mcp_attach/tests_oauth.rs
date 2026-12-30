@@ -73,6 +73,7 @@ fn card_of(s: &Spec, tried: &Tried) -> String {
         server: &s.wanted,
         tried,
         outside_text: false,
+        steered: false,
         reason: "",
         missing: &[],
         unloaded: &[],

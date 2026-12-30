@@ -27,7 +27,13 @@ conversation.
   fetched. The other three questions are asked of all.
 - **Recall and history.** An item labelled `injection` is not recalled and not shown again by the history tool. History
   searches filter by label (`label:<flag>` touches).
-- **Clearing.** `content.clear {node, flag}`: `theseus content clear NODE FLAG`, or Clear beside the item in the web UI.
+- **A card that goes to the owner anyway** (a settings change, a restart, a vault item, a tool server, an instruction
+  file) says when an item in the context of that very request seems to steer (`config_change::care_of`). The label brings
+  no card of its own. `item_labels::context::standing_in(store, session, turn, flag)` is that list, for any notice that
+  should name the item: the turn's own items, what its view laid whole or as words, the folds that stand for a labelled
+  exchange, and what was recalled. An error is not "none".
+- **Clearing.** `content.clear {node, flag}`: `theseus content clear NODE FLAG`, Clear beside the item in the web UI, or `/trust` for
+  every `injection` of a Discord place's conversation.
   The owner's act alone; it holds for every reader, a fork's too, and teaches the pack that it was wrong.
 - **Listing.** `content.list {session_id}`: the labelled items of one conversation (`theseus content SESSION`, the web
   UI's session page). `node.reach`, `view.show` and the history show an item's labels as before.
@@ -39,6 +45,7 @@ conversation.
 | The label on the conversation, its copy to forks, tasks, retries, routines and to whoever `look.work` gave words to | Gone. A fork holds the same items, with their labels |
 | `injection = "refuse"` and the refusal of a labelled conversation's calls | A retired key, said once at the start |
 | No grouped approvals and no GitHub grant in a labelled conversation | Gone |
+| Asking first before one of Theseus's vault keys is used, or a vault item written, because of the label | Gone; outside text and a turn the owner did not begin still ask |
 | Asking first before a look, a settings read or a profile call because of the label | Gone; outside text still does, at `outside = "ask"` |
 | The hold on changed instruction files of trusted repositories | Gone. Holds left in a store end at the first start, told once (`project_context/let_go.rs`) |
 | A Rex act's card in place of its notice because of the label | Gone; outside text never judged whole still brings the card |

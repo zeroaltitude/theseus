@@ -480,13 +480,6 @@ fn asked_by(tc: &TurnCtx<'_>) -> Value {
     })
 }
 
-/// Whether the turn has read outside text, or is steered by it: one flag for
-/// the card's line.
-fn outside_text(tc: &TurnCtx<'_>) -> bool {
-    let (outside, steered) = super::outside_text(tc);
-    outside || steered
-}
-
 /// What the file and the running board say before anything is tried: the file
 /// as it is, its settings, and where it is.
 struct Ground {
@@ -562,6 +555,7 @@ fn put(
     marker: Value,
 ) -> Result<(String, Value), String> {
     let (base, digest, settings) = candidate;
+    let (outside, steered) = super::care_of(tc);
     let proposal = Proposal {
         tool: ACK.into(),
         args: json!({
@@ -572,7 +566,7 @@ fn put(
             "paths": settings.iter().map(|s| edit::dotted(&s.path)).collect::<Vec<_>>(),
             "restart": restart,
             "reason": reason,
-            "outside_text": outside_text(tc),
+            "outside_text": outside || steered,
             "asked_by": asked_by(tc),
             "mcp": marker,
         }),
@@ -685,12 +679,13 @@ pub async fn attach(
         // An earlier trial's list is not this server's.
         g.board.take_listed(&spec.name);
     }
-    let outside = outside_text(tc);
+    let (outside, steered) = super::care_of(tc);
     let facts = |server| Facts {
         name: &spec.name,
         server,
         tried: &tried,
         outside_text: outside,
+        steered,
         reason: &spec.reason,
         missing: &missing,
         unloaded: &unloaded,
@@ -754,13 +749,15 @@ pub fn detach(
     // loaded by asking stops now.
     let restart = g.board.is_configured(&i.name);
     let reason = super::card::reason_line(i.reason.as_deref().unwrap_or_default());
+    let (outside, steered) = super::care_of(tc);
     let question = card::detach(&card::Detach {
         name: &i.name,
         server: &server,
         tools: &g.board.offered_tools(&i.name),
         restart,
         wait_secs: RESTART_WAIT_SECS,
-        outside_text: outside_text(tc),
+        outside_text: outside,
+        steered,
         reason: &reason,
     });
     let digest = write::keep_candidate(&rt.config_change.state, &candidate)

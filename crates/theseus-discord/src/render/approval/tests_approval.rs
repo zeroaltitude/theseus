@@ -271,23 +271,16 @@ fn a_floor_hold_for_an_argument_says_where_the_look_is() {
 /// 200 characters), with no "layer 1:".
 #[test]
 fn a_held_call_says_its_cause_whole() {
-    use theseus_core::config_change::{flag_way_in, hold_words};
-    let session = "ses_01a1593f784974cf92a4a4666c968b67";
     let what = "hand another model profile a piece of work";
-    for place in [Some("discord:dm:1"), None] {
-        let way = flag_way_in(place, session);
-        for (outside, steered) in [(true, false), (false, true)] {
-            let said = hold_words(what, outside, steered, &way).unwrap();
-            let reason = format!("hand over: profile.run — approve (layer 1: {said})");
-            let c = card(&request(json!({ "reason": reason })), &Route::Here, "");
-            assert!(
-                c.content.contains(&format!("why it asks: {said}\n")),
-                "{}",
-                c.content
-            );
-            assert!(!c.content.contains("layer 1"), "{}", c.content);
-        }
-    }
+    let said = theseus_core::config_change::outside_words(what, true).unwrap();
+    let reason = format!("hand over: profile.run — approve (layer 1: {said})");
+    let c = card(&request(json!({ "reason": reason })), &Route::Here, "");
+    assert!(
+        c.content.contains(&format!("why it asks: {said}\n")),
+        "{}",
+        c.content
+    );
+    assert!(!c.content.contains("layer 1"), "{}", c.content);
 }
 
 /// A held look's card that offers "Approve and clear" (issue 54) says what that answer does in the

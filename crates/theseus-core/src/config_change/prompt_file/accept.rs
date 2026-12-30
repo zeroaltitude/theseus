@@ -243,7 +243,7 @@ pub fn put(
     let after = look.disk.text.clone().unwrap_or_default();
     let (b, a) = (shown::facts(&before), shown::facts(&after));
     let diff = shown::diff(&before, &after);
-    let (outside, steered) = crate::config_change::outside_text(tc);
+    let (outside, steered) = crate::config_change::care_of(tc);
     let path = look.path.display().to_string();
     let (question, whole) = question(&Facts {
         path: &path,
@@ -253,7 +253,7 @@ pub fn put(
         before: &before,
         after: &after,
         cut: look.disk.cut,
-        outside_text: outside || steered,
+        outside_text: outside,
         steered,
         reason,
     });

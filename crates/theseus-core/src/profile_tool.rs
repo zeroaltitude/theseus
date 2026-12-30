@@ -99,7 +99,7 @@ pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
     if !NAMES.contains(&name) {
         return plan;
     }
-    let (outside, _) = outside_text(tc);
+    let outside = outside_text(tc);
     held(name, outside, plan)
 }
 

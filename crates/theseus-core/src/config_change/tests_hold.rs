@@ -1,16 +1,58 @@
-//! A hold's words ([`super::hold_words`]): each cause says itself, the flag names the way to
-//! clear it where the conversation is, and every sentence fits whole in what a card prints.
+//! The hold's words ([`super::outside_words`]), fitting whole in what a card prints; and that no label an item carries
+//! holds a call (build 316): a card that goes to the owner anyway names it as a warning.
 
-use super::{flag_way_in, FLAG_HOLD, OUTSIDE_HOLD};
+use serde_json::json;
 
-const SESSION: &str = "ses_01a1593f784974cf92a4a4666c968b67";
+use super::tests::Rig;
+use super::OUTSIDE_HOLD;
+use crate::content::Flag;
 
-/// The ways to clear the flag a hold can name: in the owner's Discord DM, and anywhere else.
-pub(crate) fn ways() -> [String; 2] {
-    [
-        flag_way_in(Some("discord:dm:1"), SESSION),
-        flag_way_in(None, SESSION),
-    ]
+/// A conversation with an item in front of the model that the check says steers: its first message, labelled after its
+/// own turn. An older build's label on the conversation itself is there too, and says nothing.
+pub(super) async fn with_a_labelled_item(r: &Rig) -> (String, String) {
+    let sid = r.session();
+    r.run_turn(&sid).await;
+    let nodes = r.core.store.session_nodes(&sid).unwrap();
+    let message = (nodes.iter())
+        .find(|(_, n)| matches!(n.body, crate::node::Body::UserMessage { .. }))
+        .map(|(_, n)| n.id.clone())
+        .expect("its message");
+    let kind = crate::content::ItemKind::PersonMessage;
+    let label = crate::content::deterministic::label(
+        Flag::Injection,
+        &message,
+        kind,
+        "someone's message".into(),
+        1,
+    );
+    (r.core.runner.judge).land_deterministic(&sid, vec![(label, 1)]);
+    crate::test_support::label_session(&r.core, &sid, Flag::Injection);
+    let standing = crate::item_labels::standing(&r.core.store, &message, &sid, Flag::Injection);
+    assert!(standing.unwrap().is_some(), "the item is labelled");
+    (sid, message)
+}
+
+/// The card of a change asked for with such an item in the request's context says so, and not once the owner cleared the
+/// label. It says nothing of text read since his last message: there was none.
+#[tokio::test]
+async fn a_settings_card_warns_of_a_labelled_item_in_front_of_the_model() {
+    for cleared in [false, true] {
+        let r = super::tests::rig();
+        let (sid, message) = with_a_labelled_item(&r).await;
+        if cleared {
+            r.core
+                .clear_label(&message, "injection", super::tests_answer::owner_in_dm())
+                .unwrap();
+        }
+        let change = json!({"changes": [{"path": "narrative", "value": true}],
+                            "reason": "the owner asked"});
+        r.turn_with("config_propose", &sid, change).await;
+        let asked = r.asked();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        let card = asked[0].input["question"].as_str().unwrap();
+        assert_eq!(card.contains("trying to steer it"), !cleared, "{card}");
+        assert!(!card.contains("since your last message"), "{card}");
+    }
 }
 
 /// What a card prints of a hold's words: the clause of the reason the gate gives a call held
@@ -18,50 +60,6 @@ pub(crate) fn ways() -> [String; 2] {
 fn printed(name: &str, said: &str) -> String {
     crate::needs_you::rule_clause(&format!("look: {name} — approve (layer 1: {said})"))
         .unwrap_or_default()
-}
-
-/// `name`'s hold, on each pair of causes and each way: a clean turn is not held; outside text
-/// alone says it and when it ends; the flag, alone or with outside text, says it and the way
-/// to clear it, and never the outside sentence; and the card prints each sentence whole, with
-/// no "layer 1:", inside the Discord card's cut at 200 characters.
-pub(crate) fn each_cause_is_said(name: &str, held: impl Fn(bool, bool, &str) -> Option<String>) {
-    for way in ways() {
-        assert_eq!(held(false, false, &way), None, "{name}");
-        let outside = held(true, false, &way).expect(name);
-        assert!(outside.ends_with(&format!(": {OUTSIDE_HOLD}")), "{outside}");
-        assert!(!outside.contains(FLAG_HOLD), "{outside}");
-        for (o, s) in [(false, true), (true, true)] {
-            let flag = held(o, s, &way).expect(name);
-            assert!(
-                flag.ends_with(&format!(": {FLAG_HOLD}: {way}")),
-                "{name} {o} {s}: {flag}"
-            );
-            assert!(!flag.contains("read text from outside"), "{flag}");
-        }
-        for said in [outside, held(false, true, &way).unwrap()] {
-            let card = printed(name, &said);
-            assert_eq!(card, said, "{name}: the card prints the sentence whole");
-            assert!(
-                card.chars().count() <= 200,
-                "{name}: {} characters: {card}",
-                card.chars().count()
-            );
-        }
-    }
-}
-
-/// In the owner's DM the flag is cleared there, by `/trust` or the notice's Remove; anywhere
-/// else by the command, which names the session by its last four characters.
-#[test]
-fn the_way_to_clear_the_flag_is_the_one_that_works_where_the_conversation_is() {
-    let [dm, elsewhere] = ways();
-    assert!(dm.contains("/trust") && dm.contains("Remove"), "{dm}");
-    assert_eq!(elsewhere, "`theseus content remove 8b67 injection`");
-    assert_eq!(
-        flag_way_in(Some("cli:1"), SESSION),
-        elsewhere,
-        "a place with no /trust gets the command"
-    );
 }
 
 /// A clean turn is not held; one that read text from outside is, in words that fit whole in what a card prints.

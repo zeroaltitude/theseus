@@ -29,7 +29,7 @@ use theseus_kernel::{Action, Proposal};
 use theseus_protocol::Plan;
 use theseus_tools::{parse, Backend, Retry, Tool, ToolClass, ToolCtx};
 
-use super::{card, outside_text, proof_seam, wall, ACK};
+use super::{card, care_of, proof_seam, wall, ACK};
 use crate::node::{Node, Origin};
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -267,7 +267,7 @@ pub async fn run(
     // The card is the form the value is given in; it takes no second proof, for a new item or a
     // replaced value alike (the owner, 2026-11-25: "the form to ask for it, yes, the 2fa, no").
     let needs = proof_seam::Needs::Card;
-    let (outside, steered) = outside_text(tc);
+    let (outside, steered) = care_of(tc);
     let q = question(&t, outside, steered, &purpose);
     let proposal = Proposal {
         tool: ACK.into(),

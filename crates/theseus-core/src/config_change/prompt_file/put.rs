@@ -105,7 +105,7 @@ pub fn proposal(core: &Core, a: &Ask<'_>, by: By) -> Result<(Proposal, String, b
         before: &before,
         after: &after,
         diff: &diff,
-        outside_text: by.outside || by.steered,
+        outside_text: by.outside,
         steered: by.steered,
         reason: a.reason,
         preface: a.preface.as_deref(),
@@ -160,7 +160,7 @@ pub fn put_file(
     correlation_id: &str,
     a: Ask<'_>,
 ) -> Result<(String, Value), String> {
-    let (outside, steered) = crate::config_change::outside_text(tc);
+    let (outside, steered) = crate::config_change::care_of(tc);
     let by = By {
         asked_by: json!({
             "session_id": tc.session_id,
