@@ -272,6 +272,31 @@ async fn a_halt_ends_the_writers_turn_and_the_mint() {
     assert_eq!(it.state, theseus_protocol::tasks::TaskState::Failed);
 }
 
+/// A halt that lands after the last look at the switch and before the writer's turn has begun reaches that turn: its model is
+/// never asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_halt_just_before_the_writers_turn_reaches_it() {
+    let base = minting(|m| m.per_night = 1);
+    let model = Arc::new(FakeProvider::default());
+    let parts = Parts::for_tests((*base.cfg).clone(), model.clone(), base.store.clone());
+    let c = Core::build(parts).unwrap();
+    let t = now();
+    seed(&c, &repo(), t, None);
+    let s = c.backlog_night(t).unwrap().started.remove(0);
+    let session = c
+        .store
+        .get_session::<crate::session::SessionRecord>(&s.session_id)
+        .unwrap()
+        .unwrap();
+    let (live, _) = c.live_profile();
+    let target = c.runner.target_for_session(&session, &live).unwrap();
+    c.self_halt(&SelfHaltParams::default(), &Answerer::from("the CLI"))
+        .unwrap();
+    let ended = c.mint_writer_drive(session, target, s.objective).await;
+    assert!(ended.unwrap_err().to_string().contains("halted"));
+    assert_eq!(model.requests().len(), 0);
+}
+
 /// A started mint, ready to validate: its pending record and the core.
 fn started() -> (Arc<Core>, crate::rsi::mint::run::Pending) {
     started_with(crate::scrub::Scrubber::default())

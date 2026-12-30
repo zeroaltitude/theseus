@@ -338,20 +338,34 @@ impl Core {
             .get_session::<crate::session::SessionRecord>(&s.session_id)?
             .ok_or_else(|| anyhow!("session {} is gone", s.session_id))?;
         let target = self.mint_writer_target(&session, pending).await?;
-        let sink = crate::bus::EventSink::new(self.bus.clone(), &session.session_id, None);
         // Choosing the model took its time.
         if let Some(why) = self.mint_halted() {
             bail!(why);
         }
+        self.mint_writer_drive(session, target, s.objective.clone())
+            .await
+    }
+
+    /// The writer's turn, driven to its end or to his halt.
+    pub(crate) async fn mint_writer_drive(
+        &self,
+        session: crate::session::SessionRecord,
+        target: crate::turn::Target,
+        objective: String,
+    ) -> Result<String> {
+        let sink = crate::bus::EventSink::new(self.bus.clone(), &session.session_id, None);
         let execution = session.execution_id.clone();
+        // Before the switch is read below: the stop of a halt found there is
+        // later than this, so it reaches a turn that has not begun.
+        let arrived = Some(std::time::Instant::now());
         let turn = self.runner.run(crate::turn::TurnRequest {
             session,
-            input: Some(s.objective.clone()),
+            input: Some(objective),
             target,
             sink,
             author: "self:mint".into(),
             attachments: vec![],
-            arrived: None,
+            arrived,
             reply_to: None,
             prompt: None,
             answer_at: None,
