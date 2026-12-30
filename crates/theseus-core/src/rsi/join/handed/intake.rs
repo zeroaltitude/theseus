@@ -581,8 +581,12 @@ fn parts_of(
         Ok(said.lines().map(str::to_string).collect())
     };
     let known = who(main)?;
+    let mut names = who(&range)?;
+    // And who makes the merge.
+    let (name, address) = p.identity();
+    names.insert(format!("{name} <{address}>"));
     all.extend(
-        (who(&range)?.into_iter())
+        (names.into_iter())
             .filter(|w| !known.contains(w))
             .map(|w| ("who made its commits".to_string(), w)),
     );

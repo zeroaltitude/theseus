@@ -102,7 +102,7 @@ and no setting brings it back.
   who it is by, every commit's message of a branch that was handed in, an answer, a report, words for another's pull request. Not asked
   about, because it is public already: what a change takes away, what an undo puts back, and what is taken in from somebody else's
   pull request. Nor what code itself writes round it, since nothing of anybody's can stand in it: the merges' own words round a title that
-  was judged, who signs them, the counts in `STATS.md`, and the line a pull request ends with. Long text is asked about in pieces that overlap
+  was judged, the counts in `STATS.md`, and the line a pull request ends with. Long text is asked about in pieces that overlap
   (`private::pieces`, 6 kB each); one that is not clear, or was not judged, keeps all of it here.
 - **Names are background.** The names this install knows (`contribute_known`) that stand in a piece are told Jev beside it, each with
   whose it is and whether the project's own tree says it already. Which are told is chosen by looking for them; what is decided

@@ -274,7 +274,7 @@ async fn one_private_line_deep_in_a_long_change_refuses_all_of_it() {
     let at = told.split("in what is added to rows.txt, lines ").nth(1);
     let mut at = at.expect(&told).split(' ').filter_map(|w| w.parse().ok());
     let (first, last): (usize, usize) = (at.next().unwrap(), at.next().unwrap());
-    assert!(first <= 701 && 701 <= last && last < 1_500, "{told}");
+    assert!(first <= 701 && (701..1_500).contains(&last), "{told}");
     assert!(!told.contains("antibody"), "{told}");
 }
 

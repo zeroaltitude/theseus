@@ -506,6 +506,24 @@ async fn what_cannot_go_on_is_refused_with_the_reason() {
     assert!(kept.is_empty(), "nothing of a refused one is kept: {kept}");
 }
 
+/// The merge is made under this install's own name, which goes to main with it: it is judged with the branch, whoever made that.
+#[tokio::test]
+async fn who_makes_the_merge_is_judged_with_the_branch() {
+    let d = desk();
+    let c = d.builds("reef", &[("sails.txt", "slack\n")]);
+    let mail = |m: &str| git(&d.r.f.place.repo, &["config", "user.email", m]);
+    mail("wren@harbour.org");
+    let e = d.hands_in(d.file("reef", &c, &[])).await.unwrap_err();
+    assert!(
+        e.contains("Jev judged") && !e.contains("wren@harbour.org"),
+        "{e}"
+    );
+    assert!(cards(&d.r.core).is_empty());
+    mail("theseus@example.org");
+    d.hands_in(d.file("reef", &c, &[])).await.unwrap();
+    d.card();
+}
+
 /// Handed in while Jev cannot be asked, it is taken in and kept: the owner is told once and has no card. When Jev is there again his card
 /// comes by itself, or the branch is refused, with the reason in the list that its builder reads.
 #[tokio::test]
