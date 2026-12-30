@@ -964,6 +964,7 @@ impl Core {
         // Builds nothing until its first judgment (FAST).
         let judge = crate::judge::JudgeService::new(
             cfg.judge.clone(),
+            cfg.kernel.spend_limit_hard_multiple,
             store.clone(),
             secrets.clone(),
             tools.scrubber.clone(),

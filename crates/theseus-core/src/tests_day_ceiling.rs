@@ -416,7 +416,7 @@ fn the_judge_skips_its_call_at_the_ceiling() {
         theseus_kernel::TimeZone::UTC,
         clock,
     ));
-    let b = DayBudget::new(1.0);
+    let b = DayBudget::new(1.0, 10);
     let told = Arc::new(AtomicU32::new(0));
     let t = told.clone();
     b.set_ceiling(

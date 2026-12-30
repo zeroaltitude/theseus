@@ -12,8 +12,12 @@
 //! next judgment, never before serving: conservative, and never more than
 //! two blocks' rest (a block's, before blocks were written ahead).
 //!
-//! A judgment that would pass the day's stop ([`HARD_MULTIPLE`]) is skipped and counted, never
+//! Past the limit a judgment is still made, and the owner is told at the limit
+//! and at each multiple of it. One that would pass the day's stop
+//! ([`crate::rule_notice::stops_at`]: `[kernel] spend_limit_hard_multiple`
+//! times the limit, 0 none) is skipped and counted, never
 //! queued, and the first such skip of a day writes one `judge.paused` row.
+//! A limit of 0 judges nothing.
 //! The next local day starts afresh.
 //!
 use std::sync::Mutex;
@@ -32,13 +36,6 @@ pub const META_KEY: &str = "judge.budget";
 /// One block: $0.01.
 pub const BLOCK_MICROS: Micros = 10_000;
 
-/// How many times the limit the day may pass before a judgment is refused:
-/// past it a judgment is still made, and the owner is told at the limit and
-/// at each multiple of it (`1x`, `2x` ... `10x`); past this multiple the
-/// judgment is skipped, as A3/A4's spend limit's hard multiple stops a stuck
-/// loop.
-pub const HARD_MULTIPLE: u64 = 10;
-
 /// What the store keeps of the day.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stored {
@@ -47,6 +44,12 @@ pub struct Stored {
     pub reserved_micros: Micros,
     /// What today's judgments settled (and any rest booked after a crash).
     pub spent_micros: Micros,
+    /// The highest multiple of the limit told today, and the limit it counts:
+    /// a restart does not tell it again. Absent (0) in an older build's record.
+    #[serde(default)]
+    pub told: u64,
+    #[serde(default)]
+    pub told_of_micros: Micros,
 }
 
 #[derive(Debug, Default)]
@@ -58,9 +61,6 @@ struct Day {
     in_flight: Micros,
     /// The day's pause said: nothing more is asked today.
     paused_said: bool,
-    /// The highest multiple of the limit said today (0: none), in memory as
-    /// the pause is: a restart says the multiple again.
-    over: u64,
     calls: u64,
     failed: u64,
     skipped: u64,
@@ -100,6 +100,8 @@ pub enum Said {
         day: String,
         line: Micros,
         multiple: u64,
+        /// Where the day stops; `u64::MAX` never.
+        stop: Micros,
         spent: Micros,
     },
 }
@@ -133,12 +135,13 @@ impl Said {
                 day,
                 line,
                 multiple,
+                stop,
                 spent,
             } => rec.announce(&JudgeOverLine {
                 day,
                 line_micros: *line,
                 multiple: *multiple,
-                stop_micros: line.saturating_mul(HARD_MULTIPLE),
+                stop_micros: *stop,
                 spent_micros: *spent,
             }),
         }
@@ -147,6 +150,9 @@ impl Said {
 
 pub struct DayBudget {
     limit: Micros,
+    /// `[kernel] spend_limit_hard_multiple`: how many times the limit stops
+    /// the day, 0 never.
+    times: u64,
     day: Mutex<Day>,
     /// The daemon's day ceiling (theseus-kp20), above this budget: a
     /// judgment holds on it as it reserves here, and is skipped when it
@@ -173,9 +179,10 @@ pub struct Today {
 }
 
 impl DayBudget {
-    pub fn new(limit_usd: f64) -> Self {
+    pub fn new(limit_usd: f64, times: u64) -> Self {
         Self {
             limit: theseus_judge::price::usd_to_micros(limit_usd),
+            times,
             day: Mutex::default(),
             ceiling: std::sync::OnceLock::new(),
         }
@@ -198,9 +205,9 @@ impl DayBudget {
         self.limit
     }
 
-    /// Where the day stops: [`HARD_MULTIPLE`] times the limit.
+    /// Where the day stops; `u64::MAX` never.
     pub fn hard_cap(&self) -> Micros {
-        self.limit.saturating_mul(HARD_MULTIPLE)
+        crate::rule_notice::stops_at(self.limit, self.times)
     }
 
     /// Which multiple of the limit the day is at with `after` held: 1 at the
@@ -209,6 +216,30 @@ impl DayBudget {
         match self.limit {
             0 => 0,
             c => after / c,
+        }
+    }
+
+    /// The highest multiple of this limit told on the day of `s`.
+    fn told(&self, s: &Stored) -> u64 {
+        match s.told_of_micros == self.limit {
+            true => s.told,
+            false => 0,
+        }
+    }
+
+    /// The frame that told `said` was not written: a multiple in it is still
+    /// to be told.
+    pub fn untold(&self, said: &[Said]) {
+        let mut d = self.lock();
+        for s in said {
+            match s {
+                Said::OverLine { day, multiple, .. }
+                    if *day == d.stored.day && *multiple == d.stored.told =>
+                {
+                    d.stored.told -= 1;
+                }
+                _ => {}
+            }
         }
     }
 
@@ -225,7 +256,7 @@ impl DayBudget {
         if held + need > self.hard_cap() {
             return !d.paused_said;
         }
-        if self.multiple(held + need) > d.over {
+        if self.multiple(held + need) > self.told(&d.stored) {
             return true;
         }
         held + need > d.stored.reserved_micros
@@ -346,7 +377,7 @@ impl DayBudget {
     }
 
     /// At the limit and at each further multiple of it: one row and one
-    /// sentence, and the judgment goes on (the stop is the hard multiple).
+    /// sentence, and the judgment goes on.
     fn say_over_line(
         &self,
         d: &mut Day,
@@ -355,16 +386,17 @@ impl DayBudget {
         said: &mut Vec<Said>,
     ) {
         let multiple = self.multiple(after);
-        if multiple <= d.over {
+        if multiple <= self.told(&d.stored) {
             return;
         }
-        d.over = multiple;
-        let line = self.limit;
+        let (line, stop) = (self.limit, self.hard_cap());
+        d.stored.told = multiple;
+        d.stored.told_of_micros = line;
         let over = JudgeOverLine {
             day: &d.stored.day,
             line_micros: line,
             multiple,
-            stop_micros: self.hard_cap(),
+            stop_micros: stop,
             spent_micros: d.stored.spent_micros,
         };
         if let Ok(r) = crate::fact::row(&over, None, None) {
@@ -373,6 +405,7 @@ impl DayBudget {
                 day: d.stored.day.clone(),
                 line,
                 multiple,
+                stop,
                 spent: d.stored.spent_micros,
             });
         }

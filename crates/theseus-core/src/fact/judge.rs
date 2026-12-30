@@ -216,8 +216,9 @@ impl Fact for JudgePaused<'_> {
 
 /// The judge's day reached its limit, or a further multiple of it, and
 /// judges on: past the limit the owner is told, at the limit and at
-/// each multiple (`1x`, `2x` ... `10x`), and only the stop at ten times it
-/// skips a judgment (`JudgePaused`). Said once per multiple a day.
+/// each multiple (`1x`, `2x` ...), and only the stop (`stop_micros`;
+/// `u64::MAX` none, null in its row) skips a judgment (`JudgePaused`). Said
+/// once per multiple a day.
 pub struct JudgeOverLine<'a> {
     pub day: &'a str,
     pub line_micros: u64,
@@ -231,18 +232,25 @@ impl Fact for JudgeOverLine<'_> {
 
     fn row(&self) -> Value {
         json!({"what": "live", "day": self.day, "line_micros": self.line_micros,
-            "multiple": self.multiple, "stop_micros": self.stop_micros,
+            "multiple": self.multiple,
+            "stop_micros": (self.stop_micros != u64::MAX).then_some(self.stop_micros),
             "spent_micros": self.spent_micros})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
+        let then = match self.stop_micros {
+            u64::MAX => ", and goes on. Nothing stops it by itself.".to_string(),
+            s if self.line_micros.saturating_mul(self.multiple) < s => {
+                format!(", and goes on. It stops at {}.", usd(s))
+            }
+            _ => ". That is where it stops: nothing more fits.".to_string(),
+        };
         say.line(
             NarrativePart::Session,
             format!(
-                "Judging is at {}x its {} limit for today, and goes on. It stops at {}.",
+                "Judging is at {}x its {} limit for today{then}",
                 self.multiple,
-                usd(self.line_micros),
-                usd(self.stop_micros)
+                usd(self.line_micros)
             ),
         );
     }

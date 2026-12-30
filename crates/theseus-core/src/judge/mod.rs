@@ -16,7 +16,7 @@
 //!   `judge.call` row keyed by its id and scoped `judge:<pack id>`, written in
 //!   the sink's batched frames (`sink`), with its state in a blob written
 //!   before the row.
-//! - **Inside the judge's day budget** (`spend`): a judgment past ten times the day's limit is skipped
+//! - **Inside the judge's day budget** (`spend`): a judgment past the day's stop is skipped
 //!   and counted, never queued.
 //! - **At the gate** (step 24, `gate`): the gate's pack, `security.v6` since
 //!   issue 105 (v3's questions and issue 72's labels, `labels`, with their own
@@ -446,11 +446,13 @@ impl JudgeService {
     /// The service, built with the core: nothing read, built, or sent.
     pub fn new(
         cfg: JudgeConfig,
+        // `[kernel] spend_limit_hard_multiple`, which stops its day.
+        times: u64,
         store: Store,
         secrets: Arc<SecretBoard>,
         scrubber: Arc<Scrubber>,
     ) -> Arc<Self> {
-        let budget = DayBudget::new(cfg.limit_usd_per_day);
+        let budget = DayBudget::new(cfg.limit_usd_per_day, times);
         let ladder = ladder::Ladder::new(store.clone());
         Arc::new_cyclic(|me| Self {
             cfg,
@@ -790,6 +792,7 @@ impl JudgeService {
             }
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "judge: the budget's frame was not written");
+                self.budget.untold(said);
                 false
             }
         }

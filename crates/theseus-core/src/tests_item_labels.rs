@@ -507,6 +507,7 @@ async fn past_half_the_day_a_reply_is_refused_and_the_input_is_judged() {
         day: local_day(theseus_protocol::now_unix_ms()),
         reserved_micros: 600_000,
         spent_micros: 600_000,
+        ..Stored::default()
     };
     let seed = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(META_KEY), &day);
     c.store.append(&[seed.unwrap()]).unwrap();
