@@ -5,7 +5,9 @@
 //! a run's context never grows with the runs before it, and its cost is the
 //! routine's month (the execution's own limit), each run carved from what is
 //! left before the month stops ([`Kernel::month_stop`]): under a limit that
-//! notifies the month itself only tells (the core's notice).
+//! notifies the month itself only tells (the core's notice). A run may spend
+//! past its carve there, so each of its calls is held to that stop as well
+//! (`Kernel::hard_stop`).
 //!
 //! - **One frame per fire.** `fire_routines` takes every due, unpaused task wake
 //!   of an execution under its lock and, in one frame: re-arms the series (the

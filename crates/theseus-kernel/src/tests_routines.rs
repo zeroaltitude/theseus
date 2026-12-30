@@ -564,3 +564,81 @@ fn a_months_runs_are_carved_to_the_stop_and_not_to_the_month() {
         assert_eq!(ran, most, "notify {notify}, {times} times");
     }
 }
+
+/// Runs spend all they may, past their carve, until the month stops them: the month ends at its stop and never past it,
+/// whichever run it was, a task of its own and a call cut short included.
+#[test]
+fn a_months_spend_never_passes_its_stop_through_its_last_run() {
+    let stop = 3 * MONTH;
+    for (cut_short, helped) in [(false, false), (true, false), (false, true)] {
+        let w = world_with(KernelConfig {
+            spend_limit_notify: true,
+            spend_hard_multiple: 3,
+            task_depth_limit: 3,
+            ..cfg()
+        });
+        let (e, wake) = routine(&w);
+        let call = |g: &TurnGuard, need: Micros| {
+            let p = proposal(PROVIDER_TOOL);
+            let keep = RetryClass::SafeToRepeat;
+            (w.kernel).plan_and_dispatch(g, &p, keep, None, need, |_| Ok(vec![]))
+        };
+        let settle = |a: Action, outcome: Outcome, cost: Option<Micros>| {
+            let c = completion(&a.correlation_id, outcome, cost);
+            w.kernel.accept_completion(&c).unwrap();
+        };
+        let done = |g: TurnGuard| {
+            let reason = "done".into();
+            w.kernel.end_turn(g, TurnEnd::Complete { reason }).unwrap();
+        };
+        let mut unknown = 0;
+        for n in 0.. {
+            assert!(n < 40, "the month never stopped");
+            // As the core opens one: whole, or not at all.
+            let fired = w.kernel.run_routine_now(&e.id, &wake, |_, due| {
+                anyhow::ensure!(due.available_micros >= RUN, "the month is spent");
+                Ok(run(false))
+            });
+            let Ok(fired) = fired else { break };
+            let run = w.kernel.admit(&fired.task.unwrap().id).unwrap();
+            if cut_short && n == 1 {
+                let a = call(&run, 40_000).unwrap();
+                w.kernel.mark_unknown(&a.correlation_id, "lost").unwrap();
+                unknown = 40_000;
+            }
+            let helper = helped.then(|| {
+                let id = new_id("act");
+                let t = w.kernel.open_task(&run, &id, RUN, None, false, |_| Ok(vec![]));
+                w.kernel.admit(&t.unwrap().task.id).unwrap()
+            });
+            let by = helper.as_ref().unwrap_or(&run);
+            // Off a run's round figure, so that the last one opens with just its carve left.
+            if n == 0 {
+                let a = call(by, 200_000).unwrap();
+                settle(a, Outcome::Succeeded, Some(200_000));
+                helper.into_iter().for_each(&done);
+                done(run);
+                continue;
+            }
+            while let Ok(a) = call(by, 70_000) {
+                settle(a, Outcome::Succeeded, Some(70_000));
+            }
+            // The smallest call is held to it too, and one that is out counts.
+            while let Ok(a) = call(by, 20_000) {
+                let other = call(by, 20_000);
+                settle(a, Outcome::Succeeded, Some(20_000));
+                if let Ok(b) = other {
+                    settle(b, Outcome::Succeeded, Some(20_000));
+                }
+            }
+            let spent = exec(&w, &e.id).budget.spent_micros;
+            assert!(spent + unknown <= stop, "run {n} took the month to {spent}");
+            if let Some(h) = helper {
+                done(h);
+            }
+            done(run);
+        }
+        let spent = exec(&w, &e.id).budget.spent_micros;
+        assert!(spent + unknown > stop - RUN, "stopped early, at {spent}");
+    }
+}
