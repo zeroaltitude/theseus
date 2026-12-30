@@ -347,16 +347,22 @@ const OWN_LOOKS: [&str; 2] = ["proc.list", "host.info"];
 /// labels). It is still asked the other three.
 ///
 /// A result of his that shows marked text carries the mark on (`external`'s rule) and is asked. So is what comes of a
-/// tool server's own (`mcp.`): its words about itself are the server's.
+/// tool server's own (`mcp.`): its words about itself are the server's; and a description of a server's tool, or of a
+/// group that holds one (`tools.describe` says so in its meta; one that does not say is asked).
 pub fn own_words(node: &Node) -> bool {
     let Body::ToolResult {
         tool,
         external: None,
+        meta,
         ..
     } = &node.body
     else {
         return false;
     };
+    use crate::tools_defer::describe;
+    if tool == describe::DESCRIBE {
+        return meta[describe::SERVED].as_bool() == Some(false);
+    }
     OWN_LOOKS.contains(&tool.as_str())
         || (crate::external::source(tool) == Some(crate::external::Source::Theseus)
             && !tool.starts_with("mcp."))
@@ -937,6 +943,16 @@ mod tests {
             assert!(!own_words(&result(tool, None, "x")), "{tool}");
         }
         assert!(!own_words(&Node::user("ses_a", None, "test", "hello")));
+        // A description of his own tool is his; a server's, or one that does not say, is not.
+        let describe = |served: Option<bool>| {
+            let mut n = result(crate::tools_defer::describe::DESCRIBE, None, "x");
+            if let (Body::ToolResult { meta, .. }, Some(s)) = (&mut n.body, served) {
+                *meta = serde_json::json!({ crate::tools_defer::describe::SERVED: s });
+            }
+            own_words(&n)
+        };
+        assert!(describe(Some(false)));
+        assert!(!describe(Some(true)) && !describe(None));
         // His list of his tools is no item, but for what a tool server wrote of its own.
         let list = "Left-out tools matching \"notes\".\n\nfiles: read and write\n  - fs_read: Read a file.\n";
         assert_eq!(item_text(&result("tools.find", None, list)), None);

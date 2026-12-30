@@ -1838,6 +1838,76 @@ async fn an_items_label_shows_in_every_fork_that_holds_the_item() {
     }
 }
 
+/// A label an older build cleared in one of two conversations alone stands in the other alone, the source or the fork.
+/// The owner's clearing now is the item's: it ends the label in both, also when the item's own conversation had cleared
+/// it before.
+#[tokio::test]
+async fn a_label_an_older_build_cleared_in_a_fork_alone_stays_cleared_there() {
+    use crate::content::Flag;
+    for in_the_fork in [true, false] {
+        let r = rig();
+        let (sid, nodes) = three_turns(&r).await;
+        let node = &nodes[1].0;
+        (r.core.runner.judge).land_deterministic(&sid, vec![(label_of(node, Flag::Injection), 1)]);
+        let f = fork(&r.core, &sid, &nodes[3].0).session_id;
+        let (cleared, stands) = match in_the_fork {
+            true => (&f, &sid),
+            false => (&sid, &f),
+        };
+        let mut item = crate::item_labels::read(&r.core.store, node)
+            .unwrap()
+            .unwrap();
+        item.removed.push(crate::item_labels::ItemRemoved {
+            session: cleared.clone(),
+            flag: Flag::Injection,
+            by: "the owner".into(),
+            via: "cli".into(),
+            at_ms: 2,
+        });
+        r.core.store.append(&[item.record().unwrap()]).unwrap();
+        let flags =
+            |id: &str| -> Vec<String> { labelled(&r, id).into_iter().flat_map(|l| l.2).collect() };
+        assert!(
+            flags(cleared).is_empty(),
+            "{in_the_fork}: {:?}",
+            flags(cleared)
+        );
+        assert_eq!(flags(stands), ["injection"], "{in_the_fork}");
+        r.core.clear_label(node, "injection", "the owner").unwrap();
+        assert!(
+            flags(&sid).is_empty() && flags(&f).is_empty(),
+            "{in_the_fork}"
+        );
+        assert!(r.core.clear_label(node, "injection", "the owner").is_err());
+    }
+}
+
+/// A label an older build kept in the conversation's record alone is its item's in a fork made since, which copies no
+/// record of labels.
+#[tokio::test]
+async fn a_label_kept_in_the_sources_record_alone_shows_in_a_new_fork() {
+    use crate::content::Flag;
+    let r = rig();
+    let (sid, nodes) = three_turns(&r).await;
+    let mut flags = crate::content::ContentFlags::default();
+    flags.raise(label_of(&nodes[1].0, Flag::Secret));
+    (r.core.store)
+        .update_session(&sid, |rec| {
+            rec.data = Some(Box::new(flags));
+            Ok(vec![])
+        })
+        .unwrap();
+    let f = fork(&r.core, &sid, &nodes[3].0);
+    for id in [&sid, &f.session_id] {
+        let said = labelled(&r, id);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(
+            (said[0].0.as_str(), said[0].2.as_slice()),
+            (nodes[1].0.as_str(), &["secret".to_string()][..])
+        );
+    }
+}
+
 /// An item whose record does not read is said to be unread in a fork as in its source, never clean: a raised label
 /// with no source, a removal whose session is null, removals of two shapes. A record in the older shape (a removal
 /// that names no session) reads. None of them stops the fork, which copies no label.

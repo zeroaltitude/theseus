@@ -2,17 +2,20 @@
 //! front of the model, and the owner alone was told: the model read on with nothing beside the text. At the next loop
 //! boundary, or at the start of the next turn, one note of the harness names the item.
 //!
-//! - **Once an item**, when its label is first written (`JudgeService::tell_steering`), and only of what came in.
+//! - **Once an item**, when its label is first written (`judge/content.rs`), and only of what came in.
 //! - **Theseus's own words alone**: what kind of item it was, its tool, and of an address only the scheme and the host
 //!   ([`crate::config_change::hold::url_host`]). Nothing of the item's text.
 //! - **It holds nothing.** The note says to read the item as text; every call goes the way it goes without it.
-//! - Kept in memory: a restart between the two loses the note, never the label or the owner's own notice.
+//! - **Owed until it is written.** What is still to be said stands under `steering.<session>`, written in the frame of
+//!   the label ([`owed_with`]) and deleted in the frame of the note, so a restart between the two loses nothing. A label
+//!   the owner cleared meanwhile is not said.
 
 use anyhow::Result;
 
 use super::{Turn, TurnRunner};
 use crate::content::{ItemKind, Label};
 use crate::node::Node;
+use crate::store::Store;
 
 /// Who writes the note.
 pub const NOTE_AUTHOR: &str = "harness:steering";
@@ -65,22 +68,73 @@ pub fn text(labels: &[Label]) -> String {
     )
 }
 
+/// Where what the model is still to be told of `session`'s items stands.
+pub fn owed_key(session: &str) -> String {
+    format!("steering.{session}")
+}
+
+/// The record that adds `fresh` to what is owed in `session`, for the frame that writes those labels; none when there
+/// are none. The caller holds the session's lock.
+pub fn owed_with(
+    store: &Store,
+    session: &str,
+    fresh: &[Label],
+) -> Result<Option<theseus_store::NewRecord>> {
+    if fresh.is_empty() {
+        return Ok(None);
+    }
+    let key = owed_key(session);
+    let mut owed: Vec<Label> = store.get_meta(&key).unwrap_or_default().unwrap_or_default();
+    owed.extend(fresh.iter().cloned());
+    Ok(Some(theseus_store::NewRecord::json(
+        theseus_store::kinds::META,
+        Some(&key),
+        &owed,
+    )?))
+}
+
 impl TurnRunner {
     /// The loop boundary: what the check found since the last one is said to the model, in one note.
-    pub(super) fn steering_in(&self, t: &Turn<'_>) -> Result<()> {
-        let labels = self.judge.steering_of(t.tc.session_id);
-        if labels.is_empty() {
-            return Ok(());
+    pub(super) fn steering_in(t: &Turn<'_>) -> Result<()> {
+        let (store, session) = (t.tc.store, t.tc.session_id);
+        let key = owed_key(session);
+        // One keyed read a loop. One that does not read is passed over: a turn never fails for a note.
+        match store.get_meta::<Vec<Label>>(&key) {
+            Ok(None) => return Ok(()),
+            Ok(Some(_)) => {}
+            Err(e) => {
+                tracing::warn!(session, error = %format!("{e:#}"), "what the model is owed of an item that steers does not read");
+                return Ok(());
+            }
         }
-        let node = Node::relayed(
-            t.tc.session_id,
-            Some(t.tc.turn_id),
-            crate::node::Origin::Harness,
-            NOTE_AUTHOR,
-            &text(&labels),
-        );
-        t.tc.store.append(&[node.record()?])?;
-        t.tc.node_written(&node);
+        let node = store.with_session(session, |_| {
+            let owed: Vec<Label> = store.get_meta(&key)?.unwrap_or_default();
+            // One whose record does not read is said: it is not known to be cleared.
+            let stands = |l: &Label| {
+                let node = l.node.as_deref().unwrap_or_default();
+                let on = crate::item_labels::standing(store, node, session, l.flag);
+                !matches!(on, Ok(None))
+            };
+            let labels: Vec<Label> = owed.into_iter().filter(stands).collect();
+            let mut frame = vec![theseus_store::NewRecord::delete_meta(&key)];
+            let node = (!labels.is_empty()).then(|| {
+                Node::relayed(
+                    session,
+                    Some(t.tc.turn_id),
+                    crate::node::Origin::Harness,
+                    NOTE_AUTHOR,
+                    &text(&labels),
+                )
+            });
+            if let Some(n) = &node {
+                frame.push(n.record()?);
+            }
+            store.append(&frame)?;
+            Ok(node)
+        })?;
+        if let Some(n) = node.flatten() {
+            t.tc.node_written(&n);
+        }
         Ok(())
     }
 }

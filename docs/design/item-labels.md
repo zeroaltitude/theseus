@@ -19,10 +19,12 @@ conversation.
 - **The record.** `labels.<node>` (`item_labels.rs`): what was asked, what was answered, each label raised, and the
   owner's clearings. An ask that failed is `failed`, never clean.
 - **One warning an item.** When something that came in seems to steer, the owner is told once, as an FYI in his notices
-  place (`Core::tell_steering`), and the model is told at its next loop boundary (`turn/steering_step.rs`), by the tool and
-  the host alone, never by a word of the item. Nothing is held, asked or refused for it.
+  place (`Core::stage_steering`), and the model is told at its next loop boundary (`turn/steering_step.rs`), by the tool and
+  the host alone, never by a word of the item. The label, the owner's note and what the model is still owed
+  (`steering.<session>`) are one frame, so a crash or a full disk leaves all of them or none. Nothing is held, asked or refused for it.
 - **Theseus's own words are not asked whether they steer him** (`content::own_words`): the result of a tool of his own
-  that carries no mark of outside text, and `proc.list` and `host.info`. A list of tools tells an assistant what to do by
+  that carries no mark of outside text and no words of a tool server (`tools.describe` says in its meta when it does),
+  and `proc.list` and `host.info`. A list of tools tells an assistant what to do by
   nature. The lines of `tools.find` that a tool server wrote of its own tools are asked, as is everything read, run or
   fetched. The other three questions are asked of all.
 - **Recall and history.** An item labelled `injection` is not recalled and not shown again by the history tool. History
@@ -30,8 +32,9 @@ conversation.
 - **A card that goes to the owner anyway** (a settings change, a restart, a vault item, a tool server, an instruction
   file) says when an item in the context of that very request seems to steer (`config_change::care_of`). The label brings
   no card of its own. `item_labels::context::standing_in(store, session, turn, flag)` is that list, for any notice that
-  should name the item: the turn's own items, what its view laid whole or as words, the folds that stand for a labelled
-  exchange, and what was recalled. An error is not "none".
+  should name the item, read from what the request was built of: the turn's own items, its brief, the window and the
+  exchanges laid as text, each in the form it was laid in, what a fold was made of, and what was recalled. A result that
+  stands there as its one-line receipt is not among them. An error is not "none", and a card says that instead.
 - **Clearing.** `content.clear {node, flag}`: `theseus content clear NODE FLAG`, Clear beside the item in the web UI, or `/trust` for
   every `injection` of a Discord place's conversation.
   The owner's act alone; it holds for every reader, a fork's too, and teaches the pack that it was wrong.

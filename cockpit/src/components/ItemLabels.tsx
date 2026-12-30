@@ -51,6 +51,7 @@ export function LabelledItems({ session }: { session: string }) {
   if (!chips.length) return null
   const shown = all ? chips : chipsShown(chips)
   const clear = async (c: LabelChip) => {
+    if (!c.clear) return
     if (!window.confirm(c.clear.ask)) return
     setBusy(true)
     try { await call<ContentCleared>(c.clear.method, c.clear.params) }
@@ -62,7 +63,7 @@ export function LabelledItems({ session }: { session: string }) {
       {shown.map((c) => (
         <Pill key={`${c.node}:${c.flag}`} tone={c.tone} title={c.title}>
           <button type="button" onClick={() => show(c.node)} aria-label={`Show the item labelled ${c.flag}`} className="num hover:underline">{c.text}</button>
-          {!past && (
+          {!past && c.clear && (
             <button type="button" onClick={() => void clear(c)} disabled={busy} title={`Clear the ${c.flag} label: the check was wrong`} aria-label={`Clear the ${c.flag} label`}
               className="ml-0.5 rounded p-0.5 hover:bg-white/10 disabled:opacity-50"><X size={10} /></button>
           )}

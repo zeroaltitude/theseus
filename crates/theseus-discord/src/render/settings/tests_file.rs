@@ -29,7 +29,7 @@ fn change(path: &str, reason: &str, before: &str, after: &str) -> (ConfirmReques
         after: &a,
         diff: &d,
         outside_text: true,
-        steered: false,
+        steered: theseus_core::config_change::card::Steer::No,
         reason,
         preface: None,
         undoing: None,

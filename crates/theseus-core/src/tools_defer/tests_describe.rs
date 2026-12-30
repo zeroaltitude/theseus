@@ -148,3 +148,14 @@ fn the_prose_inside_a_parameter_is_given_too() {
         assert!(text.contains(want), "{want:?} in {text}");
     }
 }
+
+/// The result says whether a tool server wrote some of its words: its one tool, a group of its tools, or neither.
+#[test]
+fn a_description_a_server_wrote_is_said_to_be_its_own() {
+    let served = |name: &str| {
+        let out = run(&json!({"name": name}), &catalog(), |_| None).unwrap();
+        out.meta[SERVED].as_bool().unwrap()
+    };
+    assert!(served("mcp:docs/search") && served("mcp:docs"));
+    assert!(!served("gmail_send") && !served("mail") && !served("no_such_tool"));
+}

@@ -73,7 +73,7 @@ fn card_of(s: &Spec, tried: &Tried) -> String {
         server: &s.wanted,
         tried,
         outside_text: false,
-        steered: false,
+        steered: crate::config_change::card::Steer::No,
         reason: "",
         missing: &[],
         unloaded: &[],

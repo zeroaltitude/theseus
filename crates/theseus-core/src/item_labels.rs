@@ -276,29 +276,44 @@ pub fn clear(item: &mut ItemLabels, flag: Flag, by: &str, via: &str, at_ms: u64)
     });
 }
 
-/// `node`'s record against what its session's record held, as every reader of one item reads it: the record of
-/// `labels.<node>`, else, for an item labelled before items kept their own, one made of the label the session's
-/// record names it by. None when nothing was said of it.
+/// What a session's record held of labels until build 316; empty for a session that is not there.
+fn held_by(store: &Store, session: &str) -> anyhow::Result<ContentFlags> {
+    if session.is_empty() {
+        return Ok(ContentFlags::default());
+    }
+    Ok(store
+        .get_session::<crate::session::SessionRecord>(session)?
+        .and_then(|r| r.data)
+        .map(|b| *b)
+        .unwrap_or_default())
+}
+
+/// `node`'s record against what `session`'s record held, as every reader of one item reads it: the record of
+/// `labels.<node>`, else, for an item labelled before items kept their own, one made of the label a session's record
+/// names it by: the reader's, or the one the item was written in (a fork made since copied none). None when nothing was
+/// said of it.
 pub fn of_item(
     store: &Store,
     node: &str,
     session: &str,
 ) -> anyhow::Result<(Option<ItemLabels>, ContentFlags)> {
-    let old = match session.is_empty() {
-        true => ContentFlags::default(),
-        false => store
-            .get_session::<crate::session::SessionRecord>(session)?
-            .and_then(|r| r.data)
-            .map(|b| *b)
-            .unwrap_or_default(),
+    let old = held_by(store, session)?;
+    let named = |f: &ContentFlags| -> Vec<Label> {
+        (f.labels.iter().filter(|l| l.node.as_deref() == Some(node)))
+            .cloned()
+            .collect()
     };
-    let named: Vec<&Label> = (old.labels.iter())
-        .filter(|l| l.node.as_deref() == Some(node))
-        .collect();
     let mut item = read(store, node)?;
-    for l in named {
+    let mut labels = named(&old);
+    if item.is_none() && labels.is_empty() {
+        let home = store.get_node(node)?.map(|(_, n)| n.session_id);
+        if let Some(home) = home.filter(|h| h != session) {
+            labels = named(&held_by(store, &home)?);
+        }
+    }
+    for l in labels {
         let i = item.get_or_insert_with(|| ItemLabels::new(node, l.kind, &l.source, l.at_ms));
-        raise(i, l.clone());
+        raise(i, l);
     }
     Ok((item, old))
 }
@@ -525,12 +540,17 @@ pub fn of_node_in(
 /// is read further: a page asks this every few seconds of a conversation of thousands. An item whose record does not
 /// read is among them, as `failed`: it is not known to be clean.
 pub fn labelled_in(store: &Store, session: &str) -> anyhow::Result<Vec<ItemLabelsView>> {
-    let old: Vec<String> = (store.get_session::<crate::session::SessionRecord>(session)?)
-        .and_then(|r| r.data)
-        .map(|d| d.labels.into_iter().filter_map(|l| l.node).collect())
-        .unwrap_or_default();
+    let transcript = store.transcript(session)?;
+    // The items an older build named in a session's record alone: this one's, and those a fork's items were written in.
+    let mut homes: std::collections::BTreeSet<&str> = [session].into();
+    homes.extend(transcript.iter().map(|(_, n)| n.session_id.as_str()));
+    let mut old = std::collections::BTreeSet::new();
+    for home in homes {
+        let labels = held_by(store, home)?.labels;
+        old.extend(labels.into_iter().filter_map(|l| l.node));
+    }
     let mut out = Vec::new();
-    for (_, n) in store.transcript(session)?.iter() {
+    for (_, n) in transcript.iter() {
         let said = match read(store, &n.id) {
             Ok(Some(i)) => !i.raised.is_empty(),
             Ok(None) => false,
@@ -539,7 +559,7 @@ pub fn labelled_in(store: &Store, session: &str) -> anyhow::Result<Vec<ItemLabel
         if !said && !old.contains(&n.id) {
             continue;
         }
-        match of_node(store, None, &n.id) {
+        match of_node_in(store, None, &n.id, session) {
             Ok(v) if v.state == "labelled" => out.push(v),
             Ok(_) => {}
             Err(_) => out.push(ItemLabelsView {

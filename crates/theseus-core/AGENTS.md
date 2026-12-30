@@ -1955,7 +1955,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     itself, and what is found is a durable label **on that item** (`labels.<node>`), never on the session (build 316;
     `SessionRecord.data` is an older build's, read and never written). Nothing is held or refused for a label. `injection` raises
     only at the act band and is not asked of the operator's words, nor of Theseus's own (`content::own_words`); the owner is told
-    once an item (`Core::tell_steering`) and the model at its next boundary (`turn/steering_step.rs`). `Label.judgment` names the
+    once an item (`Core::stage_steering`) and the model at its next boundary (`turn/steering_step.rs`). `Label.judgment` names the
     raising judgment: the owner's `content.clear` (`Core::clear_label`) writes a `judge.label` row (source `operator`, `no`) in its frame.
     **A failed ask** (`judge/content.rs`, theseus-gyjyo.7): an ask whose call failed is asked **once more** (after `REASK_PAUSE`,
     200 ms), **inside the same open ask**; if that fails too the item is rowed `content.unjudged` (`why: failed`) and the owner is

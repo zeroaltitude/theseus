@@ -566,7 +566,7 @@ fn put(
             "paths": settings.iter().map(|s| edit::dotted(&s.path)).collect::<Vec<_>>(),
             "restart": restart,
             "reason": reason,
-            "outside_text": outside || steered,
+            "outside_text": outside || steered != crate::config_change::card::Steer::No,
             "asked_by": asked_by(tc),
             "mcp": marker,
         }),

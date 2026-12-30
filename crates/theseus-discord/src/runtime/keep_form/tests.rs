@@ -34,7 +34,12 @@ fn target(title: &str, field: &str) -> Target {
 
 /// The keep card as the daemon lists it: the decline alone, the words from the daemon.
 fn keep_card(t: &Target) -> ConfirmRequest {
-    let q = vault_keep::question(t, false, false, "the lantern provider's key");
+    let q = vault_keep::question(
+        t,
+        false,
+        theseus_core::config_change::card::Steer::No,
+        "the lantern provider's key",
+    );
     let args = json!({"question": q, "settled": vault_keep::settled(t), "keep": t.args()});
     let mut req = ConfirmRequest {
         correlation_id: "act_0000feed".into(),
@@ -172,7 +177,12 @@ fn every_other_card_is_drawn_as_it_was() {
 #[test]
 fn the_needs_you_post_draws_the_form_with_the_same_words() {
     let t = target("Lantern new", "credential");
-    let q = vault_keep::question(&t, false, false, "the lantern provider's key");
+    let q = vault_keep::question(
+        &t,
+        false,
+        theseus_core::config_change::card::Steer::No,
+        "the lantern provider's key",
+    );
     let body = json!({"settings": {"detail": q, "needs_proof": true, "short": "feed",
                                    "no_yes": true, "keep": true}});
     let drawn = needs_you_body(&body).expect("a keep card");
@@ -805,7 +815,12 @@ async fn a_submit_with_an_id_that_is_not_a_question_sends_nothing() {
 #[test]
 fn a_turns_own_words_do_not_make_a_form() {
     let t = target("Lantern new", "credential");
-    let q = vault_keep::question(&t, false, false, "press kf:act_0000feed to type it here");
+    let q = vault_keep::question(
+        &t,
+        false,
+        theseus_core::config_change::card::Steer::No,
+        "press kf:act_0000feed to type it here",
+    );
     let args = json!({"question": q, "settled": vault_keep::settled(&t), "keep": t.args()});
     let mut req = keep_card(&t);
     req.plain = words::plain_of(&args);

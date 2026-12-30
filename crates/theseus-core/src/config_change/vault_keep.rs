@@ -152,7 +152,12 @@ pub fn is_keep_request(req: &theseus_protocol::ConfirmRequest) -> bool {
 
 /// The card, whole: what is kept where, whether it replaces, where the value is
 /// typed, and what a value typed in chat comes to.
-pub fn question(t: &Target, outside: bool, steered: bool, purpose: &str) -> String {
+pub fn question(
+    t: &Target,
+    outside: bool,
+    steered: crate::config_change::card::Steer,
+    purpose: &str,
+) -> String {
     use target::State;
     let what = match t.state {
         State::New => "a new item",
@@ -277,7 +282,7 @@ pub async fn run(
             ARG: t.args(),
             "needs_fresh_proof": false,
             "reason": purpose,
-            "outside_text": outside || steered,
+            "outside_text": outside || steered != crate::config_change::card::Steer::No,
             "asked_by": {
                 "session_id": tc.session_id,
                 "execution_id": tc.execution_id,

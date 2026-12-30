@@ -439,7 +439,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
 - **The DM task flow is locked** (the owner, 2026-10-22; theseus-hd8l2): `tests_dm_flow_golden.rs` drives one DM task end to end and compares
   every message with `src/golden/dm_flow.txt`. Times, durations, costs and the temp path are normalized there (the footer reads `$<cost> this reply · $<cost> in 24 h · $<cost> in 7 days`), so that golden is no canary for request growth. Change the golden only with the owner's OK (`THESEUS_GOLDEN=write cargo nextest run -p theseus-discord dm_flow`).
 - **Content labels add nothing here** (build 316): a label is its item's. An item that seems to steer is a plain FYI `notice`
-  (`Core::tell_steering`). `runtime/content.rs` answers the Remove button under an older message in words, and
+  (`Core::stage_steering`). `runtime/content.rs` answers the Remove button under an older message in words, and
   `/trust` clears `injection` from the place's items, one `content.clear` an item. The
   DM golden's last section stands empty.
 - **The mode on the board line** (theseus-lyxy): the task board's first line ends `· mode: plan` when the place's session is

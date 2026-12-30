@@ -1,7 +1,7 @@
 //! What the owner is told of an item's label, and his clearing of one (theseus-9ymz0; build 316).
 //!
 //! **One warning an item.** When the check says that something that came in seems to steer Theseus, the owner is told
-//! once, as an FYI that names the item ([`Core::tell_steering`]). Nothing is held or refused for it. The other labels
+//! once, as an FYI that names the item ([`Core::stage_steering`]). Nothing is held or refused for it. The other labels
 //! are said nowhere on their own: they stand on their items, where every view of the item shows them.
 //!
 //! **`content.clear`** takes one label off one item: the owner says the check was wrong. It loosens (the item may be
@@ -63,9 +63,14 @@ pub(crate) fn steering_note(l: &Label, conversation: &str) -> String {
 }
 
 impl Core {
-    /// Tell the owner, once, of an item that came into `session_id` and seems to steer Theseus. The caller is the
-    /// judge's landing, and calls this only when the item's label is first written.
-    pub fn tell_steering(&self, session_id: &str, l: &Label) -> Result<()> {
+    /// The owner's one note of an item that came into `session_id` and seems to steer Theseus, staged for the frame
+    /// that first writes the item's label: the two stand together after a crash, or neither does. The caller is the
+    /// judge's landing.
+    pub fn stage_steering(
+        &self,
+        session_id: &str,
+        l: &Label,
+    ) -> Result<(theseus_kernel::Action, Vec<NewRecord>)> {
         let rec = self
             .store
             .get_session::<SessionRecord>(session_id)?
@@ -76,8 +81,7 @@ impl Core {
             &crate::judge::onto::words::in_conversation(title.as_deref()),
         );
         self.outbox
-            .to_operator(Some(session_id), json!({"kind": "notice", "text": text}))?;
-        Ok(())
+            .stage_to_operator(Some(session_id), json!({"kind": "notice", "text": text}))
     }
 
     /// Tell the operator that asks about a session's content failed twice
@@ -122,15 +126,20 @@ impl Core {
         )?;
         // Under the session's lock, as the judge's landing writes the item's record.
         let done = self.store.with_session(&session, |_| {
-            let label = item_labels::standing(&self.store, node, &session, flag)?;
-            let Some(label) = label else {
+            let (item, _) = item_labels::of_item(&self.store, node, &session)?;
+            // A label an older build cleared in one conversation alone may stand in a fork of it: only the item's own
+            // clearing means that nothing is left to clear.
+            let label = item.as_ref().and_then(|i| {
+                let cleared = |r: &item_labels::ItemRemoved| r.flag == flag && r.session.is_empty();
+                let raised = i.raised.iter().find(|l| l.flag == flag);
+                raised.filter(|_| !i.removed.iter().any(cleared)).cloned()
+            });
+            let (Some(mut item), Some(label)) = (item, label) else {
                 bail!(
                     "the item {node} carries no {} label, so there is nothing to clear",
                     flag.as_str()
                 );
             };
-            let (item, _) = item_labels::of_item(&self.store, node, &session)?;
-            let mut item = item.ok_or_else(|| anyhow!("the item {node} has no record"))?;
             let at_ms = theseus_protocol::now_unix_ms();
             item_labels::clear(&mut item, flag, &who.label, &who.via(), at_ms);
             let r = ContentCleared {

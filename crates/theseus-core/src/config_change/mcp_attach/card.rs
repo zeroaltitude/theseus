@@ -46,7 +46,7 @@ pub struct Facts<'a> {
     pub server: &'a McpServerConfig,
     pub tried: &'a Tried,
     pub outside_text: bool,
-    pub steered: bool,
+    pub steered: crate::config_change::card::Steer,
     pub reason: &'a str,
     /// The `[secrets]` entries it names that the file does not have.
     pub missing: &'a [String],
@@ -472,7 +472,7 @@ pub struct Detach<'a> {
     pub restart: bool,
     pub wait_secs: u64,
     pub outside_text: bool,
-    pub steered: bool,
+    pub steered: crate::config_change::card::Steer,
     pub reason: &'a str,
 }
 

@@ -298,21 +298,23 @@ pub(crate) fn outside_text(tc: &TurnCtx<'_>) -> bool {
 
 /// What a card that asks the owner anyway warns him of ([`card::care_lines`]): [`outside_text`], and whether an item in
 /// the context of this very request carries an `injection` label (`item_labels::context`, build 316). It holds nothing
-/// and asks nothing. Labels that cannot be read count as outside text.
-pub(crate) fn care_of(tc: &TurnCtx<'_>) -> (bool, bool) {
+/// and asks nothing.
+pub(crate) fn care_of(tc: &TurnCtx<'_>) -> (bool, card::Steer) {
     let steering = crate::item_labels::context::standing_in(
         tc.store,
         tc.session_id,
         tc.turn_id,
         crate::content::Flag::Injection,
     );
-    match steering {
-        Ok(items) => (outside_text(tc), !items.is_empty()),
+    let steered = match steering {
+        Ok(items) if items.is_empty() => card::Steer::No,
+        Ok(_) => card::Steer::Yes,
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "a card: the labels in front of the model could not be read");
-            (true, false)
+            card::Steer::Unread
         }
-    }
+    };
+    (outside_text(tc), steered)
 }
 
 /// The hold's words.
@@ -420,7 +422,7 @@ pub fn restart(
         tool: ACK.into(),
         args: json!({
             "question": question, "restart_only": true, "paths": Vec::<String>::new(),
-            "restart": true, "reason": reason, "outside_text": outside || steered,
+            "restart": true, "reason": reason, "outside_text": outside || steered != crate::config_change::card::Steer::No,
             "settled": words::RESTART,
             "asked_by": {
                 "session_id": tc.session_id, "execution_id": tc.execution_id,
@@ -704,7 +706,7 @@ pub(crate) fn put_using(
         "undoes": undoes.map(undo::Undoes::args),
         "needs_fresh_proof": needs == proof_seam::Needs::Fresh,
         "reason": reason,
-        "outside_text": outside || steered,
+        "outside_text": outside || steered != crate::config_change::card::Steer::No,
         "asked_by": {
             "session_id": tc.session_id,
             "execution_id": tc.execution_id,

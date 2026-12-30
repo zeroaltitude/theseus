@@ -95,7 +95,9 @@ async fn an_item_that_seems_to_steer_is_one_fyi_with_no_button() {
         at_ms: 1,
         judgment: String::new(),
     };
-    r.core.tell_steering(&sid, &label).unwrap();
+    let (post, records) = r.core.stage_steering(&sid, &label).unwrap();
+    r.core.store.append(&records).unwrap();
+    r.core.outbox.posted(&post);
     let is_note = |m: &Msg| m.versions[0].contains("trying to steer me");
     r.until("the note", || r.posted(ANA_DM).iter().any(is_note))
         .await;

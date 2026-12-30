@@ -350,11 +350,17 @@ async fn an_item_that_steers_is_told_once_to_the_owner_and_once_to_the_model() {
             .filter(|t| t.contains("trying to steer me"))
             .collect()
     };
+    let owed = || -> Option<Vec<crate::content::Label>> {
+        let key = crate::turn::steering_step::owed_key(&sid);
+        c.store.get_meta(&key).unwrap()
+    };
+    assert_eq!(owed().map(|l| l.len()), Some(1), "owed until it is said");
     let t0 = Instant::now();
     while owner().is_empty() && t0.elapsed() < Duration::from_secs(20) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     go("go on").await.unwrap();
+    assert!(owed().is_none(), "said, and so owed no more");
     // The note is the harness's own words (no item), and stands in what the model was sent.
     assert_eq!(notes(), ["own words"]);
     let sent = |n: usize| serde_json::to_string(&r.fake.requests()[n].messages).unwrap();
@@ -574,6 +580,39 @@ async fn the_labelled_items_in_a_requests_context_are_read_from_the_items() {
         .unwrap()
         .is_empty());
 
+    // However many newer items elsewhere carry the label, the one in front of the model is found.
+    for i in 0..300_u64 {
+        let turn = format!("turn_elsewhere_{i}");
+        let at = theseus_protocol::now_unix_ms() + 1_000 + i;
+        let touch = item_labels::touches((&turn, "ses_elsewhere", at), [Flag::Personal]);
+        c.store.append(&touch).unwrap();
+    }
+    assert_eq!(on(&sid, &next.turn_id), [Some(message.clone())]);
+    // A result a clearing pass turned into its one-line stand-in is not in front of it, nor is its label.
+    let newest = crate::view::record::newest(&c.store, &next.turn_id)
+        .unwrap()
+        .unwrap();
+    let whole = (c.store.get_compilation(&newest.compilation).unwrap()).expect("its compilation");
+    assert!(whole.includes.contains(&message), "{:?}", whole.includes);
+    let keep = |x: &crate::compiler::Compilation| {
+        let kind = theseus_store::kinds::COMPILATION;
+        let r = theseus_store::NewRecord::json(kind, Some(&x.id), x).unwrap();
+        c.store.append(&[r.scoped(&x.session_id)]).unwrap();
+    };
+    let mut cut = whole.clone();
+    let mut budget = cut.budget.clone().unwrap_or_default();
+    budget.dropped.push(theseus_protocol::memory::BudgetDrop {
+        node_id: Some(message.clone()),
+        range: None,
+        reason: "cleared".into(),
+        tokens: 1,
+        tier: "cleared".into(),
+    });
+    cut.budget = Some(budget);
+    keep(&cut);
+    assert!(on(&sid, &next.turn_id).is_empty(), "its stand-in alone");
+    keep(&whole);
+
     crate::tests_fork::store_fold(c, "fold_t", vec![first.turn_id.clone()], 1);
     assert_eq!(
         of_fold(&c.store, "fold_t").unwrap(),
@@ -589,6 +628,57 @@ async fn the_labelled_items_in_a_requests_context_are_read_from_the_items() {
     c.clear_label(&message, "personal", cli()).unwrap();
     assert!(on(&sid, &next.turn_id).is_empty(), "cleared");
     assert!(of_fold(&c.store, "fold_t").unwrap().is_empty());
+}
+
+/// What the model is owed of an item that steers outlives a restart, and is said once in the next turn; of an item the
+/// owner cleared meanwhile nothing is said.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_model_is_owed_of_a_steering_item_outlives_a_restart() {
+    use crate::content::{deterministic, Flag, ItemKind};
+    use crate::turn::steering_step::{owed_key, owed_with, NOTE_AUTHOR};
+    let dir = tempfile::tempdir().unwrap();
+    let c = crate::tests_small_core::core_in(dir.path());
+    let (said, cleared) = (
+        crate::tests_small_core::session(&c),
+        crate::tests_small_core::session(&c),
+    );
+    for sid in [&said, &cleared] {
+        crate::test_support::turn(&c, sid, "What does the page say?").await;
+        let (message, _) = message_and_reply(&c, sid);
+        let kind = ItemKind::PersonMessage;
+        let label = deterministic::label(Flag::Injection, &message, kind, "a page".into(), 1);
+        let mut item = item_labels::ItemLabels::new(&message, kind, "a page", 1);
+        item_labels::raise(&mut item, label.clone());
+        let owed = owed_with(&c.store, sid, &[label]).unwrap().unwrap();
+        c.store.append(&[item.record().unwrap(), owed]).unwrap();
+        if sid == &cleared {
+            c.clear_label(&message, "injection", cli()).unwrap();
+        }
+    }
+    drop(c);
+    let mut open = None;
+    for _ in 0..50 {
+        if let Ok(s) = crate::store::Store::open(&dir.path().join("store")) {
+            open = Some(s);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    drop(open.expect("the store is free again"));
+    let c = crate::tests_small_core::core_in(dir.path());
+    let notes = |sid: &str| {
+        (c.store.transcript(sid).unwrap().iter())
+            .filter(|(_, n)| n.author.as_deref() == Some(NOTE_AUTHOR))
+            .count()
+    };
+    for (sid, want) in [(&said, 1), (&cleared, 0)] {
+        for _ in 0..2 {
+            crate::test_support::turn(&c, sid, "Go on.").await;
+            assert_eq!(notes(sid), want);
+        }
+        let left: Option<serde_json::Value> = c.store.get_meta(&owed_key(sid)).unwrap();
+        assert!(left.is_none(), "{left:?}");
+    }
 }
 
 /// **7(b). A reply is asked under half the day's judge allowance alone.** With the day already past half,

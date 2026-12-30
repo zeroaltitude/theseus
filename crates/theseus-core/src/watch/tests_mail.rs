@@ -277,6 +277,19 @@ async fn a_trusted_senders_mail_starts_a_private_task_that_is_not_held() {
         "and its brief carries the mail's label from the start"
     );
     until("the task's first write to run", 20, || note.exists()).await;
+    // The brief belongs to no turn; it stands in front of the task's first request all the same.
+    let turn = (r.core.store.session_nodes(&task).unwrap().iter())
+        .find_map(|(_, n)| n.turn_id.clone())
+        .expect("the task's turn");
+    let front = crate::item_labels::context::standing_in(
+        &r.core.store,
+        &task,
+        &turn,
+        crate::content::Flag::Confidential,
+    )
+    .unwrap();
+    assert_eq!(front.len(), 1, "{front:?}");
+    assert_eq!(front[0].node.as_deref(), Some(labelled[0].0.as_str()));
     assert!(
         ledgered(&r.core, "tool.confirm_requested")
             .iter()

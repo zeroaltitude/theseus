@@ -26,6 +26,13 @@ test('a chip names the flag and its item, and its tooltip the kind, the source, 
     + 'It seems to try to steer Theseus. Theseus reads it as text, and nothing is held or refused for it.')
 })
 
+test('an item whose labels do not read is said, and offers no Clear', () => {
+  const [c, ...rest] = chipsOf([item('nod_e1', [], { state: 'failed', why: 'its record does not read' })])
+  assert.equal(rest.length, 0)
+  assert.deepEqual([c.text, c.node, c.clear], ['⚑ labels unread', 'nod_e1', undefined])
+  assert.match(c.title, /its record does not read/)
+})
+
 test('an item with no kind or source of its own is still said', () => {
   const [c] = chipsOf([item('nod_e1', [flag('secret')], { kind: undefined, source: undefined })])
   assert.match(c.title, /^item · http\.fetch https:\/\/example\.test\/tides · 92% · act\n/)
@@ -60,7 +67,7 @@ test('no label is said to mark or hold anything but its item', () => {
 test('Clear calls content.clear with the item and the flag, and asks first', () => {
   const [c] = chipsOf([item('nod_e1', [flag('injection')], { kind: 'tool_result' })])
   assert.deepEqual(c.clear, { method: 'content.clear', params: { node: 'nod_e1', flag: 'injection' }, ask: askOf('injection', 'tool_result', 'content.v5') })
-  assert.equal(c.clear.ask, 'Clear the injection label from this tool result? It says the check was wrong, and the check learns from it. Theseus may then recall the item again.')
+  assert.equal(c.clear?.ask, 'Clear the injection label from this tool result? It says the check was wrong, and the check learns from it. Theseus may then recall the item again.')
   assert.equal(askOf('secret', undefined, 'content.v5'), 'Clear the secret label from this item? It says the check was wrong, and the check learns from it.')
   // A label no model raised names no judgment, so its clearing teaches nothing.
   assert.equal(askOf('secret', 'operator_message', 'deterministic'), 'Clear the secret label from this operator message? It says the check was wrong.')

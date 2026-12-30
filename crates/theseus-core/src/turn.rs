@@ -2021,7 +2021,7 @@ impl TurnRunner {
                 self.steer_in(t)?;
             }
             // What the content check found in an item since: said to the model once, beside it.
-            self.steering_in(t)?;
+            Self::steering_in(t)?;
             if t.loops > 0 {
                 if let Some(f) =
                     self.checkpoint_apply(t, session, &mut spec, &mut routed_to, moves)?

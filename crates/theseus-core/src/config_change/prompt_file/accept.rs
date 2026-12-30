@@ -118,7 +118,7 @@ pub struct Facts<'a> {
     /// The file is longer than is carried of one.
     pub cut: bool,
     pub outside_text: bool,
-    pub steered: bool,
+    pub steered: crate::config_change::card::Steer,
     pub reason: &'a str,
 }
 
@@ -288,7 +288,7 @@ pub fn put(
             "restart": false,
             "needs_fresh_proof": false,
             "reason": reason,
-            "outside_text": outside || steered,
+            "outside_text": outside || steered != crate::config_change::card::Steer::No,
             "asked_by": {
                 "session_id": tc.session_id,
                 "execution_id": tc.execution_id,

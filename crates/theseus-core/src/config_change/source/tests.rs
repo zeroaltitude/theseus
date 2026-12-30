@@ -23,7 +23,7 @@ fn card(settings: &[Setting], sources: &[Sourced], outside: bool) -> String {
     question(&Facts {
         settings,
         outside_text: outside,
-        steered: false,
+        steered: crate::config_change::card::Steer::No,
         reason: "the owner asked",
         wait_secs: 120,
         sources,

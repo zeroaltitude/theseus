@@ -229,12 +229,20 @@ struct Slot {
     /// has been judged since: a Jev that stays down is told once, not once a
     /// tool call.
     told_unjudged: bool,
-    /// The items found to steer that the model has not been told of yet (`turn/steering_step.rs`).
-    steering: Vec<Label>,
 }
 
-/// A label told, as the core takes it: the session and the label.
-type Told = Box<dyn Fn(&str, &Label) + Send + Sync>;
+/// A post staged for a frame, and its records.
+type Staged = (theseus_kernel::Action, Vec<theseus_store::NewRecord>);
+
+/// Stages the owner's note of a label of one session.
+type StageNote = dyn Fn(&str, &Label) -> anyhow::Result<Staged> + Send + Sync;
+
+/// The owner's note of an item that steers: the core stages it for the label's own frame, and indexes it once that is
+/// written.
+struct Teller {
+    stage: Box<StageNote>,
+    posted: Box<dyn Fn(&theseus_kernel::Action) + Send + Sync>,
+}
 
 /// A session's place and directory, as the core reads them.
 type SceneOf = Box<dyn Fn(&str) -> crate::content_scene::Scene + Send + Sync>;
@@ -255,9 +263,8 @@ pub(crate) struct Point {
     /// `[content_based_security] session_flags = false`: nothing is asked.
     off: AtomicBool,
     slots: Mutex<HashMap<String, Slot>>,
-    /// What the core does with an injection label once it is written: tell the
-    /// owner (`Core::tell_steering`). Set by the core as it is built.
-    told: std::sync::RwLock<Option<Told>>,
+    /// How the owner is told of an injection label (`Core::stage_steering`). Set by the core as it is built.
+    teller: std::sync::RwLock<Option<Teller>>,
     /// What the core does when asks failed twice: tell the owner, in the
     /// session's place (`Core::tell_unjudged`).
     unjudged_told: std::sync::RwLock<Option<UnjudgedTold>>,
@@ -372,17 +379,19 @@ impl JudgeService {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(scene));
     }
 
-    /// What to do once an item was found to steer Theseus: the core hands over
-    /// `Core::tell_steering` (the owner's one note), set as it is built.
-    /// Last writer wins: the core stands it here as it is
-    /// built, and a test may stand its own in its place. A set-once would
-    /// silently make the test's a no-op.
-    pub fn label_told(&self, told: impl Fn(&str, &Label) + Send + Sync + 'static) {
-        *self
-            .content
-            .told
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(told));
+    /// How the owner is told that an item was found to steer Theseus: the core hands over
+    /// `Core::stage_steering` (his one note, staged for the label's frame) and its outbox's `posted`, as it is built.
+    pub fn told_by(
+        &self,
+        stage: impl Fn(&str, &Label) -> anyhow::Result<Staged> + Send + Sync + 'static,
+        posted: impl Fn(&theseus_kernel::Action) + Send + Sync + 'static,
+    ) {
+        let teller = Teller {
+            stage: Box::new(stage),
+            posted: Box::new(posted),
+        };
+        *(self.content.teller.write()).unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(teller);
     }
 
     /// Every node a hook site offered for judgment, whether or not the
@@ -644,7 +653,10 @@ impl JudgeService {
             )
         });
         let mut frame = item_labels::touches_of(&self.store, raised);
-        let mut fresh: Vec<&Label> = Vec::new();
+        // The owner's note of each item that seems to steer, staged before the session's lock. One rides the frame
+        // only when its label is first written there: with the label, or not at all.
+        let mut notes = self.steering_notes(session, landings);
+        let mut fresh: Vec<Label> = Vec::new();
         let written = self.store.with_session(session, |_| {
             // Each item's own record (`item_labels`), in this frame, from the same answer.
             let mut items = item_labels::Pending::default();
@@ -684,12 +696,22 @@ impl JudgeService {
                     let of = (it.node.as_str(), it.kind, it.source.as_str(), it.entered_ms);
                     let new = (items.of(&self.store, of))
                         .is_some_and(|item| item_labels::raise(item, label.clone()));
-                    if new && it.kind.came_in() {
-                        fresh.push(label);
+                    if new && it.kind.came_in() && label.flag == Flag::Injection {
+                        fresh.push(label.clone());
                     }
                 }
             }
             frame.extend(items.records()?);
+            notes.retain(|(node, _)| fresh.iter().any(|l| l.node.as_ref() == Some(node)));
+            for (_, (_, records)) in &mut notes {
+                frame.append(records);
+            }
+            // And the model's, kept until its note is written (`turn/steering_step.rs`).
+            frame.extend(crate::turn::steering_step::owed_with(
+                &self.store,
+                session,
+                &fresh,
+            )?);
             self.store.append(&frame)
         });
         match written {
@@ -706,7 +728,7 @@ impl JudgeService {
                 return;
             }
         }
-        self.tell_steering(session, &fresh);
+        self.steering_told(&notes);
         self.tell_unjudged(session, landings);
     }
 
@@ -814,30 +836,36 @@ impl JudgeService {
         }
     }
 
-    /// The owner is told of each item that came in and seems to steer Theseus, once: when its label is first written
-    /// (`Core::tell_steering`, which the core hands the service once as it is built).
-    fn tell_steering(&self, session: &str, fresh: &[&Label]) {
-        let steers: Vec<&Label> = (fresh.iter().copied())
-            .filter(|l| l.flag == Flag::Injection)
-            .collect();
-        if steers.is_empty() {
-            return;
+    /// The owner's note of each item of `landings` that came in and seems to steer Theseus, by its node.
+    fn steering_notes(&self, session: &str, landings: &[Landing]) -> Vec<(String, Staged)> {
+        let teller =
+            (self.content.teller.read()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(teller) = teller.as_ref() else {
+            return Vec::new();
+        };
+        let steers = (landings.iter().filter(|l| l.item.kind.came_in()))
+            .flat_map(|l| l.raised.iter().filter(|x| x.flag == Flag::Injection));
+        let mut out = Vec::new();
+        for label in steers {
+            match (teller.stage)(session, label) {
+                Ok(staged) => out.push((label.node.clone().unwrap_or_default(), staged)),
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "judge: the note of an item that steers was not made");
+                }
+            }
         }
-        // For the model, at its next loop boundary (`turn/steering_step.rs`).
-        (self.content.slots().entry(session.to_string()).or_default())
-            .steering
-            .extend(steers.iter().map(|l| (*l).clone()));
-        let told = (self.content.told.read()).unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(told) = told.as_ref() {
-            steers.iter().for_each(|l| told(session, l));
-        }
+        out
     }
 
-    /// The items of `session` that were found to steer since this was last asked: each is given once.
-    pub(crate) fn steering_of(&self, session: &str) -> Vec<Label> {
-        (self.content.slots().get_mut(session))
-            .map(|s| std::mem::take(&mut s.steering))
-            .unwrap_or_default()
+    /// The notes that were written with their labels go out.
+    fn steering_told(&self, notes: &[(String, Staged)]) {
+        let teller =
+            (self.content.teller.read()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(teller) = teller.as_ref() {
+            notes
+                .iter()
+                .for_each(|(_, (post, _))| (teller.posted)(post));
+        }
     }
 }
 

@@ -4,7 +4,7 @@
 use theseus_protocol::{ContentCleared, ItemLabelsView};
 
 /// The items' lines: `injection  12-08 14:47  trs_…  a fetched page from http.fetch https://…`, a cleared label said as
-/// that. One line that says so when no item is labelled.
+/// that, and one whose record does not read as not known. One line that says so when no item is labelled.
 pub fn item_lines(items: &[ItemLabelsView]) -> Vec<String> {
     if items.is_empty() {
         return vec!["no item here is labelled".into()];
@@ -12,6 +12,13 @@ pub fn item_lines(items: &[ItemLabelsView]) -> Vec<String> {
     let mut out = Vec::new();
     for i in items {
         let kind = i.kind.as_deref().unwrap_or("item").replace('_', " ");
+        if i.state == "failed" && i.flags.is_empty() {
+            let why = i.why.as_deref().unwrap_or("it could not be read");
+            out.push(format!(
+                "{:<12} {}  not known to be clean: {why}",
+                "unread", i.node
+            ));
+        }
         for f in &i.flags {
             let cleared = match &f.removed {
                 Some(by) => format!("  (cleared by {by})"),
@@ -74,6 +81,16 @@ mod tests {
             lines[1]
         );
         assert_eq!(item_lines(&[]), ["no item here is labelled"]);
+        let unread = ItemLabelsView {
+            node: "trs_2".into(),
+            state: "failed".into(),
+            why: Some("its record does not read".into()),
+            ..ItemLabelsView::default()
+        };
+        assert_eq!(
+            item_lines(&[unread]),
+            ["unread       trs_2  not known to be clean: its record does not read"]
+        );
         let r = ContentCleared {
             node: "trs_1".into(),
             flag: "injection".into(),

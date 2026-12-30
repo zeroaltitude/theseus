@@ -15,8 +15,8 @@ export interface LabelChip {
   tone: Tone
   /** The item's kind and source, how sure the check was and the band it crossed, and what the label means. */
   title: string
-  /** The clear and the question before it. */
-  clear: { method: 'content.clear'; params: ContentClearParams; ask: string }
+  /** The clear and the question before it. None for an item whose labels do not read. */
+  clear?: { method: 'content.clear'; params: ContentClearParams; ask: string }
 }
 
 /** What each label says of its item. A label this page does not know (a newer daemon's) gets no sentence. */
@@ -38,10 +38,19 @@ export const askOf = (flag: string, kind: string | undefined, pack: string): str
   `Clear the ${flag} label from this ${kindWords(kind)}? It says the check was wrong${pack === 'deterministic' ? '' : ', and the check learns from it'}.`
   + (flag === 'injection' ? ' Theseus may then recall the item again.' : '')
 
+/** An item whose labels do not read is said, never shown as clean. */
+const unread = (it: ItemLabelsView): LabelChip => ({
+  node: it.node,
+  flag: 'unread',
+  text: '⚑ labels unread',
+  tone: 'wait',
+  title: `What the check said of this item is not known: ${it.why ?? 'it could not be read'}.`,
+})
+
 /** The chips of a conversation's labelled items, in the daemon's order (oldest first), one for each label that stands: a
  *  cleared one has none. No list (a daemon that does not know `content.list`) is no chips. */
 export function chipsOf(items: readonly ItemLabelsView[] | undefined): LabelChip[] {
-  return (items ?? []).flatMap((it) => it.flags.filter((f) => !f.removed).map((f): LabelChip => ({
+  return (items ?? []).flatMap((it) => it.state === 'failed' && !it.flags.length ? [unread(it)] : it.flags.filter((f) => !f.removed).map((f): LabelChip => ({
     node: it.node,
     flag: f.flag,
     text: `⚑ ${f.flag}`,

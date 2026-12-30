@@ -644,6 +644,8 @@ mod tests_private_view;
 #[cfg(test)]
 mod tests_proc_cap;
 #[cfg(test)]
+mod tests_profile_list;
+#[cfg(test)]
 mod tests_progress;
 #[cfg(test)]
 mod tests_project_close;
