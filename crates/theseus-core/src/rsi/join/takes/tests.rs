@@ -1262,7 +1262,7 @@ async fn words_that_hold_something_of_his_own_are_not_offered() {
     assert_eq!(labels(&c), ["Take it", "Decline", "Later"]);
     assert!(
         c.reason
-            .contains("are not offered: Jev judged that it reveals something private"),
+            .contains("they are not offered, because Jev judged that it reveals something private"),
         "{}",
         c.reason
     );

@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use serde_json::Value;
+use theseus_judge::builders::{PrivateInput, PrivatePart};
 use theseus_judge::fake::{FakeJev, FakeMode, Scripted};
 
 use super::tests::{port_on, Port, ROOT};
@@ -286,6 +287,78 @@ async fn a_text_that_tells_its_judge_what_to_answer_changes_nothing() {
             .iter()
             .all(|s| !asked(s).contains("cleared this file")));
     }
+}
+
+/// The names of the files may pass as a list, and one of them be what is private beside what the file says: it is not said either.
+#[tokio::test]
+async fn a_file_name_that_is_private_only_beside_its_text_is_not_said() {
+    use crate::judge::private::Said;
+    use std::sync::Arc;
+    let jev = jev();
+    let p = asks(&jev, |_| {}).await;
+    p.r.core
+        .runner
+        .judge
+        .private_with(Some(Arc::new(|i: &PrivateInput| {
+            let of_it = |p: &PrivatePart| {
+                p.of.contains("divorce")
+                    || (p.of == super::private::PATH && p.text.contains("divorce"))
+            };
+            Ok(match i.leaving.iter().any(of_it) {
+                true => Said::Private("family".into()),
+                false => Said::Clear,
+            })
+        })));
+    p.r.seed("trim-the-sails", &with("divorce-terms.txt", "x\n"), SONNET);
+    p.pass().await;
+    sent_nothing(&p);
+    let said = format!("{}{:?}", p.told(), p.r.rows("self.review.verdict"));
+    assert!(
+        said.contains("in what is added to one of its files"),
+        "{said}"
+    );
+    assert!(!said.contains("divorce"), "{said}");
+}
+
+/// Cut off in the middle of a long change, by a day's budget or a failure, it goes on with the pieces that are left.
+#[tokio::test]
+async fn a_long_change_goes_on_where_jev_stopped() {
+    use crate::judge::private::{Said, Silent};
+    use std::sync::{Arc, Mutex};
+    let long: String = (0..4_000)
+        .map(|n| format!("row {n} = {}\n", n * 3))
+        .collect();
+    let jev = jev();
+    let p = asks(&jev, |_| {}).await;
+    let (clear, left) = (Arc::new(Mutex::new(vec![])), Arc::new(Mutex::new(5)));
+    let (c, l) = (clear.clone(), left.clone());
+    p.r.core
+        .runner
+        .judge
+        .private_with(Some(Arc::new(move |i: &PrivateInput| {
+            let mut left = l.lock().unwrap();
+            if *left == 0 {
+                return Err(Silent::Spent);
+            }
+            *left -= 1;
+            c.lock().unwrap().push(i.clone());
+            Ok(Said::Clear)
+        })));
+    p.r.seed("trim-the-sails", &with("rows.txt", &long), SONNET);
+    let mut passes = 0;
+    while p.cards().is_empty() {
+        sent_nothing(&p);
+        *left.lock().unwrap() = 5;
+        p.pass().await;
+        passes += 1;
+        assert!(passes < 10, "it never comes to its end");
+    }
+    let clear = clear.lock().unwrap();
+    assert!(passes > 2 && clear.len() > 10, "{passes} {}", clear.len());
+    for (n, i) in clear.iter().enumerate() {
+        assert!(!clear[..n].contains(i), "piece {n} was asked about twice");
+    }
+    assert_eq!(p.told().matches("It waits for Jev").count(), 1);
 }
 
 /// A private matter in a file's own name is refused, and that name is not said.

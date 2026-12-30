@@ -562,6 +562,12 @@ impl Run<'_> {
     /// frame.
     pub(super) fn verdict(&mut self, v: Said) -> Result<()> {
         let reasons = v.reasons.clone();
+        // The checks of what may be public are no review of the code (`contribute/ours.rs`).
+        let back = match v.model.is_empty() && v.reviewer.ends_with(super::contribute::ours::PUBLIC)
+        {
+            true => "was sent back before its review, by what may be public",
+            false => "was sent back by its review",
+        };
         if v.verdict == "fix" {
             self.asked.clone_from(&reasons);
         }
@@ -605,7 +611,7 @@ impl Run<'_> {
             self.card(crate::rsi::owner_work::back_card(
                 &self.b.branch,
                 &self.b.item,
-                "was sent back by its review",
+                back,
                 &reasons.join("; "),
             ));
         }

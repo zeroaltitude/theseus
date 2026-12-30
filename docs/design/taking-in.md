@@ -94,8 +94,8 @@ because of its gate may be pressed again; one that may not land is not offered u
 
 Where nothing is built, and where a fault's item ended without a fix, one card at a time offers to tell the root. A made-up case goes with it, by a turn of the
 role `Teller`, which is given the fault's class and its counts and nothing that was noted of it. A class can name what an install has of its own (a server, a
-provider): only words of the code's own stay in it (`report.rs::class_of`). The whole goes through the check a change goes
-through, and is tried without a case when it does not pass. If the judge says that an open report tells of the fault already, the card offers a thumb up
+provider): only words of the code's own stay in it (`report.rs::class_of`). Jev judges the whole as he judges a change,
+and it is tried without a case when he does not clear it. If the judge says that an open report tells of the fault already, the card offers a thumb up
 under that one, and no second report.
 
 ## Tests

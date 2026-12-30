@@ -94,6 +94,14 @@ impl Core {
                     .map(drop)
             })
             .await?;
+            if !matches!(kept, Kept::Waits(_)) {
+                self.contribute_tell(
+                    crate::owner_note::Kind::Fyi,
+                    "A builder's branch was not taken in",
+                    kept.why(),
+                    "Nothing was sent. Whoever handed it in was told the same.",
+                );
+            }
             return no(format!("the project is public, and {}{ends}", kept.why()));
         }
         let installs = Installs::of(
@@ -523,16 +531,34 @@ fn odd(p: &Place, main: &str, commit: &str) -> Result<Option<String>> {
         .then(|| "one of its commits brings a link or another repository".to_string()))
 }
 
-/// Everything of the branch that would be public, in named parts: the merge's own message, each commit's message and who made it, the
-/// paths, and what each file gains. Or why it cannot be read whole, or what its words would do on main.
+/// [`parts_of`]; what is no text is a reason like any other.
 fn parts(
     p: &Place,
     main: &str,
     commit: &str,
     merge: &str,
 ) -> Result<Result<Vec<(String, String)>, String>> {
+    match parts_of(p, main, commit, merge) {
+        Err(e) if e.is::<sending::Unfit>() => Ok(Err(NO_TEXT.into())),
+        read => read,
+    }
+}
+
+const NO_TEXT: &str =
+    "one of its commits brings a file that is no text, and what cannot be read is not made public";
+
+/// Everything of the branch that would be public, in named parts: the merge's own message, each commit's message and who made it, the
+/// paths, and what each file gains. Or why it cannot be read whole, or what its words would do on main.
+fn parts_of(
+    p: &Place,
+    main: &str,
+    commit: &str,
+    merge: &str,
+) -> Result<Result<Vec<(String, String)>, String>> {
     let range = format!("{main}..{commit}");
-    let said = p.git_ok(&p.repo, &["log", "-z", "--format=%H%n%B", &range])?;
+    // Byte for byte: what is no text cannot be judged.
+    let exact = |args: &[&str]| sending::exact(p, args);
+    let said = exact(&["log", "-z", "--format=%H%n%B", &range])?;
     let mut all = vec![("its title".to_string(), merge.to_string())];
     all.extend(
         (said.split('\0'))
@@ -547,7 +573,12 @@ fn parts(
     }
     // Who made each commit, where main has nobody of that name and address yet.
     let who = |of: &str| -> Result<std::collections::BTreeSet<String>> {
-        let said = p.git_ok(&p.repo, &["log", "--format=%an <%ae>%n%cn <%ce>", of])?;
+        let of = ["log", "--format=%an <%ae>%n%cn <%ce>", of];
+        // Main's own are public, whatever they are written in.
+        let said = match of[2] == main {
+            true => p.git_ok(&p.repo, &of)?,
+            false => exact(&of)?,
+        };
         Ok(said.lines().map(str::to_string).collect())
     };
     let known = who(main)?;
@@ -568,19 +599,29 @@ fn parts(
             "--no-textconv",
             &range,
         ]);
-        p.git_ok(&p.repo, &args)
+        exact(&args)
     };
+    let whole = format!("{main}...{commit}");
+    let whole = [
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "-U0",
+        "--no-color",
+        "--no-renames",
+        "--no-ext-diff",
+        "--no-textconv",
+        &whole,
+    ];
     for diff in [
-        git::diff(p, main, commit, 0)?,
+        exact(&whole)?,
         log(&["-p", "--no-merges"])?,
         log(&["-c", "--merges"])?,
     ] {
         match gained(&diff) {
             Some(more) => all.extend(more),
             None => {
-                return Ok(Err(
-                    "one of its commits brings a file that is no text, and what cannot be read is not made public".into(),
-                ))
+                return Ok(Err(NO_TEXT.into()));
             }
         }
     }

@@ -8,7 +8,8 @@
 //!
 //! **Nothing goes unjudged.** Long text is asked about in pieces that overlap ([`pieces`]), and all of them must be clear. **Nothing
 //! answers in Jev's place**: when he cannot be asked, is late, cannot be read or is not sure, it is not sent, and there is no other
-//! rule to fall back on. **A verdict is for the exact text** ([`digest`]): the same text is not asked about twice, and any other is.
+//! rule to fall back on. **A verdict is for the exact text**, what Jev was told beside it, and the question ([`digest`]): the same is not asked twice,
+//! and any other is.
 //!
 //! A refusal is told by its kind and its place, never by the words.
 
@@ -22,7 +23,7 @@ use theseus_judge::builders::{PrivateInput, PrivateName, PrivatePart, PRIVATE_PI
 use theseus_store::{kinds, NewRecord};
 
 use super::Kept;
-use crate::judge::private::{Said, Silent};
+use crate::judge::private::{Basis, Said, Silent};
 use crate::rpc::Core;
 use crate::rsi::join::blocking;
 use crate::rsi::tree::Place;
@@ -49,7 +50,7 @@ const ALONE: usize = 24;
 /// The most places a refusal names.
 const NAMED: usize = 4;
 /// The most verdicts remembered, the newest.
-const REMEMBERED: usize = 500;
+const REMEMBERED: usize = 1_000;
 
 /// The META record of the verdicts ([`Judged`]).
 const JUDGED: &str = "self.contribute.judged";
@@ -217,14 +218,19 @@ fn cuts(text: &str, room: usize) -> Vec<&str> {
     all
 }
 
-/// What a verdict is of: these parts, to the letter, on what `basis` says was asked.
-pub fn digest(basis: &str, parts: &[(String, String)]) -> String {
+/// One name for `parts`, to the letter and in their order.
+fn digest(parts: &[&str]) -> String {
     let mut h = sha2::Sha256::new();
-    for s in std::iter::once(basis).chain(parts.iter().flat_map(|(a, b)| [a.as_str(), b])) {
+    for s in parts {
         h.update((s.len() as u64).to_le_bytes());
         h.update(s.as_bytes());
     }
-    hex::encode(h.finalize())
+    hex::encode(&h.finalize()[..16])
+}
+
+/// What a verdict is of: a piece, to the letter, with all that Jev is told beside it, on what `basis` says was asked.
+fn verdict_of(basis: &str, i: &PrivateInput) -> String {
+    digest(&[basis, &serde_json::to_string(i).unwrap_or_default()])
 }
 
 /// The kind of private matter, for a person, by its id in the pack.
@@ -241,50 +247,58 @@ fn kind_words(kind: &str) -> &'static str {
     }
 }
 
-/// Whether `p` holds files' names.
-fn names_files(p: &PrivatePart) -> bool {
-    p.of == PATHS || p.of == PATH
-}
-
 /// The parts that are not clear, and the kinds of matter in them.
 #[derive(Default)]
 struct Found {
     parts: Vec<PrivatePart>,
     kinds: Vec<&'static str>,
-    /// The names of the files were not cleared.
-    unnamed: bool,
 }
 
 impl Found {
-    /// Where it is. No file is named where a file's name is itself among what is not clear.
-    fn places(&self) -> String {
-        let unnamed = self.unnamed || self.parts.iter().any(names_files);
+    /// Each place once, the first few.
+    fn first(&self) -> (Vec<&str>, usize) {
         let mut all: Vec<&str> = vec![];
         for p in &self.parts {
-            let at = match p.of.starts_with(ADDED) && unnamed {
-                true => "what is added to one of its files",
-                false => p.of.as_str(),
-            };
-            if !all.contains(&at) {
-                all.push(at);
+            if !all.contains(&p.of.as_str()) {
+                all.push(&p.of);
             }
         }
         let more = all.len().saturating_sub(NAMED);
         all.truncate(NAMED);
+        (all, more)
+    }
+
+    /// The files that would be named.
+    fn files(&self) -> Vec<&str> {
+        let all = self.first().0.into_iter();
+        all.filter_map(|of| of.strip_prefix(ADDED)).collect()
+    }
+
+    /// Where it is; the files by their names only when these are `clear`.
+    fn places(&self, clear: bool) -> String {
+        let (all, more) = self.first();
+        let mut said: Vec<&str> = (all.iter())
+            .map(|of| match of.starts_with(ADDED) && !clear {
+                true => "what is added to one of its files",
+                false => of,
+            })
+            .collect();
+        said.dedup();
         let more = match more {
             0 => String::new(),
             n => format!(" or {n} more places"),
         };
-        format!("{}{more}", all.join(" or "))
+        format!("{}{more}", said.join(" or "))
     }
 }
 
-/// The texts that Jev cleared, and those the owner was told wait for him, newest last.
+/// What Jev cleared, the texts that wait for him, and those of them the owner was told of, newest last.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Judged {
     clear: Vec<String>,
     waits: Vec<String>,
+    told: Vec<String>,
 }
 
 /// One writer of it at a time.
@@ -299,7 +313,7 @@ impl Judged {
         let _one = (WRITES.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut j = Self::read(store)?;
         let out = change(&mut j);
-        for list in [&mut j.clear, &mut j.waits] {
+        for list in [&mut j.clear, &mut j.waits, &mut j.told] {
             let old = list.len().saturating_sub(REMEMBERED);
             list.drain(..old);
         }
@@ -355,10 +369,6 @@ impl Core {
             Ok(basis) => basis,
             Err(why) => return self.contribute_unjudged(&l, why),
         };
-        let digest = digest(&basis, &l.parts);
-        if Judged::read(&self.store)?.clear.contains(&digest) {
-            return Ok(Ok(()));
-        }
         let (core, asked) = (self.clone(), l.clone());
         let inputs = blocking(move || {
             let known = core.contribute_known()?;
@@ -378,12 +388,15 @@ impl Core {
                 .collect::<Vec<_>>())
         })
         .await?;
-        match self.contribute_judged(&l.of, inputs).await {
+        match self.contribute_judged((&basis, &l.of), inputs).await? {
             Ok(()) => {
-                Judged::update(&self.store, |j| {
-                    j.clear.push(digest);
-                    j.waits.retain(|w| *w != waiting(&l));
-                })?;
+                let text = waiting(&l.parts);
+                if Judged::read(&self.store)?.waits.contains(&text) {
+                    Judged::update(&self.store, |j| {
+                        j.waits.retain(|w| *w != text);
+                        j.told.retain(|w| *w != text);
+                    })?;
+                }
                 Ok(Ok(()))
             }
             Err(Refused::Silent(why)) => self.contribute_unjudged(&l, why),
@@ -391,72 +404,92 @@ impl Core {
         }
     }
 
-    /// Whether Jev cleared `parts` already, to the letter.
-    pub(super) fn contribute_cleared(&self, parts: &[(String, String)]) -> Result<bool> {
-        let Ok(basis) = self.runner.judge.private_basis() else {
-            return Ok(false);
-        };
-        Ok((Judged::read(&self.store)?.clear).contains(&digest(&basis, parts)))
+    /// Whether `parts` wait for Jev.
+    pub(super) fn contribute_waits(&self, parts: &[(String, String)]) -> Result<bool> {
+        Ok((Judged::read(&self.store)?.waits).contains(&waiting(parts)))
     }
 
-    /// Jev's word on every piece in `inputs`: `Ok` only when each of them is clear.
-    async fn contribute_judged(&self, of: &str, inputs: Vec<PrivateInput>) -> Result<(), Refused> {
+    /// Jev's word on every piece in `inputs`: `Ok` only when each of them is clear. A piece that he cleared is remembered at once, so
+    /// a long text that he could not finish goes on where it was.
+    async fn contribute_judged(
+        &self,
+        by: (&Basis, &str),
+        mut inputs: Vec<PrivateInput>,
+    ) -> Result<Result<(), Refused>> {
+        let clear = Judged::read(&self.store)?.clear;
+        inputs.retain(|i| !clear.contains(&verdict_of(&by.0.words, i)));
         let mut found = Found::default();
         let mut unsure = Found::default();
         for some in inputs.chunks(AT_ONCE) {
-            let (mut private, mut silent) = (vec![], None);
-            for (i, said) in some.iter().zip(self.contribute_answered_of(of, some).await) {
+            let (mut private, mut silent, mut cleared) = (vec![], None, vec![]);
+            for (i, said) in some.iter().zip(self.contribute_answered_of(by, some).await) {
                 match said {
-                    Ok(Said::Clear) => {}
+                    Ok(Said::Clear) => cleared.push(verdict_of(&by.0.words, i)),
                     Ok(Said::Private(kind)) => private.push((kind, i)),
-                    Ok(Said::Unsure) => self.contribute_placed(of, i, &mut unsure).await,
-                    Err(why) => {
-                        found.unnamed |= i.leaving.iter().any(names_files);
-                        silent = Some(why);
-                    }
+                    Ok(Said::Unsure) => self.contribute_placed(by, i, &mut unsure).await,
+                    Err(why) => silent = Some(why),
                 }
+            }
+            if !cleared.is_empty() {
+                Judged::update(&self.store, |j| j.clear.extend(cleared))?;
             }
             for (kind, i) in &private {
                 let kind = kind_words(kind);
                 if !found.kinds.contains(&kind) {
                     found.kinds.push(kind);
                 }
-                self.contribute_placed(of, i, &mut found).await;
+                self.contribute_placed(by, i, &mut found).await;
             }
-            found.unnamed |= unsure.parts.iter().any(names_files);
             if !private.is_empty() {
-                return Err(Refused::Kept(Kept::Private(format!(
+                return Ok(Err(Refused::Kept(Kept::Private(format!(
                     "Jev judged that it reveals something private, {}, in {}",
                     found.kinds.join(" and "),
-                    found.places()
-                ))));
+                    self.contribute_places(by, &found).await
+                )))));
             }
             if let Some(why) = silent {
-                return Err(Refused::Silent(why));
+                return Ok(Err(Refused::Silent(why)));
             }
         }
-        match unsure.parts.is_empty() {
-            true => Ok(()),
-            false => Err(Refused::Kept(Kept::Unsure(format!(
-                "Jev is not sure whether it reveals something private, in {}",
-                unsure.places()
-            )))),
+        if unsure.parts.is_empty() {
+            return Ok(Ok(()));
         }
+        Ok(Err(Refused::Kept(Kept::Unsure(format!(
+            "Jev is not sure whether it reveals something private, in {}",
+            self.contribute_places(by, &unsure).await
+        )))))
+    }
+
+    /// The places in `found`, for a refusal. A file's name can be what is private, so each is said only when Jev clears it by itself.
+    async fn contribute_places(&self, by: (&Basis, &str), found: &Found) -> String {
+        let files: Vec<PrivateInput> = (found.files().into_iter())
+            .map(|f| PrivateInput {
+                goes_as: "the name of a file, in a note on what was refused".into(),
+                leaving: vec![PrivatePart {
+                    of: PATH.into(),
+                    text: f.into(),
+                }],
+                names: vec![],
+            })
+            .collect();
+        let said = self.contribute_answered_of(by, &files).await;
+        found.places(!files.is_empty() && said.iter().all(|s| *s == Ok(Said::Clear)))
     }
 
     /// Jev's word on each of `inputs`, asked at once.
     async fn contribute_answered_of(
         &self,
-        of: &str,
+        (basis, of): (&Basis, &str),
         inputs: &[PrivateInput],
     ) -> Vec<Result<Said, Silent>> {
-        let asked = (inputs.iter()).map(|i| self.runner.judge.judge_private(of, i.clone()));
+        let judge = &self.runner.judge;
+        let asked = (inputs.iter()).map(|i| judge.judge_private(basis, of, i.clone()));
         futures_util::future::join_all(asked).await
     }
 
     /// Where in `i`, which is not clear, that is: each of its parts is asked about alone. This only finds the place to tell; that the
     /// whole of it is not clear stands, whatever is said of the parts.
-    async fn contribute_placed(&self, of: &str, i: &PrivateInput, found: &mut Found) {
+    async fn contribute_placed(&self, by: (&Basis, &str), i: &PrivateInput, found: &mut Found) {
         let mut parts = i.leaving.clone();
         if (2..=ALONE).contains(&parts.len()) {
             let alone: Vec<PrivateInput> = (parts.iter())
@@ -465,7 +498,7 @@ impl Core {
                     ..i.clone()
                 })
                 .collect();
-            let said = self.contribute_answered_of(of, &alone).await;
+            let said = self.contribute_answered_of(by, &alone).await;
             let mut clear = said.iter().map(|s| *s == Ok(Said::Clear));
             // None of them by itself: it is what they say together.
             if !clear.clone().all(|c| c) {
@@ -477,20 +510,25 @@ impl Core {
 
     /// Jev has not judged what is `leaving`, `why`: it waits. The owner is told once of each text, by what it is called.
     fn contribute_unjudged(&self, l: &Leaving, why: Silent) -> Result<Result<(), Kept>> {
+        let (text, now) = (waiting(&l.parts), Judged::read(&self.store)?);
         // A start passes in seconds, and is no news.
-        let told = l.called.as_ref().filter(|_| why != Silent::Starting);
+        let tells = why != Silent::Starting && !now.told.contains(&text);
+        let told = l.called.as_ref().filter(|_| tells);
+        if !now.waits.contains(&text) || told.is_some() {
+            Judged::update(&self.store, |j| {
+                j.waits.retain(|w| *w != text);
+                j.waits.push(text.clone());
+                j.told.extend(told.map(|_| text));
+            })?;
+        }
         let why = why.words();
         if let Some(called) = told {
-            let text = waiting(l);
-            if !Judged::read(&self.store)?.waits.contains(&text) {
-                Judged::update(&self.store, |j| j.waits.push(text))?;
-                self.contribute_tell(
-                    crate::owner_note::Kind::Fyi,
-                    &format!("It waits for Jev: {called}"),
-                    why,
-                    "Nothing is sent before Jev has judged whether it may be public. Theseus asks him again by itself.",
-                );
-            }
+            self.contribute_tell(
+                crate::owner_note::Kind::Fyi,
+                &format!("It waits for Jev: {called}"),
+                why,
+                "Nothing is sent before Jev has judged whether it may be public. Theseus asks him again by itself.",
+            );
         }
         Ok(Err(Kept::Waits(format!(
             "Jev has not judged whether it may be public: {why}"
@@ -545,9 +583,10 @@ enum Refused {
     Silent(Silent),
 }
 
-/// What the owner is told waits, by its text alone: whatever would be asked about it.
-fn waiting(l: &Leaving) -> String {
-    digest("waits", &l.parts)
+/// What waits, by its text alone: whatever would be asked about it.
+fn waiting(parts: &[(String, String)]) -> String {
+    let all: Vec<&str> = (parts.iter()).flat_map(|(a, b)| [a.as_str(), b]).collect();
+    digest(&all)
 }
 
 #[cfg(test)]
@@ -607,20 +646,32 @@ mod tests {
         assert_eq!(all[0].len(), 2);
     }
 
+    /// Another text, another place, another name beside it, another way out and another question: each is asked about anew.
     #[test]
     fn a_verdict_is_for_the_exact_text_and_the_exact_question() {
-        let of = |a, b| digest("q1", &parts(&[(a, b)]));
-        assert_eq!(of("the title", "x"), of("the title", "x"));
-        assert_ne!(of("the title", "x"), of("the title", "x "));
-        assert_ne!(of("the title", "x"), of("the titlex", ""));
-        assert_ne!(
-            digest("q1", &parts(&[("a", "x")])),
-            digest("q2", &parts(&[("a", "x")]))
-        );
-        assert_ne!(
-            digest("q", &parts(&[("a", "x"), ("b", "y")])),
-            digest("q", &parts(&[("b", "y"), ("a", "x")]))
-        );
+        let input = |text: &str| PrivateInput {
+            goes_as: CHANGE.into(),
+            leaving: vec![PrivatePart {
+                of: "the title".into(),
+                text: text.into(),
+            }],
+            names: vec![],
+        };
+        let was = verdict_of("q1", &input("x"));
+        assert_eq!(was, verdict_of("q1", &input("x")));
+        let (mut place, mut named, mut out) = (input("x"), input("x"), input("x"));
+        place.leaving[0].of = "the text".into();
+        named.names.push(PrivateName {
+            name: "x".into(),
+            is: SOMEBODY.into(),
+            already_public: false,
+        });
+        out.goes_as = ANSWER.into();
+        for other in [input("x "), place, named, out] {
+            assert_ne!(was, verdict_of("q1", &other), "{other:?}");
+        }
+        assert_ne!(was, verdict_of("q2", &input("x")));
+        assert_ne!(digest(&["ab", "c"]), digest(&["a", "bc"]));
     }
 
     /// Names are what Jev is told, never an answer: the ones that stand there, each with what it is and whether it is public.
@@ -650,31 +701,35 @@ mod tests {
         assert!(told("mark the marisolate row, Bo").is_empty());
     }
 
-    /// A refusal says where, and a file's name only where no file's name is among what was found.
+    /// A refusal says where, and a file by its name only when that name was cleared by itself.
     #[test]
-    fn a_file_is_named_only_where_no_files_name_is_private() {
-        let places = |of: &[&str]| {
+    fn a_file_is_named_only_when_its_name_is_clear() {
+        let found = |of: &[&str]| {
             let part = |of: &&str| PrivatePart {
                 of: (*of).to_string(),
                 text: "x".into(),
             };
             Found {
                 parts: of.iter().map(part).collect(),
-                ..Found::default()
+                kinds: vec![],
             }
-            .places()
         };
-        let file = "what is added to divorce.txt";
+        let f = found(&[
+            "the title",
+            "what is added to a.txt",
+            "what is added to b.txt",
+        ]);
+        assert_eq!(f.files(), ["a.txt", "b.txt"]);
         assert_eq!(
-            places(&["the title", file]),
-            "the title or what is added to divorce.txt"
+            f.places(true),
+            "the title or what is added to a.txt or what is added to b.txt"
         );
         assert_eq!(
-            places(&[PATHS, file]),
-            "the files' names or what is added to one of its files"
+            f.places(false),
+            "the title or what is added to one of its files"
         );
         assert_eq!(
-            places(&["a", "b", "c", "d", "e", "f"]),
+            found(&["a", "b", "c", "d", "e", "f"]).places(true),
             "a or b or c or d or 2 more places"
         );
     }

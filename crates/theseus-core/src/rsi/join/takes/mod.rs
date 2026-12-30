@@ -469,14 +469,18 @@ impl Core {
     ) -> Result<Made> {
         let there = reader::prompt(Kind::Pull, offer);
         for text in [&mut made.question, &mut made.decline] {
+            let Some(whole) = signed(text) else { continue };
             let to = (&at.place, main);
-            match self.contribute_may_say(to, there.clone(), text, "").await? {
-                Ok(()) | Err(Kept::Waits(_)) => {}
-                Err(kept) => {
-                    made.kept = Some(kept.why().to_string());
+            let Err(kept) = (self.contribute_may_say(to, there.clone(), &whole, "")).await? else {
+                continue;
+            };
+            made.kept = Some(match kept {
+                Kept::Waits(why) => format!("{why}. After your yes they go there only once he has"),
+                kept => {
                     text.clear();
+                    format!("they are not offered, because {}", kept.why())
                 }
-            }
+            });
         }
         Ok(made)
     }
@@ -715,11 +719,10 @@ impl Core {
                 return Ok(());
             };
             // One he agreed to before Jev had judged it, or that was made ready by an older check.
-            let words = text.strip_suffix(BY).unwrap_or(text).trim_end();
             let (p, r) = (at.place.clone(), at.remote.clone());
             let main = blocking(move || git::main_of(&p, &r)).await?;
             let to = (&at.place, main.as_str());
-            match (self.contribute_may_say(to, String::new(), words, "")).await? {
+            match (self.contribute_may_say(to, String::new(), text, "")).await? {
                 Ok(()) => {}
                 Err(Kept::Waits(_)) => return Ok(()),
                 Err(kept) => {
@@ -733,7 +736,8 @@ impl Core {
                         if let Some(made) = &mut t.made {
                             made.question.clear();
                             made.decline.clear();
-                            made.kept = Some(kept.why().to_string());
+                            made.kept =
+                                Some(format!("they are not offered, because {}", kept.why()));
                         }
                         t.goes_on(Step::Open);
                     });
@@ -860,7 +864,6 @@ fn takes_card(
             says: made.says.clone(),
         }),
     }
-    let signed = |text: &str| (!text.is_empty()).then(|| format!("{text}\n\n{BY}"));
     offers.extend(signed(&made.question).map(|text| Offer::Ask { text }));
     offers.extend(signed(&made.decline).map(|text| Offer::Decline { text }));
     offers.push(Offer::Later);
@@ -897,6 +900,11 @@ fn takes_card(
 /// What its card's question is kept under.
 fn branch_of(t: &Theirs) -> String {
     format!("{}-{}", t.kind.words().replace(' ', "-"), t.number)
+}
+
+/// Words to a writer as they are sent; none where there are none.
+fn signed(text: &str) -> Option<String> {
+    (!text.is_empty()).then(|| format!("{text}\n\n{BY}"))
 }
 
 /// Why taking `t` is not offered; empty when it is.
@@ -1067,8 +1075,7 @@ fn words(
 fn look_twice(facts: &Facts, made: &Made) -> Vec<String> {
     let places =
         (made.twice.iter()).map(|p| format!("Look twice at {}: {}", quoted(&p.place), p.why));
-    let kept = (made.kept.iter())
-        .map(|why| format!("Words to its writer were made ready and are not offered: {why}"));
+    let kept = (made.kept.iter()).map(|why| format!("The words to its writer: {why}"));
     places
         .chain(facts.look_twice.iter().map(|l| format!("Look twice: {l}")))
         .chain(kept)

@@ -76,6 +76,8 @@ pub struct Joins {
     pub installs: Installs,
 }
 
+/// How the names end of those who say what may be public, and are no reviewers of the code.
+pub(in crate::rsi::join) const PUBLIC: &str = "what may be public";
 /// Why a change gets no card at all.
 const ALONE: &str =
     "it changes what only your 1Password signature passes, at the PC, and no press in Discord does";
@@ -364,12 +366,10 @@ impl Run<'_> {
                 *body = was;
             }
         }
-        // What is up already is public. All else is Jev's to clear, to the letter, before he is asked and before it goes.
-        if c.send != Step::Done {
-            if let Err(kept) = self.may_go(&ask, &main).await? {
-                self.kept_back(c, &kept)?;
-                return Ok(None);
-            }
+        // Jev's to clear before he is asked and before it goes. What is up is looked up too: a branch that is gone is put up again.
+        if let Err(kept) = self.may_go(&ask, &main).await? {
+            self.kept_back(c, &kept)?;
+            return Ok(None);
         }
         Ok(Some(ask))
     }
@@ -711,7 +711,8 @@ impl Run<'_> {
             ),
             false => format!("it is not sent, because this repository is public and {why}. {again}"),
         };
-        if jev {
+        // One of his own asking is told by the card that goes with its verdict.
+        if jev && !self.owners() {
             self.core.contribute_tell(
                 crate::owner_note::Kind::Fyi,
                 "Jev kept a fix back",

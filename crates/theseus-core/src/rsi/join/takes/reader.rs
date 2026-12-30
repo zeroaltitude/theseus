@@ -56,7 +56,7 @@ pub struct Made {
     /// Words for its writer: a question, and a friendly no.
     pub question: String,
     pub decline: String,
-    /// Why some of those are not offered. The reader's form has no such field.
+    /// What Jev said of those, where he did not clear them. The reader's form has no such field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept: Option<String>,
 }

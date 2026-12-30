@@ -333,14 +333,25 @@ impl Core {
         let told = self.report_words(item, m, seams).await?;
         let (title, text) = match told {
             Ok(words) => words,
-            Err(why) => return self.report_kept(&reported(Step::Stopped(why))),
+            Err(why) => {
+                let kind = crate::owner_note::Kind::Fyi;
+                self.contribute_tell(kind, "A report is not made", &why, "Nothing was sent.");
+                return self.report_kept(&reported(Step::Stopped(why)));
+            }
         };
         let known = self
             .report_known(&hub, &root, item, &format!("{title}\n{text}"))
             .await;
         let card = match &known {
             Some(e) => me_too((&login, &root), item, &title, e),
-            None => report_card((&login, &root), item, &title, &text),
+            None => {
+                let mut card = report_card((&login, &root), item, &title, &text);
+                if self.contribute_waits(&self::reported(&title, &text))? {
+                    let jev = "Jev has not judged yet whether it may be public: after your yes it is sent only once he has cleared it.";
+                    card.question = format!("{jev}\n\n{}", card.question);
+                }
+                card
+            }
         };
         let step = Step::Asked(self.contribute_ask(&card)?);
         self.report_kept(&reported(step))

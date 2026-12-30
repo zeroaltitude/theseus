@@ -20,6 +20,13 @@ const WITHIN: Duration = Duration::from_secs(20);
 const TRIES: usize = 2;
 const BETWEEN: Duration = Duration::from_millis(500);
 
+/// The question as it is asked: a verdict rests on its very text and on the version of Jev, and one given on another is none.
+#[derive(Clone, Default)]
+pub struct Basis {
+    pack: Option<std::sync::Arc<theseus_judge::Pack>>,
+    pub words: String,
+}
+
 /// What Jev said of one piece.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Said {
@@ -48,23 +55,23 @@ impl JudgeService {
         *self.private_judge.lock().unwrap() = judge;
     }
 
-    /// What a verdict of now rests on: the question's very text and the version of Jev that is asked. A verdict given on another is none.
-    pub(crate) fn private_basis(&self) -> Result<String, Silent> {
+    /// The question as it is asked now, for all the pieces of one text.
+    pub(crate) fn private_basis(&self) -> Result<Basis, Silent> {
         #[cfg(test)]
         if self.private_stand_in().is_some() {
-            return Ok("a test's".into());
+            return Ok(Basis::default());
         }
         let pack = self.pack_asked(PACK, "")?;
-        Ok(format!(
-            "{} {}",
-            pack.sha256,
-            theseus_judge::price::JEV_MODEL
-        ))
+        Ok(Basis {
+            words: format!("{} {}", pack.sha256, theseus_judge::price::JEV_MODEL),
+            pack: Some(pack),
+        })
     }
 
-    /// Whether `input` reveals something private, asked for the item or the change `node`.
+    /// Whether `input` reveals something private, by `basis`, asked for the item or the change `node`.
     pub(crate) async fn judge_private(
         &self,
+        basis: &Basis,
         node: &str,
         input: PrivateInput,
     ) -> Result<Said, Silent> {
@@ -72,7 +79,7 @@ impl JudgeService {
         if let Some(judge) = self.private_stand_in() {
             return judge(&input);
         }
-        let pack = self.pack_asked(PACK, "")?;
+        let pack = basis.pack.clone().ok_or(Silent::Off)?;
         let input = Input::Private(input);
         let state = self.state_of(&pack, &input).ok_or(Silent::Unreached)?;
         let Input::Private(input) = &input else {

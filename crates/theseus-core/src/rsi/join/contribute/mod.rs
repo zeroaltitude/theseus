@@ -111,7 +111,13 @@ impl Core {
     }
 
     /// A line to the owner's DM.
-    fn contribute_tell(&self, kind: crate::owner_note::Kind, title: &str, why: &str, text: &str) {
+    pub(super) fn contribute_tell(
+        &self,
+        kind: crate::owner_note::Kind,
+        title: &str,
+        why: &str,
+        text: &str,
+    ) {
         let text = crate::owner_note::note(kind, title, why, text);
         let told = (|| -> Result<()> {
             let (post, frame) = self

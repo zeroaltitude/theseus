@@ -568,9 +568,9 @@ impl Core {
         else {
             return Ok(());
         };
-        let jev = match text.is_empty() || self.contribute_cleared(&answered(text))? {
-            true => "",
-            false => " Jev has not judged yet whether it may be public: it goes there only once he has cleared it.",
+        let jev = match !text.is_empty() && self.contribute_waits(&answered(text))? {
+            false => "",
+            true => " Jev has not judged yet whether it may be public: it goes there only once he has cleared it.",
         };
         let (question, yes, no) = match text.is_empty() {
             true => (

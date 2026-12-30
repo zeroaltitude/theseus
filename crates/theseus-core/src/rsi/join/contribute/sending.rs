@@ -132,7 +132,7 @@ impl std::fmt::Display for Unfit {
 impl std::error::Error for Unfit {}
 
 /// What git prints, byte for byte: nothing trimmed, and nothing that is not text passed off as text.
-fn exact(p: &Place, args: &[&str]) -> Result<String> {
+pub(in crate::rsi::join) fn exact(p: &Place, args: &[&str]) -> Result<String> {
     let o = p.git(&p.repo, args)?;
     if !o.status.success() {
         bail!("git {} failed", args.first().unwrap_or(&""));
@@ -314,7 +314,7 @@ pub fn diff(p: &Place, s: &Sending, how: &[&str]) -> Result<String> {
 }
 
 /// Everything that leaves with `s`, in named parts, for Jev and the check for secrets: the title, the text, the paths, and what
-/// each file gains. What it takes away is public on main. The author is the account's public name, which is no secret of its own. A file that is not text cannot
+/// each file gains. What it takes away is public on main. Who it is by leaves with it too. A file that is not text cannot
 /// be read, so it is an error.
 pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
     let range = [s.base.as_str(), s.commit.as_str()];
@@ -349,6 +349,7 @@ pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
         ("the title".into(), s.title.clone()),
         ("the text".into(), s.text.clone()),
         (PATHS.into(), paths),
+        ("who it is by".into(), by_of(p, s)?),
     ]
     .into_iter()
     .chain(added(&diff))
