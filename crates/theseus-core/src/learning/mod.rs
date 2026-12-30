@@ -26,6 +26,7 @@ pub mod backfill;
 pub mod backfill_tool;
 pub mod items;
 pub mod labels;
+pub mod money;
 pub(crate) mod onto_undo;
 pub mod propose;
 pub mod rebuild;
@@ -38,6 +39,8 @@ pub mod system;
 pub mod tender;
 #[cfg(test)]
 mod tests_backfill_tool;
+#[cfg(test)]
+mod tests_money;
 #[cfg(test)]
 mod tests_replay_cases;
 #[cfg(test)]

@@ -15,9 +15,10 @@
 //!    `max_errors`, newest first (each state from its blob, Jev's answers
 //!    and bands, the label and its note) with the pack file, and returns a
 //!    pack file. Priced from the catalog and reserved before it is sent,
-//!    inside `writer_limit_usd_per_day` (a proposal past it is skipped and
-//!    written so). Only ever a candidate: `propose::candidate_from_reply`
-//!    keeps every field but the text Jev reads, and `Pack::parse` loads it.
+//!    on the writer's day (`money.rs`: past `writer_limit_usd_per_day` the
+//!    owner is told, and past its stop a proposal is skipped and written so).
+//!    Only ever a candidate: `propose::candidate_from_reply` keeps every
+//!    field but the text Jev reads, and `Pack::parse` loads it.
 //! 3. **The check.** One 25d replay asks the candidate on the stored states
 //!    of the labeled judgments of both splits; thresholds are re-fit in code
 //!    from its train answers (`propose::refit`); both versions' holdout
@@ -32,7 +33,6 @@
 //! States hold strangers' text: the writer is told so, and its output is
 //! only a candidate that the numbers place.
 
-use crate::sweep_notice::SweepId;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -42,7 +42,7 @@ use theseus_judge::band::{Band, Top};
 use theseus_judge::client::Kind;
 use theseus_judge::judge::AnswerRecord;
 use theseus_judge::learn::{self, Minimum, Window};
-use theseus_judge::price::{micros_to_usd, usd_to_micros, Micros};
+use theseus_judge::price::micros_to_usd;
 use theseus_judge::propose::{
     self, decide, ErrorCase, Evidence, Graded, QuestionNumbers, Side, SplitRule, Verdict,
 };
@@ -444,7 +444,7 @@ impl Core {
     }
 
     /// The lineage's proposals, oldest first.
-    fn proposals(&self, root: &str) -> anyhow::Result<Vec<(u64, JudgeProposal)>> {
+    pub(super) fn proposals(&self, root: &str) -> anyhow::Result<Vec<(u64, JudgeProposal)>> {
         let mut out = Vec::new();
         for r in self.store.scope_after(&lineage::scope(root), 0)? {
             let Ok(row) = r.decode::<LedgerRow>() else {
@@ -460,17 +460,6 @@ impl Core {
             }
         }
         Ok(out)
-    }
-
-    /// What the writer spent today, across every lineage.
-    fn writer_spent_today(&self, now: u64) -> Micros {
-        let today = crate::judge::spend::local_day(now);
-        lineage::REWRITTEN
-            .iter()
-            .flat_map(|r| self.proposals(r).unwrap_or_default())
-            .filter(|(at, _)| crate::judge::spend::local_day(*at) == today)
-            .map(|(_, p)| usd_to_micros(p.writer_usd))
-            .sum()
     }
 
     /// A version's file text: compiled in, or its row's.
@@ -511,12 +500,23 @@ impl Core {
         let Some(g) = self.gather(root, split_at, now, &mut prop)? else {
             return Ok(prop);
         };
-        let Some((cand_text, cand)) = self.write_candidate(rt, &g, &mut prop, now, who, via)?
-        else {
+        let Some((cand_text, cand)) = self.write_candidate(rt, &g, &mut prop, who, via)? else {
             return Ok(prop);
         };
-        let (cand_text, cand, pn, cn) = self.check(rt, &g, cand_text, cand, &mut prop, who, via)?;
-        self.place(root, &g, cand_text, cand, &pn, &cn, &mut prop, now)?;
+        let placed = self
+            .check(rt, &g, cand_text, cand, &mut prop, who, via)
+            .and_then(|(text, cand, pn, cn)| {
+                self.place(root, &g, text, cand, &pn, &cn, &mut prop, now)
+            });
+        if let Err(e) = placed {
+            // The writer was paid: its row says so, and its errors stay new.
+            prop.version = None;
+            let why = format!("its rewrite was not checked and placed: {e:#}");
+            if let Err(w) = self.writer_refused(&mut prop, &g.parent_name, why, who, via) {
+                tracing::warn!(error = %format!("{w:#}"), "learning: a paid writer's row was not written; its day counts it");
+            }
+            return Err(e);
+        }
         self.write_proposal(&prop, who, via)?;
         if let Err(e) = self
             .outbox
@@ -707,11 +707,9 @@ impl Core {
         rt: &tokio::runtime::Handle,
         g: &Gathered,
         prop: &mut JudgeProposal,
-        now: u64,
         who: &str,
         via: &str,
     ) -> anyhow::Result<Option<(String, Pack)>> {
-        let lc = &self.cfg.judge.learn;
         let (parent, parent_name) = (&g.parent, &g.parent_name);
         let target = self.writer_target(rt, parent_name)?;
         prop.writer_model = Some(target.model.clone());
@@ -723,47 +721,18 @@ impl Core {
                 target.model
             )
         })?;
-        let limit = usd_to_micros(lc.writer_limit_usd_per_day);
-        let spent = self.writer_spent_today(now);
-        let heads_up = || {
-            let id = SweepId::LearnWriter;
-            self.runner.sweep_heads_up(id, limit, spent, need);
-        };
-        let stop = self.runner.day_stop(limit);
-        if spent.saturating_add(need) > stop {
-            heads_up();
-            let why = format!(
-                "the writer would reserve {} with {} spent today, past [judge.learn] \
-                 writer_limit_usd_per_day ({}); nothing was sent",
-                crate::narrative::dollars(need),
-                crate::narrative::dollars(spent),
-                crate::narrative::dollars(stop)
-            );
-            self.outbox.notify_rule(
-                None,
-                crate::rule_notice::Notice {
-                    rule: crate::rule_notice::Rule::D10,
-                    limit_usd: micros_to_usd(stop),
-                    spent_usd: micros_to_usd(spent),
-                    next_usd: micros_to_usd(need),
-                    scope: &crate::rule_notice::today(),
-                    ..crate::rule_notice::Notice::default()
-                },
-            );
-            return self.writer_refused(prop, parent_name, why, who, via);
-        }
         let provider = self
             .runner
             .providers
             .get(&target.provider)
             .cloned()
             .with_context(|| format!("the provider {:?} is not configured", target.provider))?;
-        // The daemon's day ceiling (theseus-kp20) holds the call too.
-        let hold = match self.runner.day_hold(need, "learning writer") {
+        // Held on the writer's day (`money.rs`) and the daemon's day ceiling
+        // (theseus-kp20).
+        let hold = match self.writer_hold(&prop.id, need)? {
             Ok(h) => h,
             Err(why) => return self.writer_refused(prop, parent_name, why, who, via),
         };
-        heads_up();
         // On the runtime, waited for here: a blocking pool thread the
         // request starts (a DNS lookup) is a worker's child, never the
         // nightly run's SCHED_IDLE thread's, whose policy it would keep
@@ -779,7 +748,7 @@ impl Core {
         let cost = reply.as_ref().map_or(need, |r| {
             self.runner.priced(r, &target.model, need, started_ms)
         });
-        hold.settle(cost);
+        self.writer_settle(hold, cost);
         prop.writer_usd = micros_to_usd(cost);
         let reply = match reply {
             Ok(resp) => resp,
@@ -1171,9 +1140,9 @@ impl Core {
         Ok(())
     }
 
-    /// The writer's call not made (`why`: the day's limit, or the daemon's
-    /// day ceiling): the proposal skipped and written, its errors new for
-    /// the next run.
+    /// The writer's call not made (`why`: the day's stop, or the daemon's
+    /// day ceiling), or made for nothing: the proposal skipped and written,
+    /// its errors new for the next run.
     fn writer_refused(
         &self,
         prop: &mut JudgeProposal,
