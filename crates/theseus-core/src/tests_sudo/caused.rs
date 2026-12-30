@@ -1,0 +1,182 @@
+//! Whose doing a wake's or a report's turn is (`exchange::cause`), through the whole core: `proc.sudo`
+//! runs unasked in one only when the owner's own turn set it off, whoever wrote last. The driver runs, so
+//! each wake fires and each task runs and reports.
+
+use theseus_kernel::NewWake;
+
+use super::told::unlined;
+use super::*;
+use crate::sudo::UNOWNED;
+use crate::test_support::until_within;
+
+/// The channel the owner trusts, bound `private = true`.
+const TRUSTED: &str = "channel:900000000000000078";
+
+struct Scene {
+    r: Rig,
+    sid: String,
+    driver: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Scene {
+    fn drop(&mut self) {
+        self.driver.abort();
+    }
+}
+
+fn wake(after: &str) -> Scripted {
+    let input = json!({"after": after, "note": "refresh the lists"});
+    Scripted::tools("", &[("w", "wake_at", input)])
+}
+
+/// A task whose report starts its parent's turn.
+fn task() -> Scripted {
+    let input = json!({"brief": "Look at the lists and say how old they are.", "budget_usd": 0.5,
+        "wake_parent": true, "because": "the wake's note asked for it",
+        "arrangement": {"pieces": [{"quote": "how is the weather out there today", "role": "objective"}]}});
+    Scripted::tools("", &[("k", "task_create", input)])
+}
+
+/// The model's answers in order, its last a `proc.sudo` call in the turn no one wrote in.
+fn scene(mut script: Vec<Scripted>) -> Scene {
+    script.push(sudo(json!({"argv": ["true"]})));
+    script.push(Scripted::text("Done."));
+    let r = unlined(script, |c| {
+        c.tools.defer.always_loaded.push("tasks".into());
+    });
+    r.core.bind_places(vec![crate::places::BoundPlace {
+        target: format!("discord:{TRUSTED}"),
+        name: "#lab".into(),
+        private: true,
+        ..Default::default()
+    }]);
+    let sid = r.session(Some(TRUSTED));
+    let driver = tokio::spawn(crate::harness::drive(r.core.clone()));
+    Scene { r, sid, driver }
+}
+
+impl Scene {
+    async fn says(&self, owner: bool, text: &str) {
+        let author = if owner { OWNER } else { OWNER + 404 };
+        let mark = crate::config_change::tests_wall::mark_of(author, owner);
+        self.r
+            .turn_with(&self.sid, text, |s| {
+                s.with_arrival(Some(mark)).from_owner(owner)
+            })
+            .await;
+    }
+
+    /// The call ran with no card, and he was told.
+    async fn ran(&self) {
+        until_within("a job or a card", 30, || {
+            !self.r.jobs().is_empty() || self.asked().is_some()
+        })
+        .await;
+        assert_eq!(self.asked(), None);
+        assert_eq!((self.r.jobs().len(), self.r.told().len()), (1, 1));
+    }
+
+    /// It waits for his press, saying why, and ran nothing.
+    async fn waits(&self) {
+        until_within("a job or a card", 30, || {
+            !self.r.jobs().is_empty() || self.asked().is_some()
+        })
+        .await;
+        assert!(self.r.jobs().is_empty(), "it ran unasked");
+        assert!(self.r.told().is_empty());
+        let why = self.asked().unwrap();
+        assert!(why.ends_with(&format!("({UNOWNED})")), "{why}");
+    }
+
+    fn asked(&self) -> Option<String> {
+        let mut all = self.r.core.pending_confirms(&self.sid).unwrap();
+        all.pop().map(|q| q.reason)
+    }
+}
+
+const WEATHER: &str = "how is the weather out there today";
+
+/// The review's sequence: a guest's message has the model set a wake, the owner writes about something
+/// else, the wake fires, and the model calls sudo in its turn. It waits; his press then runs it, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guests_wake_does_not_take_the_owners_authority_from_his_later_message() {
+    let s = scene(vec![
+        wake("2s"),
+        Scripted::text("Set."),
+        Scripted::text("Fine."),
+    ]);
+    s.says(false, "look at the lists in a moment").await;
+    s.says(true, WEATHER).await;
+    s.waits().await;
+    let q = s.r.core.pending_confirms(&s.sid).unwrap().remove(0);
+    s.r.core
+        .confirm_action(&q.correlation_id, true, None, "test")
+        .unwrap();
+    until_within("the pressed call's job", 30, || !s.r.jobs().is_empty()).await;
+    assert_eq!((s.r.jobs().len(), s.r.told().len()), (1, 0));
+}
+
+/// The owner's own wake runs it with its notice, and so does a wake that one's turn set.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owners_wake_and_the_wake_after_it_keep_his_authority() {
+    let s = scene(vec![wake("1s"), Scripted::text("Set.")]);
+    s.says(true, "look at the lists in a moment").await;
+    s.ran().await;
+
+    let s = scene(vec![
+        wake("1s"),
+        Scripted::text("Set."),
+        wake("1s"),
+        Scripted::text("Again."),
+    ]);
+    s.says(true, "look at the lists twice").await;
+    s.ran().await;
+}
+
+/// A wake whose origin was not kept (an older build's, or one with no call behind it) waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_of_no_known_origin_waits_for_his_press() {
+    let s = scene(vec![Scripted::text("Fine.")]);
+    s.says(true, WEATHER).await;
+    let rec: SessionRecord = s.r.core.store.get_session(&s.sid).unwrap().unwrap();
+    let new = NewWake {
+        due_at_ms: s.r.core.kernel.now_ms(),
+        note: "refresh the lists".into(),
+        ..Default::default()
+    };
+    s.r.core
+        .kernel
+        .create_wake(&rec.execution_id.unwrap(), None, new, "someone")
+        .unwrap();
+    s.waits().await;
+}
+
+/// A task's report starts a turn with the authority of the turn that opened the task: the owner's runs
+/// it, and one a guest's wake opened, after an unrelated message of the owner's, waits.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reports_turn_has_the_authority_of_whoever_caused_the_task() {
+    let s = scene(vec![
+        task(),
+        Scripted::text("Started."),
+        Scripted::text("A day old."),
+    ]);
+    s.says(true, WEATHER).await;
+    s.ran().await;
+
+    let s = scene(vec![
+        wake("2s"),
+        Scripted::text("Set."),
+        Scripted::text("Fine."),
+        task(),
+        Scripted::text("Started."),
+        Scripted::text("A day old."),
+    ]);
+    s.says(false, "look at the lists in a moment").await;
+    s.says(true, WEATHER).await;
+    s.waits().await;
+    assert_eq!(
+        s.r.rows("task.created").len(),
+        1,
+        "the task ran and reported"
+    );
+}

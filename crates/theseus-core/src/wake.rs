@@ -633,6 +633,12 @@ pub fn set_for_promise(
         target: tc.outbox.target(tc.session_id),
         ..Default::default()
     };
+    // No call made it: whose doing it is, is this turn's (`exchange::cause`).
+    let cause = crate::exchange::cause::Cause::Turn(tc.turn_id.into());
+    tc.store.append(&[crate::exchange::cause::record(
+        &theseus_kernel::wake_id(&by),
+        &cause,
+    )?])?;
     let set = tc.kernel.set_wake_as(tc.guard, &by, new)?;
     tc.commitments.set(set.list.clone());
     Ok(set)

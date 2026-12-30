@@ -31,6 +31,8 @@ use crate::{Config, Core};
 const OWNER: u64 = 900_000_000_000_000_001;
 /// The sudo password the board holds, marked so any copy is found.
 const PW: &str = "sudo-pw-7f3a9c-planted";
+/// Another value the board holds, which a shell's quoting changes.
+const ODD: &str = "alpha'beta123-planted";
 /// What the test launcher runs for a job unless a test says otherwise.
 const RAN: &str = "echo ran-as-root";
 
@@ -125,6 +127,7 @@ fn rig(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig {
     let fake = Arc::new(FakeProvider::scripted(script));
     let pairs = [
         ("sudo_password", PW),
+        ("odd", ODD),
         ("anthropic_api_key", "test-sudo-provider-key-planted"),
         ("jev_api_key", "jev-test-key-0123456789"),
     ];
@@ -885,5 +888,6 @@ fn the_order_alone_ends_at_approve() {
     assert!(!bound.l1());
 }
 
+mod caused;
 mod queued;
 mod told;

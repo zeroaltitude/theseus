@@ -1866,11 +1866,11 @@ async fn unpin(conn: &mut Conn, json: bool, all: bool) -> Result<()> {
     }
 }
 
-/// `theseus ledger`: the newest rows.
+/// `theseus ledger`: the newest rows, or a call's (`--call`).
 pub async fn ledger(
     conn: &mut Conn,
     json: bool,
-    n: usize,
+    (n, call): (usize, Option<String>),
     kind: Option<String>,
     session: Option<String>,
     window: (Option<String>, Option<String>),
@@ -1885,20 +1885,19 @@ pub async fn ledger(
     if let (Some(s), Some(u)) = (since_ms, until_ms) {
         anyhow::ensure!(u >= s, "--until is before --since");
     }
-    let v = conn
-        .request(
-            method::LEDGER_TAIL,
-            LedgerTailParams {
-                n: Some(n),
-                kind,
-                session_id: session,
-                after: None,
-                since_ms,
-                until_ms,
-                ..Default::default()
-            },
-        )
-        .await?;
+    let p = LedgerTailParams {
+        n: Some(n),
+        kind,
+        session_id: session,
+        after: None,
+        since_ms,
+        until_ms,
+        ..Default::default()
+    };
+    let v = match call {
+        Some(id) => call_rows(conn, p, &id).await?,
+        None => conn.request(method::LEDGER_TAIL, p).await?,
+    };
     output(json, v, |t: LedgerTailResult| {
         for r in t.rows {
             println!("{}", ledger_row(&r)?);
@@ -1906,6 +1905,24 @@ pub async fn ledger(
         eprintln!("[{} rows total]", t.total);
         Ok(())
     })
+}
+
+/// The rows `p` asks for that carry the call `id`: read back from the newest, a page at a time, to the
+/// first page that holds one.
+async fn call_rows(conn: &mut Conn, mut p: LedgerTailParams, id: &str) -> Result<Value> {
+    p.n = Some(1000);
+    let mut before = Some(i64::MAX as u64);
+    while before.is_some() {
+        p.before = before;
+        let v = conn.request(method::LEDGER_TAIL, p.clone()).await?;
+        let mut t: LedgerTailResult = serde_json::from_value(v)?;
+        before = t.older.take();
+        t.rows.retain(|r| r.data["correlation_id"] == id);
+        if !t.rows.is_empty() {
+            return Ok(serde_json::to_value(t)?);
+        }
+    }
+    anyhow::bail!("no ledger row of the call {id} was found")
 }
 
 /// `theseus rpc METHOD [PARAMS]`: one raw request; its notifications echo

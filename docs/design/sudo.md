@@ -87,7 +87,12 @@ What stays as it was:
    a bot's addressed to Theseus (issue 76), a job's, or an MCP prompt the owner did not choose.
 
 A continuation of the owner's own turn (after a card is answered, a job ends, or a wake or a report comes) may call it
-too, with no message of his since. The wall is asked once more at the launch (issues 91 and 93): another participant's
+too, with no message of his since. It runs unasked there only when the turn is **shown to be his doing**
+(`sudo::unowned`, `exchange/cause.rs`): each wake, report and late result the turn took is followed to the call that made
+it, that call to its turn, and that turn to its own message, however many lie between, and every one must end at his. A
+wake a guest's turn set, a task it led to, or a wake whose origin was not kept (an older build's, or one set by hand
+rather than in a turn) waits for his press, whatever he has written since. The origin is the wake's or the task's own
+record of the call that made it, beside its node (`cause.<node>`). The wall is asked once more at the launch (issues 91 and 93): another participant's
 message that came after the call keeps it from starting.
 
 **The answer** to a sudo card counts only from the owner's own hand (`rpc/sudo_card.rs`, a check after `judge_act`, as
@@ -134,7 +139,9 @@ One correlation id joins three rows: `tool.notified` (the command, its directory
 dispatch: a call that cannot be recorded does not run) or, for one he pressed for, `action.confirm_answered` (who pressed,
 through what); `tool.job_started` (the
 argv as it ran, sudo's flags included, its directory and time limit) and `action.succeeded` or `action.failed`, which
-now carry every job's `exit_code` beside `duration_ms`. Known secrets in the command are masked in these rows. Jev's gate
+now carry every job's `exit_code` beside `duration_ms`. Known secrets in the command and its directory are masked in
+these rows, each word before it is quoted for reading; the job itself is given them as they are. A command too long for the
+note is read whole with `theseus --json ledger -k tool.notified --call <its id>`, which the note says. Jev's gate
 judges the call as it judges every call that acts.
 
 ## What it does not do

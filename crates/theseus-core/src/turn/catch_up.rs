@@ -127,6 +127,7 @@ impl TurnRunner {
                     &crate::wake::fired_text(f),
                 );
                 records.push(n.record()?);
+                records.push(crate::exchange::cause::of_wake(tc.store, &n.id, &f.wake)?);
                 nodes.push(n);
             }
             // Where its reply goes if the session posts nowhere by then,
@@ -196,6 +197,11 @@ impl TurnRunner {
                         &text,
                     );
                     records.push(n.record()?);
+                    records.extend(crate::exchange::cause::of_task(
+                        &self.store,
+                        &n.id,
+                        &r.task,
+                    )?);
                     // The first transmission edge (12a, theseus-n4m): the
                     // relayed node copies the task's last message, so
                     // `node.reach` follows it from there. A task that did

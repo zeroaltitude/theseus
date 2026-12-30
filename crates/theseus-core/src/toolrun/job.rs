@@ -899,7 +899,7 @@ impl ToolRuntime {
             correlation_id,
             pid,
             argv: &crate::sudo::told::argv(tc.scrubber, tool.name(), &spec.argv),
-            cwd: &spec.cwd,
+            cwd: &crate::sudo::told::dir(tc.scrubber, tool.name(), &spec.cwd),
             timeout_secs: spec.timeout_secs,
             granted: granted.as_deref(),
             withheld: &withheld,
@@ -1135,7 +1135,7 @@ impl ToolRuntime {
             if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, &call.id, others) {
                 return Err(why);
             }
-            crate::sudo::told::tell(self, tc, call, ran_at)?;
+            crate::sudo::told::tell(tc, call, args, ran_at)?;
             started(match &p.stdin {
                 Some(bytes) => self.launcher.launch_fed(spool, args, waiting.done(), bytes),
                 None => self.launcher.launch(spool, args, waiting.done()),

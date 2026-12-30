@@ -6,44 +6,46 @@
 //! It goes to the owner where approvals go, whatever the conversation is. Its head is not an FYI's,
 //! so a DM that folds its notes shows the command without a press (`courier/fold_note.rs`).
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{json, Value};
+use theseus_kernel::job::WrapperArgs;
 use theseus_protocol::PolicyNotified;
 
 use super::TOOL;
 use crate::policy::Posture;
 use crate::provider::ToolUse;
 use crate::scrub::Scrubber;
-use crate::toolrun::{ToolRuntime, TurnCtx};
+use crate::toolrun::TurnCtx;
 
 /// The most of a command, and of its directory, one notice shows, in UTF-16 units (how Discord
 /// counts): with the notice's own words, one message.
 const COMMAND_UNITS: usize = 1300;
 const DIR_UNITS: usize = 250;
 
-/// The notice's words; none for input that does not parse.
-fn words(tc: &TurnCtx<'_>, input: &Value, ctx: &theseus_tools::ToolCtx) -> Option<String> {
-    let (command, dir, secs) = super::parts(input, ctx)?;
-    // Masked whole, then cut, so no cut leaves half of a value the scrubber would not know.
-    let shown = |s: &str, max| {
-        let masked = tc.scrubber.scrub(s).0;
-        cut(&theseus_protocol::diff::post_shown(&masked), max)
-    };
-    let ((command, more), (dir, dir_more)) =
-        (shown(&command, COMMAND_UNITS), shown(&dir, DIR_UNITS));
+/// The notice's words, of the job as it was made ready; none for input that does not parse.
+fn words(tc: &TurnCtx<'_>, input: &Value, job: &WrapperArgs) -> Option<String> {
+    let command = super::shown_masked(input, tc.scrubber)?;
+    let dir = job.cwd.as_deref().map(|d| d.display().to_string());
+    let dir = tc.scrubber.scrub(&dir.unwrap_or_default()).0;
+    // Masked whole and escaped, then cut: no cut leaves half of a value the scrubber would not know,
+    // and nothing grows after it was measured. No run of backticks in the command ends the block.
+    let post = theseus_protocol::diff::post_shown;
+    let command = post(&command).replace("``", "`\u{200b}`\u{200b}");
+    let (command, more) = cut(&command, COMMAND_UNITS);
+    let (dir, dir_more) = cut(&post(&dir).replace('`', "'"), DIR_UNITS);
     let whole = match more || dir_more {
         true => format!(
             "\n**This is cut: it is longer than one notice.** Read it whole with `theseus --json \
-             ledger -k tool.notified -s {}`.",
-            tc.session_id
+             ledger -k tool.notified --call {}`.",
+            job.correlation_id
         ),
         false => String::new(),
     };
     let note = format!(
-        "\u{1f511} Theseus is running a command as root, without asking:\n```\n{}\n```\nin `{}`, with \
-         a time limit of {secs} s.{whole}",
-        // No run of backticks in the command ends the block.
-        command.replace("``", "`\u{200b}`\u{200b}"),
-        dir.replace('`', "'"),
+        "\u{1f511} Theseus is running a command as root, without asking:\n```\n{command}\n```\nin `{dir}`, \
+         with a time limit of {} s.{whole}",
+        job.deadline_ms / 1000,
     );
     Some(crate::owner_note::detailed(
         &note,
@@ -70,9 +72,9 @@ fn cut(s: &str, max: usize) -> (String, bool) {
 /// Tell the owner of a sudo job about to start, unless he pressed Approve on its card. `Err`: he
 /// could not be told, so nothing may start.
 pub(crate) fn tell(
-    rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     call: &ToolUse,
+    job: &WrapperArgs,
     ran_at: Posture,
 ) -> Result<(), String> {
     if ran_at == Posture::Approve {
@@ -80,8 +82,8 @@ pub(crate) fn tell(
     }
     let unwritten =
         |why: String| format!("the owner could not be told of this command ({why}); nothing ran");
-    let text = words(tc, &call.input, &rt.ctx_in(tc))
-        .ok_or_else(|| unwritten("its input does not parse".into()))?;
+    let text =
+        words(tc, &call.input, job).ok_or_else(|| unwritten("its input does not parse".into()))?;
     tc.outbox
         .to_operator(
             Some(tc.session_id),
@@ -95,7 +97,12 @@ pub(crate) fn tell(
 /// other tool's as it is.
 pub(crate) fn masked(scrubber: &Scrubber, mut n: PolicyNotified) -> PolicyNotified {
     if n.tool == TOOL {
+        // The command masked word by word, before its quoting, then the rest (its directory).
+        if let Some(command) = super::shown_masked(&n.input, scrubber) {
+            n.summary = n.summary.replacen(&super::shown(&n.input), &command, 1);
+        }
         n.summary = scrubber.scrub(&n.summary).0;
+        n.notice.rule = scrubber.scrub(&n.notice.rule).0;
         strings(&mut n.input, &|s| scrubber.scrub(s).0);
     }
     n
@@ -115,5 +122,13 @@ pub(crate) fn argv(scrubber: &Scrubber, tool: &str, argv: &[String]) -> Vec<Stri
     match tool == TOOL {
         true => argv.iter().map(|a| scrubber.scrub(a).0).collect(),
         false => argv.to_vec(),
+    }
+}
+
+/// Its directory, the same way.
+pub(crate) fn dir(scrubber: &Scrubber, tool: &str, dir: &Path) -> PathBuf {
+    match tool == TOOL {
+        true => scrubber.scrub(&dir.display().to_string()).0.into(),
+        false => dir.to_path_buf(),
     }
 }

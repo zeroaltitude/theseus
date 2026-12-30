@@ -9,7 +9,7 @@ use crate::judge::undo::{FINAL, RESHAPEABLE, REVERSIBLE};
 
 /// The rig with no line for the tool, as the owner's settings have none, and no password for sudo:
 /// a file's owner decides nothing here, so these run in a job's own user namespace too.
-fn unlined(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig {
+pub(super) fn unlined(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig {
     rig(script, |c| {
         c.policy.tools.remove(TOOL);
         c.sudo.password = None;
@@ -23,7 +23,7 @@ fn one_call(input: Value) -> Vec<Scripted> {
 
 impl Rig {
     /// The notes posted to the owner, by their words.
-    fn told(&self) -> Vec<String> {
+    pub(super) fn told(&self) -> Vec<String> {
         self.core
             .outbox
             .open_for(crate::outbox::OPERATOR_TARGET)
@@ -121,9 +121,11 @@ async fn a_known_secret_is_masked_and_a_long_command_is_marked_as_cut() {
         "{told}"
     );
     assert!(told.encode_utf16().count() < 2000, "one message");
-    let read = format!("theseus --json ledger -k tool.notified -s {sid}");
+    let row = &r.rows("tool.notified")[0];
+    let call = row["correlation_id"].as_str().unwrap();
+    let read = format!("theseus --json ledger -k tool.notified --call {call}`");
     assert!(told.contains(&read), "{told}");
-    let whole = r.rows("tool.notified")[0].to_string();
+    let whole = row.to_string();
     assert!(whole.contains(tail), "the row is whole");
     let rows = format!(
         "{:?}",
@@ -133,6 +135,63 @@ async fn a_known_secret_is_masked_and_a_long_command_is_marked_as_cut() {
             .unwrap()
     );
     assert!(!rows.contains(PW), "no row holds it");
+}
+
+/// Quoting a word for the owner to read changes a value with an apostrophe into one the scrubber does
+/// not know, so each word is masked before it, and so is the directory everywhere it is said. What runs
+/// is untouched.
+#[tokio::test]
+async fn a_secret_with_an_apostrophe_and_one_in_the_directory_are_masked_and_the_job_is_not() {
+    let marker = "beta123-planted";
+    assert!(ODD.contains(marker));
+    let outside = tempfile::tempdir().unwrap();
+    let dir = outside.path().canonicalize().unwrap().join(ODD);
+    std::fs::create_dir(&dir).unwrap();
+    let input = json!({"argv": ["echo", ODD, format!("--key={ODD}")], "cwd": dir});
+    let r = unlined(one_call(input), |_| {});
+    let sid = r.session(None);
+    r.owners_turn(&sid, "do it").await;
+    let job = r.jobs().remove(0).args;
+    assert_eq!(job.argv[4..], ["echo", ODD, &format!("--key={ODD}")]);
+    assert_eq!(job.cwd, Some(dir));
+    let told = r.told().remove(0);
+    assert!(!told.contains(marker), "{told}");
+    assert_eq!(told.matches("[redacted:odd]").count(), 3, "{told}");
+    let row = &r.rows("tool.notified")[0];
+    let rule = row["rule"].as_str().unwrap();
+    assert!(rule.contains("outside your project folder") && rule.contains("[redacted:odd]"));
+    let started = &r.rows("tool.job_started")[0];
+    assert!(started["cwd"].as_str().unwrap().ends_with("[redacted:odd]"));
+    for (_, row) in (r.core.store)
+        .ledger_tail::<crate::ledger::LedgerRow>(5000)
+        .unwrap()
+    {
+        assert!(!format!("{row:?}").contains(marker), "{row:?}");
+    }
+}
+
+/// The directory is the prepared job's: a link moved between that and the start is not read again.
+#[tokio::test]
+async fn the_notice_names_the_prepared_jobs_directory() {
+    let r = unlined(one_call(json!({"argv": ["true"], "cwd": "here"})), |_| {});
+    let work = r.dir.path().canonicalize().unwrap().join("work");
+    let link = |to: &str| {
+        let _ = std::fs::remove_file(work.join("here"));
+        std::fs::create_dir_all(work.join(to)).unwrap();
+        std::os::unix::fs::symlink(work.join(to), work.join("here")).unwrap();
+    };
+    link("first");
+    let sid = r.session(None);
+    let (reached, go) = crate::toolrun::waits::inbound::seam::pause(&sid);
+    let moved = async {
+        reached.await.unwrap();
+        link("second");
+        go.send(()).unwrap();
+    };
+    tokio::join!(r.owners_turn(&sid, "do it"), moved);
+    let ran = r.jobs()[0].args.cwd.clone().unwrap();
+    let told = r.told().remove(0);
+    assert!(told.contains(&format!("in `{}`", ran.display())), "{told}");
 }
 
 /// A command that would end the note's code block does not.
@@ -145,6 +204,14 @@ async fn backticks_do_not_break_out_of_the_notice() {
     let sid = r.session(None);
     r.owners_turn(&sid, "do it").await;
     assert_eq!(r.told()[0].matches("```").count(), 2);
+    // Escaping makes it longer, and the note is still one message.
+    let ticks = json!({"command": format!("echo {}", "`".repeat(1290))});
+    let r = unlined(one_call(ticks), |_| {});
+    let sid = r.session(None);
+    r.owners_turn(&sid, "do it").await;
+    let told = r.told().remove(0);
+    assert!(told.contains("This is cut"), "{told}");
+    assert!(told.encode_utf16().count() < 2000, "one message");
 }
 
 /// Where his settings say `approve`, every call asks, in auto mode too: his enforcement, or a

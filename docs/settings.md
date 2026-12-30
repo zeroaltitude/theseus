@@ -136,7 +136,7 @@ each time, say so, or write:
 "proc.sudo" = "approve"
 ```
 
-`"notify"` is the default, and `"open"` does not load: you are always told. A command that would lose something for good is
+It asks you too when a wake, a task's report or a job that was not your doing set its turn off. `"notify"` is the default, and `"open"` does not load: you are always told. A command that would lose something for good is
 held, as any program's is (`docs/design/sudo.md`).
 
 ## Hosts, AWS, budgets and the GitHub acts: your own press

@@ -603,6 +603,11 @@ fn relay(
         &r.node_text(&cuts),
     );
     let mut records = vec![node.record()?];
+    records.extend(crate::exchange::cause::of_task(
+        &core.store,
+        &node.id,
+        &r.task,
+    )?);
     if let Some(last) = &r.node {
         let kind = crate::graph::EdgeKind::DerivedFrom;
         let edge = crate::graph::Edge::new(kind, &node.id, last, crate::graph::VIA_REPORT);
@@ -728,6 +733,7 @@ fn deliver(
     // reports left of the same bound.
     let mut rows = Vec::new();
     let mut notes: Vec<Node> = Vec::new();
+    let mut causes = Vec::new();
     let mut open: Vec<(usize, Execution)> = Vec::new();
     for id in &ask.tasks {
         let Some(e) = turn.kernel.execution(id)? else {
@@ -758,19 +764,26 @@ fn deliver(
         let row = &mut rows[*at];
         (row.findings, row.chars) = (findings, text.chars().count());
         let author = format!("task:{}", row.short);
-        notes.push(Node::relayed(
+        let note = Node::relayed(
             session,
             Some(&turn.turn_id),
             Origin::Harness,
             &author,
             &text,
-        ));
+        );
+        causes.extend(crate::exchange::cause::of_task(
+            &turn.store,
+            &note.id,
+            &e.session_id,
+        )?);
+        notes.push(note);
     }
     if !notes.is_empty() {
-        let records = notes
+        let mut records = notes
             .iter()
             .map(Node::record)
             .collect::<Result<Vec<_>, _>>()?;
+        records.extend(causes);
         turn.store.append(&records)?;
         for node in &notes {
             rec.record(&fact::turn::NodeWritten {
