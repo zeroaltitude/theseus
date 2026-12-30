@@ -1341,7 +1341,6 @@ impl Core {
             _ => Vec::new(),
         });
         self.note_agent_input(&session.session_id, sink.agent.as_deref());
-        let voice = p.surface.as_deref() == Some("voice");
         // What this message is, for the chat acts (chat-acts-are-tools, S43-1).
         // **Nothing is read out of its WORDS here.** What is staged is who
         // spoke, what they said and whether it is the owner's own typed input;
@@ -1371,7 +1370,6 @@ impl Core {
                 reply_to: p.reply_to,
                 prompt,
                 answer_at: None,
-                surface: crate::standing::surface_name(conn.surface, voice),
             })
             .await;
         match result {

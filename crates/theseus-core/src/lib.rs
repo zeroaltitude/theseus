@@ -797,8 +797,6 @@ mod tests_split;
 #[cfg(test)]
 mod tests_stack;
 #[cfg(test)]
-mod tests_standing;
-#[cfg(test)]
 mod tests_status_cache;
 #[cfg(test)]
 mod tests_steer;

@@ -54,7 +54,6 @@ pub(crate) async fn turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmit
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,
@@ -94,7 +93,6 @@ pub(crate) async fn turn_in(
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,
@@ -121,7 +119,6 @@ pub(crate) async fn try_turn(
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

@@ -153,7 +153,6 @@ async fn turn_result(
     core.runner
         .run(TurnRequest {
             prompt,
-            surface: None,
             session: rec,
             input: input.map(str::to_string),
             target,

@@ -42,7 +42,6 @@ pub(crate) async fn unmarked(c: &Arc<crate::Core>, sid: &str, input: &str) -> an
     c.runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

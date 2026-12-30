@@ -132,7 +132,6 @@ mod wake_step;
 pub(crate) use wake_step::WAKE_HERE_TOKENS;
 pub(crate) mod situation_step;
 mod spec_step;
-mod standing_step;
 pub mod stdio_step;
 mod steer_step;
 pub(crate) mod stop_step;
@@ -503,8 +502,6 @@ struct Turn<'a> {
     fill: fill_step::Fill,
     /// The new compilations' system blocks on their way to the blobs (theseus-nsp9l.4).
     keeping: compile_step::Keeping,
-    /// The standing blocks the turn's spec and tail carry, and its surface.
-    standing: standing_step::Held,
     /// In a place set to `view`, the view its first call assembled (issue 44, `view_step`).
     view: Option<crate::compiler::view::Frozen>,
     /// The owner's own file's accepted version the turn's block 3 carries,
@@ -665,7 +662,6 @@ impl<'a> Turn<'a> {
             exchange: exchange_step::Held::default(),
             fill: fill_step::Fill::default(),
             keeping: compile_step::Keeping::default(),
-            standing: standing_step::Held::default(),
             view: None,
             own_file: None,
         }
@@ -1705,7 +1701,6 @@ impl TurnRunner {
             reply_to,
             prompt,
             answer_at,
-            surface,
             ..
         } = req;
         // The caller's copy may be stale: re-read under the lock. Its
@@ -1786,7 +1781,6 @@ impl TurnRunner {
         }
         let mut t = Turn::start(tc, &target, input.is_none(), arrived);
         (t.reply_to, t.answer_at) = (reply_to, answer_at);
-        t.standing.surface = surface;
         t.route.read = read;
         t.announce(input.as_deref(), attachments.len(), &author, &waits);
         let asked = Asked {
@@ -1958,7 +1952,9 @@ impl TurnRunner {
         (spec.session_text, t.own_file) =
             self.session_block_and_own(t.tc.dir, t.tc.place(), flagged);
         spec.walk = self.walk(sid, t.tc.place().class);
-        self.stand(t, &mut spec);
+        if self.input_alone(sid) {
+            Self::alone(&mut spec);
+        }
         self.helper_spec(&mut spec, sid);
         self.families_ready(t, &spec.model).await;
         // A turn the route pack does not wait for waits for its tool picks here, as long as the route would have

@@ -242,11 +242,6 @@ pub struct ContextCompiled {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub situation: Option<Situation>,
-    /// The standing records the request's tail carried, because the turn's
-    /// surface holds them (theseus-slvl.4); absent when none. The system's
-    /// own are the compilation's `manifest.standing`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub standing_here: Vec<String>,
     /// The ontology walk's guidance in the request, in tokens, as the census
     /// counts it (theseus-d9je7, measured only); absent when it carried none.
     #[serde(default, skip_serializing_if = "crate::is_zero")]

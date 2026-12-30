@@ -415,7 +415,6 @@ async fn without_a_grant_the_same_call_asks_and_so_does_any_other_session() {
             arrived: None,
             reply_to: None,
             answer_at: None,
-            surface: None,
         })
         .await
         .unwrap();

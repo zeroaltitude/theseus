@@ -159,7 +159,6 @@ impl Rig {
         let target = core.runner.resolve_target(&live, None, None, None).unwrap();
         let req = TurnRequest {
             prompt: None,
-            surface: None,
             sink: EventSink::new(core.bus.clone(), sid, None),
             session,
             input: Some(input.into()),

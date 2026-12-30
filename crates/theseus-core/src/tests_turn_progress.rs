@@ -130,7 +130,6 @@ impl Rig {
             .runner
             .run(TurnRequest {
                 prompt: None,
-                surface: None,
                 session: rec,
                 input: Some("Build the tide tables and make the check pass.".into()),
                 target,

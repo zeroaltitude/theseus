@@ -14,14 +14,13 @@
 //! catalog, a persona's line, `routine.create`'s schema, `task_fan_out`.
 //!
 //! So: growing the header must move no model. These tests grow it the way the
-//! owner grows it — a standing order, which `compiler::layers` renders into
+//! owner can — a profile's `system` text, which `compiler::layers` renders into
 //! layer 1 beside the tools note — and hold every model the route pack can
 //! pick to the answer it gave without it.
 
 use theseus_judge::fake::FakeJev;
 
-use crate::tests_route::{mode, rig, turn, Rig};
-use theseus_protocol::{StandingAddParams, StandingKind, StandingScope};
+use crate::tests_route::{mode, rig, turn};
 
 /// A message long enough that an ordinary turn's estimate is near the bound,
 /// as the home-size rig's is (`tests_home_size::long`).
@@ -29,35 +28,23 @@ fn long() -> String {
     "the design chat goes on and on. ".repeat(1_000)
 }
 
-/// Roughly 600 characters of header, about 180 tokens: far more than the
+/// Roughly 330 characters of header, about 100 tokens: far more than the
 /// eighteen that moved a model, and far less than any sane bound.
-fn more_header(r: &Rig) {
-    r.core
-        .standing_add(
-            &StandingAddParams {
-                kind: StandingKind::Order,
-                text: "when the tide gauges disagree, say which one you trusted and why, \
-                       and name the reading you set aside, so the next reader can check it \
-                       without opening the log; the same goes for a wind reading taken \
-                       while the lamp was being lit, which the keeper's own notes have \
-                       always treated as provisional rather than as a measurement"
-                    .into(),
-                scope: StandingScope::Everywhere,
-                ..Default::default()
-            },
-            "the CLI",
-        )
-        .unwrap();
-}
+const MORE_HEADER: &str = "when the tide gauges disagree, say which one you trusted and why, \
+     and name the reading you set aside, so the next reader can check it \
+     without opening the log; the same goes for a wind reading taken \
+     while the lamp was being lit, which the keeper's own notes have \
+     always treated as provisional rather than as a measurement";
 
 /// The routed profile and why, for one message on a fresh session.
 async fn routed(m: &str, grow: bool) -> (String, String) {
     let jev = FakeJev::start().unwrap();
     mode(&jev, m, 0.95);
-    let r = rig(Some(&jev), 2, |_| {});
-    if grow {
-        more_header(&r);
-    }
+    let r = rig(Some(&jev), 2, |c| {
+        for p in c.profiles.values_mut().filter(|_| grow) {
+            p.system = Some(MORE_HEADER.into());
+        }
+    });
     let res = turn(&r.core, None, &long(), None).await;
     let why = res
         .route
@@ -80,7 +67,7 @@ async fn a_longer_system_prompt_changes_no_model() {
         let grown = routed(m, true).await;
         assert_eq!(
             plain, grown,
-            "{m}: 600 characters of header moved the model"
+            "{m}: 330 characters of header moved the model"
         );
     }
 }

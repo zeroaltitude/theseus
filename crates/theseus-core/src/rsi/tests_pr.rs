@@ -207,7 +207,6 @@ impl Rig {
             .unwrap();
         TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(text.into()),
             target,

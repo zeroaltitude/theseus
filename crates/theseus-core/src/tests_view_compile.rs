@@ -367,7 +367,6 @@ pub(crate) async fn turn_as(
     core.runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,
@@ -506,7 +505,6 @@ pub(crate) async fn submit(
     core.runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

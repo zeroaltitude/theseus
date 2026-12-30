@@ -4,14 +4,13 @@
 //!
 //! The rig is `tests_places`'s: a work tree with the owner's notes (a private
 //! context file) and a public tree (its README a context file marked public),
-//! here with memory live, a standing order, preference and fact, a person in
+//! here with memory live, a person in
 //! the ontology, and a recalled episode.
 
 use std::path::Path;
 use std::sync::Arc;
 
 use theseus_protocol::index::{IndexHit, IndexQueryResult, IndexSourceRank};
-use theseus_protocol::standing::{StandingAddParams, StandingKind, StandingScope};
 use theseus_protocol::{
     OntologyCategoryAddParams, OntologyGuidanceSetParams, OntologyMembershipSetParams,
 };
@@ -30,12 +29,8 @@ const GOLDEN: &str = concat!(
 );
 
 /// The markers of the owner's material: none may reach an open request.
-pub(crate) const PREF: &str = "the owner likes replies in limericks";
-pub(crate) const FACT: &str = "the owner keeps bees at Hollowmere";
 pub(crate) const PERSON: &str = "Wendell Widgetco";
 pub(crate) const EPISODE: &str = "the Hollowmere hives swarmed on Tuesday";
-/// What every view keeps: an order.
-pub(crate) const ORDER: &str = "never push to main";
 /// What the public README says (`tests_places`).
 pub(crate) const OPEN: &str = "the open tide table";
 /// The message already in each session's transcript, and the turn's.
@@ -50,40 +45,22 @@ const EPISODE_MS: u64 = 1_767_787_200_000;
 /// owner said, in "local", Sun …"), so on the wall clock the golden held only on Sundays (X190).
 const GOLDEN_NOW_MS: u64 = 1_795_348_800_000;
 
-/// The rig with memory live, and the owner's material: the records, the
+/// The rig with memory live, and the owner's material: the
 /// person (with guidance naming them), and an earlier session that holds the
 /// episode, which the stand-in index answers; and the ids a request names
-/// (the records', that session's, the episode's).
+/// (that session's, the episode's).
 pub(crate) fn owners_rig(tweak: impl FnOnce(&mut crate::Config)) -> (Rig, Vec<String>) {
     let r = rig_with(|c| {
         c.memory.mode = MemoryMode::Live;
         tweak(c);
     });
     let c = &r.core;
-    let mut ids = Vec::new();
-    for (kind, text) in [
-        (StandingKind::Order, ORDER),
-        (StandingKind::Preference, PREF),
-        (StandingKind::Fact, FACT),
-    ] {
-        let added = c.standing_add(
-            &StandingAddParams {
-                kind,
-                text: text.into(),
-                scope: StandingScope::Everywhere,
-                ..Default::default()
-            },
-            "the CLI",
-        );
-        ids.push(added.unwrap().record.id);
-    }
     let earlier = session(c, None);
     let mut n = crate::node::Node::user(&earlier, None, "test", EPISODE);
     n.created_at_ms = EPISODE_MS;
     c.store.append(&[n.record().unwrap()]).unwrap();
     c.runner.memory.set_ask(index_of(c, vec![earlier.clone()]));
-    ids.extend([earlier, n.id]);
-    (r, ids)
+    (r, vec![earlier, n.id])
 }
 
 /// The person, with guidance, and `sid` a member of them.
@@ -279,7 +256,7 @@ pub(crate) fn body(req: &ProviderRequest, dir: &Path, ids: &[String]) -> String 
 }
 
 /// The first request of (a) a CLI session and (b) the owner's DM, each with
-/// an earlier message, a private and a public context file, the standing records, a person, a
+/// an earlier message, a private and a public context file, a person, a
 /// directory and a recalled episode, as it is today: byte for byte the
 /// golden. It is the guard of the view the open view's deletion must not move:
 /// nothing theseus-9ymz0 removed or narrowed reaches a private session's
@@ -302,7 +279,7 @@ async fn a_private_sessions_request_is_byte_identical() {
         let t = turn(c, &sid, ASKED).await;
         let req = r.requests().pop().unwrap();
         let text = serde_json::to_string(&req).unwrap();
-        for marker in [SECRET, OPEN, ORDER, PREF, FACT, PERSON, EPISODE] {
+        for marker in [SECRET, OPEN, PERSON, EPISODE] {
             assert!(
                 text.contains(marker),
                 "{name}: the private view carries {marker:?}"

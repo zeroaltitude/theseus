@@ -82,7 +82,6 @@ impl Rig {
             .runner
             .run(TurnRequest {
                 prompt: None,
-                surface: None,
                 session,
                 input: Some("once more".into()),
                 target,

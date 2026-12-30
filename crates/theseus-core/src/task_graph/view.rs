@@ -56,7 +56,6 @@ pub fn is_head(text: &str) -> bool {
         || text.starts_with(crate::view::wire_text::BESIDE_HEAD)
         || crate::view::text::labels::is_labelled(text)
         || text.starts_with(crate::commitments::HEAD)
-        || text.starts_with(crate::standing::HERE)
         || text.starts_with(crate::project::slice::HEAD)
         || text.starts_with(crate::turn::env_tail::HEAD)
         || text.starts_with(crate::turn::view_step::occasion::HEAD)

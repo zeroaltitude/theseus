@@ -209,7 +209,6 @@ async fn turn_in(core: &Arc<Core>, sid: &str, input: &str) -> anyhow::Result<Tur
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

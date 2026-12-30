@@ -111,7 +111,6 @@ async fn turn_as(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResult {
             attachments: vec![],
             arrived: None,
             reply_to: None,
-            surface: None,
         })
         .await
         .unwrap()

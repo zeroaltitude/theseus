@@ -151,7 +151,6 @@ async fn turn(core: &Arc<Core>, sid: &str, input: &str) {
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,
@@ -1228,7 +1227,6 @@ async fn a_fork_whose_point_cannot_be_read_fails_its_turn_and_sends_nothing() {
         .runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("on the broken road".into()),
             target,
