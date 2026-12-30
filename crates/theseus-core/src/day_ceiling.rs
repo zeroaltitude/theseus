@@ -39,6 +39,8 @@
 //! - speech (`speech.transcribed`, `speech.synthesized`, `Kernel::book_spend`);
 //! - the judge's point judgments (its day budget's META record, `judge.budget`,
 //!   whose `spent_micros` is today's when its `day` is);
+//! - what a learning run paid for and its row does not say yet, or never
+//!   will (`day_unbooked.rs`, added outside the cached ledger total);
 //! - nightly guidance (the day mark `onto.dream.last`, added outside the cached ledger total);
 //! - consolidation (`synthesis.proposed`), and the owner's learning runs
 //!   (`judge.replay`, `judge.audit`, `judge.backfill`'s `cost_usd`), and the
@@ -428,13 +430,14 @@ fn seeded(
     resumed: bool,
     store: &Store,
     day: &str,
-    limit: Micros,
+    (limit, through): (Micros, Option<u64>),
 ) -> anyhow::Result<Seeded> {
     let mut seed = t.seed(limit);
     seed.spent = seed
         .spent
         .saturating_add(judge_spent(store, day, t.since_ms)?)
-        .saturating_add(guidance_spent(store, day, t.since_ms)?);
+        .saturating_add(guidance_spent(store, day, t.since_ms)?)
+        .saturating_add(crate::day_unbooked::left(store, t.since_ms, through)?);
     Ok(Seeded {
         seed,
         rows,
@@ -455,7 +458,7 @@ pub fn read_today(
 ) -> anyhow::Result<Option<Seeded>> {
     let mut t = Total::new(since_ms, day);
     scan_day(store, &mut t, None, None)?
-        .map(|rows| seeded(&t, rows, false, store, day, limit))
+        .map(|rows| seeded(&t, rows, false, store, day, (limit, None)))
         .transpose()
 }
 
@@ -485,7 +488,14 @@ pub(crate) fn read_today_total_at(
     let Some((t, rows, resumed)) = advance_total(store, since_ms, day, through)? else {
         return Ok(None);
     };
-    Ok(Some(seeded(&t, rows, resumed, store, day, limit)?))
+    Ok(Some(seeded(
+        &t,
+        rows,
+        resumed,
+        store,
+        day,
+        (limit, through),
+    )?))
 }
 
 /// The stored total, read forward to the log's end and stored again if that
@@ -539,6 +549,9 @@ impl TurnRunner {
             (!c.seed_applied()).then_some(self.day_seed_through),
         ) {
             Ok(Some(s)) => {
+                if !c.seed_applied() {
+                    self.unbooked_swept(since);
+                }
                 c.seed(now, &s.seed);
                 *self.day_read_failure.lock().unwrap() = ReadFailure::default();
                 tracing::info!(day = %day, spent_usd = theseus_kernel::micros_to_usd(s.seed.spent),

@@ -273,3 +273,75 @@ async fn a_call_over_midnight_is_the_day_it_began() {
     assert!(next.writer_usd > 0.0, "{next:?}");
     assert_eq!(used(&s), usd_to_micros(next.writer_usd));
 }
+
+/// What the daemon on `c` counts of today, and what one that starts now on its store would.
+fn live_and_after_a_restart(s: &Store, jev: &FakeJev, c: &Core) -> (u64, u64) {
+    let day = c.kernel.day_ceiling();
+    let live = day.today(day.now()).spent;
+    let (next, _) = core_on(s, jev, FakeProvider::scripted(vec![]), |_| {});
+    (live, next.runner.seed_day_ceiling().seed.spent)
+}
+
+/// Whether a frame holds a ledger row of `kind`.
+fn holds(kind: &'static str) -> impl Fn(&[NewRecord]) -> bool + Send + 'static {
+    move |f| {
+        f.iter().any(|r| {
+            r.kind == theseus_store::kinds::LEDGER
+                && serde_json::from_slice::<Value>(&r.payload).is_ok_and(|v| v["kind"] == kind)
+        })
+    }
+}
+
+/// The day's total outlives a restart, whichever row of a paid run was not written: the rewrite's, its replay's, or
+/// neither, and then nothing is counted twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_days_total_is_the_same_after_a_restart_whatever_row_was_not_written() {
+    let _clock = crate::test_support::pin_mid_period();
+    for lost in [None, Some("judge.proposal"), Some("judge.replay")] {
+        let jev = fake(false);
+        let (_dir, s) = store();
+        let (c, _) = core_on(
+            &s,
+            &jev,
+            FakeProvider::scripted(vec![dear(writer_reply())]),
+            |_| {},
+        );
+        let split = split_now();
+        seed(&c, 10, 0, split);
+        if let Some(kind) = lost {
+            s.fail_plain_frame(holds(kind));
+        }
+        let ran = c.judge_learn(run(split), "cli").await;
+        assert_eq!(ran.is_err(), lost.is_some(), "{lost:?}: {ran:?}");
+        assert!(!jev.seen().is_empty(), "the replay was made");
+        let (live, after) = live_and_after_a_restart(&s, &jev, &c);
+        assert!(live > 0);
+        assert_eq!(after, live, "{lost:?}");
+    }
+}
+
+/// A process that ends while the writer is asked: the next one's day has that call at its worst case. Once it came
+/// back and its row says the cost, that is what a start reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_that_was_out_at_a_restart_is_in_the_days_total() {
+    let _clock = crate::test_support::pin_mid_period();
+    let jev = fake(false);
+    let need = usd_to_micros(worst(&jev).await);
+    let (_dir, s) = store();
+    let gate = RequestGate::at(0);
+    let mut provider = FakeProvider::scripted(vec![writer_reply()]);
+    provider.gate = Some(gate.clone());
+    let (c, _) = core_on(&s, &jev, provider, |_| {});
+    let split = split_now();
+    seed(&c, 10, 0, split);
+    let (p, ()) = tokio::join!(learn(&c, split), async {
+        gate.reached().await;
+        let (live, after) = live_and_after_a_restart(&s, &jev, &c);
+        assert_eq!(live, 0, "held, not spent yet");
+        assert!(after.abs_diff(need) <= 1, "{after} of {need}");
+        gate.open();
+    });
+    assert!(usd_to_micros(p.writer_usd) < need, "{p:?}");
+    let (live, after) = live_and_after_a_restart(&s, &jev, &c);
+    assert_eq!(after, live);
+}

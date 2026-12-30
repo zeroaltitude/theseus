@@ -10,6 +10,9 @@
 //! day's it began. The record is read, changed and written under [`ONE`],
 //! which is never held across a call.
 //!
+//! The day ceiling's own record of the call (`day_unbooked.rs`) is apart from
+//! this one: it goes when the proposal's row says the cost.
+//!
 //! The card's account (`card/money.rs`) is a part of its job's state and the
 //! people's (`judge/people/money.rs`) is one session's at a time, so neither
 //! could be this one.
@@ -56,7 +59,7 @@ impl WriterDay {
 /// A writer call's worst case, held on the writer's day and on the day ceiling.
 pub(super) struct WriterHold {
     id: String,
-    ceiling: theseus_kernel::Hold,
+    ceiling: crate::day_unbooked::Charge,
 }
 
 impl Core {
@@ -126,7 +129,7 @@ impl Core {
                 crate::narrative::dollars(stop)
             )));
         }
-        match self.runner.day_hold(need, "learning writer") {
+        match self.runner.day_charge(id, need, "learning writer") {
             Ok(ceiling) => {
                 heads_up();
                 let id = id.to_string();
@@ -142,7 +145,7 @@ impl Core {
     /// The held call came back and cost `cost`.
     pub(super) fn writer_settle(&self, hold: WriterHold, cost: Micros) {
         self.writer_cost(&hold.id, cost);
-        hold.ceiling.settle(cost);
+        self.runner.day_settle(hold.ceiling, cost);
     }
 
     /// The call of proposal `id` cost `cost`. Another day's account has no such call: it was counted on the day it began. A

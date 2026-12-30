@@ -1168,7 +1168,9 @@ impl Core {
         };
         let mut rec = fact::row(&f, None, None)?;
         rec.key = Some(p.id.clone());
-        self.store.append(&[rec.scoped(&lineage::scope(&p.root))])?;
+        // The row says what the writer cost, so the day's record of it goes.
+        self.runner
+            .day_booked(&p.id, vec![rec.scoped(&lineage::scope(&p.root))])?;
         self.rec(None).announce(&f);
         Ok(())
     }
