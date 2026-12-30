@@ -5,7 +5,7 @@
 //! owner writes about something else, and the wake then fires. [`owners`] follows the turn itself
 //! back: the wake or the task to the call that made it, a result to the call it answers, the call to
 //! its turn, and that turn to what opened it. It is the owner's only when every end of that walk is
-//! shown to be his message or his prompt. Anything else is not: a guest's, an agent's or a job's
+//! shown to be his message or his prompt, a turn that was left unfinished included in the one after it. Anything else is not: a guest's, an agent's or a job's
 //! message, a wake or a report whose origin was not kept (an older build's), a call that is not in the
 //! conversation, a history that cannot be read.
 //!
@@ -52,14 +52,20 @@ fn kept(store: &Store, id: &str) -> Option<Cause> {
         .flatten()
 }
 
-/// The record for `node`, a fired wake's: the turn the harness set it in, else the call it says set it.
+/// The record for `node`, a fired wake's: the turn the harness set it in, else the call that set it. A
+/// wake says who set it in words (`by`), and those are a call's only where the wake's own id was made
+/// from them, which no one who asks for a wake chooses: the daemon makes any other wake's id itself. None
+/// for a wake neither shows, which leaves its cause unknown.
 pub fn of_wake(
     store: &Store,
     node: &str,
     w: &theseus_kernel::PendingWake,
-) -> anyhow::Result<NewRecord> {
-    let cause = kept(store, &w.id).unwrap_or_else(|| Cause::Call(w.by.clone()));
-    record(node, &cause)
+) -> anyhow::Result<Option<NewRecord>> {
+    let call = || (theseus_kernel::wake_id(&w.by) == w.id).then(|| Cause::Call(w.by.clone()));
+    kept(store, &w.id)
+        .or_else(call)
+        .map(|cause| record(node, &cause))
+        .transpose()
 }
 
 /// The record for `node`, a report (or a note) of the task `session`: the call that opened it. None
@@ -114,16 +120,19 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
                 Some(From::Unshown) => return None,
             }
         }
-        if came {
-            continue;
-        }
-        // Nothing opened it: it goes on with the turn before it (a retry, an answer about the budget), or,
-        // the first of a task, with the call that opened the task.
+        // The turn before it: what it goes on with when nothing opened it (a retry, an answer about the
+        // budget), and besides what opened it when that turn was left unfinished, since the model then
+        // has that turn's work before it too.
         let first = nodes.iter().position(|(_, n)| of_turn(n));
-        let before = nodes[..first.unwrap_or(nodes.len())]
+        let earlier = &nodes[..first.unwrap_or(nodes.len())];
+        let before = earlier
             .iter()
             .rev()
             .find_map(|(_, n)| n.turn_id.clone().filter(|o| *o != turn));
+        if came && before.as_deref().is_none_or(|o| finished(earlier, o)) {
+            continue;
+        }
+        // The first turn of a task goes on with the call that opened the task.
         todo.push(match before {
             Some(o) => (session, o),
             None => {
@@ -138,6 +147,20 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
         });
     }
     Some(())
+}
+
+/// Whether turn `turn` ended with the model's own last words: no call of its left to answer, nothing it
+/// read left without a reply.
+fn finished(nodes: &[(u64, Stub)], turn: &str) -> bool {
+    let last = nodes
+        .iter()
+        .rev()
+        .map(|(_, n)| n)
+        .find(|n| n.turn_id.as_deref() == Some(turn) && !n.kind.is_note());
+    last.is_some_and(|n| match &n.body {
+        Body::AssistantMessage { blocks, .. } => crate::provider::tool_uses_in(blocks).is_empty(),
+        _ => false,
+    })
 }
 
 /// Where node `n`, at `at`, says its turn came from: none for a node that says nothing of it (a

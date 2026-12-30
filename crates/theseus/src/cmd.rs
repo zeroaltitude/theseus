@@ -1922,7 +1922,7 @@ async fn call_rows(conn: &mut Conn, mut p: LedgerTailParams, id: &str) -> Result
             return Ok(serde_json::to_value(t)?);
         }
     }
-    anyhow::bail!("no ledger row of the call {id} was found")
+    anyhow::bail!("no ledger row of the call {id} was found (just after a start the ledger's index may still be building: ask again)")
 }
 
 /// `theseus rpc METHOD [PARAMS]`: one raw request; its notifications echo

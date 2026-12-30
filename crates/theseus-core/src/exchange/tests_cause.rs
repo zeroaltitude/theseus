@@ -99,6 +99,15 @@ impl Tale {
         self.store.append(&[n.record().unwrap()]).unwrap();
     }
 
+    /// The model's last words of a turn.
+    fn ended(&self, turn: &str) {
+        let body = json!({"kind": "assistant_message", "model": "m", "provider": "p",
+            "blocks": [{"type": "text", "text": "Done."}]});
+        let body: Body = serde_json::from_value(body).unwrap();
+        let n = Node::assistant(&self.sid, turn, 0, body);
+        self.store.append(&[n.record().unwrap()]).unwrap();
+    }
+
     /// A message of the harness's, with what it says caused it.
     fn told(&self, turn: &str, author: &str, cause: Option<Cause>) {
         let n = Node::relayed(&self.sid, Some(turn), Origin::Harness, author, "news");
@@ -112,14 +121,16 @@ impl Tale {
     }
 }
 
-/// A guest's turn with a call, then the owner's with one.
+/// A guest's turn with a call, then the owner's with one, each ended.
 fn two() -> Tale {
     let t = Tale::new();
     t.said("turn_guest", false);
     t.call("turn_guest", "act_01");
+    t.ended("turn_guest");
     t.said("turn_his", true);
     t.call("turn_his", "act_02");
     t.result("turn_his", "act_02");
+    t.ended("turn_his");
     t
 }
 
@@ -133,11 +144,14 @@ fn a_jobs_end_and_a_turn_that_goes_on_are_the_doing_of_the_turn_behind_them() {
     assert!(t.his("turn_retry"), "it goes on with his turn");
     t.result("turn_job", "act_01");
     assert!(!t.his("turn_job"), "the guest's job ended");
+    t.ended("turn_job");
     assert!(!t.his("turn_retry2"), "and a turn that goes on with it");
     t.result("turn_job2", "act_02");
     assert!(t.his("turn_job2"), "his job ended");
+    t.ended("turn_job2");
     t.result("turn_job3", "act_99");
     assert!(!t.his("turn_job3"), "a call no one can find");
+    t.ended("turn_job3");
     // Both came: his message and a guest's job's end.
     t.said("turn_both", true);
     t.result("turn_both", "act_01");
@@ -151,21 +165,46 @@ fn a_wake_and_a_report_are_the_doing_of_what_made_them() {
     let call = |c: &str| Some(Cause::Call(c.into()));
     t.told("turn_guests", "wake:ab12", call("act_01"));
     assert!(!t.his("turn_guests"));
+    t.ended("turn_guests");
     t.told("turn_own", "task:ab12", call("act_02"));
     assert!(t.his("turn_own"));
+    t.ended("turn_own");
     t.told("turn_panel", "task:ab12", call("act_02r1w0p3"));
     assert!(t.his("turn_panel"), "a role of his panel");
+    t.ended("turn_panel");
     t.told("turn_near", "task:ab12", call("act_02f"));
     assert!(!t.his("turn_near"), "another call's id that starts as his");
+    t.ended("turn_near");
     let turn = Some(Cause::Turn("turn_his".into()));
     t.told("turn_promise", "wake:ab12", turn);
     assert!(t.his("turn_promise"), "a promise's wake, by its turn");
+    t.ended("turn_promise");
     t.told("turn_old", "wake:ab12", None);
     assert!(!t.his("turn_old"), "an older build's wake");
+    t.ended("turn_old");
     // The harness's own notes say nothing of whose it is.
     t.said("turn_noted", true);
     t.told("turn_noted", "harness:clock", None);
     assert!(t.his("turn_noted"));
+}
+
+/// A turn a guest's wake set off parks on a question about the budget. The turn that takes the answer goes
+/// on with its work, whatever of the owner's came due meanwhile. Once it has ended, it is behind them.
+#[test]
+fn a_turn_left_unfinished_is_part_of_the_one_after_it() {
+    for ended in [false, true] {
+        let t = two();
+        t.told(
+            "turn_parked",
+            "wake:ab12",
+            Some(Cause::Call("act_01".into())),
+        );
+        if ended {
+            t.ended("turn_parked");
+        }
+        t.result("turn_next", "act_02");
+        assert_eq!(t.his("turn_next"), ended);
+    }
 }
 
 /// A task's turn is the doing of the turn whose call opened it, not of whoever wrote last to its parent,

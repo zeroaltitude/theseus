@@ -170,6 +170,56 @@ async fn a_secret_with_an_apostrophe_and_one_in_the_directory_are_masked_and_the
     }
 }
 
+/// What Jev is asked of the call, and the notice of a label it raises, say it masked too.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_label_notice_of_the_call_and_its_judgment_are_masked() {
+    let marker = "beta123-planted";
+    let outside = tempfile::tempdir().unwrap();
+    let dir = outside.path().canonicalize().unwrap().join(ODD);
+    std::fs::create_dir(&dir).unwrap();
+    let jev = FakeJev::start().unwrap();
+    jev.script("risky", Jev::Noul(0.2));
+    jev.script("privilege", Jev::Noul(0.99));
+    let base = jev.base();
+    let r = unlined(one_call(json!({"argv": ["echo", ODD], "cwd": dir})), |c| {
+        c.judge.enabled = true;
+        c.judge.api_base = base;
+        let packs = crate::judge::inbound::PACKS
+            .iter()
+            .chain(crate::judge::WIRED);
+        for p in packs.filter(|p| **p != crate::judge::gate::SECURITY_PACK) {
+            c.judge.packs.insert((*p).into(), crate::tests_judge::off());
+        }
+    });
+    crate::tests_judge::warm(&r.core);
+    let sid = r.session(None);
+    r.owners_turn(&sid, "do it").await;
+    crate::test_support::until_within("the label's notice", 30, || {
+        r.rows("tool.notified").len() == 2
+    })
+    .await;
+    let label = r.rows("tool.notified").remove(1);
+    assert_eq!(label["by"], "judge");
+    let said = label["summary"].as_str().unwrap();
+    assert_eq!(said.matches("[redacted:odd]").count(), 2, "{said}");
+    crate::test_support::until_within("the judgment's row", 30, || {
+        !r.rows("judge.call").is_empty()
+    })
+    .await;
+    let posts = r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    assert!(posts.len() >= 2, "his note, and the label's");
+    for a in &posts {
+        let body = crate::outbox::body_of(a).to_string();
+        assert!(!body.contains(marker), "{body}");
+    }
+    for (_, row) in (r.core.store)
+        .ledger_tail::<crate::ledger::LedgerRow>(5000)
+        .unwrap()
+    {
+        assert!(!format!("{row:?}").contains(marker), "{row:?}");
+    }
+}
+
 /// The directory is the prepared job's: a link moved between that and the start is not read again.
 #[tokio::test]
 async fn the_notice_names_the_prepared_jobs_directory() {

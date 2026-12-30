@@ -151,6 +151,25 @@ async fn a_wake_of_no_known_origin_waits_for_his_press() {
     s.waits().await;
 }
 
+/// The words a wake asked for from outside gives for who set it are no call's, though they name one of the
+/// owner's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wake_that_names_the_owners_call_as_its_setter_waits_for_his_press() {
+    let s = scene(vec![wake("9h"), Scripted::text("Set.")]);
+    s.says(true, WEATHER).await;
+    let rec: SessionRecord = s.r.core.store.get_session(&s.sid).unwrap().unwrap();
+    let exec = rec.execution_id.unwrap();
+    let kernel = &s.r.core.kernel;
+    let his = kernel.execution(&exec).unwrap().unwrap().wakes.remove(0);
+    let new = NewWake {
+        due_at_ms: kernel.now_ms(),
+        note: "refresh the lists".into(),
+        ..Default::default()
+    };
+    kernel.create_wake(&exec, None, new, &his.by).unwrap();
+    s.waits().await;
+}
+
 /// A task's report starts a turn with the authority of the turn that opened the task: the owner's runs
 /// it, and one a guest's wake opened, after an unrelated message of the owner's, waits.
 #[tokio::test(flavor = "multi_thread")]

@@ -13,6 +13,7 @@ use theseus_kernel::job::WrapperArgs;
 use theseus_protocol::PolicyNotified;
 
 use super::TOOL;
+use crate::judge::gate::GateCall;
 use crate::policy::Posture;
 use crate::provider::ToolUse;
 use crate::scrub::Scrubber;
@@ -97,15 +98,34 @@ pub(crate) fn tell(
 /// other tool's as it is.
 pub(crate) fn masked(scrubber: &Scrubber, mut n: PolicyNotified) -> PolicyNotified {
     if n.tool == TOOL {
-        // The command masked word by word, before its quoting, then the rest (its directory).
-        if let Some(command) = super::shown_masked(&n.input, scrubber) {
-            n.summary = n.summary.replacen(&super::shown(&n.input), &command, 1);
-        }
-        n.summary = scrubber.scrub(&n.summary).0;
+        n.summary = summary(scrubber, &n.input, &n.summary);
         n.notice.rule = scrubber.scrub(&n.notice.rule).0;
         strings(&mut n.input, &|s| scrubber.scrub(s).0);
     }
     n
+}
+
+/// A call as Jev judges it, the same way: its judgment's record, and a notice of its labels, repeat it.
+pub(crate) fn judged(scrubber: &Scrubber, mut c: GateCall) -> GateCall {
+    if c.tool == TOOL {
+        let mask = |s: &str| scrubber.scrub(s).0;
+        let shown = summary(scrubber, &c.input, &c.plan.summary);
+        c.reason = mask(&c.reason.replacen(&c.plan.summary, &shown, 1));
+        c.plan.summary = shown;
+        c.plan.argv = c.plan.argv.map(|a| argv(scrubber, TOOL, &a));
+        for r in &mut c.plan.resources {
+            r.path = dir(scrubber, TOOL, &r.path);
+        }
+        strings(&mut c.input, &mask);
+    }
+    c
+}
+
+/// A plan's summary masked: its command word by word, before the quoting, then the rest (its directory).
+fn summary(scrubber: &Scrubber, input: &Value, summary: &str) -> String {
+    let command = super::shown_masked(input, scrubber).unwrap_or_default();
+    let said = summary.replacen(&super::shown(input), &command, 1);
+    scrubber.scrub(&said).0
 }
 
 fn strings(v: &mut Value, mask: &dyn Fn(&str) -> String) {
