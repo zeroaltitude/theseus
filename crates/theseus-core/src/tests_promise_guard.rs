@@ -656,10 +656,10 @@ async fn a_promise_still_unbacked_gets_a_wake_whose_turn_quotes_it() {
     let w = &wakes[0];
     assert_eq!(crate::wake::promise_run(&w.by), Some(1), "{}", w.by);
     // No call made it: its turn is kept, which says whose doing it is.
-    let cause: Option<crate::exchange::cause::Cause> =
+    let cause: Option<Vec<crate::exchange::cause::Cause>> =
         r.core.store.get_meta(&format!("cause.{}", w.id)).unwrap();
     let turn = crate::exchange::cause::Cause::Turn(res.turn_id.clone());
-    assert_eq!(cause, Some(turn));
+    assert_eq!(cause, Some(vec![turn]));
     let due = w.due_at_ms;
     assert!(
         (t0 + FALLBACK_MS..=r.core.kernel.now_ms() + FALLBACK_MS).contains(&due),

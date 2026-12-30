@@ -170,6 +170,71 @@ async fn a_wake_that_names_the_owners_call_as_its_setter_waits_for_his_press() {
     s.waits().await;
 }
 
+/// The wake of `s`'s conversation, pending.
+fn pending(s: &Scene) -> theseus_kernel::PendingWake {
+    let rec: SessionRecord = s.r.core.store.get_session(&s.sid).unwrap().unwrap();
+    let exec = rec.execution_id.unwrap();
+    let e = s.r.core.kernel.execution(&exec).unwrap().unwrap();
+    e.wakes[0].clone()
+}
+
+/// Whoever lets the owner's held wake go on causes its turn too: an agent at the terminal does not run a
+/// root command by it, and the owner's own hand does.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owners_held_wake_an_agent_lets_go_on_waits_and_his_own_word_runs_it() {
+    use crate::peer_proc::Behind;
+    for his in [false, true] {
+        let s = scene(vec![wake("2s"), Scripted::text("Set.")]);
+        s.says(true, WEATHER).await;
+        let name = json!({"wake": pending(&s).id});
+        let act = |behind: Behind, method: &'static str| {
+            let who = crate::tests_m3::surface("sock#1", crate::approval::Surface::Cli);
+            crate::tests_m3::rpc_as(&s.r.core, who.behind(behind), method, name.clone())
+        };
+        act(Behind::Owner, theseus_protocol::method::WAKE_PAUSE)
+            .await
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(2_100)).await;
+        assert!(s.r.jobs().is_empty(), "held");
+        let who = match his {
+            true => Behind::Owner,
+            false => Behind::Agent("claude".into()),
+        };
+        act(who, theseus_protocol::method::WAKE_RESUME)
+            .await
+            .unwrap();
+        match his {
+            true => s.ran().await,
+            false => s.waits().await,
+        }
+    }
+}
+
+/// The owner's wake a guest's turn moved is the guest's doing too, whatever the owner wrote since; one his
+/// own turn moved is his.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owners_wake_a_guest_moved_waits_and_one_he_moved_runs() {
+    for his in [false, true] {
+        let s = scene(vec![wake("9h"), Scripted::text("Set.")]);
+        s.says(true, "look at the lists tonight").await;
+        let input = json!({"id": pending(&s).id, "after": "2s"});
+        let moves = [
+            Scripted::tools("", &[("m", "wake_move", input)]),
+            Scripted::text("Moved."),
+            Scripted::text("Fine."),
+        ];
+        for (at, answer) in moves.into_iter().enumerate() {
+            s.r.fake.script.lock().unwrap().insert(at, answer);
+        }
+        s.says(his, "sooner, please").await;
+        s.says(true, WEATHER).await;
+        match his {
+            true => s.ran().await,
+            false => s.waits().await,
+        }
+    }
+}
+
 /// A task's report starts a turn with the authority of the turn that opened the task: the owner's runs
 /// it, and one a guest's wake opened, after an unrelated message of the owner's, waits.
 #[tokio::test(flavor = "multi_thread")]

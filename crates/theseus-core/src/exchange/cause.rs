@@ -11,12 +11,14 @@
 //!
 //! What it reads besides the transcript is one small record beside the node of each wake and report a
 //! turn takes in (`cause.<node>`), written in the node's own frame, and one for a wake the harness set
-//! for a turn without a call of its own (`cause.<wake>`, a promise's). `proc.sudo` reads it
+//! for a turn without a call of its own (`cause.<wake>`, a promise's) or that someone gave another time. `proc.sudo` reads it
 //! (`sudo::unowned`).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
+use theseus_kernel::PendingWake;
 use theseus_store::{kinds, NewRecord};
 
 use super::{mark, prompt_owned, Peer, OWNER};
@@ -35,37 +37,57 @@ pub enum Cause {
     /// The call that made it, by its correlation id (a helper's or a panel's task: that call's id with
     /// its own place after it).
     Call(String),
-    /// The turn the harness set it in.
+    /// The turn the harness set it in, or one that gave it another time.
     Turn(String),
+    /// Someone not shown to be the owner had a hand in it.
+    Unshown,
 }
 
-/// The record that `cause` made `id`, a wake or a report's or wake's node.
-pub fn record(id: &str, cause: &Cause) -> anyhow::Result<NewRecord> {
-    NewRecord::json(kinds::META, Some(&format!("{PREFIX}{id}")), cause)
+/// The record of what made `id`, a wake or a report's or wake's node: every one of `causes`.
+pub fn record(id: &str, causes: &[Cause]) -> anyhow::Result<NewRecord> {
+    NewRecord::json(kinds::META, Some(&format!("{PREFIX}{id}")), &causes)
 }
 
-fn kept(store: &Store, id: &str) -> Option<Cause> {
-    store
-        .get_meta(&format!("{PREFIX}{id}"))
-        .inspect_err(|e| tracing::warn!(error = %e, id, "a cause does not read"))
+/// What is kept of `id`: nothing for one that kept none, or whose record does not read.
+fn kept(store: &Store, id: &str) -> Vec<Cause> {
+    let read = store.get_meta::<Vec<Cause>>(&format!("{PREFIX}{id}"));
+    read.inspect_err(|e| tracing::warn!(error = %e, id, "a cause does not read"))
         .ok()
         .flatten()
+        .unwrap_or_default()
 }
 
-/// The record for `node`, a fired wake's: the turn the harness set it in, else the call that set it. A
-/// wake says who set it in words (`by`), and those are a call's only where the wake's own id was made
-/// from them, which no one who asks for a wake chooses: the daemon makes any other wake's id itself. None
-/// for a wake neither shows, which leaves its cause unknown.
-pub fn of_wake(
-    store: &Store,
-    node: &str,
-    w: &theseus_kernel::PendingWake,
-) -> anyhow::Result<Option<NewRecord>> {
-    let call = || (theseus_kernel::wake_id(&w.by) == w.id).then(|| Cause::Call(w.by.clone()));
-    kept(store, &w.id)
-        .or_else(call)
-        .map(|cause| record(node, &cause))
-        .transpose()
+/// What made the wake `w`: its record (a promise's, or one given another time since), else the call that
+/// set it. A wake says who set it in words (`by`), and those are a call's only where the wake's own id was
+/// made from them, which no one who asks for a wake chooses: the daemon makes any other wake's id itself.
+fn of_pending(store: &Store, w: &PendingWake) -> Vec<Cause> {
+    let kept = kept(store, &w.id);
+    if !kept.is_empty() {
+        return kept;
+    }
+    match theseus_kernel::wake_id(&w.by) == w.id {
+        true => vec![Cause::Call(w.by.clone())],
+        false => vec![Cause::Unshown],
+    }
+}
+
+/// Keep that `who` had a hand in when `w` runs, beside what made it: whoever moves a wake or lets a held
+/// one go on causes its turn too. Written before the change it is of, so none runs without it.
+pub fn also(store: &Store, w: &PendingWake, who: Cause) -> anyhow::Result<()> {
+    /// Two changes of one wake keep both.
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = of_pending(store, w);
+    if !all.contains(&who) {
+        all.push(who);
+        store.append(&[record(&w.id, &all)?])?;
+    }
+    Ok(())
+}
+
+/// The record for `node`, the fired wake `w`'s.
+pub fn of_wake(store: &Store, node: &str, w: &PendingWake) -> anyhow::Result<NewRecord> {
+    record(node, &of_pending(store, w))
 }
 
 /// The record for `node`, a report (or a note) of the task `session`: the call that opened it. None
@@ -73,7 +95,7 @@ pub fn of_wake(
 pub fn of_task(store: &Store, node: &str, session: &str) -> anyhow::Result<Option<NewRecord>> {
     let rec: Option<SessionRecord> = store.get_session(session)?;
     rec.and_then(|r| r.task)
-        .map(|t| record(node, &Cause::Call(t.by)))
+        .map(|t| record(node, &[Cause::Call(t.by)]))
         .transpose()
 }
 
@@ -109,15 +131,16 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
         let of_turn = |n: &Stub| n.turn_id.as_deref() == Some(turn.as_str());
         let mut came = false;
         for (at, (_, n)) in nodes.iter().enumerate().filter(|(_, (_, n))| of_turn(n)) {
-            match from(store, nodes, at, n) {
-                None => {}
-                Some(From::Owner) => came = true,
-                Some(From::Turn(o)) if o == turn => {}
-                Some(From::Turn(o)) => {
-                    came = true;
-                    todo.push((session.clone(), o));
+            for f in from(store, nodes, at, n) {
+                match f {
+                    From::Owner => came = true,
+                    From::Turn(o) if o == turn => {}
+                    From::Turn(o) => {
+                        came = true;
+                        todo.push((session.clone(), o));
+                    }
+                    From::Unshown => return None,
                 }
-                Some(From::Unshown) => return None,
             }
         }
         // The turn before it: what it goes on with when nothing opened it (a retry, an answer about the
@@ -163,38 +186,45 @@ fn finished(nodes: &[(u64, Stub)], turn: &str) -> bool {
     })
 }
 
-/// Where node `n`, at `at`, says its turn came from: none for a node that says nothing of it (a
+/// Where node `n`, at `at`, says its turn came from: nothing for a node that says nothing of it (a
 /// model's words, a call, a note of the harness's own).
-fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Option<From> {
+fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
+    let shown = |his: bool| vec![if his { From::Owner } else { From::Unshown }];
     match (n.kind, n.origin) {
-        (Kind::UserMessage, Origin::Operator) => Some(match mark(store, &n.id) {
-            Ok(Some(m)) if m.person().as_deref() == Some(OWNER) || m.peer == Peer::Person => {
-                From::Owner
-            }
-            _ => From::Unshown,
-        }),
+        (Kind::UserMessage, Origin::Operator) => shown(
+            mark(store, &n.id)
+                .ok()
+                .flatten()
+                .is_some_and(|m| m.person().as_deref() == Some(OWNER) || m.peer == Peer::Person),
+        ),
         (Kind::UserMessage, Origin::Mcp) => {
-            let his = n.turn_id.as_deref().is_some_and(|t| prompt_owned(store, t));
-            Some(if his { From::Owner } else { From::Unshown })
+            shown((n.turn_id.as_deref()).is_some_and(|t| prompt_owned(store, t)))
         }
         (Kind::UserMessage, Origin::Harness) => {
             let told = |a: &str| a.starts_with("wake:") || a.starts_with("task:");
-            n.author.as_deref().filter(|a| told(a))?;
-            Some(match kept(store, &n.id) {
-                Some(Cause::Turn(t)) => From::Turn(t),
-                Some(Cause::Call(c)) => made_in(nodes, &c),
-                None => From::Unshown,
-            })
+            if !n.author.as_deref().is_some_and(told) {
+                return vec![];
+            }
+            let causes = kept(store, &n.id);
+            if causes.is_empty() {
+                return shown(false);
+            }
+            let from = |c| match c {
+                Cause::Turn(t) => From::Turn(t),
+                Cause::Call(c) => made_in(nodes, &c),
+                Cause::Unshown => From::Unshown,
+            };
+            causes.into_iter().map(from).collect()
         }
-        (Kind::UserMessage, _) => Some(From::Unshown),
+        (Kind::UserMessage, _) => shown(false),
         (Kind::ToolResult, _) => match &n.body {
             Body::ToolResult {
                 correlation_id: Some(c),
                 ..
-            } => Some(made_in(&nodes[..at], c)),
-            _ => None,
+            } => vec![made_in(&nodes[..at], c)],
+            _ => vec![],
         },
-        _ => None,
+        _ => vec![],
     }
 }
 

@@ -112,7 +112,7 @@ impl Tale {
     fn told(&self, turn: &str, author: &str, cause: Option<Cause>) {
         let n = Node::relayed(&self.sid, Some(turn), Origin::Harness, author, "news");
         let mut records = vec![n.record().unwrap()];
-        records.extend(cause.map(|c| record(&n.id, &c).unwrap()));
+        records.extend(cause.map(|c| record(&n.id, &[c]).unwrap()));
         self.store.append(&records).unwrap();
     }
 

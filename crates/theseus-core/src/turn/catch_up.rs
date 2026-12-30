@@ -127,7 +127,7 @@ impl TurnRunner {
                     &crate::wake::fired_text(f),
                 );
                 records.push(n.record()?);
-                records.extend(crate::exchange::cause::of_wake(tc.store, &n.id, &f.wake)?);
+                records.push(crate::exchange::cause::of_wake(tc.store, &n.id, &f.wake)?);
                 nodes.push(n);
             }
             // Where its reply goes if the session posts nowhere by then,

@@ -637,7 +637,7 @@ pub fn set_for_promise(
     let cause = crate::exchange::cause::Cause::Turn(tc.turn_id.into());
     tc.store.append(&[crate::exchange::cause::record(
         &theseus_kernel::wake_id(&by),
-        &cause,
+        &[cause],
     )?])?;
     let set = tc.kernel.set_wake_as(tc.guard, &by, new)?;
     tc.commitments.set(set.list.clone());
