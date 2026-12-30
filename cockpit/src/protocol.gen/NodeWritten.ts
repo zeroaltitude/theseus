@@ -5,6 +5,7 @@
  */
 export type NodeWritten = { session_id: string, node_id: string, 
 /**
- * `user_message`, `assistant_message`, `tool_call`, `tool_result`.
+ * `user_message`, `assistant_message`, `tool_call`, `tool_result`; or `answer`, the answer to a message sent into a
+ * running turn, whose words no stream carries: the session's history has them (build 314).
  */
 kind: string, };

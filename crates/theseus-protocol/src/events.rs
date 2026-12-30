@@ -475,8 +475,14 @@ pub struct ConfirmResolved {
 pub struct NodeWritten {
     pub session_id: String,
     pub node_id: String,
-    /// `user_message`, `assistant_message`, `tool_call`, `tool_result`.
+    /// `user_message`, `assistant_message`, `tool_call`, `tool_result`; or `answer`, the answer to a message sent into a
+    /// running turn, whose words no stream carries: the session's history has them (build 314).
     pub kind: String,
+}
+
+impl NodeWritten {
+    /// The kind of an answer given beside a turn.
+    pub const ANSWER: &'static str = "answer";
 }
 
 /// `policy.notified`: a call ran at a `notify` posture, with its notice.

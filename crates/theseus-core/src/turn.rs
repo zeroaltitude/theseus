@@ -58,6 +58,7 @@ mod admit_wait;
 pub use admit_wait::AdmitWaiting;
 pub(crate) mod advance_step;
 mod aside_step;
+pub mod beside_step;
 #[cfg(test)]
 pub(crate) use admit_step::admit_hook;
 #[cfg(test)]
@@ -1148,6 +1149,7 @@ impl TurnRunner {
             // so that this turn's recall finds it (issue 21 of 1.0.7).
             self.memory.warm_on_message();
         }
+        self.answered_before(&req);
         // Running until this returns, after the turn's last frame: the memory
         // pass writes only between turns (theseus-ms5m).
         let _running = self.pass.turns().begin().await;
@@ -1220,34 +1222,22 @@ impl TurnRunner {
         admission_frames += frames_written_here() - f0;
         // Held or waited for: a stop behind it on its lane reaches it (theseus-klo2).
         crate::rpc::ordered::reachable();
-        // A person's message that finds a turn running joins it (theseus-qu1lc).
-        if admitted.is_none() {
-            if let Some(joined) = self.steered(&req, class, arrived).await {
-                return joined;
-            }
-        }
         // The slot is the turn's until it returns, after its last frame.
         let (guard, _slot) = match admitted {
             Some((g, mut slot)) => {
                 slot.bind(&g.execution_id);
                 (g, slot)
             }
-            None => match self
-                .admit(
-                    &exec.id,
-                    arrived,
-                    !continuation,
-                    class,
-                    !continuation && req.sink.owner,
-                    &mut admission_frames,
-                )
-                .await?
-            {
-                Some(held) => held,
-                None => {
-                    anyhow::bail!("execution {} is not ready for a continuation turn", exec.id)
+            // A person's message that finds a turn running joins it (theseus-qu1lc).
+            None => {
+                let its = (exec.id.as_str(), !continuation);
+                let began =
+                    self.joined_or_admitted(&req, its, class, arrived, &mut admission_frames);
+                match began.await? {
+                    steer_step::Began::Joined(r) => return *r,
+                    steer_step::Began::Held(guard, slot) => (guard, slot),
                 }
-            },
+            }
         };
         if let Some(w) = waiting {
             w.held();
@@ -1892,9 +1882,11 @@ impl TurnRunner {
                 .and_then(|m| crate::recall::cite::origin_record(&node.id, "discord", m));
             // So do the marks of every message the input is made of: none is
             // taken in twice (`crate::taken`).
+            let (beside, note) = Self::opened_beside(t, text)?;
             let kept: Vec<NewRecord> = origin
                 .into_iter()
                 .chain(crate::taken::records(&t.tc.sink.messages, &node.id))
+                .chain(beside)
                 .collect();
             let written = match &moved {
                 Some(runs_on) => t.tc.store.with_session(sid, |mut r| {
@@ -1928,6 +1920,9 @@ impl TurnRunner {
             // Stored: the next request on its client's lane may run (theseus-klo2).
             crate::rpc::ordered::applied();
             t.tc.node_written(&node);
+            if let Some(n) = &note {
+                t.tc.node_written(n);
+            }
             // Its submission's mark and its exchange (issue 44).
             let arrival = t.tc.sink.arrival.clone();
             Self::exchange_heard(t, &node, arrival.as_deref(), false);
@@ -2027,6 +2022,7 @@ impl TurnRunner {
             // next request (theseus-n8gk).
             if t.loops > 0 {
                 self.take_late(t)?;
+                self.answers_settled(t).await;
                 self.steer_in(t)?;
                 if let Some(f) =
                     self.checkpoint_apply(t, session, &mut spec, &mut routed_to, moves)?

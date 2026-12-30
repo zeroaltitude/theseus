@@ -14,7 +14,7 @@ use super::{render, Buttons, Event, Lane, Plan, SendErr, Write};
 
 impl Lane {
     /// The post's writes: the answer's parts under the call's keys.
-    pub(super) async fn subagent_post(&mut self, body: &Value) -> Result<Plan, SendErr> {
+    async fn subagent_post(&mut self, body: &Value) -> Result<Plan, SendErr> {
         let channel = self.place_channel().await?;
         let answer: SubagentAnswer = serde_json::from_value(body["answer"].clone())
             .map_err(|e| SendErr::refused(format!("a subagent post without its answer: {e}")))?;
@@ -40,6 +40,38 @@ impl Lane {
         Ok(Plan {
             writes,
             extra: json!({"subagent": answer.call}),
+        })
+    }
+
+    /// A post beside a turn's reply, by its kind.
+    pub(super) async fn beside_post(
+        &mut self,
+        kind: &str,
+        body: &Value,
+        corr: &str,
+    ) -> Result<Plan, SendErr> {
+        match kind {
+            "answer" => self.answer_post(body, corr).await,
+            _ => self.subagent_post(body).await,
+        }
+    }
+
+    /// An answer to a message sent into a running turn (build 314, `kind: "answer"`): a reply of its own to that message,
+    /// beside the turn's.
+    async fn answer_post(&mut self, body: &Value, corr: &str) -> Result<Plan, SendErr> {
+        let channel = self.place_channel().await?;
+        Ok(Plan {
+            writes: vec![Write {
+                key: format!("answer:{corr}"),
+                channel,
+                content: body["text"].as_str().unwrap_or("").to_string(),
+                buttons: Buttons::Keep,
+                reply_to: body["reply_to"].as_str().and_then(|s| s.parse().ok()),
+                message: None,
+                mentions: vec![],
+                ping: self.pings(Event::ReplyPart),
+            }],
+            extra: json!({}),
         })
     }
 }

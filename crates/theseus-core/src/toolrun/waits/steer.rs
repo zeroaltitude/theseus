@@ -48,6 +48,28 @@ pub struct Steered {
     pub arrival: Option<Box<crate::exchange::OwnerMark>>,
     /// The surface's messages it is made of (`crate::taken`).
     pub messages: Vec<String>,
+    /// What it is answered with beside the turn.
+    pub at_once: Arc<crate::at_once::AtOnce>,
+}
+
+/// The latest request of the running turn whose answer has begun, so that the provider's cache holds it: what a call beside
+/// the turn goes on from (`turn/beside_step.rs`).
+pub struct Prefix {
+    pub request: crate::provider::ProviderRequest,
+    pub provider: String,
+    pub profile: String,
+    pub turn_id: String,
+}
+
+/// What the calls beside a turn need of it, and of each other.
+#[derive(Default)]
+struct Beside {
+    prefix: Option<Arc<Prefix>>,
+    /// Messages answered beside the turn, each by its answer's node, and their answers, in order, until a request of the
+    /// turn's holds them.
+    told: Vec<(String, (String, String))>,
+    /// Those of `told` that the turn has written.
+    written: Vec<String>,
 }
 
 /// What the turn answers a message it took, once it ends: its result, or why
@@ -83,9 +105,67 @@ pub struct Steer {
     raised: Notify,
     /// The turn ended: offers look again.
     closed: Notify,
+    beside: Mutex<Beside>,
+    /// A request of the turn's was put up.
+    begun: Notify,
+    /// One message is answered at a time, in the order they came.
+    pub line: tokio::sync::Mutex<()>,
 }
 
 impl Steer {
+    /// Put up the turn's request, its answer begun. It holds every message the turn had written.
+    pub fn put_up(&self, prefix: Arc<Prefix>) {
+        let mut b = self.beside.lock().unwrap();
+        b.prefix = Some(prefix);
+        let written = std::mem::take(&mut b.written);
+        b.told.retain(|(node, _)| !written.contains(node));
+        drop(b);
+        self.begun.notify_waiters();
+    }
+
+    /// The turn's latest request, once there is one, and what was said beside it since. None: it ended without one.
+    pub async fn prefix(&self) -> Option<(Arc<Prefix>, Vec<(String, String)>)> {
+        loop {
+            let (begun, closed) = (self.begun.notified(), self.closed.notified());
+            tokio::pin!(begun, closed);
+            begun.as_mut().enable();
+            closed.as_mut().enable();
+            // The end before the request: one put up is read, whatever has ended.
+            let over = self.state.lock().unwrap().closed;
+            {
+                let b = self.beside.lock().unwrap();
+                if let Some(p) = &b.prefix {
+                    let told = b.told.iter().map(|(_, t)| t.clone()).collect();
+                    return Some((p.clone(), told));
+                }
+            }
+            if over {
+                return None;
+            }
+            tokio::select! {
+                () = begun => {}
+                () = closed => {}
+            }
+        }
+    }
+
+    /// A message was answered beside the turn, in `node`.
+    pub fn told(&self, node: &str, theirs: &str, ours: &str) {
+        let mut b = self.beside.lock().unwrap();
+        b.told.push((node.into(), (theirs.into(), ours.into())));
+    }
+
+    /// The turn wrote these answers, with their messages.
+    pub fn wrote(&self, nodes: Vec<String>) {
+        self.beside.lock().unwrap().written.extend(nodes);
+    }
+
+    /// The slots of the messages that wait for the turn.
+    pub fn slots(&self) -> Vec<Arc<crate::at_once::AtOnce>> {
+        let s = self.state.lock().unwrap();
+        s.queue.iter().map(|e| e.message.at_once.clone()).collect()
+    }
+
     /// Whether a message waits for the turn: one atomic load.
     pub fn pending(&self) -> bool {
         self.count.load(Ordering::Acquire) > 0
@@ -134,9 +214,13 @@ impl Taken {
 pub struct Steers {
     open: Mutex<std::collections::HashMap<String, Arc<Steer>>>,
     total: Arc<AtomicUsize>,
+    /// A turn of some session began.
+    began: Notify,
     /// The messages each task took from the owner, until it ends
     /// (theseus-slmj1): its report says it was joined.
     joined: Mutex<std::collections::HashMap<String, u32>>,
+    /// The answers given beside a turn that a waiting message holds (`crate::answered`).
+    pub answered: Arc<crate::answered::Held>,
     /// The tasks the owner holds (`task.pause`).
     pub pauses: super::pause::Pauses,
     /// Another participant's input not in the record yet, by session: what the
@@ -166,11 +250,15 @@ impl Steers {
             total: self.total.clone(),
             raised: Notify::new(),
             closed: Notify::new(),
+            beside: Mutex::default(),
+            begun: Notify::new(),
+            line: tokio::sync::Mutex::default(),
         });
         self.open
             .lock()
             .unwrap()
             .insert(session.to_string(), steer.clone());
+        self.began.notify_waiters();
         Turning {
             steers: self.clone(),
             session: session.to_string(),
@@ -181,6 +269,19 @@ impl Steers {
     /// The steer of `session`'s running turn, if it has one.
     pub fn get(&self, session: &str) -> Option<Arc<Steer>> {
         self.open.lock().unwrap().get(session).cloned()
+    }
+
+    /// Until a turn of `session` runs that takes offers.
+    pub async fn runs(&self, session: &str) {
+        loop {
+            let began = self.began.notified();
+            tokio::pin!(began);
+            began.as_mut().enable();
+            if (self.get(session)).is_some_and(|s| !s.state.lock().unwrap().closed) {
+                return;
+            }
+            began.await;
+        }
     }
 
     /// `session`, a task, took `n` more messages from the owner.
@@ -458,6 +559,7 @@ mod tests {
             arrived: Instant::now(),
             arrival: None,
             messages: vec![],
+            at_once: Arc::default(),
         }
     }
 

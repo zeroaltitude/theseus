@@ -468,6 +468,7 @@ ledger_kinds! {
     TurnReplayed = "turn.replayed",
     TurnStarted = "turn.started",
     TurnSteered = "turn.steered",
+    TurnAnsweredBeside = "turn.answered_beside",
     TurnTrace = "turn.trace",
     VaultKeep = "vault.keep",
     VoiceBargeIn = "voice.barge_in",
