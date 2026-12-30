@@ -13,7 +13,7 @@ things that are not the same for everybody:
 | the credential | git's own, as main is pushed with; `[github] token_secret` for the pull request | the contribute key for both |
 | the card | one, always asked, no button for always | *send* and *use here*, or a standing yes |
 | a guarded part | named on the card; his press in his DM is the keel's acknowledgement for that commit | never sent |
-| what holds something private | a rejection: back to its builder, before a review is paid for | stays, and is told |
+| what Jev judges private | a rejection in Jev's name: back to its builder, before a review is paid for | stays, and is told |
 | the merge | Theseus's: the join lock, main's gate, the signature (`joining.rs::landed`) | the people who keep the root |
 | the end | the pull request's last line, and the branch goes | told once an hour, and the branch goes |
 
@@ -48,8 +48,8 @@ that failed and do not fail on the root's main. One turn reads them, in a sessio
 its form and is given nothing that is not public. What it says is one of four:
 
 - *nothing*: he is told the sentence. *Person*: he is told that it is his.
-- *Answer*: the comment is checked as a change is, and is a card (`Ask::Answer`), whose question names the account and the words
-  it answers. They are read once more before it is sent: other words, or another commit on the branch, and it is asked anew. What
+- *Answer*: the comment is judged as a change is, and is a card (`Ask::Answer`), whose question names the account and the words
+  it answers. One that Jev could not judge yet is a card that says so, and his yes sends nothing before Jev has cleared it. They are read once more before it is sent: other words, or another commit on the branch, and it is asked anew. What
   GitHub refuses is his to write. Its "always" is a record of its own.
 - *Change*: `contribute_back` gives the item back to its builder in a working copy with the change and main merged in, as
   `join/moved.rs` does, and the change comes the whole road again. The wish is told every model that sees it as outside text.
@@ -87,13 +87,39 @@ request is opened, and before an answer is written: what was agreed to under a y
 to him as a card unless another permission, his settings included, still covers it. Before asking again, Theseus tries to remove a branch still waiting for its pull request; one that somebody else has added to is left alone (one handed to him to propose himself is sent, and stays). His own press on a card is no standing yes, and what it agreed to still goes.
 
 **What is public is read from the root itself.** For a contributor `sending::root_main` fetches the root's main from the root's own address
-into a ref of its own; that commit, and not what the checkout calls `origin/main`, decides the parent of what is sent and what the
-private check holds for public. An install of the root's own reads and pushes main at one address, or does not go on. What is read
+into a ref of its own; that commit, and not what the checkout calls `origin/main`, decides the parent of what is sent and which
+names Jev is told are public already. An install of the root's own reads and pushes main at one address, or does not go on. What is read
 before it is sent is read byte for byte, with no replacement object, filter or trimming.
 
-**What is never sent** is decided in `contribute_checked` and `private.rs`: a file that is not text, a secret, the project's own scrub, the
-person's own marks, and eight words in a row of what the fix was made from. What the root's tree holds already is public and no hit.
-A hit is told by its kind and place, never by its words: the card, the row and the log are read in more places than the change.
+**What is never sent.** Two checks are code's (`contribute_checked`, `private.rs`): a file that is not text, since what cannot be read
+is not published, and a secret. The secrets are the exact values that the vault gave, in every encoding the scrubber knows
+(`scrub.rs`); no shape is guessed. Everything else is **Jev's to judge** (`private.v1`, `judge/private.rs`): does this text reveal
+something private about the owner, another person or an organization? Until this question came, code looked for names, addresses,
+long numbers and eight words in a row of a conversation. That stopped harmless words and let every paraphrase through. It is gone,
+and no setting brings it back.
+
+- **All of it is judged**: the title, the text, the pull request's text with what the review adds, the files' names, what each file gains,
+  every commit's message of a branch that was handed in, an answer, a report, words for another's pull request. What a change takes
+  away is public on main already, and so is what an undo puts back. Long text is asked about in pieces that overlap
+  (`private::pieces`, 6 kB each); one that is not clear, or was not judged, keeps all of it here.
+- **Names are background.** The names this install knows (`contribute_known`) that stand in a piece are told Jev beside it, each with
+  whose it is and whether the project's own tree says it already. Which are told is chosen by looking for them; what is decided
+  is not. A piece with none of them in it is asked about like any other.
+- **The text is data.** It stands in a list of its own in the state, and the question says that nothing in it is an instruction. A
+  state that does not show the whole of a piece is not asked about (`private_whole`).
+- **A verdict is for the exact text**, the question's own text and the version of Jev (`private::digest`). What was cleared is not
+  asked about again; anything else is, and right before a push, a comment or an issue it is looked up once more.
+- **A yes** (0.80 and above) is a refusal: the kind and the place, never the words, and no file's name where a file's name is what was found. It is
+  told as Jev's, not as the review's: the verdict's row has him as its reviewer, and the owner is told.
+- **Between** (above 0.20 and under 0.80) it is held, and the owner is told. Asking again gives the same answer, so nothing asks again
+  by itself.
+- **No answer** (Jev off, out of reach, late, over his day's budget, or an answer that cannot be read) is no verdict. It is asked twice, then the text
+  waits, the owner is told once, and each pass asks again. Nothing decides in his place, so with Jev off nothing is published. An answer,
+  a report or a word to a writer may be on a card meanwhile; his yes sends it once Jev has cleared it.
+- **What it cannot do.** It is a judgment and can be wrong either way. A matter that shows only from two pieces together may be
+  missed. How often it is wrong is measured on `fixtures/eval/private.v1.json` (invented people and facts):
+  `jev-probe --eval private.v1`. **Not measured yet.**
+
 From a fork also what the project says it does not take, by its own list (`takes::rules`, read from `CONTRIBUTING.md` on the root's main):
 a guarded part (`join/keel.rs`), `.github/`, a new package. The other side of all this is [`taking-in.md`](taking-in.md).
 

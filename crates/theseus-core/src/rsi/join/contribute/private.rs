@@ -1,266 +1,680 @@
-//! What keeps a person's own things out of what is sent (issue 160). A fault is found in somebody's private work, and
-//! a fork, a pull request and an issue are public. So everything that would leave is read by code first ([`check`]):
+//! What keeps a private matter out of what is sent (issue 160). A fault is found in somebody's private work, and a fork, a pull
+//! request and an issue are public. So everything that would leave is looked at first ([`Core::contribute_private`]):
 //!
-//! 1. **the person's own marks**: the machine's user, home folder and host name, the names, ids and handles the
-//!    config and the store hold of people, project titles, e-mail addresses, long number ids;
-//! 2. **the person's own words**: [`RUN`] or more words in a row that also stand in what the fix was made from.
+//! 1. **the secrets**: a value the vault gave is never sent. That is the one check by code, and it is of the exact values.
+//! 2. **Jev** is asked one question of all the rest: does it reveal something private about the owner, another person or an
+//!    organization? Names, addresses, numbers and copied words decide nothing by themselves. The names this install knows that stand
+//!    in the text are told him beside it ([`Known::in_text`]), and whether the project says them in public already.
 //!
-//! A mark or a run of words that the root's own tree holds already is no hit: it is public. What is found is never
-//! sent, with or without a card. Secrets are `tree::cleared`'s, which runs before this.
+//! **Nothing goes unjudged.** Long text is asked about in pieces that overlap ([`pieces`]), and all of them must be clear. **Nothing
+//! answers in Jev's place**: when he cannot be asked, is late, cannot be read or is not sure, it is not sent, and there is no other
+//! rule to fall back on. **A verdict is for the exact text** ([`digest`]): the same text is not asked about twice, and any other is.
+//!
+//! A refusal is told by its kind and its place, never by the words.
 
-use std::collections::HashSet;
+use std::cell::OnceCell;
+use std::sync::Arc;
 
-/// This many words in a row, the same as in a conversation, are a quotation.
-pub const RUN: usize = 8;
-/// Digits in a row that read as somebody's id (a Discord id has 17 or more).
-const ID_DIGITS: usize = 15;
-/// The most hits named.
-const NAMED: usize = 6;
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use sha2::Digest as _;
+use theseus_judge::builders::{PrivateInput, PrivateName, PrivatePart, PRIVATE_PIECE};
+use theseus_store::{kinds, NewRecord};
 
-/// A mark of the person's: what it is, in words, and the text looked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Mark {
-    pub what: &'static str,
-    pub text: String,
+use super::Kept;
+use crate::judge::private::{Said, Silent};
+use crate::rpc::Core;
+use crate::rsi::join::blocking;
+use crate::rsi::tree::Place;
+use crate::store::Store;
+
+/// The parts of what would leave, each with where it stands.
+pub type Parts = Vec<(String, String)>;
+
+/// The parts that are the names of files: all of them, and one by one.
+pub const PATHS: &str = "the files' names";
+pub const PATH: &str = "the name of a file";
+/// How the part begins that holds what one file gains; its path follows.
+pub const ADDED: &str = "what is added to ";
+
+/// What stands at the end of one piece stands at the start of the next too, up to this many bytes: a sentence that a cut goes through
+/// is whole in one of them.
+const OVERLAP: usize = 600;
+/// The most of a part's label, in characters.
+const LABEL: usize = 300;
+/// How many pieces are asked about at once.
+const AT_ONCE: usize = 4;
+/// The most parts of a piece that are asked about alone, to say where it is.
+const ALONE: usize = 24;
+/// The most places a refusal names.
+const NAMED: usize = 4;
+/// The most verdicts remembered, the newest.
+const REMEMBERED: usize = 500;
+
+/// The META record of the verdicts ([`Judged`]).
+const JUDGED: &str = "self.contribute.judged";
+
+/// What is about to be public, and what is known of the place it goes to.
+#[derive(Clone, Default)]
+pub struct Leaving {
+    pub parts: Parts,
+    /// What it is published as, for Jev.
+    pub goes_as: &'static str,
+    /// The project's own tree, as of a commit of its main: a name it holds is public.
+    pub at: Option<(Place, String)>,
+    /// What stands in public already where this goes.
+    pub there: String,
+    /// The item or the change it is of, for the record.
+    pub of: String,
+    /// What it is called when the owner is told that it waits for Jev; none where whoever asks is told at once.
+    pub called: Option<String>,
 }
 
-/// What this install knows of its person, and what the fix was made from.
+/// What Jev is told a change is.
+pub const CHANGE: &str = "a change to a public program: its source, its title and its text";
+pub const ANSWER: &str = "a comment on a public pull request or issue";
+pub const REPORT: &str = "a public report of a fault in a program";
+
+/// Every name this install knows of somebody or something, and what it is.
 #[derive(Debug, Clone, Default)]
 pub struct Known {
-    pub marks: Vec<Mark>,
-    pub words: Vec<String>,
+    names: Vec<(&'static str, String)>,
 }
 
 impl Known {
-    /// A mark, unless it is too short to mean anybody.
-    pub fn mark(&mut self, what: &'static str, text: &str) {
+    /// A name, unless it is too short to mean anybody.
+    pub fn name(&mut self, is: &'static str, text: &str) {
         let text = text.trim();
-        let new = || !self.marks.iter().any(|m| m.text == text);
-        if text.chars().filter(|c| c.is_alphanumeric()).count() >= 3 && new() {
-            let text = text.to_string();
-            self.marks.push(Mark { what, text });
+        let long = text.chars().filter(|c| c.is_alphanumeric()).count() >= 3;
+        if long && !self.names.iter().any(|(_, n)| n == text) {
+            self.names.push((is, text.to_string()));
         }
+    }
+
+    /// The names that stand in `parts`, whole or by one word of a person's, as background for Jev; `public` answers whether one is
+    /// public already. It only chooses what he is told: a name decides nothing, here or missing.
+    pub fn in_text(
+        &self,
+        parts: &[PrivatePart],
+        public: &dyn Fn(&str) -> bool,
+    ) -> Vec<PrivateName> {
+        let all: String = (parts.iter())
+            .map(|p| format!("{}\n{}\n", p.of, p.text))
+            .collect();
+        let small = all.to_lowercase();
+        let stands = |is: &str, name: &str| {
+            let word = |w: &str| w.chars().count() >= 3 && holds(&all, w);
+            holds(&small, &name.to_lowercase())
+                || (is == SOMEBODY && name.split_whitespace().any(word))
+        };
+        (self.names.iter())
+            .filter(|(is, name)| stands(is, name))
+            .map(|(is, name)| PrivateName {
+                name: name.clone(),
+                is: (*is).to_string(),
+                already_public: public(name),
+            })
+            .collect()
     }
 }
 
-/// One thing found in what would leave.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hit {
-    pub what: String,
-    /// What was found: compared, and never said ([`said`]).
-    pub text: String,
-    /// The part of what would leave that holds it.
-    pub at: String,
-}
-
-/// The parts of what would leave, each with its name.
-pub type Parts<'a> = &'a [(String, String)];
-
-/// Everything of the person's own in `parts`. `public` answers whether the root's own tree already holds a text (as a
-/// mark, or as a run of plain words); it is asked only of what was found.
-pub fn check(parts: Parts<'_>, known: &Known, public: &dyn Fn(&str, bool) -> bool) -> Vec<Hit> {
-    let mut hits: Vec<Hit> = Vec::new();
-    // Whether the text is the person's own: public already is not.
-    let mut add = |what: &str, text: &str, at: &str, words: bool| {
-        if public(text, words) {
-            return false;
-        }
-        if hits.len() < NAMED && !hits.iter().any(|h| h.text.eq_ignore_ascii_case(text)) {
-            hits.push(Hit {
-                what: what.into(),
-                text: text.into(),
-                at: at.into(),
-            });
-        }
-        true
-    };
-    let grams: HashSet<String> = known.words.iter().flat_map(|w| runs(w)).collect();
-    for (at, text) in parts {
-        let lower = text.to_lowercase();
-        for m in &known.marks {
-            if holds(&lower, &m.text.to_lowercase()) {
-                add(m.what, &m.text, at, false);
-            }
-        }
-        for e in emails(text) {
-            add("an e-mail address", e, at, false);
-        }
-        for d in long_numbers(text) {
-            add("a long number that reads as an id", d, at, false);
-        }
-        if !grams.is_empty() {
-            // A quotation longer than a run is one hit: skip past the run that was found.
-            let found = runs(text);
-            let mut i = 0;
-            while i < found.len() {
-                let own = grams.contains(&found[i])
-                    && add("words of your own conversation", &found[i], at, true);
-                i += if own { RUN } else { 1 };
-            }
-        }
-    }
-    hits
-}
+/// What a person of the owner's is called to Jev.
+const SOMEBODY: &str = "the name of somebody the owner knows";
 
 /// Whether `text` holds `word` standing by itself: not inside a longer name.
-pub fn holds(text: &str, word: &str) -> bool {
-    let inside = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric());
+fn holds(text: &str, word: &str) -> bool {
+    let inside = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
     text.match_indices(word).any(|(i, w)| {
         let before = text[..i].chars().next_back();
         let after = text[i + w.len()..].chars().next();
-        // A mark that begins or ends with a sign (`/home/x`) has its own edge there.
+        // A name that begins or ends with a sign (`/home/x`) has its own edge there.
         !(inside(before) && inside(word.chars().next()))
             && !(inside(after) && inside(word.chars().next_back()))
     })
 }
 
-/// The text's words, plain: letters and digits, small.
-pub fn plain_words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .map(str::to_lowercase)
-        .collect()
-}
-
-/// Every run of [`RUN`] words in `text`.
-fn runs(text: &str) -> Vec<String> {
-    plain_words(text)
-        .windows(RUN)
-        .map(|w| w.join(" "))
-        .collect()
-}
-
-/// The e-mail addresses in `text`, but GitHub's no-reply ones and the domains kept for examples.
-fn emails(text: &str) -> Vec<&str> {
-    let part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | '%');
-    text.split(|c: char| !(part(c) || c == '@'))
-        .map(|w| w.trim_matches(|c| c == '.' || c == '-'))
-        .filter(|w| {
-            let Some((user, host)) = w.split_once('@') else {
-                return false;
+/// `parts` in pieces that Jev is asked about one by one: all of it, in order, small parts together and a long one in several.
+pub fn pieces(parts: &[(String, String)]) -> Vec<Vec<PrivatePart>> {
+    let mut all: Vec<Vec<PrivatePart>> = vec![];
+    let mut room = 0;
+    let mut seen = std::collections::HashSet::new();
+    for (of, text) in parts {
+        // A branch's commits say much of it twice.
+        if text.trim().is_empty() || !seen.insert((of, text)) {
+            continue;
+        }
+        let of = crate::scrub::safe::head(of, LABEL).0.to_string();
+        let label = PrivatePart {
+            of: of.clone(),
+            text: String::new(),
+        }
+        .json_len();
+        for text in cuts(text, PRIVATE_PIECE.saturating_sub(label)) {
+            let p = PrivatePart {
+                of: of.clone(),
+                text: text.to_string(),
             };
-            let host = host.to_ascii_lowercase();
-            let end = host.rsplit('.').next().unwrap_or("");
-            let kept = [
-                "users.noreply.github.com",
-                "noreply.github.com",
-                "localhost",
-            ];
-            !user.is_empty()
-                && host.contains('.')
-                && end.len() >= 2
-                && end.chars().all(|c| c.is_ascii_alphabetic())
-                && !kept.contains(&host.as_str())
-                && !["example", "invalid", "test", "local"].contains(&end)
-                && !["example.com", "example.org", "example.net"]
-                    .iter()
-                    .any(|e| host == *e || host.ends_with(&format!(".{e}")))
-                && user != "noreply"
-        })
-        .collect()
-}
-
-/// The runs of [`ID_DIGITS`] digits or more in `text` that stand by themselves.
-fn long_numbers(text: &str) -> Vec<&str> {
-    text.split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|w| w.len() >= ID_DIGITS && w.bytes().all(|b| b.is_ascii_digit()))
-        .collect()
-}
-
-/// What was found, in words for a card, a row and a log: its kind and its place, never the text itself.
-pub fn said(hits: &[Hit]) -> String {
-    let mut out: Vec<String> = Vec::new();
-    for h in hits {
-        let line = format!("{}, in {}", h.what, h.at);
-        if !out.contains(&line) {
-            out.push(line);
+            let len = p.json_len();
+            match all.last_mut() {
+                Some(last) if len <= room => last.push(p),
+                _ => {
+                    all.push(vec![p]);
+                    room = PRIVATE_PIECE;
+                }
+            }
+            room = room.saturating_sub(len);
         }
     }
-    out.join("; ")
+    all
+}
+
+/// How long `c` is inside a string of JSON.
+fn json_len(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{08}' | '\u{0C}' => 2,
+        c if (c as u32) < 0x20 => 6,
+        c => c.len_utf8(),
+    }
+}
+
+/// `text` in stretches of at most `room` bytes as JSON writes them, none left out: each begins before the one before it ends, at a line's
+/// start where there is one.
+fn cuts(text: &str, room: usize) -> Vec<&str> {
+    let mut all = vec![];
+    let mut from = 0;
+    while let Some(rest) = text.get(from..) {
+        let mut used = 0;
+        let full = rest.char_indices().find(|(_, c)| {
+            used += json_len(*c);
+            used > room
+        });
+        let Some((end, _)) = full else {
+            all.push(rest);
+            break;
+        };
+        // One character at least, or it would never end.
+        let end = end.max(rest.chars().next().map_or(1, char::len_utf8));
+        // plain cut: at a character's edge, and what follows stands in the next stretch
+        let head = &rest[..end];
+        let head = match head.rfind('\n') {
+            Some(n) if n > end / 2 => &head[..=n],
+            _ => head,
+        };
+        all.push(head);
+        let mut next = head.len() - OVERLAP.min(head.len() / 2);
+        while !head.is_char_boundary(next) {
+            next += 1;
+        }
+        if let Some(n) = head[next..]
+            .find('\n')
+            .filter(|n| next + n + 1 < head.len())
+        {
+            next += n + 1;
+        }
+        from += next;
+    }
+    all
+}
+
+/// What a verdict is of: these parts, to the letter, on what `basis` says was asked.
+pub fn digest(basis: &str, parts: &[(String, String)]) -> String {
+    let mut h = sha2::Sha256::new();
+    for s in std::iter::once(basis).chain(parts.iter().flat_map(|(a, b)| [a.as_str(), b])) {
+        h.update((s.len() as u64).to_le_bytes());
+        h.update(s.as_bytes());
+    }
+    hex::encode(h.finalize())
+}
+
+/// The kind of private matter, for a person, by its id in the pack.
+fn kind_words(kind: &str) -> &'static str {
+    match kind {
+        "health" => "about somebody's health",
+        "family" => "about somebody's family or home life",
+        "money" => "about somebody's money or legal trouble",
+        "work" => "about how somebody does at work",
+        "whereabouts" => "about where somebody is, or how to reach them",
+        "organization" => "about the unpublished affairs of an organization",
+        "confidence" => "that was said in confidence",
+        _ => "of a kind he did not name",
+    }
+}
+
+/// Whether `p` holds files' names.
+fn names_files(p: &PrivatePart) -> bool {
+    p.of == PATHS || p.of == PATH
+}
+
+/// The parts that are not clear, and the kinds of matter in them.
+#[derive(Default)]
+struct Found {
+    parts: Vec<PrivatePart>,
+    kinds: Vec<&'static str>,
+    /// The names of the files were not cleared.
+    unnamed: bool,
+}
+
+impl Found {
+    /// Where it is. No file is named where a file's name is itself among what is not clear.
+    fn places(&self) -> String {
+        let unnamed = self.unnamed || self.parts.iter().any(names_files);
+        let mut all: Vec<&str> = vec![];
+        for p in &self.parts {
+            let at = match p.of.starts_with(ADDED) && unnamed {
+                true => "what is added to one of its files",
+                false => p.of.as_str(),
+            };
+            if !all.contains(&at) {
+                all.push(at);
+            }
+        }
+        let more = all.len().saturating_sub(NAMED);
+        all.truncate(NAMED);
+        let more = match more {
+            0 => String::new(),
+            n => format!(" or {n} more places"),
+        };
+        format!("{}{more}", all.join(" or "))
+    }
+}
+
+/// The texts that Jev cleared, and those the owner was told wait for him, newest last.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Judged {
+    clear: Vec<String>,
+    waits: Vec<String>,
+}
+
+/// One writer of it at a time.
+static WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+impl Judged {
+    fn read(store: &Store) -> Result<Self> {
+        Ok(store.get_meta::<Self>(JUDGED)?.unwrap_or_default())
+    }
+
+    fn update<T>(store: &Store, change: impl FnOnce(&mut Self) -> T) -> Result<T> {
+        let _one = (WRITES.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut j = Self::read(store)?;
+        let out = change(&mut j);
+        for list in [&mut j.clear, &mut j.waits] {
+            let old = list.len().saturating_sub(REMEMBERED);
+            list.drain(..old);
+        }
+        store.append(&[NewRecord::json(kinds::META, Some(JUDGED), &j)?])?;
+        Ok(out)
+    }
+}
+
+/// The project's own tree and what stands where the text goes, read once and only when a name was found: what they hold is public.
+struct Public<'a> {
+    at: Option<&'a (Place, String)>,
+    there: String,
+    tree: OnceCell<String>,
+}
+
+impl Public<'_> {
+    fn holds(&self, name: &str) -> bool {
+        let name = name.to_lowercase();
+        let tree = || {
+            let read = self.at.and_then(|(p, main)| {
+                let all = ["grep", "-h", "-I", "--no-color", "-e", "", main.as_str()];
+                p.git_ok(&p.repo, &all).ok()
+            });
+            read.unwrap_or_default().to_lowercase()
+        };
+        holds(&self.there, &name) || holds(self.tree.get_or_init(tree), &name)
+    }
+}
+
+impl Core {
+    /// Whether what is `leaving` may be public: it holds no secret, and Jev says of all of it that it reveals nothing private. `Err`
+    /// is why not, and whether that is a refusal or something that passes.
+    pub(in crate::rsi::join) async fn contribute_private(
+        self: &Arc<Self>,
+        l: Leaving,
+    ) -> Result<Result<(), Kept>> {
+        let (scrubber, parts) = (self.tools.scrubber.clone(), l.parts.clone());
+        let secret = blocking(move || {
+            let secret = |t: &str| scrubber.scrub(t).1 > 0;
+            let found = parts.iter().find(|(at, t)| secret(at) || secret(t));
+            // The place could be the secret.
+            Ok(found.map(|(at, _)| match secret(at) {
+                true => "a file's name".to_string(),
+                false => at.clone(),
+            }))
+        });
+        if let Some(at) = secret.await? {
+            return Ok(Err(Kept::Holds(format!(
+                "it holds a secret of yours, in {at}"
+            ))));
+        }
+        let basis = match self.runner.judge.private_basis() {
+            Ok(basis) => basis,
+            Err(why) => return self.contribute_unjudged(&l, why),
+        };
+        let digest = digest(&basis, &l.parts);
+        if Judged::read(&self.store)?.clear.contains(&digest) {
+            return Ok(Ok(()));
+        }
+        let (core, asked) = (self.clone(), l.clone());
+        let inputs = blocking(move || {
+            let known = core.contribute_known()?;
+            let public = Public {
+                at: asked.at.as_ref(),
+                there: asked.there.to_lowercase(),
+                tree: OnceCell::new(),
+            };
+            let input = |leaving: Vec<PrivatePart>| PrivateInput {
+                goes_as: asked.goes_as.into(),
+                names: known.in_text(&leaving, &|n| public.holds(n)),
+                leaving,
+            };
+            Ok(pieces(&asked.parts)
+                .into_iter()
+                .map(input)
+                .collect::<Vec<_>>())
+        })
+        .await?;
+        match self.contribute_judged(&l.of, inputs).await {
+            Ok(()) => {
+                Judged::update(&self.store, |j| {
+                    j.clear.push(digest);
+                    j.waits.retain(|w| *w != waiting(&l));
+                })?;
+                Ok(Ok(()))
+            }
+            Err(Refused::Silent(why)) => self.contribute_unjudged(&l, why),
+            Err(Refused::Kept(kept)) => Ok(Err(kept)),
+        }
+    }
+
+    /// Whether Jev cleared `parts` already, to the letter.
+    pub(super) fn contribute_cleared(&self, parts: &[(String, String)]) -> Result<bool> {
+        let Ok(basis) = self.runner.judge.private_basis() else {
+            return Ok(false);
+        };
+        Ok((Judged::read(&self.store)?.clear).contains(&digest(&basis, parts)))
+    }
+
+    /// Jev's word on every piece in `inputs`: `Ok` only when each of them is clear.
+    async fn contribute_judged(&self, of: &str, inputs: Vec<PrivateInput>) -> Result<(), Refused> {
+        let mut found = Found::default();
+        let mut unsure = Found::default();
+        for some in inputs.chunks(AT_ONCE) {
+            let (mut private, mut silent) = (vec![], None);
+            for (i, said) in some.iter().zip(self.contribute_answered_of(of, some).await) {
+                match said {
+                    Ok(Said::Clear) => {}
+                    Ok(Said::Private(kind)) => private.push((kind, i)),
+                    Ok(Said::Unsure) => self.contribute_placed(of, i, &mut unsure).await,
+                    Err(why) => {
+                        found.unnamed |= i.leaving.iter().any(names_files);
+                        silent = Some(why);
+                    }
+                }
+            }
+            for (kind, i) in &private {
+                let kind = kind_words(kind);
+                if !found.kinds.contains(&kind) {
+                    found.kinds.push(kind);
+                }
+                self.contribute_placed(of, i, &mut found).await;
+            }
+            found.unnamed |= unsure.parts.iter().any(names_files);
+            if !private.is_empty() {
+                return Err(Refused::Kept(Kept::Private(format!(
+                    "Jev judged that it reveals something private, {}, in {}",
+                    found.kinds.join(" and "),
+                    found.places()
+                ))));
+            }
+            if let Some(why) = silent {
+                return Err(Refused::Silent(why));
+            }
+        }
+        match unsure.parts.is_empty() {
+            true => Ok(()),
+            false => Err(Refused::Kept(Kept::Unsure(format!(
+                "Jev is not sure whether it reveals something private, in {}",
+                unsure.places()
+            )))),
+        }
+    }
+
+    /// Jev's word on each of `inputs`, asked at once.
+    async fn contribute_answered_of(
+        &self,
+        of: &str,
+        inputs: &[PrivateInput],
+    ) -> Vec<Result<Said, Silent>> {
+        let asked = (inputs.iter()).map(|i| self.runner.judge.judge_private(of, i.clone()));
+        futures_util::future::join_all(asked).await
+    }
+
+    /// Where in `i`, which is not clear, that is: each of its parts is asked about alone. This only finds the place to tell; that the
+    /// whole of it is not clear stands, whatever is said of the parts.
+    async fn contribute_placed(&self, of: &str, i: &PrivateInput, found: &mut Found) {
+        let mut parts = i.leaving.clone();
+        if (2..=ALONE).contains(&parts.len()) {
+            let alone: Vec<PrivateInput> = (parts.iter())
+                .map(|p| PrivateInput {
+                    leaving: vec![p.clone()],
+                    ..i.clone()
+                })
+                .collect();
+            let said = self.contribute_answered_of(of, &alone).await;
+            let mut clear = said.iter().map(|s| *s == Ok(Said::Clear));
+            // None of them by itself: it is what they say together.
+            if !clear.clone().all(|c| c) {
+                parts.retain(|_| !clear.next().unwrap_or(false));
+            }
+        }
+        found.parts.extend(parts);
+    }
+
+    /// Jev has not judged what is `leaving`, `why`: it waits. The owner is told once of each text, by what it is called.
+    fn contribute_unjudged(&self, l: &Leaving, why: Silent) -> Result<Result<(), Kept>> {
+        // A start passes in seconds, and is no news.
+        let told = l.called.as_ref().filter(|_| why != Silent::Starting);
+        let why = why.words();
+        if let Some(called) = told {
+            let text = waiting(l);
+            if !Judged::read(&self.store)?.waits.contains(&text) {
+                Judged::update(&self.store, |j| j.waits.push(text))?;
+                self.contribute_tell(
+                    crate::owner_note::Kind::Fyi,
+                    &format!("It waits for Jev: {called}"),
+                    why,
+                    "Nothing is sent before Jev has judged whether it may be public. Theseus asks him again by itself.",
+                );
+            }
+        }
+        Ok(Err(Kept::Waits(format!(
+            "Jev has not judged whether it may be public: {why}"
+        ))))
+    }
+
+    /// The names this install knows of its owner, of others and of what is theirs. What cannot be read is an error.
+    fn contribute_known(&self) -> Result<Known> {
+        let mut k = Known::default();
+        for (is, name) in [
+            ("the owner's user name", "USER"),
+            ("the owner's home folder", "HOME"),
+        ] {
+            k.name(is, &std::env::var(name).unwrap_or_default());
+        }
+        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+        k.name("the name of the owner's machine", &host);
+        for id in self.cfg.places.owner.iter().flatten() {
+            k.name(
+                "the id of the owner's account",
+                id.rsplit(':').next().unwrap_or(id),
+            );
+        }
+        for n in &self.cfg.people.not_people {
+            k.name("the owner's name, or a name of Theseus", n);
+        }
+        for n in &self.cfg.privacy.sensitive_names {
+            k.name(
+                "an organization, a client, a project or a person of the owner's work",
+                n,
+            );
+        }
+        let people = self.runner.ontology.snapshot(&self.store)?;
+        for c in people.categories() {
+            if let Some(handle) = c.id.to_string().strip_prefix("person:") {
+                k.name(SOMEBODY, &c.name);
+                k.name("a handle of somebody the owner knows", handle);
+            }
+        }
+        for t in crate::task_graph::all(&self.store)? {
+            if crate::project::is_project(&t) {
+                k.name("the title of a project of the owner's", &t.title);
+            }
+        }
+        Ok(k)
+    }
+}
+
+/// Why not all of it is clear.
+enum Refused {
+    Kept(Kept),
+    Silent(Silent),
+}
+
+/// What the owner is told waits, by its text alone: whatever would be asked about it.
+fn waiting(l: &Leaving) -> String {
+    digest("waits", &l.parts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn known() -> Known {
-        let mut k = Known::default();
-        k.mark("your name", "Marisol Quint");
-        k.mark("your home folder", "/home/marisol");
-        k.mark("your user name", "marisol");
-        k.mark("somebody you know", "Bo");
-        k.words.push(
-            "Please book the ferry to Harbour Island for the ninth of May, two adults.".into(),
-        );
-        k
-    }
-
-    fn found(text: &str) -> Vec<String> {
-        let parts = [("a commit message".to_string(), text.to_string())];
-        check(&parts, &known(), &|t, _| t == "public-name")
-            .into_iter()
-            .map(|h| h.what)
+    fn parts(all: &[(&str, &str)]) -> Parts {
+        (all.iter())
+            .map(|(a, b)| ((*a).to_string(), (*b).to_string()))
             .collect()
     }
 
+    /// Every character of every part stands in a piece, none of which is too large, and what a cut goes through is whole in one.
     #[test]
-    fn a_persons_own_marks_are_found_and_only_as_words() {
-        assert_eq!(found("by marisol quint."), ["your name", "your user name"]);
-        assert_eq!(
-            found("read /home/marisol/notes"),
-            ["your home folder", "your user name"]
-        );
-        assert!(
-            found("the marisolate crate").is_empty(),
-            "inside a longer word is no mark"
-        );
-        assert!(found("Bo is too short to be looked for").is_empty());
-        assert_eq!(found("ask m.q@harbour.io"), ["an e-mail address"]);
-        assert!(
-            found("me@example.com 5+me@users.noreply.github.com noreply@anthropic.com").is_empty()
-        );
-        assert_eq!(
-            found("channel 159471966640799744"),
-            ["a long number that reads as an id"]
-        );
-        assert!(found("sha 159471966640799744ab and 1700000000000").is_empty());
+    fn long_text_is_cut_into_pieces_that_leave_nothing_out() {
+        let lines: String = (0..900)
+            .map(|n| format!("let row_{n} = \"é\\t{n}\";\n"))
+            .collect();
+        let one_line = "wörd ".repeat(6_000);
+        let control = "\u{1}\"".repeat(9_000);
+        for long in [&lines, &one_line, &control] {
+            let all = pieces(&parts(&[("the title", "short"), ("the text", long)]));
+            assert!(all.len() > 3, "{}", all.len());
+            let mut at = 0;
+            for p in all.iter().flatten() {
+                assert!(all.iter().all(|piece| {
+                    piece.iter().map(PrivatePart::json_len).sum::<usize>() <= PRIVATE_PIECE
+                }));
+                if p.of == "the title" {
+                    continue;
+                }
+                // It begins no later than the one before it ended.
+                let from = (0..=at)
+                    .rev()
+                    .find(|n| long.is_char_boundary(*n) && long[*n..].starts_with(&p.text));
+                at = from.expect("no gap") + p.text.len();
+            }
+            assert_eq!(at, long.len(), "to its end");
+        }
+        let cut = cuts(&lines, 1_000);
+        for w in cut.windows(2) {
+            let first = w[1].lines().next().unwrap();
+            assert!(w[0].contains(first), "the next begins inside this one");
+            assert!(w[0].ends_with('\n') && first.starts_with("let row_"));
+        }
     }
 
     #[test]
-    fn eight_words_in_a_row_are_a_quotation_whatever_stands_between_them() {
-        let q = "assert_eq!(f(\"book the ferry, to Harbour-Island\nfor the ninth of May\"), 1);";
-        assert_eq!(found(q), ["words of your own conversation"]);
-        assert!(found("book the ferry to Harbour Island today").is_empty());
+    fn small_parts_share_a_piece_and_the_same_part_is_asked_about_once() {
+        let all = pieces(&parts(&[
+            ("the title", "Trim the sails"),
+            ("the text", "It hangs."),
+            ("the text", "It hangs."),
+            ("what is added to empty.rs", " \n"),
+        ]));
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].len(), 2);
     }
 
-    /// A name is not public because a longer word of the root's happens to hold it.
     #[test]
-    fn a_name_inside_a_longer_word_is_not_that_word() {
-        assert!(!holds("the repositories of the yard", "tori"));
-        assert!(holds("ask tori, or the yard", "tori"));
+    fn a_verdict_is_for_the_exact_text_and_the_exact_question() {
+        let of = |a, b| digest("q1", &parts(&[(a, b)]));
+        assert_eq!(of("the title", "x"), of("the title", "x"));
+        assert_ne!(of("the title", "x"), of("the title", "x "));
+        assert_ne!(of("the title", "x"), of("the titlex", ""));
+        assert_ne!(
+            digest("q1", &parts(&[("a", "x")])),
+            digest("q2", &parts(&[("a", "x")]))
+        );
+        assert_ne!(
+            digest("q", &parts(&[("a", "x"), ("b", "y")])),
+            digest("q", &parts(&[("b", "y"), ("a", "x")]))
+        );
     }
 
-    /// What the root's own tree holds already is public, whoever's it is.
+    /// Names are what Jev is told, never an answer: the ones that stand there, each with what it is and whether it is public.
     #[test]
-    fn what_the_root_already_says_is_no_hit() {
+    fn the_names_that_stand_in_a_text_are_told_beside_it() {
         let mut k = Known::default();
-        k.mark("your user name", "public-name");
-        k.words
-            .push("the gate runs every check and the first failure stops it".into());
-        let parts = [(
-            "the change".to_string(),
-            "public-name: the gate runs every check and the first failure stops it".to_string(),
-        )];
-        let seen = std::cell::RefCell::new(vec![]);
-        let hits = check(&parts, &k, &|t, words| {
-            seen.borrow_mut().push(words);
-            t == "public-name" || t.starts_with("the gate runs")
-        });
+        k.name("the owner's user name", "marisol");
+        k.name("the owner's home folder", "/home/marisol");
+        k.name(SOMEBODY, "Bram Okonedo");
+        k.name(SOMEBODY, "Mark Aldous");
+        k.name(SOMEBODY, "Bo");
+        k.name("the name of the owner's machine", "tidewater");
+        let told = |text: &str| -> Vec<String> {
+            let p = [PrivatePart {
+                of: "the title".into(),
+                text: text.into(),
+            }];
+            (k.in_text(&p, &|n| n == "marisol").iter())
+                .map(|n| format!("{} {}", n.name, n.already_public))
+                .collect()
+        };
         assert_eq!(
-            hits.len(),
-            1,
-            "{hits:?}: the next run of the same words is not public"
+            told("read /home/marisol/notes"),
+            ["marisol true", "/home/marisol false"]
         );
-        assert_eq!(seen.borrow().first(), Some(&false));
+        assert_eq!(told("Bram said so"), ["Bram Okonedo false"]);
+        assert!(told("mark the marisolate row, Bo").is_empty());
+    }
+
+    /// A refusal says where, and a file's name only where no file's name is among what was found.
+    #[test]
+    fn a_file_is_named_only_where_no_files_name_is_private() {
+        let places = |of: &[&str]| {
+            let part = |of: &&str| PrivatePart {
+                of: (*of).to_string(),
+                text: "x".into(),
+            };
+            Found {
+                parts: of.iter().map(part).collect(),
+                ..Found::default()
+            }
+            .places()
+        };
+        let file = "what is added to divorce.txt";
+        assert_eq!(
+            places(&["the title", file]),
+            "the title or what is added to divorce.txt"
+        );
+        assert_eq!(
+            places(&[PATHS, file]),
+            "the files' names or what is added to one of its files"
+        );
+        assert_eq!(
+            places(&["a", "b", "c", "d", "e", "f"]),
+            "a or b or c or d or 2 more places"
+        );
     }
 }

@@ -37,6 +37,7 @@ use super::contribute::card::{Ask, Card, Stands};
 use super::contribute::github::{Entry, Failed, GitHub, Word, COMMENT};
 use super::contribute::road::Road;
 use super::contribute::sending::BY;
+use super::contribute::Kept;
 use super::{blocking, git, refused, remote_of, Seams};
 use crate::owner_note::{detailed, Kind as Note};
 use crate::rpc::Core;
@@ -458,7 +459,7 @@ impl Core {
         })
     }
 
-    /// `made`, without words to its writer that hold something of the maintainer's own.
+    /// `made`, without words to its writer that may not be public. Those that wait for Jev stay: none is sent before he has cleared it.
     async fn takes_sayable(
         self: &Arc<Self>,
         at: &At,
@@ -468,12 +469,13 @@ impl Core {
     ) -> Result<Made> {
         let there = reader::prompt(Kind::Pull, offer);
         for text in [&mut made.question, &mut made.decline] {
-            if let Err(why) = self
-                .contribute_may_say(&at.place, main, &there, text, None)
-                .await?
-            {
-                tracing::warn!(%why, "self-takes: words made ready for a writer are not offered");
-                text.clear();
+            let to = (&at.place, main);
+            match self.contribute_may_say(to, there.clone(), text, "").await? {
+                Ok(()) | Err(Kept::Waits(_)) => {}
+                Err(kept) => {
+                    made.kept = Some(kept.why().to_string());
+                    text.clear();
+                }
             }
         }
         Ok(made)
@@ -655,7 +657,7 @@ impl Core {
     }
 
     /// Carry out what he pressed, a take aside. One that GitHub refuses is told, and holds no other back.
-    async fn takes_do(&self, at: &At) -> Result<()> {
+    async fn takes_do(self: &Arc<Self>, at: &At) -> Result<()> {
         let closing = "(Your words are there already: it is only still to be closed.)".to_string();
         for t in Book::read(&self.store)?.theirs {
             if refused(self).is_some() {
@@ -694,7 +696,7 @@ impl Core {
 
     /// Say `text` under `t`, once; then close it, where he declined it.
     async fn takes_say(
-        &self,
+        self: &Arc<Self>,
         at: &At,
         t: &Theirs,
         (text, close, since): (&str, bool, &str),
@@ -712,6 +714,31 @@ impl Core {
             let Some(e) = self.takes_still(at, t).await? else {
                 return Ok(());
             };
+            // One he agreed to before Jev had judged it, or that was made ready by an older check.
+            let words = text.strip_suffix(BY).unwrap_or(text).trim_end();
+            let (p, r) = (at.place.clone(), at.remote.clone());
+            let main = blocking(move || git::main_of(&p, &r)).await?;
+            let to = (&at.place, main.as_str());
+            match (self.contribute_may_say(to, String::new(), words, "")).await? {
+                Ok(()) => {}
+                Err(Kept::Waits(_)) => return Ok(()),
+                Err(kept) => {
+                    let note = (
+                        Note::Fyi,
+                        "Not sent",
+                        kept.why(),
+                        "Nothing was said there. It comes back on the list without those words.",
+                    );
+                    return self.takes_told(t, note, vec![], |t| {
+                        if let Some(made) = &mut t.made {
+                            made.question.clear();
+                            made.decline.clear();
+                            made.kept = Some(kept.why().to_string());
+                        }
+                        t.goes_on(Step::Open);
+                    });
+                }
+            }
             if refused(self).is_some() {
                 return Ok(());
             }
@@ -1025,6 +1052,11 @@ fn words(
                 "You said yes to taking it before, and it came to nothing: {why}"
             ));
         }
+    }
+    if let Some(why) = &made.kept {
+        say(format!(
+            "Words to its writer were made ready and are not offered: {why}"
+        ));
     }
     lines.push(match made.read() {
         true => format!(

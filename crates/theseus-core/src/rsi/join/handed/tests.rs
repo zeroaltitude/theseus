@@ -462,7 +462,7 @@ async fn what_cannot_go_on_is_refused_with_the_reason() {
     for (name, c, why) in [
         ("link", &link, "a link or another repository"),
         ("large", &large, "more than two megabytes"),
-        ("mail", &mail, "an e-mail address"),
+        ("mail", &mail, "in what is added to note.txt"),
     ] {
         let e = d.hands_in(d.file(name, c, &[])).await.unwrap_err();
         assert!(e.contains(why), "{why}: {e}");
@@ -522,14 +522,14 @@ async fn everything_that_would_be_public_is_read_first() {
         assert_eq!(git(&d.at, &["ls-tree", "--name-only", &c, "note.txt"]), "");
         d.hands_in(d.file("evil", &c, &[])).await.unwrap_err()
     };
-    assert!(e.contains("an e-mail address"), "{e}");
+    assert!(e.contains("Jev judged"), "{e}");
     let c = d.builds("plain", &[("sails.txt", "slack\n")]);
     let titled = SelfHandInParams {
         title: "Trim the sails of wren@harbour.org".into(),
         ..d.file("plain", &c, &[])
     };
     let e = d.hands_in(titled).await.unwrap_err();
-    assert!(e.contains("an e-mail address"), "{e}");
+    assert!(e.contains("Jev judged"), "{e}");
     let undo = format!(
         "{} {}",
         crate::rsi::revert::UNDOES,
@@ -565,7 +565,7 @@ async fn everything_that_would_be_public_is_read_first() {
     );
     let c = git(&d.at, &["rev-parse", "HEAD"]);
     let e = d.hands_in(d.file("who", &c, &[])).await.unwrap_err();
-    assert!(e.contains("an e-mail address"), "{e}");
+    assert!(e.contains("Jev judged"), "{e}");
     assert!(cards(&d.r.core).is_empty());
 }
 

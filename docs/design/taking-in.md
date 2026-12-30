@@ -55,7 +55,7 @@ cannot be read stops both.
 2. **One turn reads** (`reader.rs`): the role `Taker`, whose session has no tool but its form and is given nothing that is not public there: no recalled note, context
    file, standing instruction, persona or profile text goes into its request (`Role::given_its_input_alone`; the `Teller`'s below neither). It
    says what the offer is, whether it does that, what to look at twice, and makes a question and a friendly no ready. A point whose place is
-   not in the offer is dropped. It cannot give what code withholds, and its words for a writer go through the check for private things.
+   not in the offer is dropped. It cannot give what code withholds, and its words for a writer are judged by Jev before they are sent, as a change is (`contributing.md`, "What is never sent").
 3. **One card** (`mod.rs::takes_ask`), a day at most, from `[initiative] morning_hour` on and only when something is new; after his answer the next of that list. It
    is `Ask::Theirs` on the road's own card, with numbered answers where the others have a yes and a no (`work::ask::choices_on`), on every surface: *Take*, *Ask*,
    *Decline*, *Later*. A bare yes, words in a chat and an agent's process answer nothing. Each card has a number of its own (`Theirs::round`): an answer to

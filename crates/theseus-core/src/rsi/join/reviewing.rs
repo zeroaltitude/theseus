@@ -302,13 +302,10 @@ impl Run<'_> {
         self.public = None;
         Ok(match self.public_text().await? {
             Ok(public) => Ok(public),
-            Err(Kept::Holds(why)) => {
-                self.private(&why)?;
-                Err(Some("reject"))
-            }
-            Err(Kept::Unread(why)) => {
-                self.unread(&why);
-                Err(None)
+            Err(kept) => {
+                let mut c = self.change()?;
+                self.kept_back(&mut c, &kept)?;
+                Err(matches!(kept, Kept::Holds(_) | Kept::Private(_)).then_some("reject"))
             }
         })
     }

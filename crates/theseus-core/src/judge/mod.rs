@@ -54,10 +54,12 @@ pub mod offer;
 mod one;
 pub mod onto;
 pub mod people;
+pub mod private;
 pub mod quick;
 pub mod rerank;
 pub(crate) mod route_facts;
 pub mod rubrics;
+
 pub mod same_fault;
 pub mod sink;
 pub mod spend;
@@ -151,6 +153,8 @@ pub const WIRED: &[&str] = &[
     // Whether the shared Theseus has a fix already (issue 160): asked before one is built here.
     same_fault::PACK,
     same_fault::REPORTS,
+    // Whether what is about to be public reveals something private: nothing goes out without its no.
+    private::PACK,
     // What he mentions as his own to do, and what may be done about each thing (issue 167).
     help::TODO_PACK,
     help::PACK,
@@ -184,7 +188,7 @@ pub fn reads_as(j: &theseus_judge::Judgment, root: &str) -> bool {
 /// ([`reads_as`]). So a version drafted from the classifications tool
 /// can stand in any of these places, the owner's press deciding when it acts. The build's other classifications
 /// (`citation.v1`, `precedence.v1`, the probe, and older shipped versions) are asked at no point.
-pub const ASKED_IN_PLACE: [&str; 35] = [
+pub const ASKED_IN_PLACE: [&str; 36] = [
     inbound::CLASSIFY_PACK,
     inbound::ROUTE_PACK,
     inbound::EFFORT_PACK,
@@ -208,6 +212,7 @@ pub const ASKED_IN_PLACE: [&str; 35] = [
     stuck::PACK,
     same_fault::PACK,
     same_fault::REPORTS,
+    private::PACK,
     people::PACK,
     people::seen::SEEN_PACK,
     rerank::RERANK_PACK,
@@ -344,6 +349,9 @@ pub struct JudgeService {
     /// A test's judge in Jev's place for the rerank (a channel for Jev).
     #[cfg(test)]
     rerank_judge: OnceLock<Arc<dyn theseus_judge::Judge>>,
+    /// A test's judge in Jev's place for what may be public (`private`).
+    #[cfg(test)]
+    pub(crate) private_judge: Mutex<Option<private::StandIn>>,
     /// A test's pack in a name's place (`stand_in`): a test's route pack
     /// takes `ROUTE_PACK`'s name, so every name the daemon compares keeps
     /// meaning what it means.
@@ -485,6 +493,8 @@ impl JudgeService {
             corrections: Default::default(),
             #[cfg(test)]
             rerank_judge: OnceLock::new(),
+            #[cfg(test)]
+            private_judge: Mutex::default(),
             #[cfg(test)]
             stand_ins: Mutex::default(),
             brake: notice::Brake::default(),

@@ -191,7 +191,7 @@ async fn nothing_is_on_github_before_the_yes_and_exactly_the_card_after_it() {
         body.as_str(),
         at.as_str(),
         "Theseus <theseus@localhost>",
-        "Checked first: it holds no secret of yours",
+        "judged that it reveals nothing private about you, another person or an organization",
         "- Not merged: the gate was red on the merge with main. Main is as it was.",
         "(pull request #(its number)): Trim the sails before the wind.",
     ] {
@@ -959,7 +959,7 @@ async fn a_private_word_goes_back_to_the_builder_before_the_review() {
     );
     let why = v[0]["reasons"][0].as_str().unwrap();
     assert!(
-        why.contains("your id, in the change's added lines"),
+        why.contains("in what is added to notes.txt") && why.contains("not the review of the code"),
         "{why}"
     );
     assert!(!why.contains(&OWNER.to_string()));

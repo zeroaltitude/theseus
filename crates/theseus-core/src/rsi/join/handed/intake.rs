@@ -14,7 +14,7 @@ use crate::rsi::backlog::BadItem;
 use crate::rsi::join::contribute::card::{Ask, Card};
 use crate::rsi::join::contribute::ours::Installs;
 use crate::rsi::join::contribute::road::Road;
-use crate::rsi::join::contribute::{push, sending};
+use crate::rsi::join::contribute::{private, push, sending, Kept};
 use crate::rsi::join::{blocking, dependencies, git, keel, remote_of, short};
 use crate::rsi::revert::UNDOES;
 use crate::rsi::signers;
@@ -36,6 +36,9 @@ fn no<T>(why: impl Into<String>) -> Result<T> {
 
 /// What was read of the commit.
 struct Read {
+    /// Everything of it that would be public, and the main that was read beside it.
+    public: private::Parts,
+    main: String,
     protected: String,
     changed: Vec<String>,
     signed: bool,
@@ -76,6 +79,23 @@ impl Core {
         let (core, by, pl) = (self.clone(), who.who(), place.clone());
         let looked = blocking(move || core.handed_looked(&pl, &p).map(|read| (p, read)));
         let (p, read) = looked.await?;
+        if let Err(kept) = self
+            .handed_public(&place, &read.main, (&p.commit, None), read.public)
+            .await?
+        {
+            let ends = match kept {
+                Kept::Waits(_) => ". Hand it in again once he can be asked",
+                _ => "",
+            };
+            let gone = ["update-ref", "-d", &kept_ref(&p.commit)].map(str::to_string);
+            let at = place.clone();
+            blocking(move || {
+                at.git(&at.repo, &gone.each_ref().map(String::as_str))
+                    .map(drop)
+            })
+            .await?;
+            return no(format!("the project is public, and {}{ends}", kept.why()));
+        }
         let installs = Installs::of(
             self.cfg.self_improve.install,
             self.root_install_applies().await,
@@ -149,9 +169,6 @@ impl Core {
             Ok(public) => public,
             Err(why) => return kept(why),
         };
-        if let Err(why) = self.contribute_clean(p, &main, &public)? {
-            return kept(format!("the project is public, and {why}"));
-        }
         let from = git::merge_base(p, &main, &h.commit)?;
         let paths: Vec<String> = (git::paths(p, &main, &h.commit)?.into_iter())
             .map(|(_, path)| path)
@@ -188,12 +205,52 @@ impl Core {
             ));
         }
         Ok(Read {
+            public,
             signed: keel::all_signed(&hits),
             protected: keel::card_lines(&hits),
             changed: (keel::tests_named(p, &main, &from, &h.commit)?.into_iter())
                 .map(|t| t.said)
                 .collect(),
+            main,
         })
+    }
+
+    /// Whether `parts`, all of the handed-in `commit` that would be public on `main`, may be.
+    async fn handed_public(
+        self: &Arc<Self>,
+        p: &Place,
+        main: &str,
+        (commit, called): (&str, Option<&str>),
+        parts: private::Parts,
+    ) -> Result<Result<(), Kept>> {
+        self.contribute_private(private::Leaving {
+            parts,
+            goes_as: private::CHANGE,
+            at: Some((p.clone(), main.to_string())),
+            of: commit.to_string(),
+            called: called.map(str::to_string),
+            ..private::Leaving::default()
+        })
+        .await
+    }
+
+    /// The same, asked again right before its merge is made: main may have moved, and a card may be older than the question.
+    pub(super) async fn handed_still_public(
+        self: &Arc<Self>,
+        p: &Place,
+        main: &str,
+        o: &Offered,
+    ) -> Result<Result<(), Kept>> {
+        let p = sending::as_sent(p);
+        let (at, m, c) = (p.clone(), main.to_string(), o.commit.clone());
+        let message = super::land::message(&o.name, &o.title);
+        match blocking(move || parts(&at, &m, &c, &message)).await? {
+            Ok(all) => {
+                let of = (o.commit.as_str(), Some("a builder's branch"));
+                self.handed_public(&p, main, of, all).await
+            }
+            Err(why) => Ok(Err(Kept::Holds(why))),
+        }
     }
 
     /// `o` taken in: what waits by its name is taken back, its report is kept, it stands in the book, and he is asked. One
@@ -480,12 +537,7 @@ fn parts(
     all.extend(
         (said.split('\0'))
             .filter_map(|m| m.split_once('\n'))
-            .map(|(c, m)| {
-                (
-                    format!("the message of {}", short(c)),
-                    without_his_message(m),
-                )
-            }),
+            .map(|(c, m)| (format!("the message of {}", short(c)), m.to_string())),
     );
     // An undo is found by these words (`revert`): in a message that undoes nothing they would stop the real one.
     if let Some((at, _)) = all.iter().find(|(_, m)| m.contains(UNDOES)) {
@@ -544,7 +596,7 @@ fn gained(diff: &str) -> Option<Vec<(String, String)>> {
     for l in diff.lines() {
         if l.starts_with("diff --") {
             heading = true;
-            all.push(("the name of a file".into(), format!("{l}\n")));
+            all.push((private::PATH.into(), format!("{l}\n")));
         } else if l.starts_with("@@") {
             heading = false;
             parents = l.bytes().take_while(|b| *b == b'@').count() - 1;
@@ -554,7 +606,8 @@ fn gained(diff: &str) -> Option<Vec<(String, String)>> {
             }
             if let Some(f) = l.strip_prefix("+++ ") {
                 let f = f.trim_matches('"');
-                all.push((f.strip_prefix("b/").unwrap_or(f).to_string(), String::new()));
+                let f = f.strip_prefix("b/").unwrap_or(f);
+                all.push((format!("{}{f}", private::ADDED), String::new()));
             }
         } else if l.len() >= parents && l.bytes().take(parents).all(|b| b == b'+') {
             if let Some((_, text)) = all.last_mut() {
@@ -565,21 +618,6 @@ fn gained(diff: &str) -> Option<Vec<(String, String)>> {
         }
     }
     Some(all)
-}
-
-/// `message` without the id of the chat message that a signed `Keel:` line quotes (`scripts/keel-ack.sh`): the one id that is
-/// public by design.
-fn without_his_message(message: &str) -> String {
-    let line = |l: &str| match (l.starts_with("Keel: "), l.split_once("(message ")) {
-        (true, Some((before, after))) => {
-            format!(
-                "{before}{}\n",
-                after.trim_start_matches(|c: char| c.is_ascii_digit())
-            )
-        }
-        _ => format!("{l}\n"),
-    };
-    message.lines().map(line).collect()
 }
 
 /// The builder's report, kept beside the loop's own under a name no other hand-in has, with every test the commit takes out or

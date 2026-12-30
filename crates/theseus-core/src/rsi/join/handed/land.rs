@@ -13,6 +13,7 @@ use crate::rsi::join::contribute::book::Tried;
 use crate::rsi::join::contribute::card::Stands;
 use crate::rsi::join::contribute::ours::{Installs, Still};
 use crate::rsi::join::contribute::road::Road;
+use crate::rsi::join::contribute::Kept;
 use crate::rsi::join::{blocking, git, keel, remote_of, short, Built, Pass, Run, Seams, Seen};
 use crate::rsi::signers;
 use crate::rsi::tree::{KeelRange, Place};
@@ -287,7 +288,7 @@ impl Run<'_> {
             return Ok(false);
         }
         if now == l.protected && signed == l.offered.signed {
-            return Ok(true);
+            return self.handed_may_go(l, main).await;
         }
         let why = "main names other protected things in it than his card did, so he is asked again";
         self.stop("merge", why, Value::Null);
@@ -296,6 +297,17 @@ impl Run<'_> {
             h.offered.signed = signed;
             h.step = Step::Open;
         })?;
+        Ok(false)
+    }
+
+    /// Whether all of it may be public. What Jev cleared as it was handed in, to the letter, is not asked about again.
+    async fn handed_may_go(&mut self, l: &Landing, main: &str) -> Result<bool> {
+        let (core, place) = (self.core.clone(), self.place.clone());
+        match core.handed_still_public(&place, main, &l.offered).await? {
+            Ok(()) => return Ok(true),
+            Err(kept @ Kept::Waits(_)) => self.stop("merge", kept.why(), Value::Null),
+            Err(kept) => self.hold("merge", kept.why(), Value::Null),
+        }
         Ok(false)
     }
 }
