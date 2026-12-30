@@ -299,10 +299,11 @@ impl Lane {
         }
     }
 
-    /// An FYI's write reached the notices place.
-    pub(super) fn notices_ok(&mut self) {
-        self.notices.attempt = 0;
-        self.notices.until = None;
+    /// A post is written; `there`, when its write reached the notices place.
+    pub(super) fn notices_ok(&mut self, there: bool) {
+        if there {
+            (self.notices.attempt, self.notices.until) = (0, None);
+        }
     }
 
     /// The notices place refused a new FYI's write for good: the same write

@@ -197,7 +197,7 @@ fn posted_about(kernel: &theseus_kernel::Kernel, message: u64) -> Option<String>
 const NO_TASK: &str =
     "I can't tell which task that message is about, so nothing was done. `/tasks` shows them, each with its buttons.";
 
-/// What a control on a report that was moved to the notices place is answered with.
+/// What a control on a post that was moved to the notices place is answered with.
 const NO_CONTROL: &str =
     "Nothing here is a control, so nothing was done. Reply to this message to say something about its task; `/tasks` has the buttons.";
 
@@ -357,7 +357,7 @@ impl Shared {
         // What left his conversation to be read is no control (`task_moved.rs`).
         if r.guild_id.is_some() {
             let s = self.clone();
-            let read = tokio::task::spawn_blocking(move || s.moved_report(channel, message));
+            let read = tokio::task::spawn_blocking(move || s.moved_post(channel, message));
             if !matches!(read.await, Ok(Ok(None))) {
                 self.quiet(channel, message, NO_CONTROL).await;
                 return None;

@@ -24,7 +24,7 @@
 //!   there. Messages one person wrote one after another are one turn
 //!   ([`PlaceMsg::Missed`]).
 //! - **In the announcement channel** (`notify_channel.rs`), which is no conversation, only his replies are
-//!   run, for one may be to a task's report that was moved there (`task_moved.rs`); nothing else written there is answered late. Its
+//!   run, for one may be to a post that was moved there (`task_moved.rs`); nothing else written there is answered late. Its
 //!   route is known some time after the connection, and it is read then.
 //! - **With a bound**: none older than [`MOST_MS`], and the last [`MOST`] in a
 //!   place. What is left out is said there ([`cut_words`]).
@@ -1004,7 +1004,7 @@ impl Group {
         let reply = i.reply_turn.is_some()
             || i.reply_unheld.is_some()
             || i.task.is_some()
-            || (i.answers).is_some_and(|m| s.is_to_a_moved_report(i.channel.get(), m));
+            || (i.answers).is_some_and(|m| s.is_to_a_moved_post(i.channel.get(), m));
         let open = words && !i.bot && !reply;
         let written = written.filter(|_| words);
         if let Some(g) = groups.last_mut() {

@@ -10,6 +10,7 @@ use crate::tests_default_forum::{bindings, dm_lines, guild, rig_in, REEL};
 use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, LAB};
 use crate::tests_task_threads::until;
 
+mod beside;
 mod reports;
 mod review;
 

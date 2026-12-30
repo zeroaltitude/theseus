@@ -13,13 +13,27 @@ sometimes things come in that are relevant to the conversation, so as much as po
   both async and urgent goes to the DM.
 - With no announcement place bound, everything goes to the DM, as it always did.
 
-## A report that asks nothing (the owner's word of 2026-12-29)
+## What a task says of itself (the owner's words of 2026-12-29 and 2026-12-30)
 
-*"I want DMs and channels to typically read more like conversations."* One kind of post leaves his DM and his private
-channels for the announcement place: **the report of a task that succeeded and needs nothing from him**. Failures, stops,
-budgets, questions, start lines, progress and changes with Undo stay where they were, and so does a routine's report.
+*"I want DMs and channels to typically read more like conversations."* These leave his DM and his private channels for the
+announcement place:
 
-- **The core decides** (`crates/theseus-core/src/task/informs.rs`), in the frame that ends the run, and marks the report
+- **the report of a task that succeeded and needs nothing from him**;
+- **a note that only tells him of a task**, which its producer marks `"beside": "exe_…"` (`outbox::BESIDE_KEY`): that it
+  started, a guest's comment on it, a pursuit's opening, items, going on and good end, a long turn's count of steps, a
+  job it waits for, and a call of the task's that he is told of (an address it read, a key it used);
+- **what was changed of his tasks** (`plan_told`, `"beside": "ses_…"`). Undo counts in his DM alone, so his DM keeps one
+  silent line with the button, "I changed your tasks: #theseus-notify", and the words are in the announcement place. Both
+  are brought up to date when it is changed again or taken back.
+
+**What stays:** failures and stops, budgets, approvals, questions, a pursuit that waits, a change that asks him something,
+the note of an act with its own Undo (`told`), a routine's report, everything of his own turns, all of it in a shared
+place, and what stands in the task home or a task's own thread. A budget's notice goes where it went before.
+
+**Each is plain.** A line that had Pause and Stop has them in his DM alone, when it falls back there; `/tasks` and the
+task's own thread have them always. No press or reaction in the announcement place acts on a task through what was moved.
+
+- **The core decides which report** (`crates/theseus-core/src/task/informs.rs`), in the frame that ends the run, and marks the report
   `"announce": true`. That the run ended well is not enough. The report stays when the task the run was opened for is not
   done by the run's own word (it named what only he can give, or said nothing), when a record above or below it waits for
   him, when it left him a task of his own, or when it or what it started has a question open. It stays too when its words
@@ -30,19 +44,21 @@ budgets, questions, start lines, progress and changes with Undo stay where they 
   read of Discord shows only the owners and the bot can view. With a role that sees everything, that takes the bot's
   Server Members intent. **One read stands for one transmission**: Discord's client repeats a request that met a busy
   Discord, and may hold one back for its rate limit, so a repeat, and a request that waited 2 s, has the channel read
-  again first. Anything else, and the report is in its own place. What is there can be read later by someone who is let in
+  again first. Anything else, and the post is in its own place, with all it had. What is there can be read later by someone who is let in
   later: the read says who can view the channel as the message is written.
 - **Only where his reply is heard**: a channel this daemon hears him in. The channel made for the notices is heard by his
   DM's place, so with no DM bound nothing moves there.
 - **Never lost:** refused there, it goes to its own place, also when an earlier send may have landed, so an outage can leave
   a second copy. A Discord that is only away or busy is waited for. A message of it that stands in the place it does not go
   to now is left as it is, and never written over from here.
+  What was changed of his tasks is not waited for: with Discord away it is told whole in his DM.
 - **To be read, and nothing else:** it has no button, and a reaction on it does nothing, which one line says.
-- **His reply** to it (`runtime/task_moved.rs`), also one he wrote while the daemon was down, reaches the first conversation
-  above the task, whatever tasks stand between. **Never a place that others read**: where that conversation answers in a
-  shared place, or has none any more, the conversation of the report's own private place takes it, or his DM's, and his DM
+- **His reply** to it (`runtime/task_moved.rs`), also one he wrote while the daemon was down, reaches the task while it goes
+  on and answers him alone. Once it is over, it reaches the first conversation above it, whatever tasks stand between; about
+  a change of his tasks, the conversation it was changed in. **Never a place that others read**: where that conversation answers in a
+  shared place, or has none any more, the conversation of the post's own private place takes it, or his DM's, and his DM
   says why. One that could not be passed on is told there too. Anyone else's is an ordinary message of that channel.
-- **Left open:** a daemon killed in the moment after Discord took a report and before that was recorded does not know the
+- **Left open:** a daemon killed in the moment after Discord took a post and before that was recorded does not know the
   message, and sends a second one. His reply to the first is then an ordinary message of the channel, which answers with
   its own line.
 

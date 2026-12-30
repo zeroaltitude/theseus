@@ -62,7 +62,7 @@ fn how(state: WorkState) -> &'static str {
 
 impl Shared {
     /// How the task ended, by the kernel; none while it goes on.
-    fn over(&self, task: &str) -> Option<WorkState> {
+    pub(super) fn over(&self, task: &str) -> Option<WorkState> {
         let e = theseus_store::blocking(|| self.core.kernel.execution(task));
         match e.ok().flatten()?.state {
             ExecState::Complete => Some(WorkState::Done),

@@ -769,8 +769,9 @@ pub fn undo_body(c: &theseus_protocol::plan::PlanChange) -> Value {
         Some(q) => format!("{} {q}", c.said()),
         None => c.said(),
     };
+    let asks = c.asks.iter().any(theseus_protocol::help::PlanAsk::open);
     json!({"kind": KIND, "text": text, "undo": c.id, "back": c.undo(), "asks": c.asks,
-           crate::outbox::ANNOUNCE_KEY: false})
+           crate::outbox::ANNOUNCE_KEY: false, crate::outbox::BESIDE_KEY: c.session.as_ref().filter(|_| !asks)})
 }
 
 /// The message about `c` written over with `body`.
@@ -795,7 +796,8 @@ pub fn own_place<'s>(outbox: &crate::outbox::Outbox, session: Option<&'s str>) -
 
 /// The turn's message with nothing in it to take back: `said`, and no button.
 pub fn told_body(c: &theseus_protocol::plan::PlanChange, said: &str) -> Value {
-    json!({"kind": KIND, "text": said, "undo": c.id, crate::outbox::ANNOUNCE_KEY: false})
+    json!({"kind": KIND, "text": said, "undo": c.id, crate::outbox::ANNOUNCE_KEY: false,
+           crate::outbox::BESIDE_KEY: c.session})
 }
 
 /// Whether the message `post` still says what is so: one that waited while the change was taken back, or was told again in
@@ -819,4 +821,39 @@ pub fn stands(core: &crate::Core, post: &str, body: &Value) -> bool {
 pub fn reached(kernel: &theseus_kernel::Kernel, post: &str) -> bool {
     let a = kernel.outbox_action(post).ok().flatten();
     a.is_some_and(|a| a.state == theseus_kernel::ActionState::Succeeded)
+}
+
+#[cfg(test)]
+mod beside_tests {
+    use theseus_protocol::help::PlanAsk;
+    use theseus_protocol::plan::PlanChange;
+
+    use super::{told_body, undo_body};
+
+    /// What was changed goes beside the conversation it was changed in, unless it asks him something.
+    #[test]
+    fn a_change_that_asks_nothing_goes_beside_the_conversation() {
+        let mut c = PlanChange {
+            session: Some("ses_quay".into()),
+            ..Default::default()
+        };
+        let beside = |b: serde_json::Value| b["beside"] == "ses_quay";
+        assert!(beside(undo_body(&c)));
+        assert!(beside(told_body(&c, "Taken back.")));
+        c.asks.push(PlanAsk {
+            task: "tsk_reef".into(),
+            seen: String::new(),
+            title: "Chart the reef".into(),
+            choices: vec![],
+            answered: None,
+        });
+        assert!(!beside(undo_body(&c)));
+        c.asks[0].answered = Some("keep it".into());
+        assert!(beside(undo_body(&c)));
+        c.session = None;
+        assert!(
+            undo_body(&c)["beside"].is_null(),
+            "nobody could take a reply"
+        );
+    }
 }

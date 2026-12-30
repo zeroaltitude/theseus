@@ -77,6 +77,14 @@ pub(crate) fn words(rt: &ToolRuntime, session: &str, g: &Gated) -> Option<String
     ))
 }
 
+/// The note's post. One born of his turn is the conversation's, in his DM (issue 100); a task's, by its work, goes beside it.
+fn body(text: &str, task: Option<&str>) -> serde_json::Value {
+    match task {
+        None => json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
+        Some(work) => json!({"kind": "notice", "text": text, crate::outbox::BESIDE_KEY: work}),
+    }
+}
+
 impl ToolRuntime {
     /// Tell the owner of a call that runs unasked ([`words`]): one notice to the operator, staged
     /// as the call starts. A note that cannot be written is logged, and the call runs all the same.
@@ -84,15 +92,25 @@ impl ToolRuntime {
         let Some(text) = words(self, tc.session_id, g) else {
             return;
         };
-        let posted = tc
-            .outbox
-            // Born of his turn: the conversation's, in his DM (issue 100).
-            .to_operator(
-                Some(tc.session_id),
-                json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
-            );
+        let posted = tc.outbox.to_operator(
+            Some(tc.session_id),
+            body(&text, tc.task.map(|_| tc.execution_id)),
+        );
         if let Err(e) = posted {
             tracing::warn!(tool = tool.name(), error = %format!("{e:#}"), "the owner's note of a told call was not written");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::outbox::{beside, conversational};
+
+    #[test]
+    fn a_tasks_note_goes_beside_and_a_conversations_stays() {
+        let task = super::body("read", Some("exe_reef"));
+        assert_eq!(beside(&task), Some("exe_reef"));
+        let his = super::body("read", None);
+        assert!(beside(&his).is_none() && conversational(&his));
     }
 }

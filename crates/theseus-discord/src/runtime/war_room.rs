@@ -185,7 +185,7 @@ impl Place {
             ),
             None => String::new(),
         };
-        s.say_to(
+        s.say_beside(
             &format!("discord:channel:{}", made.parent),
             format!(
                 "-# 💬 {} on “{}”: {}{link}",
@@ -193,7 +193,7 @@ impl Place {
                 one_line(&s.core.exits.text(title).0, 40),
                 one_line(&s.core.exits.text(&m.text).0, QUOTE),
             ),
-            &made.parent_session,
+            (&made.parent_session, &made.task),
         );
         if first {
             s.say_to(

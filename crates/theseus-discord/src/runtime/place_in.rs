@@ -19,7 +19,21 @@ impl Shared {
     /// A quiet notice in the place `target` (a channel's, a thread's, a DM's).
     /// The post's id, whose message lands under the key `note:<id>`.
     pub(super) fn say_to(&self, target: &str, text: String, from: &str) -> Option<String> {
-        let body = json!({"kind": "notice", "text": text, "quiet": true});
+        self.say_body(
+            target,
+            json!({"kind": "notice", "text": text, "quiet": true}),
+            from,
+        )
+    }
+
+    /// A line that only tells him of the task whose work is `task`: it goes beside his conversation (`courier/aside.rs`).
+    pub(super) fn say_beside(&self, target: &str, text: String, (from, task): (&str, &str)) {
+        let beside = theseus_core::outbox::BESIDE_KEY;
+        let body = json!({"kind": "notice", "text": text, "quiet": true, beside: task});
+        self.say_body(target, body, from);
+    }
+
+    fn say_body(&self, target: &str, body: serde_json::Value, from: &str) -> Option<String> {
         match self.core.outbox.post(from, "", target, body) {
             Ok(a) => Some(a.correlation_id),
             Err(e) => {

@@ -257,8 +257,18 @@ impl TurnRunner {
         }
         let multiple = loops / max;
         let who = Self::who(t);
-        let text = loops_notice(&who, loops, max, &t.target.profile, t.tc.session_id);
-        let posted = self.notice(t, &text)?;
+        let task = t.tc.task.map(|_| t.tc.execution_id);
+        let text = loops_notice(
+            &who,
+            (loops, max),
+            &t.target.profile,
+            (t.tc.session_id, task.is_some()),
+        );
+        let mut body = json!({"kind": "notice", "text": text});
+        if let Some(work) = task {
+            body[crate::outbox::BESIDE_KEY] = json!(work);
+        }
+        let posted = self.staged(t, body)?;
         t.record(&LoopsReached {
             loops,
             max_loops: max,
@@ -285,15 +295,16 @@ impl TurnRunner {
     /// The notice's post to the session's place, staged for the turn's next
     /// frame, as a budget question's card is; whether it has a place.
     pub(super) fn notice(&self, t: &mut Turn<'_>, text: &str) -> Result<bool> {
+        self.staged(t, json!({"kind": "notice", "text": text}))
+    }
+
+    fn staged(&self, t: &mut Turn<'_>, body: serde_json::Value) -> Result<bool> {
         let Some(target) = self.outbox.target(t.tc.session_id) else {
             return Ok(false);
         };
-        let (post, records) = self.outbox.stage(
-            t.tc.session_id,
-            t.tc.execution_id,
-            &target,
-            json!({"kind": "notice", "text": text}),
-        )?;
+        let (post, records) =
+            self.outbox
+                .stage(t.tc.session_id, t.tc.execution_id, &target, body)?;
         for r in records {
             t.tc.store.defer(r)?;
         }
@@ -367,22 +378,26 @@ pub(crate) fn spend_notice(who: &str, r: Crossing, session_id: &str) -> String {
 /// A long turn's words, as [`spend_notice`]'s: what happened, and how he stops it.
 pub(crate) fn loops_notice(
     who: &str,
-    loops: u32,
-    max: u32,
+    (loops, max): (u32, u32),
     profile: &str,
-    session_id: &str,
+    (session_id, task): (&str, bool),
 ) -> String {
+    // `/stop` ends the conversation's own turn, and no task.
+    let (stop, command) = match task {
+        true => (
+            "its Stop in `/tasks`",
+            format!("`theseus cancel {}`", crate::task::short(session_id)),
+        ),
+        false => ("`/stop`", format!("`theseus stop {session_id}`")),
+    };
     let said = format!(
         "⏳ {who} is still working on one message: {loops} steps so far, where {max} is usual. It goes on, and you are told \
-         again at {}. To stop it now: `/stop`, or Stop in the web UI.",
+         again at {}. To stop it now: {stop}, or Stop in the web UI.",
         loops + max,
     );
     crate::owner_note::detailed(
         &said,
-        &[
-            &format!("`theseus stop {session_id}`"),
-            &format!("`[profiles.{profile}] on_max_loops`"),
-        ],
+        &[&command, &format!("`[profiles.{profile}] on_max_loops`")],
     )
 }
 

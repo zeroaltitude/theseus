@@ -142,3 +142,64 @@ async fn a_routines_mark_that_cannot_be_read_takes_the_mark() {
     r.core.store.put_meta(&mark, &"no mark").unwrap();
     assert!(!only(), "its routine's mark cannot be read");
 }
+
+/// A task's own notes, a long turn's among them, go beside the conversation and name the task; a conversation's stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tasks_long_turn_is_told_beside_the_conversation() {
+    let diff = |n: usize| {
+        let it = json!({"a": "x\n", "b": "y\n"});
+        Scripted::tools("", &[(&format!("t{n}"), "text_diff", it)])
+    };
+    let steps = std::sync::atomic::AtomicUsize::new(0);
+    let both = std::sync::atomic::AtomicUsize::new(0);
+    let next =
+        |n: &std::sync::atomic::AtomicUsize| n.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let r = rig(
+        move |req| {
+            if first_user(req).contains("CHILD") {
+                return match next(&steps) {
+                    n @ 0..3 => diff(n),
+                    _ => Scripted::text("Fourteen boats."),
+                };
+            }
+            match next(&both) {
+                0 => {
+                    let it = json!({"brief": "CHILD: count the boats", "arrangement": arranged()});
+                    Scripted::tools("", &[("t_task", "task_create", it)])
+                }
+                n @ 1..4 => diff(10 + n),
+                _ => Scripted::text("Started."),
+            }
+        },
+        |c| {
+            let text = crate::Config::EXAMPLE_TOML
+                .replace("on_max_loops = \"notify\"", "")
+                .replace("max_loops = 40", "max_loops = 2");
+            let mut two = crate::Config::parse(&text).unwrap().0;
+            (two.server, two.tools) = (c.server.clone(), c.tools.clone());
+            two.policy = c.policy.clone();
+            *c = two;
+        },
+    );
+    let parent = parent_session(&r.core);
+    turn(&r.core, &parent, ASK).await;
+    until(&r, "the report", || !posts(&r.core, "report").is_empty()).await;
+    let long: Vec<Value> = (posts(&r.core, "notice").iter())
+        .map(|a| body_of(a).clone())
+        .filter(|b| b["text"].as_str().unwrap().contains("steps so far"))
+        .collect();
+    let task = r.core.kernel.tasks(None).unwrap().remove(0).id;
+    let (his, tasks): (Vec<_>, Vec<_>) = long.iter().partition(|b| b["beside"].is_null());
+    assert!(!his.is_empty() && !tasks.is_empty(), "{long:#?}");
+    for b in tasks {
+        assert_eq!(b["beside"], task.as_str());
+        let text = b["text"].as_str().unwrap();
+        assert!(
+            !text.contains("/stop") && text.contains("`/tasks`"),
+            "{text}"
+        );
+    }
+    assert!(his
+        .iter()
+        .all(|b| b["text"].as_str().unwrap().contains("`/stop`")));
+}

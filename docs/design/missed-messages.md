@@ -15,7 +15,7 @@ one way in for a message, live or missed), `crates/theseus-core/src/taken.rs` (t
   before. Each DM and bound channel, and each thread or channel a task works in, is read once (`GET
   /channels/<id>/messages`). A place that begins later (a task's thread, once its task is known again) is read then. The
   channels that only carry what Theseus says (the task home, an index card) are not read. The announcement channel is
-  read for one thing, once it stands: his replies to a task's report that was moved there (`notify-channel.md`).
+  read for one thing, once it stands: his replies, for one may be to what a task said of itself there (`notify-channel.md`).
 - A daemon that starts again does not try to resume the session of the one before it: much of a start hangs on READY
   (the emojis, the forum, the guild's voice states), and the reading finds the same messages.
 

@@ -172,6 +172,17 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
 ///   kind the head (the Discord binding's `notices::informs`).
 pub const ANNOUNCE_KEY: &str = "announce";
 
+/// The body key of a note that only tells him of a task, or of what was changed of his tasks. A binding may write it
+/// beside his conversation (the notify channel), where he alone reads: plain, with no control on it. Its value names whom
+/// his reply to it is for: the task, by its work (`exe_…`), or the conversation it is about (`ses_…`).
+pub const BESIDE_KEY: &str = "beside";
+
+/// Whom a reply to the post is for, when it may be written beside his conversation ([`BESIDE_KEY`]).
+#[must_use]
+pub fn beside(body: &Value) -> Option<&str> {
+    body[BESIDE_KEY].as_str().filter(|s| !s.is_empty())
+}
+
 /// Set true on a post whose words are his plans or his calendar's: its receipt says where it went and not what it said.
 pub const PRIVATE_KEY: &str = "private";
 

@@ -827,6 +827,7 @@ impl Lane {
             maybe_landed && theseus_protocol::now_unix_ms().saturating_sub(first) > NONCE_WINDOW_MS;
         let mut messages = Vec::new();
         let fallback = notices.as_ref().map(|dm| dm.0);
+        let detail = self.tell_beside(a, &mut plan).await;
         for mut w in plan.writes {
             // The place refused an earlier part: the rest follows it to the DM.
             if let (Some(dm), None) = (fallback, &notices) {
@@ -858,9 +859,8 @@ impl Lane {
                 }
             }
         }
-        if notices.is_some() {
-            self.notices_ok();
-        }
+        self.notices_ok(notices.is_some());
+        messages.extend(detail);
         // The reply is there: the planning its fold holds now goes.
         self.clear_planning().await?;
         let mut extra = self.mark_folded(a, plan.extra);
@@ -992,11 +992,13 @@ impl Lane {
                 let (channel, extra) = match self.kind {
                     "operator" => {
                         let dm = self.operator_channel(&body).await?;
-                        let t = body["text"].as_str().unwrap_or("");
-                        let (channel, place) = self.informed(kind_of(a), &body, t, dm);
+                        let (channel, place) = self.note_at(kind_of(a), &body, corr, dm);
                         (channel, json!({"place": place}))
                     }
-                    _ => (self.place_channel().await?, json!({})),
+                    _ => {
+                        let here = self.place_channel().await?;
+                        (self.note_here(&body, corr, here), json!({}))
+                    }
                 };
                 let t = body["text"].as_str().unwrap_or("").to_string();
                 // A watch that is met speaks (theseus-j90w2): it pings as a
