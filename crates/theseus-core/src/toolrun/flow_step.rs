@@ -33,15 +33,11 @@ impl ToolRuntime {
         let (ran, result): (Result<Stepped>, Option<String>) =
             super::flow_result::capture(tc.session_id, &call.id, async {
                 // Boxed, both: the step runs within its flow's own future.
-                let admitted = Box::pin(self.admit(
-                    tc,
-                    assistant_node,
-                    &Call {
-                        call,
-                        invalid: None,
-                    },
-                ));
-                match admitted.await? {
+                let one = Call {
+                    call,
+                    invalid: None,
+                };
+                match Box::pin(self.admit(tc, assistant_node, &one)).await? {
                     Admitted::Answered(o) => Ok(Stepped::Ran(o, None)),
                     Admitted::Asks(_, g) => Ok(Stepped::Asks {
                         why: reason(&g.decision),
