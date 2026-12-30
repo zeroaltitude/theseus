@@ -65,6 +65,7 @@ impl Reviewer for Litter {
         let (profile, model) = (ask.target.profile.clone(), ask.target.model.clone());
         Box::pin(async {
             Ok(Review {
+                lines: None,
                 accept: false,
                 fix: false,
                 reasons: vec!["its test passes without the fix".into()],

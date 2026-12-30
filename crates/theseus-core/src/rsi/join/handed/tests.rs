@@ -230,6 +230,7 @@ async fn a_guarded_branch_is_one_card_and_his_press_with_a_code_merges_that_comm
     let core = &d.r.core;
     let body = d.body();
     println!("{body}");
+    assert!(body.starts_with(crate::rsi::what_why::NONE), "{body}");
     for said in [
         "Merge a builder's finished branch into main?",
         "into main?\n\nTrim the sails\nHanded in by",
@@ -323,6 +324,37 @@ async fn a_guarded_branch_is_one_card_and_his_press_with_a_code_merges_that_comm
     undone.unwrap();
     let tree = |rev: &str| git(up, &["rev-parse", &format!("{rev}^{{tree}}")]);
     assert_eq!(tree("main"), tree(&main), "main is as it was before");
+}
+
+/// KEY: the install card of a merged hand-in opens with that hand-in's lines, not those of a later one by its name.
+#[tokio::test]
+async fn an_install_of_a_hand_in_opens_with_the_lines_of_that_merge() {
+    let d = desk();
+    let core = &d.r.core;
+    let mut merges = vec![];
+    for (n, what) in ["It trims the sails.", "It paints the hull."]
+        .iter()
+        .enumerate()
+    {
+        let c = d.builds("reef", &[(&format!("notes/{n}.txt"), "x\n")]);
+        let mut p = d.file("reef", &c, &[]);
+        (p.what_changes, p.why_it_matters) = (Some((*what).into()), Some("You sleep.".into()));
+        d.hands_in(p).await.unwrap();
+        assert!(d
+            .body()
+            .starts_with(&format!("What: {what}\nWhy: You sleep.\n")));
+        core.confirm_action(&d.card().correlation_id, true, None, owner_in_dm())
+            .unwrap();
+        assert_eq!(d.pass().await.joined.len(), 1, "{:?}", d.step());
+        merges.push(d.main());
+    }
+    assert_ne!(merges[0], merges[1]);
+    assert!(core
+        .what_why_of_merge(&merges[0])
+        .starts_with("What: It trims the sails."));
+    assert!(core
+        .what_why_of_merge(&merges[1])
+        .starts_with("What: It paints the hull."));
 }
 
 /// A branch that touches nothing guarded takes a plain press, his terminal's too.

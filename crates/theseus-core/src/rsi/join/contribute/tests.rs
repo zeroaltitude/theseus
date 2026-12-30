@@ -1123,8 +1123,10 @@ async fn a_yes_to_the_fork_is_no_yes_to_a_pull_request() {
     p.pass().await;
     let c = p.card("send");
     assert!(
-        c.reason
-            .starts_with("Keep this fix on your fork sailor/yard?"),
+        c.reason.starts_with(&format!(
+            "{}\n\nKeep this fix on your fork sailor/yard?",
+            crate::rsi::what_why::NONE
+        )),
         "{}",
         c.reason
     );
@@ -1147,7 +1149,7 @@ async fn a_yes_to_the_fork_is_no_yes_to_a_pull_request() {
     assert_eq!(again.len(), 1);
     assert!(again[0]
         .reason
-        .starts_with("Propose this fix to ship/yard?"));
+        .contains("\n\nPropose this fix to ship/yard?"));
 }
 
 /// The project says by now that it does not take such a change: nothing goes out, whether he was asked, had said yes, or was cut off in
@@ -1278,6 +1280,7 @@ async fn a_yes_stands_for_the_answers_its_card_showed() {
     let row = p.r.rows("self.review.verdict").pop().unwrap();
     let text = |k: &str| row[k].as_str().unwrap().to_string();
     let again = crate::fact::rsi_join::SelfReviewVerdict {
+        lines: None,
         item: text("item"),
         branch,
         head,

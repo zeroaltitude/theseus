@@ -27,6 +27,8 @@ pub struct SelfBranchBuilt<'a> {
     pub stopped_at: Option<&'a str>,
     /// Why the change, in the model's words.
     pub why: &'a str,
+    /// What its card opens with (`rsi::what_why`), when the builder wrote it.
+    pub lines: Option<&'a crate::rsi::what_why::Lines>,
     /// The gate's seconds, the diff's size, and the push.
     pub numbers: Value,
 }
@@ -48,11 +50,15 @@ impl Fact for SelfBranchBuilt<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::SelfBranchBuilt);
 
     fn row(&self) -> Value {
-        json!({"item": self.item, "issue": self.issue, "branch": self.branch,
+        let mut row = json!({"item": self.item, "issue": self.issue, "branch": self.branch,
                "head": self.head, "gate": self.gate, "report": self.report,
                "cost_usd": self.cost_usd, "stopped_at": self.stopped_at,
                "what": self.what(), "why": self.why, "numbers": self.numbers,
-               "undo": format!("git branch -D {}", self.branch)})
+               "undo": format!("git branch -D {}", self.branch)});
+        if let Some(l) = self.lines {
+            row["lines"] = json!(l);
+        }
+        row
     }
 
     fn narrate(&self, say: &mut Say<'_>) {

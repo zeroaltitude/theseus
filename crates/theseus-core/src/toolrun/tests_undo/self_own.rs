@@ -835,6 +835,7 @@ async fn a_reviewer_removes_the_checkout_it_made_in_its_scratch() {
         .resolve_target(&live, None, None, None)
         .unwrap();
     let ask = Ask {
+        lines: None,
         branch: "br-one".into(),
         head: "0123abc".into(),
         item: "sails".into(),

@@ -823,6 +823,7 @@ async fn a_reviewers_turn_is_offered_no_self_verb_and_builds_no_branch() {
     let scratch = r.f.place.state.join("scratch-review");
     std::fs::create_dir_all(&scratch).unwrap();
     let ask = Ask {
+        lines: None,
         branch: "self/20261014-trim".into(),
         head: "abc".into(),
         item: ITEM.into(),
@@ -989,6 +990,7 @@ async fn an_approval_answered_by_the_fixers_model_is_refused() {
         ) -> crate::rsi::join::review::Fut<'a> {
             Box::pin(async move {
                 Ok(crate::rsi::join::review::Review {
+                    lines: None,
                     accept: true,
                     fix: false,
                     reasons: vec!["fine".into()],
