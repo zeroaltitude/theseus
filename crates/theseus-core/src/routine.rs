@@ -475,15 +475,42 @@ fn dollars(usd: f64) -> String {
     }
 }
 
+/// A routine's own figures, and how many times each a run and a month stop at.
+#[derive(Debug, Clone, Copy)]
+pub struct Money {
+    pub run_usd: f64,
+    pub month_usd: f64,
+    /// 1: at the figures themselves; 0: never ([`stop_times`]).
+    pub times: u64,
+}
+
+/// How many times its own figures a routine may spend: the hard multiple under
+/// a limit that notifies, else once.
+pub fn stop_times(c: &theseus_kernel::KernelConfig) -> u64 {
+    match c.spend_limit_notify {
+        true => c.spend_hard_multiple,
+        false => 1,
+    }
+}
+
 /// The routine's own budget as a card spells it: figures the routine carries
 /// (the model's, else the defaults), bounded only by `[routines] max_run_usd`
-/// and `max_month_usd`, so never read as a system cap.
-pub(crate) fn budget_words(run_usd: f64, month_usd: f64) -> String {
-    format!(
-        "its own budget, not a system cap: up to {} a run, {} a month",
-        dollars(run_usd),
-        dollars(month_usd)
-    )
+/// and `max_month_usd`, so never read as a system cap. Where they only tell,
+/// the card says so, and where the spending stops: that is what a yes allows.
+pub(crate) fn budget_words(m: Money) -> String {
+    let own = "its own budget, not a system cap:";
+    let (run, month) = (dollars(m.run_usd), dollars(m.month_usd));
+    match m.times {
+        1 => format!("{own} up to {run} a run, {month} a month"),
+        0 => {
+            format!("{own} you are told past {run} a run or {month} a month, and neither stops it")
+        }
+        n => format!(
+            "{own} you are told past {run} a run or {month} a month, and it stops at {} and {}",
+            dollars(m.run_usd * n as f64),
+            dollars(m.month_usd * n as f64)
+        ),
+    }
 }
 
 impl Prepared {
@@ -492,8 +519,7 @@ impl Prepared {
         n: &NewRoutine,
         repeat: &theseus_kernel::Repeat,
         next: &[u64],
-        run_usd: f64,
-        month_usd: f64,
+        money: Money,
         zone: &TimeZone,
         bounds: &Bounds,
     ) -> String {
@@ -506,7 +532,7 @@ impl Prepared {
                 start_ms: bounds.start_ms,
                 next,
                 stop: bounds.stop.as_ref(),
-                usd: (run_usd, month_usd),
+                money,
                 delivery: &deliver_words(to, speak),
                 trust: &trust_words(&n.grant),
             },
@@ -515,9 +541,9 @@ impl Prepared {
     }
 
     /// `Create routine "Morning digest": weekdays at 08:00 (next: Fri 08:00,
-    /// Mon 08:00, Tue 08:00) · its own budget, not a system cap: up to $0.50 a run, $10 a month ·
-    /// posts to your DM`
-    pub fn card(&self, zone: &TimeZone) -> String {
+    /// Mon 08:00, Tue 08:00) · its own budget, not a system cap: you are told past $0.50 a run or
+    /// $10 a month, and it stops at $2.50 and $50 · posts to your DM`
+    pub fn card(&self, zone: &TimeZone, times: u64) -> String {
         let s = &self.spec;
         card_text(
             &CardParts {
@@ -526,7 +552,11 @@ impl Prepared {
                 start_ms: s.start_ms,
                 next: &self.next,
                 stop: s.stop.as_ref(),
-                usd: (micros_to_usd(s.run_micros), micros_to_usd(s.month_micros)),
+                money: Money {
+                    run_usd: micros_to_usd(s.run_micros),
+                    month_usd: micros_to_usd(s.month_micros),
+                    times,
+                },
                 delivery: &deliver_words(&s.deliver_to, s.speak),
                 trust: &trust_words(&self.grant),
             },
@@ -544,7 +574,7 @@ struct CardParts<'a> {
     start_ms: Option<u64>,
     next: &'a [u64],
     stop: Option<&'a RoutineStop>,
-    usd: (f64, f64),
+    money: Money,
     delivery: &'a str,
     trust: &'a str,
 }
@@ -559,7 +589,7 @@ fn card_text(c: &CardParts<'_>, zone: &TimeZone) -> String {
             .map_or(String::new(), |m| format!(" from {}", when(zone, m))),
         next.join(", "),
         stop_words(c.stop),
-        budget_words(c.usd.0, c.usd.1),
+        budget_words(c.money),
         c.delivery,
         c.trust,
     )

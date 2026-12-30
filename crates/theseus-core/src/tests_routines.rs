@@ -673,8 +673,9 @@ async fn a_routine_the_model_sets_up_waits_on_one_card_and_is_listed_in_its_comm
         card.reason
     );
     assert!(
-        card.reason
-            .contains("up to $0.50 a run, $10 a month · posts to your DM"),
+        card.reason.contains(
+            "told past $0.50 a run or $10 a month, and it stops at $5 and $100 · posts to your DM"
+        ),
         "{}",
         card.reason
     );
@@ -1088,12 +1089,52 @@ fn a_spent_month_says_the_figure_is_the_routines_own() {
     assert!(rule.key.contains("routine update"), "{}", rule.key);
 }
 
+/// The card's yes allows what the kernel then holds the routine to: the multiple of its figures where they only tell, the
+/// figures where they stop, and no stop at all with the multiple 0.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_creation_card_says_where_the_spending_stops() {
+    use crate::config::SpendLimitMode::{Ask, Notify};
+    for (mode, multiple, says) in [
+        (
+            Notify,
+            5,
+            "you are told past $0.50 a run or $10 a month, and it stops at $2.50 and $50 ·",
+        ),
+        (
+            Notify,
+            0,
+            "you are told past $0.50 a run or $10 a month, and neither stops it ·",
+        ),
+        (Ask, 5, "up to $0.50 a run, $10 a month ·"),
+    ] {
+        let r = rig_with(|c| {
+            c.kernel.spend_limit_mode = mode;
+            c.kernel.spend_limit_hard_multiple = multiple;
+        });
+        let s = crate::tests_task_graph::session(&r.core);
+        *r.model.call.lock().unwrap() = Some(json!({
+            "title": "Morning digest", "schedule": "weekdays 08:00", "brief": BRIEF,
+        }));
+        let _ = crate::tests_task_graph::turn(&r.core, &s, "set up a morning digest for me").await;
+        let asked = r.core.confirm_list().unwrap();
+        assert!(
+            asked[0].reason.contains(says),
+            "{mode:?} {multiple}: {}",
+            asked[0].reason
+        );
+    }
+}
+
 /// The creation card says the dollars are the routine's own, once, in both
 /// builders (theseus-tclcj). `Prepared::card` has no caller outside tests.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_card_spells_the_budget_once() {
     let r = rig();
-    let words = crate::routine::budget_words(0.5, 10.0);
+    let words = crate::routine::budget_words(crate::routine::Money {
+        run_usd: 0.5,
+        month_usd: 10.0,
+        times: 10,
+    });
     assert!(words.contains("not a system cap"), "{words}");
     let new = crate::routine::NewRoutine {
         title: "Tide check".into(),
@@ -1103,7 +1144,7 @@ async fn the_card_spells_the_budget_once() {
     };
     let cfg = crate::config::RoutinesConfig::default();
     let prepared = crate::routine::prepare(&r.core.kernel, &cfg, &new, "owner", None).unwrap();
-    let card = prepared.card(&r.core.kernel.config().zone);
+    let card = prepared.card(&r.core.kernel.config().zone, 10);
     assert_eq!(card.matches(&words).count(), 1, "{card}");
     assert_eq!(card.matches("a run").count(), 1, "{card}");
 }
