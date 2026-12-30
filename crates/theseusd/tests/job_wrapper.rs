@@ -461,6 +461,75 @@ fn an_agent_in_the_operators_own_view_is_left_running() {
     wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
 }
 
+/// Once its command has started a wrapper keeps what that left running, whether or not it can say so: the report
+/// cannot be written (here its directory takes no new file, as a full disk takes none), and the wrapper stays, its
+/// pid file naming it, says it when it can, and goes with the last of the job. It went at once, and what was left
+/// had no wrapper for anyone to find.
+#[test]
+fn a_wrapper_that_cannot_report_stays_for_what_its_command_left() {
+    use std::os::unix::fs::PermissionsExt;
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("skipped: root writes in any directory");
+        return;
+    }
+    let rig = Rig::new();
+    let script = "( setsid sh -c 'echo $$ > left.tmp; mv left.tmp left.pid; \
+         while [ ! -e release ] && [ -d \"$1\" ]; do sleep 0.02; done' sh \"$1\" > /dev/null 2>&1 < /dev/null & ); \
+         while [ ! -e left.pid ]; do sleep 0.02; done; chmod 555 spool spool/lingering";
+    let wrapper = rig.start("act_full", script);
+    let left = rig.pid("left.pid");
+    let shut = |p: &str| std::fs::metadata(rig.path(p)).unwrap().permissions().mode() & 0o200 == 0;
+    wait_for("the spool to take nothing", || {
+        shut("spool/lingering").then_some(())
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    let kept = alive(wrapper) && alive(left);
+    let named = rig.spool.read_pid("act_full");
+    for d in ["spool", "spool/lingering"] {
+        std::fs::set_permissions(rig.path(d), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    if !kept {
+        std::fs::write(rig.path("release"), "").unwrap();
+    }
+    assert!(kept, "the wrapper left its job");
+    assert_eq!(named, Some(wrapper), "the spool names the wrapper");
+    let c = wait_for("the report", || {
+        rig.spool.read_completion("act_full").unwrap()
+    });
+    assert_eq!(c.outcome, theseus_kernel::Outcome::Succeeded, "{c:?}");
+    wait_for("the marker alone", || {
+        (rig.spool.lingering() == [("act_full".to_string(), wrapper)]
+            && rig.spool.read_pid("act_full").is_none())
+        .then_some(())
+    });
+    std::fs::write(rig.path("release"), "").unwrap();
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    assert!(!alive(left) && rig.spool.lingering().is_empty());
+}
+
+/// A stop's verdict that cannot be written ends no wrapper early either: it finishes as it does with one, and its
+/// pid file goes with it.
+#[test]
+fn a_wrapper_that_cannot_write_its_verdict_finishes_all_the_same() {
+    if unsafe { libc::geteuid() } == 0 {
+        eprintln!("skipped: root writes in any directory");
+        return;
+    }
+    let rig = Rig::new();
+    let script = "chmod 555 spool/stops; echo $$ > up.tmp; mv up.tmp up.pid; \
+         while [ -d \"$1\" ]; do sleep 0.02; done";
+    let wrapper = rig.start("act_mute", script);
+    let command = rig.pid("up.pid");
+    assert!(job::ask_to_stop(wrapper, Duration::from_millis(200)));
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    assert!(!alive(command) && rig.spool.read_stop("act_mute").is_none());
+    assert_eq!(
+        rig.spool.read_pid("act_mute"),
+        None,
+        "it left by its last step"
+    );
+}
+
 /// What a job's command left running has the job's own limit and no more: the wrapper lingered for a
 /// headless browser for as long as it lived, eight hours past the job's hour (2026-12-29), and a daemon
 /// started again would not unlock the signing key meanwhile. At the limit the leftovers are stopped

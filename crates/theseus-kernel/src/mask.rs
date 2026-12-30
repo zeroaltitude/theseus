@@ -457,6 +457,15 @@ impl Mask {
         })
     }
 
+    /// Whether `dir` is one of the directories it gives the child of its own: asked for, and there as it was made.
+    pub fn owns(&self, dir: &Path) -> bool {
+        there(dir).is_some_and(|(real, _)| {
+            self.own
+                .iter()
+                .any(|d| d.as_bytes() == real.as_os_str().as_bytes())
+        })
+    }
+
     /// The mask, in the child before its exec: raw system calls on what `new` made. The step that
     /// failed and its errno. A cover whose target is gone (ENOENT: it was removed, or an earlier
     /// cover hides it) is passed over; anything else ends the child.
@@ -564,7 +573,7 @@ impl Mask {
 const NULL: *const libc::c_char = std::ptr::null();
 const TMPFS: &CStr = c"tmpfs";
 /// A cover's name in the child's mountinfo.
-const TMPFS_NAME: &CStr = c"theseus-mask";
+pub(crate) const TMPFS_NAME: &CStr = c"theseus-mask";
 /// Every cover: nothing set-user-id, no device, nothing run from it.
 const HARD: libc::c_ulong = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
 

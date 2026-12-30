@@ -28,6 +28,7 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   before the deadline. It looked every 20 ms before. A spooled completion is taken (`Kernel::take_completion_with`):
   the drain and the turn waiting on the job both read it, and the second finds it settled and writes nothing; a
   cancelled job's late completion too, once one taker has written its arrival (theseus-jnnj).
+- `job_linger.rs`: what a wrapper does after its report, until the last of its job is gone. `proc_read.rs`, `own_view.rs`: see Traps.
 - `tree.rs` (18a): a job's process tree, found through each task's `children` file, and stopped in three phases: SIGTERM
   to every process, the grace (asleep on up to 64 of their pidfds, `WATCHED`, woken by each exit and closed before the
   freeze; theseus-dwoj), the freeze (SIGSTOP, rescanning until nothing new appears and all read stopped), then SIGKILL
@@ -283,9 +284,15 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   between the two finds no pid, and one inside the write a part of it. That is a marker being written, never a dead
   wrapper's: `Spool::lingering` removes only one whose pid is no longer its job's wrapper, and a second old
   (theseus-sdgl, theseus-v18k).
-- **What a job left running ends at the job's limit** (`job::linger`), counted from the wrapper's start; at once when
-  the command itself ran past it. In the operator's own view (`own_runtime` false) a key agent is spared, and its
-  wrapper stays. Before that rule one forgotten browser kept the signing key locked for hours (2026-12-29).
+- **What a job left running ends at the job's limit** (`job_linger.rs`), counted from the wrapper's start; at once when
+  the command itself ran past it. In the operator's own view (`OWN_RUNTIME` false: the mask as it was made gave none) a key agent is spared, and its
+  wrapper stays. What outlives the stop is stopped again, less and less often. Before that rule one forgotten browser kept the signing key locked for hours (2026-12-29).
+- **Once its command has started, no failed write ends a wrapper** (`job::run`, `job_linger::linger`): a report, marker
+  or verdict that a full disk refuses is tried again while the wrapper keeps what is left, and its pid file stays until
+  the report and the marker are written. A wrapper that is no subreaper starts no command.
+- **A read of `/proc` that fails is not an exit** (`proc_read.rs`): `Read::Failed` is kept apart from `Gone`, and `holder`
+  and `wrapper_job` answer "cannot be told yet". Whether a job that runs has a runtime directory of its own is read from
+  its processes' `mountinfo` (`own_view.rs`), never from the mask it was asked for.
 - A wrapper that will linger writes its marker before its report, while its pid file still names it: a reader that
   takes the report removes the pid file and then asks `wrapper_lives` (theseus-v18k). So a marker says nothing of
   the pid file: a wait for the wrapper's own removal of it reads the pid file (`toolrun/steps.rs`).

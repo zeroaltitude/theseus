@@ -200,8 +200,19 @@ pub fn signal(p: Proc, sig: libc::c_int) -> bool {
 /// where the host has no pidfds, nothing is sent. The pidfd, which tells `p`'s
 /// exit ([`exited`]); none when the signal was not sent.
 pub fn signal_through_pidfd(p: Proc, sig: libc::c_int) -> Option<OwnedFd> {
+    pidfd_of(p).filter(|fd| send(fd, sig).is_ok())
+}
+
+/// A pidfd that names `p` and no other process: opened, then its start checked. It tells `p`'s exit
+/// ([`exited`]) whatever has its pid later.
+pub fn pidfd_of(p: Proc) -> Option<OwnedFd> {
     let fd = open_pidfd(p.pid)?;
-    (stat(p.pid)?.start == p.start && send(&fd, sig).is_ok()).then_some(fd)
+    (stat(p.pid)?.start == p.start).then_some(fd)
+}
+
+/// `sig` to the process `pid` holds, once `same` has said, its pidfd open, that it is the one meant ([`reach`]).
+pub(crate) fn signal_if(pid: u32, sig: libc::c_int, same: impl Fn() -> bool) {
+    reach_if(pid, sig, same);
 }
 
 /// How a signal reached `p`.
@@ -220,18 +231,24 @@ enum Reached {
 /// pid reused in the instant between the two could still meet: the best this
 /// host allows, where the stop would otherwise end nothing (theseus-f7tz).
 fn reach(p: Proc, sig: libc::c_int) -> Reached {
-    let same = || stat(p.pid).is_some_and(|s| s.start == p.start);
-    match open_pidfd_or(p.pid) {
+    reach_if(p.pid, sig, || {
+        stat(p.pid).is_some_and(|s| s.start == p.start)
+    })
+}
+
+/// [`reach`], by any check that `pid` still holds the process meant.
+fn reach_if(pid: u32, sig: libc::c_int, same: impl Fn() -> bool) -> Reached {
+    match open_pidfd_or(pid) {
         // Opened before this check, the descriptor names the process the
         // check reads, or one that has since exited, which a signal cannot
         // reach.
         Ok(fd) if same() => match send(&fd, sig) {
             Ok(()) => Reached::Fd(fd),
-            Err(e) if refused(&e) => by_pid(p.pid, sig),
+            Err(e) if refused(&e) => by_pid(pid, sig),
             Err(_) => Reached::Not,
         },
         Ok(_) => Reached::Not,
-        Err(e) if refused(&e) && same() => by_pid(p.pid, sig),
+        Err(e) if refused(&e) && same() => by_pid(pid, sig),
         Err(_) => Reached::Not,
     }
 }

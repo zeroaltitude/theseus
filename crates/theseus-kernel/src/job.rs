@@ -25,6 +25,7 @@ use theseus_protocol::now_unix_ms;
 use anyhow::{Context, Result};
 
 use crate::kernel::{Evidence, Probe};
+use crate::proc_read::{self, Read};
 use crate::spool::Spool;
 use crate::types::{Action, Completion, Outcome, Verdict, VerifiedBy};
 
@@ -320,18 +321,16 @@ pub fn run_wrapper_process(args: &WrapperArgs) -> Result<()> {
     // tree (`catches_sigterm`) from as early as it can (M4 18a).
     let caught = catch_sigterm();
     let subreaper = crate::children::set_subreaper();
+    // Without it what a command orphans is out of the wrapper's hands, so no command is started.
+    let uncustodied = subreaper.is_err();
     let errors: Vec<String> = [session, subreaper.err(), caught.err(), armed.err()]
         .into_iter()
         .flatten()
         .collect();
-    // Asked now, as the command's view is about to be made: what is there later may have come since.
-    let own = own_runtime(args.mask.as_ref());
-    let (spool, mut copier, marked) = run(
-        args,
-        Reap::Descendants,
-        (!errors.is_empty()).then(|| errors.join("; ")),
-    )?;
-    linger(&spool, &args.correlation_id, marked, own, end);
+    let errors = (!errors.is_empty()).then(|| errors.join("; "));
+    // An error only of what comes before the command starts: from then on the wrapper stays for what it left.
+    let (spool, mut copier, left) = run(args, Reap::Descendants, errors, uncustodied)?;
+    let unsaid = crate::job_linger::linger(&spool, args, left, end);
     // What a descendant printed after the report goes through the copy too,
     // to the pipe's end, which comes once the last descendant has gone.
     copier.wait_behind(crate::redact::DRAIN);
@@ -348,17 +347,15 @@ pub fn run_wrapper_process(args: &WrapperArgs) -> Result<()> {
             libc::raise(libc::SIGTERM);
         }
     }
-    Ok(())
+    unsaid
 }
 
-/// Whether a job under `mask` has a runtime directory of its own, where a `gpg`
-/// that finds no agent starts one that nobody outside the job can reach. False
-/// for a job in the operator's own view, whose agent may serve all of it.
-pub fn own_runtime(mask: Option<&crate::mask::MaskSpec>) -> bool {
-    // SAFETY: geteuid cannot fail.
-    let runtime = PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() }));
-    mask.is_some_and(|m| m.private.contains(&runtime)) && runtime.is_dir()
-}
+/// Whether the mask this wrapper made for its command gave it a runtime
+/// directory of its own (`Mask::owns`), where a `gpg` that finds no agent
+/// starts one that nobody outside the job can reach. False for a job in the
+/// operator's own view, whose agent may serve all of it.
+pub(crate) static OWN_RUNTIME: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// What asked the wrapper to stop its job (M4 18a), as its SIGTERM handler
 /// noted it.
@@ -468,7 +465,12 @@ pub fn catches_sigterm(pid: u32) -> bool {
 /// any child, or made its process a subreaper, would take other threads'
 /// children.
 pub fn run_wrapper(args: &WrapperArgs) -> Result<()> {
-    run(args, Reap::Command, None).map(|_| ())
+    let (_, _, left) = run(args, Reap::Command, None, false)?;
+    // A thread keeps nothing, so it has no later moment to say it in.
+    match left.unsaid {
+        Some(c) => Spool::open(&args.spool_dir)?.write(&c).map(|_| ()),
+        None => Ok(()),
+    }
 }
 
 /// What a wrapper waits for while its command runs.
@@ -505,35 +507,50 @@ fn run_command(
     ended
 }
 
-/// The command, its deadline, and the report. `subreaper_error` is why the
-/// wrapper could not become a subreaper, recorded in the completion. Also
-/// the copy of the command's output, which may outlive the report while a
-/// descendant holds the output open, and whether the wrapper marked itself
-/// lingering before it reported (`mark_if_lingering`).
+/// The job's raw output file, empty: the output as the job printed it, which can hold a secret a
+/// program printed, so it is the operator's alone, whatever the umask, and
+/// whatever a file already there had (theseus-wz2). The core deletes it
+/// once the result is absorbed.
+fn output_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    Ok(f)
+}
+
+/// What a wrapper has still to say once its command has ended.
+pub(crate) struct Left {
+    /// Whether it marked itself lingering before it reported.
+    pub(crate) marked: Marked,
+    /// Its report, when it could not be written: a full disk, say.
+    pub(crate) unsaid: Option<Completion>,
+}
+
+/// The command, its deadline, and the report. `setup_error` is what the
+/// wrapper could not set up, recorded in the completion; `uncustodied`, it is
+/// no subreaper, and the command is not started. Also the copy of the
+/// command's output, which may outlive the report while a descendant holds the
+/// output open, and what is left to say.
+///
+/// Its errors come before the command starts. Afterwards none ends the
+/// wrapper: what the command left running is in its custody whether the
+/// report or the verdict could be written or not.
 fn run(
     args: &WrapperArgs,
     reap: Reap,
-    subreaper_error: Option<String>,
-) -> Result<(Spool, crate::redact::Copier, bool)> {
+    setup_error: Option<String>,
+    uncustodied: bool,
+) -> Result<(Spool, crate::redact::Copier, Left)> {
     let spool = Spool::open(&args.spool_dir)?;
     let started = now_unix_ms();
     let t0 = Instant::now();
     let out_path = spool.result_path(&args.correlation_id);
-    // The output as the job printed it, which can hold a secret a
-    // program printed: the operator's alone, whatever the umask, and
-    // whatever a file already there had (theseus-wz2). The core deletes it
-    // once the result is absorbed.
-    let out_file = {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&out_path)?;
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        f
-    };
+    let out_file = output_file(&out_path)?;
     // The command writes into a pipe, and a copy writes what it reads into
     // the file as it was written, and no more than the cap (theseus-102).
     // Past the cap the copy reads on and counts, so a job that prints 20 GB
@@ -542,11 +559,21 @@ fn run(
     let err = write.try_clone()?;
     let mut copier = crate::redact::Copier::spawn(read, out_file, args.output_max_bytes)?;
     let mut detail = serde_json::json!({});
-    if let Some(e) = subreaper_error {
-        detail["subreaper_error"] = serde_json::Value::String(e);
+    if let Some(e) = &setup_error {
+        detail["subreaper_error"] = serde_json::json!(e);
     }
     // An L1 job runs below the sandbox's init, and never at L0 instead (17b).
-    let (outcome, note) = run_command(args, reap, (write, err), (&copier, t0), &mut detail);
+    let (outcome, note) = if uncustodied {
+        drop((write, err));
+        let why = format!(
+            "not started: its wrapper could not take charge of what it leaves running ({})",
+            setup_error.unwrap_or_default()
+        );
+        detail["spawn_error"] = serde_json::json!(why);
+        (Outcome::Failed, why)
+    } else {
+        run_command(args, reap, (write, err), (&copier, t0), &mut detail)
+    };
     // A stop ended the job (M4 18a). Its verdict goes to the spool for the
     // cancel that asked, and no completion, as a cancelled job wrote none
     // before; once the copy has ended, since the stop left no writer.
@@ -562,10 +589,14 @@ fn run(
             stop_asked(),
             serde_json::from_value::<Verdict>(detail["stop"].clone()),
         ) {
-            spool.write_stop(&args.correlation_id, &v)?;
+            // One that is not written is tried again by `linger`, which finds none.
+            let _ = spool.write_stop(&args.correlation_id, &v);
         }
-        spool.remove_pid(&args.correlation_id);
-        return Ok((spool, copier, marked));
+        if marked != Marked::Failed {
+            spool.remove_pid(&args.correlation_id);
+        }
+        let unsaid = None;
+        return Ok((spool, copier, Left { marked, unsaid }));
     }
     // The copy ends once the command and every descendant sharing its output
     // have closed it (theseus-l0d). One that keeps it open does not hold the
@@ -633,12 +664,32 @@ fn run(
         detail: Some(detail),
     };
     let marked = mark_if_lingering(&spool, &args.correlation_id, reap);
-    spool.write(&c)?; // durable before any delivery attempt
-    spool.remove_pid(&args.correlation_id);
+    let said = say(&spool, args, &c);
+    if said.is_ok() && marked != Marked::Failed {
+        spool.remove_pid(&args.correlation_id);
+    }
+    let unsaid = said.is_err().then_some(c);
+    Ok((spool, copier, Left { marked, unsaid }))
+}
+
+/// The report, durable in the spool before any delivery attempt, then the poke.
+pub(crate) fn say(spool: &Spool, args: &WrapperArgs, c: &Completion) -> Result<()> {
+    spool.write(c)?;
     if let Some(sock) = &args.notify_socket {
         notify(sock, &args.correlation_id);
     }
-    Ok((spool, copier, marked))
+    Ok(())
+}
+
+/// Whether a wrapper marked itself lingering.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Marked {
+    /// Nothing is left to linger for.
+    NoNeed,
+    Yes,
+    /// The marker could not be written: the pid file stays, which names the
+    /// wrapper until one can.
+    Failed,
 }
 
 /// A wrapper process that will linger (`linger`) marks itself before its
@@ -648,15 +699,16 @@ fn run(
 /// it removes the job's raw output, which a lingering wrapper still writes.
 /// With the marker written after the report, that read could come first,
 /// and take the file (theseus-v18k). This is `linger`'s first look, made
-/// before the report. Whether it marked. A wrapper on a thread
-/// (`Reap::Command`) never looks: a wait for any child would take other
-/// threads' children.
-fn mark_if_lingering(spool: &Spool, correlation_id: &str, reap: Reap) -> bool {
-    matches!(reap, Reap::Descendants)
-        && descendants_left()
-        && spool
-            .write_lingering(correlation_id, std::process::id())
-            .is_ok()
+/// before the report. A wrapper on a thread (`Reap::Command`) never looks: a
+/// wait for any child would take other threads' children.
+fn mark_if_lingering(spool: &Spool, correlation_id: &str, reap: Reap) -> Marked {
+    if !matches!(reap, Reap::Descendants) || !descendants_left() {
+        return Marked::NoNeed;
+    }
+    match spool.write_lingering(correlation_id, std::process::id()) {
+        Ok(()) => Marked::Yes,
+        Err(_) => Marked::Failed,
+    }
 }
 
 /// Whether a descendant is left, once every one that has exited is reaped.
@@ -835,6 +887,8 @@ fn spawn_l0(
         let stdio = [input.as_raw_fd(), write.as_raw_fd(), err.as_raw_fd()];
         let cgroup = cgroup.map(crate::cgroup::Job::fd);
         let pid = crate::spawn::spawn(&exec, stdio, args.umask, cgroup, mask.as_ref())?;
+        let own = mask.is_some_and(|m| m.owns(&crate::own_view::runtime_dir()));
+        OWN_RUNTIME.store(own, std::sync::atomic::Ordering::Relaxed);
         // The wrapper keeps no copy of a fed input once its command has it:
         // its own reads /dev/null from here on.
         drop(input);
@@ -912,7 +966,7 @@ fn input_to_null() {
 /// in it, and then what is left of its tree, a process that moved itself out;
 /// else by its tree (`tree::stop`), everything below the wrapper (`scope:
 /// descendants`). Verified when nothing is left.
-fn stop_tree(grace: Duration, detail: &mut serde_json::Value) -> Verdict {
+pub(crate) fn stop_tree(grace: Duration, detail: &mut serde_json::Value) -> Verdict {
     let me = std::process::id();
     let (s, by, scope) = match CGROUP.get() {
         Some(cg) => {
@@ -945,7 +999,7 @@ fn stop_tree(grace: Duration, detail: &mut serde_json::Value) -> Verdict {
 /// is its tree. What is left: a wrapper is a subreaper whose children are
 /// its job's alone, so ECHILD means no process of the job is left at all,
 /// and no `/proc` scan can miss what this answer counts (theseus-g11i).
-fn reap_all() -> crate::tree::Left {
+pub(crate) fn reap_all() -> crate::tree::Left {
     loop {
         let mut status = 0;
         match unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } {
@@ -993,180 +1047,6 @@ fn reap_children(command: u32) -> std::io::Result<Option<std::process::ExitStatu
     }
 }
 
-/// After the report: wait for every descendant that outlived the command,
-/// each reparented here as its parent exited (theseus-6qy). While any
-/// remains, the spool's `lingering/<id>` names this wrapper, which health
-/// counts; `marked`, it was written before the report (theseus-v18k).
-///
-/// **It ends.** The job's limit is its whole tree's: at `end`, the limit
-/// counted from the wrapper's start (at once when the command itself ran past
-/// it, printing), what is left is stopped as a stop does it
-/// (`stop_at_the_limit`). With no such end one forgotten browser kept its
-/// wrapper for as long as it lived, and a daemon started since, which takes the
-/// wrapper for a job of before, would not unlock the signing key.
-///
-/// Before that the wrapper signals nothing unless it is asked to stop (18a):
-/// then it stops what is left of its tree, and a cancel gets its verdict. One
-/// exception: `own_runtime`, a job whose runtime directory was its own (the
-/// light mask's), and nothing left of it but key agents
-/// ([`agents_left_alone`]), which are ended.
-fn linger(
-    spool: &Spool,
-    correlation_id: &str,
-    marked: bool,
-    own_runtime: bool,
-    mut end: Option<Instant>,
-) {
-    #[cfg(unix)]
-    {
-        let mut marked = marked;
-        let mut stopped = false;
-        loop {
-            if own_runtime {
-                for agent in agents_left_alone() {
-                    crate::tree::signal(agent, libc::SIGKILL);
-                }
-            }
-            if let Some(asked) = stop_asked().filter(|_| !stopped) {
-                stopped = true;
-                let mut detail = serde_json::json!({});
-                let v = stop_tree(asked.grace(), &mut detail);
-                // A stop that ended the command has written its verdict.
-                if matches!(asked, StopAsked::Cancel { .. })
-                    && spool.read_stop(correlation_id).is_none()
-                {
-                    let _ = spool.write_stop(correlation_id, &v);
-                }
-            }
-            if end.is_some_and(|e| Instant::now() >= e) {
-                end = match stop_at_the_limit(own_runtime) {
-                    true => None,
-                    false => Instant::now().checked_add(STOP_GRACE),
-                };
-            }
-            let mut status = 0;
-            match unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } {
-                0 => {
-                    // Descendants remain, and none has exited: say so, then sleep
-                    // until one does, a stop is asked, or the limit comes.
-                    if !marked {
-                        let _ = spool.write_lingering(correlation_id, std::process::id());
-                        marked = true;
-                    }
-                    crate::job_wait::wait_woken(end.map_or(Duration::MAX, |e| {
-                        e.saturating_duration_since(Instant::now())
-                    }));
-                }
-                -1 if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) => {}
-                // ECHILD: no descendant remains.
-                -1 => break,
-                _ => {}
-            }
-        }
-        if marked {
-            spool.remove_lingering(correlation_id);
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (spool, correlation_id, marked, own_runtime, &mut end);
-    }
-}
-
-/// Stop what a job left running, its limit past: the whole tree, as a stop
-/// does. In the operator's own view (not `own_runtime`) all but the key agents
-/// and what they started: an agent there may serve programs that are no part of
-/// the job, and the wrapper stays for it, as it does before the limit. False when the
-/// looks could not say that nothing else is left: it is stopped again.
-fn stop_at_the_limit(own_runtime: bool) -> bool {
-    if own_runtime {
-        stop_tree(STOP_GRACE, &mut serde_json::json!({}));
-        return true;
-    }
-    let mut sure = true;
-    let mut scan = |_: u32| {
-        let left = all_but_agents();
-        sure = left.is_some();
-        left.unwrap_or_default()
-    };
-    // An agent left is a child left, so the reap cannot say the rest is gone:
-    // a scan that finds nothing does.
-    let mut reap = || match reap_all() {
-        crate::tree::Left::Some => crate::tree::Left::Unknown,
-        left => left,
-    };
-    crate::tree::stop_with(std::process::id(), STOP_GRACE, &mut reap, &mut scan);
-    sure
-}
-
-/// The daemons GnuPG starts by itself and leaves running, by process name.
-const KEY_AGENTS: [&str; 4] = ["gpg-agent", "keyboxd", "dirmngr", "scdaemon"];
-
-/// What is left below this wrapper, when all of it is GnuPG's own daemons;
-/// nothing when any other process is. A `gpg` that finds no agent (a `git
-/// commit -S`, a listing of secret keys) starts one, which never ends by
-/// itself. In a job whose runtime directory is its own, that agent's sockets
-/// are in that directory: once the job's last process is gone nobody can reach
-/// it, and it kept the wrapper, and so the job, running past its limit without
-/// end; the daemon, started again, then took it for a job of before and would
-/// not unlock the signing key.
-///
-/// A look at a live tree can miss a process whose parent exits meanwhile
-/// (`tree::descendants`), and one missed may be using the agent. Whatever is
-/// left hangs below the wrapper's own children, so such an exit is one of
-/// theirs, and the wrapper's to reap: with none to reap once the look is over,
-/// it missed nothing; with one, it looks again. The agents alone are ended,
-/// each by its own pid.
-fn agents_left_alone() -> Vec<crate::tree::Proc> {
-    loop {
-        reap_all();
-        let left = crate::tree::descendants(std::process::id());
-        if !left.iter().all(is_key_agent) {
-            return Vec::new();
-        }
-        let mut status = 0;
-        // SAFETY: waitpid writes the status alone.
-        match unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } {
-            0 => return left,
-            // None is left at all, or the wait was cut short: the caller's own says which.
-            -1 => return Vec::new(),
-            _ => {}
-        }
-    }
-}
-
-/// Whether `p` is one of GnuPG's own daemons, by its name.
-fn is_key_agent(p: &crate::tree::Proc) -> bool {
-    std::fs::read_to_string(format!("/proc/{}/comm", p.pid))
-        .is_ok_and(|c| KEY_AGENTS.contains(&c.trim_end()))
-}
-
-/// How often [`all_but_agents`] looks again for what a look may have missed.
-const LOOKS: u32 = 100;
-
-/// What is below this wrapper but the key agents and what they started. One look
-/// is enough while it finds something, which the stop then sees to; that nothing
-/// is left is said only of a look that missed nothing (`agents_left_alone`).
-/// None when `LOOKS` of them did: a tree that never rests holds up no stop.
-fn all_but_agents() -> Option<Vec<crate::tree::Proc>> {
-    for _ in 0..LOOKS {
-        reap_all();
-        let mut left = crate::tree::descendants(std::process::id());
-        let agents: Vec<_> = left.iter().copied().filter(is_key_agent).collect();
-        for agent in &agents {
-            let below = crate::tree::descendants(agent.pid);
-            left.retain(|p| p != agent && !below.contains(p));
-        }
-        let mut status = 0;
-        // SAFETY: waitpid writes the status alone.
-        let missed = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } > 0;
-        if !left.is_empty() || !missed {
-            return Some(left);
-        }
-    }
-    None
-}
-
 /// What a command line says of the job wrapper it may be (theseus-6qy). The
 /// states are kept apart on purpose: a reader that was handed "I could not
 /// tell" in the shape of a job id (the old `"?"`) answered *which job holds
@@ -1191,11 +1071,12 @@ pub enum WrapperIdentity {
 }
 
 /// The job a live wrapper runs, from its command line: see `WrapperIdentity`.
-/// A process that is gone is `NotWrapper`.
+/// A process that is gone is `NotWrapper`; one that could not be read is not.
 pub fn wrapper_job(pid: u32) -> WrapperIdentity {
-    match std::fs::read(format!("/proc/{pid}/cmdline")) {
-        Ok(cmdline) => job_in_cmdline(&cmdline),
-        Err(_) => WrapperIdentity::NotWrapper,
+    match proc_read::read(pid, "cmdline") {
+        Read::Bytes(cmdline) => job_in_cmdline(&cmdline),
+        Read::Gone | Read::Others => WrapperIdentity::NotWrapper,
+        Read::Failed(_) => WrapperIdentity::Unreadable,
     }
 }
 
@@ -1255,7 +1136,8 @@ pub enum Holder {
     /// A live process that cannot be told yet, by what `/proc` gave: its
     /// command line is still empty (in its exec, or ending), or it came back
     /// cut short, torn by a read that raced its exit
-    /// (`WrapperIdentity::Unreadable`). Whose it is shows at the next look.
+    /// (`WrapperIdentity::Unreadable`), or it could not be read. Whose it is
+    /// shows at the next look.
     Starting,
     /// Another process, which took the pid once the wrapper was reaped, or a
     /// kernel thread.
@@ -1279,12 +1161,21 @@ const PF_KTHREAD: u64 = 0x0020_0000;
 /// up to 84 ms for a child starved at nice 19, in state R, S, or D. Its
 /// state tells it from a zombie.
 pub fn holder(pid: u32, job: &str) -> Holder {
-    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).ok();
-    let stat = match &cmdline {
-        Some(c) if c.is_empty() => proc_stat(pid).map(|s| (s.state, s.flags)),
-        _ => None,
+    let cmdline = match proc_read::read(pid, "cmdline") {
+        Read::Bytes(c) => c,
+        Read::Gone => return Holder::Gone,
+        Read::Others => return Holder::Other,
+        Read::Failed(_) => return Holder::Starting,
     };
-    decide(cmdline.as_deref(), stat, job)
+    let stat = match cmdline.is_empty().then(|| proc_read::read(pid, "stat")) {
+        Some(Read::Bytes(s)) => match stat_in(&String::from_utf8_lossy(&s)) {
+            Some(s) => Some((s.state, s.flags)),
+            None => return Holder::Starting,
+        },
+        Some(Read::Others | Read::Failed(_)) => return Holder::Starting,
+        Some(Read::Gone) | None => None,
+    };
+    decide(Some(&cmdline), stat, job)
 }
 
 /// `holder`'s rule, over what `/proc` gave: the command line (`None`: no such
@@ -1769,7 +1660,11 @@ struct ProcStat {
 /// A process's state letter, process group, and flags, from
 /// `/proc/<pid>/stat`.
 fn proc_stat(pid: u32) -> Option<ProcStat> {
-    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat_in(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// `proc_stat`, over the file's text.
+fn stat_in(s: &str) -> Option<ProcStat> {
     let mut f = s[s.rfind(')')? + 1..].split_whitespace();
     let state = f.next()?.chars().next()?;
     f.next()?; // the parent's pid
@@ -1907,6 +1802,26 @@ mod tests {
         let mut v = args.join("\0").into_bytes();
         v.push(0);
         v
+    }
+
+    /// A wrapper that could not become a subreaper would lose what its command orphans: the command is not started,
+    /// and the report says why.
+    #[test]
+    fn a_command_whose_leftovers_could_not_be_kept_is_not_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let ran = dir.path().join("ran");
+        let mut args = spawn_args(&dir.path().join("spool"), "act_lost");
+        args.argv = vec!["touch".into(), ran.display().to_string()];
+        let why = Some("subreaper: refused".to_string());
+        let (spool, _, left) = run(&args, Reap::Command, why, true).unwrap();
+        assert!(left.unsaid.is_none() && !ran.exists());
+        let c = spool.read_completion("act_lost").unwrap().unwrap();
+        assert_eq!(c.outcome, Outcome::Failed);
+        let said = c.detail.unwrap()["spawn_error"].to_string();
+        assert!(
+            said.contains("not started") && said.contains("subreaper: refused"),
+            "{said}"
+        );
     }
 
     fn spawn_args(dir: &Path, id: &str) -> WrapperArgs {
