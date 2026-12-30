@@ -87,6 +87,7 @@ export type * from './CardAnswerResult';
 export type * from './CardAsk';
 export type * from './CardDoneParams';
 export type * from './CardDoneResult';
+export type * from './CardKept';
 export type * from './CardListParams';
 export type * from './CardListResult';
 export type * from './CardObservation';

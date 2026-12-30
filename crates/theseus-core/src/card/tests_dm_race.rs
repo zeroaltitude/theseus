@@ -6,7 +6,7 @@
 //! between a writer's read and its append, and the two tests that stage it
 //! deterministically hold the caller's read still — which is exactly what the
 //! real answer path does, since `card_open` reads the proposal and
-//! `card_settle` writes it back after `standing_add` has run in between.
+//! `card_settle` writes it back after the line was written in between.
 //!
 //! A third test runs the two writers on real threads against each other, as
 //! `kernel-sim --p-race` races a thread against turns. kernel-sim itself
@@ -57,7 +57,7 @@ async fn an_answer_built_before_a_post_keeps_the_post_time() {
 }
 
 /// Two answers built from the same read. Before the lock the second silently
-/// wrote over the first, so a Keep became a Decline and the standing record
+/// wrote over the first, so a Keep became a Decline and the line
 /// the Keep had made was left with nothing pointing at it. Now the second is
 /// refused by name and nothing is written.
 #[tokio::test]

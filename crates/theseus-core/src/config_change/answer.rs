@@ -369,7 +369,7 @@ impl Core {
 
     /// Forget the texts kept for a settled card, but for what a waiting one
     /// shows too; with the waiting cards unread, every copy stays.
-    fn forget_kept(&self, args: &Value) {
+    pub(super) fn forget_kept(&self, args: &Value) {
         let Ok(waiting) = self.kernel.pending_confirms() else {
             return;
         };

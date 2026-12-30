@@ -1,18 +1,16 @@
 //! The card's live pass (theseus-6f8t0) through a whole core: observations
 //! written straight to the store (`card.obs.<id>`, as the observer will),
-//! the questions the nightly pass makes of them (Add, Pattern, Stale), their
-//! caps, and the answers, including End it and Edit on a Stale question.
+//! the questions the nightly pass makes of them (Add, Pattern), their
+//! caps, and the answers.
 //! Every name is invented.
 
 use theseus_protocol::{
     CardAnswerParams, CardAsk, CardObservation, CardProposal, CardProposeResult, ObservationKind,
-    ObservationState, ProposalState, StandingAddParams, StandingKind, StandingRecord,
-    StandingScope,
+    ObservationState, ProposalState, StandingKind,
 };
 
 use super::state::{self, State};
 use super::tests_job::{answer, archive, cli, propose, rig, states, two, Rig};
-use crate::standing;
 
 const DAY: u64 = 86_400_000;
 
@@ -84,28 +82,6 @@ fn observation(r: &Rig, id: &str) -> CardObservation {
         .unwrap()
 }
 
-fn record(r: &Rig, text: &str) -> StandingRecord {
-    let add = StandingAddParams {
-        kind: StandingKind::Preference,
-        text: text.into(),
-        scope: StandingScope::Everywhere,
-        ..Default::default()
-    };
-    r.core.standing_add(&add, cli()).unwrap().record
-}
-
-fn live_records(r: &Rig) -> Vec<StandingRecord> {
-    let board = r.core.runner.standing.all(&r.core.store).unwrap();
-    standing::live(&board, None, theseus_protocol::now_unix_ms())
-        .into_iter()
-        .cloned()
-        .collect()
-}
-
-fn all_records(r: &Rig) -> Vec<StandingRecord> {
-    r.core.runner.standing.all(&r.core.store).unwrap().to_vec()
-}
-
 /// One fact observation is one Add question citing its message, with no
 /// model call, with the card done and the archive's interval not due.
 /// (Planted revert: gate the live pass on `done` in the tender, or here.)
@@ -142,7 +118,7 @@ async fn one_fact_gives_one_add_citing_its_message_even_when_done() {
     );
     assert_eq!(
         p.question,
-        "Add to your card: 'keeps the survey boat at the north jetty' (from 1 source)? [Keep] [Edit] [Not this]"
+        "Add to your own instruction file: 'keeps the survey boat at the north jetty' (from 1 source)? [Keep] [Edit] [Not this]"
     );
     assert!(r.fake.requests().is_empty(), "a lone fact needs no call");
     let o = observation(&r, "cob_f1");
@@ -196,7 +172,7 @@ async fn a_pattern_needs_its_distinct_conversations() {
         p.question
             .starts_with("You've said or chosen this in 3 conversations since ")
             && p.question.ends_with(
-                ": 'logs tide heights in metres'. Add it to your card? [Keep] [Edit] [Not this]"
+                ": 'logs tide heights in metres'. Add it to your own instruction file? [Keep] [Edit] [Not this]"
             ),
         "{}",
         p.question
@@ -243,190 +219,6 @@ async fn an_uncited_statement_is_dropped_and_the_observations_wait() {
     );
 }
 
-/// A Stale question per record, the owner's words in it; a second
-/// observation of the same record makes no second question.
-#[tokio::test]
-async fn a_contradiction_asks_stale_once_per_record() {
-    let r = rig(vec![], |_| {});
-    let rec = record(&r, "prefers the survey boat named Heron");
-    put(
-        &r,
-        &obs(
-            "cob_s1",
-            "ses_a",
-            ObservationKind::Correction,
-            "now uses the survey boat named Egret",
-            2,
-            Some(&rec.id),
-        ),
-    );
-    put(
-        &r,
-        &obs(
-            "cob_s2",
-            "ses_b",
-            ObservationKind::Preference,
-            "says the Heron is laid up for the winter",
-            1,
-            Some(&rec.id),
-        ),
-    );
-    let (_, made) = live(&r).await;
-    assert_eq!(made.len(), 1, "{made:?}");
-    let p = &made[0];
-    assert_eq!(p.ask, CardAsk::Stale);
-    assert_eq!(p.record.as_deref(), Some(rec.id.as_str()));
-    assert_eq!(p.options, ["Keep", "Edit", "End it"]);
-    assert_eq!(p.observations, ["cob_s1"]);
-    assert!(
-        p.question.starts_with("Your card says 'prefers the survey boat named Heron' (kept ")
-            && p.question.ends_with(
-                "you said 'now uses the survey boat named Egret'. Still true? [Keep] [Edit] [End it]"
-            ),
-        "{}",
-        p.question
-    );
-    // Not an Add or a Pattern, and it stays open for another night.
-    assert_eq!(observation(&r, "cob_s2").state, ObservationState::Open);
-    assert!(r.fake.requests().is_empty());
-    let (_, again) = live(&r).await;
-    assert!(again.is_empty(), "one open Stale question a record");
-    // The record is untouched by asking.
-    assert_eq!(live_records(&r).len(), 1);
-}
-
-async fn stale_rig() -> (Rig, StandingRecord, CardProposal) {
-    let r = rig(vec![], |_| {});
-    let rec = record(&r, "prefers the survey boat named Heron");
-    put(
-        &r,
-        &obs(
-            "cob_s1",
-            "ses_a",
-            ObservationKind::Correction,
-            "now uses the survey boat named Egret",
-            2,
-            Some(&rec.id),
-        ),
-    );
-    let (_, made) = live(&r).await;
-    let p = made[0].clone();
-    (r, rec, p)
-}
-
-/// End it revokes the record, and the observation is used.
-#[tokio::test]
-async fn end_it_revokes_the_record() {
-    let (r, rec, p) = stale_rig().await;
-    let got = answer(&r, &p.id, "end", None).await;
-    assert_eq!(got.proposal.state, ProposalState::Declined);
-    assert!(live_records(&r).iter().all(|x| x.id != rec.id));
-    assert!(live_records(&r).is_empty());
-    assert_eq!(observation(&r, "cob_s1").state, ObservationState::Used);
-}
-
-/// Keep leaves the record as it is and sets the observation aside.
-#[tokio::test]
-async fn keep_leaves_the_record_and_drops_the_observation() {
-    let (r, rec, p) = stale_rig().await;
-    let got = answer(&r, &p.id, "keep", None).await;
-    assert_eq!(got.proposal.state, ProposalState::Kept);
-    assert_eq!(got.proposal.standing_id.as_deref(), Some(rec.id.as_str()));
-    assert_eq!(live_records(&r), [rec]);
-    assert_eq!(observation(&r, "cob_s1").state, ObservationState::Dropped);
-    // Never asked again for it.
-    let (_, again) = live(&r).await;
-    assert!(again.is_empty());
-}
-
-/// Edit ends the old record and adds the owner's words in one frame: the new
-/// record carries `ends`, and no record of an empty text (a revoke) is
-/// written. (Planted revert: revoke, then add without `replaces`.)
-#[tokio::test]
-async fn edit_ends_the_old_record_and_adds_the_new_in_one_frame() {
-    let (r, rec, p) = stale_rig().await;
-    let before = r.core.store.stats().unwrap().last_position;
-    let got = answer(
-        &r,
-        &p.id,
-        "edit",
-        Some("prefers the survey boat named Egret"),
-    )
-    .await;
-    let after = r.core.store.stats().unwrap().last_position;
-    assert_eq!(got.proposal.state, ProposalState::Kept);
-    let new = got.record.unwrap();
-    assert_eq!(new.ends.as_deref(), Some(rec.id.as_str()));
-    assert_eq!(new.source, format!("card:{}", p.id));
-    let live = live_records(&r);
-    assert_eq!(live.len(), 1);
-    assert_eq!(live[0].id, new.id);
-    // The record and its end are one write: nothing was written alone.
-    assert_eq!(all_records(&r).len(), 2);
-    assert!(all_records(&r).iter().all(|x| !x.text.is_empty()));
-    // The standing frame (the record and its row) and the proposal's (it and
-    // its row): four records; ending and adding apart would be six.
-    assert_eq!(after - before, 4, "{before} {after}");
-    assert_eq!(observation(&r, "cob_s1").state, ObservationState::Used);
-}
-
-/// An edit retried after a crash between the record and the proposal finds
-/// the record the answer already made.
-#[tokio::test]
-async fn an_edit_is_finished_by_answering_again() {
-    let (r, rec, p) = stale_rig().await;
-    let add = StandingAddParams {
-        kind: StandingKind::Preference,
-        text: "prefers the survey boat named Egret".into(),
-        scope: StandingScope::Everywhere,
-        source: Some(format!("card:{}", p.id)),
-        replaces: Some(rec.id.clone()),
-        ..Default::default()
-    };
-    let made = r.core.standing_add(&add, cli()).unwrap().record;
-    let got = answer(
-        &r,
-        &p.id,
-        "edit",
-        Some("prefers the survey boat named Egret"),
-    )
-    .await;
-    assert_eq!(got.record.unwrap().id, made.id);
-    assert_eq!(live_records(&r).len(), 1);
-}
-
-/// `end` answers a Stale question alone.
-#[tokio::test]
-async fn end_on_an_add_is_refused() {
-    let r = rig(vec![], |_| {});
-    put(
-        &r,
-        &fact(
-            "cob_f1",
-            "ses_a",
-            "keeps the survey boat at the north jetty",
-        ),
-    );
-    let (_, made) = live(&r).await;
-    let p = CardAnswerParams {
-        id: made[0].id.clone(),
-        option: "end".into(),
-        ..Default::default()
-    };
-    let e = r.core.card_answer(&p, cli()).await.unwrap_err();
-    assert!(
-        e.message.contains("not about a record you keep"),
-        "{}",
-        e.message
-    );
-    // Nothing moved.
-    assert_eq!(observation(&r, "cob_f1").state, ObservationState::Used);
-    assert_eq!(
-        state::proposals(&r.core.store).unwrap()[0].state,
-        ProposalState::Open
-    );
-}
-
 /// Not this on a live question sets its observations aside: the same ones
 /// are never proposed again, and a new one that repeats its words is set
 /// aside too.
@@ -461,9 +253,9 @@ async fn not_this_is_remembered_for_the_observations() {
 }
 
 /// An Add kept or edited moves its observations to used and writes the
-/// standing record with `card:<id>`.
+/// line of the owner's own instruction file.
 #[tokio::test]
-async fn keeping_a_live_add_writes_the_record() {
+async fn keeping_a_live_add_writes_the_line() {
     let r = rig(vec![], |_| {});
     put(
         &r,
@@ -475,10 +267,58 @@ async fn keeping_a_live_add_writes_the_record() {
     );
     let (_, made) = live(&r).await;
     let got = answer(&r, &made[0].id, "keep", None).await;
-    let rec = got.record.unwrap();
-    assert_eq!(rec.source, format!("card:{}", made[0].id));
-    assert_eq!(rec.kind, StandingKind::Fact);
+    assert_eq!(
+        got.kept.unwrap().line,
+        "- About the owner: keeps the survey boat at the north jetty"
+    );
     assert_eq!(observation(&r, "cob_f1").state, ObservationState::Used);
+    // What the file says is not asked again.
+    put(
+        &r,
+        &fact(
+            "cob_f2",
+            "ses_b",
+            "keeps the survey boat at the north jetty",
+        ),
+    );
+    assert!(live(&r).await.1.is_empty());
+    assert_eq!(observation(&r, "cob_f2").state, ObservationState::Dropped);
+}
+
+/// A question about a standing record, open from before build 315, closes when the card is read; and its
+/// End it button is answered in words.
+#[tokio::test]
+async fn an_old_question_about_a_record_closes_by_itself() {
+    let r = rig(vec![], |_| {});
+    put(
+        &r,
+        &fact(
+            "cob_f1",
+            "ses_a",
+            "keeps the survey boat at the north jetty",
+        ),
+    );
+    let (_, made) = live(&r).await;
+    let mut old = made[0].clone();
+    old.ask = CardAsk::Stale;
+    old.record = Some("std_1".into());
+    r.core
+        .store
+        .append(&[state::record(&old).unwrap()])
+        .unwrap();
+    let end = CardAnswerParams {
+        id: old.id.clone(),
+        option: "end".into(),
+        ..Default::default()
+    };
+    let e = r.core.card_answer(&end, cli()).await.unwrap_err();
+    assert!(e.message.contains("retired"), "{}", e.message);
+    let keep = CardAnswerParams {
+        option: "keep".into(),
+        ..end
+    };
+    let e = r.core.card_answer(&keep, cli()).await.unwrap_err();
+    assert!(e.message.contains("already declined"), "{}", e.message);
 }
 
 /// An unanswered live question expires to Not this, and its observations
@@ -507,8 +347,7 @@ async fn an_unanswered_live_question_expires_to_not_this() {
 }
 
 /// `live_per_night` ends the night's questions, the rest stay open;
-/// `max_open` does the same; and with three contradictions and
-/// `stale_per_night = 2`, two Stale questions.
+/// `max_open` does the same.
 #[tokio::test]
 async fn the_nights_caps_leave_the_rest_open() {
     let r = rig(vec![], |c| c.card.live_per_night = 2);
@@ -555,38 +394,6 @@ async fn the_nights_caps_leave_the_rest_open() {
     assert_eq!(made.len(), 1);
     let (_, more) = live(&r).await;
     assert!(more.is_empty());
-
-    let r = rig(vec![], |c| c.card.stale_per_night = 2);
-    let recs = [
-        record(&r, "prefers the survey boat named Heron"),
-        record(&r, "files tide tables by harbour name"),
-        record(&r, "mows the lawn on sundays only"),
-    ];
-    for (i, rec) in recs.iter().enumerate() {
-        put(
-            &r,
-            &obs(
-                &format!("cob_t{i}"),
-                "ses_a",
-                ObservationKind::Correction,
-                [
-                    "says the Heron is sold",
-                    "files tide tables by date now",
-                    "mows the lawn on saturdays",
-                ][i],
-                (3 - i) as u64,
-                Some(&rec.id),
-            ),
-        );
-    }
-    let (_, made) = live(&r).await;
-    assert_eq!(made.iter().filter(|p| p.ask == CardAsk::Stale).count(), 2);
-    assert_eq!(
-        state::observations(&r.core.store, Some(ObservationState::Open))
-            .unwrap()
-            .len(),
-        1
-    );
 }
 
 /// `n` live questions (each resting on an observation) made at `at_ms`, open.
@@ -662,8 +469,8 @@ async fn an_old_proposal_answers_as_an_add() {
     let got = answer(&r, "cdp_old1", "keep", None).await;
     assert_eq!(got.proposal.state, ProposalState::Kept);
     assert_eq!(
-        got.record.unwrap().text,
-        "keeps tide tables in a blue binder"
+        got.kept.unwrap().line,
+        "- About the owner: keeps tide tables in a blue binder"
     );
 }
 

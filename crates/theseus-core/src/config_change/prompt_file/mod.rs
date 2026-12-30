@@ -35,6 +35,7 @@
 
 pub mod accept;
 pub mod card;
+pub mod direct;
 pub mod history;
 pub mod put;
 pub mod tools;

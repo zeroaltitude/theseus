@@ -78,7 +78,6 @@ mod agenda;
 mod call_groups;
 mod capture;
 mod card;
-mod card_stale;
 mod defcon;
 mod digest;
 #[cfg(test)]

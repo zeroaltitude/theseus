@@ -1,22 +1,17 @@
 //! The owner card's proposals (theseus-slvl.6): facts and preferences about
 //! the owner, stated from his imported history by a budgeted job, each a
-//! question he keeps, edits or drops. A kept one becomes a standing record
-//! (`standing::StandingRecord`) whose `source` is `card:<proposal id>`; the
+//! question he keeps, edits or drops. A kept one becomes a line of his own
+//! instruction file; the
 //! proposal keeps the episodes it rests on. Nothing is added by itself.
 
 use serde::{Deserialize, Serialize};
 
-use crate::standing::{StandingKind, StandingRecord, StandingScope};
+use crate::standing::{StandingKind, StandingScope};
 
 /// The question's options, in order. The first two keep the proposal (the
 /// second asks for the words to be changed first); the last is what a
 /// question nobody answers expires to.
 pub const CARD_OPTIONS: [&str; 3] = ["Keep", "Edit", "Not this"];
-
-/// The options of a Stale question ([`CardAsk::Stale`]), in order: the record
-/// still holds, it holds with other words, or it no longer does (`end`, which
-/// revokes the record; theseus-6f8t0, wired by the live pass).
-pub const CARD_STALE_OPTIONS: [&str; 3] = ["Keep", "Edit", "End it"];
 
 /// The record key's prefix of an observation (a META key `card.obs.<id>`):
 /// something the owner said about the owner's own setup, preferences,
@@ -46,7 +41,7 @@ pub const CARD_LIST_ANSWERED: usize = 50;
 pub enum ProposalState {
     /// Waiting for the owner.
     Open,
-    /// Kept (as proposed or edited): a standing record was written.
+    /// Kept (as proposed or edited): a line of the owner's own instruction file was written.
     Kept,
     /// "Not this", by the owner or by expiry: never proposed again for its sources.
     Declined,
@@ -109,15 +104,14 @@ pub struct CardProposal {
     /// The words kept, when the owner edited them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_text: Option<String>,
-    /// The standing record a keep wrote.
+    /// The standing record a keep wrote, before build 315.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standing_id: Option<String>,
     /// What the question asks (theseus-6f8t0). Absent from the bytes when
     /// `add`, so an archive proposal's stored bytes are what they were.
     #[serde(default, skip_serializing_if = "CardAsk::is_add")]
     pub ask: CardAsk,
-    /// The standing record a Stale question is about (`ask` = `stale`);
-    /// written by the live pass.
+    /// The standing record an old Stale question is about (`ask` = `stale`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub record: Option<String>,
     /// The `cob_` ids of the observations the question rests on; written by
@@ -132,7 +126,7 @@ pub struct CardProposal {
 }
 
 /// What a proposal asks the owner (theseus-6f8t0). The archive job's are all
-/// `add`; the nightly live pass makes the other two.
+/// `add`; the nightly live pass makes `pattern` too.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
@@ -143,8 +137,8 @@ pub enum CardAsk {
     /// The same preference or decision came up in several conversations
     /// (`[card] pattern_sessions`): add it (options [`CARD_OPTIONS`]).
     Pattern,
-    /// A live observation contradicts a standing record: keep, edit or end it
-    /// (options [`CARD_STALE_OPTIONS`]).
+    /// An old question about a standing record. None is made since build 315,
+    /// and one still open closes when the card is next read.
     Stale,
 }
 
@@ -197,7 +191,7 @@ pub struct CardObservation {
     pub text: String,
     /// When it was observed, Unix ms.
     pub at_ms: u64,
-    /// The standing record it contradicts, if the observer found one.
+    /// The standing record it contradicts, on an observation from before build 315.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contradicts: Option<String>,
     #[serde(default)]
@@ -345,17 +339,13 @@ pub struct CardListResult {
 pub struct CardAnswerParams {
     /// A proposal's id, or the end of one that no other shares (four characters at least).
     pub id: String,
-    /// `keep`, `edit` or `decline` (the question's options, any case); or
-    /// `scope`, on a kept proposal, with `scope`; or `end` (End it), on a
-    /// Stale question, which revokes its record (theseus-6f8t0; the live
-    /// pass reads it).
+    /// `keep`, `edit` or `decline` (the question's options, any case).
     pub option: String,
     /// The words to keep, for `edit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// Where the record holds, in `StandingScope::words()`'s forms, for
-    /// `keep` and `edit` (else the proposal's), and for `scope`, which moves
-    /// a kept proposal's record to it (theseus-ly75u).
+    /// Where the line holds, in `StandingScope::words()`'s forms, for
+    /// `keep` and `edit` (else the proposal's): the line says it in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -364,13 +354,26 @@ pub struct CardAnswerParams {
     pub discord: Option<crate::DiscordOrigin>,
 }
 
+/// What a keep wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct CardKept {
+    /// The line, as it stands in the file.
+    pub line: String,
+    /// The owner's own instruction file.
+    pub file: String,
+    /// The change's number in the settings' history; none when the file already held the line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CardAnswerResult {
     pub proposal: CardProposal,
-    /// The standing record a keep wrote (or found already live).
+    /// What a keep wrote; none for a decline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub record: Option<StandingRecord>,
+    pub kept: Option<CardKept>,
 }
 
 /// `card.done`: say the card is done (the nightly run stops), or take it back.
@@ -406,7 +409,9 @@ pub fn card_question(text: &str, scope: &StandingScope, support: u32) -> String 
         StandingScope::Everywhere => String::new(),
         other => format!(" ({})", other.words()),
     };
-    format!("Add to your card{where_}: '{text}' (from {n})? [Keep] [Edit] [Not this]")
+    format!(
+        "Add to your own instruction file{where_}: '{text}' (from {n})? [Keep] [Edit] [Not this]"
+    )
 }
 
 /// The options, as owned strings.

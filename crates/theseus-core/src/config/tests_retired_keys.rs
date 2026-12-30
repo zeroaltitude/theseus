@@ -119,7 +119,9 @@ const EVERY: &str = "[model]\n\
                      not_topics = [\"lunch\"]\n\
                      [route_bench]\n\
                      replay_day_usd = 5.0\n\
-                     whole_label_bar = 0.9\n";
+                     whole_label_bar = 0.9\n\
+                     [card]\n\
+                     stale_per_night = 2\n";
 
 fn parse(text: &str) -> anyhow::Result<(Config, Vec<String>)> {
     Config::parse(&format!("{BASE}{text}"))

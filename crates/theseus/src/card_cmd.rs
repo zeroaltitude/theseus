@@ -3,8 +3,8 @@
 //! this), what was kept and declined, and the spend; `propose` runs the job
 //! now (`--dry-run` says what it would send and at most cost); `keep`,
 //! `edit` and `decline` answer one (`--scope` says where a kept one holds);
-//! `scope` moves a kept one's record (theseus-ly75u); `done` stops the
-//! nightly run. The writes
+//! `done` stops the nightly run. A kept one is a line of the owner's own
+//! instruction file. The writes
 //! are the owner's acts (refused inside a job, `client::OPERATORS`).
 
 use anyhow::Result;
@@ -31,10 +31,11 @@ pub enum CardCmd {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Keep a proposal: it becomes a standing record every prompt of its scope carries.
+    /// Keep a proposal: it becomes a line of your own instruction file (the AGENTS.md in Theseus's state directory),
+    /// which every conversation carries, and your answer accepts the file.
     Keep {
         id: String,
-        /// Where it holds, instead of the proposal's scope: everywhere, surface:NAME
+        /// Where it holds, instead of the proposal's scope; the line says it in words: everywhere, surface:NAME
         /// (terminal, discord, voice, cockpit, mcp), place:TARGET, persona:NAME, or
         /// session:ID.
         #[arg(long)]
@@ -49,13 +50,8 @@ pub enum CardCmd {
         #[arg(required = true)]
         text: Vec<String>,
     },
-    /// Move a kept proposal's record to another scope: the same words and source, the old
-    /// record ended. SCOPE as for keep's --scope.
-    Scope { id: String, scope: String },
     /// "Not this": the proposal is never made again for those sources.
     Decline { id: String },
-    /// End it: the record a Stale question asks about no longer holds, so it is revoked.
-    End { id: String },
     /// What was noticed about you in conversation, kept privately and not yet asked about
     /// (`--used` and `--dropped` list the others).
     Observed {
@@ -149,9 +145,7 @@ pub async fn run(conn: &mut Conn, json: bool, cmd: CardCmd) -> Result<()> {
         CardCmd::Edit { id, scope, text } => {
             answer(conn, json, id, "edit", Some(text.join(" ")), scope).await
         }
-        CardCmd::Scope { id, scope } => answer(conn, json, id, "scope", None, Some(scope)).await,
         CardCmd::Decline { id } => answer(conn, json, id, "decline", None, None).await,
-        CardCmd::End { id } => answer(conn, json, id, "end", None, None).await,
         CardCmd::Done { undo } => {
             let p = CardDoneParams {
                 done: !undo,
@@ -194,43 +188,23 @@ async fn answer(
         .request(method::CARD_ANSWER, serde_json::to_value(&p)?)
         .await?;
     output(json, v, |r: CardAnswerResult| {
-        println!(
-            "{}",
-            if option == "end" {
-                ended_line(&r)
-            } else {
-                answered_line(&r)
-            }
-        );
+        println!("{}", answered_line(&r));
         Ok(())
     })
-}
-
-/// What an End it says: the record a Stale question named is revoked.
-pub fn ended_line(r: &CardAnswerResult) -> String {
-    format!(
-        "Ended: {} is off your card; every prompt of its scope stops carrying it from its next turn.",
-        r.proposal.record.as_deref().unwrap_or("the record")
-    )
 }
 
 /// What an answer says.
 pub fn answered_line(r: &CardAnswerResult) -> String {
     let p = &r.proposal;
-    match &r.record {
-        Some(rec) if p.ask == theseus_protocol::CardAsk::Stale && p.kept_text.is_none() => {
-            format!(
-                "Kept: {} {} still holds for {}.",
-                rec.kind.name(),
-                rec.id,
-                rec.scope.words()
-            )
-        }
-        Some(rec) => format!(
-            "Kept as {} {} for {}: every prompt of that scope carries it from its next turn.",
-            rec.kind.name(),
-            rec.id,
-            rec.scope.words()
+    match &r.kept {
+        Some(k) => format!(
+            "Kept: \"{}\" is a line of {}, and every conversation carries it from its next message.{}",
+            k.line.trim_start_matches("- "),
+            k.file,
+            match k.change {
+                Some(n) => format!(" It is change #{n} of your settings' history."),
+                None => " The file said it already.".into(),
+            }
         ),
         None => format!(
             "Not this: {} will not be proposed again for its {} sources.",
@@ -491,7 +465,7 @@ mod tests {
             ProposalState::Open,
         )]);
         let lines = list_lines(&r);
-        assert!(lines[0].starts_with("11112222  Add to your card: 'wants your opinion when you have one' (from 14 sources)? [Keep] [Edit] [Not this]"), "{lines:?}");
+        assert!(lines[0].starts_with("11112222  Add to your own instruction file: 'wants your opinion when you have one' (from 14 sources)? [Keep] [Edit] [Not this]"), "{lines:?}");
         assert!(
             lines
                 .last()
@@ -540,7 +514,7 @@ mod tests {
         assert!(lines[1].contains("1 calls, $0.01 spent ($0.03 of $2.00 today): 1 proposed, 2 statements dropped, 1 unanswered expired to Not this."), "{lines:?}");
         assert!(lines[2].starts_with("Stopped: budget"), "{lines:?}");
         assert!(
-            lines[3].starts_with("  aaaabbbb  Add to your card"),
+            lines[3].starts_with("  aaaabbbb  Add to your own instruction file"),
             "{lines:?}"
         );
         let dry = propose_lines(
@@ -580,21 +554,20 @@ mod tests {
     fn an_answer_says_what_became_of_the_proposal() {
         let kept = CardAnswerResult {
             proposal: prop("cdp_x_aaaabbbb", "t", ProposalState::Kept),
-            record: Some(theseus_protocol::StandingRecord {
-                id: "std_1".into(),
-                kind: StandingKind::Preference,
-                text: "t".into(),
-                scope: StandingScope::Everywhere,
-                since_ms: 1,
-                until_ms: None,
-                source: "card:cdp_x_aaaabbbb".into(),
-                ends: None,
+            kept: Some(theseus_protocol::CardKept {
+                line: "- About the owner: t".into(),
+                file: "/s/AGENTS.md".into(),
+                change: Some(4),
             }),
         };
-        assert!(answered_line(&kept).starts_with("Kept as preference std_1 for everywhere"));
+        assert_eq!(
+            answered_line(&kept),
+            "Kept: \"About the owner: t\" is a line of /s/AGENTS.md, and every conversation carries it from its \
+             next message. It is change #4 of your settings' history."
+        );
         let no = CardAnswerResult {
             proposal: prop("cdp_x_aaaabbbb", "t", ProposalState::Declined),
-            record: None,
+            kept: None,
         };
         assert_eq!(
             answered_line(&no),
@@ -603,33 +576,16 @@ mod tests {
     }
 
     #[test]
-    fn end_parses_and_a_live_question_says_what_it_asks_and_where_from() {
-        #[derive(clap::Parser)]
-        struct T {
-            #[command(subcommand)]
-            c: CardCmd,
-        }
-        use clap::Parser as _;
-        let t = T::try_parse_from(["t", "end", "cdp_x_aaaabbbb"]).unwrap();
-        assert!(matches!(t.c, CardCmd::End { id } if id == "cdp_x_aaaabbbb"));
-        assert!(T::try_parse_from(["t", "end"]).is_err());
+    fn a_live_question_says_what_it_asks_and_where_from() {
         let mut live = prop("cdp_x_11112222", "t", ProposalState::Open);
-        live.ask = theseus_protocol::CardAsk::Stale;
+        live.ask = theseus_protocol::CardAsk::Pattern;
         live.observations = vec!["cob_1".into()];
         let plain = prop("cdp_x_33334444", "t", ProposalState::Open);
         let lines = list_lines(&listed(vec![live, plain]));
         assert!(
-            lines[0].contains("(stale from your conversations, asks until "),
+            lines[0].contains("(pattern from your conversations, asks until "),
             "{lines:?}"
         );
         assert!(!lines[1].contains("conversations"), "{lines:?}");
-        let ended = CardAnswerResult {
-            proposal: CardProposal {
-                record: Some("std_1".into()),
-                ..prop("cdp_x_aaaabbbb", "t", ProposalState::Declined)
-            },
-            record: None,
-        };
-        assert!(ended_line(&ended).starts_with("Ended: std_1 is off your card"));
     }
 }

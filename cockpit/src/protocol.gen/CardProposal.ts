@@ -46,7 +46,7 @@ answered_by?: string | null,
  */
 kept_text?: string | null, 
 /**
- * The standing record a keep wrote.
+ * The standing record a keep wrote, before build 315.
  */
 standing_id?: string | null, 
 /**
@@ -55,8 +55,7 @@ standing_id?: string | null,
  */
 ask?: CardAsk, 
 /**
- * The standing record a Stale question is about (`ask` = `stale`);
- * written by the live pass.
+ * The standing record an old Stale question is about (`ask` = `stale`).
  */
 record?: string | null, 
 /**

@@ -2,7 +2,7 @@
 //! archive (`fixture`): labels respected (a partner-confidential episode and
 //! an outside line never reach the model's request), proposals that cite
 //! their sources, a second run that sends nothing, a declined proposal that
-//! does not come back, a kept one that writes the standing record with its
+//! does not come back, a kept one that writes the line of his own file with its
 //! sources, the cap and the expiry, the budget, and the owner-only acts.
 //! Every name is invented.
 
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use theseus_protocol::import::{ImportEpisodesParams, ImportEpisodesResult};
 use theseus_protocol::{
     method, CardAnswerParams, CardListParams, CardProposal, CardProposeResult, ProposalState,
-    StandingKind, StandingListParams, StandingScope,
+    StandingKind, StandingScope,
 };
 
 use super::ask::TOOL;
@@ -195,7 +195,7 @@ async fn a_run_proposes_cited_questions() {
     assert_eq!(p.text, "wants your opinion when you have one");
     assert_eq!(
         p.question,
-        "Add to your card: 'wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"
+        "Add to your own instruction file: 'wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"
     );
     assert_eq!(p.options, ["Keep", "Edit", "Not this"]);
     assert_eq!(
@@ -287,7 +287,7 @@ async fn a_declined_proposal_does_not_come_back() {
     let opinion = first.proposed[0].id.clone();
     let declined = answer(&r, &opinion, "decline", None).await;
     assert_eq!(declined.proposal.state, ProposalState::Declined);
-    assert!(declined.record.is_none());
+    assert!(declined.kept.is_none());
     // One more episode in the declined cluster: one of four is new, not most.
     import(
         &r.core,
@@ -340,25 +340,27 @@ async fn a_declined_proposal_does_not_come_back() {
     assert_eq!(third.dropped, 1);
 }
 
-/// A kept proposal writes the standing record with its source, and the
+fn own_file(r: &Rig) -> std::path::PathBuf {
+    crate::config_change::prompt_file::own_path(&r.core.cfg)
+}
+
+/// A kept proposal writes a line of the owner's own instruction file and
+/// accepts it, by that one answer, and the
 /// proposal keeps the episodes. An edit keeps the owner's words.
-/// (Planted revert: write the proposal without its sources, or the record
-/// without `card:<id>`, and the assertions on both fail.)
+/// (Planted revert: write the proposal without its sources, or the file
+/// without its accept, and the assertions on both fail.)
 #[tokio::test]
-async fn a_kept_proposal_writes_the_record_with_its_sources() {
+async fn a_kept_proposal_writes_a_line_of_his_file_and_accepts_it() {
     let r = rig(vec![two()], |_| {});
     archive(&r).await;
     let got = propose(&r).await;
     let (a, b) = (got.proposed[0].clone(), got.proposed[1].clone());
     let kept = answer(&r, &a.id, "keep", None).await;
-    let rec = kept.record.expect("a record");
-    assert_eq!(rec.source, format!("card:{}", a.id));
-    assert_eq!(
-        (rec.kind, rec.text.as_str()),
-        (StandingKind::Preference, a.text.as_str())
-    );
+    let line = format!("- About the owner: {}", a.text);
+    let k = kept.kept.expect("a line");
+    assert_eq!((k.line.as_str(), k.change), (line.as_str(), Some(1)));
+    assert_eq!(k.file, own_file(&r).display().to_string());
     assert_eq!(kept.proposal.state, ProposalState::Kept);
-    assert_eq!(kept.proposal.standing_id.as_deref(), Some(rec.id.as_str()));
     assert!(!kept.proposal.sources.is_empty());
     assert_eq!(kept.proposal.sources, a.sources);
     let edited = answer(
@@ -368,18 +370,21 @@ async fn a_kept_proposal_writes_the_record_with_its_sources() {
         Some("  wants   the whole gate green before a commit "),
     )
     .await;
-    let rec2 = edited.record.unwrap();
-    assert_eq!(rec2.text, "wants the whole gate green before a commit");
     assert_eq!(
         edited.proposal.kept_text.as_deref(),
-        Some(rec2.text.as_str())
+        Some("wants the whole gate green before a commit")
     );
-    // Both are live standing records.
-    let live = r
-        .core
-        .standing_list(&StandingListParams::default(), cli())
-        .unwrap();
-    assert_eq!(live.records.len(), 2);
+    let text = format!("{line}\n- About the owner: wants the whole gate green before a commit\n");
+    assert_eq!(std::fs::read_to_string(own_file(&r)).unwrap(), text);
+    // His answer is the accept too, and each is a change of the settings' history.
+    assert_eq!(
+        r.core.own_file_show().state,
+        theseus_protocol::own_file::OwnFileState::Same
+    );
+    let changed = rows(&r.core, "config.changed");
+    assert_eq!(changed.len(), 2);
+    assert_eq!(changed[0].data["question"], format!("card:{}", a.id));
+    assert_eq!(changed[1].data["previous_copy"], 2);
     // The rows name the episodes.
     let answered = rows(&r.core, "card.answered");
     assert_eq!(answered.len(), 2);
@@ -388,7 +393,7 @@ async fn a_kept_proposal_writes_the_record_with_its_sources() {
         answered[0].data["episodes"].as_array().unwrap().len(),
         a.sources.len()
     );
-    assert_eq!(answered[0].data["standing"], rec.id.as_str());
+    assert_eq!(answered[0].data["change"], 1);
     // An answered proposal is answered once.
     let again = r
         .core
@@ -614,17 +619,15 @@ async fn a_tag_record_that_does_not_read_is_passed_over_and_counted() {
     assert_eq!((got.evidence, got.tags_unread), (7, Some(1)), "{got:?}");
 }
 
-/// A statement that repeats a live standing record is dropped.
+/// A statement that repeats a line of the owner's own instruction file is dropped.
 #[tokio::test]
-async fn a_live_record_is_not_proposed_again() {
+async fn a_line_of_his_file_is_not_proposed_again() {
     let r = rig(vec![two()], |_| {});
     archive(&r).await;
-    let add = theseus_protocol::StandingAddParams {
-        kind: StandingKind::Preference,
-        text: "wants an opinion when you have one, not a menu".into(),
-        ..Default::default()
-    };
-    r.core.standing_add(&add, cli()).unwrap();
+    let line = "- wants an opinion when you have one, not a menu";
+    r.core
+        .add_own_line(line, "a test", "the owner", "cli")
+        .unwrap();
     let got = propose(&r).await;
     assert_eq!(got.proposed.len(), 1, "{got:?}");
     assert_eq!(
@@ -632,6 +635,65 @@ async fn a_live_record_is_not_proposed_again() {
         "wants the gate green before any commit"
     );
     assert_eq!(got.dropped, 1);
+}
+
+/// With another text on disk than the one he accepted, a keep writes nothing and accepts nothing: it says to accept
+/// the file first, and the question stays open; then the same answer goes through. An agent's process keeps nothing.
+/// (Planted revert: leave `put::held_base` out of `add_own_line`, and the stranger's line is accepted with his.)
+#[tokio::test]
+async fn a_keep_waits_for_a_file_changed_by_hand() {
+    let r = rig(vec![two()], |_| {});
+    archive(&r).await;
+    let a = propose(&r).await.proposed[0].clone();
+    let keep = CardAnswerParams {
+        id: a.id.clone(),
+        option: "keep".into(),
+        ..Default::default()
+    };
+    std::fs::write(own_file(&r), "- somebody else's rule\n").unwrap();
+    let e = r.core.card_answer(&keep, cli()).await.unwrap_err();
+    assert!(
+        e.message.contains("Accept your file first"),
+        "{}",
+        e.message
+    );
+    assert_eq!(
+        std::fs::read_to_string(own_file(&r)).unwrap(),
+        "- somebody else's rule\n"
+    );
+    assert!(rows(&r.core, "own_file.accepted").is_empty());
+    assert!(rows(&r.core, "config.changed").is_empty());
+    assert_eq!(
+        r.core.card_open(&a.id).await.unwrap().state,
+        ProposalState::Open
+    );
+
+    std::fs::remove_file(own_file(&r)).unwrap();
+    let agent = crate::approval::Answerer {
+        agent: Some("claude".into()),
+        ..cli()
+    };
+    let e = r.core.card_answer(&keep, agent).await.unwrap_err();
+    assert_eq!(
+        e.code,
+        theseus_protocol::error_code::REFUSED,
+        "{}",
+        e.message
+    );
+    assert!(!own_file(&r).exists());
+
+    // A crash after the write and before the proposal's: the line is there, and answering again settles it.
+    let line = format!("- About the owner: {}", a.text);
+    r.core
+        .add_own_line(&line, "a test", "the owner", "cli")
+        .unwrap();
+    let kept = r.core.card_answer(&keep, cli()).await.unwrap();
+    assert_eq!(kept.kept.unwrap().change, None, "the file said it already");
+    assert_eq!(kept.proposal.state, ProposalState::Kept);
+    assert_eq!(
+        std::fs::read_to_string(own_file(&r)).unwrap(),
+        format!("{line}\n")
+    );
 }
 
 /// A call that fails writes its row and is not remembered as sent: the next
@@ -1177,12 +1239,11 @@ async fn two_conflicting_statements_yield_one_proposal_and_a_note() {
     assert!(got.conflicts[0].contains("without asking"), "{got:?}");
 }
 
-/// The owner's scope on keep and edit: the record holds there; an unknown
-/// form is refused and nothing is written; a kept record moves to another
-/// scope with its words and source, the old one ended. (Planted revert:
-/// `card_answer` ignores `scope`, and the record is everywhere.)
+/// The owner's scope on keep and edit: the line says it in words; an unknown
+/// form is refused and nothing is written. (Planted revert:
+/// `card_answer` ignores `scope`, and the line holds everywhere.)
 #[tokio::test]
-async fn the_owner_sets_a_kept_records_scope() {
+async fn the_owner_sets_where_a_kept_line_holds() {
     let r = rig(vec![two()], |_| {});
     archive(&r).await;
     let got = propose(&r).await;
@@ -1215,9 +1276,17 @@ async fn the_owner_sets_a_kept_records_scope() {
         .card_answer(&with(&a.id, "keep", None, "surface:terminal"), cli())
         .await
         .unwrap();
-    let rec = kept.record.unwrap();
-    assert_eq!(rec.scope, StandingScope::Surface("terminal".into()));
-    assert_eq!(kept.proposal.scope, rec.scope);
+    assert_eq!(
+        kept.kept.unwrap().line,
+        format!(
+            "- About the owner: {} (only when he writes through terminal)",
+            a.text
+        )
+    );
+    assert_eq!(
+        kept.proposal.scope,
+        StandingScope::Surface("terminal".into())
+    );
     // Edit with a scope.
     let edited = r
         .core
@@ -1232,39 +1301,10 @@ async fn the_owner_sets_a_kept_records_scope() {
         )
         .await
         .unwrap();
-    let rec_b = edited.record.unwrap();
-    assert_eq!(rec_b.scope, StandingScope::Surface("cockpit".into()));
-    // A scope move of the edited one: its words and source, the old ended.
-    let moved = r
-        .core
-        .card_answer(&with(&b.id, "scope", None, "everywhere"), cli())
-        .await
-        .unwrap();
-    let rec2 = moved.record.unwrap();
-    assert_eq!(rec2.scope, StandingScope::Everywhere);
-    assert_eq!(rec2.text, "wants the gate green before a commit");
-    assert_eq!(rec2.source, format!("card:{}", b.id));
-    assert_eq!(rec2.kind, rec_b.kind);
-    assert_eq!(rec2.ends.as_deref(), Some(rec_b.id.as_str()));
     assert_eq!(
-        moved.proposal.standing_id.as_deref(),
-        Some(rec2.id.as_str())
+        edited.kept.unwrap().line,
+        "- About the owner: wants the gate green before a commit (only when he writes through cockpit)"
     );
-    assert_eq!(moved.proposal.state, ProposalState::Kept);
-    let live = r
-        .core
-        .standing_list(&StandingListParams::default(), cli())
-        .unwrap();
-    assert_eq!(live.records.len(), 2, "{live:?}");
-    assert!(live.records.iter().all(|i| i.record.id != rec_b.id));
-    // A move names its scope.
-    let bare = CardAnswerParams {
-        id: b.id.clone(),
-        option: "scope".into(),
-        ..Default::default()
-    };
-    let e = r.core.card_answer(&bare, cli()).await.unwrap_err();
-    assert!(e.message.contains("gives the scope"), "{}", e.message);
 }
 
 /// A decline carries no scope: it is refused before anything is written, and

@@ -129,7 +129,7 @@ pub enum Buttons {
     /// What Theseus changed of his plan (issue 157): the undo's id; and what he is asked about the new ones of it (issue 167).
     Plan(String, Vec<theseus_protocol::help::PlanAsk>),
     /// A live owner-card question (theseus-6f8t0): `(ask, proposal id)`.
-    CardQuestion(String, String),
+    CardQuestion(String),
     /// A content label's one Remove button, for this `(session, flag)` (theseus-9ymz0).
     ContentRemove(String, String),
     /// DEFCON's card (issue 87): Acknowledge, for the hard signals open when the card was made (its time).

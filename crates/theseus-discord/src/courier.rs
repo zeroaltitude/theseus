@@ -1814,11 +1814,11 @@ impl Lane {
             ),
             // A live owner-card question (theseus-6f8t0).
             "card_question" => {
-                let (ask, id) = crate::runtime::card_question::card_of(body);
+                let id = crate::runtime::card_question::card_of(body);
                 (
                     body["text"].as_str().unwrap_or("").to_string(),
                     format!("cardq:{}", a.correlation_id),
-                    Buttons::CardQuestion(ask, id),
+                    Buttons::CardQuestion(id),
                 )
             }
             // What `directive.v3` kept, or asks about (theseus-slvl.5).

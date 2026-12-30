@@ -47,7 +47,7 @@ struct ProposeInput {
 }
 
 /// `current` with `lines` after its last line, each on a line of its own.
-fn added(current: &str, lines: &str) -> Result<String, String> {
+pub(super) fn added(current: &str, lines: &str) -> Result<String, String> {
     let lines = lines.trim_matches('\n');
     if lines.trim().is_empty() {
         return Err("`add` has no text to put at the end of the file".into());

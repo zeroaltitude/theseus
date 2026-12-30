@@ -3,7 +3,7 @@
 //! repository's minimal-prompting rule). Every line sent is scrubbed. Code,
 //! not the model, decides what is kept: `parse` drops an item that is not
 //! well formed, cited, lasting, specific to one task, or a copy of a line;
-//! `filter` drops what the card already holds.
+//! `filter` drops what is already held.
 
 use serde_json::{json, Value};
 use theseus_protocol::{ObservationKind, CARD_OBS_MAX_TEXT};
@@ -16,8 +16,8 @@ use crate::provider::ProviderRequest;
 pub const TOOL: &str = "observe";
 /// The answer's tokens at most: a few items, each a line or two.
 pub const MAX_TOKENS: u32 = 1200;
-/// The owner lines one call reads, the newest standing records of one scope
-/// it lists, and the items one call keeps.
+/// The owner lines one call reads, the lines of his own instruction file it
+/// lists, and the items one call keeps.
 pub const MAX_LINES: usize = 40;
 pub const MAX_RECORDS: usize = 64;
 pub const MAX_KEPT: usize = 8;
@@ -34,15 +34,6 @@ owner; none is better than a guess.";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnerLine {
     pub node: String,
-    pub text: String,
-}
-
-/// A live standing record shown to the model, labelled `R<n>`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Shown {
-    pub id: String,
-    pub kind: &'static str,
-    pub scope: String,
     pub text: String,
 }
 
@@ -84,28 +75,22 @@ pub fn tool() -> Value {
     })
 }
 
-/// The request: the owner's lines `L<n>` and the live records `R<n>`, each
+/// The request: the owner's lines `L<n>` and the lines `R<n>` of his own instruction file, each
 /// scrubbed by `scrub`, with `how` as `catalog::forcing` gives it.
 pub fn request(
     model: &str,
     how: Forcing,
     lines: &[OwnerLine],
-    records: &[Shown],
+    records: &[String],
     scrub: &dyn Fn(&str) -> String,
 ) -> ProviderRequest {
     let mut body = String::from("The owner's lines:\n");
     for (i, l) in lines.iter().enumerate() {
         body.push_str(&format!("L{} {}\n", i + 1, scrub(&l.text)));
     }
-    body.push_str("\nThe card's records:\n");
+    body.push_str("\nThe records (the owner's own instruction file):\n");
     for (i, r) in records.iter().enumerate() {
-        body.push_str(&format!(
-            "R{} ({} {}) {}\n",
-            i + 1,
-            r.kind,
-            r.scope,
-            scrub(&r.text)
-        ));
+        body.push_str(&format!("R{} {}\n", i + 1, scrub(r)));
     }
     let (tool, choice) = one_tool(tool(), how.force);
     let mut extra = std::collections::BTreeMap::new();
@@ -162,7 +147,7 @@ fn kind_of(v: &Value) -> Option<ObservationKind> {
 /// The items of an answer's `observe` call that are well formed: a kind that
 /// parses, `lasting` true, a text of 1 to [`CARD_OBS_MAX_TEXT`] characters
 /// (never cut), and at least one real line cited. `None` when the answer holds no such call.
-pub fn parse(content: &[Value], lines: &[OwnerLine], records: &[Shown]) -> Option<Parsed> {
+pub fn parse(content: &[Value], lines: &[OwnerLine], records: &[String]) -> Option<Parsed> {
     let input = content
         .iter()
         .find(|b| b["type"] == "tool_use" && b["name"] == TOOL)?
@@ -212,49 +197,36 @@ pub fn parse(content: &[Value], lines: &[OwnerLine], records: &[Shown]) -> Optio
     Some(out)
 }
 
-/// What the card already holds, for `filter`.
-#[derive(Debug, Clone, Default)]
-pub struct Held<'a> {
-    /// Capture's open asks and noted corrections: lines already asked.
-    pub asked: &'a [String],
-    /// The words of this session's earlier observations.
-    pub earlier: &'a [String],
-}
-
 /// The result of `filter`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Filtered {
     /// Items to write as observations, at most [`MAX_KEPT`].
     pub keep: Vec<Item>,
-    /// Items that say a live record again: the record's index and the node
-    /// of the first line cited. No observation is written for them.
-    pub restated: Vec<(usize, String)>,
+    /// How many of the shown lines were said again. No observation is written
+    /// for them.
+    pub restated: u32,
 }
 
-/// Drop what the card already holds: an item the model says restates a record,
+/// Drop what is already held: an item the model says restates one of `records`,
 /// or that is `similar` to one, is counted as said again; one that is the same
-/// as a line capture asked, or as an earlier observation of the session or of
+/// as an earlier observation of the session (`earlier`) or of
 /// this call, is dropped. Keeps at most [`MAX_KEPT`].
-pub fn filter(parsed: Parsed, records: &[Shown], held: &Held<'_>) -> Filtered {
+pub fn filter(parsed: Parsed, records: &[String], earlier: &[String]) -> Filtered {
     let mut out = Filtered::default();
+    let mut again = std::collections::BTreeSet::new();
     for mut it in parsed.items {
         // A contradiction shares most of its words with the record it
         // contradicts: only a restatement the model names is taken as one then.
         let similar = records.iter().position(|r| {
             it.contradicts.is_none()
-                && (cluster::similar(&r.text, &it.text)
-                    || crate::card::words::same(&r.text, &it.text))
+                && (cluster::similar(r, &it.text) || crate::card::words::same(r, &it.text))
         });
         // A named contradiction wins over a named restatement of the same item.
         if let Some(r) = it.restates.filter(|_| it.contradicts.is_none()).or(similar) {
-            if !out.restated.iter().any(|(i, _)| *i == r) {
-                out.restated.push((r, it.nodes[0].clone()));
-            }
+            again.insert(r);
             continue;
         }
-        let same = |t: &String| crate::card::words::same(t, &it.text);
-        if held.asked.iter().any(same)
-            || held.earlier.iter().any(|t| cluster::similar(t, &it.text))
+        if earlier.iter().any(|t| cluster::similar(t, &it.text))
             || out.keep.iter().any(|k| cluster::similar(&k.text, &it.text))
         {
             continue;
@@ -267,5 +239,6 @@ pub fn filter(parsed: Parsed, records: &[Shown], held: &Held<'_>) -> Filtered {
         it.contradicts = it.contradicts.filter(|&i| i < records.len());
         out.keep.push(it);
     }
+    out.restated = again.len() as u32;
     out
 }

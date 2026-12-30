@@ -1,8 +1,8 @@
 //! The owner card's live questions in the owner's DM (theseus-6f8t0, the
 //! owner's call O1). The core's `card_question` post goes to the owner's DM
 //! alone (`jev_post`), one message a question with one row of buttons:
-//! **Keep**, **Edit**, **Not this** for an add or a pattern, **Keep**,
-//! **Edit**, **End it** for a stale one (`card:<keep|edit|not|end>:<cdp id>`).
+//! **Keep**, **Edit**, **Not this** (`card:<keep|edit|not>:<cdp id>`; an old
+//! card may still show **End it**, `end`, which the core answers in words).
 //! A press is `card.answer` as the presser, with the place it came from, so
 //! the core judges it as it judges the CLI's: the owner, from a private place,
 //! and anyone else's is refused and told alone. **Edit** opens a modal with one
@@ -69,17 +69,13 @@ pub(crate) fn parse(custom_id: &str) -> Option<Press> {
     })
 }
 
-/// What the core's post is about: the proposal's id and what it asks.
-pub(crate) fn card_of(body: &Value) -> (String, String) {
-    let c = &body["card"];
-    (
-        c["ask"].as_str().unwrap_or("add").to_string(),
-        c["id"].as_str().unwrap_or("").to_string(),
-    )
+/// The proposal the core's post is about.
+pub(crate) fn card_of(body: &Value) -> String {
+    body["card"]["id"].as_str().unwrap_or("").to_string()
 }
 
-/// The question's buttons, in one row. A stale question's third is End it.
-pub(crate) fn buttons(ask: &str, id: &str) -> Vec<Component> {
+/// The question's buttons, in one row.
+pub(crate) fn buttons(id: &str) -> Vec<Component> {
     if !id_ok(id) {
         return vec![];
     }
@@ -95,16 +91,12 @@ pub(crate) fn buttons(ask: &str, id: &str) -> Vec<Component> {
             sku_id: None,
         })
     };
-    let last = match ask {
-        "stale" => b("end", "End it", ButtonStyle::Danger),
-        _ => b("not", "Not this", ButtonStyle::Secondary),
-    };
     vec![Component::ActionRow(ActionRow {
         id: None,
         components: vec![
             b("keep", "Keep", ButtonStyle::Success),
             b("edit", "Edit", ButtonStyle::Primary),
-            last,
+            b("not", "Not this", ButtonStyle::Secondary),
         ],
     })]
 }
@@ -113,10 +105,10 @@ pub(crate) fn buttons(ask: &str, id: &str) -> Vec<Component> {
 pub(crate) fn modal(id: &str, words: &str) -> Value {
     json!({"type": 9, "data": {
         "custom_id": format!("{MODAL}{id}"),
-        "title": "Your words for the card",
+        "title": "Your words for the line",
         "components": [{
             "type": 18,
-            "label": "The card says",
+            "label": "The line says",
             "component": {"type": 4, "custom_id": FIELD, "style": 1,
                           "required": true, "max_length": CARD_OBS_MAX_TEXT,
                           "value": words.chars().take(CARD_OBS_MAX_TEXT).collect::<String>()},
@@ -124,7 +116,7 @@ pub(crate) fn modal(id: &str, words: &str) -> Value {
     }})
 }
 
-/// The `card.answer` a press sends: `keep`, `decline` or `end` as it stands.
+/// The `card.answer` a press sends: `keep`, `decline` or an old card's `end` as it stands.
 /// Edit is a modal first.
 pub(crate) fn option_of(verb: &str) -> &'static str {
     match verb {
@@ -137,12 +129,12 @@ pub(crate) fn option_of(verb: &str) -> &'static str {
 
 /// What the presser hears of a counted answer.
 fn told(option: &str, r: &CardAnswerResult) -> String {
-    let words = r.proposal.kept_text.as_deref().unwrap_or(&r.proposal.text);
-    match option {
-        "keep" => format!("📌 Kept on your card: {words}"),
-        "edit" => format!("📌 Kept in your words: {words}"),
-        "decline" => "Not this: it will not be asked again.".to_string(),
-        _ => format!("↩️ Ended: {words} no longer holds."),
+    match (option, &r.kept) {
+        ("decline", _) | (_, None) => "Not this: it will not be asked again.".to_string(),
+        (_, Some(k)) => format!(
+            "📌 A line of your own instruction file now: {}",
+            k.line.trim_start_matches("- ")
+        ),
     }
 }
 
@@ -291,8 +283,8 @@ impl Shared {
 mod tests {
     use super::*;
 
-    fn row(ask: &str) -> Vec<(String, String)> {
-        buttons(ask, "cdp_00000001")
+    fn row() -> Vec<(String, String)> {
+        buttons("cdp_00000001")
             .iter()
             .flat_map(|r| match r {
                 Component::ActionRow(r) => r.components.clone(),
@@ -306,24 +298,17 @@ mod tests {
     }
 
     #[test]
-    fn add_and_pattern_show_not_this_and_stale_shows_end_it() {
-        for ask in ["add", "pattern"] {
-            let labels: Vec<String> = row(ask).into_iter().map(|(l, _)| l).collect();
-            assert_eq!(labels, ["Keep", "Edit", "Not this"], "{ask}");
-        }
-        let stale = row("stale");
-        let labels: Vec<&str> = stale.iter().map(|(l, _)| l.as_str()).collect();
-        assert_eq!(labels, ["Keep", "Edit", "End it"]);
-        let ids: Vec<&str> = stale.iter().map(|(_, c)| c.as_str()).collect();
+    fn a_question_shows_keep_edit_and_not_this() {
+        let row = row();
+        let of: Vec<(&str, &str)> = row.iter().map(|(l, c)| (l.as_str(), c.as_str())).collect();
         assert_eq!(
-            ids,
+            of,
             [
-                "card:keep:cdp_00000001",
-                "card:edit:cdp_00000001",
-                "card:end:cdp_00000001"
+                ("Keep", "card:keep:cdp_00000001"),
+                ("Edit", "card:edit:cdp_00000001"),
+                ("Not this", "card:not:cdp_00000001")
             ]
         );
-        assert!(row("add")[2].1.starts_with("card:not:"));
     }
 
     #[test]
@@ -348,7 +333,7 @@ mod tests {
         ] {
             assert!(parse(bad).is_none(), "{bad}");
         }
-        assert!(buttons("add", "std_1").is_empty());
+        assert!(buttons("std_1").is_empty());
     }
 
     #[test]
@@ -360,9 +345,9 @@ mod tests {
         assert_eq!(input["max_length"], 160);
         assert_eq!(m["data"]["custom_id"], "card:m:cdp_00000001");
         let body = json!({"kind": "card_question", "text": "t",
-            "card": {"id": "cdp_00000001", "ask": "stale"}});
-        assert_eq!(card_of(&body), ("stale".into(), "cdp_00000001".into()));
-        assert_eq!(card_of(&json!({})), ("add".into(), String::new()));
+            "card": {"id": "cdp_00000001", "ask": "add"}});
+        assert_eq!(card_of(&body), "cdp_00000001");
+        assert_eq!(card_of(&json!({})), "");
     }
 
     fn prop(id: &str, text: &str, expires_ms: u64) -> theseus_protocol::CardProposal {

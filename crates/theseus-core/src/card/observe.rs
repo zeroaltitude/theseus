@@ -22,15 +22,15 @@
 //!
 //! - **Which lines.** Only the owner's own human messages after the mark: a
 //!   node does not say whether a job sent it, so the inbound step marks the
-//!   nodes `turn.submit` noted as the owner's (`capture::expect`: not a job's
+//!   nodes `turn.submit` noted as the owner's (`owner_words`: not a job's
 //!   `opened_from`, not the MCP server's or an unnamed surface's, not a
 //!   prompt's, none with files). The mark is in memory, so after a restart
 //!   the earlier lines are not read rather than guessed at. At most
 //!   [`extract::MAX_LINES`] a call, the oldest first, and the mark moves only
 //!   as far as the last line read, so no line is passed unread.
 //! - **What is kept** is code's choice (`extract::parse`, `extract::filter`);
-//!   a line that says a live record again is counted like capture's
-//!   `standing.repeated` and writes no observation.
+//!   a line that says one of the owner's own instruction file again is counted
+//!   and writes no observation.
 //! - **One frame.** The observations, the moved mark, the day's spend and the
 //!   `card.observed` row are written together, so a crash between the call
 //!   and the frame loses the call and nothing else: the mark is unmoved and
@@ -46,10 +46,10 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Result};
 use theseus_kernel::micros_to_usd;
-use theseus_protocol::{CardObservation, StandingKind, CARD_OBSERVE_MARK_PREFIX};
+use theseus_protocol::{CardObservation, CARD_OBSERVE_MARK_PREFIX};
 use theseus_store::{blocking, kinds, NewRecord};
 
-use self::extract::{Held, OwnerLine, Shown};
+use self::extract::OwnerLine;
 use super::state::{self, State};
 use crate::fact::card::CardObserved;
 use crate::judge::exchange_end::{due, is_human, ExchangeEnd, Mark};
@@ -58,7 +58,6 @@ use crate::node::{Body, Node};
 use crate::rpc::Core;
 use crate::scrub::safe;
 use crate::session::SessionRecord;
-use crate::standing;
 
 pub mod extract;
 #[cfg(test)]
@@ -198,34 +197,6 @@ impl Core {
         Ok((target, provider, profile))
     }
 
-    /// The live fact and preference records, grouped by scope, the newest
-    /// [`extract::MAX_RECORDS`] of each.
-    fn observe_records(&self, now: u64) -> Result<Vec<Shown>> {
-        let all = self.runner.standing.all(&self.store)?;
-        let mut live = standing::live(&all, None, now);
-        live.retain(|r| matches!(r.kind, StandingKind::Fact | StandingKind::Preference));
-        live.sort_by_key(|r| (r.scope.words(), std::cmp::Reverse(r.since_ms), r.id.clone()));
-        let mut out: Vec<Shown> = Vec::new();
-        let mut in_scope = 0;
-        for r in live {
-            let scope = r.scope.words();
-            if out.last().is_none_or(|l| l.scope != scope) {
-                in_scope = 0;
-            }
-            in_scope += 1;
-            if in_scope > extract::MAX_RECORDS {
-                continue;
-            }
-            out.push(Shown {
-                id: r.id.clone(),
-                kind: r.kind.name(),
-                scope,
-                text: r.text.clone(),
-            });
-        }
-        Ok(out)
-    }
-
     /// One session's pass: read its owner lines past the mark, call, keep,
     /// and write the one frame. `purpose` is `live` (due points only) or
     /// `sweep` (any owner text past the mark, within [`SWEEP_WINDOW_MS`]).
@@ -276,7 +247,7 @@ impl Core {
         mark: NewRecord,
         now: u64,
     ) -> Result<Seen> {
-        let (records, held_texts, earlier) = blocking(|| self.observe_context(sid, now))?;
+        let (records, earlier) = blocking(|| self.observe_context(sid))?;
         let (r, cost) = match self.observe_ask(lines, &records, now).await? {
             Asked::Answer(r, cost) => (r, cost),
             Asked::Not(seen) => return Ok(seen),
@@ -290,14 +261,7 @@ impl Core {
         }
         .unwrap_or_default();
         let returned = parsed.returned;
-        let kept = extract::filter(
-            parsed,
-            &records,
-            &Held {
-                asked: &held_texts,
-                earlier: &earlier,
-            },
-        );
+        let kept = extract::filter(parsed, &records, &earlier);
         let observations: Vec<CardObservation> = kept
             .keep
             .iter()
@@ -308,20 +272,15 @@ impl Core {
                 kind: it.kind,
                 text: it.text.clone(),
                 at_ms: now,
-                contradicts: it.contradicts.map(|i| records[i].id.clone()),
+                contradicts: None,
                 state: Default::default(),
                 proposal: None,
             })
             .collect();
-        let said_again: Vec<(String, String)> = kept
-            .restated
-            .iter()
-            .map(|(i, node)| (records[*i].id.clone(), node.clone()))
-            .collect();
         let report = Report {
             returned,
             kept: observations.len() as u32,
-            restated: said_again.len() as u32,
+            restated: kept.restated,
             cost_usd: micros_to_usd(cost),
         };
         let f = CardObserved {
@@ -342,34 +301,32 @@ impl Core {
         frame.push(mark);
         frame.push(crate::fact::row(&f, Some(sid), None)?);
         let spend = Some((today.as_str(), report.cost_usd));
-        self.observe_frame(sid, frame, &said_again, spend, now)
-            .await?;
+        self.observe_frame(frame, spend).await?;
         self.rec(Some(sid)).announce(&f);
         Ok(Seen::Done(report))
     }
 
-    /// What the call is told besides the lines: the live records, the lines
-    /// capture holds, and this session's earlier observations.
-    fn observe_context(
-        &self,
-        sid: &str,
-        now: u64,
-    ) -> Result<(Vec<Shown>, Vec<String>, Vec<String>)> {
-        let records = self.observe_records(now)?;
-        let cap = self.runner.standing.capture.peek(&self.store)?;
-        let mut asked: Vec<String> = cap.asks.iter().map(|o| o.ask.text.clone()).collect();
-        asked.extend(cap.candidates.iter().map(|c| c.line.clone()));
+    /// What the call is told besides the lines: the lines of the owner's own
+    /// instruction file, and this session's earlier observations.
+    fn observe_context(&self, sid: &str) -> Result<(Vec<String>, Vec<String>)> {
+        let mut records = self.own_lines();
+        records.truncate(extract::MAX_RECORDS);
         let earlier: Vec<String> = state::observations(&self.store, None)?
             .into_iter()
             .filter(|o| o.session == sid)
             .map(|o| o.text)
             .collect();
-        Ok((records, asked, earlier))
+        Ok((records, earlier))
     }
 
     /// The model call: scrubbed, through the session's marks, reserved on the
     /// card's day line and the day ceiling first.
-    async fn observe_ask(&self, lines: &[OwnerLine], records: &[Shown], now: u64) -> Result<Asked> {
+    async fn observe_ask(
+        &self,
+        lines: &[OwnerLine],
+        records: &[String],
+        now: u64,
+    ) -> Result<Asked> {
         let (target, provider, _) = self.observe_model(lines.len() as u32).await?;
         let scrubber = self.tools.scrubber.clone();
         let how = self.runner.catalog.forcing(&target.model);
@@ -479,16 +436,11 @@ impl Core {
     }
 
     /// One frame, written between turns (the memory pass's writer handshake):
-    /// `frame`, the day's spend on the card's state when `spend` says, and a
-    /// said-again row for each record restated, with capture's count of it,
-    /// whose state rides the frame and is held once the frame is written.
+    /// `frame`, and the day's spend on the card's state when `spend` says.
     async fn observe_frame(
         &self,
-        sid: &str,
         mut frame: Vec<NewRecord>,
-        said_again: &[(String, String)],
         spend: Option<(&str, f64)>,
-        now: u64,
     ) -> Result<()> {
         let w = self.runner.pass.writing().await;
         let written = blocking(|| -> Result<()> {
@@ -497,23 +449,7 @@ impl Core {
                 st.spend(day, usd);
                 frame.push(st.record()?);
             }
-            for (record, node) in said_again {
-                let f = crate::fact::standing::StandingRepeated { record, node };
-                frame.push(crate::fact::row(&f, Some(sid), None)?);
-            }
-            if said_again.is_empty() {
-                self.store.append(&frame)?;
-                return Ok(());
-            }
-            let mut held = self.runner.standing.capture.lock(&self.store)?;
-            let mut next = (*held).clone();
-            for (record, _) in said_again {
-                next.repeats.entry(record.clone()).or_default().push(now);
-            }
-            next.trim(now);
-            frame.push(next.row()?);
             self.store.append(&frame)?;
-            held.set(next);
             Ok(())
         });
         drop(w);

@@ -1633,9 +1633,10 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # notes, USER-style files and decision_or_preference episodes, clusters the
 # near-duplicates, and asks a cheap model to state each cluster as one short
 # fact or preference about the owner, citing the episodes it rests on. Each is
-# a question the owner keeps, edits or drops (`theseus card`); nothing is added
+# a question the owner keeps, edits or drops (`theseus card`); a kept one is a
+# line of his own instruction file, <state_dir>/AGENTS.md. Nothing is added
 # by itself. A statement that
-# repeats a live standing record, or one already answered, is not asked again.
+# repeats a line of that file, or one already answered, is not asked again.
 # [card]
 # profile = "haiku"                       # a pin: the profile that states the clusters; unset: Jev chooses (US options only)
 # day_usd = 2.0                           # the job's spend a local day; 0 turns it off
@@ -1644,7 +1645,6 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # every_days = 7                          # the nightly run at most this often; 0: only `theseus card propose`
 # observe = true                          # live learning: what you say about your own setup, kept privately and asked about nightly; off also when day_usd = 0
 # live_per_night = 5                      # the most live questions one nightly pass proposes (0 to 50)
-# stale_per_night = 2                     # of those, the most "is this still true?" questions (0 to live_per_night)
 # pattern_sessions = 3                    # the conversations a preference must recur in before it is asked (2 to 20)
 # dm_per_day = 3                          # the most live questions posted to your DM a day (0 to 10; 0: the CLI only)
 
