@@ -1483,11 +1483,13 @@ fn warm_after_serving(core: &Arc<Core>) {
 /// When not even the record that the first start happened is written, the
 /// daemon says so in one line and serves on: nothing of the file is carried,
 /// and nothing in this run accepts it by itself.
-fn own_file_first_start(core: &Core) {
+fn own_file_first_start(core: &Arc<Core>) {
     if let Err(e) = core.own_file_after_serving() {
         tracing::error!(error = %e,
             "your own instruction file: this first start could not be recorded, so none of it is carried and this run accepts nothing by itself; `theseus own-file accept` accepts a version");
     }
+    // The standing records that were in force when they were retired, offered to him once as lines of that file.
+    core.standing_offer_after_serving();
 }
 
 /// The first of what runs once the socket answers: the ladder's warm read

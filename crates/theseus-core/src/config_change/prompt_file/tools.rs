@@ -168,8 +168,9 @@ pub fn propose(
         after: &after,
         reason: &reason,
         undoes: None,
+        preface: None,
     };
-    put_file(rt, tc, &core, correlation_id, ask)
+    put_file(tc, &core, correlation_id, ask)
 }
 
 #[derive(Debug, Deserialize)]

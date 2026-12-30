@@ -5,7 +5,7 @@
 
 use serde_json::json;
 use theseus_protocol::own_file::OwnFileState;
-use theseus_protocol::{LedgerKind, StandingScope};
+use theseus_protocol::{LedgerKind, StandingKind, StandingScope};
 use theseus_store::{kinds, NewRecord};
 
 use super::{own_path, put, resolve, text_of, tools, KIND};
@@ -40,6 +40,15 @@ pub fn line_of(text: &str) -> String {
         "- {}",
         text.split_whitespace().collect::<Vec<_>>().join(" ")
     )
+}
+
+/// The line a standing record's words become: a fact and a preference are about the owner, an order is the rule itself.
+pub fn line_for(kind: StandingKind, text: &str, scope: &StandingScope) -> String {
+    let about = match kind {
+        StandingKind::Order => "",
+        StandingKind::Preference | StandingKind::Fact => "About the owner: ",
+    };
+    line_of(&format!("{about}{text}{}", only_in(scope)))
 }
 
 /// The change a kept line made: none when the file already said it.

@@ -249,7 +249,7 @@ pub fn run(
         let core = w
             .core()
             .ok_or("Theseus is not ready to undo: try again in a moment")?;
-        return super::prompt_file::undo::run(rt, tc, &core, correlation_id, e, f, &reason);
+        return super::prompt_file::undo::run(tc, &core, correlation_id, e, f, &reason);
     }
     let planned = plan(&list, number, &base)?;
     let undoes = Some(&planned.undoes);

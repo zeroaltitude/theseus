@@ -13,11 +13,10 @@ use crate::config_change::history::Entry;
 use crate::config_change::undo::{Since, Undoes};
 use crate::config_copy::sha256;
 use crate::rpc::Core;
-use crate::toolrun::{ToolRuntime, TurnCtx};
+use crate::toolrun::TurnCtx;
 
 /// Plan and put the undo of change `e`, a prompt file's.
 pub fn run(
-    rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     core: &Core,
     correlation_id: &str,
@@ -73,7 +72,8 @@ pub fn run(
         before: &now,
         after: before,
         reason,
-        undoes: Some((&undoes, preface)),
+        undoes: Some(&undoes),
+        preface: Some(preface),
     };
-    put_file(rt, tc, core, correlation_id, ask)
+    put_file(tc, core, correlation_id, ask)
 }

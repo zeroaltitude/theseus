@@ -14,7 +14,7 @@ use crate::config_change::undo::Undoes;
 use crate::config_change::write::{self, Kept};
 use crate::project_context::own_file::Whose;
 use crate::rpc::Core;
-use crate::toolrun::{ToolRuntime, TurnCtx};
+use crate::toolrun::TurnCtx;
 
 /// What is asked.
 pub struct Ask<'a> {
@@ -24,8 +24,10 @@ pub struct Ask<'a> {
     /// The text it would become.
     pub after: &'a str,
     pub reason: &'a str,
-    /// An undo: what it undoes, and the card's lines about it.
-    pub undoes: Option<(&'a Undoes, String)>,
+    /// An undo: what it undoes.
+    pub undoes: Option<&'a Undoes>,
+    /// The daemon's own lines at the card's head: an undo's, an offer's.
+    pub preface: Option<String>,
 }
 
 /// Why `after` may not be the text of `named`, or `None`: nothing changes, it
@@ -72,24 +74,28 @@ pub fn held_base(core: &Core, as_these: &[(PathBuf, Whose)], before: &str) -> Op
         .or_else(|| held::base_refusal(store, files, &named, before))
 }
 
-/// Build the card, keep the two texts for it, and ask the owner.
-pub fn put_file(
-    rt: &ToolRuntime,
-    tc: &TurnCtx<'_>,
-    core: &Core,
-    correlation_id: &str,
-    a: Ask<'_>,
-) -> Result<(String, Value), String> {
+/// Who asks: a turn, or the daemon by itself (`offer.rs`).
+#[derive(Default)]
+pub struct By {
+    /// `asked_by`, as the question holds it.
+    pub asked_by: Value,
+    /// The turn read outside text since the owner's last message; and Theseus's own check says it steers.
+    pub outside: bool,
+    pub steered: bool,
+}
+
+/// The question of `a`: its two texts kept for the card, its card, and what the yes is held to; with the kept text's
+/// digest, and whether the changed lines are on the card whole.
+pub fn proposal(core: &Core, a: &Ask<'_>, by: By) -> Result<(Proposal, String, bool), String> {
     if let Some(why) = refusal(core, a.named, a.before, a.after) {
         return Err(why);
     }
     if let Some(why) = held_base(core, &core.carried_as(&a.named.path), a.before) {
         return Err(why);
     }
-    let w = &rt.config_change;
+    let w = &core.tools.config_change;
     let (before, after) = (shown::facts(a.before), shown::facts(a.after));
     let diff = shown::diff(a.before, a.after);
-    let (outside, steered) = crate::config_change::outside_text(tc);
     let path = a.named.path.display().to_string();
     let who = a.named.words();
     let (question, whole) = card::question(&card::Facts {
@@ -99,11 +105,11 @@ pub fn put_file(
         before: &before,
         after: &after,
         diff: &diff,
-        outside_text: outside || steered,
-        steered,
+        outside_text: by.outside || by.steered,
+        steered: by.steered,
         reason: a.reason,
-        preface: a.undoes.as_ref().map(|(_, p)| p.as_str()),
-        undoing: a.undoes.as_ref().map(|(u, _)| u.number),
+        preface: a.preface.as_deref(),
+        undoing: a.undoes.map(|u| u.number),
         own: a.named.is_own(),
     });
     let kept = |kind, text: &str| {
@@ -121,7 +127,7 @@ pub fn put_file(
                 &path,
                 diff.added,
                 diff.removed,
-                a.undoes.as_ref().map(|(u, _)| u.number),
+                a.undoes.map(|u| u.number),
                 a.named.is_own(),
             ),
             "kind": KIND,
@@ -135,20 +141,38 @@ pub fn put_file(
             "candidate_sha256": new_sha,
             "paths": Vec::<String>::new(),
             "restart": false,
-            "undoes": a.undoes.as_ref().map(|(u, _)| u.args()),
+            "undoes": a.undoes.map(Undoes::args),
             "needs_fresh_proof": false,
             "reason": a.reason,
-            "outside_text": outside || steered,
-            "asked_by": {
-                "session_id": tc.session_id,
-                "execution_id": tc.execution_id,
-                "turn_id": tc.turn_id,
-                "place": tc.outbox.target(tc.session_id),
-            },
+            "outside_text": by.outside || by.steered,
+            "asked_by": by.asked_by,
         }),
         resource: Some("prompt-file".into()),
         policy_context: json!({}),
     };
+    Ok((proposal, new_sha, whole))
+}
+
+/// Build the card, keep the two texts for it, and ask the owner.
+pub fn put_file(
+    tc: &TurnCtx<'_>,
+    core: &Core,
+    correlation_id: &str,
+    a: Ask<'_>,
+) -> Result<(String, Value), String> {
+    let (outside, steered) = crate::config_change::outside_text(tc);
+    let by = By {
+        asked_by: json!({
+            "session_id": tc.session_id,
+            "execution_id": tc.execution_id,
+            "turn_id": tc.turn_id,
+            "place": tc.outbox.target(tc.session_id),
+        }),
+        outside,
+        steered,
+    };
+    let (proposal, new_sha, whole) = proposal(core, &a, by)?;
+    let question = proposal.args["question"].as_str().unwrap_or_default();
     let reply = match a.named.is_own() {
         true => " (a reply to the card itself that says yes is one)",
         false => "",
@@ -164,6 +188,8 @@ pub fn put_file(
     crate::config_change::ask(tc, proposal, correlation_id, &said, Needs::Card)?;
     Ok((
         said,
-        json!({"file": path, "candidate": new_sha, "shown_whole": whole}),
+        json!({
+            "file": a.named.path.display().to_string(), "candidate": new_sha, "shown_whole": whole,
+        }),
     ))
 }

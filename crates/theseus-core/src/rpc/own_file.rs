@@ -345,8 +345,17 @@ impl Core {
         bail!(own_file::Unconfirmed)
     }
 
-    /// `theseus health`'s line about the file (`Look::health`).
+    /// `theseus health`'s line about the file (`Look::health`), and what waits to be added to it
+    /// (`prompt_file::offer`).
     pub(super) fn own_file_health(&self) -> Option<String> {
+        let own = self.own_file_line();
+        match (own, self.standing_offer_health()) {
+            (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn own_file_line(&self) -> Option<String> {
         Look::of(&self.cfg, &self.store, &self.runner.context_files).health(
             &self.store,
             theseus_protocol::now_unix_ms(),

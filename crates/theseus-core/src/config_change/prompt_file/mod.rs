@@ -37,6 +37,7 @@ pub mod accept;
 pub mod card;
 pub mod direct;
 pub mod history;
+pub mod offer;
 pub mod put;
 pub mod tools;
 pub mod undo;
@@ -277,5 +278,7 @@ mod tests_answer;
 mod tests_floor;
 #[cfg(test)]
 mod tests_held;
+#[cfg(test)]
+mod tests_offer;
 #[cfg(test)]
 mod tests_own;
