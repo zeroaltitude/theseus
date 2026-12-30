@@ -112,6 +112,14 @@ fn leftovers() -> Vec<String> {
 }
 
 pub(super) fn world(tweak: impl FnOnce(&mut crate::Config)) -> World {
+    world_with(tweak, None)
+}
+
+/// The same, whose model holds the request `gate` names.
+pub(super) fn world_with(
+    tweak: impl FnOnce(&mut crate::Config),
+    gate: Option<Arc<crate::provider::RequestGate>>,
+) -> World {
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("proj").canonicalize().unwrap_or_else(|_| {
         std::fs::create_dir_all(dir.path().join("proj")).unwrap();
@@ -120,7 +128,11 @@ pub(super) fn world(tweak: impl FnOnce(&mut crate::Config)) -> World {
     std::fs::write(work.join("lib.txt"), "greeting: alpha\n").unwrap();
     std::fs::write(work.join("check.sh"), "grep -q beta lib.txt\n").unwrap();
     let roots = vec![work.to_string_lossy().into_owned()];
-    let rig = crate::tests_recall::rig_with(MemoryMode::Off, |c| {
+    let model = crate::provider::FakeProvider {
+        gate,
+        ..Default::default()
+    };
+    let rig = crate::tests_recall::rig_on(model, MemoryMode::Off, |c| {
         c.tools.roots = roots;
         tweak(c);
     });
@@ -667,6 +679,29 @@ async fn a_restart_counts_what_the_replays_cost() {
         assert_eq!(restarted, live, "whole {whole}, fails {fails}");
         last = live;
     }
+}
+
+/// A call the replay's time ran out on may have been billed: it is in the replay's cost, and in the day's total, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_the_time_ran_out_on_is_in_the_replays_cost() {
+    let _clock = crate::test_support::pin_mid_period();
+    let _g = SERIAL.lock().await;
+    let gate = crate::provider::RequestGate::at(2);
+    let w = world_with(|c| c.route_bench.whole_seconds = 2, Some(gate.clone()));
+    let t = original(&w).await;
+    let before = crate::tests_day_ceiling::live_and_restarted(&w.rig.core).0;
+    let mut spent = 0;
+    let r = w
+        .rig
+        .core
+        .replay_turn_with(&params(&w, &t), "mint", Some(1_000_000), &mut spent, None)
+        .await
+        .unwrap();
+    assert_eq!(r.whole.unwrap().capped.as_deref(), Some("seconds"));
+    assert!(spent > 0, "the call in flight costs its worst case");
+    assert_eq!(theseus_kernel::usd_to_micros(r.cost_usd), spent);
+    let (live, restarted) = crate::tests_day_ceiling::live_and_restarted(&w.rig.core);
+    assert_eq!((live - before, restarted), (spent, live));
 }
 
 /// Each replay has a line of its own: a second one of the same turn that passes it is told as the first was.

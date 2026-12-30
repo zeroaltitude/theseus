@@ -230,6 +230,8 @@ impl Core {
             .runner
             .day_charge(run, need, "a replay")
             .map_err(|why| anyhow::anyhow!("{why}"))?;
+        // A caller's deadline may drop this call, which may have been billed.
+        *spent = need;
         let started_ms = theseus_protocol::now_unix_ms();
         let mut quiet = |_: crate::provider::Delta<'_>| {};
         let answered = provider.stream_message(request, &mut quiet).await;

@@ -314,6 +314,9 @@ impl Core {
             self.replay_stopped(run, cap_of(&called), (usd_cap, total, left));
             let (resp, cost) = match called {
                 Err(_) => {
+                    // The call in flight counts at its worst case, as the day has it.
+                    total += one;
+                    self.replay_over(run, left, (usd_line, usd_cap), total);
                     capped = Some("seconds".into());
                     break;
                 }
