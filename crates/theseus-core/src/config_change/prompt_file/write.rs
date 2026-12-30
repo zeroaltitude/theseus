@@ -60,8 +60,10 @@ impl Core {
             Kept::FileNew,
             args["candidate_sha256"].as_str().unwrap_or_default(),
         )?;
-        if let Some(why) =
-            put::refusal(self, &named, &now, &new).or_else(|| put::held_base(self, &named, &now))
+        // Once for this yes: what is checked is what is accepted.
+        let carried_as = self.carried_as(&named.path);
+        if let Some(why) = put::refusal(self, &named, &now, &new)
+            .or_else(|| put::held_base(self, &carried_as, &now))
         {
             return Err(format!("{why}, so nothing was written"));
         }
@@ -74,7 +76,6 @@ impl Core {
             Err(e) if named.is_own() && e.kind() == std::io::ErrorKind::NotFound => 0o600,
             Err(e) => return Err(format!("{shown} cannot be read: {e}")),
         };
-        let carried_as = self.carried_as(&named.path);
         write::atomic(&path, &new, Some(mode))
             .map_err(|e| format!("the file could not be written: {e}"))?;
         self.held_written(&carried_as, &new, by, via);

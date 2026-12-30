@@ -252,6 +252,33 @@ async fn a_link_that_leads_here_only_after_the_write_is_not_accepted() {
     assert!(look.differs(), "and the link's version waits for him");
 }
 
+/// A context file's link is pointed at this file while a yes runs: the yes
+/// accepts for what the file was carried as when it was checked, so the link's
+/// own accepted text stays.
+#[tokio::test]
+async fn a_link_pointed_here_during_a_yes_is_not_accepted() {
+    let mut link = std::path::PathBuf::new();
+    let r = rig_with(|cfg, state| {
+        link = state.join("RULES.md");
+        std::fs::write(state.join("OTHER.md"), "- The link's rule.\n").unwrap();
+        std::fs::write(state.join("AGENTS.md"), "- The old rule.\n").unwrap();
+        std::os::unix::fs::symlink(state.join("OTHER.md"), &link).unwrap();
+        cfg.context.files = vec![link.to_string_lossy().into_owned().into()];
+    });
+    let core = &r.core;
+    let path = std::fs::canonicalize(super::own_path(&core.cfg)).unwrap();
+    let checked = core.carried_as(&path);
+    assert_eq!(checked.len(), 1, "his own file alone: {checked:?}");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    assert_eq!(core.carried_as(&path).len(), 2, "the link leads here now");
+    std::fs::write(&path, RULE).unwrap();
+    assert_eq!(core.held_written(&checked, RULE, "the owner", "cli"), None);
+    let file = link.to_string_lossy().into_owned();
+    let look = core.own_file_look(Some(&file)).unwrap().0;
+    assert_eq!(look.accepted_text().as_deref(), Some("- The link's rule."));
+}
+
 /// A link where the file should be is never written through, and what the
 /// model leaves out or doubles is said.
 #[tokio::test]

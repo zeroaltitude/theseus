@@ -195,9 +195,9 @@ pub fn lines(
         .collect()
 }
 
-/// Why a change to the prompt file at `real` (canonical) may not be asked,
-/// or written, on the base `text`: a configured spelling resolves to it and
-/// `text` is not that spelling's accepted version, as the reader would read
+/// Why a change to a prompt file may not be asked, or written, on the base
+/// `text`: one of `spellings`, the configured ones that resolve to the file
+/// (`Core::carried_as`), has it as a context file and `text` is not that spelling's accepted version, as the reader would read
 /// it. None for a file no configured spelling names. A card shows the change
 /// from its base, so a base that is not the accepted version would let a yes
 /// accept what the card never showed as a change. A file whose accepted
@@ -205,14 +205,13 @@ pub fn lines(
 /// change to the part not carried would not be on the card, and a change
 /// before it could bring that part into what is carried.
 pub fn base_refusal(
-    cfg: &crate::config::Config,
     store: &crate::store::Store,
     files: &ContextFiles,
-    real: &Path,
+    spellings: &[PathBuf],
     text: &str,
 ) -> Option<String> {
-    spellings_of(cfg, real).into_iter().find_map(|spelling| {
-        let look = look(store, files, &spelling);
+    spellings.iter().find_map(|spelling| {
+        let look = look(store, files, spelling);
         let base = base_of(&look, text);
         if base.cut || look.size.is_some_and(|(_, cut)| cut) {
             return Some(format!(
@@ -220,7 +219,7 @@ pub fn base_refusal(
                  asked: change it yourself at your terminal, then accept it with `{}`",
                 spelling.display(),
                 crate::narrative::thousands(crate::context_files::MAX_BYTES as u64),
-                Whose::Context.accept(&spelling)
+                Whose::Context.accept(spelling)
             ));
         }
         let accepted = matches!(&look.accepted,
@@ -231,7 +230,7 @@ pub fn base_refusal(
                  what is on disk first (`{}` at your terminal shows the change and asks), or put \
                  back the text you accepted",
                 spelling.display(),
-                Whose::Context.accept(&spelling)
+                Whose::Context.accept(spelling)
             )
         })
     })

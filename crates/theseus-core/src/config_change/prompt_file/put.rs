@@ -2,6 +2,8 @@
 //! proposal (`tools.rs`) and an undo (`undo.rs`) come here and nowhere else, so
 //! an undo is held to everything a proposal is.
 
+use std::path::PathBuf;
+
 use serde_json::{json, Value};
 use theseus_kernel::Proposal;
 
@@ -10,6 +12,7 @@ use crate::config_change::proof_seam::Needs;
 use crate::config_change::shown;
 use crate::config_change::undo::Undoes;
 use crate::config_change::write::{self, Kept};
+use crate::project_context::own_file::Whose;
 use crate::rpc::Core;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -55,16 +58,18 @@ pub fn refusal(core: &Core, named: &Named, before: &str, after: &str) -> Option<
 /// (`held::base_refusal`). Asked at the proposal (and an undo's) and again at
 /// the yes.
 ///
-/// The owner's own instruction file is held to the same rule.
-pub fn held_base(core: &Core, named: &Named, before: &str) -> Option<String> {
+/// The owner's own instruction file is held to the same rule. `as_these` is
+/// what the file is carried as (`Core::carried_as`), read once by the caller:
+/// the yes accepts the text for exactly what is checked here.
+pub fn held_base(core: &Core, as_these: &[(PathBuf, Whose)], before: &str) -> Option<String> {
     use crate::project_context::held;
     let (cfg, store, files) = (&core.cfg, &core.store, &core.runner.context_files);
-    let own = || held::own_base_refusal(cfg, store, files, before);
-    named
-        .is_own()
-        .then(own)
+    let (own, named): (Vec<_>, Vec<_>) = as_these.iter().partition(|(_, w)| *w == Whose::Own);
+    let named: Vec<PathBuf> = named.into_iter().map(|(p, _)| p.clone()).collect();
+    (!own.is_empty())
+        .then(|| held::own_base_refusal(cfg, store, files, before))
         .flatten()
-        .or_else(|| held::base_refusal(cfg, store, files, &named.path, before))
+        .or_else(|| held::base_refusal(store, files, &named, before))
 }
 
 /// Build the card, keep the two texts for it, and ask the owner.
@@ -78,7 +83,7 @@ pub fn put_file(
     if let Some(why) = refusal(core, a.named, a.before, a.after) {
         return Err(why);
     }
-    if let Some(why) = held_base(core, a.named, a.before) {
+    if let Some(why) = held_base(core, &core.carried_as(&a.named.path), a.before) {
         return Err(why);
     }
     let w = &rt.config_change;
