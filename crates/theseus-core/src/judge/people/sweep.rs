@@ -148,7 +148,7 @@ impl Core {
         let swept_before = last.filter(|m| m.day == today).map_or(0.0, |m| m.spent_usd);
         let before = swept_before + self.people_sync_spent(&today)?;
         let cap_usd = self.runner.cfg.people.sweep_usd_per_day;
-        let cap = usd_to_micros((cap_usd - before).max(0.0));
+        let cap = usd_to_micros((self.runner.day_stop_usd(cap_usd) - before).max(0.0));
         // The merge of equal name keys needs no model, so it runs with the sweep
         // whatever the pack and the cap say (theseus-jrffh).
         if let Err(e) = theseus_store::blocking(|| self.people_same_merge()) {
@@ -209,6 +209,15 @@ impl Core {
         self.pass_plan(plan, "sweep", (cap, None), out).await
     }
 
+    /// Before a session: the owner hears of the day's line. `left` is what
+    /// was left under the stop when the run began, `run` what it spent since.
+    fn people_heads_up(&self, left: Micros, run: Micros, worst: Micros) {
+        let line = usd_to_micros(self.runner.cfg.people.sweep_usd_per_day);
+        let spent = self.runner.day_stop(line).saturating_sub(left) + run;
+        self.runner
+            .sweep_heads_up(SweepId::People, line, spent, worst);
+    }
+
     /// The due sessions, each passed under the cap, in order: the sweep's
     /// (`purpose` `sweep`) and the nightly sync's. A session whose worst case
     /// would pass what is left of `cap` is not begun, nor is any after it;
@@ -253,19 +262,14 @@ impl Core {
             let request = self.people_request(&target.model, &d.title, &d.lines);
             let est = crate::compiler::estimate(&request, price.bytes_per_token, None).tokens;
             let worst = price.reserve_micros(super::extract::MAX_TOKENS, est) + jev_projected();
-            // `cap` is what the day had left when the run began.
-            let day_cap = usd_to_micros(self.runner.cfg.people.sweep_usd_per_day);
-            self.runner.sweep_heads_up(
-                SweepId::People,
-                day_cap,
-                day_cap.saturating_sub(cap).saturating_add(out.spent),
-                worst,
-            );
+            self.people_heads_up(cap, out.spent, worst);
             if out.spent.saturating_add(worst) > cap {
                 // The owner is told once a day (theseus-3i6d1, D8): the figure
                 // is the day's spend before this run, this run's, and the
                 // worst case it would have added.
-                let limit_usd = self.runner.cfg.people.sweep_usd_per_day;
+                let limit_usd = self
+                    .runner
+                    .day_stop_usd(self.runner.cfg.people.sweep_usd_per_day);
                 self.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {

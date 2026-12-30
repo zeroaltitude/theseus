@@ -206,12 +206,14 @@ impl Core {
                 break;
             };
             let today = self.initiative_spent_today().saturating_add(spent);
-            if today.saturating_add(need) > line {
+            let after = today.saturating_add(need);
+            let stop = self.runner.day_stop(line);
+            if after > stop {
                 self.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D6,
-                        limit_usd: self.cfg.initiative.day_usd,
+                        limit_usd: micros_to_usd(stop),
                         spent_usd: micros_to_usd(today),
                         next_usd: micros_to_usd(need),
                         scope: &crate::rule_notice::today(),
@@ -220,6 +222,14 @@ impl Core {
                 );
                 break;
             }
+            self.outbox.notify_over(crate::rule_notice::Over {
+                what: "Today's writing of Theseus's own notes",
+                scope: &crate::rule_notice::today(),
+                key: "[initiative] day_usd",
+                line,
+                spent: after,
+                stop,
+            });
             let Ok(hold) = self.runner.day_hold(need, "initiative") else {
                 break;
             };

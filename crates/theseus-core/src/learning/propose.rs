@@ -727,19 +727,20 @@ impl Core {
         let spent = self.writer_spent_today(now);
         self.runner
             .sweep_heads_up(SweepId::LearnWriter, limit, spent, need);
-        if spent.saturating_add(need) > limit {
+        let stop = self.runner.day_stop(limit);
+        if spent.saturating_add(need) > stop {
             let why = format!(
                 "the writer would reserve {} with {} spent today, past [judge.learn] \
                  writer_limit_usd_per_day ({}); nothing was sent",
                 crate::narrative::dollars(need),
                 crate::narrative::dollars(spent),
-                crate::narrative::dollars(limit)
+                crate::narrative::dollars(stop)
             );
             self.outbox.notify_rule(
                 None,
                 crate::rule_notice::Notice {
                     rule: crate::rule_notice::Rule::D10,
-                    limit_usd: lc.writer_limit_usd_per_day,
+                    limit_usd: micros_to_usd(stop),
                     spent_usd: micros_to_usd(spent),
                     next_usd: micros_to_usd(need),
                     scope: &crate::rule_notice::today(),

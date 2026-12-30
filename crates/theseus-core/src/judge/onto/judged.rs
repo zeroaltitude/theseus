@@ -185,7 +185,9 @@ impl JudgeService {
         if need > left {
             // The owner is told once a day (theseus-3i6d1, D9).
             if let Some(core) = self.core() {
-                let limit_usd = core.cfg.ontology.sweep_usd_per_day;
+                let limit_usd = core
+                    .runner
+                    .day_stop_usd(core.cfg.ontology.sweep_usd_per_day);
                 core.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {
@@ -355,7 +357,7 @@ impl Core {
         offered.retain(|cluster, _| asked.contains_key(&format!("kind-name {cluster}")));
         same.retain(|(a, b)| asked.contains_key(&format!("kind {a} {b}")));
         let before = mark.spent_usd;
-        let cap = usd_to_micros((cap_usd - before).max(0.0));
+        let cap = usd_to_micros((self.runner.day_stop_usd(cap_usd) - before).max(0.0));
         Ok(Some(Run {
             core: self,
             now_ms,

@@ -14,6 +14,8 @@
 
 use serde_json::json;
 
+use theseus_kernel::Micros;
+
 use crate::outbox::Outbox;
 use crate::owner_note::Kind;
 
@@ -291,6 +293,71 @@ impl Rule {
             .iter()
             .find(|r| r.rule == self)
             .expect("every rule is in RULES")
+    }
+}
+
+/// Where a money line stops work: `times` it (`[kernel] spend_limit_hard_multiple`). Before that the owner is only told
+/// ([`Outbox::notify_over`]). 0 never stops; a line of 0 is the work off.
+pub fn stops_at(line: Micros, times: u64) -> Micros {
+    match (line, times) {
+        (0, _) => 0,
+        (_, 0) => u64::MAX,
+        _ => line.saturating_mul(times),
+    }
+}
+
+/// A line passed, and the work goes on.
+pub struct Over<'a> {
+    /// What passed it, in the owner's words: "today's self-improvement".
+    pub what: &'a str,
+    /// What it is told once for, with the multiple: a day, a branch.
+    pub scope: &'a str,
+    /// The setting that is the line.
+    pub key: &'a str,
+    pub line: Micros,
+    /// What is spent or set aside under it.
+    pub spent: Micros,
+    /// Where it stops ([`stops_at`]); `u64::MAX` never.
+    pub stop: Micros,
+}
+
+pub fn over_text(o: &Over<'_>, multiple: u64) -> String {
+    use crate::owner_note::{detailed, money, note};
+    let usd = |m: Micros| money(theseus_kernel::micros_to_usd(m));
+    let past = match multiple {
+        1 => "past".to_string(),
+        n => format!("{n} times"),
+    };
+    let then = match o.stop {
+        u64::MAX => "Nothing stops it by itself.".to_string(),
+        s => format!("It stops at {}.", usd(s)),
+    };
+    let said = note(
+        Kind::Fyi,
+        &format!("{} is {past} its {} line, and goes on", o.what, usd(o.line)),
+        &format!("{} is spent or set aside.", usd(o.spent)),
+        &then,
+    );
+    detailed(&said, &[&format!("`{}`", o.key)])
+}
+
+impl Outbox {
+    /// Tell the owner a line was passed: once at the line and once at each further multiple of it. Nothing under it.
+    pub fn notify_over(&self, o: Over<'_>) -> bool {
+        let Some(multiple) = o.spent.checked_div(o.line).filter(|m| *m >= 1) else {
+            return false;
+        };
+        if !self.first_over(&format!("over:{}:{}:{multiple}", o.key, o.scope)) {
+            return false;
+        }
+        let body = json!({"kind": "spend_ceiling", "text": over_text(&o, multiple), crate::outbox::ANNOUNCE_KEY: true});
+        match self.to_operator(None, body) {
+            Ok(_) => true,
+            Err(e) => {
+                tracing::warn!(key = o.key, error = %format!("{e:#}"), "a line's notice was not written");
+                false
+            }
+        }
     }
 }
 

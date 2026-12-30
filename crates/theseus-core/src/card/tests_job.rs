@@ -532,7 +532,7 @@ async fn the_days_spend_carries_across_runs() {
     assert!(st.total_usd > 0.0);
     let spent = st.day_usd;
     // The line is now just what was spent: nothing more fits.
-    st.day_usd = r.core.cfg.card.day_usd;
+    st.day_usd = r.core.cfg.card.day_usd * 10.0;
     r.core.store.put_meta(state::STATE_KEY, &st).unwrap();
     import(
         &r.core,

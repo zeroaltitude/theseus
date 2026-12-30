@@ -146,7 +146,7 @@ async fn a_cap_is_the_smaller_of_its_own_and_the_days_line_unless_given_leave() 
     let today = crate::judge::spend::local_day(theseus_protocol::now_unix_ms());
     let spent = Day {
         day: today.clone(),
-        spent_usd: super::DAY_USD - 0.02,
+        spent_usd: super::DAY_USD * 10.0 - 0.02,
         reserved: Vec::new(),
     };
     core.store.put_meta(DAY_KEY, &spent).unwrap();

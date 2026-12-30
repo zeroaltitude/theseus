@@ -223,6 +223,17 @@ impl ModelWriter {
             .map_or(need, |r| runner.priced(r, &target.model, need, started_ms));
         hold.settle(cost);
         purse.settle(&reserved, micros_to_usd(cost));
+        if let Ok(Some(day)) = self.0.store.get_meta::<super::Day>(super::DAY_KEY) {
+            let line = theseus_kernel::usd_to_micros(super::DAY_USD);
+            runner.outbox.notify_over(crate::rule_notice::Over {
+                what: "Today's summaries of your conversations",
+                scope: &day.day,
+                key: "ladder DAY_USD",
+                line,
+                spent: theseus_kernel::usd_to_micros(day.spent_usd),
+                stop: runner.day_stop(line),
+            });
+        }
         let mut out = Written {
             model: target.model.clone(),
             cost_usd: micros_to_usd(cost),

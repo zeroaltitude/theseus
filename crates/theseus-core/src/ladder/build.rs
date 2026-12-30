@@ -149,7 +149,8 @@ impl Core {
         }
         let since = blocking(|| super::new_mark(&self.store, &ex.place))?;
         let writer = ModelWriter(self.clone());
-        let purse = DayPurse::new(&self.store, None, false);
+        let purse = DayPurse::new(&self.store, None, false)
+            .stops_at(self.runner.cfg.kernel.spend_limit_hard_multiple);
         match did::write(&self.store, &writer, turn, &purse).await? {
             Outcome::Failed { why, .. } => tracing::info!(turn, %why, "ladder: no did line"),
             Outcome::NotEnded => return Ok(()),
@@ -221,7 +222,8 @@ impl Core {
                 todo.push(r);
             }
         }
-        let purse = DayPurse::new(&self.store, money.cap_usd, money.over_day_line);
+        let purse = DayPurse::new(&self.store, money.cap_usd, money.over_day_line)
+            .stops_at(self.runner.cfg.kernel.spend_limit_hard_multiple);
         b.day_left_usd = DayPurse::new(&self.store, None, false).left()?;
         let (w, floor) = (l.window.len(), self.cfg.context.sizes().here);
         let folds = match crate::view::fold::fold_due_over(w, floor) {

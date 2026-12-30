@@ -519,6 +519,11 @@ impl Outbox {
         self.rule_told.lock().unwrap().insert(key)
     }
 
+    /// True the first time a passed line is told under `key` in this run.
+    pub(crate) fn first_over(&self, key: &str) -> bool {
+        self.rule_told.lock().unwrap().insert(key.to_string())
+    }
+
     /// Whether a rule has spoken for a scope in this run.
     pub(crate) fn rule_told(&self, rule: crate::rule_notice::Rule, scope: &str) -> bool {
         let key = format!("{}:{scope}", rule.spec().id);

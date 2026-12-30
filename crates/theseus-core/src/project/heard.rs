@@ -553,9 +553,19 @@ impl Core {
         let need = (self.audit_reserve(&request)).ok_or(Not::Now("no_price"))?;
         let limit = usd_to_micros(self.cfg.tasks.notes_usd_per_day);
         let spent = self.notes_spent_today().map_err(unread)?;
-        if spent.saturating_add(need) > limit {
+        let after = spent.saturating_add(need);
+        let stop = self.runner.day_stop(limit);
+        if after > stop {
             return Err(Not::Now("no_money"));
         }
+        self.outbox.notify_over(crate::rule_notice::Over {
+            what: "Today's reading of your messages for tasks",
+            scope: &crate::rule_notice::today(),
+            key: "[tasks] notes_usd_per_day",
+            line: limit,
+            spent: after,
+            stop,
+        });
         let hold = self.runner.day_hold(need, "todo");
         let hold = hold.map_err(|_| Not::Now("no_money"))?;
         let started_ms = theseus_protocol::now_unix_ms();

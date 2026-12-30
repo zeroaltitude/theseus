@@ -458,7 +458,8 @@ impl Core {
         job: &Job<'_>,
         need: theseus_kernel::Micros,
     ) -> Result<theseus_kernel::Hold, String> {
-        let left = (job.cfg.day_usd - job.st.spent_on(&job.today)).max(0.0);
+        let stop = self.runner.day_stop_usd(job.cfg.day_usd);
+        let left = (stop - job.st.spent_on(&job.today)).max(0.0);
         self.runner.sweep_heads_up(
             SweepId::Card,
             theseus_kernel::usd_to_micros(job.cfg.day_usd),
@@ -470,8 +471,8 @@ impl Core {
                 None,
                 crate::rule_notice::Notice {
                     rule: crate::rule_notice::Rule::D16,
-                    limit_usd: job.cfg.day_usd,
-                    spent_usd: job.cfg.day_usd - left,
+                    limit_usd: stop,
+                    spent_usd: stop - left,
                     next_usd: micros_to_usd(need),
                     scope: &job.today,
                     ..crate::rule_notice::Notice::default()
@@ -480,7 +481,7 @@ impl Core {
             return Err(format!(
                 "budget: ${:.2} of [card] day_usd ${:.2} is left, under a call's worst case (${:.2})",
                 left,
-                job.cfg.day_usd,
+                stop,
                 micros_to_usd(need)
             ));
         }

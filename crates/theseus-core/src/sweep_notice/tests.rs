@@ -8,20 +8,32 @@ use crate::tests_judge::{kinds, rig_with};
 
 #[test]
 fn the_stages_are_quiet_near_and_stopped_and_a_cap_of_zero_is_off() {
-    assert_eq!(stage(1_000, 100, 100), Stage::Quiet);
-    assert_eq!(stage(1_000, 700, 100), Stage::Near, "at the near line");
+    assert_eq!(stage(1_000, 1, 100, 100), Stage::Quiet);
+    assert_eq!(stage(1_000, 1, 700, 100), Stage::Near, "at the near line");
     assert_eq!(
-        stage(1_000, 900, 100),
+        stage(1_000, 1, 900, 100),
         Stage::Near,
         "at the cap, not past it"
     );
-    assert_eq!(stage(1_000, 900, 101), Stage::Stopped);
+    assert_eq!(stage(1_000, 1, 900, 101), Stage::Stopped);
     assert_eq!(
-        stage(0, 5, 5),
+        stage(0, 1, 5, 5),
         Stage::Quiet,
         "a sweep that is off never stops"
     );
     assert_eq!(NEAR_PERCENT, 80);
+}
+
+/// The line only tells; the stop is ten times it (the owner: nothing stops
+/// on a budget before that).
+#[test]
+fn past_the_line_a_sweep_is_told_and_stops_only_at_ten_times() {
+    assert_eq!(stage(1_000, 10, 900, 101), Stage::Over);
+    assert_eq!(stage(1_000, 10, 7_000, 999), Stage::Over);
+    assert_eq!(stage(1_000, 10, 7_000, 1_000), Stage::Near);
+    assert_eq!(stage(1_000, 10, 9_000, 1_000), Stage::Near);
+    assert_eq!(stage(1_000, 10, 9_000, 1_001), Stage::Stopped);
+    assert_eq!(stage(1_000, 0, 9_000_000, 1), Stage::Over, "0 never stops");
 }
 
 /// The D7 cap's notice names what spends under it now, the dream's
@@ -100,7 +112,9 @@ fn rows(r: &crate::tests_judge::Rig, stage: &str) -> usize {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sweep_says_it_is_going_to_stop_once_and_that_it_stopped_once() {
     let jev = FakeJev::start().unwrap();
-    let r = rig_with(vec![], Some(&jev), |_| {});
+    let r = rig_with(vec![], Some(&jev), |c| {
+        c.kernel.spend_limit_hard_multiple = 1
+    });
     let run = &r.core.runner;
     run.sweep_heads_up(SweepId::Card, 1_000_000, 100_000, 10_000);
     assert_eq!(kinds(&r.core.store, "sweep.stopping").len(), 0, "quiet");
@@ -123,7 +137,9 @@ async fn a_sweep_says_it_is_going_to_stop_once_and_that_it_stopped_once() {
 async fn a_stop_is_told_once_by_the_sweep_or_else_by_its_rule() {
     for fails in [false, true] {
         let jev = FakeJev::start().unwrap();
-        let r = rig_with(vec![], Some(&jev), |_| {});
+        let r = rig_with(vec![], Some(&jev), |c| {
+            c.kernel.spend_limit_hard_multiple = 1
+        });
         crate::tests_day_ceiling::bind_dm(&r.core);
         let told = || {
             let posts = r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);

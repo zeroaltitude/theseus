@@ -462,7 +462,7 @@ async fn the_day_cap_counts_what_the_voiced_notes_spent() {
         id: "ini_earlier".into(),
         text: "Earlier.".into(),
         voiced: true,
-        cost_usd: 0.049,
+        cost_usd: 0.499,
         model: None,
         stop_reason: None,
         output_tokens: None,
@@ -804,7 +804,11 @@ async fn a_cut_off_answer_whose_retry_the_days_line_refuses_is_the_template() {
     // A line one micro past the retry's reservation: both fit alone, and the
     // cut call's cost plus the retry's does not.
     let line = theseus_judge::price::micros_to_usd(retry + 1);
-    let r = rig(Initiative::Chatty, |c| c.initiative.day_usd = line);
+    // At one times the line, so the line itself is the stop.
+    let r = rig(Initiative::Chatty, |c| {
+        c.initiative.day_usd = line;
+        c.kernel.spend_limit_hard_multiple = 1;
+    });
     *r.model.cut.lock().unwrap() = 1;
     let spoken = r.core.initiative_speak(&note_facts()).await;
     assert!(!spoken.voiced, "{spoken:?}");

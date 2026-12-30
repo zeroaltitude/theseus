@@ -104,11 +104,13 @@ impl SweepId {
 /// How near its stop a sweep is: what a notice says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
-    /// Under the near line: nothing to say.
+    /// Under the line: nothing to say.
     Quiet,
-    /// Reaching the near line: it is going to stop.
+    /// Past the line: it is told, and goes on.
+    Over,
+    /// Reaching the near line under the stop: it is going to stop.
     Near,
-    /// The next call would pass the cap: it has stopped.
+    /// The next call would pass the stop (`crate::rule_notice::stops_at`): it has stopped.
     Stopped,
 }
 
@@ -116,23 +118,28 @@ impl Stage {
     pub fn word(self) -> &'static str {
         match self {
             Stage::Quiet => "quiet",
+            Stage::Over => "over",
             Stage::Near => "near",
             Stage::Stopped => "stopped",
         }
     }
 }
 
-/// The stage of a sweep with `spent` today under `cap`, about to reserve
-/// `need`. A cap of 0 is the sweep off, never a stop.
-pub fn stage(cap: Micros, spent: Micros, need: Micros) -> Stage {
+/// The stage of a sweep with `spent` today under the line `cap`, which stops
+/// it at `times` that, about to reserve `need`. A cap of 0 is the sweep off,
+/// never a stop.
+pub fn stage(cap: Micros, times: u64, spent: Micros, need: Micros) -> Stage {
     if cap == 0 {
         return Stage::Quiet;
     }
+    let stop = crate::rule_notice::stops_at(cap, times);
     let after = spent.saturating_add(need);
-    if after > cap {
+    if after > stop {
         Stage::Stopped
-    } else if after.saturating_mul(100) >= cap.saturating_mul(NEAR_PERCENT) {
+    } else if after.saturating_mul(100) >= stop.saturating_mul(NEAR_PERCENT) && times > 0 {
         Stage::Near
+    } else if after >= cap {
+        Stage::Over
     } else {
         Stage::Quiet
     }
@@ -184,6 +191,9 @@ struct Mark {
     /// Whether he was told, or only the ledger, with no direct message bound.
     #[serde(default = "yes")]
     posted: bool,
+    /// For `over`: the highest multiple of the line said.
+    #[serde(default)]
+    multiple: u64,
 }
 
 fn yes() -> bool {
@@ -195,7 +205,8 @@ impl TurnRunner {
     /// (all in micros): says so once if it is going to stop, and once if it
     /// has. Quiet, and no frame, otherwise; never fails the sweep.
     pub fn sweep_heads_up(&self, id: SweepId, cap: Micros, spent: Micros, need: Micros) -> Stage {
-        let at = stage(cap, spent, need);
+        let times = self.cfg.kernel.spend_limit_hard_multiple;
+        let at = stage(cap, times, spent, need);
         if at == Stage::Quiet {
             return at;
         }
@@ -214,13 +225,29 @@ impl TurnRunner {
         };
         let told_by_its_rule = || its_rule.is_some_and(|r| self.outbox.rule_told(r.rule, &today));
         let said: Mark = self.store.get_meta(&key).ok().flatten().unwrap_or_default();
-        if said.day == today && said.stage >= at as u8 && (said.posted || !dm) {
+        let multiple = spent.saturating_add(need).checked_div(cap).unwrap_or(0);
+        let further = at == Stage::Over && said.stage == at as u8 && multiple > said.multiple;
+        if said.day == today && said.stage >= at as u8 && !further && (said.posted || !dm) {
             if said.posted {
                 the_rule_is_told();
             }
             return at;
         }
-        let text = words(s, at, cap, spent, need);
+        let stop = crate::rule_notice::stops_at(cap, times);
+        let text = match at {
+            Stage::Over => crate::rule_notice::over_text(
+                &crate::rule_notice::Over {
+                    what: &format!("Today's {}", s.does),
+                    scope: &today,
+                    key: s.key,
+                    line: cap,
+                    spent: spent.saturating_add(need),
+                    stop,
+                },
+                multiple,
+            ),
+            _ => words(s, at, stop, spent, need),
+        };
         let written = (|| -> anyhow::Result<()> {
             let mut frame = Vec::new();
             let post = match dm && !told_by_its_rule() {
@@ -237,7 +264,7 @@ impl TurnRunner {
                 row: s.row,
                 key: s.key,
                 stage: at.word(),
-                cap_micros: cap,
+                cap_micros: if at == Stage::Over { cap } else { stop },
                 spent_micros: spent,
                 needed_micros: need,
                 posted: post.is_some(),
@@ -251,6 +278,7 @@ impl TurnRunner {
                     day: today.clone(),
                     stage: at as u8,
                     posted: dm,
+                    multiple,
                 },
             )?);
             self.store.append(&frame)?;

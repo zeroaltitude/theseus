@@ -382,7 +382,8 @@ impl Core {
             ))));
         };
         let st = blocking(|| State::read(&self.store))?;
-        let left = (self.cfg.card.day_usd - st.spent_on(&spend::local_day(now))).max(0.0);
+        let stop = self.runner.day_stop_usd(self.cfg.card.day_usd);
+        let left = (stop - st.spent_on(&spend::local_day(now))).max(0.0);
         self.runner.sweep_heads_up(
             SweepId::Card,
             theseus_kernel::usd_to_micros(self.cfg.card.day_usd),

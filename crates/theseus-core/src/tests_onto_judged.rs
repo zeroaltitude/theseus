@@ -240,7 +240,7 @@ async fn the_judged_sweep_stops_at_its_day_cap() {
     // The day has spent all but a millionth of a dollar.
     let mark = Mark {
         day: today,
-        spent_usd: 1.0 - 1e-9,
+        spent_usd: 10.0 - 1e-9,
         ..Mark::default()
     };
     r.core.store.put_meta(MARK, &mark).unwrap();

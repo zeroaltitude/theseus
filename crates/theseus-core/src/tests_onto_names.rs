@@ -226,7 +226,7 @@ async fn the_sweeps_new_asks_stop_at_the_days_money() {
     let today = crate::judge::spend::local_day(fresh());
     let spent = Mark {
         day: today,
-        spent_usd: 1.0 - 1e-9,
+        spent_usd: 10.0 - 1e-9,
         ..Mark::default()
     };
     r.core.store.put_meta(MARK, &spent).unwrap();
