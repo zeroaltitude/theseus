@@ -85,13 +85,9 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a voice transcript's state is one utterance's text, the sentences it may echo and \
              its timing, which the record keeps only in the judgment's blob",
         ),
-        Builder::TaskWords
-        | Builder::Stuck
-        | Builder::Filing
-        | Builder::Help
-        | Builder::Private => Some(
-            "the operator's message and the task, a turn's last rounds, a new task and the open projects, one \
-             thing the owner mentioned, or a text about to be public, as they stood at that moment, are kept only in the judgment's blob",
+        Builder::TaskWords | Builder::Stuck | Builder::Filing | Builder::Help => Some(
+            "the operator's message and the task, a turn's last rounds, a new task and the open projects, or one \
+             thing the owner mentioned, as they stood at that moment, are kept only in the judgment's blob",
         ),
         Builder::SameThing
         | Builder::TwoThings
@@ -112,9 +108,9 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a DEFCON state is the signals open at that moment, which the record keeps only in the \
              judgment's blob",
         ),
-        Builder::AllowSaid => Some(
-            "an allow check's state is the operator's message and the call held at that moment, \
-             which the record keeps only in the judgment's blob",
+        Builder::AllowSaid | Builder::Private => Some(
+            "the operator's message and the call held, or a text about to be public, as they stood at that moment, \
+             are what the record keeps only in the judgment's blob",
         ),
         Builder::CallKind => Some(
             "a call kind's state is the call and the groups the owner had allowed in its \

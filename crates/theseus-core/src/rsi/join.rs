@@ -767,8 +767,6 @@ impl Core {
                     }
                     match run.review().await? {
                         Some(v) => (v, run.asked_fix()),
-                        // It waits for Jev, which is no reason to stop reviewing the rest.
-                        None if pass_parked(run.pass, b) => continue,
                         None => break,
                     }
                 }

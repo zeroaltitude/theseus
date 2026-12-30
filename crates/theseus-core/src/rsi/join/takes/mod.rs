@@ -1037,11 +1037,8 @@ fn words(
             facts.commits, t.url
         ));
     }
-    for p in &made.twice {
-        say(format!("Look twice at {}: {}", quoted(&p.place), p.why));
-    }
-    for l in &facts.look_twice {
-        say(format!("Look twice: {l}"));
+    for l in look_twice(facts, made) {
+        say(l);
     }
     if t.kind.pull() {
         for why in withheld {
@@ -1052,11 +1049,6 @@ fn words(
                 "You said yes to taking it before, and it came to nothing: {why}"
             ));
         }
-    }
-    if let Some(why) = &made.kept {
-        say(format!(
-            "Words to its writer were made ready and are not offered: {why}"
-        ));
     }
     lines.push(match made.read() {
         true => format!(
@@ -1069,6 +1061,18 @@ fn words(
     lines.extend(answers(offers, login));
     lines.extend(rest(others, unread));
     lines.join("\n")
+}
+
+/// What to look at twice, and why words to its writer are missing.
+fn look_twice(facts: &Facts, made: &Made) -> Vec<String> {
+    let places =
+        (made.twice.iter()).map(|p| format!("Look twice at {}: {}", quoted(&p.place), p.why));
+    let kept = (made.kept.iter())
+        .map(|why| format!("Words to its writer were made ready and are not offered: {why}"));
+    places
+        .chain(facts.look_twice.iter().map(|l| format!("Look twice: {l}")))
+        .chain(kept)
+        .collect()
 }
 
 /// What else is there: the others of today's list, and how many wait for a reader.

@@ -305,7 +305,12 @@ impl Run<'_> {
             Err(kept) => {
                 let mut c = self.change()?;
                 self.kept_back(&mut c, &kept)?;
-                Err(matches!(kept, Kept::Holds(_) | Kept::Private(_)).then_some("reject"))
+                Err(match kept {
+                    Kept::Holds(_) | Kept::Private(_) => Some("reject"),
+                    // No verdict: the pass goes on with the rest, and comes back to it.
+                    Kept::Waits(_) => Some("waits"),
+                    Kept::Unread(_) | Kept::Unsure(_) => None,
+                })
             }
         })
     }
