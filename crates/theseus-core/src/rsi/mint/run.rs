@@ -171,14 +171,19 @@ impl Core {
         }
     }
 
-    /// Ends once a mint's paid work may not go on, with why.
+    /// Ends once a mint's paid work may not go on, with why. Every poll reads
+    /// the switch (a cached one), so work polled after it in one `select!`
+    /// goes no step further once he halts; the interval wakes a waiting one.
     async fn mint_until_halted(&self) -> String {
-        loop {
-            if let Some(why) = self.mint_halted() {
-                return why;
+        let mut look = tokio::time::interval(std::time::Duration::from_millis(500));
+        std::future::poll_fn(|cx| {
+            while look.poll_tick(cx).is_ready() {}
+            match self.mint_halted() {
+                Some(why) => std::task::Poll::Ready(why),
+                None => std::task::Poll::Pending,
             }
-            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        }
+        })
+        .await
     }
 
     /// The writer's turn and then the validation: what a started mint item
@@ -334,6 +339,10 @@ impl Core {
             .ok_or_else(|| anyhow!("session {} is gone", s.session_id))?;
         let target = self.mint_writer_target(&session, pending).await?;
         let sink = crate::bus::EventSink::new(self.bus.clone(), &session.session_id, None);
+        // Choosing the model took its time.
+        if let Some(why) = self.mint_halted() {
+            bail!(why);
+        }
         let execution = session.execution_id.clone();
         let turn = self.runner.run(crate::turn::TurnRequest {
             session,
@@ -349,7 +358,7 @@ impl Core {
         });
         tokio::pin!(turn);
         let done = tokio::select! {
-            done = &mut turn => done,
+            biased;
             why = self.mint_until_halted() => {
                 // Both are driven: the turn ends on the stop, and books what it spent.
                 let stop = async {
@@ -358,10 +367,11 @@ impl Core {
                         None => Ok(()),
                     }
                 };
-                let (_, stopped) = tokio::join!(&mut turn, stop);
+                let (stopped, _) = tokio::join!(stop, &mut turn);
                 stopped?;
                 bail!(why)
             }
+            done = &mut turn => done,
         }?;
         Ok(done.output)
     }
@@ -620,8 +630,9 @@ impl Arms for CoreArms<'_> {
         let minted = (arm == Arm::B).then(|| self.minted.clone());
         // A halt ends the arm in the middle, and it counts at all it set aside.
         let r = tokio::select! {
-            r = self.core.replay_turn_with(&p, "mint", Some(left), &mut spent, minted) => r?,
+            biased;
             why = self.core.mint_until_halted() => bail!(why),
+            r = self.core.replay_turn_with(&p, "mint", Some(left), &mut spent, minted) => r?,
         };
         let whole = r.whole.context("a whole-turn replay carries its facts")?;
         Ok(ArmFacts {

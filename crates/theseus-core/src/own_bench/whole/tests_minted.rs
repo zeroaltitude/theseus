@@ -201,8 +201,7 @@ async fn a_halt_ends_the_ab_replay_and_no_further_call_is_made() {
         gate.reached().await;
         let owner = crate::approval::Answerer::from("the CLI");
         w.rig.core.self_halt(&Default::default(), &owner).unwrap();
-        // Past the switch's next look, the held answer comes.
-        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        // The held answer, which asks for a tool, comes at once.
         gate.open();
     };
     let (r, ()) = tokio::join!(ab(&w, &t), halt);
