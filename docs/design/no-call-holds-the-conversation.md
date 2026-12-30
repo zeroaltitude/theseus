@@ -37,7 +37,8 @@ answered with that; a self change is the same by its item, whoever asks.
 
 ## What can still keep a message waiting
 
-- **The model's own call.** It is never cut: a message sent meanwhile is read when it ends. In a day of ordinary conversations half
+- **The model's own call.** It is never cut: a message sent meanwhile is read when it ends. (The owner has his answer before that,
+  from a call beside the turn: [an answer at once](an-answer-at-once.md).) In a day of ordinary conversations half
   of the calls took under 7 s, nine of ten under 21 s, and the longest 73 s. A call with no bytes for a minute is ended by the
   provider's own timeout.
 - What comes before a call starts and after it ends, each with a bound of its own: a judgment (0.3 to 4 s), an edit's errors from a

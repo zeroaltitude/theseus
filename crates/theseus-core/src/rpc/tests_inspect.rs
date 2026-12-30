@@ -323,6 +323,38 @@ fn a_multi_loop_turn_comes_back_whole() {
     }
 }
 
+/// Answers given beside the turn (build 314) are of no loop: each is shown for itself, its cost counted, and the loops
+/// keep their own.
+#[test]
+fn answers_beside_a_turn_take_no_loops_place() {
+    let core = test_core("ok");
+    let (s, t) = build(&core, 3, 2);
+    let plain = inspect(&core, &s, &t);
+    let mut nodes = core.store.session_nodes(&s).unwrap().into_iter();
+    let (_, first) = nodes
+        .find(|(_, n)| matches!(n.body, Body::AssistantMessage { .. }))
+        .unwrap();
+    for id in ["msg_beside_1", "msg_beside_2"] {
+        let n = Node {
+            id: id.into(),
+            loop_index: None,
+            ..first.clone()
+        };
+        core.store.append(&[n.record().unwrap()]).unwrap();
+    }
+    let r = inspect(&core, &s, &t);
+    let ids: Vec<&str> = r.beside.iter().map(|a| a.node_id.as_str()).collect();
+    assert_eq!(ids, ["msg_beside_1", "msg_beside_2"]);
+    assert_eq!(r.totals.model_calls, plain.totals.model_calls + 2);
+    let answers = |r: &TurnInspectResult| -> Vec<Option<String>> {
+        let of = |l: &theseus_protocol::inspect::InspectLoop| {
+            l.answer.as_ref().map(|a| a.node_id.clone())
+        };
+        r.loops.iter().map(of).collect()
+    };
+    assert_eq!(answers(&r), answers(&plain));
+}
+
 /// Each loop of that turn: its compile, its answer with the thinking in full,
 /// its parallel calls with their results, and what its request added.
 #[test]

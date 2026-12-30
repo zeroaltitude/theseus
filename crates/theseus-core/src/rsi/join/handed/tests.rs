@@ -462,7 +462,7 @@ async fn what_cannot_go_on_is_refused_with_the_reason() {
     for (name, c, why) in [
         ("link", &link, "a link or another repository"),
         ("large", &large, "more than two megabytes"),
-        ("mail", &mail, "an e-mail address"),
+        ("mail", &mail, "in what is added to note.txt"),
     ] {
         let e = d.hands_in(d.file(name, c, &[])).await.unwrap_err();
         assert!(e.contains(why), "{why}: {e}");
@@ -506,6 +506,62 @@ async fn what_cannot_go_on_is_refused_with_the_reason() {
     assert!(kept.is_empty(), "nothing of a refused one is kept: {kept}");
 }
 
+/// The merge is made under this install's own name, which goes to main with it: it is judged with the branch, whoever made that.
+#[tokio::test]
+async fn who_makes_the_merge_is_judged_with_the_branch() {
+    let d = desk();
+    let c = d.builds("reef", &[("sails.txt", "slack\n")]);
+    let mail = |m: &str| git(&d.r.f.place.repo, &["config", "user.email", m]);
+    mail("wren@harbour.org");
+    let e = d.hands_in(d.file("reef", &c, &[])).await.unwrap_err();
+    assert!(
+        e.contains("Jev judged") && !e.contains("wren@harbour.org"),
+        "{e}"
+    );
+    assert!(cards(&d.r.core).is_empty());
+    mail("theseus@example.org");
+    d.hands_in(d.file("reef", &c, &[])).await.unwrap();
+    d.card();
+}
+
+/// Handed in while Jev cannot be asked, it is taken in and kept: the owner is told once and has no card. When Jev is there again his card
+/// comes by itself, or the branch is refused, with the reason in the list that its builder reads.
+#[tokio::test]
+async fn what_is_handed_in_while_jev_is_away_waits_and_goes_on_by_itself() {
+    use crate::judge::private::{Said, Silent};
+    use std::sync::{Arc, Mutex};
+    for (then, card) in [(Said::Clear, true), (Said::Private("work".into()), false)] {
+        let d = desk();
+        let says = Arc::new(Mutex::new(Err(Silent::Unreached)));
+        let now = says.clone();
+        let judge = move |_: &theseus_judge::builders::PrivateInput| now.lock().unwrap().clone();
+        d.r.core.runner.judge.private_with(Some(Arc::new(judge)));
+        let c = d.builds("reef", &[("sails.txt", "slack\n")]);
+        let words = d.hands_in(d.file("reef", &c, &[])).await.unwrap();
+        assert!(words.contains("Jev has not judged yet"), "{words}");
+        for _ in 0..2 {
+            d.pass().await;
+            assert!(cards(&d.r.core).is_empty());
+            assert_eq!(d.step(), Step::Open);
+        }
+        let told = d.r.posts().join("\n");
+        assert_eq!(told.matches("It waits for Jev").count(), 1, "{told}");
+        *says.lock().unwrap() = Ok(then);
+        d.pass().await;
+        assert_eq!(cards(&d.r.core).len(), usize::from(card));
+        match (card, d.step()) {
+            (true, Step::Asked(_)) => {}
+            (false, Step::Refused(why)) => {
+                assert!(
+                    why.contains("Jev judged that it reveals something private"),
+                    "{why}"
+                );
+            }
+            (_, step) => panic!("{step:?}"),
+        }
+    }
+}
+
 /// Main keeps every commit for good, so all of it is read: a line that only a merge brought and a later commit took out again, the
 /// branch's title, who made a commit, a file that is no text. And no message may claim to be an undo.
 #[tokio::test]
@@ -522,14 +578,14 @@ async fn everything_that_would_be_public_is_read_first() {
         assert_eq!(git(&d.at, &["ls-tree", "--name-only", &c, "note.txt"]), "");
         d.hands_in(d.file("evil", &c, &[])).await.unwrap_err()
     };
-    assert!(e.contains("an e-mail address"), "{e}");
+    assert!(e.contains("Jev judged"), "{e}");
     let c = d.builds("plain", &[("sails.txt", "slack\n")]);
     let titled = SelfHandInParams {
         title: "Trim the sails of wren@harbour.org".into(),
         ..d.file("plain", &c, &[])
     };
     let e = d.hands_in(titled).await.unwrap_err();
-    assert!(e.contains("an e-mail address"), "{e}");
+    assert!(e.contains("Jev judged"), "{e}");
     let undo = format!(
         "{} {}",
         crate::rsi::revert::UNDOES,
@@ -565,7 +621,7 @@ async fn everything_that_would_be_public_is_read_first() {
     );
     let c = git(&d.at, &["rev-parse", "HEAD"]);
     let e = d.hands_in(d.file("who", &c, &[])).await.unwrap_err();
-    assert!(e.contains("an e-mail address"), "{e}");
+    assert!(e.contains("Jev judged"), "{e}");
     assert!(cards(&d.r.core).is_empty());
 }
 

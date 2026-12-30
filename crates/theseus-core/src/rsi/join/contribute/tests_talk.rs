@@ -227,6 +227,36 @@ async fn a_question_of_the_projects_people_is_answered_on_his_yes() {
     assert!(u.p.cards().is_empty());
 }
 
+/// An answer that Jev could not judge is shown to him with that word, and his yes sends nothing until Jev has cleared it.
+#[tokio::test]
+async fn an_answer_that_waits_for_jev_is_sent_only_once_he_cleared_it() {
+    use crate::judge::private::{Said, Silent};
+    let u = up(false, |_| {}).await;
+    let judge = &u.p.r.core.runner.judge;
+    judge.private_with(Some(Arc::new(|_| Err(Silent::Late))));
+    u.p.hub.says(PULL, "keeper", "OWNER", "Is it fast?");
+    u.reads.say("answer", "It reads one file.");
+    u.looks().await;
+    let c = u.p.card("answer");
+    assert!(c.reason.contains("Jev has not judged yet"), "{}", c.reason);
+    u.p.answer("answer", true);
+    u.passes().await;
+    assert!(u.comments().is_empty(), "not before he has");
+    judge.private_with(Some(Arc::new(|_| Ok(Said::Unsure))));
+    u.passes().await;
+    assert!(u.comments().is_empty(), "nor when he is not sure");
+    assert!(u.p.told().contains("Jev is not sure"), "{}", u.p.told());
+
+    judge.private_with(Some(Arc::new(|_| Err(Silent::Late))));
+    u.p.hub.says(PULL, "keeper", "OWNER", "And safe?");
+    u.reads.say("answer", "It writes nothing.");
+    u.looks().await;
+    u.p.answer("answer", true);
+    judge.private_with(Some(Arc::new(|_| Ok(Said::Clear))));
+    u.passes().await;
+    assert_eq!(u.comments().len(), 1);
+}
+
 /// "Always" on an answer's card is for answers alone; and what holds something of his own is said by its kind, never sent.
 #[tokio::test]
 async fn always_answers_the_next_one_and_never_with_something_of_his_own() {
@@ -255,7 +285,7 @@ async fn always_answers_the_next_one_and_never_with_something_of_his_own() {
     assert_eq!(u.comments().len(), 2, "not sent");
     let told = u.p.told();
     assert!(
-        told.contains("is not sent: it holds something of yours: your id"),
+        told.contains("is not sent: Jev judged that it reveals something private"),
         "{told}"
     );
     assert!(!told.contains(&OWNER.to_string()));

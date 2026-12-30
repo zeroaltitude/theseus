@@ -454,6 +454,23 @@ pub(crate) fn judged_by(c: &mut crate::Config, jev: &theseus_judge::fake::FakeJe
     }
 }
 
+/// A stand-in for Jev on what may be public: whatever holds the owner's made-up id, or a made-up friend's address, reveals where
+/// somebody is; anything else is clear. A test of the question itself takes it away again (`JudgeService::private_with`).
+pub(crate) fn private_by_id(core: &crate::rpc::Core) {
+    use crate::judge::private::Said;
+    let his = crate::rsi::join::tests_publish::OWNER.to_string();
+    let judge = move |i: &theseus_judge::builders::PrivateInput| {
+        let private = |t: &str| t.contains(&his) || t.contains("wren@harbour.org");
+        Ok(match i.leaving.iter().any(|p| private(&p.text)) {
+            true => Said::Private("whereabouts".into()),
+            false => Said::Clear,
+        })
+    };
+    core.runner
+        .judge
+        .private_with(Some(std::sync::Arc::new(judge)));
+}
+
 /// `core`'s ladder read, and its stops waiting for the stand-in judge however slow the host is.
 pub(crate) fn patient(core: &crate::rpc::Core) {
     crate::tests_judge::warm(core);

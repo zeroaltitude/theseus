@@ -1034,8 +1034,9 @@ impl Lane {
             // A content label (theseus-9ymz0): the one message the locked DM flow gains.
             k @ ("content_label" | "content_flag") => self.content_label_post(k, &body, corr).await,
             "report" => self.report_post(&body, corr).await,
-            // Another profile's answer to a call of the turn (issue 28), before its reply.
-            "subagent" => self.subagent_post(&body).await,
+            // What a turn posts beside its own reply: an answer to a message sent into it (build 314), and another
+            // profile's answer to a call of it (issue 28).
+            k @ ("answer" | "subagent") => self.beside_post(k, &body, corr).await,
             "offer" => Ok(self.offer_post(&body)),
             // A hands group's one line (step 40 part 2): under its group's
             // key, so each new state of it edits the one message.

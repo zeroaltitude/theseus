@@ -71,6 +71,8 @@ pub const FILING_VERSION: u32 = 1;
 pub const TASK_WORDS_VERSION: u32 = 1;
 /// `stuck.v1`'s builder (module `stuck`, issue 174).
 pub const STUCK_VERSION: u32 = 1;
+/// `private.v1`'s builder (module `private`).
+pub const PRIVATE_VERSION: u32 = 1;
 /// `help.v1`'s builder (module `help`, issue 167).
 pub const HELP_VERSION: u32 = 1;
 
@@ -512,6 +514,8 @@ pub enum Input {
     TaskWords(TaskWordsInput),
     /// `stuck.v1`'s (issue 174): a turn's last rounds with no check passed.
     Stuck(StuckInput),
+    /// `private.v1`'s: a piece of what is about to be public, and the names known in it.
+    Private(PrivateInput),
     /// `help.v1`'s (issue 167): one thing the owner mentioned, and what may be done about it.
     Help(HelpInput),
     /// `allow_said.v1`'s (chat-acts-are-tools, S43-1): the operator's latest
@@ -582,6 +586,7 @@ impl Input {
             Input::Filing(_) => Builder::Filing,
             Input::TaskWords(_) => Builder::TaskWords,
             Input::Stuck(_) => Builder::Stuck,
+            Input::Private(_) => Builder::Private,
             Input::Help(_) => Builder::Help,
             Input::Delay(_) => Builder::Delay,
             Input::Defcon(_) => Builder::Defcon,
@@ -616,6 +621,7 @@ impl Input {
             Builder::Filing => Input::Filing(serde_json::from_str(json)?),
             Builder::TaskWords => Input::TaskWords(serde_json::from_str(json)?),
             Builder::Stuck => Input::Stuck(serde_json::from_str(json)?),
+            Builder::Private => Input::Private(serde_json::from_str(json)?),
             Builder::Help => Input::Help(serde_json::from_str(json)?),
             Builder::AllowSaid => Input::AllowSaid(serde_json::from_str(json)?),
             Builder::CallKind => Input::CallKind(serde_json::from_str(json)?),
@@ -682,6 +688,7 @@ pub fn prepare(pack: &Pack, input: &Input, scrub: &dyn Scrub) -> Result<Prepared
         Input::Filing(i) => filing::filing(i, cap, scrub),
         Input::TaskWords(i) => task_words::task_words(i, cap, scrub),
         Input::Stuck(i) => stuck::stuck(i, cap, scrub),
+        Input::Private(i) => private::private(i, cap, scrub),
         Input::Help(i) => help::help(i, cap, scrub),
         Input::AllowSaid(i) => allow_said::allow_said(i, cap, scrub),
         Input::CallKind(i) => call_kind::call_kind(i, cap, scrub),
@@ -919,6 +926,7 @@ mod help;
 mod memory;
 mod people;
 pub mod precedence;
+mod private;
 mod rerank;
 mod security2;
 mod stuck;
@@ -943,6 +951,7 @@ pub use heard::{HeardInput, HeardOverlap, SAID};
 pub use help::{HelpInput, HelpOption, HELP_KINDS};
 pub use memory::{AttributionInput, MemoryInput, NoteInput, NOTES};
 pub use people::{HeldPerson, PeopleInput, PeopleSeenInput, PersonCandidate, PEOPLE, SEEN};
+pub use private::{private_whole, PrivateInput, PrivateName, PrivatePart, PRIVATE_PIECE};
 pub use rerank::{RerankInput, RerankNote, NOTE_CHARS, RERANK_NOTES};
 pub use stuck::{StuckInput, StuckRound, STUCK_ROUNDS};
 pub use sweep::{

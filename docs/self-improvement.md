@@ -23,8 +23,12 @@ what was wrong and what changed, how it was checked, and which model read it, an
 
 **What is never sent, whatever you said:**
 
-- a change that holds a secret, or anything of your own: names, ids, e-mail addresses, your home folder, your machine's
-  name, or eight words in a row from the conversation it came from. You are told what kind of thing it is and where;
+- a change that holds one of your secrets;
+- a change that Jev, the judge, says reveals something private about you, another person or an organization: somebody's health, family,
+  money or work, where somebody is, what a company has not published. He is asked about all of it, in whatever words it stands. A
+  name, an address or words you once wrote are no reason by themselves. You are told what kind of thing it is and where, and that
+  it was Jev who refused it. When he is not sure, it is not sent either: Theseus writes it again, and you are told. When he cannot be asked, it waits: nothing is sent
+  without his answer. He can be wrong, so read the card;
 - a change that the project says it does not take: its list is in [CONTRIBUTING.md](../CONTRIBUTING.md), and your Theseus reads it there
   before it sends (the guarded parts, its approvals, budgets and checks among them, and new packages). You may still use
   it here, by your own press in your private chat;
@@ -39,7 +43,7 @@ the project's checks. You get what was said in a sentence, and what should follo
   shows the whole change. A yes puts it on the same pull request as one more commit;
 - the rest is yours to answer, and Theseus says so.
 
-What strangers write there starts nothing. An answer that holds something of your own, by the check above, is not sent.
+What strangers write there starts nothing. An answer goes by the same two checks: your secrets, and Jev.
 
 **Two do not mend one thing.** Before Theseus builds a fix it asks whether the root has it: on its main already, in an open pull
 request, or in one that was declined. Then you are told which, and nothing is built; `theseus self retry ITEM` builds it all the

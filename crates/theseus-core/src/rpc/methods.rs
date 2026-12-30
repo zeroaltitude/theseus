@@ -1613,6 +1613,7 @@ impl Core {
         // what was asked for, else its tool calls back to the call's.
         let page = self.history_page(&p.session_id, p.n, p.after, p.before)?;
         let whole = p.n.is_none() && p.after.is_none() && p.before.is_none();
+        let newest = p.after.is_none() && p.before.is_none();
         let cards = if whole || mine.is_empty() {
             None
         } else {
@@ -1622,6 +1623,12 @@ impl Core {
         // page's cursors were taken from the page as read (history-pages, theseus-xo0m).
         let mut page = page;
         page.nodes = crate::import::shown(&self.store, std::mem::take(&mut page.nodes))?;
+        // What he was answered beside a turn that has not written it yet (build 314).
+        if newest {
+            for (at, a) in crate::answered::of(&self.store, &p.session_id)? {
+                page.nodes.extend([(at, a.message), (at, a.answer)]);
+            }
+        }
         let known = cards.as_deref().unwrap_or(&page.nodes);
         let asks = self.pending_by_execution(&mine, Some((&p.session_id, known)));
         let cites = self.page_cites(&p.session_id, &page.nodes)?;

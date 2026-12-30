@@ -429,6 +429,9 @@ pub struct EventSink {
     /// The ids of the surface's messages this submission is made of
     /// (`crate::taken`), marked as taken in the frame of the node it becomes.
     pub messages: Vec<String>,
+    /// What this submission is answered with while a turn that runs works on
+    /// (`crate::at_once`), if it finds one.
+    pub at_once: Arc<crate::at_once::AtOnce>,
 }
 
 impl EventSink {
@@ -443,6 +446,7 @@ impl EventSink {
             agent: None,
             arrival: None,
             messages: Vec::new(),
+            at_once: Arc::default(),
         }
     }
 

@@ -122,6 +122,7 @@ fn rig_launching(
         parts.launcher = l;
     }
     let core = Core::build(parts).unwrap();
+    crate::test_support::private_by_id(&core);
     core.tools.self_pr.set_env(hermetic());
     let cli = Answerer::from("the CLI");
     core.self_resume(&SelfResumeParams::default(), &cli)

@@ -1605,6 +1605,11 @@ mod tests {
                 "the owner's message note (issue 84): its whole point is that the owner reads the answer",
             ),
             (
+                "turn/beside_step.rs",
+                "neither",
+                "the call that answers the owner beside his turn (build 314): its answer is what he reads",
+            ),
+            (
                 "turn/clock_step.rs",
                 "neither",
                 "states a fact (the clock), not an instruction",

@@ -226,12 +226,13 @@ pub fn ends() -> String {
     let phases = ["gate", "keel", "sign", "push", PHASE, "", "conflict"];
     let mut all = vec![End::In("(the commit)".into()).line()];
     all.extend(phases.map(|p| End::stopped(p, p == "conflict").line()));
-    all.extend([REPLACED, ASKED_AGAIN, NOT_TAKEN].map(|why| End::Out(why).line()));
+    all.extend([REPLACED, ASKED_AGAIN, NOT_TAKEN, KEPT_BACK].map(|why| End::Out(why).line()));
     all.iter().map(|l| format!("- {l}\n")).collect()
 }
 
 pub const REPLACED: &str = "the change was made again, and a new pull request takes its place";
 pub const NOT_TAKEN: &str = "the project does not take such a change as it is";
+pub const KEPT_BACK: &str = "it is held back by the Theseus that made it";
 pub const ASKED_AGAIN: &str = "what it would do changed, and the maintainer is asked again";
 
 /// What became of `c`, as the ledger and the book say; none while it is on its way.

@@ -363,6 +363,7 @@ facts![
     turn::TurnEndNoted<'static>,
     progress::TurnProgress<'static>,
     steer::TurnSteered<'static>,
+    steer::AnsweredBeside<'static>,
     fan_out::FanOutCue<'static>,
     fan_out::TaskWaitStarted<'static>,
     fan_out::TaskWaitEnded<'static>,

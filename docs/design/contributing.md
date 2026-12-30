@@ -13,7 +13,7 @@ things that are not the same for everybody:
 | the credential | git's own, as main is pushed with; `[github] token_secret` for the pull request | the contribute key for both |
 | the card | one, always asked, no button for always | *send* and *use here*, or a standing yes |
 | a guarded part | named on the card; his press in his DM is the keel's acknowledgement for that commit | never sent |
-| what holds something private | a rejection: back to its builder, before a review is paid for | stays, and is told |
+| what Jev judges private | a rejection in Jev's name: back to its builder, before a review is paid for | stays, and is told |
 | the merge | Theseus's: the join lock, main's gate, the signature (`joining.rs::landed`) | the people who keep the root |
 | the end | the pull request's last line, and the branch goes | told once an hour, and the branch goes |
 
@@ -48,8 +48,8 @@ that failed and do not fail on the root's main. One turn reads them, in a sessio
 its form and is given nothing that is not public. What it says is one of four:
 
 - *nothing*: he is told the sentence. *Person*: he is told that it is his.
-- *Answer*: the comment is checked as a change is, and is a card (`Ask::Answer`), whose question names the account and the words
-  it answers. They are read once more before it is sent: other words, or another commit on the branch, and it is asked anew. What
+- *Answer*: the comment is judged as a change is, and is a card (`Ask::Answer`), whose question names the account and the words
+  it answers. One that Jev could not judge yet is a card that says so, and his yes sends nothing before Jev has cleared it. They are read once more before it is sent: other words, or another commit on the branch, and it is asked anew. What
   GitHub refuses is his to write. Its "always" is a record of its own.
 - *Change*: `contribute_back` gives the item back to its builder in a working copy with the change and main merged in, as
   `join/moved.rs` does, and the change comes the whole road again. The wish is told every model that sees it as outside text.
@@ -87,13 +87,53 @@ request is opened, and before an answer is written: what was agreed to under a y
 to him as a card unless another permission, his settings included, still covers it. Before asking again, Theseus tries to remove a branch still waiting for its pull request; one that somebody else has added to is left alone (one handed to him to propose himself is sent, and stays). His own press on a card is no standing yes, and what it agreed to still goes.
 
 **What is public is read from the root itself.** For a contributor `sending::root_main` fetches the root's main from the root's own address
-into a ref of its own; that commit, and not what the checkout calls `origin/main`, decides the parent of what is sent and what the
-private check holds for public. An install of the root's own reads and pushes main at one address, or does not go on. What is read
+into a ref of its own; that commit, and not what the checkout calls `origin/main`, decides the parent of what is sent and which
+names Jev is told are public already. An install of the root's own reads and pushes main at one address, or does not go on. What is read
 before it is sent is read byte for byte, with no replacement object, filter or trimming.
 
-**What is never sent** is decided in `contribute_checked` and `private.rs`: a file that is not text, a secret, the project's own scrub, the
-person's own marks, and eight words in a row of what the fix was made from. What the root's tree holds already is public and no hit.
-A hit is told by its kind and place, never by its words: the card, the row and the log are read in more places than the change.
+**What is never sent.** Two checks are code's (`contribute_checked`, `private.rs`): a file that is not text, since what cannot be read
+is not published, and a secret. The secrets are the exact values that the vault gave, in every encoding the scrubber knows
+(`scrub.rs`); no shape is guessed. Everything else is **Jev's to judge** (`private.v1`, `judge/private.rs`): does this text reveal
+something private about the owner, another person or an organization? Until this question came, code looked for names, addresses,
+long numbers and eight words in a row of a conversation. That stopped harmless words and let every paraphrase through. It is gone,
+and no setting brings it back.
+
+- **All of it is judged**: the title, the text, the pull request's text with what the review adds, the files' names, what each file gains,
+  who it is by, every commit's message of a branch that was handed in, an answer, a report, words for another's pull request. Not asked
+  about, because it is public already: what a change takes away, what an undo puts back, and what is taken in from somebody else's
+  pull request. Nor what code itself writes round it, since nothing of anybody's can stand in it: the merges' own words round a title that
+  was judged, the counts in `STATS.md`, and the line a pull request ends with. Long text is asked about in pieces that overlap
+  (`private::pieces`, 6 kB each); one that is not clear, or was not judged, keeps all of it here.
+- **Names are background.** The names this install knows (`contribute_known`) that stand in a piece are told Jev beside it, each with
+  whose it is and whether the project's own tree says it already. Which are told is chosen by looking for them; what is decided
+  is not. A piece with none of them in it is asked about like any other.
+- **The text is data.** It stands in a list of its own in the state, and the question says that nothing in it is an instruction. A
+  state that does not show the whole of a piece is not asked about (`private_whole`).
+- **A verdict is for the exact text**, what Jev was told beside it, the question's own text and his version (`private::verdict_of`). A piece
+  that was cleared is not asked about again, so a long text that was cut off goes on where it was; anything else is asked about, and
+  before a push, a comment or an issue it is looked up once more.
+- **A yes** (0.70 and above) is a refusal: the kind and the place, in a long file its lines among those the change adds, never the words. A file is named only once Jev cleared its name by itself. It is
+  told as Jev's, not as the review's: the verdict's row has him as its reviewer, and the owner is told.
+- **Between** (above 0.30 and under 0.70) nothing is sent either, and it is said as "not sure". Asked again he says the same of the same
+  words, in smaller pieces too (measured), so on one's own root the change goes back to its builder to be written again, as with a yes. A
+  branch that was handed in is refused with the reason, and what would go to somebody else's root stays.
+- **No answer** (Jev off, out of reach, late, over his day's budget, or an answer that cannot be read) is no verdict. A failure that may pass is tried twice, then the text
+  waits, the owner is told once, and each pass asks again. Nothing decides in his place, so with Jev off nothing is published. An answer,
+  a report or a word to a writer may be on a card meanwhile; his yes sends it once Jev has cleared it. A branch that is handed in meanwhile is
+  taken in, and its card is asked once he has.
+- **What it cannot do.** It is a judgment and can be wrong either way. A matter that shows only from two pieces together may be
+  missed. Without a name it cannot tell a quoted sentence of a test that is real from one that is made up (`p_price` is let through).
+- **How often it is wrong**, measured with Jev 1.16 on 2026-12-29 (`jev-probe --eval private.v1`; everybody in the set is invented):
+  - of 52 private cases, 44 of them with no name that an install knows, 49 are refused, 2 are not sure and 1 is let through; of 54 harmless
+    ones 50 go and 4 are not sure, and none is refused;
+  - 52 private lines, each put into the middle of three real pieces of this repository's code (6 kB): 5 of 156 are let through, 3 of them `p_price`;
+  - 137 changes that were public already, cut as this code cuts them (1,187 pieces): 7 would not have gone, and two of those quote what
+    was somebody's own affair. A change is as good as its worst piece, so the figure to watch is that of whole changes.
+  - A piece takes about 0.1 s and a hundredth of a cent; the largest of those changes had 156 pieces.
+- **What is still a pattern, beside it.** `tree::cleared` also runs `scripts/scrub.sh` when main has one (it has none). The gate's own scrub
+  phase (`scripts/scrub-added.sh`) runs a script from outside the repository where the machine has it, which stops a branch on a list
+  of names. Neither was changed with this question.
+
 From a fork also what the project says it does not take, by its own list (`takes::rules`, read from `CONTRIBUTING.md` on the root's main):
 a guarded part (`join/keel.rs`), `.github/`, a new package. The other side of all this is [`taking-in.md`](taking-in.md).
 

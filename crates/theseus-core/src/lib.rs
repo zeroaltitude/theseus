@@ -7,9 +7,11 @@
 //! spool, admission, budgets, the harness loop (`theseus-kernel` + `harness`).
 
 pub mod advancer;
+pub mod answered;
 pub mod approval;
 pub mod arrangement;
 pub mod ask;
+pub mod at_once;
 pub mod attach;
 pub mod aws;
 pub mod bench;
@@ -280,6 +282,8 @@ mod tests_arrangement;
 mod tests_arrangement_quote;
 #[cfg(test)]
 mod tests_ask;
+#[cfg(test)]
+mod tests_at_once;
 #[cfg(test)]
 mod tests_audit;
 #[cfg(test)]

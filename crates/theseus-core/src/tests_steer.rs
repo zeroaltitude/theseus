@@ -730,15 +730,15 @@ async fn the_note_is_sent_once_for_one_message() {
         .session_nodes(&s.session_id)
         .unwrap()
         .into_iter()
-        .filter(|(_, n)| n.author.as_deref() == Some(crate::turn::midturn_step::NOTE_AUTHOR))
+        .filter(|(_, n)| matches!(&n.body, Body::UserMessage { text, .. } if text.contains(MIDTURN_NOTE)))
         .count();
     assert_eq!(notes, 1, "one note node for one message");
 }
 
-/// A turn that wrote text after the message came (the message arrived while a model call ran, and the call's words
-/// were written after it) has had text since: no note.
+/// A message that arrived while a model call ran, whose words were written after it: that model had not read it, so its
+/// words are no answer, and the note goes in (build 314).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_turn_that_wrote_text_since_the_message_got_no_note() {
+async fn words_of_a_call_that_ran_when_the_message_came_do_not_spare_the_note() {
     let r = rig(
         vec![
             Scripted::tools("On it.", &[("t1", "time_wait", json!({"secs": 1}))]),
@@ -756,7 +756,7 @@ async fn a_turn_that_wrote_text_since_the_message_got_no_note() {
     assert_eq!(a.turn_id, b.turn_id, "the message joined the turn");
     let next = r.request(1);
     assert!(next.contains("and tell me when"), "{next}");
-    assert!(!next.contains(MIDTURN_NOTE), "no note: {next}");
+    assert!(next.contains(MIDTURN_NOTE), "{next}");
 }
 
 /// Only the owner's message gets the note: another person's joins the turn and adds none.

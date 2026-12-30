@@ -78,15 +78,15 @@ impl Tool for Slow {
     }
 }
 
-struct Rig {
-    core: Arc<Core>,
-    fake: Arc<FakeProvider>,
-    runs: Arc<AtomicUsize>,
+pub(crate) struct Rig {
+    pub(crate) core: Arc<Core>,
+    pub(crate) fake: Arc<FakeProvider>,
+    pub(crate) runs: Arc<AtomicUsize>,
     _dir: tempfile::TempDir,
 }
 
 /// A core with the two slow tools, `slow.wait` (async) and `slow.compute` (on a core), of `ms` each.
-fn rig(script: Vec<Scripted>, ms: u64, sync: u64) -> Rig {
+pub(crate) fn rig(script: Vec<Scripted>, ms: u64, sync: u64) -> Rig {
     rig_with(script, ms, sync, |_| {})
 }
 
@@ -131,7 +131,7 @@ fn rig_with(script: Vec<Scripted>, ms: u64, sync: u64, edit: impl FnOnce(&mut Co
 type Got = (ResultStatus, String, Value, bool);
 
 impl Rig {
-    fn session(&self, task: bool) -> String {
+    pub(crate) fn session(&self, task: bool) -> String {
         let mut r = SessionRecord::new(SessionKind::Conversation, None);
         if task {
             r.task = Some(crate::session::TaskOf {
@@ -149,6 +149,27 @@ impl Rig {
     }
 
     fn submit(&self, sid: &str, input: &str) -> JoinHandle<TurnSubmitResult> {
+        self.submit_as(sid, input, false)
+    }
+
+    /// A turn with `input`, the owner's own words or not.
+    pub(crate) fn submit_as(
+        &self,
+        sid: &str,
+        input: &str,
+        owner: bool,
+    ) -> JoinHandle<TurnSubmitResult> {
+        self.submit_made_of(sid, input, owner, vec![])
+    }
+
+    /// `submit_as`, made of the surface's `messages`.
+    pub(crate) fn submit_made_of(
+        &self,
+        sid: &str,
+        input: &str,
+        owner: bool,
+        messages: Vec<String>,
+    ) -> JoinHandle<TurnSubmitResult> {
         let core = self.core.clone();
         let session = core
             .store
@@ -159,7 +180,9 @@ impl Rig {
         let target = core.runner.resolve_target(&live, None, None, None).unwrap();
         let req = TurnRequest {
             prompt: None,
-            sink: EventSink::new(core.bus.clone(), sid, None),
+            sink: EventSink::new(core.bus.clone(), sid, None)
+                .from_owner(owner)
+                .with_messages(messages),
             session,
             input: Some(input.into()),
             target,
@@ -172,7 +195,7 @@ impl Rig {
         tokio::spawn(async move { core.runner.run(req).await.unwrap() })
     }
 
-    async fn until(&self, what: &str, f: impl Fn() -> bool) {
+    pub(crate) async fn until(&self, what: &str, f: impl Fn() -> bool) {
         let t0 = Instant::now();
         while !f() {
             assert!(t0.elapsed() < Duration::from_secs(40), "no {what}");
@@ -197,7 +220,7 @@ impl Rig {
             .collect()
     }
 
-    fn execution(&self, sid: &str) -> theseus_kernel::Execution {
+    pub(crate) fn execution(&self, sid: &str) -> theseus_kernel::Execution {
         let rec: SessionRecord = self.core.store.get_session(sid).unwrap().unwrap();
         let id = rec.execution_id.unwrap();
         self.core.kernel.execution(&id).unwrap().unwrap()

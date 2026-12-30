@@ -217,6 +217,18 @@ fn the_tuis_own_message_shows_at_once_as_before() {
     );
 }
 
+/// An answer given beside a running turn streams to nobody: the TUI reads it (build 314).
+#[test]
+fn an_answer_beside_the_turn_is_read() {
+    let mut app = focused();
+    let out = app.notified(
+        "node.written",
+        &json!({"session_id": SID, "node_id": "nod_a9", "kind": "answer"}),
+    );
+    let read = (out.iter()).any(|e| matches!(e, Effect::Call(c) if c.method == "session.history"));
+    assert!(read, "{out:?}");
+}
+
 /// A reminder that fired rings once, with the policy's words, whatever
 /// session the TUI shows; a check-in only informs and rings nothing; and
 /// `--notify off` rings nothing (theseus-8ux6x).

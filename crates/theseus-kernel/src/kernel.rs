@@ -1161,6 +1161,18 @@ impl Kernel {
         })
     }
 
+    /// The hand of a call made beside the turn that runs `execution_id` (an answer at once, `turn/beside_step.rs` in the
+    /// core): it plans a model call while that turn runs, and can do nothing with it once it does not.
+    pub fn beside(&self, execution_id: &str) -> TurnGuard {
+        TurnGuard {
+            execution_id: execution_id.into(),
+            turn: 0,
+            started_at_ms: self.now_ms(),
+            held: Arc::default(),
+            behind: true,
+        }
+    }
+
     /// The hand of a call of `of`'s turn that goes on after its loop has let it
     /// go: it holds no turn and frees none when dropped. All it can do that
     /// needs a turn is ask the owner a question (`plan_confirm`).
