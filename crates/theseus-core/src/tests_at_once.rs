@@ -457,3 +457,36 @@ async fn nothing_to_add_is_streamed_to_nobody() {
         assert_eq!(kept, !seen.is_empty(), "nor in history: {said:?}");
     }
 }
+
+/// A question opens the turn and another comes in without an answer: words for the second do not pay for the first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_question_that_opened_the_turn_is_looked_at_with_the_other() {
+    let r = rig(
+        slow_turn(vec![Scripted::text("It sails at six.")]),
+        5_000,
+        60,
+    );
+    let sid = r.session(false);
+    let turn = r.at_work(&sid).await;
+    r.submit_as(&sid, "and what hour", true).await.unwrap();
+    turn.await.unwrap();
+    let asked = checks(&r);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let (first, second) = (
+        asked[0].find("measure the tide"),
+        asked[0].find("and what hour"),
+    );
+    assert!(first.is_some() && first < second, "{asked:?}");
+}
+
+/// A message on record with work still owed comes in before a new question: words about the first do not pay for the new one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_question_after_a_recovered_one_is_looked_at() {
+    let r = rig(vec![Scripted::text("The pier is booked.")], 10, 60);
+    let sid = r.session(false);
+    on_record(&r, &sid, true);
+    r.submit_as(&sid, "and what hour", true).await.unwrap();
+    let asked = checks(&r);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("and what hour"), "{asked:?}");
+}

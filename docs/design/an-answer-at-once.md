@@ -36,7 +36,7 @@ His message gets **a call of its own**, beside the turn (`turn/beside_step.rs`).
 | **the message is an instruction** | it is always read by a turn that has its tools, whatever the call's first line said. |
 | **the call fails, is late, or is refused** (a spend limit, the day's ceiling, a stop) | nothing is posted, and the turn answers: the note quotes his words and says that words about anything else do not answer them. |
 | **his message opens a turn together with reports or results** | the same line keeps the two apart. |
-| **the turn would stop** | every message of his that it took in is looked at. Where nothing was written to him since, he is owed words, and the turn is asked for them. Where something was, but no call beside the turn answered the message, only the turn can tell whether those words did: it is shown his message once more, and answers it or has nothing to add. |
+| **the turn would stop** | every message of his that it took in is looked at. Where nothing was written to him since, he is owed words, and the turn is asked for them. Where something was, but no call beside the turn answered the message, only the turn can tell whether those words did: it is shown his message once more (and with it the one that opened the turn), and answers it or has nothing to add. |
 
 **Once, or not at all.** The words are posted, booked, kept on record and put in the message's slot in one step
 (`crate::at_once::AtOnce`). A turn that has taken the message closes the slot, and an answer that comes later is not posted. So he
@@ -44,7 +44,8 @@ never reads two answers of which the turn knows one.
 
 **What he has read is not lost.** The record (`crate::answered`) holds his message and its answer from the frame that posts it to the
 frame that writes both into the conversation. Where the daemon was killed between the two, or the message's request went away, the
-session's next turn writes them. The same message brought again finds its answer. History shows them meanwhile, so the terminal and
+session's next turn writes them. The same message brought again finds its answer; brought
+again with others, it is left to their turn, which writes it first. History shows them meanwhile, so the terminal and
 the web page have the answer as soon as Discord has.
 
 ## Who is answered so

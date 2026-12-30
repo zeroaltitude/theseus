@@ -11,7 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
-use theseus_core::node::Body;
+use theseus_core::answered::Answered;
+use theseus_core::node::{Body, Node};
 use theseus_core::provider::{
     DeltaSink, FakeProvider, Provider, ProviderFuture, ProviderRequest, Scripted,
 };
@@ -228,6 +229,90 @@ async fn missed_messages_run_in_order_and_together_and_a_live_one_follows() {
         .await;
     assert_eq!(dm(&r), ["hello", "book the boat\n\nfor two\n\non Friday"]);
     assert_eq!(model.turns(), 2, "one turn for the three");
+}
+
+/// The DM's session.
+fn dm_session(r: &Rig) -> String {
+    let place = format!("dm:{ANA}");
+    r.core.outbox.place_session(&place).unwrap().unwrap()
+}
+
+/// The message `id` had its answer beside a turn, and the run was killed before a turn wrote either (build 314).
+fn answered_beside(r: &Rig, id: &str, text: &str, words: &str) {
+    let sid = dm_session(r);
+    let body = Body::AssistantMessage {
+        blocks: vec![json!({"type": "text", "text": words})],
+        model: "m".into(),
+        provider: "p".into(),
+        stop_reason: None,
+        usage: Default::default(),
+        cost_usd: None,
+        catalog_version: None,
+        request_id: None,
+        correlation_id: None,
+        compilation_id: None,
+        request_digest: None,
+        effort: None,
+    };
+    let mut answer = Node::assistant(&sid, "turn_cut", 0, body);
+    answer.loop_index = None;
+    let a = Answered {
+        message: Node::user(&sid, None, &format!("discord:{ANA}"), text),
+        answer,
+        more: false,
+        messages: vec![id.into()],
+        mark: None,
+    };
+    r.core.store.append(&[a.record().unwrap()]).unwrap();
+}
+
+/// What was said in the DM's session, his words and the model's, in order.
+fn talk(r: &Rig) -> Vec<String> {
+    let nodes = r.core.store.session_nodes(&dm_session(r)).unwrap();
+    let said = |n: &Node| match &n.body {
+        Body::UserMessage { text, .. } if !text.starts_with('[') => Some(text.clone()),
+        Body::AssistantMessage { blocks, .. } => {
+            Some(theseus_core::provider::text_of(blocks)).filter(|t| !t.is_empty())
+        }
+        _ => None,
+    };
+    nodes.iter().filter_map(|(_, n)| said(n)).collect()
+}
+
+/// A message that had its answer before the kill is not one with the next: each is read by itself and in order, the first
+/// with the answer it had, and the second is answered, unless it was.
+#[tokio::test]
+async fn an_answered_message_is_not_joined_to_the_next() {
+    for both in [false, true] {
+        let model = Model::new(vec![]);
+        let r = first(&model).await;
+        barrier(&r, "hello").await;
+        let say = |t: &str| r.fake.say_unheard(&typed(ANA_, None, t), None, false, 0);
+        let (pier, hour) = (say("which pier"), say("what hour"));
+        answered_beside(&r, &pier, "which pier", "Pier four.");
+        if both {
+            answered_beside(&r, &hour, "what hour", "At six.");
+        }
+        let nothing = both.then(|| Scripted::text("Nothing to add."));
+        let next = Model::new(nothing.into_iter().collect());
+        let r = restarted(r, &next, |_| {}).await;
+        r.until("both read", || dm(&r).len() == 3).await;
+        assert_eq!(dm(&r), ["hello", "which pier", "what hour"]);
+        barrier(&r, "go on").await;
+        let talk = talk(&r);
+        let at = |t: &str| {
+            let all: Vec<usize> = (0..talk.len()).filter(|i| talk[*i] == t).collect();
+            assert_eq!(all.len(), 1, "{t}: {talk:?}");
+            all[0]
+        };
+        assert_eq!(at("Pier four."), at("which pier") + 1, "{talk:?}");
+        if both {
+            assert_eq!(at("At six."), at("what hour") + 1, "{talk:?}");
+        }
+        let answered = answers(&r, &hour) > 0;
+        assert_eq!(answered, !both, "{talk:?}");
+        assert_eq!(answers(&r, &pier), 0, "not again");
+    }
 }
 
 /// A control typed among them runs as one, between the turns around it, and a

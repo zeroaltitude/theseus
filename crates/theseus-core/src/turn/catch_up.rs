@@ -56,7 +56,7 @@ impl TurnRunner {
         // Its wakes that are due (DD8), last: each is this turn's input, or
         // comes before the input that arrived with it.
         let woke = Self::read_wakes(t)?;
-        t.heard.came_with_others = absorbed + reported + woke > 0;
+        t.heard.came_with_others = absorbed + reported + woke + answered > 0;
         // A retraction's correction notes (theseus-2ced), none usually.
         self.read_corrections(t)?;
         let deferred = deferred_step::start_node(t)?;

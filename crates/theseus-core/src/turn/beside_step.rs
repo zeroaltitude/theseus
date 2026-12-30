@@ -537,6 +537,10 @@ impl TurnRunner {
                 t.heard.owe(text, true);
                 Some(super::midturn_step::beside_text(t, text))
             }
+            _ if t.tc.sink.owner => {
+                t.heard.opened(text);
+                None
+            }
             _ => None,
         };
         let note = said.map(|s| super::midturn_step::note(t, &s));

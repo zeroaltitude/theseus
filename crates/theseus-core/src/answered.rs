@@ -9,7 +9,8 @@
 //! - **One no request holds** (the daemon was killed, or the request went away) is written by the session's next turn,
 //!   before anything else that turn reads (`turn/catch_up.rs`). The message is marked as taken in with it
 //!   (`crate::taken`), so the same message brought again opens no turn. One brought again before that finds its record
-//!   ([`find`]) and is not answered twice.
+//!   ([`find`]) and is not answered twice; the reader of missed messages
+//!   leaves it to the turn of another that comes with it ([`of_message`]).
 //! - **History shows it meanwhile** (`session.history`, its newest page): the surfaces that read history have the answer
 //!   while the turn still works.
 
@@ -75,6 +76,14 @@ pub fn of(store: &Store, session: &str) -> Result<Vec<(u64, Answered)>> {
     Ok(out)
 }
 
+/// The record, by its key, that holds the surface's message `message`: messages of one record are brought again together.
+pub fn of_message(store: &Store, message: &str) -> Result<Option<String>> {
+    let all = store.inner().latest_with_prefix(kinds::META, PREFIX)?;
+    let mut all = all.iter().filter_map(|r| r.decode::<Answered>().ok());
+    let its = all.find(|a| a.messages.iter().any(|m| m == message));
+    Ok(its.map(|a| a.key()))
+}
+
 /// The records that a waiting request, or the turn that writes one, holds.
 #[derive(Debug, Default)]
 pub struct Held(Mutex<HashSet<String>>);
@@ -105,7 +114,8 @@ impl Drop for Hold {
     }
 }
 
-/// The answer that one of `messages`, brought again, has had, held.
+/// The answer that the message made of just `messages`, brought again, has had, held. One that comes with others is not
+/// told by its answer: the next turn writes it by itself, before them.
 pub fn find(
     store: &Store,
     held: &Arc<Held>,
@@ -116,7 +126,9 @@ pub fn find(
         return Ok(None);
     }
     let all = of(store, session)?.into_iter().map(|(_, a)| a);
-    let its = |a: &Answered| a.messages.iter().any(|m| messages.contains(m));
+    let its = |a: &Answered| {
+        a.messages.len() == messages.len() && a.messages.iter().all(|m| messages.contains(m))
+    };
     Ok(all
         .filter(its)
         .find_map(|a| held.hold(&a).map(|hold| (a, hold))))
