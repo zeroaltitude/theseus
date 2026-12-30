@@ -10,7 +10,7 @@ export type TaskNotThisParams = {
  */
 task: string, 
 /**
- * Why, in the owner's words; it rides the preference.
+ * Why, in the owner's words; it rides the offer's label.
  */
 reason?: string, 
 /**

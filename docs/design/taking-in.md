@@ -55,7 +55,7 @@ cannot be read stops both.
 2. **One turn reads** (`reader.rs`): the role `Taker`, whose session has no tool but its form and is given nothing that is not public there: no recalled note, context
    file, standing instruction, persona or profile text goes into its request (`Role::given_its_input_alone`; the `Teller`'s below neither). It
    says what the offer is, whether it does that, what to look at twice, and makes a question and a friendly no ready. A point whose place is
-   not in the offer is dropped. It cannot give what code withholds, and its words for a writer go through the check for private things.
+   not in the offer is dropped. It cannot give what code withholds, and its words for a writer are judged by Jev before they are sent, as a change is (`contributing.md`, "What is never sent").
 3. **One card** (`mod.rs::takes_ask`), a day at most, from `[initiative] morning_hour` on and only when something is new; after his answer the next of that list. It
    is `Ask::Theirs` on the road's own card, with numbered answers where the others have a yes and a no (`work::ask::choices_on`), on every surface: *Take*, *Ask*,
    *Decline*, *Later*. A bare yes, words in a chat and an agent's process answer nothing. Each card has a number of its own (`Theirs::round`): an answer to
@@ -94,8 +94,8 @@ because of its gate may be pressed again; one that may not land is not offered u
 
 Where nothing is built, and where a fault's item ended without a fix, one card at a time offers to tell the root. A made-up case goes with it, by a turn of the
 role `Teller`, which is given the fault's class and its counts and nothing that was noted of it. A class can name what an install has of its own (a server, a
-provider): only words of the code's own stay in it (`report.rs::class_of`). The whole goes through the check a change goes
-through, and is tried without a case when it does not pass. If the judge says that an open report tells of the fault already, the card offers a thumb up
+provider): only words of the code's own stay in it (`report.rs::class_of`). Jev judges the whole as he judges a change,
+and it is tried without a case when he does not clear it. If the judge says that an open report tells of the fault already, the card offers a thumb up
 under that one, and no second report.
 
 ## Tests

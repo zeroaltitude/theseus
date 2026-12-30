@@ -134,12 +134,17 @@ impl ToolRuntime {
             egress::announce(&tc.rec(), &self.sandbox, node);
             Self::announce_end(tc, node);
         }
+        // Before a model reads them, as a result within its turn is labelled.
+        for node in &late {
+            self.label_google(tc.session_id, node);
+        }
         self.queue_content(tc.session_id, &late);
         // Their nodes are written, so the jobs' raw output goes, as for a
         // result read within a turn (`answer_job`, theseus-wz2), a stopped
-        // job's included (theseus-ewev).
+        // job's included (theseus-ewev), and what a call behind its turn left.
         for a in &outputs {
             self.remove_job_output(a);
+            self.behind_read(a);
         }
         let calls = late
             .iter()
@@ -227,6 +232,21 @@ impl ToolRuntime {
                     && answers(node, &a.correlation_id, origin, &tool_use_id)
             });
             if already {
+                continue;
+            }
+            // A call of this process that went on behind its turn: what it said waits in the spool (`behind.rs`).
+            let behind = matches!(&origin.body, Body::ToolResult { meta, .. } if meta.get(super::behind::KEY).is_some());
+            if behind {
+                let (node, copied) = self.behind_node(tc, a, (&tool_use_id, &tool));
+                records.extend(Self::late_records(&node, &copied)?);
+                records.extend(egress::rows(&tc.rec(), &node)?);
+                records.push(tc.rec().row(&fact::tool::LateResult {
+                    correlation_id: &a.correlation_id,
+                    tool: &tool,
+                    state: a.state,
+                })?);
+                late.push(node);
+                outputs.push(a.clone());
                 continue;
             }
             let input = call_input(&nodes, &a.correlation_id);
@@ -318,12 +338,12 @@ impl ToolRuntime {
             if e.state != ExecState::Cancelled || k.holds_turn(execution_id) {
                 return Ok(t);
             }
-            let (nodes, raw) = self.cancelled_results(k, store, session_id, &e)?;
+            let (nodes, raw, edges) = self.cancelled_results(k, store, session_id, &e)?;
             // A stopped job's egress rows ride with its result, as a completed job's do
             // (theseus-zupk).
-            let mut records = Vec::new();
+            let mut records = edges;
             for n in &nodes {
-                records.push(n.record()?);
+                records.push(super::parts::record(n)?);
                 records.extend(egress::rows_in(Some(session_id), n.turn_id.as_deref(), n)?);
             }
             k.stage(&records)?;
@@ -334,8 +354,10 @@ impl ToolRuntime {
         // result read within a turn (`answer_job`, theseus-wz2).
         for a in &outputs {
             self.remove_job_output(a);
+            self.behind_read(a);
         }
         for n in &written {
+            self.label_google(session_id, n);
             egress::seen(&self.sandbox, n);
         }
         Ok((written, t))
@@ -349,7 +371,7 @@ impl ToolRuntime {
         store: &Store,
         session_id: &str,
         e: &Execution,
-    ) -> Result<(Vec<Node>, Vec<Action>)> {
+    ) -> Result<(Vec<Node>, Vec<Action>, Vec<theseus_store::NewRecord>)> {
         let nodes: crate::store::Transcript = store
             .session_nodes(session_id)?
             .into_iter()
@@ -398,6 +420,7 @@ impl ToolRuntime {
                 }
             }
         }
+        let (mut kept, mut edges) = (Vec::new(), Vec::new());
         // A job answered `background` and ended by the cancel, or settled
         // before it and never taken: the end a later turn writes as a late
         // result (theseus-kol), which a cancelled execution never takes.
@@ -422,12 +445,24 @@ impl ToolRuntime {
             let Some(a) = kernel.action(c)? else {
                 continue;
             };
+            // A call behind its turn that had ended, or has since: what it said (`behind.rs`).
+            if a.state.is_settled() {
+                if let Some((node, copied)) = self.kept_behind(&a, tool) {
+                    edges.extend(crate::copies::edges(&node.id, &copied)?);
+                    kept.push((node, a));
+                    continue;
+                }
+            }
             let input = call_input(&nodes, c);
             if let Some((r, job)) = self.cancelled_call(store, e, &a, tool_use_id, tool, input) {
                 write(n, ResultNode { late: true, ..r }, job.then_some(&a));
             }
         }
-        Ok((out, raw))
+        for (node, a) in kept {
+            out.push(node);
+            raw.push(a);
+        }
+        Ok((out, raw, edges))
     }
 
     /// How one call of a cancelled execution ended, as its result: the

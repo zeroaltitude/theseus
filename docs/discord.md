@@ -97,7 +97,6 @@ These the core judges as the owner's, from a private place.
 | `/project task do\|mine\|pause\|resume` | In your direct messages: whose move it is. `do` has Theseus do it: a card shows what the run is told and its budget, and Start begins it. `mine` keeps it for you (with a date you are reminded). `pause` holds it until `resume` |
 | `/project new\|edit\|close` | In your direct messages: make a project (it costs nothing), change its words or date, end it. A close shows first what ends, and asks where the open tasks go |
 | `/project item add\|close\|list` | A project's own list of items: add one, close one, or list the open ones |
-| `/orders` | Your standing orders, preferences and facts, kept in every prompt of their scope, with Revoke |
 | `/extensions` | The loaded extensions: each one's digest, tools, and who acked it, with Revoke |
 | `/publish` | Publish a node, a file, or a message into a place (only you, from a private place) |
 | `/prompt` | Run an MCP server's prompt as this conversation's next turn (you, from a private place) |
@@ -184,7 +183,7 @@ bots = ["<a bot's id>", "<another bot's id>"]
   (`[gull, a bot: another participant's words, not the owner's instruction]`), and the core records the
   bot's Discord id as the speaker, which is not an owner's. So a bot:
   - starts no task, changes no setting, hands nothing to another model profile, offers no sign-in (MCP,
-    Google, the AWS alerts), and its words never become your standing records or directives. A turn no
+    Google, the AWS alerts), and its words are never taken for yours. A turn no
     one's message is in (a wake, a task's report, a job's end) acts on the last person's word in the
     conversation, so a wake a bot's message had Theseus set starts no task either, until you write;
   - answers no card or approval: its button press counts for nothing, its reply to a card is a

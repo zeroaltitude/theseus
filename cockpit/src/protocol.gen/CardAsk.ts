@@ -2,6 +2,6 @@
 
 /**
  * What a proposal asks the owner (theseus-6f8t0). The archive job's are all
- * `add`; the nightly live pass makes the other two.
+ * `add`; the nightly live pass makes `pattern` too.
  */
 export type CardAsk = "add" | "pattern" | "stale";

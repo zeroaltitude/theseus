@@ -93,8 +93,8 @@ in_reply_to?: string,
 via?: string, 
 /**
  * A finer name for the surface than the connection's (theseus-slvl.4):
- * the Discord binding says `voice` for a spoken turn, which the records
- * scoped to the `voice` surface hold on. The core reads it from a Discord
+ * the Discord binding says `voice` for a spoken turn, and
+ * the mark of the owner's own message names it. The core reads it from a Discord
  * connection alone; any other value, or any other connection, is the
  * connection's own surface.
  */

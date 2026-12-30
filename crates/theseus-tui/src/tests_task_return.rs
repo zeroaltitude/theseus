@@ -84,15 +84,14 @@ async fn p_and_backspace_return_to_the_parent() {
     }
 }
 
-/// In a conversation `p` is still the standing records' key, and Backspace does nothing.
+/// In a conversation, which no other started, `p` and Backspace do nothing.
 #[tokio::test]
-async fn in_a_conversation_p_keeps_its_meaning() {
+async fn in_a_conversation_p_does_nothing() {
     let mut rig = harbour_rig(120, 24);
     open_dm(&mut rig).await;
     rig.press(&[KeyCode::Backspace]).await;
     assert_eq!(focused(&rig).as_deref(), Some("ses_dm0001"));
     rig.press(&[KeyCode::Char('p')]).await;
-    rig.asked("standing.list", 2).await;
     assert_eq!(focused(&rig).as_deref(), Some("ses_dm0001"));
 }
 

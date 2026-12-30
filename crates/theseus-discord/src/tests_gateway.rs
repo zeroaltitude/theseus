@@ -1167,14 +1167,13 @@ mod missed;
 mod notify;
 mod notify_fyi;
 mod onto;
+mod own_file;
 pub(crate) mod patience;
 mod persona_soul;
 mod remind;
 mod reply;
 mod self_note;
 mod self_word;
-mod standing;
-mod standing_notices;
 mod told;
 
 /// A message with a Jev notice's Noise button for `judgment`, posted in

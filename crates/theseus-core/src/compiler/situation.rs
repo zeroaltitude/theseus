@@ -107,12 +107,11 @@ pub(super) fn selected<'n>(c: &Compilation, nodes: &'n [(u64, Stub)]) -> Selecte
     (prefix, tail)
 }
 
-/// A request that may not be sent: a set that does not close, or (from the
-/// standing check) a dropped record. An old row may also say a piece its
-/// situation did not admit.
+/// A request that may not be sent: a set that does not close. An old row may
+/// also say a dropped standing record, or a piece its situation did not admit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unadmitted {
-    /// `unclosed` or `standing_missing`; an old row may say `not_admitted`.
+    /// `unclosed`; an old row may say `standing_missing` or `not_admitted`.
     pub why: &'static str,
     /// The piece, named: `this turn's recall_note rcn_…`, `the result of
     /// call toolu_…`.

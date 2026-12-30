@@ -109,7 +109,6 @@ pub(super) async fn turn_as(
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

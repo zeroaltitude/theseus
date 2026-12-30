@@ -13,7 +13,9 @@
 //!   own reading of the settings: the model gives a path, which is accepted
 //!   only if it is, after the settings' own expansion, one the settings name,
 //!   a regular file with no link at its end, and nothing the floor holds.
-//!   There is no way to name a new path.
+//!   There is no way to name a new path. The owner's own instruction file
+//!   (`<state_dir>/AGENTS.md`) is one of them, and the one that may not be
+//!   there yet: a yes makes it.
 //! - **What changes** is built by the daemon from the file as it is now: the
 //!   model gives either the whole new text or exact replacements, each of
 //!   which must find its old text exactly once.
@@ -22,13 +24,20 @@
 //! - **The yes** (`write.rs`) re-reads the file: one that is not byte for byte
 //!   the file the card was built from is not written.
 //!
+//! What somebody changed on disk by hand, of the owner's own instruction file or
+//! of a context file, goes to the owner by the same door for his accept
+//! (`accept.rs`): nothing is written, and only what the card showed is accepted.
+//!
 //! A prompt file is read again at every request (`context_files.rs`), so a
 //! change takes effect with the next message and nothing restarts; a context
 //! file's yes is also its accept (`write.rs`), so the version carried is the
 //! text written.
 
+pub mod accept;
 pub mod card;
+pub mod direct;
 pub mod history;
+pub mod offer;
 pub mod put;
 pub mod tools;
 pub mod undo;
@@ -75,12 +84,20 @@ impl Named {
             who.push(match l {
                 Level::System => "system context file".into(),
                 Level::Persona(p) => format!("file of persona {p}"),
-                Level::User => "user instruction file".into(),
+                Level::User => {
+                    "the owner's own instruction file, for his rules in every place".into()
+                }
                 Level::Project => "project file".into(),
             });
         }
         who.dedup();
         who.join(" and ")
+    }
+
+    /// It is the owner's own instruction file ([`own_path`]), the one prompt
+    /// file that may not be there yet.
+    pub fn is_own(&self) -> bool {
+        self.levels.contains(&Level::User)
     }
 
     /// A persona names the file, so a persona's size rule holds for it.
@@ -89,12 +106,32 @@ impl Named {
     }
 }
 
-/// What the settings name as prompt text: `[context] files`, and the files of
+/// The owner's own instruction file as the settings place it:
+/// `<state_dir>/AGENTS.md` (`project_context::USER_FILE`).
+pub fn own_path(cfg: &crate::Config) -> PathBuf {
+    cfg.state_dir().join(crate::project_context::USER_FILE)
+}
+
+/// The owner's own instruction file as a prompt file: its directory made
+/// canonical, the file itself there or not.
+fn own_named(cfg: &crate::Config) -> Named {
+    let expanded = own_path(cfg);
+    let dir = std::fs::canonicalize(cfg.state_dir()).unwrap_or_else(|_| cfg.state_dir());
+    Named {
+        path: dir.join(crate::project_context::USER_FILE),
+        expanded,
+        levels: vec![Level::User],
+        public: false,
+    }
+}
+
+/// What the daemon carries as prompt text and may change: the owner's own
+/// instruction file, `[context] files`, and the files of
 /// every live persona, each by its canonical path. A path that is not
 /// absolute once expanded, or that does not resolve to a file, is not listed.
 pub fn named(core: &Core) -> Vec<Named> {
     let paths = core.cfg.context_paths(&core.personas(), None, true);
-    let mut out: Vec<Named> = Vec::new();
+    let mut out: Vec<Named> = vec![own_named(&core.cfg)];
     for p in paths {
         let expanded = crate::config::expand(&p.path);
         if !expanded.is_absolute() {
@@ -126,8 +163,18 @@ pub fn named(core: &Core) -> Vec<Named> {
 /// authenticator's file, the stores, the token file, the sealed sets) and every
 /// secret kept in a file. The prompt files are on the floor too, and are what
 /// this accepts, so the floor is read without them.
-fn forbidden(core: &Core, path: &Path) -> bool {
-    let floor = crate::toolrun::floor_without_prompt_files(&core.cfg);
+///
+/// The owner's own instruction file is a floor path of its own, held from every
+/// tool; the daemon's write at his yes is not one, so for that file its own
+/// entry is left out, and no other.
+fn forbidden(core: &Core, named: &Named) -> bool {
+    let path = &named.path;
+    let mut floor = crate::toolrun::floor_without_prompt_files(&core.cfg);
+    let own = |f: &PathBuf| f == path || *f == named.expanded;
+    if let Some(i) = floor.iter().position(own).filter(|_| named.is_own()) {
+        // One entry alone: a settings or token file at the same path has another.
+        floor.remove(i);
+    }
     let secret = core
         .cfg
         .secrets
@@ -169,23 +216,35 @@ pub fn resolve(core: &Core, given: &str) -> Result<Named, String> {
                  lists the files that can be)"
             )
         })?;
-    let end =
-        std::fs::symlink_metadata(&asked).map_err(|e| format!("{said} cannot be read: {e}"))?;
-    if end.file_type().is_symlink() {
-        return Err(format!(
-            "{said} is a link, and a prompt file is never reached through one"
-        ));
+    match std::fs::symlink_metadata(&asked) {
+        Ok(end) if end.file_type().is_symlink() => {
+            return Err(format!(
+                "{said} is a link, and a prompt file is never reached through one"
+            ));
+        }
+        Ok(end) if !end.is_file() => return Err(format!("{said} is not a regular file")),
+        Ok(_) => {}
+        Err(e) if found.is_own() && e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{said} cannot be read: {e}")),
     }
-    if !end.is_file() {
-        return Err(format!("{said} is not a regular file"));
-    }
-    if forbidden(core, &found.path) {
+    if forbidden(core, &found) {
         return Err(format!(
             "{said} is a file Theseus keeps its own secrets or settings in, which is never a \
              prompt file"
         ));
     }
     Ok(found)
+}
+
+/// The text of `named` as it is now: empty for the owner's own instruction
+/// file when there is none.
+pub fn text_of(named: &Named) -> Result<String, String> {
+    let gone = std::fs::symlink_metadata(&named.path)
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    if named.is_own() && gone {
+        return Ok(String::new());
+    }
+    read_text(&named.path)
 }
 
 /// A prompt file's text, read whole: a regular file that is text and no larger
@@ -212,8 +271,14 @@ pub fn read_text(path: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_accept;
+#[cfg(test)]
 mod tests_answer;
 #[cfg(test)]
 mod tests_floor;
 #[cfg(test)]
 mod tests_held;
+#[cfg(test)]
+mod tests_offer;
+#[cfg(test)]
+mod tests_own;

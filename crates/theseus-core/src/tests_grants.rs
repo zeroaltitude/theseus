@@ -122,7 +122,6 @@ impl Rig {
             .runner
             .run(TurnRequest {
                 prompt: None,
-                surface: None,
                 session: rec,
                 input: Some(input.into()),
                 target,

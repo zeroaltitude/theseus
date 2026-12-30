@@ -554,7 +554,6 @@ async fn try_once(
 
 /// The question's proposal and its record.
 fn put(
-    rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     correlation_id: &str,
     (question, reason): (&str, &str),
@@ -590,7 +589,7 @@ fn put(
             _ => ", with the second proof",
         }
     );
-    super::ask(rt, tc, proposal, correlation_id, &said, needs)?;
+    super::ask(tc, proposal, correlation_id, &said, needs)?;
     Ok((
         said,
         json!({"settings": settings.len(), "candidate": digest}),
@@ -716,7 +715,6 @@ pub async fn attach(
         "signs_in": signs_in,
     });
     put(
-        rt,
         tc,
         correlation_id,
         (&question, &spec.reason),
@@ -769,7 +767,6 @@ pub fn detach(
         .map_err(|e| format!("the candidate could not be kept for the card: {e}"))?;
     let marker = json!({"op": "detach", "name": i.name});
     put(
-        rt,
         tc,
         correlation_id,
         (&question, &reason),

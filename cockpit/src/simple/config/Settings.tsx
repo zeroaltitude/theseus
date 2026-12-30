@@ -16,7 +16,7 @@ type CliSetting = (typeof CLI_ONLY)[number]
 
 /** The tab names as the page's tabs say them (`Config.tsx` has the same words). */
 const TAB_WORDS: Record<ConfigTab, string> = {
-  settings: 'All settings', personality: 'Personality', ontology: 'Ontology and people', standing: 'Standing rules', policy: 'Policy',
+  settings: 'All settings', personality: 'Personality', ontology: 'Ontology and people', policy: 'Policy',
   approvals: 'Tools and approvals', packs: 'Judging', controls: 'More controls', system: 'Models and system',
 }
 

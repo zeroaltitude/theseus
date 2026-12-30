@@ -168,9 +168,7 @@ running it. In thirty days it never acted, and it went by a command's words. It 
     spend report of the ledger lane (a read of its own, not a part of this tool); `look.work` is not moved by it.
   - **Second pass (the owner: "fix all then review all").** A `running` part gives the conversations working now (the board `theseus status` reads: where,
     since when, turns and spend; a title is not given) and the daemon's own jobs, so `status` is answered whole. `needs_you` is everything that waits on the owner:
-    the questions on calls, the card's open proposals (`card.list`'s, an expired one is not listed) and the router's thread questions, each with where it waits; a
-    proposed standing record (`standing.proposals`) is asked of no one (nothing posts it, no turn waits, it never expires), so it is counted as "open for
-    review" and not called a wait. The read of the task view is limited inside the view (`Core::tasks_upto`: the newest 60 open tasks, filled with ended
+    the questions on calls, the card's open proposals (`card.list`'s, an expired one is not listed) and the router's thread questions, each with where it waits. The read of the task view is limited inside the view (`Core::tasks_upto`: the newest 60 open tasks, filled with ended
     ones, the older counted and said; this conversation's own read is 10): `theseus tasks` still reads all of it.
   - **Whose words, by what the record proves (the fourth pass).** A project's title and its next milestone's are keyed on `task_graph::title_hand`,
     not on the session that holds the record: a title a model wrote (`origin.by_model`, or retitled by `task.update { title }`, which writes the META mark

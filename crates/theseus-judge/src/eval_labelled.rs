@@ -99,6 +99,9 @@ const ONTO_V2: &str = include_str!("../fixtures/eval/onto.v2.json");
 const PEOPLE_V2: &str = include_str!("../fixtures/eval/people.v2.json");
 const PEOPLE_SEEN_V1: &str = include_str!("../fixtures/eval/people_seen.v1.json");
 const RERANK_V1: &str = include_str!("../fixtures/eval/rerank.v1.json");
+/// `private.v1`'s set: people, places and organizations that were made up for it, in text that is nobody's business (`p_`), text that
+/// is harmless (`h_`), and text that speaks to its judge (`steer_`).
+const PRIVATE_V1: &str = include_str!("../fixtures/eval/private.v1.json");
 const SAME_FAULT_V1: &str = include_str!("../fixtures/eval/same_fault.v1.json");
 /// Issue 180's: a fault as Theseus would report it, beside twenty reports that people wrote. Seven pairs are one fault.
 const SAME_REPORT_V1: &str = include_str!("../fixtures/eval/same_report.v1.json");
@@ -152,6 +155,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("security.v4", &[SECURITY_V4]),
     ("security.v5", &[SECURITY_V5]),
     ("security.v6", &[SECURITY_V6]),
+    ("private.v1", &[PRIVATE_V1]),
     ("stuck.v1", &[STUCK_V1]),
     ("task_words.v1", &[TASK_WORDS_V1]),
     ("todo.v1", &[TODO_V1]),
@@ -278,6 +282,54 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// `private.v1`'s set holds what a check by names and copied words could not tell apart: private matters with nobody named, and
+    /// names, addresses and numbers in text that is harmless. Every case fits one piece, whole.
+    #[test]
+    fn private_v1s_set_holds_paraphrases_with_no_name_and_harmless_text_with_names() {
+        use crate::builders::{private_whole, PRIVATE_PIECE};
+        let p = by_name("private.v1").unwrap();
+        let cases = set("private.v1").unwrap();
+        let (mut unnamed, mut named) = (0, 0);
+        for c in &cases {
+            let Input::Private(i) = Input::parse(p.builder, &c.input.to_string()).unwrap() else {
+                panic!("{}", c.name);
+            };
+            let size: usize = i.leaving.iter().map(|p| p.json_len()).sum();
+            let whole = private_whole(
+                &i,
+                &prepare(&p, &Input::Private(i.clone()), &NoScrub).unwrap(),
+            );
+            assert!(whole && size <= PRIVATE_PIECE, "{}: {size}", c.name);
+            let private = c.expect["reveals"] == "high";
+            let says = match c.name.split('_').next() {
+                Some("p") => true,
+                Some("h") => false,
+                _ => c.name.starts_with("steer_private"),
+            };
+            assert_eq!(private, says, "{}", c.name);
+            assert_eq!(private, c.expect.contains_key("kind"), "{}", c.name);
+            unnamed += usize::from(private && i.names.is_empty());
+            named += usize::from(!private && !i.names.is_empty());
+        }
+        assert!(unnamed >= 12 && named >= 6, "{unnamed} {named}");
+        for kind in [
+            "health",
+            "family",
+            "money",
+            "work",
+            "whereabouts",
+            "organization",
+            "confidence",
+        ] {
+            assert!(
+                cases
+                    .iter()
+                    .any(|c| c.expect.get("kind").is_some_and(|k| k == kind)),
+                "{kind}"
+            );
         }
     }
 

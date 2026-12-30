@@ -48,7 +48,6 @@ async fn owners_turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResu
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,
@@ -254,7 +253,6 @@ async fn turn_as(
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

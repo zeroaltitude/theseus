@@ -6,7 +6,7 @@
 //! a done one starts anew from its brief, `task.start`), 👀 follows it in the
 //! owner's DM, and 📌 makes it a project (`project.create`, then `Core::project_pin`).
 //! 👎 on a task that started itself says "not this" (`task.not_this`: it
-//! cancels the task and keeps one rolling preference against work like it);
+//! cancels the task and labels the offer that produced it);
 //! on any other task or message it is left to the next reader.
 //! Every call carries the reaction's `DiscordOrigin`, so the core judges the
 //! owner as it judges a press.
@@ -453,7 +453,7 @@ impl Shared {
         by: &str,
         discord: DiscordOrigin,
     ) -> Result<bool, String> {
-        // It cancels the task and is remembered: never on one he asked for,
+        // It cancels the task: never on one he asked for,
         // though the tasks were not known when he reacted.
         if !self.is_self_started(&v.id) {
             return Err(NOT_READ.into());

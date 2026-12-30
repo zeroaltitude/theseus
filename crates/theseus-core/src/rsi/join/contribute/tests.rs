@@ -328,8 +328,7 @@ async fn a_no_sends_nothing_and_is_not_asked_again() {
     assert_eq!(p.book().changes[0].send, Step::No);
 }
 
-/// What holds the person's own id, or a run of their own words, is held with or without a standing yes, and nothing
-/// that is said of it repeats it.
+/// What Jev refuses is held with or without a standing yes, and nothing that is said of it repeats it.
 #[tokio::test]
 async fn a_change_that_holds_the_persons_own_is_never_sent() {
     let p = port(|c| {
@@ -349,11 +348,11 @@ async fn a_change_that_holds_the_persons_own_is_never_sent() {
     };
     assert_eq!(
         why,
-        "it holds something of yours: your id, in the change's added lines"
+        "Jev judged that it reveals something private, about where somebody is, or how to reach them, in what is added to notes.txt"
     );
     let said = format!("{}{:?}", p.told(), p.r.rows("self.join.stopped"));
     assert!(
-        said.contains("your id") && !said.contains(&OWNER.to_string()),
+        said.contains("Jev judged") && !said.contains(&OWNER.to_string()),
         "{said}"
     );
 }
@@ -1492,72 +1491,4 @@ async fn a_report_that_was_cut_is_not_sent_twice() {
         p.told()
     );
     assert!(p.book().reports[0].step.settled());
-}
-
-/// The loop's own conversations hold the change, so their words are what is sent; what somebody wrote into one is not, nor is
-/// anything in a fork the owner made of one, which carries the loop's principal all the same.
-#[tokio::test]
-async fn a_word_written_into_the_loops_conversation_is_the_persons_own() {
-    let p = port(|_| {}).await;
-    let core = &p.r.core;
-    let selfs = theseus_kernel::Authority {
-        principal: crate::rsi::SELF_PRINCIPAL.into(),
-        ..Default::default()
-    };
-    let opened = core.open_session_as(Default::default(), selfs, None);
-    let s = opened.unwrap().session_id;
-    let says = |text: &str| crate::node::Node::user(&s, None, "somebody", text);
-    let (brief, his) = (says("the loop's brief"), says("the lamp my aunt sold"));
-    let mut records = vec![brief.record().unwrap(), his.record().unwrap()];
-    let mark = crate::exchange::OwnerMark {
-        node: his.id,
-        ..crate::view_gate::test_mark(&core.runner, &s, true)
-    };
-    records.push(crate::exchange::mark_record(&mark).unwrap());
-    core.store.append(&records).unwrap();
-    assert_eq!(
-        core.persons_words_in(&s).unwrap(),
-        ["the lamp my aunt sold"]
-    );
-    core.store
-        .with_session(&s, |mut rec| {
-            rec.forked_from = Some(Box::new(theseus_protocol::ForkOrigin {
-                session: "ses_builder".into(),
-                node: "nod_x".into(),
-                position: 1,
-                compilation: None,
-                at_ms: 1,
-            }));
-            let r = theseus_store::NewRecord::json(theseus_store::kinds::SESSION, Some(&s), &rec)?;
-            core.store.append(&[r]).map(|_| ())
-        })
-        .unwrap();
-    assert_eq!(
-        core.persons_words_in(&s).unwrap().len(),
-        2,
-        "a fork is its maker's"
-    );
-}
-
-/// What came with a message is the person's own as much as the message: its text is in what a change is held against.
-#[tokio::test]
-async fn a_text_that_came_with_a_message_is_the_persons_own_too() {
-    let p = port(|_| {}).await;
-    let text = "two adults to the island on the ninth of May".to_string();
-    let said = crate::node::Body::UserMessage {
-        text: "see this".into(),
-        attachments: vec![crate::node::Attachment {
-            name: "list.txt".into(),
-            media_type: "text/plain".into(),
-            size: 44,
-            content: crate::node::AttachmentContent::Text { text, cut: false },
-        }],
-        parts: vec![],
-    };
-    let n = crate::node::Node::harness_body("msg", "ses_x", "a person", said);
-    let all = p.r.core.said_in(&n).unwrap().join(" ");
-    assert!(
-        all.contains("see this") && all.contains("on the ninth of May"),
-        "{all}"
-    );
 }

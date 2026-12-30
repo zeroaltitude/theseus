@@ -737,8 +737,6 @@ pub const NOT_FOR_THE_PERSON: &str = not_for_the_person!();
 /// would read as "fan out"); this sentence tells it whose the note is and
 /// leaves the weighing to the cue's own "Do it only when the areas are
 /// independent".
-/// [`standing::FRAMING`](crate::standing::FRAMING) is the standing block's own
-/// words and stays as it is.
 pub const CONTEXT_NOT_THE_OWNERS: &str = context_not_the_owners!();
 
 /// The harness nudges, a subset of [`HARNESS_AUTHORS`]: the harness telling
@@ -1535,7 +1533,6 @@ mod tests {
                 "CONTEXT_NOT_THE_OWNERS",
                 "not_for_the_person!",
                 "context_not_the_owners!",
-                "FRAMING",
             ]
             .iter()
             .any(|w| code.contains(w));
@@ -1558,7 +1555,6 @@ mod tests {
 
     const NOTE: &str = "NOT_FOR_THE_PERSON";
     const CONTEXT: &str = "CONTEXT_NOT_THE_OWNERS";
-    const FRAMING: &str = "FRAMING";
 
     /// The claim: each file that writes a block, its class, and why.
     fn block_classes() -> &'static [(&'static str, &'static str, &'static str)] {
@@ -1599,11 +1595,6 @@ mod tests {
             ("arrangement.rs", CONTEXT, "the task arrangement"),
             ("turn/route_step/fan_out_cue.rs", CONTEXT, "the fan-out cue"),
             (
-                "standing.rs",
-                FRAMING,
-                "every standing head, `standing::FRAMING`",
-            ),
-            (
                 "turn/tier.rs",
                 "neither",
                 "CODING_HINT: its \"[The harness:\" opener is its framing (11-08 audit)",
@@ -1612,6 +1603,11 @@ mod tests {
                 "turn/midturn_step.rs",
                 "neither",
                 "the owner's message note (issue 84): its whole point is that the owner reads the answer",
+            ),
+            (
+                "turn/beside_step.rs",
+                "neither",
+                "the call that answers the owner beside his turn (build 314): its answer is what he reads",
             ),
             (
                 "turn/clock_step.rs",
@@ -1628,7 +1624,7 @@ mod tests {
                 "neither",
                 "the harness's block beside the message (issue 46): one heading over the parts that \
                  were each a tail block of their own, each still saying whose it is by its own head \
-                 (the standing records' FRAMING, the fan-out cue's CONTEXT, the yes-fact's and the \
+                 (the fan-out cue's CONTEXT, the yes-fact's and the \
                  observations' own words), so no one sentence is laid over all of them",
             ),
         ]
@@ -1640,8 +1636,7 @@ mod tests {
     ///
     /// Each file that writes a block is classed: it carries
     /// [`NOT_FOR_THE_PERSON`] (a note the model acts on), carries
-    /// [`CONTEXT_NOT_THE_OWNERS`] (context it uses), carries
-    /// `standing::FRAMING`, or is neither, with the reason. The walk is the
+    /// [`CONTEXT_NOT_THE_OWNERS`] (context it uses), or is neither, with the reason. The walk is the
     /// world; the list is the claim. Nodes the harness relays as notes
     /// (`Node::relayed(.., Origin::Harness, ..)` in `rpc/thread_*`,
     /// `deferred_step`, `task_wait`, `retract`) are not reached by it.
@@ -1662,7 +1657,7 @@ mod tests {
                    delete",
             // The combined tree's count, recomputed once (landing 2's integration, 2026-11-23): XD2 took the place
             // digest, D5 the thread card, and D4 laid several writers in the one block beside the message.
-            least: 11,
+            least: 10,
             stale_fails: true,
         };
         let walked = block_writers();
@@ -1680,8 +1675,7 @@ mod tests {
             let code = &src.iter().find(|(f, _)| f == file).expect(file).1;
             let macro_name = match *class {
                 NOTE => "not_for_the_person!",
-                CONTEXT => "context_not_the_owners!",
-                _ => "FRAMING",
+                _ => "context_not_the_owners!",
             };
             assert!(
                 code.contains(class) || code.contains(macro_name),
@@ -1689,8 +1683,8 @@ mod tests {
             );
             carrying += 1;
         }
-        // Seven carry a sentence on the combined tree (the place digest and the card, both CONTEXT, are gone).
-        assert!(carrying >= 7, "only {carrying} carrying files");
+        // Six carry a sentence (the place digest, the card and the standing records are gone).
+        assert!(carrying >= 6, "only {carrying} carrying files");
         // And what each block renders carries the words.
         let arrangement = crate::arrangement::render(&[]);
         assert!(

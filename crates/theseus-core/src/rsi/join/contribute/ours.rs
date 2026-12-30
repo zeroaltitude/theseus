@@ -76,13 +76,16 @@ pub struct Joins {
     pub installs: Installs,
 }
 
+/// How the names end of those who say what may be public, and are no reviewers of the code.
+pub(in crate::rsi::join) const PUBLIC: &str = "what may be public";
 /// Why a change gets no card at all.
 const ALONE: &str =
     "it changes what only your 1Password signature passes, at the PC, and no press in Discord does";
 
-/// What the card says of the check for the person's own things, which it came through or was never asked.
-const CHECKED: &str = "Checked first: it holds no secret of yours, no name, id or address of yours or of somebody you know, and \
-                       no eight words in a row from what the fix was made from.";
+/// What the card says of the checks before it, which it came through or was never asked.
+const CHECKED: &str = "Checked first: it holds none of the secrets Theseus knows; and Jev, who was asked about every added line, every \
+                       file's name and every word of its text, judged that it reveals nothing private about you, another person or \
+                       an organization. That is a judgment, and it can be wrong.";
 
 impl Joins {
     /// The card's first words, its last, and what a yes does in one line.
@@ -329,13 +332,8 @@ impl Run<'_> {
                 let main = blocking(move || git::main_of(&p, &r)).await?;
                 match self.prepared(l, &main, &w.by).await? {
                     Ok(s) => (s, None),
-                    Err(Kept::Holds(why)) => {
-                        self.private(&why)?;
-                        return Ok(None);
-                    }
-                    Err(Kept::Unread(why)) => {
-                        self.keep(c)?;
-                        self.unread(&why);
+                    Err(kept) => {
+                        self.kept_back(c, &kept)?;
                         return Ok(None);
                     }
                 }
@@ -354,7 +352,7 @@ impl Run<'_> {
         let protected = keel::card_lines(&hits);
         // His press would stand for a signer's yes, which it is only on an install whose key is on the project's list.
         if !protected.is_empty() {
-            let (p, m) = (self.place.clone(), main);
+            let (p, m) = (self.place.clone(), main.clone());
             if blocking(move || signers::signs(&p, &m)).await? == Some(false) {
                 self.keep(c)?;
                 self.held_for_him(signers::NOT_LISTED);
@@ -368,12 +366,30 @@ impl Run<'_> {
                 *body = was;
             }
         }
+        // Jev's to clear before he is asked and before it goes. What is up is looked up too: a branch that is gone is put up again.
+        if let Err(kept) = self.may_go(&ask, &main).await? {
+            self.kept_back(c, &kept)?;
+            return Ok(None);
+        }
         Ok(Some(ask))
     }
 
-    /// What decides whether it may be public is not there to be read: held for him to look at, which holds no other back.
-    pub(in crate::rsi::join) fn unread(&mut self, why: &str) {
-        self.held_for_him(why);
+    /// It may not be public as it is, or nobody has said yet that it may: back to its builder, held for him, or it waits for Jev.
+    pub(in crate::rsi::join) fn kept_back(&mut self, c: &mut Change, kept: &Kept) -> Result<()> {
+        match kept {
+            // Asked again Jev says the same of the same words, so one he is not sure of is written again too.
+            Kept::Holds(_) | Kept::Private(_) | Kept::Unsure(_) => return self.private(kept),
+            Kept::Unread(why) => {
+                self.keep(c)?;
+                self.held_for_him(why);
+            }
+            Kept::Waits(why) => {
+                self.waits(c, PHASE, why);
+                self.keep(c)?;
+                self.parked();
+            }
+        }
+        Ok(())
     }
 
     /// Held, `why`, which is his to mend, and told: it holds no other back.
@@ -386,9 +402,12 @@ impl Run<'_> {
                 sending::title_of(&self.b.why, &self.b.item)
             ),
             why,
-            &format!(
-                "Nothing was sent. To try it again: `{}`",
-                theseus_protocol::rsi::retry_command(&self.b.item)
+            &crate::owner_note::detailed(
+                "Nothing was sent.",
+                &[&format!(
+                    "to try it again: `{}`",
+                    theseus_protocol::rsi::retry_command(&self.b.item)
+                )],
             ),
         );
     }
@@ -679,23 +698,46 @@ impl Run<'_> {
     }
 
     /// What it holds that must not be public: it goes back to its builder as a review's rejection does, with the kind and
-    /// the place and never the words.
-    pub(in crate::rsi::join) fn private(&mut self, why: &str) -> Result<()> {
+    /// the place and never the words. Where Jev refused it or was not sure, that is said, so that nobody takes it for the review of the code; and the
+    /// owner is told, without its title, which can be what is private.
+    pub(in crate::rsi::join) fn private(&mut self, kept: &Kept) -> Result<()> {
+        let why = kept.why();
+        let jev = matches!(kept, Kept::Private(_) | Kept::Unsure(_));
+        let again = "Write it again in words of your own, about the program and nothing else: nobody's affairs, no word on how it came up. \
+                     People and matters that a test makes up may stay";
+        let reason = match jev {
+            _ if why == Unfit::Empty.to_string() => why.to_string(),
+            true => format!(
+                "it is not sent, because this repository is public and {why}. That is Jev's answer to whether it may be public, \
+                 and not the review of the code. {again}"
+            ),
+            false => format!("it is not sent, because this repository is public and {why}. {again}"),
+        };
+        // One of his own asking is told by the card that goes with its verdict.
+        if jev && !self.owners() {
+            self.core.contribute_tell(
+                crate::owner_note::Kind::Fyi,
+                "Jev kept a fix back",
+                why,
+                &crate::owner_note::detailed(
+                    "Nothing was sent. It is not the review of the code that kept it back. It goes to its builder again, to be written without that.",
+                    &[&format!("the item: {}", self.b.item)],
+                ),
+            );
+        }
         self.verdict(super::super::Said {
-            reviewer: "Theseus's check of what may be public".into(),
+            reviewer: match jev {
+                true => "Jev, on what may be public",
+                false => "Theseus's check of what may be public",
+            }
+            .into(),
             model: String::new(),
             asked: String::new(),
             verdict: "reject",
             planted: "not-run",
             checked: None,
             tests: vec![],
-            reasons: vec![match why == Unfit::Empty.to_string() {
-                true => why.to_string(),
-                false => format!(
-                    "it is not sent, because this repository is public and {why}. Write it again in words of your own, \
-                     about the fault and nothing else"
-                ),
-            }],
+            reasons: vec![reason],
             cost_usd: 0.0,
         })
     }

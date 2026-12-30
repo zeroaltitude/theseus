@@ -3,13 +3,11 @@
 //! workspace on its own machine, copies the persona files byte for byte into
 //! `<state>/personas/<name>/`, drafts a specialization card from them without
 //! a model, and finds the feedback in the agent's memory notes, which become
-//! *proposed* standing records and nothing live. A dry run writes nothing.
+//! found feedback and no rule. A dry run writes nothing.
 //! The CLI then writes `[personas.<name>]` (the files and the card) into the
 //! config file, as `theseus persona edit` does.
 
 use serde::{Deserialize, Serialize};
-
-use crate::StandingKind;
 
 /// `persona.import`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,15 +60,12 @@ pub struct OverLimit {
     pub parts: u32,
 }
 
-/// A standing record the agent's feedback proposes. It is live only after the
-/// owner keeps it.
+/// What an agent was told by way of feedback, found in its notes. The import
+/// makes no rule of it: the owner adds what he wants to the persona's file or
+/// to his own instruction file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub struct ProposedStanding {
-    /// `stp_` and the first 12 hex digits of a digest of the persona, the
-    /// kind and the text: the same item proposed twice is one proposal.
-    pub id: String,
-    pub kind: StandingKind,
+pub struct FoundFeedback {
     pub text: String,
     /// The note it came from, under the persona's folder.
     pub from: String,
@@ -101,10 +96,9 @@ pub struct PersonaImportResult {
     /// Every file's bytes equal the copy already there.
     #[serde(default)]
     pub unchanged: bool,
-    pub proposals: Vec<ProposedStanding>,
-    /// Proposals already open or closed before this import.
+    /// The feedback found in the agent's notes, each once.
     #[serde(default)]
-    pub proposals_known: u32,
+    pub feedback: Vec<FoundFeedback>,
 }
 
 /// `persona.card_confirm`: the owner has read the drafted card (or edited it)

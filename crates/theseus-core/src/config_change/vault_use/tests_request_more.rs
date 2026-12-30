@@ -208,6 +208,8 @@ async fn a_restart_while_out_is_unknown_and_not_sent_again() {
     )
     .await;
     assert_eq!(o.server.seen().len(), 1, "the request was out");
+    // The call's own task ends with the turn that was dropped, and lets the store go.
+    tokio::time::sleep(Duration::from_millis(100)).await;
     let Req {
         r, server, vault, ..
     } = o;

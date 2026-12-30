@@ -44,7 +44,7 @@ export const VERBS: readonly VerbDef[] = [
   { id: 'stop', label: 'Stop the turn (keep its jobs)', on: ['conversation'], methods: ['execution.stop'], posture: 'arm', running: true },
   { id: 'stop_all', label: 'Stop it and cancel every task under it', on: ['conversation'], methods: ['execution.stop'], posture: 'ask', running: true },
   { id: 'cancel', label: 'Cancel the task', on: ['task'], methods: ['task.cancel'], posture: 'arm' },
-  { id: 'not_this', label: 'Not this: cancel it, and don’t start work like it', on: ['task'], methods: ['task.not_this'], posture: 'arm' },
+  { id: 'not_this', label: 'Not this: cancel it, and mark its offer wrong', on: ['task'], methods: ['task.not_this'], posture: 'arm' },
   { id: 'job_stop', label: 'Stop the job', on: ['job'], methods: ['job.stop'], posture: 'arm' },
   { id: 'answer', label: 'Answer', on: ['question'], methods: ['work.answer'], posture: 'floor' },
   { id: 'unlabel', label: 'Remove a label', on: ['session', 'conversation'], methods: ['content.unlabel'], posture: 'ask' },

@@ -52,7 +52,7 @@ async fn the_owner_alone_is_shown_every_recalled_item_once() {
     let (r, ids) = owners_rig(view);
     let c = &r.core;
     let mut sources = old_memories(c);
-    sources.push(ids[3].clone());
+    sources.push(ids[0].clone());
     c.runner.memory.set_ask(index_of(c, sources));
     let sid = session_in(c, None, &r.root);
     turn(c, &sid, ASKED).await;

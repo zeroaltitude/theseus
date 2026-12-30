@@ -4,7 +4,7 @@ Notes for the core crate that live here, because `crates/theseus-core/AGENTS.md`
 
 ## The capture pack is `directive.v2`
 
-Since issue 101 (2026-12-11) it is `directive.v3`, with v2 still embedded: see [`capture-bar.md`](capture-bar.md). What
+(Both are retired in build 315: [`standing-records-retired.md`](standing-records-retired.md).) Since issue 101 (2026-12-11) it is `directive.v3`, with v2 still embedded: see [`capture-bar.md`](capture-bar.md). What
 follows is v2's own record.
 
 `capture::PACK` named `directive.v2`: `directive.v1` with the `none` and `order` answers reworded so that a request for one act,

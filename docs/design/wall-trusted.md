@@ -3,7 +3,7 @@
 The owner marks a guild channel (or a whole guild) `private = true`: his word that he trusts the place. Theseus offers
 such a place every tool the command line has. Until issue 91 one wall still called it shared: the settings wall
 (`config_change/wall.rs`) asked that the owner be *alone* in the place, and a guild channel is never alone, "whoever is in
-it" (`capture::owner_alone`). So in a trusted channel `look.theseus` answered "this one is shared with others".
+it" (`owner_words::owner_alone`). So in a trusted channel `look.theseus` answered "this one is shared with others".
 
 ## The rule now
 
@@ -40,8 +40,7 @@ joined, a task, a shared channel: refused; his DM and the terminal: allowed as b
   person's words, a page or a flagged source since the owner's last message is asked first, in a trusted channel as
   anywhere. It is a separate gate from the wall.
 - **Shared places** (places the owner has not marked private) keep the public tools only.
-- **Every other user of `capture::owner_alone`** keeps its meaning (the terminal and an owner's DM; a guild channel is
+- **Every other user of `owner_words::owner_alone`** keeps its meaning (the terminal and an owner's DM; a guild channel is
   never "alone"). Each acts on the owner's words or shows what is private to him, and a trusted channel has other
-  writers whose words can be mixed into a turn: the owner's own words as standing records, the observer's cards,
-  `self.file` and `self.pause` (each with a wall of its own), the secret's typed value, the reply hold and the capture
-  judge. The owner can revisit them one by one. The wall alone changed.
+  writers whose words can be mixed into a turn: the observer's cards,
+  `self.file` and `self.pause` (each with a wall of its own), the secret's typed value and the reply hold. The owner can revisit them one by one. The wall alone changed.

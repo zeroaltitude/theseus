@@ -1,12 +1,7 @@
-// The inspector's sections (theseus-jid7t.6), drawn from `sections.ts`: a titled block, a fact list, a task's Record,
-// and what stands for the session. Each reads only while it is on screen.
+// The inspector's sections (theseus-jid7t.6), drawn from `sections.ts`: a titled block, a fact list, a task's Record.
 import { Fragment, type ReactNode } from 'react'
-import { Link } from 'react-router'
-import type { StandingListResult } from '@protocol'
-import { useRpc } from '@/lib/rpc'
 import { cn } from '@/lib/format'
 import type { FactLine, RecordFacts } from './sections'
-import { standingLines } from './sections'
 
 const TONE = { money: 'text-money', wait: 'text-wait', fault: 'text-fault', ok: 'text-ok', think: 'text-think', dim: 'text-ink-dim' } as const
 
@@ -39,15 +34,3 @@ export function RecordBlock({ f }: { f: RecordFacts }) {
   )
 }
 
-/** What stands for this session: `standing.list` with its id, and `p`/⌫ from the TUI lands here. */
-export function StandingBlock({ sessionId }: { sessionId: string }) {
-  const { data } = useRpc<StandingListResult>('standing.list', { session_id: sessionId }, 0)
-  const lines = standingLines(data?.records ?? [])
-  if (!data) return <div className="text-[12px] text-ink-faint">reading…</div>
-  if (!lines.length) return <div className="text-[12px] text-ink-faint">Nothing stands for it. <Link className="text-live" to="/context?tab=standing">All standing records</Link></div>
-  return (
-    <ul className="space-y-0.5 text-[12px]" id="standing">
-      {lines.map((r) => <li key={r.id}><span className="num text-ink-faint">{r.kind} · {r.scope} </span><span className="text-ink">{r.text}</span></li>)}
-    </ul>
-  )
-}

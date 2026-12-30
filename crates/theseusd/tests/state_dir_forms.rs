@@ -196,11 +196,9 @@ fn a_stdio_daemon_reads_personas_from_the_flagged_state_dir() {
         &state,
         &p,
         theseus_core::persona_import::run::look(&p, &names, 64 * 1024).unwrap(),
-        &Default::default(),
         1,
     )
     .unwrap()
-    .0
     .card
     .unwrap();
     r.config(|t| {

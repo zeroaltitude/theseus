@@ -194,6 +194,10 @@ pub struct TurnInspectResult {
     #[cfg_attr(test, ts(type = "unknown"))]
     pub route: Value,
     pub loops: Vec<InspectLoop>,
+    /// The answers given beside the turn to messages sent into it (build 314): of no loop.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional, as = "Option<Vec<InspectAnswer>>"))]
+    pub beside: Vec<InspectAnswer>,
     /// Every ledger row of the turn, in order (the oldest 2,000).
     pub rows: Vec<InspectRow>,
     pub trace: Option<Span>,

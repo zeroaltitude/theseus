@@ -215,6 +215,31 @@ pub fn words_here(req: &ConfirmRequest) -> Option<String> {
     (text.chars().count() <= HERE).then_some(text)
 }
 
+/// Whether the card is a change whose text it does not show whole, so that it
+/// takes a button for the whole (`Shared::ask_details`).
+pub fn cut_short(req: &ConfirmRequest) -> bool {
+    theseus_protocol::has_whole_text(req) && req.input["file"]["shown_whole"] == false
+}
+
+/// The most messages a Details press answers with.
+const MESSAGES: usize = 12;
+
+/// The whole text of a change (`config.whole`'s words), literally, as the
+/// messages that answer a Details press. One longer than [`MESSAGES`] of them
+/// says at its end that it is cut, and where all of it is.
+pub fn whole_text(words: &str) -> Vec<String> {
+    let mut parts = messages(&md(words));
+    let left = parts.len().saturating_sub(MESSAGES);
+    if left > 0 {
+        parts.truncate(MESSAGES);
+        parts.push(format!(
+            "The text goes on for {left} more messages, which are not shown here: read all of it \
+             in the web UI, or with `theseus config show`, before you answer."
+        ));
+    }
+    parts
+}
+
 /// What the Details press shows for a settings question: the daemon's words
 /// whole and its id, or where to read them when they do not fit one message.
 pub fn details(req: &ConfirmRequest) -> String {

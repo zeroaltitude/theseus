@@ -302,13 +302,15 @@ impl Run<'_> {
         self.public = None;
         Ok(match self.public_text().await? {
             Ok(public) => Ok(public),
-            Err(Kept::Holds(why)) => {
-                self.private(&why)?;
-                Err(Some("reject"))
-            }
-            Err(Kept::Unread(why)) => {
-                self.unread(&why);
-                Err(None)
+            Err(kept) => {
+                let mut c = self.change()?;
+                self.kept_back(&mut c, &kept)?;
+                Err(match kept {
+                    Kept::Holds(_) | Kept::Private(_) | Kept::Unsure(_) => Some("reject"),
+                    // No verdict: the pass goes on with the rest, and comes back to it.
+                    Kept::Waits(_) => Some("waits"),
+                    Kept::Unread(_) => None,
+                })
             }
         })
     }
@@ -560,6 +562,12 @@ impl Run<'_> {
     /// frame.
     pub(super) fn verdict(&mut self, v: Said) -> Result<()> {
         let reasons = v.reasons.clone();
+        // The checks of what may be public are no review of the code (`contribute/ours.rs`).
+        let back = match v.model.is_empty() && v.reviewer.ends_with(super::contribute::ours::PUBLIC)
+        {
+            true => "was sent back before its review, by what may be public",
+            false => "was sent back by its review",
+        };
         if v.verdict == "fix" {
             self.asked.clone_from(&reasons);
         }
@@ -603,7 +611,7 @@ impl Run<'_> {
             self.card(crate::rsi::owner_work::back_card(
                 &self.b.branch,
                 &self.b.item,
-                "was sent back by its review",
+                back,
                 &reasons.join("; "),
             ));
         }

@@ -160,30 +160,49 @@ impl TurnRunner {
         // cuts the stream books the call from it (theseus-k48c).
         let seen: Arc<Mutex<Option<Usage>>> = Arc::default();
         let said = seen.clone();
-        let mut on_delta = move |d: Delta<'_>| match d {
-            // A quiet loop's text is still counted (the cut estimate reads
-            // the count, not the stream) and still written as a node.
-            Delta::Text(text) => {
-                counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
-                if quiet {
-                    return;
+        // Put up for the calls beside the turn once its answer has begun (`beside_step.rs`).
+        let mut up = self.to_put_up(t, compiled);
+        // Whether it has anything to add to an answer already read is known at its end.
+        let mut held = (t.heard.may_be_silent && !quiet).then(String::new);
+        let mut on_delta = move |d: Delta<'_>| {
+            if let Some((steer, prefix)) = up.take() {
+                steer.put_up(prefix);
+            }
+            match d {
+                // A quiet loop's text is still counted (the cut estimate reads
+                // the count, not the stream) and still written as a node.
+                Delta::Text(text) => {
+                    counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
+                    if quiet {
+                        return;
+                    }
+                    let tell = |text: &str| {
+                        To::Sink(&sink).tell(&fact::turn::ModelDelta {
+                            turn_id: &tid,
+                            loop_index: i,
+                            text,
+                        });
+                    };
+                    let Some(so_far) = &mut held else {
+                        return tell(text);
+                    };
+                    so_far.push_str(text);
+                    if !super::beside_step::may_add_nothing(so_far) {
+                        tell(so_far);
+                        held = None;
+                    }
                 }
-                To::Sink(&sink).tell(&fact::turn::ModelDelta {
-                    turn_id: &tid,
-                    loop_index: i,
-                    text,
-                })
+                Delta::Thinking(text) => {
+                    counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
+                    To::Sink(&sink).tell(&fact::turn::ModelThinking {
+                        turn_id: &tid,
+                        loop_index: i,
+                        text,
+                    })
+                }
+                Delta::ToolUseStart { .. } => {}
+                Delta::Usage(u) => *said.lock().unwrap() = Some(u.clone()),
             }
-            Delta::Thinking(text) => {
-                counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
-                To::Sink(&sink).tell(&fact::turn::ModelThinking {
-                    turn_id: &tid,
-                    loop_index: i,
-                    text,
-                })
-            }
-            Delta::ToolUseStart { .. } => {}
-            Delta::Usage(u) => *said.lock().unwrap() = Some(u.clone()),
         };
         let call_started = Instant::now();
         t.record(&fact::turn::ModelCalling {
@@ -279,7 +298,7 @@ impl TurnRunner {
                     call_t0,
                     turn_id: t.tc.turn_id,
                     loop_index: i,
-                    quiet,
+                    quiet: quiet || Self::has_nothing_to_add(t, &resp),
                     // One the harness may yet hold is told as planning: the turn's end says what it was.
                     plans: Self::plans(t, &resp, i) || self.may_hold(t, &resp).await?,
                 });
@@ -503,15 +522,19 @@ impl TurnRunner {
             (Some(a), Some(b)) => Some(a + b),
             _ => None,
         };
+        let (blocks, stop_reason) = match Self::has_nothing_to_add(t, resp) {
+            true => (vec![], Some(super::beside_step::SILENT.to_string())),
+            false => (resp.content.clone(), resp.stop_reason.clone()),
+        };
         let node = Node::assistant(
             t.tc.session_id,
             t.tc.turn_id,
             i,
             Body::AssistantMessage {
-                blocks: resp.content.clone(),
+                blocks,
                 model: resp.model.clone(),
                 provider: target.provider.clone(),
-                stop_reason: resp.stop_reason.clone(),
+                stop_reason,
                 usage: resp.usage.clone(),
                 cost_usd: call_cost,
                 catalog_version: Some(self.catalog.version.clone()),
@@ -587,14 +610,7 @@ impl TurnRunner {
             return Err(e);
         }
         t.tc.node_written(&node);
-        if !resp.text.is_empty() {
-            if !t.output.is_empty() {
-                t.output.push_str("\n\n");
-            }
-            t.output.push_str(&resp.text);
-            t.said.push((i, node.id.clone()));
-            t.heard.said_unless(i, &t.nudge_answers);
-        }
+        Self::join_words(t, resp, &node, i);
         // The turn's closing words begin after its last answer that called a tool (issue 73).
         if !resp.tool_uses().is_empty() {
             t.promise.closing = t.output.len();
@@ -606,6 +622,41 @@ impl TurnRunner {
         Ok(node)
     }
 
+    /// Whether the answer is only that it has nothing to add to the one he has read (`beside_step.rs`): no words of the
+    /// turn's, here or in any place.
+    fn has_nothing_to_add(t: &Turn<'_>, resp: &ModelResponse) -> bool {
+        t.heard.may_be_silent
+            && resp.tool_uses().is_empty()
+            && super::beside_step::adds_nothing(&resp.text)
+    }
+
+    /// Loop `i`'s words join the turn's.
+    fn join_words(t: &mut Turn<'_>, resp: &ModelResponse, node: &Node, i: u32) {
+        if Self::has_nothing_to_add(t, resp) {
+            t.heard.adds_nothing();
+            return;
+        }
+        if resp.text.is_empty() {
+            return;
+        }
+        if !t.output.is_empty() {
+            t.output.push_str("\n\n");
+        }
+        t.output.push_str(&resp.text);
+        t.said.push((i, node.id.clone()));
+        t.heard.said_unless(i, &t.nudge_answers);
+    }
+
+    /// What a message's files are kept within.
+    pub(super) fn attach_caps(&self) -> crate::attach::Caps {
+        let images = self.cfg.tools.pdf_page_images;
+        crate::attach::Caps {
+            max_text: self.cfg.tools.max_read_bytes,
+            max_file: self.cfg.tools.max_attachment_bytes,
+            page_images: images.then_some(crate::page_images::POPPLER),
+        }
+    }
+
     /// A message's files as its node keeps them (theseus-9g2, theseus-c9l6),
     /// and a `file.read` row for each file kept. A message with a file's
     /// bytes waits on the disk and on its PDF's conversion off the runtime's
@@ -615,15 +666,7 @@ impl TurnRunner {
         t: &mut Turn<'_>,
         wire: Vec<theseus_protocol::Attachment>,
     ) -> Vec<crate::node::Attachment> {
-        let caps = crate::attach::Caps {
-            max_text: self.cfg.tools.max_read_bytes,
-            max_file: self.cfg.tools.max_attachment_bytes,
-            page_images: self
-                .cfg
-                .tools
-                .pdf_page_images
-                .then_some(crate::page_images::POPPLER),
-        };
+        let caps = self.attach_caps();
         let blobs = self.store.blobs();
         let (files, reads) = match wire.iter().any(|w| w.data.is_some()) {
             true => theseus_store::blocking(|| crate::attach::from_wire(wire, caps, blobs)),

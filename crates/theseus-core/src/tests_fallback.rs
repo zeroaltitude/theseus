@@ -98,7 +98,6 @@ async fn try_turn(
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("open the archive and read what the tide table says".into()),
             target,

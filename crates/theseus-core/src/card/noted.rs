@@ -16,7 +16,7 @@
 //!
 //! They are still not records, and the rest of their discipline is unchanged:
 //!
-//! - **Only where the owner is alone** (`capture::owner_alone`, the observer's
+//! - **Only where the owner is alone** (`owner_words::owner_alone`, the observer's
 //!   own rule): the CLI, the web UI and a DM with an owner. A guild channel
 //!   bound private is not one — anyone it lets in writes there — and a task's
 //!   session is not one either.

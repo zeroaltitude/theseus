@@ -157,7 +157,6 @@ async fn turn_by(
     core.runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

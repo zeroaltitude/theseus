@@ -384,6 +384,20 @@ impl Whose {
         )
     }
 
+    /// How the owner accepts it, for the model's line: at a terminal, or on the
+    /// card the model puts to him (`config_change::prompt_file::accept`).
+    fn how(self, path: &Path) -> String {
+        let file = match self {
+            Whose::Own => "",
+            Whose::Context => " and this path as `file`",
+        };
+        format!(
+            "with `{}` at a terminal, or on a card: when he says it is accepted, or asks about it, \
+             in his own private conversation, call `config.propose_file` with `on_disk`{file}",
+            self.accept(path)
+        )
+    }
+
     /// The words that name its accept.
     pub fn accept(self, path: &Path) -> String {
         let file = path.display().to_string();
@@ -597,7 +611,7 @@ impl Look {
     pub fn carry_as(&self, store: &crate::store::Store, now_ms: u64, whose: Whose) -> Carry {
         let shown = self.path.display().to_string();
         let size = || crate::narrative::thousands(self.disk.found.as_ref().map_or(0, |f| f.bytes));
-        let accept = whose.accept(&self.path);
+        let how = whose.how(&self.path);
         let (name, at) = (whose.name(&self.path), whose.at(&self.path));
         let n = match &self.accepted {
             Accepted::None | Accepted::Unread | Accepted::Unknown => {
@@ -606,8 +620,7 @@ impl Look {
                     line: self.disk.found.as_ref().map(|_| {
                         format!(
                             "{name}{at} ({} B). No version of it has been accepted yet, so its \
-                             text is not here. The owner accepts it with `{accept}` at a \
-                             terminal.",
+                             text is not here. The owner accepts it {how}.",
                             size()
                         )
                     }),
@@ -634,16 +647,15 @@ impl Look {
             (Some(_), Some(_)) => format!(
                 "{name} on disk differs from the version accepted on {on} (changed since \
                  {since}); the accepted version is what is above. The owner accepts the new one \
-                 with `{accept}` at a terminal."
+                 {how}."
             ),
             (Some(_), None) => format!(
                 "{name} is gone from disk (since {since}); the version accepted on {on} is what \
-                 is above. The owner accepts its removal with `{accept}` at a terminal."
+                 is above. The owner accepts its removal {how}."
             ),
             (None, _) => format!(
                 "{name}{at} ({} B) and its text is not here: the version accepted on {on} is no \
-                 file at all, and this one appeared since {since}. The owner accepts it with \
-                 `{accept}` at a terminal.",
+                 file at all, and this one appeared since {since}. The owner accepts it {how}.",
                 size()
             ),
         };

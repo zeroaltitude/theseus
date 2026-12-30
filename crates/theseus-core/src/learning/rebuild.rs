@@ -108,9 +108,9 @@ pub fn unrebuildable(b: Builder) -> Option<&'static str> {
             "a DEFCON state is the signals open at that moment, which the record keeps only in the \
              judgment's blob",
         ),
-        Builder::AllowSaid => Some(
-            "an allow check's state is the operator's message and the call held at that moment, \
-             which the record keeps only in the judgment's blob",
+        Builder::AllowSaid | Builder::Private => Some(
+            "the operator's message and the call held, or a text about to be public, as they stood at that moment, \
+             are what the record keeps only in the judgment's blob",
         ),
         Builder::CallKind => Some(
             "a call kind's state is the call and the groups the owner had allowed in its \

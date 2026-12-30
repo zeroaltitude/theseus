@@ -16,7 +16,7 @@ its day's limit) it stays as it was taken in.
 | "volatile: as of ..., unverified" behind a value with a version, a time, a count or "currently" | Gone. Every recalled thing says when it was said, as before. |
 | Which lines of the archive are about the owner | `about_owner.v1`, asked by the card's run about each group of lines before a draft of it is paid for (a partner's is drafted unasked). A sure no is done with. |
 | A draft's words: too thin, copied, "on whose behalf" lost | The drafting model is told all three, and every draft is a question to the owner. |
-| Whether feedback in an agent's notes is a rule or a wish | `directive.v3`, the question his own messages are asked, when a persona is imported: about feedback never proposed before, and never for a preview, which says "preference". |
+| What an agent was told by way of feedback, in its notes | Listed when a persona is imported, each with its note; none is a rule until the owner adds it to the persona's file or to his own (build 315). |
 | Whether a name is a program's ("Gull bot") | `people.v2`'s `real`, which was asked anyway. The names of Theseus's own house stay a list. |
 
 ## The night

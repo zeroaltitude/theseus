@@ -49,6 +49,9 @@ pub(crate) fn card_buttons(req: &theseus_protocol::ConfirmRequest, q: &str) -> B
     } else if let Some(o) = &req.grant_offer {
         // "Approve + this command for the conversation" (theseus-drjs).
         Buttons::ConfirmGrant(q.to_string(), o.clone())
+    } else if crate::render::settings::cut_short(req) {
+        // Approve, Decline, and Details, which shows the whole text (build 315).
+        Buttons::Card(q.to_string(), Vec::new())
     } else {
         Buttons::Confirm(q.to_string())
     }
@@ -67,6 +70,20 @@ fn line_of(body: &Value) -> String {
 }
 
 impl Lane {
+    /// A yes or a no written as a reply to a waiting card answers it, as it
+    /// does a needs-you card: the message `key` lands as holds its question.
+    pub(super) fn takes_reply(
+        &self,
+        req: &theseus_protocol::ConfirmRequest,
+        key: &str,
+        waits: bool,
+    ) {
+        if waits && req.options.iter().any(|o| o.id == "approve") {
+            let asked = self.shared.replies.asked();
+            asked.plan(key, answer::one(&req.correlation_id));
+        }
+    }
+
     /// The card as this place draws it. A question that needs the owner's second proof says,
     /// before the press, whether the place's earlier proof covers it or a code is asked. A secret
     /// to keep, in the owner's direct messages with `[vault] keep_by_discord` on, says the form

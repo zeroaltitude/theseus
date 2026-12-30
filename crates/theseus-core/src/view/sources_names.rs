@@ -1,10 +1,10 @@
 //! The view's named things over the store (design §5.4; slot D, what is in play, and slot H's named things;
 //! `docs/design/names.md`): the table of scoped names, built once for the turn through the turn's own gate,
 //! the message's names and numbered items matched against it, and a matched thing's card (`names::card`):
-//! its title, what it is, its current facts and its newest exchanges, as one piece.
+//! its title, what it is and its newest exchanges, as one piece.
 //!
 //! The gate is asked of every record before it is read or counted ([`ViewAdmits`]): a thing it refuses is no
-//! name, no candidate, and makes no alias it shares ambiguous; a card's facts, tasks, guidance and exchanges
+//! name, no candidate, and makes no alias it shares ambiguous; a card's tasks, guidance and exchanges
 //! are each admitted first, so a refused one is not even in a card's "… and N more" line. An exchange is
 //! admitted only when its session's CURRENT marks (place, audience) and its own arrival place both pass;
 //! its words are read only then. The card itself then goes through the same gate again, as every
@@ -22,7 +22,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use theseus_ontology::Guidance;
 use theseus_protocol::tasks::TaskRecord;
-use theseus_protocol::StandingRecord;
 
 use super::gate::Gate;
 use super::select::sources::{Names, Ref, Things};
@@ -179,12 +178,6 @@ fn private(place: &str) -> Marks {
 }
 
 impl Admits for ViewAdmits<'_> {
-    /// A card shows no standing record (no fact, no preference): the standing reader is the only place
-    /// that shows them, so none is read here.
-    fn fact(&self, _: &StandingRecord) -> bool {
-        false
-    }
-
     /// Its session's current marks AND its own arrival place pass ([`admitted`]); its id joins the card's
     /// provenance, and the record re-asks it afresh (`record::source`).
     fn exchange(&self, e: &Exchange) -> bool {
@@ -267,10 +260,6 @@ struct Within<'a> {
 }
 
 impl Admits for Within<'_> {
-    fn fact(&self, _: &StandingRecord) -> bool {
-        false
-    }
-
     fn exchange(&self, _: &Exchange) -> bool {
         false
     }

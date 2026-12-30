@@ -1534,7 +1534,8 @@ fn outgoing(p: &Place, tree: &Tree, branch: &str) -> Result<String> {
         &tree.dir,
         &["diff", "--no-color", "-U0", &format!("origin/main...{b}")],
     )?;
-    for l in diff.lines() {
+    // By the line feed alone: a carriage return may stand inside a secret.
+    for l in diff.split('\n') {
         if let Some(added) = l.strip_prefix('+').filter(|_| !l.starts_with("+++")) {
             out.push('\n');
             out.push_str(added);

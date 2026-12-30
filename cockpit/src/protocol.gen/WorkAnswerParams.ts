@@ -44,4 +44,11 @@ code?: ProofCode,
  * second proof is never approved on one, whatever window is open. Only
  * ever makes the daemon stricter.
  */
-typed?: boolean, };
+typed?: boolean, 
+/**
+ * The typed words are a person's reply to this question's own card: the
+ * message with its buttons, which holds no other question, never the
+ * header of several, and never spoken. The Discord binding says so; the accept
+ * of an instruction file is the one settings card that takes it as a yes.
+ */
+on_card?: boolean, };

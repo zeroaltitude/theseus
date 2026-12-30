@@ -99,7 +99,7 @@ pub(crate) fn card_buttons(question: &str, choices: &[String]) -> Vec<Component>
     };
     let details = Component::Button(Button {
         id: None,
-        custom_id: Some(format!("{DETAILS}:{question}")),
+        custom_id: Some(details_id(question)),
         disabled: false,
         emoji: None,
         label: Some("Details".into()),
@@ -115,6 +115,11 @@ pub(crate) fn card_buttons(question: &str, choices: &[String]) -> Vec<Component>
         })),
     }
     rows
+}
+
+/// A Details button's custom id.
+pub(crate) fn details_id(question: &str) -> String {
+    format!("{DETAILS}:{question}")
 }
 
 /// A Details press: the question's id.
@@ -145,31 +150,56 @@ impl Shared {
             .rpc
             .call::<_, theseus_protocol::ConfirmListResult>(
                 method::CONFIRM_LIST,
-                theseus_protocol::answer::ConfirmListParams { discord },
+                theseus_protocol::answer::ConfirmListParams {
+                    discord: discord.clone(),
+                },
             )
             .await;
-        let text = match listed {
-            Ok(l) => l
-                .confirms
-                .iter()
-                .find(|c| c.correlation_id == question)
-                .map_or_else(
-                    || "That question is not open any more.".to_string(),
-                    |req| {
-                        let mut req = req.clone();
-                        crate::render::leaving::request(&self.core.exits, &mut req);
-                        crate::render::question_details(&req)
-                    },
-                ),
-            Err(e) => format!("Could not read it: {}", e.message),
-        };
+        let mut texts = match listed {
+            Ok(l) => match l.confirms.iter().find(|c| c.correlation_id == question) {
+                None => vec!["That question is not open any more.".to_string()],
+                Some(req) if crate::render::settings::cut_short(req) => {
+                    self.whole_text(question, discord).await
+                }
+                Some(req) => {
+                    let mut req = req.clone();
+                    crate::render::leaving::request(&self.core.exits, &mut req);
+                    vec![crate::render::question_details(&req)]
+                }
+            },
+            Err(e) => vec![format!("Could not read it: {}", e.message)],
+        }
+        .into_iter();
         self.respond(
             i,
             InteractionResponseType::ChannelMessageWithSource,
-            Some(text),
+            texts.next(),
             true,
         )
         .await;
+        for more in texts {
+            self.followup(i, &more).await;
+        }
+    }
+
+    /// The whole text of a change its card could not hold (`config.whole`), read
+    /// as the presser, in messages.
+    async fn whole_text(&self, question: &str, discord: Option<DiscordOrigin>) -> Vec<String> {
+        let whole = self
+            .rpc
+            .call::<_, theseus_protocol::ConfigWholeResult>(
+                method::CONFIG_WHOLE,
+                theseus_protocol::ConfigWholeParams {
+                    question: Some(question.to_string()),
+                    author: None,
+                    discord,
+                },
+            )
+            .await;
+        match whole {
+            Ok(w) => crate::render::settings::whole_text(&w.words),
+            Err(e) => vec![format!("Could not read it: {}", e.message)],
+        }
     }
 
     /// "Ask again" on an expired card: `work.answer` with `ask_again` as the

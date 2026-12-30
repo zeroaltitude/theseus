@@ -60,6 +60,7 @@ impl Reader for WonOver {
             why: "It does what it says.".into(),
             question: "Thank you. Why this rope?".into(),
             decline: "Thank you. The sails stay as they are.".into(),
+            kept: None,
         });
         let refuses = self.refuses.load(std::sync::atomic::Ordering::SeqCst);
         Box::pin(async move {
@@ -1259,6 +1260,12 @@ async fn words_that_hold_something_of_his_own_are_not_offered() {
     y.looks(noon()).await;
     let c = y.card();
     assert_eq!(labels(&c), ["Take it", "Decline", "Later"]);
+    assert!(
+        c.reason
+            .contains("they are not offered, because Jev judged that it reveals something private"),
+        "{}",
+        c.reason
+    );
     assert!(
         c.reason.contains("It does what it says: unclear\n"),
         "a place that is not there shows nothing: {}",

@@ -58,6 +58,7 @@ mod admit_wait;
 pub use admit_wait::AdmitWaiting;
 pub(crate) mod advance_step;
 mod aside_step;
+pub mod beside_step;
 #[cfg(test)]
 pub(crate) use admit_step::admit_hook;
 #[cfg(test)]
@@ -132,7 +133,6 @@ mod wake_step;
 pub(crate) use wake_step::WAKE_HERE_TOKENS;
 pub(crate) mod situation_step;
 mod spec_step;
-mod standing_step;
 pub mod stdio_step;
 mod steer_step;
 pub(crate) mod stop_step;
@@ -218,8 +218,8 @@ pub struct TurnRunner {
     pub pass: Arc<crate::memory_pass::MemoryPass>,
     /// The ontology's snapshot (theseus-8kk.1), built after serving.
     pub ontology: crate::ontology::Board,
-    /// The owner's standing records (theseus-a7vi), in memory.
-    pub standing: crate::standing::Board,
+    /// Which messages were noted, and marked, as the owner's own words.
+    pub own_words: crate::owner_words::OwnWords,
     /// Personas' last-seen state and sessions' own choices (theseus-slvl.2).
     pub persona: crate::persona::Board,
     /// The threads (theseus-nhew), in memory.
@@ -501,8 +501,6 @@ struct Turn<'a> {
     fill: fill_step::Fill,
     /// The new compilations' system blocks on their way to the blobs (theseus-nsp9l.4).
     keeping: compile_step::Keeping,
-    /// The standing blocks the turn's spec and tail carry, and its surface.
-    standing: standing_step::Held,
     /// In a place set to `view`, the view its first call assembled (issue 44, `view_step`).
     view: Option<crate::compiler::view::Frozen>,
     /// The owner's own file's accepted version the turn's block 3 carries,
@@ -663,7 +661,6 @@ impl<'a> Turn<'a> {
             exchange: exchange_step::Held::default(),
             fill: fill_step::Fill::default(),
             keeping: compile_step::Keeping::default(),
-            standing: standing_step::Held::default(),
             view: None,
             own_file: None,
         }
@@ -1148,6 +1145,7 @@ impl TurnRunner {
             // so that this turn's recall finds it (issue 21 of 1.0.7).
             self.memory.warm_on_message();
         }
+        self.answered_before(&req);
         // Running until this returns, after the turn's last frame: the memory
         // pass writes only between turns (theseus-ms5m).
         let _running = self.pass.turns().begin().await;
@@ -1220,34 +1218,22 @@ impl TurnRunner {
         admission_frames += frames_written_here() - f0;
         // Held or waited for: a stop behind it on its lane reaches it (theseus-klo2).
         crate::rpc::ordered::reachable();
-        // A person's message that finds a turn running joins it (theseus-qu1lc).
-        if admitted.is_none() {
-            if let Some(joined) = self.steered(&req, class, arrived).await {
-                return joined;
-            }
-        }
         // The slot is the turn's until it returns, after its last frame.
         let (guard, _slot) = match admitted {
             Some((g, mut slot)) => {
                 slot.bind(&g.execution_id);
                 (g, slot)
             }
-            None => match self
-                .admit(
-                    &exec.id,
-                    arrived,
-                    !continuation,
-                    class,
-                    !continuation && req.sink.owner,
-                    &mut admission_frames,
-                )
-                .await?
-            {
-                Some(held) => held,
-                None => {
-                    anyhow::bail!("execution {} is not ready for a continuation turn", exec.id)
+            // A person's message that finds a turn running joins it (theseus-qu1lc).
+            None => {
+                let its = (exec.id.as_str(), !continuation);
+                let began =
+                    self.joined_or_admitted(&req, its, class, arrived, &mut admission_frames);
+                match began.await? {
+                    steer_step::Began::Joined(r) => return *r,
+                    steer_step::Began::Held(guard, slot) => (guard, slot),
                 }
-            },
+            }
         };
         if let Some(w) = waiting {
             w.held();
@@ -1703,7 +1689,6 @@ impl TurnRunner {
             reply_to,
             prompt,
             answer_at,
-            surface,
             ..
         } = req;
         // The caller's copy may be stale: re-read under the lock. Its
@@ -1784,7 +1769,6 @@ impl TurnRunner {
         }
         let mut t = Turn::start(tc, &target, input.is_none(), arrived);
         (t.reply_to, t.answer_at) = (reply_to, answer_at);
-        t.standing.surface = surface;
         t.route.read = read;
         t.announce(input.as_deref(), attachments.len(), &author, &waits);
         let asked = Asked {
@@ -1892,9 +1876,11 @@ impl TurnRunner {
                 .and_then(|m| crate::recall::cite::origin_record(&node.id, "discord", m));
             // So do the marks of every message the input is made of: none is
             // taken in twice (`crate::taken`).
+            let (beside, note) = Self::opened_beside(t, text)?;
             let kept: Vec<NewRecord> = origin
                 .into_iter()
                 .chain(crate::taken::records(&t.tc.sink.messages, &node.id))
+                .chain(beside)
                 .collect();
             let written = match &moved {
                 Some(runs_on) => t.tc.store.with_session(sid, |mut r| {
@@ -1928,6 +1914,9 @@ impl TurnRunner {
             // Stored: the next request on its client's lane may run (theseus-klo2).
             crate::rpc::ordered::applied();
             t.tc.node_written(&node);
+            if let Some(n) = &note {
+                t.tc.node_written(n);
+            }
             // Its submission's mark and its exchange (issue 44).
             let arrival = t.tc.sink.arrival.clone();
             Self::exchange_heard(t, &node, arrival.as_deref(), false);
@@ -1956,7 +1945,9 @@ impl TurnRunner {
         (spec.session_text, t.own_file) =
             self.session_block_and_own(t.tc.dir, t.tc.place(), flagged);
         spec.walk = self.walk(sid, t.tc.place().class);
-        self.stand(t, &mut spec);
+        if self.input_alone(sid) {
+            Self::alone(&mut spec);
+        }
         self.helper_spec(&mut spec, sid);
         self.families_ready(t, &spec.model).await;
         // A turn the route pack does not wait for waits for its tool picks here, as long as the route would have
@@ -2027,6 +2018,7 @@ impl TurnRunner {
             // next request (theseus-n8gk).
             if t.loops > 0 {
                 self.take_late(t)?;
+                self.answers_settled(t).await;
                 self.steer_in(t)?;
                 if let Some(f) =
                     self.checkpoint_apply(t, session, &mut spec, &mut routed_to, moves)?

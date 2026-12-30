@@ -1,18 +1,15 @@
 //! What memory takes in, sorted by the judge (issue 174, number 9), in place of lists of words: which of the things of
 //! a day are worth keeping and which set right what was said before (`keep.v1`, asked at night by
 //! [`crate::memory_pass::night`]); which lines of the archive say something about the owner (`about_owner.v1`, asked by the
-//! card's run before it pays for a draft); and which feedback in an agent's notes is a rule (`directive.v3`, the
-//! question his own messages are asked). With no answer everything stays as it was taken in.
+//! card's run before it pays for a draft). With no answer everything stays as it was taken in.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
-use theseus_judge::band::Band;
-use theseus_judge::builders::{InboundInput, Input, RerankInput, RerankNote};
+use theseus_judge::builders::{Input, RerankInput, RerankNote};
 use theseus_judge::judge::AnswerRecord;
 
 use super::JudgeService;
-use crate::capture::{Heard, Verdict};
 
 pub const PACK: &str = "keep.v1";
 pub const ABOUT_OWNER_PACK: &str = "about_owner.v1";
@@ -89,32 +86,5 @@ impl JudgeService {
             .await?;
         let said = |a: &AnswerRecord| Some((a.about.clone()?, sure(a) == Some(false)));
         Some(j.answers.iter().filter_map(said).collect())
-    }
-
-    /// Those of `texts`, feedback found in an agent's notes, that surely state a rule for every later case. Each is asked by
-    /// itself, all at once.
-    pub(crate) async fn judge_rules(&self, texts: &[String]) -> BTreeSet<String> {
-        let asks = texts.iter().map(|t| async move {
-            let input = Input::Inbound(InboundInput {
-                message: t.clone(),
-                author: "operator".into(),
-                place_kind: "file".into(),
-                ..InboundInput::default()
-            });
-            let j = self
-                .ask_one(
-                    super::inbound::DIRECTIVE_PACK,
-                    ("persona.import", ""),
-                    input,
-                    WITHIN,
-                )
-                .await?;
-            let v = Verdict::of(&j)?;
-            (v.heard == Heard::Order && v.band != Band::Escalate).then(|| t.clone())
-        });
-        (futures_util::future::join_all(asks).await)
-            .into_iter()
-            .flatten()
-            .collect()
     }
 }

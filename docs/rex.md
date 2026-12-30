@@ -87,7 +87,7 @@ them. They are deferred: ask for them in your own words, and `tools_find` loads 
 | `rex_key` | keys pressed in a pane, in Rex's syntax: `enter`, `escape`, `ctrl+c`, `up`, `y` | every call, unless your line says `notify` |
 
 - **Every act asks, on your own press, by default.** `rex_open`, `rex_type` and `rex_key` take `approve` after
-  every layer of the gate: no posture, grant, mode, routine, standing record, allow list or judgment lowers it.
+  every layer of the gate: no posture, grant, mode, routine, allow list or judgment lowers it.
   One press runs one call. Only your own press answers the card (your DM, your terminal or the web UI; never an
   agent's process, never a channel, never a yes in words). The one thing that changes it is your own line for
   the act in `[policy.tools]`, below.
@@ -121,7 +121,7 @@ So the default is the card on every call. If you want an act to run without the 
   no notice and is refused when the settings load; so is any other value. `[policy] enforcement` never applies
   to these three: with no line they ask at any enforcement.
 - **Only your line is read.** The gate reads the line from the settings the daemon started with, after every
-  other layer, and ignores what those layers decided: a grant, a routine, a mode, a standing record, an allow
+  other layer, and ignores what those layers decided: a grant, a routine, a mode, an allow
   list or a judgment cannot make an act told, and a "should have asked" tightening of the tool (`theseus policy
   tighten rex.type`) makes it ask again. `[policy]` is a sensitive table: a change Theseus proposes to it takes
   your card.

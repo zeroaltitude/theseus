@@ -66,7 +66,21 @@ fn file_words(core: &Core, args: &Value) -> Result<String, String> {
     let before = write::read_kept(state, Kept::FileBase, sha("base_sha256"))?;
     let after = write::read_kept(state, Kept::FileNew, sha("candidate_sha256"))?;
     let path = args["file"]["path"].as_str().unwrap_or_default();
-    let now = match super::prompt_file::read_text(std::path::Path::new(path)) {
+    if super::prompt_file::accept::is_card(args) {
+        let now = match core.still_as_shown(args) {
+            Ok(_) => "It has not changed since the card was made.".to_string(),
+            Err(why) => format!("A yes would accept nothing now: {why}."),
+        };
+        return Ok(format!(
+            "The file {}\n{now}\n\n{}\n{}",
+            shown::escape_line(path).0,
+            shown::whole("on disk (what a yes accepts)", &after),
+            shown::whole("carried now", &before),
+        ));
+    }
+    let now = match super::prompt_file::resolve(core, path)
+        .and_then(|n| super::prompt_file::text_of(&n))
+    {
         Ok(t) if sha256(&t) == sha("base_sha256") => "It has not changed since the card was made.",
         Ok(_) => "THE FILE HAS CHANGED since the card was made: a yes would write nothing.",
         Err(_) => "The file cannot be read now: a yes would write nothing.",

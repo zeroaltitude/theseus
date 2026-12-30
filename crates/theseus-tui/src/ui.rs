@@ -14,7 +14,6 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use crate::app::{App, Link, Mode};
 use crate::board::{short, Only, Row};
 use crate::card;
-use crate::standing::Standing;
 use crate::styled::PaneRow;
 use crate::work::Form;
 
@@ -63,14 +62,6 @@ pub fn draw(app: &App, buf: &mut Buffer) -> Option<(u16, u16)> {
     let cursor = footer(app, Rect::new(0, area.height - 1, area.width, 1), buf);
     if app.mode == Mode::Help {
         help(body, buf);
-    }
-    if app.mode == Mode::Standing {
-        let lines = app
-            .standing
-            .as_ref()
-            .map(Standing::lines)
-            .unwrap_or_default();
-        overlay(&lines, body, buf);
     }
     cursor
 }
@@ -131,9 +122,6 @@ fn header(app: &App, area: Rect, buf: &mut Buffer) {
     }
     if let Some(w) = &app.sync_warn {
         left.push_str(&format!(" · ⚠ {w}"));
-    }
-    if let Some(p) = app.standing_pill() {
-        left.push_str(&format!(" · {p}"));
     }
     // The daemon's own work, the root collapsed (theseus-jn17m).
     let system: Vec<_> = app.system.values().cloned().collect();
@@ -796,7 +784,7 @@ fn help(area: Rect, buf: &mut Buffer) {
         " O          the drawers: done, failed, dismissed, won't do, agents, quiet, each by its number; 0 is back to now, k keeps the open ones open",
         " r d o      on a failed row: retry (a task) / dismiss / open it; d on a panel dismisses its failures as one",
         " L          what Theseus changed about itself (esc closes)",
-        " p          the standing records that hold in the open session; in a task, back to its parent (⌫ too)",
+        " p          in a task, back to its parent (⌫ too)",
         " I          the open session's newest turn in the inspector: its link",
         " H          the Horizon (reminders, routines, watches): j k move, z snooze, p pause, r run now, x cancel",
         " ?          this help",

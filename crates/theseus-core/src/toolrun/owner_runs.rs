@@ -3,14 +3,10 @@
 //! And the Rex tools' calls (issue 83), which wait on the `rex` program as an async tool waits, and an act's posture
 //! on the owner's own `[policy.tools]` line (issue 138, `rex::told`). Moved out of `toolrun.rs` for its size.
 
-use std::path::PathBuf;
-use std::time::Instant;
-
-use anyhow::Result;
 use serde_json::Value;
-use theseus_tools::Tool;
+use std::path::PathBuf;
 
-use super::{guarded_paths, CallOutcome, ToolRuntime, TurnCtx};
+use super::{guarded_paths, ToolRuntime, TurnCtx};
 use crate::policy::{Decision, Posture};
 use crate::provider::ToolUse;
 use crate::rex::told::Line;
@@ -80,18 +76,13 @@ impl ToolRuntime {
         )
     }
 
-    /// A Rex tool's call (issue 83): awaited, never on a core, and written as any harness call's.
-    pub(super) async fn run_rex(
+    /// A Rex tool's call (issue 83), which waits on the `rex` program (`behind::waited`).
+    pub(super) async fn rex_call(
         &self,
         tc: &TurnCtx<'_>,
-        correlation_id: &str,
-        tool: &dyn Tool,
-        call: &ToolUse,
-        ran_at: Posture,
-    ) -> Result<CallOutcome> {
-        Self::harness_started(tc, correlation_id, tool, call);
-        let started = theseus_protocol::now_unix_ms();
-        let t0 = Instant::now();
+        c: &super::behind::Called,
+    ) -> Result<(String, Value), String> {
+        let (tool, call, ran_at) = (&c.tool, &c.call, c.ran_at);
         // A told act asks its line and its floor again here, where it runs (issue 138).
         let ran = match (ran_at, crate::rex::is_act(tool.name())) {
             (Posture::Approve, _) => Ran::Pressed,
@@ -105,10 +96,8 @@ impl ToolRuntime {
             },
             _ => Ran::Unasked,
         };
-        let ids = (call.id.as_str(), correlation_id);
-        let done = crate::rex::tools::run(&self.rex, tc, tool.name(), &call.input, ids, ran).await;
-        let none = crate::task_graph::tools::Done::default();
-        self.harness_done(tc, correlation_id, tool, call, (started, t0), (done, none))
+        let ids = (call.id.as_str(), c.correlation_id.as_str());
+        crate::rex::tools::run(&self.rex, tc, tool.name(), &call.input, ids, ran).await
     }
 
     /// A Rex act's posture (issue 138), applied after `rex::tools::asks` made it `approve`: told when

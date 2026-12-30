@@ -10,30 +10,25 @@
 //! observations; then propose, until `[card] live_per_night` live questions
 //! have been made since this night's learning hour or `max_open` wait:
 //!
-//! 1. **Stale**, at most `stale_per_night` a night: an observation that
-//!    contradicts a record still live, which has no open Stale question,
-//!    asks "still true?" of that record (keep, edit, or end it). An
-//!    observation that contradicts a live record is a Stale question's alone:
-//!    it is never an Add or a Pattern.
-//! 2. **Add**: one fact or correction (a correction counts at support 1), as
+//! 1. **Add**: one fact or correction (a correction counts at support 1), as
 //!    its own words with no call; or two or more preferences and decisions
 //!    that cluster, stated by the cheap model as the archive's clusters are.
-//! 3. **Pattern**: preferences and decisions of at least `pattern_sessions`
+//! 2. **Pattern**: preferences and decisions of at least `pattern_sessions`
 //!    distinct conversations, in one cluster, stated by the same call. Never a
 //!    behaviour: only what the owner said or chose.
 //!
 //! An observation a question rests on is `used` in the question's frame; one
-//! whose words repeat a live record or any proposal's is set aside
+//! whose words repeat a line of the owner's own instruction file or any proposal's is set aside
 //! (`dropped`), as the archive's statements are dropped; the rest stay open.
-//! Nothing here keeps, ends or edits a record: only the owner's answer does.
+//! Nothing here keeps anything: only the owner's answer does.
 
 use std::collections::HashSet;
 
 use anyhow::Result;
 use theseus_protocol::{
     card_options, card_question, CardAsk, CardObservation, CardProposal, CardProposeResult,
-    CardSource, ObservationKind, ObservationState, ProposalState, StandingKind, StandingRecord,
-    StandingScope, CARD_MAX_SOURCES, CARD_OPTIONS, CARD_STALE_OPTIONS,
+    CardSource, ObservationKind, ObservationState, ProposalState, StandingKind, StandingScope,
+    CARD_MAX_SOURCES, CARD_OPTIONS,
 };
 use theseus_store::NewRecord;
 
@@ -44,7 +39,6 @@ use super::state::{self, State};
 use crate::fact::card::CardProposed;
 use crate::judge::spend;
 use crate::rpc::Core;
-use crate::standing;
 
 /// What a live job knows beyond the archive's: the observation behind each
 /// episode of its scan (by index) and what each cluster asks.
@@ -73,21 +67,9 @@ fn bracketed(options: &[&str]) -> String {
 /// A Pattern's question.
 pub fn pattern_question(text: &str, conversations: u32, since_ms: u64) -> String {
     format!(
-        "You've said or chosen this in {conversations} conversations since {}: '{text}'. Add it to your card? {}",
+        "You've said or chosen this in {conversations} conversations since {}: '{text}'. Add it to your own instruction file? {}",
         md(since_ms),
         bracketed(&CARD_OPTIONS)
-    )
-}
-
-/// A Stale question: what the card says, and what the owner said since.
-pub fn stale_question(record: &StandingRecord, observed: &CardObservation) -> String {
-    format!(
-        "Your card says '{}' (kept {}). On {} you said '{}'. Still true? {}",
-        record.text,
-        md(record.since_ms),
-        md(observed.at_ms),
-        observed.text,
-        bracketed(&CARD_STALE_OPTIONS)
     )
 }
 
@@ -108,7 +90,7 @@ fn sources_of(obs: &[&CardObservation]) -> Vec<CardSource> {
         .collect()
 }
 
-/// A proposal of the live pass with what is the same for all three asks.
+/// A proposal of the live pass with what is the same for both asks.
 fn base(
     run: &str,
     now: u64,
@@ -150,24 +132,6 @@ fn add_of(run: &str, now: u64, ask_days: u32, o: &CardObservation) -> CardPropos
     };
     p.text = o.text.clone();
     p.question = card_question(&p.text, &p.scope, 1);
-    p
-}
-
-/// A Stale question about `record`, from `o`.
-fn stale_of(
-    run: &str,
-    now: u64,
-    ask_days: u32,
-    record: &StandingRecord,
-    o: &CardObservation,
-) -> CardProposal {
-    let mut p = base(run, now, ask_days, CardAsk::Stale, &[o]);
-    p.kind = record.kind;
-    p.scope = record.scope.clone();
-    p.text = record.text.clone();
-    p.options = CARD_STALE_OPTIONS.iter().map(|s| s.to_string()).collect();
-    p.question = stale_question(record, o);
-    p.record = Some(record.id.clone());
     p
 }
 
@@ -275,17 +239,13 @@ impl Core {
             .iter()
             .filter(|p| is_live(p) && p.created_ms >= night)
             .collect();
-        let stale_made = recent.iter().filter(|p| p.ask == CardAsk::Stale).count();
         let mut room = (cfg.live_per_night as usize)
             .saturating_sub(recent.len())
             .min((cfg.max_open as usize).saturating_sub(open));
         if room == 0 {
             return Ok(Vec::new());
         }
-        let mut stale_room = (cfg.stale_per_night as usize).saturating_sub(stale_made);
-        let board = self.runner.standing.all(&self.store)?;
-        let records = standing::live(&board, None, now);
-        let mut texts: Vec<String> = records.iter().map(|r| r.text.clone()).collect();
+        let mut texts = self.own_lines();
         texts.extend(all.iter().flat_map(|p| {
             let mut v = vec![p.text.clone()];
             v.extend(p.kept_text.clone());
@@ -295,39 +255,13 @@ impl Core {
         out.run.clone_from(&run);
         let mut made: Vec<CardProposal> = Vec::new();
         let mut moves: Vec<CardObservation> = Vec::new();
-        let mut asked_about: HashSet<String> = all
-            .iter()
-            .filter(|p| p.state == ProposalState::Open && p.ask == CardAsk::Stale)
-            .filter_map(|p| p.record.clone())
-            .collect();
-        // What is left for the Add and the Pattern: no observation of a live
-        // record's contradiction (that is a Stale question's, or waits).
-        let mut rest: Vec<usize> = Vec::new();
-        for (i, o) in scan.observations.iter().enumerate() {
-            let record = o
-                .contradicts
-                .as_ref()
-                .and_then(|id| records.iter().find(|r| &r.id == id));
-            let Some(record) = record else {
-                rest.push(i);
-                continue;
-            };
-            if stale_room > 0 && room > 0 && asked_about.insert(record.id.clone()) {
-                let p = stale_of(&run, now, cfg.ask_days, record, o);
-                moves.push(moved(o, ObservationState::Used, Some(&p.id)));
-                made.push(p);
-                stale_room -= 1;
-                room -= 1;
-            }
-        }
         // A lone fact or correction, in its own words.
         let mut clustered: Vec<usize> = Vec::new();
-        for &i in &rest {
-            let o = &scan.observations[i];
+        for (i, o) in scan.observations.iter().enumerate() {
             if !matches!(o.kind, ObservationKind::Fact | ObservationKind::Correction) {
                 clustered.push(i);
             } else if texts.iter().any(|t| cluster::similar(t, &o.text)) {
-                // It repeats a live record or a proposal: set aside.
+                // It repeats a line of his file or a proposal: set aside.
                 moves.push(moved(o, ObservationState::Dropped, None));
             } else if room > 0 {
                 let p = add_of(&run, now, cfg.ask_days, o);

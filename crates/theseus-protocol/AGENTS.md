@@ -238,10 +238,8 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
   `ThreadNewParams.sealed`/`split_from`.
 - `own_bench.rs` (theseus-pw1q.12): `turn.replay`'s params and result (`TurnReplayParams`, `TurnReplayResult`, `ReplayReply`).
 - `card.rs` (theseus-slvl.6): the owner card's wire types: `CardProposal` (a META record `card.proposal.<id>`: text, kind, scope, the question and its options `Keep/Edit/Not this`, the episodes it rests on, expiry, state), `card.propose|list|answer|done`'s params and results, and `card_question`, the one place the question's words are made. Exported under `CARD_`/`card_` names at the crate root; the lib.rs line budget allowed two lines.
-- `standing.rs` (theseus-a7vi, theseus-slvl.4): the standing records' wire types. `StandingScope` has a `Surface(name)` variant
-  (store format 34), `SURFACES` names the five (`terminal`, `discord`, `voice`, `cockpit`, `mcp`); `StandingListParams.surface`
-  is the asker's surface with a `session_id`. `turn.submit`'s optional `surface` (in `submit.rs`) lets the Discord binding say
-  `voice`; `context.compiled` names the tail's records in `standing_here`.
+- `standing.rs` (theseus-a7vi): the retired standing records' wire types, for their history (`standing.list`): the stored `StandingRecord`, its
+  kind and its `StandingScope` (which the owner card's proposals also carry; `SURFACES` names the five surfaces).
 - `plain.rs` (theseus-cudar): `PlainWords` (who, what, the model's why, the rule that holds it, a risk badge, what Yes and No do), `ConfirmRequest::plain`: an approval worded once by the core for every surface; absent from a daemon that does not say.
 - `initiative.rs` (theseus-slvl.9): `Initiative` (the persona's `quiet|normal|chatty`, re-exported by core's config),
   `Proactive` (the kinds of message sent first) and `Initiative::lets`, the one table of what each level lets through;

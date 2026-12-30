@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { TaskRecord } from '../src/protocol.gen/index.ts'
 import { boardRows } from '../src/ops/board.ts'
-import { cacheWords, forecastWords, dismissOf, jobFacts, jobStoppable, lastTurnOf, recordFacts, runningJob, standingLines, taskFacts, transcriptTail } from '../src/ops/sections.ts'
+import { cacheWords, forecastWords, dismissOf, jobFacts, jobStoppable, lastTurnOf, recordFacts, runningJob, taskFacts, transcriptTail } from '../src/ops/sections.ts'
 import { board, NOW, view } from './ops-fixtures.ts'
 
 const rows = new Map(boardRows({ ...board(), now: NOW }).map((r) => [r.id, r]))
@@ -38,9 +38,7 @@ test('the Record: version, owner, claim (lapsed said), deps, evidence, objective
   assert.equal(recordFacts(undefined, NOW), null)
 })
 
-test('standing records, the last turns, and a job', () => {
-  const s = standingLines([{ id: 's1', kind: 'order', text: 'no pushes', scope: { kind: 'everywhere' }, state: 'live' }, { id: 's2', kind: 'fact', text: 'old', scope: { kind: 'session', of: 'ses_a' }, state: 'ended' }] as never)
-  assert.deepEqual(s, [{ id: 's1', kind: 'order', text: 'no pushes', scope: 'everywhere' }])
+test('the last turns, and a job', () => {
   const nodes = ['user_message', 'tool_call', 'assistant_message'].map((kind, i) => ({ node_id: `n${i}`, kind, text: `t${i}`, at_unix_ms: i })) as never
   assert.deepEqual(transcriptTail(nodes, 5).map((x) => [x.who, x.text]), [['you', 't0'], ['theseus', 't2']])
   const job = rows.get('act_j1')!

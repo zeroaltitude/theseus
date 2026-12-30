@@ -169,9 +169,9 @@ own budget (`crates/theseus-core/src/routine.rs`). `theseus routine`.
 **session**: the unit that holds a turn at a time; a session is a `conversation` or a `task` (spec §3.2a). Its
 execution is its durable record.
 
-**standing order**: a record of the owner's, kept in every prompt of its scope until revoked: a kind (order,
-preference or fact) and a scope (everywhere, a place, a session, or a surface). `theseus standing`
-(`crates/theseus-core/src/standing.rs`).
+**standing order**: retired in build 315. A record of the owner's that every prompt of its scope carried until revoked. A rule for every
+conversation is a line of his own instruction file now; `theseus standing` shows the old ones
+([`design/standing-records-retired.md`](design/standing-records-retired.md)).
 
 **step**: One piece of work, checked off when done. When something is listed under it, it becomes a plan: same card, same history.
 In the code it is a record on the work board with no session (`TaskRecord`; `WorkKind::Step`), made by `task_create`
@@ -182,7 +182,7 @@ works on it. A project's milestones and steps are steps too.
 changes a stored record. A build refuses a store newer than it knows.
 
 **surface**: where a person wrote from. A person reads one spelling: `terminal` (the CLI and the TUI), `cockpit` (the web
-UI), `discord`, `voice` (Discord's voice) and `mcp` (`standing::surface_name`, which `standing add --surface` takes).
+UI), `discord`, `voice` (Discord's voice) and `mcp`.
 `approval::Surface` is the listener that accepted a connection and stores `cli`, `web`, `discord`, `mcp` and `unnamed`
 (`crates/theseus-core/src/approval.rs`); `approval::display_name` is the one function that turns a stored `cli` or `web`
 into `terminal` or `cockpit`. A message node records a short code for it (`surface.rs`).

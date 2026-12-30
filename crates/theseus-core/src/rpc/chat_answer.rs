@@ -177,6 +177,7 @@ impl Core {
                 ask: Some((&option, record)),
                 code: None,
                 typed: true,
+                on_card: false,
                 grant: None,
             },
         )

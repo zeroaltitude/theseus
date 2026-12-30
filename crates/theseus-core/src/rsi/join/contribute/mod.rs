@@ -8,7 +8,7 @@
 //!   a guarded part, and at most [`MAX_OPEN`] open at once; a second question is whether to **use it here** ([`line`]),
 //!   the root's main of now with every change in use, gated and installed as a join's merge is, by `[self] install`.
 //!
-//! Nothing of a change is on GitHub before the yes, and never anything of the person's own ([`private`]).
+//! Nothing of a change is on GitHub before the yes, and nothing at all before Jev has judged that it reveals nothing private ([`private`]).
 //!
 //! What became of each is in the [`book`], written as each step ends, and in the ledger: `self.joined` where it was merged
 //! here, `self.contributed` where it was not. A contributor's Theseus pushes no main: [`Road::ours`](road::Road::ours) is
@@ -61,6 +61,8 @@ pub(in crate::rsi) mod tests;
 #[cfg(test)]
 mod tests_ours;
 #[cfg(test)]
+mod tests_private;
+#[cfg(test)]
 mod tests_report;
 #[cfg(test)]
 mod tests_talk;
@@ -109,7 +111,13 @@ impl Core {
     }
 
     /// A line to the owner's DM.
-    fn contribute_tell(&self, kind: crate::owner_note::Kind, title: &str, why: &str, text: &str) {
+    pub(super) fn contribute_tell(
+        &self,
+        kind: crate::owner_note::Kind,
+        title: &str,
+        why: &str,
+        text: &str,
+    ) {
         let text = crate::owner_note::note(kind, title, why, text);
         let told = (|| -> Result<()> {
             let (post, frame) = self
@@ -139,6 +147,12 @@ pub(super) enum Went {
 pub(super) enum Kept {
     /// What it holds: its kind and its place, never the words.
     Holds(String),
+    /// Jev judged that it reveals something private: what kind of thing and where, never the words.
+    Private(String),
+    /// Jev was asked, and is not sure.
+    Unsure(String),
+    /// Jev has not judged it: he is asked again.
+    Waits(String),
     /// Something that decides it could not be read just now.
     Unread(String),
 }
@@ -151,16 +165,20 @@ impl Kept {
         }
     }
 
-    fn why(&self) -> &str {
+    pub(super) fn why(&self) -> &str {
         match self {
-            Self::Holds(why) | Self::Unread(why) => why,
+            Self::Holds(why)
+            | Self::Private(why)
+            | Self::Unsure(why)
+            | Self::Waits(why)
+            | Self::Unread(why) => why,
         }
     }
 }
 
 impl Run<'_> {
     /// The change this run is about, as the book has it, or new.
-    fn change(&self) -> Result<Change> {
+    pub(super) fn change(&self) -> Result<Change> {
         let book = Book::read(&self.core.store)?;
         if let Some(c) = book.find(&self.b.branch, &self.b.head) {
             return Ok(c.clone());
@@ -426,14 +444,76 @@ impl Run<'_> {
 
     /// The change is not sent, for good: why, in the record and to the person.
     fn not_sent(&mut self, c: &mut Change, why: &str, text: &str) {
+        let title = format!("A fix stays with you: {}", c.title);
+        self.stays(c, &title, why, text);
+    }
+
+    fn stays(&mut self, c: &mut Change, title: &str, why: &str, text: &str) {
         c.send = Step::Stopped(why.into());
         self.stop(PHASE, why, json!({"sent": false}));
-        self.core.contribute_tell(
-            crate::owner_note::Kind::Fyi,
-            &format!("A fix stays with you: {}", c.title),
-            why,
-            text,
-        );
+        (self.core).contribute_tell(crate::owner_note::Kind::Fyi, title, why, text);
+    }
+
+    /// The change may not be public as it is, or nobody has said yet that it may: it waits, or it stays here for good.
+    async fn send_kept(&mut self, l: &Road, w: &Way, c: &mut Change, kept: &Kept) -> Result<Went> {
+        if let Kept::Waits(why) = kept {
+            return Ok(self.waits(c, PHASE, why));
+        }
+        if let Step::Asked(q) = &c.send {
+            self.core.contribute_supersede(q, kept.why())?;
+        }
+        // One that was cut off may have put something up: it goes away again.
+        if c.send == Step::Agreed && c.agreed.is_some() && !c.gone {
+            let end = offer::End::Out(offer::KEPT_BACK);
+            let down = self.core.contribute_ended(l, w, &self.place, c, &end);
+            if !down.await? {
+                return Ok(self.waits(c, PHASE, push::Pushed::NoAnswer.words()));
+            }
+            c.gone = true;
+        }
+        let text = "Nothing was sent. You may still use it here.";
+        match kept {
+            // Its title is not said: it can be what is private.
+            Kept::Private(why) => self.stays(c, "A fix stays with you", why, text),
+            _ => self.not_sent(c, kept.why(), text),
+        }
+        Ok(Went::On)
+    }
+
+    /// Whether all that `ask` puts on GitHub may be public: the change, and the pull request's text with what the review says in it.
+    /// What Jev cleared before, to the letter, is not asked about again.
+    pub(super) async fn may_go(&self, ask: &Ask, main: &str) -> Result<Result<(), Kept>> {
+        let Ask::Send { sending, body, .. } = ask else {
+            return Ok(Ok(()));
+        };
+        let (p, s) = (sending::as_sent(&self.place), sending.clone());
+        let parts = match blocking(move || Ok(sending::parts(&p, &s))).await? {
+            Ok(parts) => parts,
+            Err(e) => return Ok(Err(Kept::of(&e))),
+        };
+        if let Err(kept) = self.asks_jev(parts, main).await? {
+            return Ok(Err(kept));
+        }
+        match *body == sending.text || body.is_empty() {
+            true => Ok(Ok(())),
+            false => {
+                let body = vec![("the pull request's text".to_string(), body.clone())];
+                self.asks_jev(body, main).await
+            }
+        }
+    }
+
+    /// Jev's word on `parts` of this change, which stands on the root's `main`.
+    async fn asks_jev(&self, parts: private::Parts, main: &str) -> Result<Result<(), Kept>> {
+        let l = private::Leaving {
+            parts,
+            goes_as: private::CHANGE,
+            at: Some((sending::as_sent(&self.place), main.to_string())),
+            of: self.b.item.clone(),
+            called: Some("a fix".into()),
+            ..private::Leaving::default()
+        };
+        self.core.contribute_private(l).await
     }
 
     /// What was agreed of `c` is up: written, followed and told.
@@ -584,6 +664,11 @@ impl Run<'_> {
             c.send == Step::Agreed && steps && a.still(l, &w.by)
         });
         if agreed {
+            if let Some(ask) = c.agreed.clone() {
+                if let Err(kept) = self.may_go(&ask, &main).await? {
+                    return self.send_kept(l, &w, c, &kept).await;
+                }
+            }
             if self.yes_holds(l, c)? {
                 return self.sent(l, &w, c).await;
             }
@@ -615,12 +700,12 @@ impl Run<'_> {
         }
         let s = match self.prepared(l, &main, &w.by).await? {
             Ok(s) => s,
-            Err(why) => {
-                self.not_sent(c, why.why(), "Nothing was sent. You may still use it here.");
-                return Ok(Went::On);
-            }
+            Err(kept) => return self.send_kept(l, &w, c, &kept).await,
         };
         let ask = self.ask_of(l, &w, &s, "").await?;
+        if let Err(kept) = self.may_go(&ask, &main).await? {
+            return self.send_kept(l, &w, c, &kept).await;
+        }
         // One that was cut off on other terms leaves what it put up, if anything, behind it first.
         if c.agreed.is_some() && !c.gone && c.send == Step::Agreed {
             let end = offer::End::Out(offer::ASKED_AGAIN);
@@ -751,7 +836,8 @@ impl Run<'_> {
         let (main, by, ours, b) = (main.to_string(), by.clone(), l.ours(), self.b.clone());
         let core = self.core.clone();
         let on = self.goes_on()?;
-        blocking(move || {
+        let at = main.clone();
+        let made = blocking(move || {
             let of = sending::Of {
                 head: &b.head,
                 why: &b.why,
@@ -766,11 +852,13 @@ impl Run<'_> {
                 Err(e) if ours && !e.is::<sending::Unfit>() => return Err(e),
                 Err(e) => return Ok(Err(Kept::of(&e))),
             };
-            let who = (b.branch.as_str(), b.head.as_str(), b.item.as_str());
-            core.contribute_checked(&p, &main, &s, who)
-                .map(|r| r.map(|()| s))
+            core.contribute_checked(&p, &s, (&b.branch, &b.head))
+                .map(|r| r.map(|parts| (s, parts)))
+        });
+        Ok(match made.await? {
+            Ok((s, parts)) => self.asks_jev(parts, &at).await?.map(|()| s),
+            Err(kept) => Err(kept),
         })
-        .await
     }
 
     /// Whether the person's standing yes covers sending `s`: the settings' or a card's, and only when the review that
@@ -1255,15 +1343,15 @@ fn older_words(old: &Change, why: &str) -> String {
 }
 
 impl Core {
-    /// What of `s`, the change `(branch, head, item)`, must not be sent: `Err` with the reason, which names kinds and places
-    /// and never the words.
+    /// Everything of `s`, the change `(branch, head)`, that would be public, once the checks by code let it go: `Err` with the reason,
+    /// which names kinds and places and never the words. Whether it reveals something private is Jev's to say
+    /// ([`Core::contribute_private`]).
     fn contribute_checked(
         &self,
         p: &tree::Place,
-        main: &str,
         s: &Sending,
-        (branch, head, item): (&str, &str, &str),
-    ) -> Result<Result<(), Kept>> {
+        (branch, head): (&str, &str),
+    ) -> Result<Result<private::Parts, Kept>> {
         let parts = match sending::parts(p, s) {
             Ok(parts) => parts,
             Err(e) => return Ok(Err(Kept::of(&e))),
@@ -1272,148 +1360,11 @@ impl Core {
         let t = git::detached(p, "publish", branch, head)?;
         let cleared = tree::cleared(p, &t, branch, &|s| self.tools.scrubber.scrub(s).1);
         let _ = tree::close(p, &t);
-        match cleared {
-            Ok(_) => {}
-            Err(e @ tree::Refused::Git(_)) => return Ok(Err(Kept::Unread(e.to_string()))),
-            Err(e) => return Ok(Err(Kept::Holds(e.to_string()))),
-        }
-        let root = Root::new(p, main);
-        self.contribute_private(&parts, Some(item), &|t, w| root.holds(t, w))
-    }
-
-    /// Whether `parts` of somebody else's work, on the root's main `main`, hold a secret or anything of the person's own.
-    pub(super) fn contribute_clean(
-        &self,
-        p: &tree::Place,
-        main: &str,
-        parts: private::Parts<'_>,
-    ) -> Result<Result<(), String>> {
-        let root = Root::new(p, main);
-        let found = self.contribute_private(parts, None, &|t, w| root.holds(t, w))?;
-        Ok(found.map_err(|k| k.why().to_string()))
-    }
-
-    /// The secrets and everything of the person's own in `parts`; `public` answers what the root holds already.
-    fn contribute_private(
-        &self,
-        parts: private::Parts<'_>,
-        item: Option<&str>,
-        public: &dyn Fn(&str, bool) -> bool,
-    ) -> Result<Result<(), Kept>> {
-        if let Some((at, _)) = parts
-            .iter()
-            .find(|(_, t)| self.tools.scrubber.scrub(t).1 > 0)
-        {
-            return Ok(Err(Kept::Holds(format!(
-                "it holds a secret of yours, in {at}"
-            ))));
-        }
-        // The templates' own words are Theseus's, whatever the person or the machine is called.
-        let ours = format!("{}{}", sending::template(), report::template()).to_lowercase();
-        let plain = format!(" {} ", private::plain_words(&ours).join(" "));
-        let public = |t: &str, words: bool| {
-            let own = match words {
-                true => plain.contains(&format!(" {t} ")),
-                false => private::holds(&ours, &t.to_lowercase()),
-            };
-            own || public(t, words)
-        };
-        // What cannot be read whole is not guessed at: the change stays.
-        let known = match self.contribute_known(item) {
-            Ok(k) => k,
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "self-contribute: what a change was made from was not read");
-                return Ok(Err(Kept::Unread(
-                    "what it was made from could not be read whole, so it cannot be told from your own words".into(),
-                )));
-            }
-        };
-        let hits = private::check(parts, &known, &public);
-        Ok(match hits.is_empty() {
-            true => Ok(()),
-            false => Err(Kept::Holds(format!(
-                "it holds something of yours: {}",
-                private::said(&hits)
-            ))),
+        Ok(match cleared {
+            Ok(_) => Ok(parts),
+            Err(e @ tree::Refused::Git(_)) => Err(Kept::Unread(e.to_string())),
+            Err(e) => Err(Kept::Holds(e.to_string())),
         })
-    }
-
-    /// What this install knows of its person, and what `item` was made from. What cannot be read is an error: nothing is
-    /// sent on a guess.
-    fn contribute_known(&self, item: Option<&str>) -> Result<private::Known> {
-        let mut k = private::Known::default();
-        for (what, name) in [("your user name", "USER"), ("your home folder", "HOME")] {
-            k.mark(what, &std::env::var(name).unwrap_or_default());
-        }
-        let host = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
-        k.mark("your machine's name", &host);
-        for id in self.cfg.places.owner.iter().flatten() {
-            k.mark("your id", id.rsplit(':').next().unwrap_or(id));
-        }
-        for n in &self.cfg.people.not_people {
-            k.mark("your name", n);
-        }
-        let people = self.runner.ontology.snapshot(&self.store)?;
-        for c in people.categories() {
-            if let Some(handle) = c.id.to_string().strip_prefix("person:") {
-                k.mark("a name of somebody you know", &c.name);
-                k.mark("a handle of somebody you know", handle);
-            }
-        }
-        let tasks = crate::task_graph::all(&self.store)?;
-        for t in tasks.iter().filter(|t| crate::project::is_project(t)) {
-            k.mark("a project of yours", &t.title);
-        }
-        let Some(t) = item.and_then(|i| tasks.iter().find(|t| t.id == i)) else {
-            return Ok(k);
-        };
-        k.words.extend([t.title.clone(), t.objective.clone()]);
-        let mut sessions = std::collections::BTreeSet::new();
-        for e in &t.evidence {
-            // What the project asked for on its pull request is public.
-            if !e.identity.starts_with(talk::ASKED) {
-                k.words.extend(e.note.clone());
-            }
-            // Most evidence is a row of the ledger, which names the conversation it is of.
-            if let Some(at) =
-                (e.identity.strip_prefix("ledger:")).and_then(|p| p.parse::<u64>().ok())
-            {
-                let row = self
-                    .store
-                    .ledger_after::<crate::ledger::LedgerRow>(at.saturating_sub(1), 1)?;
-                let row = (row.into_iter().find(|(p, _)| *p == at))
-                    .with_context(|| format!("the row {at} it was made from is not there"))?;
-                sessions.extend(row.1.session_id);
-            }
-            if let Some(n) = e.node.as_deref() {
-                let (_, n) = (self.store.get_node(n)?)
-                    .with_context(|| format!("the message {n} it was made from is not there"))?;
-                sessions.insert(n.session_id);
-            }
-        }
-        for s in sessions {
-            k.words.extend(self.persons_words_in(&s)?);
-        }
-        Ok(k)
-    }
-
-    /// What was said in the conversation `s` that is a person's own. The loop's own conversations hold the change itself,
-    /// so of one of them only what somebody sent into it counts; a fork of one carries its principal, and is its maker's.
-    fn persons_words_in(&self, s: &str) -> Result<Vec<String>> {
-        let rec = (self.store).get_session::<crate::session::SessionRecord>(s)?;
-        let of_the_loop = rec.is_some_and(|r| {
-            r.forked_from.is_none()
-                && (r.execution_id).is_some_and(|x| {
-                    crate::task_graph::principal_of(&self.kernel, &x) == crate::rsi::SELF_PRINCIPAL
-                })
-        });
-        let mut words = vec![];
-        for (_, n) in self.store.session_nodes_once(s)? {
-            if !of_the_loop || crate::exchange::mark(&self.store, &n.id)?.is_some() {
-                words.extend(self.said_in(&n)?);
-            }
-        }
-        Ok(words)
     }
 
     /// Whether the administrator's helper has its card out for `commit`: the card itself, not what was written of it, since
@@ -1857,37 +1808,6 @@ impl Core {
     }
 }
 
-impl Core {
-    /// What a node of a conversation says, whoever said it, with the whole of what it relays of another.
-    fn said_in(&self, n: &crate::node::Node) -> Result<Vec<String>> {
-        use crate::node::Body;
-        use crate::quotes::{read, Part, Read};
-        let relayed = |parts: &[Part]| -> Result<Vec<String>> {
-            (parts.iter())
-                .map(|p| match p {
-                    Part::Code(t) => Ok(t.clone()),
-                    Part::Quote(q) => match read(&self.store, q) {
-                        Read::Field(t) => Ok(t),
-                        Read::Erased | Read::Unreadable => {
-                            anyhow::bail!("a message it relays ({}) cannot be read", q.node)
-                        }
-                    },
-                })
-                .collect()
-        };
-        let mut all: Vec<String> = crate::quotes::whole_of(n).into_iter().collect();
-        match &n.body {
-            Body::UserMessage { parts, .. } => all.extend(relayed(parts)?),
-            Body::ToolResult { content, parts, .. } => {
-                all.extend(relayed(parts)?);
-                all.push(content.clone());
-            }
-            _ => {}
-        }
-        Ok(all)
-    }
-}
-
 /// The pull request of a change whose last press was left to the person, on GitHub's own page, once they made it.
 async fn found_by_hand(hub: &github::GitHub, c: &mut Change) {
     if !c.opened_by_hand() {
@@ -1908,41 +1828,5 @@ async fn found_by_hand(hub: &github::GitHub, c: &mut Change) {
             state: PullState::Open,
             ..Opened::of(root, &p)
         });
-    }
-}
-
-/// The root's own tree, read once and only when something was found: what it holds is public already.
-struct Root<'a> {
-    p: &'a tree::Place,
-    main: &'a str,
-    read: std::cell::OnceCell<(String, String)>,
-}
-
-impl<'a> Root<'a> {
-    fn new(p: &'a tree::Place, main: &'a str) -> Self {
-        Self {
-            p,
-            main,
-            read: std::cell::OnceCell::new(),
-        }
-    }
-
-    /// Whether the tree holds `text`: as it is, or as a run of plain words.
-    fn holds(&self, text: &str, words: bool) -> bool {
-        let (lower, plain) = self.read.get_or_init(|| {
-            let all = self
-                .p
-                .git_ok(
-                    &self.p.repo,
-                    &["grep", "-h", "-I", "--no-color", "-e", "", self.main],
-                )
-                .unwrap_or_default();
-            let plain = format!(" {} ", private::plain_words(&all).join(" "));
-            (all.to_lowercase(), plain)
-        });
-        match words {
-            true => plain.contains(&format!(" {text} ")),
-            false => private::holds(lower, &text.to_lowercase()),
-        }
     }
 }

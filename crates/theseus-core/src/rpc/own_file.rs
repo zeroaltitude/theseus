@@ -4,7 +4,9 @@
 //! the line `theseus health` shows while a file on disk is not the accepted
 //! one, and the owner's two methods: `own_file.show`, a read, and
 //! `own_file.accept`, the owner's act at their own terminal. Each names a
-//! context file by `file`, and the owner's own file without it.
+//! context file by `file`, and the owner's own file without it. The owner's
+//! other way to accept is a card the model puts to him
+//! (`config_change::prompt_file::accept`), on the same records.
 
 use std::sync::Arc;
 
@@ -204,7 +206,23 @@ impl Core {
         Ok(Some(false))
     }
 
-    /// The context file at `path`, which the daemon itself has just written
+    /// What the file at `path`, a canonical path, is carried as: the owner's
+    /// own instruction file, and each context file the settings name that
+    /// resolves to it. Read before the daemon writes it, so what the yes
+    /// accepts is what the change was checked against, and no more: a link
+    /// that led nowhere until the write is no part of it.
+    pub(crate) fn carried_as(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, Whose)> {
+        let own = Look::of(&self.cfg, &self.store, &self.runner.context_files).path;
+        let is_own = (own.parent().zip(own.file_name()))
+            .and_then(|(d, n)| Some(d.canonicalize().ok()?.join(n)))
+            .is_some_and(|p| p == path);
+        let named = held::spellings_of(&self.cfg, path);
+        (is_own.then_some((own, Whose::Own)).into_iter())
+            .chain(named.into_iter().map(|s| (s, Whose::Context)))
+            .collect()
+    }
+
+    /// The file carried `as_these` ([`Core::carried_as`]), which the daemon itself has just written
     /// with `text` at the owner's yes (`write_prompt_file`): that yes is the
     /// accept, and the version kept is `text` as the reader reads it, never
     /// the file read back. Nothing for a path the settings do not name as a
@@ -212,19 +230,22 @@ impl Core {
     /// stands: the file then differs from its accepted version, and the
     /// owner is told so as for any other change.
     ///
-    /// Every configured spelling that resolves to the file written is
-    /// accepted. The words of the last accept that was not kept, which are
+    /// Every one of them is accepted. The words of the last accept that was not kept, which are
     /// logged; none when every one was.
     pub(crate) fn held_written(
         &self,
-        path: &std::path::Path,
+        as_these: &[(std::path::PathBuf, Whose)],
         text: &str,
         by: &str,
         via: &str,
     ) -> Option<&'static str> {
         let mut said = None;
-        for spelling in held::spellings_of(&self.cfg, path) {
-            let mut look = held::look(&self.store, &self.runner.context_files, &spelling);
+        let files = &self.runner.context_files;
+        for (path, whose) in as_these {
+            let mut look = match whose {
+                Whose::Own => Look::of(&self.cfg, &self.store, files),
+                Whose::Context => held::look(&self.store, files, path),
+            };
             look.disk = own_file::Disk::written(look.disk.found.clone(), text);
             if matches!(&look.accepted, Accepted::Some(_)) && !look.differs() {
                 continue;
@@ -236,7 +257,7 @@ impl Core {
                 via,
                 own_file::HOW_ACCEPT,
             );
-            let Err(e) = self.own_file_kept(&look, &v, false, Whose::Context) else {
+            let Err(e) = self.own_file_kept(&look, &v, false, *whose) else {
                 continue;
             };
             let words = if e.is::<own_file::Unconfirmed>() {
@@ -324,8 +345,17 @@ impl Core {
         bail!(own_file::Unconfirmed)
     }
 
-    /// `theseus health`'s line about the file (`Look::health`).
+    /// `theseus health`'s line about the file (`Look::health`), and what waits to be added to it
+    /// (`prompt_file::offer`).
     pub(super) fn own_file_health(&self) -> Option<String> {
+        let own = self.own_file_line();
+        match (own, self.standing_offer_health()) {
+            (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+            (a, b) => a.or(b),
+        }
+    }
+
+    fn own_file_line(&self) -> Option<String> {
         Look::of(&self.cfg, &self.store, &self.runner.context_files).health(
             &self.store,
             theseus_protocol::now_unix_ms(),
@@ -352,7 +382,7 @@ impl Core {
 
     /// The file `file` names, as the show and the accept look at it: a
     /// context file the settings name, or the owner's own file without it.
-    fn own_file_look(&self, file: Option<&str>) -> Result<(Look, Whose)> {
+    pub(crate) fn own_file_look(&self, file: Option<&str>) -> Result<(Look, Whose)> {
         let files = &self.runner.context_files;
         let Some(given) = file else {
             return Ok((Look::of(&self.cfg, &self.store, files), Whose::Own));
@@ -513,22 +543,33 @@ impl Core {
                 });
             }
         }
-        let v = look.disk.version(
-            &look.path,
-            theseus_protocol::now_unix_ms(),
-            &who.who(),
-            &who.via(),
-            own_file::HOW_ACCEPT,
-        );
-        let seq = match whose {
-            Whose::Own => self.own_file_keep(&look, &v)?,
-            Whose::Context => self.own_file_kept(&look, &v, false, whose)?,
-        };
+        let seq = self.own_file_take(&look, whose, &who.who(), &who.via())?;
         Ok(OwnFileAcceptResult {
             path,
             seq,
             kept: true,
         })
+    }
+
+    /// The owner's accept of what `look` read of the disk, by `by` through
+    /// `via`: the version's number. Who may, and that this is what he was
+    /// shown, is the caller's: the terminal's accept above, or the yes to a
+    /// card (`prompt_file::accept`).
+    pub(crate) fn own_file_take(
+        &self,
+        look: &Look,
+        whose: Whose,
+        by: &str,
+        via: &str,
+    ) -> Result<u64> {
+        let at_ms = theseus_protocol::now_unix_ms();
+        let v = look
+            .disk
+            .version(&look.path, at_ms, by, via, own_file::HOW_ACCEPT);
+        match whose {
+            Whose::Own => self.own_file_keep(look, &v),
+            Whose::Context => self.own_file_kept(look, &v, false, whose),
+        }
     }
 
     /// `Err` when `who` may not accept: the owner in person

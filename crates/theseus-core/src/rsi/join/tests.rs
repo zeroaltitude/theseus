@@ -265,6 +265,7 @@ pub(crate) fn rig_on(
         .root_install
         .stand_in(super::root_install::Seams::for_service(Some(&program)));
     core.set_units(super::tests_installing::said("inactive", &[]));
+    crate::test_support::private_by_id(&core);
     core.tools.self_pr.set_env(hermetic());
     core.self_resume(&SelfResumeParams::default(), &Answerer::from("the CLI"))
         .unwrap();
@@ -402,6 +403,7 @@ impl Rig {
         let mut p = crate::rpc::Parts::for_tests(cfg, self.says.clone(), self.core.store.clone());
         parts(&mut p);
         let core = Core::build(p).unwrap();
+        crate::test_support::private_by_id(&core);
         core.tools.self_pr.set_env(hermetic());
         core.self_resume(&SelfResumeParams::default(), &Answerer::from("the CLI"))
             .unwrap();

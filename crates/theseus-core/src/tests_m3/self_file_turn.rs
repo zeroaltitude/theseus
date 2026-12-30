@@ -111,7 +111,7 @@ pub(super) async fn press(
     discord: Option<Value>,
 ) -> theseus_protocol::Response {
     let p = json!({"post": note["post"], "author": who, "discord": discord});
-    crate::tests_capture::call_on(core, surface, theseus_protocol::method::TOLD_UNDO, p).await
+    crate::tests_call::call_on(core, surface, theseus_protocol::method::TOLD_UNDO, p).await
 }
 
 /// Where someone else presses from: a guild channel nobody bound private.

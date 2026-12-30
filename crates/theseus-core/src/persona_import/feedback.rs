@@ -1,16 +1,13 @@
-//! Feedback in an agent's memory notes, proposed as standing records for the
-//! persona. Found by shape, not by meaning: a note whose frontmatter says
+//! Feedback in an agent's memory notes, listed for the owner. Found by shape,
+//! not by meaning: a note whose frontmatter says
 //! `type: feedback` gives its first paragraph; a `## Feedback` heading gives
-//! each bullet under it. Which of them are rules (`order`) the judge says (`judge::keep`); the rest, and all with no
-//! answer, are proposed as `preference`. The owner decides; nothing here is live.
+//! each bullet under it. Nothing here is live: he adds what he wants to the
+//! persona's file or to his own instruction file.
 
-use sha2::{Digest, Sha256};
-use theseus_protocol::{ProposedStanding, StandingKind};
-
-/// A record's longest text (`standing::MAX_TEXT`).
+/// An item's longest text: past it, it is a passage and no rule.
 const MAX_TEXT: usize = 1000;
 
-/// What a note proposes, and what it holds that is too long to propose.
+/// What a note gives, and what it holds that is too long for an item.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Found {
     pub items: Vec<String>,
@@ -48,21 +45,6 @@ fn push(found: &mut Found, text: String) {
         return;
     }
     found.items.push(text);
-}
-
-/// A proposal's id: stable for the same persona, kind and text.
-pub fn id_of(persona: &str, kind: StandingKind, text: &str) -> String {
-    let d = Sha256::digest(format!("{persona}\n{}\n{text}", kind.name()).as_bytes());
-    format!("stp_{}", &hex::encode(d)[..12])
-}
-
-pub fn proposal(persona: &str, from: &str, kind: StandingKind, text: String) -> ProposedStanding {
-    ProposedStanding {
-        id: id_of(persona, kind, &text),
-        kind,
-        text,
-        from: from.to_string(),
-    }
 }
 
 /// Frontmatter as (key, value) pairs and the rest of the text.

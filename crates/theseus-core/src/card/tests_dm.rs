@@ -59,7 +59,7 @@ fn proposal(n: u64, ask: CardAsk, live: bool) -> CardProposal {
         },
         text,
         options: match ask {
-            CardAsk::Stale => theseus_protocol::CARD_STALE_OPTIONS
+            CardAsk::Stale => ["Keep", "Edit", "End it"]
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
@@ -277,7 +277,11 @@ async fn the_text_is_a_decision_note_with_the_question_and_its_messages() {
     );
     r.core.card_dm_tick(morning()).await.unwrap();
     let sent = posts(&r.core, "card_question");
-    assert_eq!(sent.len(), 3);
+    assert_eq!(
+        sent.len(),
+        2,
+        "an old question about a record is not posted"
+    );
     for b in &sent {
         let t = b["text"].as_str().unwrap();
         assert!(crate::owner_note::is_headed(t), "{t}");
@@ -287,7 +291,6 @@ async fn the_text_is_a_decision_note_with_the_question_and_its_messages() {
     }
     let by = |id: &str| sent.iter().find(|b| b["card"]["id"] == id).unwrap();
     assert_eq!(by("cdp_00000002")["card"]["ask"], "pattern");
-    assert_eq!(by("cdp_00000003")["card"]["ask"], "stale");
     println!(
         "{}",
         sent.iter()

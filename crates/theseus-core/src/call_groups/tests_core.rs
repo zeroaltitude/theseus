@@ -230,7 +230,6 @@ impl Rig {
             .runner
             .run(TurnRequest {
                 prompt: None,
-                surface: None,
                 session: rec,
                 input: Some("work through the review".into()),
                 target,

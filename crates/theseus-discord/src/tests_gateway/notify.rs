@@ -301,7 +301,7 @@ fn disk_back() -> serde_json::Value {
 /// With the notices place bound, an FYI that answers no conversation goes there
 /// and not to the DM, the mint keeping its Undo: the note the owner named, a plain
 /// FYI notice and one the binding words itself. A question, an alert, a card and
-/// the kept-standing note (his own words just said in his DM, answered there)
+/// an old standing card a store still holds
 /// stay in the DM. Both sides are counted, so an empty run cannot pass.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn with_a_notices_place_bound_an_fyi_goes_there_and_what_needs_the_owner_stays_in_the_dm() {
@@ -334,8 +334,12 @@ async fn with_a_notices_place_bound_an_fyi_goes_there_and_what_needs_the_owner_s
         "dm-retraction",
     );
     stage(&r, json!({"kind": "retraction", "text": retraction}));
-    let kept =
-        theseus_core::capture::kept_card(theseus_protocol::StandingKind::Fact, "dm-kept-standing");
+    let kept = note(
+        Kind::Fyi,
+        "Theseus kept a fact",
+        "you said it",
+        "dm-kept-standing",
+    );
     stage(
         &r,
         json!({"kind": "standing_card", "text": kept, "card": {"mode": "kept", "id": "std_1"}}),

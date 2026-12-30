@@ -98,10 +98,6 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// (`routing::model::unsure_up`). `route.v14` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
 pub const ROUTE_PACK: &str = "route.v24";
-/// DIRECTIVE (theseus-slvl.5), at `inbound`, batched with `classify.v1` and
-/// `role.v1` (no request of its own), live: asked only for the owner's own
-/// message in a place only the owner writes in (`Inbound.capture`).
-pub const DIRECTIVE_PACK: &str = crate::capture::PACK;
 /// SPLIT (theseus-z9mze.5), at `inbound`, in the route lane: whether the work a
 /// message asks for divides by area. Its answer is the fan-out cue
 /// (`turn/route_step/fan_out_cue.rs`), whether or not the route is asked
@@ -132,10 +128,9 @@ fn route_reads(packs: &[(Arc<Pack>, String)]) -> bool {
 }
 
 /// The packs asked at `inbound`, in the order they are asked.
-pub const PACKS: [&str; 6] = [
+pub const PACKS: [&str; 5] = [
     CLASSIFY_PACK,
     ROUTE_PACK,
-    DIRECTIVE_PACK,
     ONTO_PACK,
     SPLIT_PACK,
     super::help::TODO_PACK,
@@ -175,10 +170,6 @@ pub type RouteWait = tokio::sync::oneshot::Receiver<Answered>;
 pub struct Early {
     pub marks: Vec<serde_json::Value>,
     pub route: Option<RouteWait>,
-    /// Where the owner's words were said, for `directive.v3` asked before
-    /// the turn wrote its message (theseus-slvl.5 on thread-route's early
-    /// judge): the turn's session and the message's node, sent at `adopt`.
-    pub said: Option<tokio::sync::oneshot::Sender<(String, String)>>,
     /// Jev's breaker was open as the asks were begun, read before any of them
     /// went out: what the turn that adopts them reads as its own, where five
     /// failed calls of its own may open the breaker before it looks.
@@ -186,15 +177,11 @@ pub struct Early {
 }
 
 impl Early {
-    /// The turn takes the point as its own: the marks go on its trace, it
-    /// names the session and node its message was written as (`said`), and
+    /// The turn takes the point as its own: the marks go on its trace, and
     /// it waits on the route verdict as it would have.
-    pub fn adopt(self, trace: &mut Trace, said: Option<(String, String)>) -> Option<RouteWait> {
+    pub fn adopt(self, trace: &mut Trace) -> Option<RouteWait> {
         for m in self.marks {
             trace.mark("judge", "mark", m);
-        }
-        if let (Some(tx), Some(at)) = (self.said, said) {
-            let _ = tx.send(at);
         }
         self.route
     }
@@ -322,9 +309,6 @@ pub struct Inbound {
     pub own: bool,
     /// route.v5's persona and seal inputs.
     pub persona: PersonaCtx,
-    /// The message is the owner's own, in a place only the owner writes in,
-    /// and `[standing] capture` is on: `directive.v3` is asked about it.
-    pub capture: bool,
     /// The message is the owner's own, wherever he is known to be himself, and what he mentions becomes a task (`[tasks]
     /// notes_usd_per_day`): `todo.v1` is asked about it (issue 167).
     pub todo: bool,
@@ -403,7 +387,7 @@ impl JudgeService {
     /// does, with the channel the route lane's answers come back on when any
     /// of it is asked: the turn decides whether to wait for it.
     pub fn at_inbound(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
-        self.inbound_early(msg)?.adopt(trace, None)
+        self.inbound_early(msg)?.adopt(trace)
     }
 
     /// `at_inbound`, begun before its turn has a trace: the same asks, in the
@@ -418,7 +402,7 @@ impl JudgeService {
     /// (and, once it asks `model`, the effort and the work beside it) alone judges it (no `classify`,
     /// no `role`), so the verdict can pick the task's model (theseus-ypnxt.7, `turn/brief_step.rs`).
     pub fn at_brief(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
-        self.inbound_early_of(msg, Point::Brief)?.adopt(trace, None)
+        self.inbound_early_of(msg, Point::Brief)?.adopt(trace)
     }
 
     /// A conversation's wake turn, which no person's message opened (issue 79, `turn/wake_step.rs`): the route
@@ -426,7 +410,7 @@ impl JudgeService {
     /// so the turn is routed as a message's is. No `classify`, no split: the line is the harness's, no
     /// person's ask.
     pub fn at_wake(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
-        self.inbound_early_of(msg, Point::Brief)?.adopt(trace, None)
+        self.inbound_early_of(msg, Point::Brief)?.adopt(trace)
     }
 
     /// A running task's checkpoint (theseus-ypnxt.9, `turn/checkpoint_step.rs`):
@@ -435,8 +419,7 @@ impl JudgeService {
     /// execution when it lands ([`charge`]); the verdict's cost rides
     /// `Answered`. A message with no node of its own: `msg.node_id` is empty.
     pub fn at_checkpoint(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
-        self.inbound_early_of(msg, Point::Checkpoint)?
-            .adopt(trace, None)
+        self.inbound_early_of(msg, Point::Checkpoint)?.adopt(trace)
     }
 
     /// The packs a point asks of this message, each with its id: every root (or the learned
@@ -457,7 +440,6 @@ impl JudgeService {
                 EFFORT_PACK => family,
                 WORK_PACK => family && point != Point::Checkpoint,
                 _ if point != Point::All => false,
-                DIRECTIVE_PACK => msg.capture,
                 super::help::TODO_PACK => msg.todo,
                 ONTO_PACK => self.onto_wanted(msg),
                 // A task's message is its parent's brief, never a person's ask to divide.
@@ -498,37 +480,11 @@ impl JudgeService {
             }
             false => (None, None),
         };
-        let heard = packs
-            .iter()
-            .any(|(p, _)| p.name().starts_with("directive."))
-            .then(|| crate::capture::act::Message {
-                session: msg.session_id.clone(),
-                node: msg.node_id.clone(),
-                text: msg.text.clone(),
-                place_kind: msg.place_kind.clone(),
-            });
-        // Asked before its turn wrote the message (the router's early judge):
-        // the turn names where it was said when it adopts the point.
-        let (said, said_rx) = match heard.is_some() && msg.node_id.is_empty() {
-            true => {
-                let (tx, rx) = tokio::sync::oneshot::channel();
-                (Some(tx), Some(rx))
-            }
-            false => (None, None),
-        };
         let breaker_open = self.breaker_open();
-        rt.spawn(judge_inbound(
-            self.me.clone(),
-            packs,
-            msg,
-            tx,
-            (heard, said_rx),
-            point,
-        ));
+        rt.spawn(judge_inbound(self.me.clone(), packs, msg, tx, point));
         Some(Early {
             marks,
             route: rx,
-            said,
             breaker_open,
         })
     }
@@ -1339,10 +1295,6 @@ async fn judge_inbound(
     packs: Vec<(Arc<Pack>, String)>,
     msg: Inbound,
     route: Option<tokio::sync::oneshot::Sender<Answered>>,
-    (heard, said): (
-        Option<crate::capture::act::Message>,
-        Option<tokio::sync::oneshot::Receiver<(String, String)>>,
-    ),
     point: Point,
 ) {
     let today = spend::local_day(theseus_protocol::now_unix_ms());
@@ -1435,9 +1387,6 @@ async fn judge_inbound(
     }
     let Some(svc) = me.upgrade() else { return };
     settle_as_one(&svc, &today, need, &judgments);
-    // The owner's words, acted on once the batch has settled (theseus-slvl.5):
-    // `directive.v3` rode this request, so no call was added for it.
-    capture_after(&svc, (heard, said), &judgments).await;
     mentioned(&svc, said_in, turn, &judgments);
 }
 
@@ -1495,37 +1444,6 @@ fn settle_as_one(
         spent = need;
     }
     svc.budget.settle(today, need, spent, called, failed);
-}
-
-/// How long an early `directive.v3` waits for its turn to write the message.
-const SAID_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// The owner's words, acted on (theseus-slvl.5): the batch's `directive.v3`
-/// judgment, when there is one, goes to the core.
-/// Asked early, it waits for the turn to say where the words were written,
-/// and a turn that never does (it did not run) captures nothing.
-async fn capture_after(
-    svc: &JudgeService,
-    (heard, said): (
-        Option<crate::capture::act::Message>,
-        Option<tokio::sync::oneshot::Receiver<(String, String)>>,
-    ),
-    judgments: &[theseus_judge::Judgment],
-) {
-    let heard = match (heard, said) {
-        (Some(mut m), Some(rx)) => match tokio::time::timeout(SAID_WAIT, rx).await {
-            Ok(Ok((session, node))) => {
-                (m.session, m.node) = (session, node);
-                Some(m)
-            }
-            _ => None,
-        },
-        (heard, _) => heard,
-    };
-    let found = judgments.iter().find(|j| j.pack.starts_with("directive."));
-    if let (Some(m), Some(j), Some(core)) = (heard, found, svc.core()) {
-        core.capture_directive(&m, j);
-    }
 }
 
 #[cfg(test)]

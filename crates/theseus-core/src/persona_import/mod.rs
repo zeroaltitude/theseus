@@ -14,8 +14,8 @@
 //!   owner reads it and keeps it; Jev is offered only confirmed cards.
 //! - **Feedback** (`feedback`): items of the agent's memory notes that are
 //!   feedback (a note whose frontmatter says `type: feedback`, or the bullets
-//!   under a `## Feedback` heading) are *proposed* standing records scoped to
-//!   the persona. Nothing is live until the owner keeps it.
+//!   under a `## Feedback` heading) are listed for the owner. None is a rule
+//!   until he adds it to the persona's file or to his own instruction file.
 //!
 //! Pure parts (`split`, `card`, `feedback`) take text and return text; `run`
 //! touches the disk. Tests: `tests.rs` over the invented workspaces in

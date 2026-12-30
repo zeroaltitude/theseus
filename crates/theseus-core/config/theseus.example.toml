@@ -585,7 +585,7 @@ max_read_bytes = 262144                 # cap on one fs.read
 max_attachment_bytes = 33554432         # the largest attached file kept whole (a PDF is read for the model; 32 MiB)
 transcribe_max_minutes = 60             # the most of one recording file_read hears (Deepgram, about $0.26 an hour)
 max_entries = 500                       # cap on fs.list / fs.glob / fs.grep entries
-proc_sync_secs = 60                     # a turn waits this long for proc.run, then it continues in the background
+proc_sync_secs = 60                     # a turn waits this long for proc.run, and a conversation for any other call; then it continues in the background
 job_wait_max_secs = 1800                # the longest one job_wait waits (at least proc_sync_secs, at most 3600); it still returns at once when the job ends or a message arrives
 job_wait_beat_secs = 600               # a job_wait on a job that has printed nothing for this long returns with what it saw (0 is off; at most 3600; one past job_wait_max_secs never fires); a job that prints keeps its wait
 job_wait_status = true                  # at each beat, one status line to the session's place (no model call)
@@ -1460,7 +1460,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # confident are useful). A wake's result and a task's report are turns and
 # speak as the session's persona already; a message the daemon starts on its
 # own (the morning note, a consolidation finding) is one short model call that
-# carries the persona's file and your standing orders, off every turn's path.
+# carries the persona's file and your own instruction file, off every turn's path.
 # A 👍 or 👎 on such a message (`theseus persona rate`) is recorded, and
 # `theseus persona` shows the week's promises kept and verdicts.
 # [initiative]
@@ -1580,19 +1580,11 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # max_milestones = 32                     # the most milestones one task_create makes
 
 # ---------------------------------------------------------------- standing
-# What the owner's words become (theseus-slvl.5). `directive.v3` reads the
-# owner's own messages in a private place (the CLI, the web UI, a DM), in the
-# request the other inbound packs ride: what it hears in its act band (0.75 and
-# up: a preference, a fact, a correction) is kept as a standing record with a
-# notice and an undo; its confirm band, every order, and a correction said twice
-# below that, are asked; and a message that says a live record again is counted (`theseus standing` shows the week's count).
-# `theseus packs rollback directive.v3` turns the pack off.
-# [standing]
-# capture = true                          # false: nothing is captured, asked or counted
 # A yes said in words that the harness could not place answers nothing and says so where
 # approvals go. With this on, the turn that yes starts also carries a harness fact naming
 # what was and was not approved, in that turn's request alone, so the model does not act on
 # the half the owner did not approve (theseus-2yowd).
+# [standing]
 # yes_fact = false                        # true: the starting turn is told what the yes did
 
 # ---------------------------------------------------------------- people
@@ -1633,9 +1625,10 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # notes, USER-style files and decision_or_preference episodes, clusters the
 # near-duplicates, and asks a cheap model to state each cluster as one short
 # fact or preference about the owner, citing the episodes it rests on. Each is
-# a question the owner keeps, edits or drops (`theseus card`); nothing is added
+# a question the owner keeps, edits or drops (`theseus card`); a kept one is a
+# line of his own instruction file, <state_dir>/AGENTS.md. Nothing is added
 # by itself. A statement that
-# repeats a live standing record, or one already answered, is not asked again.
+# repeats a line of that file, or one already answered, is not asked again.
 # [card]
 # profile = "haiku"                       # a pin: the profile that states the clusters; unset: Jev chooses (US options only)
 # day_usd = 2.0                           # the job's spend a local day; 0 turns it off
@@ -1644,7 +1637,6 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # every_days = 7                          # the nightly run at most this often; 0: only `theseus card propose`
 # observe = true                          # live learning: what you say about your own setup, kept privately and asked about nightly; off also when day_usd = 0
 # live_per_night = 5                      # the most live questions one nightly pass proposes (0 to 50)
-# stale_per_night = 2                     # of those, the most "is this still true?" questions (0 to live_per_night)
 # pattern_sessions = 3                    # the conversations a preference must recur in before it is asked (2 to 20)
 # dm_per_day = 3                          # the most live questions posted to your DM a day (0 to 10; 0: the CLI only)
 

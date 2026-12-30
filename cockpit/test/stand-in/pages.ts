@@ -25,7 +25,7 @@ export const PAGES: Record<string, string> = {
 export const TABS: Record<string, string> = Object.fromEntries([
   ...['now', 'spend', 'budgets', 'system', 'safety', 'judgment', 'ledger'].map((v) => [`telemetry-${v}`, `/telemetry?v=${v}`]),
   ...['runs', 'speed'].map((v) => [`bench-${v}`, `/bench?v=${v}`]),
-  ...['personality', 'ontology', 'standing', 'policy', 'approvals', 'packs', 'controls', 'system'].map((v) => [`config-${v}`, `/config?v=${v}`]),
+  ...['personality', 'ontology', 'policy', 'approvals', 'packs', 'controls', 'system'].map((v) => [`config-${v}`, `/config?v=${v}`]),
   ...['people', 'turn', 'context', 'books'].map((v) => [`memories-${v}`, `/memories?v=${v}`]),
 ])
 

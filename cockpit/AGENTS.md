@@ -183,7 +183,7 @@ build.
   - **Planning** (issue 153): `Transcript` folds the messages of the loops a turn's `turn.ended` row calls planning
     (`lib/turns.ts` `isPlanning`) under **Show planning**; a running, stopped or failed turn's row names none.
   - **The acts** (theseus-jid7t.6; ops-act): the inspector's sections (`ops/InspectorSections.tsx` over `ops/sections.ts`: facts, the
-    Record, Standing, a job's command and eta), **Live** (`ops/Live.tsx` over `ops/live.ts`: the session's narrative, the model's
+    Record, a job's command and eta), **Live** (`ops/Live.tsx` over `ops/live.ts`: the session's narrative, the model's
     words from the push, and a followed job's output, which `ops/jobout.ts` drives by the pure `ops/follow.ts` machine: `work.peek`,
     then `action.output`, and `action.unfollow` on leaving the selection, switching lens or unmounting, never twice), the **Join
     pane** (`ops/JoinPane.tsx`, the address's `join`: a session's `ses_…`; the deck's `Transcript` and drafts,
@@ -304,11 +304,6 @@ build.
   pure parts are `src/lib/explorer.ts`, tested by `test/explorer.test.ts`. The Ship's vessel panel and the session
   deck's Context tab link to it (`contextHref`). Personal and partner-confidential text is veiled on screen until
   opened (`?veil=off` lifts it); the daemon gives imported text only to a private place.
-- The standing records (theseus-slvl.4): the Context page's `Standing` tab, `src/components/StandingRecords.tsx` over
-  `src/lib/standing.ts` (pure: `groupsOf`, `scopeWords`, `lapses`, `revokeQuestion`, `tallyWords`; `test/standing.test.ts`):
-  `standing.list`'s live records by kind (orders, preferences, facts), each with its scope (a surface's as `on terminal`),
-  since, source and how many compiles carried it, and Revoke (`standing.revoke`, confirmed first, which the core judges
-  as the owner's act from this private connection). It reads only while on screen.
 - The owner card's proposals (theseus-slvl.6): the Context page's `Card` tab, `src/components/CardProposals.tsx` over `src/lib/card.ts` (pure: `restsOn`, `asksUntil`, `summary`, `declineQuestion`, `answeredLine`; `test/card.test.ts`): `card.list`'s open proposals as questions with Keep, Edit (a prompt for the words) and Not this (confirmed first), each `card.answer`; the header counts what waits and the job's spend. The job is the CLI's (`theseus card propose`). It reads only while on screen.
 - A reply's citations (theseus-ejdk): `src/lib/cites.ts` (pure: the handles in a reply, the numbered marks, the card's words; `test/cites.test.ts`) and `src/components/Cites.tsx`
   (`ReplyMarkdown`: the reply as markdown with each cited handle a mark linking to its source's session, with a hover card of

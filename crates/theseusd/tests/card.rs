@@ -4,8 +4,8 @@
 //! what a run would read and asks nothing; a run proposes three questions
 //! from the labelled evidence (a partner-confidential episode is evidence as
 //! any other since 2026-11-22) and the model is sent no outside text and no
-//! chat that is not evidence; two are kept (one edited) and become standing
-//! records whose source is the proposal; one is declined; a second run
+//! chat that is not evidence; two are kept (one edited) and become lines
+//! of the owner's own instruction file; one is declined; a second run
 //! proposes nothing new and makes no call. Every name here is invented.
 
 mod common;
@@ -19,23 +19,57 @@ use serde_json::{json, Value};
 
 const KEY_VAR: &str = "THESEUS_CARD_TEST_KEY";
 
-fn cli(dir: &Path, args: &[&str]) -> (String, String, i32) {
-    let out = Command::new(common::cli_bin())
-        .arg("--socket")
+fn command(dir: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(common::cli_bin());
+    c.arg("--socket")
         .arg(dir.join("sock"))
         .args(args)
         .current_dir(dir)
         .env("XDG_STATE_HOME", dir.join("xdg-state"))
         .env("TZ", "UTC")
         .env_remove("THESEUS_SOCKET")
-        .env_remove("THESEUS_SESSION")
-        .output()
-        .unwrap();
+        .env_remove("THESEUS_SESSION");
+    c
+}
+
+fn cli(dir: &Path, args: &[&str]) -> (String, String, i32) {
+    said(command(dir, args))
+}
+
+fn said(mut c: Command) -> (String, String, i32) {
+    let out = c.output().unwrap();
     (
         String::from_utf8_lossy(&out.stdout).into_owned(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
         out.status.code().unwrap_or(-1),
     )
+}
+
+/// `cli` from a process with no controlling terminal, as a service's exec has.
+fn no_terminal(dir: &Path, args: &[&str]) -> (String, String, i32) {
+    use std::os::unix::process::CommandExt;
+    let mut c = command(dir, args);
+    // SAFETY: `setsid` takes nothing and is async-signal-safe.
+    unsafe {
+        c.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    said(c)
+}
+
+/// `cli` as the child of a pty: it has a controlling terminal, as the owner's own shell does.
+fn on_a_terminal(dir: &Path, args: &[&str]) -> (String, i32) {
+    let mut argv = vec![
+        common::cli_bin().display().to_string(),
+        "--socket".into(),
+        dir.join("sock").display().to_string(),
+    ];
+    argv.extend(args.iter().map(|a| a.to_string()));
+    let xdg = dir.join("xdg-state").display().to_string();
+    let (code, out) = common::terminal::on_a_terminal(&argv, &[("XDG_STATE_HOME", &xdg)]);
+    (out, code)
 }
 
 struct Rig {
@@ -173,7 +207,7 @@ fn the_run_proposes_three(r: &Rig) -> Vec<String> {
         "{out}"
     );
     assert!(
-        out.contains("Add to your card: 'wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"),
+        out.contains("Add to your own instruction file: 'About the owner: wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"),
         "{out}"
     );
     let sent: Vec<String> = r.model.requests().iter().map(|v| v.to_string()).collect();
@@ -186,33 +220,31 @@ fn the_run_proposes_three(r: &Rig) -> Vec<String> {
     ids
 }
 
-/// Keep one, edit one, decline one; the records carry the proposals as their source.
+/// Keep one, edit one, decline one: the kept ones are lines of his own instruction file, accepted by the answers.
 fn the_answers(r: &Rig, ids: &[String]) {
     let dir = r.dir.path();
-    let (out, err, code) = cli(dir, &["card", "keep", &ids[0]]);
-    assert_eq!(code, 0, "{out}\n{err}");
-    assert!(out.starts_with("Kept as preference std_"), "{out}");
+    let keep = ["card", "keep", &ids[0]];
+    let (_, err, code) = no_terminal(dir, &keep);
+    assert_ne!(code, 0, "his own answer alone keeps a line");
+    assert!(err.contains("agent's process (no terminal)"), "{err}");
+    assert!(!dir.join("state/AGENTS.md").exists());
+    let (out, code) = on_a_terminal(dir, &keep);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Kept: \"About the owner: wants"), "{out}");
     let edit = [
         "card", "edit", &ids[1], "wants", "the", "whole", "gate", "green", "before", "a", "commit",
     ];
-    let (out, err, code) = cli(dir, &edit);
-    assert_eq!(code, 0, "{out}\n{err}");
+    let (out, code) = on_a_terminal(dir, &edit);
+    assert_eq!(code, 0, "{out}");
     let (out, err, code) = cli(dir, &["card", "decline", &ids[2]]);
     assert_eq!(code, 0, "{out}\n{err}");
     assert!(out.starts_with("Not this:"), "{out}");
-    let (std_out, _, _) = cli(dir, &["standing"]);
-    assert!(
-        std_out.contains(&format!("card:{}", ids[0]))
-            && std_out.contains(&format!("card:{}", ids[1])),
-        "{std_out}"
-    );
-    assert!(
-        std_out.contains("wants the whole gate green before a commit"),
-        "{std_out}"
-    );
-    assert!(
-        !std_out.contains("reruns the gate after a rebase"),
-        "the declined one is no record: {std_out}"
+    let text = std::fs::read_to_string(dir.join("state/AGENTS.md")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "the declined one is no line: {text}");
+    assert_eq!(
+        lines[1],
+        "- About the owner: wants the whole gate green before a commit"
     );
     let (list, _, _) = cli(dir, &["card"]);
     assert!(

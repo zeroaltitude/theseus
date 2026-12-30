@@ -335,3 +335,7 @@ alias carries it to the new name, so rename it.
   they were worded. Each file's header says which sentence changed and gives the numbers. The version of Jev is no
   longer in a pack's text (`price::JEV_MODEL`); a pack that lost that line alone keeps its name, and its earlier digest counts as
   the same text (`pack::same_text`). [`judge-1.16.md`](judge-1.16.md) has the table.
+- **`directive.v2` and `directive.v3`** are retired with no successor (build 315): they asked of each of the owner's own messages whether it held an
+  order, a preference, a fact or a correction to keep, and nothing is kept that way any more
+  ([`standing-records-retired.md`](standing-records-retired.md)). Their files are under `packs/retired/`, their stored judgments and the label `wrong capture`
+  are still read, their eval sets stay, and a `[judge.packs."directive.v3"]` table loads and is named retired.

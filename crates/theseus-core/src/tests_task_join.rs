@@ -69,7 +69,6 @@ fn say(
     let sink = EventSink::new(core.bus.clone(), session, None).from_owner(owner);
     let req = TurnRequest {
         prompt: None,
-        surface: None,
         session: rec,
         input: Some(input.into()),
         target,

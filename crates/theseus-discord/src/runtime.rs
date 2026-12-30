@@ -52,13 +52,12 @@ use asked::asked_menu;
 use asked::parse_asked_pick;
 mod command_reply;
 pub(crate) mod keep_form;
-pub(crate) use ask::{again_buttons, buttons as ask_buttons, card_buttons};
+pub(crate) use ask::{again_buttons, buttons as ask_buttons, card_buttons, details_id};
 pub(crate) use asked::{asked_button, asked_controls};
 mod audience;
 mod board;
 pub(crate) use board::accept_buttons;
 pub(crate) mod aws_alerts;
-mod capture_card;
 pub(crate) mod card_question;
 pub(crate) mod consent;
 pub(crate) mod content;
@@ -74,7 +73,6 @@ mod plans;
 mod remind;
 pub(crate) mod sched;
 mod told;
-pub(crate) use capture_card::{buttons as capture_buttons, card_of as capture_card};
 pub(crate) use horizon::{answers_of as horizon_answers, buttons as horizon_buttons};
 pub(crate) use onto_card::{buttons as onto_buttons, write_of as onto_write};
 pub(crate) use plans::{told as plan_told, told_buttons as plan_buttons};
@@ -98,7 +96,6 @@ mod live_board;
 mod made_places;
 mod missed;
 pub(crate) mod notify_channel;
-mod orders;
 mod place_in;
 pub(crate) mod presence;
 pub(crate) mod proposal_press;
@@ -849,8 +846,6 @@ enum Control {
     /// What the last turn was shown, and why (theseus-ighf, `runtime/why.rs`).
     Why,
     Digest, // theseus-qkoi3, `runtime/digest.rs`
-    /// Revoke a standing record, as the presser (theseus-a7vi, `runtime/orders.rs`).
-    Unorder(String, Option<DiscordOrigin>),
     /// "halt self" (theseus-pw1q.2, `runtime/halt.rs`): why, and its author's ids.
     HaltSelf(Option<String>, Option<DiscordOrigin>),
     /// "resume self": its author's ids; the core counts only the owner's.
@@ -1275,8 +1270,8 @@ impl Shared {
         // Who pressed, and where: the ids the core judges an answer by, which
         // only this binding may name (theseus-sgh).
         let discord = origin_of(user.as_ref().map(|(u, _)| *u), channel, i.guild_id);
-        // `/orders` and `/extensions`, each with its Revoke buttons, then a "Show source" press and
-        // `/why` (`runtime/orders.rs`, `runtime/extensions.rs`): one chain, since `on_interaction` is at
+        // `/project` and `/extensions`, with its Revoke buttons, then a "Show source" press and
+        // `/why` (`runtime/extensions.rs`): one chain, since `on_interaction` is at
         // clippy's complexity limit.
         if self
             .revokable_interaction(&i, &tx, &who, discord.clone())
@@ -2237,7 +2232,6 @@ impl Place {
             Control::Extensions => self.extensions().await,
             c @ (Control::Why | Control::Digest) => self.read_only(c).await,
             Control::Revoke(name, origin) => self.revoke(name, origin, by).await,
-            Control::Unorder(id, origin) => self.unorder(id, origin, by).await,
             Control::HaltSelf(..) | Control::ResumeSelf(_) | Control::SelfWord(_) => {
                 self.self_control(cmd, by).await
             }
