@@ -10,9 +10,8 @@
 //!   or `"off"`.
 //! - `[self.budget]` (theseus-pw1q.3): the one spend account for all
 //!   self-improvement. `branch_usd` ($10) is a self-branch's line, `day_usd`
-//!   ($30) the local day's, across every self loop together. A line tells the
-//!   owner, and the work stops at `[kernel] spend_limit_hard_multiple` times
-//!   it. Part of the hard keel: raising either is the owner's.
+//!   ($30) the local day's, across every self loop together. Part of the
+//!   hard keel: raising either is the owner's.
 //! - `[self.sealed]` (`config/self_sealed.rs`): retired with the sealed
 //!   holdout sets (issue 124). Every key it had loads as retired and is
 //!   ignored (`config/retired_keys.rs`); the section still parses, empty.
@@ -261,10 +260,10 @@ pub enum SelfDigest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SelfBudgetConfig {
-    /// The line of one self branch, all its loops together: he is told there.
+    /// What one self branch may spend, all its loops together.
     #[serde(default = "default_branch_usd")]
     pub branch_usd: f64,
-    /// The line of all self-improvement in one local day: he is told there.
+    /// What all self-improvement may spend in one local day.
     #[serde(default = "default_day_usd")]
     pub day_usd: f64,
 }
