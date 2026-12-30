@@ -160,30 +160,39 @@ impl TurnRunner {
         // cuts the stream books the call from it (theseus-k48c).
         let seen: Arc<Mutex<Option<Usage>>> = Arc::default();
         let said = seen.clone();
-        let mut on_delta = move |d: Delta<'_>| match d {
-            // A quiet loop's text is still counted (the cut estimate reads
-            // the count, not the stream) and still written as a node.
-            Delta::Text(text) => {
-                counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
-                if quiet {
-                    return;
+        // Put up for the calls beside the turn once its answer has begun (`beside_step.rs`).
+        let mut up = self.to_put_up(t, compiled);
+        // Whether it has anything to add to an answer already read is known at its end.
+        let held = quiet || (i == 0 && t.heard.may_be_silent);
+        let mut on_delta = move |d: Delta<'_>| {
+            if let Some((steer, prefix)) = up.take() {
+                steer.put_up(prefix);
+            }
+            match d {
+                // A quiet loop's text is still counted (the cut estimate reads
+                // the count, not the stream) and still written as a node.
+                Delta::Text(text) => {
+                    counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
+                    if held {
+                        return;
+                    }
+                    To::Sink(&sink).tell(&fact::turn::ModelDelta {
+                        turn_id: &tid,
+                        loop_index: i,
+                        text,
+                    })
                 }
-                To::Sink(&sink).tell(&fact::turn::ModelDelta {
-                    turn_id: &tid,
-                    loop_index: i,
-                    text,
-                })
+                Delta::Thinking(text) => {
+                    counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
+                    To::Sink(&sink).tell(&fact::turn::ModelThinking {
+                        turn_id: &tid,
+                        loop_index: i,
+                        text,
+                    })
+                }
+                Delta::ToolUseStart { .. } => {}
+                Delta::Usage(u) => *said.lock().unwrap() = Some(u.clone()),
             }
-            Delta::Thinking(text) => {
-                counted.fetch_add(text.chars().count() as u64, Ordering::Relaxed);
-                To::Sink(&sink).tell(&fact::turn::ModelThinking {
-                    turn_id: &tid,
-                    loop_index: i,
-                    text,
-                })
-            }
-            Delta::ToolUseStart { .. } => {}
-            Delta::Usage(u) => *said.lock().unwrap() = Some(u.clone()),
         };
         let call_started = Instant::now();
         t.record(&fact::turn::ModelCalling {
@@ -279,7 +288,7 @@ impl TurnRunner {
                     call_t0,
                     turn_id: t.tc.turn_id,
                     loop_index: i,
-                    quiet,
+                    quiet: quiet || Self::has_nothing_to_add(t, &resp),
                     // One the harness may yet hold is told as planning: the turn's end says what it was.
                     plans: Self::plans(t, &resp, i) || self.may_hold(t, &resp).await?,
                 });
@@ -587,14 +596,7 @@ impl TurnRunner {
             return Err(e);
         }
         t.tc.node_written(&node);
-        if !resp.text.is_empty() {
-            if !t.output.is_empty() {
-                t.output.push_str("\n\n");
-            }
-            t.output.push_str(&resp.text);
-            t.said.push((i, node.id.clone()));
-            t.heard.said_unless(i, &t.nudge_answers);
-        }
+        Self::join_words(t, resp, &node, i);
         // The turn's closing words begin after its last answer that called a tool (issue 73).
         if !resp.tool_uses().is_empty() {
             t.promise.closing = t.output.len();
@@ -604,6 +606,27 @@ impl TurnRunner {
             t.record(&fact::turn::ProviderRefused { resp });
         }
         Ok(node)
+    }
+
+    /// Whether the answer is only that it has nothing to add to the one he has read (`beside_step.rs`): no words of the
+    /// turn's, here or in any place.
+    fn has_nothing_to_add(t: &Turn<'_>, resp: &ModelResponse) -> bool {
+        t.heard.may_be_silent
+            && resp.tool_uses().is_empty()
+            && super::beside_step::is_none(&resp.text)
+    }
+
+    /// Loop `i`'s words join the turn's.
+    fn join_words(t: &mut Turn<'_>, resp: &ModelResponse, node: &Node, i: u32) {
+        if resp.text.is_empty() || Self::has_nothing_to_add(t, resp) {
+            return;
+        }
+        if !t.output.is_empty() {
+            t.output.push_str("\n\n");
+        }
+        t.output.push_str(&resp.text);
+        t.said.push((i, node.id.clone()));
+        t.heard.said_unless(i, &t.nudge_answers);
     }
 
     /// A message's files as its node keeps them (theseus-9g2, theseus-c9l6),

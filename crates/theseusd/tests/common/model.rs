@@ -50,9 +50,22 @@ struct Seen {
     answers: Mutex<std::collections::HashMap<usize, String>>,
     /// Texts to say instead of "Nothing to do.": a prompt holding the phrase gets the text (`say`).
     says: Mutex<Vec<(String, String)>>,
+    /// The calls made beside a turn (an answer at once), kept apart from the turns', with when each came; and what each is
+    /// answered with, by a phrase of the message. With no phrase that fits: no words, and the turn answers.
+    besides: Mutex<Vec<(Instant, Value)>>,
+    beside: Mutex<Vec<(String, String)>>,
+    /// How long a turn's request that holds the phrase is thought about once its answer has begun, in ms.
+    thinks: Mutex<Vec<(String, u64)>>,
 }
 
 impl Seen {
+    /// How long a request whose last message is `last` is thought about.
+    fn thought(&self, last: &str) -> Option<u64> {
+        let t = self.thinks.lock().unwrap();
+        let of = t.iter().find(|(p, _)| last.contains(p.as_str()));
+        of.map(|(_, ms)| *ms)
+    }
+
     /// What a call with no tool calls for `prompt` says: the first `say` whose phrase it holds, else "Nothing to do.".
     fn said(&self, prompt: &str) -> String {
         let says = self.says.lock().unwrap();
@@ -99,6 +112,24 @@ impl FakeModel {
             .lock()
             .unwrap()
             .push((phrase.into(), text.into()));
+    }
+
+    /// Answer a call made beside a turn, for a message that holds `phrase`, with `text` (its first line `DONE`, `MORE` or
+    /// `NONE`).
+    pub fn answer_beside(&self, phrase: &str, text: &str) {
+        let mut b = self.seen.beside.lock().unwrap();
+        b.push((phrase.into(), text.into()));
+    }
+
+    /// Think for `ms` over every request whose last message holds `phrase`: its answer has begun by then. A call made beside
+    /// a turn is thought about by `beside ` and its message.
+    pub fn think(&self, phrase: &str, ms: u64) {
+        self.seen.thinks.lock().unwrap().push((phrase.into(), ms));
+    }
+
+    /// The calls made beside a turn, and when each came.
+    pub fn besides(&self) -> Vec<(Instant, Value)> {
+        self.seen.besides.lock().unwrap().clone()
     }
 
     /// Every request's body so far, in arrival order.
@@ -244,6 +275,11 @@ fn answer(mut stream: TcpStream, calls: &Calls, seen: &Seen) -> std::io::Result<
         stream.write_all(sse(text_turn(&model, "Read the gauge.")).as_bytes())?;
         return stream.flush();
     }
+    let last = last_text(&req);
+    if last.contains(theseus_core::turn::beside_step::MARK) {
+        let (out, think) = answered_beside(req, &last, seen);
+        return send(&mut stream, &out, think);
+    }
     let port = stream.peer_addr().map_or(0, |a| a.port());
     let at = {
         let mut kept = seen.requests.lock().unwrap();
@@ -292,6 +328,7 @@ fn answer(mut stream: TcpStream, calls: &Calls, seen: &Seen) -> std::io::Result<
         *r = r.saturating_sub(1);
         declines
     };
+    let think = seen.thought(&last);
     let events = if declines {
         answered("declined".into());
         declined(model)
@@ -301,7 +338,7 @@ fn answer(mut stream: TcpStream, calls: &Calls, seen: &Seen) -> std::io::Result<
     } else {
         match calls(&prompt(&req)) {
             c if c.is_empty() => {
-                let text = seen.said(&prompt(&req));
+                let text = seen.said(&asked(&req, last));
                 answered(format!("text {text:?} (no call for this prompt)"));
                 text_turn(model, &text)
             }
@@ -312,8 +349,59 @@ fn answer(mut stream: TcpStream, calls: &Calls, seen: &Seen) -> std::io::Result<
             }
         }
     };
-    stream.write_all(sse(events).as_bytes())?;
+    send(&mut stream, &sse(events), think)
+}
+
+/// `out`, after a `think` in ms where one is asked: the first event, then the thought, then the rest.
+fn send(stream: &mut TcpStream, out: &str, think: Option<u64>) -> std::io::Result<()> {
+    let begun = match think {
+        Some(_) => out.match_indices("\n\n").nth(1).map_or(0, |(i, _)| i + 2),
+        None => 0,
+    };
+    stream.write_all(&out.as_bytes()[..begun])?;
+    stream.flush()?;
+    std::thread::sleep(Duration::from_millis(think.unwrap_or(0)));
+    stream.write_all(&out.as_bytes()[begun..])?;
     stream.flush()
+}
+
+/// The answer to a call made beside a turn, whose last message is `last`: by a phrase of its message, or no words; and how
+/// long it is thought about.
+fn answered_beside(req: Value, last: &str, seen: &Seen) -> (String, Option<u64>) {
+    let model = req["model"].as_str().unwrap_or(MODEL).to_string();
+    seen.besides.lock().unwrap().push((Instant::now(), req));
+    let b = seen.beside.lock().unwrap();
+    let message = last.rsplit('\n').next().unwrap_or_default();
+    let found = b.iter().find(|(p, _)| message.contains(p.as_str()));
+    let out = sse(text_turn(&model, found.map_or("", |(_, t)| t)));
+    let t = seen.thinks.lock().unwrap();
+    let of = t.iter().find(|(p, _)| {
+        p.strip_prefix("beside ")
+            .is_some_and(|p| message.contains(p))
+    });
+    (out, of.map(|(_, ms)| *ms))
+}
+
+/// What a request asks: its prompt, or, with the harness's words alone at its end, those (`last`).
+fn asked(req: &Value, last: String) -> String {
+    match prompt(req) {
+        p if p.is_empty() => last,
+        p => p,
+    }
+}
+
+/// Every text of the request's last message, results' included.
+fn last_text(req: &Value) -> String {
+    let Some(m) = req["messages"].as_array().and_then(|m| m.last()) else {
+        return String::new();
+    };
+    match &m["content"] {
+        Value::Array(blocks) => (blocks.iter())
+            .filter_map(|b| b["text"].as_str().or(b["content"].as_str()))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        c => c.as_str().unwrap_or_default().to_string(),
+    }
 }
 
 /// A 200 answer streaming `events`.

@@ -211,6 +211,19 @@ fn place_own(req: &mut ProviderRequest, spec: &RequestSpec, default: Effort) -> 
     })
 }
 
+/// A low level for one more user message after `req`'s last, on a model that takes per-message effort; any other keeps its
+/// level, since a change of the top-level one would have the provider read the whole prefix again.
+pub(crate) fn low_from_here(
+    req: &mut ProviderRequest,
+    entry: Option<&CatalogEntry>,
+    refused: bool,
+) {
+    if !refused && default_of(entry).is_some() {
+        req.messages.push(message(Effort::Low));
+        sync_beta(req);
+    }
+}
+
 /// The level a request placed before its turn's user message: what its
 /// answer records.
 pub fn placed(req: &ProviderRequest) -> Option<Effort> {

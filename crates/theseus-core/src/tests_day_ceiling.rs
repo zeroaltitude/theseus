@@ -595,9 +595,10 @@ fn every_fact_row_that_carries_dollars_is_counted_by_the_day_or_says_why_not() {
     /// fewer has read less than it did. (19 until the cut removed compaction's
     /// `context.compacted` row, issue 44; 18 until the sealed holdout sets'
     /// `self.sealed.scored` went with them, issue 124.)
-    const FOUND: usize = 18;
+    const FOUND: usize = 19;
     const NOT_SPEND_KINDS: &[(&str, &str)] = &[
         ("provider.call", "its call is an action row, counted as action.succeeded"),
+        ("turn.answered_beside", "its call is an action row, counted as action.succeeded"),
         ("provider.cut", "its call is an action row, counted as action.failed"),
         ("context.recompiled", "a compile's estimate, no call of its own"),
         ("profile.asked", "its call is an action row (correlation_id), counted as action.succeeded"),

@@ -18,6 +18,11 @@
 //!   since: the turn does not ask for another.
 //! - **Not for anyone else.** A collaborator's message joins the turn as it
 //!   did and is no one the turn owes a line to in the owner's name.
+//! - **Not when it was answered beside the turn** (`beside_step.rs`, build 314): then the line says that instead, and
+//!   what is still owed.
+//! - **For his words.** It quotes them: words about a report that came in beside them do not answer him. A turn he opens
+//!   together with reports gets the same line ([`beside_text`]), and a turn that would stop with nothing written to him
+//!   since is asked once more ([`Heard::unpaid`]).
 //! - **It ends nothing.** The note is the one node and nothing more: it does not
 //!   stop the turn, cancel a job (a build in the background runs on), or move
 //!   the route. The reply to it is an ordinary loop's words, posted to the
@@ -35,7 +40,6 @@
 use std::time::Instant;
 
 use super::*;
-use crate::toolrun::waits::steer::Taken;
 
 /// The note's author on its node: a harness author, but not a nudge.
 pub const NOTE_AUTHOR: &str = "harness:message_note";
@@ -44,6 +48,83 @@ pub const NOTE_AUTHOR: &str = "harness:message_note";
 pub const NOTE_TEXT: &str = "[The harness: A message arrived while you worked. Answer it now in \
      one or two lines (what you are doing and how long it may take), then continue.]";
 
+/// What follows an answer given beside the turn (`beside_step.rs`): how it begins.
+pub const ANSWERED_TEXT: &str =
+    "[The harness: The person wrote what stands above while you worked, and has read the answer \
+     beneath it, which you gave in a reply of its own. Do not give it again.";
+/// What follows a message that came in with a report or a result: how it begins.
+pub const BESIDE_TEXT: &str =
+    "[The harness: The person's message came in together with what stands before it. Answer the \
+     message itself";
+
+/// The most of a message a note quotes, in characters.
+const QUOTE_CHARS: usize = 200;
+
+/// `messages`, quoted for a note.
+fn quoted(t: &Turn<'_>, messages: &[&str]) -> String {
+    let cuts = t.tc.scrubber.cuts();
+    let quote = |m: &&str| {
+        let one = m.split_whitespace().collect::<Vec<_>>().join(" ");
+        format!(
+            "\"{}\"",
+            crate::scrub::safe::head_marked_with(&cuts, &one, QUOTE_CHARS)
+        )
+    };
+    messages.iter().map(quote).collect::<Vec<_>>().join(", ")
+}
+
+/// What the messages the turn takes in at one boundary have come to.
+#[derive(Default)]
+pub(super) struct Owing<'m> {
+    /// Answered beside the turn.
+    pub answered: usize,
+    /// Of those, the ones the work still owes something.
+    pub more: Vec<&'m str>,
+    /// The owner's that have had no answer.
+    pub open: Vec<&'m str>,
+}
+
+impl Owing<'_> {
+    /// The note's text; none when nothing need be said. `own`: the message has a turn of its own, which may end silent.
+    pub(super) fn text(&self, t: &Turn<'_>, own: bool) -> Option<String> {
+        let mut out = String::new();
+        if self.answered > 0 {
+            out.push_str(ANSWERED_TEXT);
+            if !self.more.is_empty() {
+                out.push_str(&format!(
+                    " Still owed for {}: do it or tell it in this turn.",
+                    quoted(t, &self.more)
+                ));
+            }
+            out.push_str(match (own, self.more.is_empty()) {
+                (true, _) => " When nothing is left to do or to tell for it, write only NONE.]",
+                (false, true) => " Nothing more is owed for it, unless it changes what you do. Go on with your work.]",
+                (false, false) => " Then go on with your work.]",
+            });
+        }
+        if !self.open.is_empty() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(NOTE_TEXT);
+            out.push_str(&format!(
+                "\n[What the person wrote: {}. Words about anything else, a report or a result that came in beside it, \
+                 do not answer it.]",
+                quoted(t, &self.open)
+            ));
+        }
+        (!out.is_empty()).then_some(out)
+    }
+}
+
+/// The note after a message that opened a turn together with reports, wakes or late results.
+pub(super) fn beside_text(t: &Turn<'_>, message: &str) -> String {
+    format!(
+        "{BESIDE_TEXT}, {}. Words about the rest do not answer it: add them after, if they matter to the person.]",
+        quoted(t, &[message])
+    )
+}
+
 /// When the turn wrote text to the person, loop by loop.
 #[derive(Default)]
 pub(super) struct Heard {
@@ -51,6 +132,14 @@ pub(super) struct Heard {
     /// The note went in at this boundary: the next model call answers the
     /// owner, and is posted whatever harness nudge rides in it.
     owed: bool,
+    /// The owner's words that the turn owes something, and since when: asked for once more at its stop, if it wrote him
+    /// nothing after them.
+    debt: Option<(Instant, String)>,
+    /// The turn's message was answered before the turn began: it may end with [`super::beside_step::NONE`], which is not
+    /// posted.
+    pub(super) may_be_silent: bool,
+    /// Reports, wakes or late results came into the turn before the message that opened it.
+    pub(super) came_with_others: bool,
 }
 
 impl Heard {
@@ -88,27 +177,37 @@ impl Heard {
         nudged && !owed
     }
 
-    /// Whether the owner's message in `taken` arrived after the turn's last
+    /// Whether a message that arrived at `arrived` came after the turn's last
     /// text that still stands: `said` is the turn's own list of loops whose
     /// words were kept, so a reply a refusal retry or a guard re-ask cut does
     /// not count as having answered anyone.
-    pub(super) fn owes(&mut self, taken: &Taken, said: &[(u32, String)]) -> bool {
-        let last = self.last_said(said);
-        self.owed = taken
-            .messages()
-            .any(|m| m.owner && last.is_none_or(|at| m.arrived > at));
-        self.owed
+    pub(super) fn unheard(&self, arrived: Instant, said: &[(u32, String)]) -> bool {
+        self.last_said(said).is_none_or(|at| arrived > at)
+    }
+
+    /// The turn owes the owner words, for `messages`.
+    pub(super) fn owe(&mut self, messages: &str, now: bool) {
+        self.owed = now;
+        self.debt = Some((Instant::now(), messages.to_string()));
+    }
+
+    /// What the turn still owes at its stop, once: nothing it wrote since stands.
+    pub(super) fn unpaid(&mut self, said: &[(u32, String)]) -> Option<String> {
+        let (since, what) = self.debt.take()?;
+        self.last_said(said)
+            .is_none_or(|at| at < since)
+            .then_some(what)
     }
 }
 
-/// The note, as a node of `t`'s turn; the caller appends it in the steer's frame.
-pub(super) fn note(t: &Turn<'_>) -> Node {
+/// `text` as the harness's note in `t`'s turn; the caller appends it in the frame of what it follows.
+pub(super) fn note(t: &Turn<'_>, text: &str) -> Node {
     Node::relayed(
         t.tc.session_id,
         Some(t.tc.turn_id),
         crate::node::Origin::Harness,
         NOTE_AUTHOR,
-        NOTE_TEXT,
+        text,
     )
 }
 
@@ -121,7 +220,9 @@ mod tests {
     /// reads the note instead and the turn goes off script (the acceptance journey's join, train 5).
     #[test]
     fn the_note_is_the_harness_words_to_a_stand_in() {
-        assert!(crate::task_graph::view::is_head(NOTE_TEXT));
+        for text in [NOTE_TEXT, ANSWERED_TEXT, BESIDE_TEXT] {
+            assert!(crate::task_graph::view::is_head(text));
+        }
         assert!(!crate::task_graph::view::is_head("Skip berth nine."));
     }
 

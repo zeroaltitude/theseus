@@ -262,8 +262,13 @@ pub fn text_of(n: &Node) -> Option<String> {
 }
 
 /// A node that only echoes others: an earlier `task.create`'s result,
-/// which lists the first lines of the pieces it quoted.
+/// which lists the first lines of the pieces it quoted, and the harness's
+/// note about a message, which quotes the message (build 314).
 fn echoes(n: &Node) -> bool {
+    let note = crate::turn::midturn_step::NOTE_AUTHOR;
+    if n.origin == Origin::Harness && n.author.as_deref() == Some(note) {
+        return true;
+    }
     matches!(&n.body, Body::ToolResult { tool, .. } if tool == crate::task::CREATE)
 }
 

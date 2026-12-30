@@ -47,3 +47,42 @@ impl Fact for TurnSteered<'_> {
         );
     }
 }
+
+/// A message sent into a running turn, answered beside it (build 314; `turn/beside_step.rs`). Its row rides in the frame
+/// that settles the call, with the post.
+pub struct AnsweredBeside<'a> {
+    /// The words' node; none when the message wanted none.
+    pub node: Option<&'a str>,
+    pub model: &'a str,
+    /// The work still owes the message something.
+    pub more: bool,
+    /// From the message's arrival to its words, and the call's own time, in milliseconds.
+    pub waited_ms: u64,
+    pub call_ms: u64,
+    pub usage: &'a theseus_protocol::Usage,
+    pub cost_usd: f64,
+}
+
+impl Fact for AnsweredBeside<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::TurnAnsweredBeside);
+
+    fn row(&self) -> Value {
+        json!({"node": self.node, "model": self.model, "more": self.more, "waited_ms": self.waited_ms,
+               "call_ms": self.call_ms, "usage": self.usage, "cost_usd": self.cost_usd})
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        let what = match (self.node, self.more) {
+            (None, _) => "wants no words back",
+            (Some(_), true) => "is answered beside the turn, and the turn still owes it something",
+            (Some(_), false) => "is answered beside the turn",
+        };
+        say.line(
+            Model,
+            format!(
+                "A message sent while this turn runs {what} ({} ms, ${:.4}).",
+                self.waited_ms, self.cost_usd
+            ),
+        );
+    }
+}
