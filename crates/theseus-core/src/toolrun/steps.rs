@@ -152,6 +152,7 @@ impl ToolRuntime {
                 Ok(l) => l,
                 Err(answered) => return Ok(answered),
             };
+            self.stop_if_told(tc, id, launched.pid).await?;
             launched.began_with(start, id, job.spool);
             let head = format!("{before}[{}]\n", named(i, n, spec));
             let after = not_run(specs, i + 1);
@@ -167,9 +168,8 @@ impl ToolRuntime {
                 after: &after,
                 steps: Some(&steps),
             };
-            let last = i + 1 == n;
             let c = loop {
-                match self.look_at_step(tc, &look, last)? {
+                match self.look_at_step(tc, &look, i + 1 == n)? {
                     Some(Step::Passed(c)) => break c,
                     Some(Step::Ended(status)) => return Ok(CallOutcome::Done { status }),
                     None => {}

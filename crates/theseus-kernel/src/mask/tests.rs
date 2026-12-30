@@ -86,6 +86,34 @@ fn run(mask: Option<&Mask>, script: &str, cwd: &Path) -> (String, i32) {
     (out, libc::WEXITSTATUS(status))
 }
 
+/// Whether a child has a directory of its own is what it mounted, not what it was to: one that went between the
+/// mask's preparing and the mount, and came back, is the operator's own to the child.
+#[test]
+fn a_directory_of_its_own_is_one_the_child_mounted() {
+    let f = floor();
+    let dir = f.base.join("own");
+    let spec = MaskSpec {
+        private: vec![dir.clone()],
+        ..MaskSpec::default()
+    };
+    let said = |gone: bool| {
+        std::fs::create_dir(&dir).unwrap();
+        let m = Mask::new(&spec).unwrap();
+        assert!(!m.owns(&dir), "no child has it yet");
+        if gone {
+            std::fs::remove_dir(&dir).unwrap();
+        }
+        let (_, code) = run(Some(&m), ":", &f.base);
+        assert_eq!(code, 0);
+        let _ = std::fs::create_dir(&dir);
+        let owns = m.owns(&dir);
+        std::fs::remove_dir(&dir).unwrap();
+        owns
+    };
+    assert!(said(false));
+    assert!(!said(true), "it was not there to be mounted over");
+}
+
 /// A spec that hides `paths` and makes nothing the child's own.
 fn hiding(paths: &[&Path]) -> MaskSpec {
     MaskSpec {

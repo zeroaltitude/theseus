@@ -419,7 +419,8 @@ impl ToolRuntime {
                 .map(Err);
         };
         let launched = launched?;
-        if launched.is_ok() {
+        if let Ok(l) = &launched {
+            self.stop_if_told(tc, job.correlation_id, l.pid).await?;
             self.hint_settle(tc, asked, job.correlation_id, &job.call.input)
                 .await;
         }
@@ -922,19 +923,9 @@ impl ToolRuntime {
                 tool: tool.name(),
             });
         }
-        // A stop or a cancel that came during the launch read the spool
-        // before the pid was in it, and reached nothing: the job is stopped
-        // here, now that its pid is written (theseus-36to). The stop writes
-        // `cancel = requested`, then reads the pid; the launch writes the
-        // pid, then reads the cancel: one of them sees the other. When both
-        // do, the job's group gets a second SIGTERM, which is harmless.
-        if tc
-            .kernel
-            .action(correlation_id)?
-            .is_some_and(|a| a.cancel.is_some())
-        {
-            self.stop_launched(tc, correlation_id, pid).await;
-        }
+        // Nothing is waited for once the process is there: what waits here is dropped for a message
+        // (`before_a_message`), and its call answered as one that was not started. Its caller asks
+        // `stop_if_told` next.
         Ok(Ok(Launched {
             pid,
             note,
@@ -1085,11 +1076,6 @@ impl ToolRuntime {
         Ok(CallOutcome::Done { status })
     }
 
-    /// Stop a job a stop or a cancel reached during its launch
-    /// (theseus-36to), through the one stop (`terminate_all`): its wrapper
-    /// is asked to stop its tree, and its cancel walks to a verdict. A
-    /// cancel step on an action the stop already settled writes nothing, so
-    /// the `job.stopped_at_launch` row is what says the job was stopped.
     /// An approved `proc.sudo`'s argv and password, once the wall is asked again (issue 91): a call
     /// the owner approved runs from `run_confirmed` and from a recovered authorization without the
     /// gate, and another participant's message may have joined the conversation between his press
@@ -1141,6 +1127,30 @@ impl ToolRuntime {
         })
     }
 
+    /// A stop or a cancel that came during the launch read the spool before the
+    /// pid was in it, and reached nothing: the job is stopped here, now that its
+    /// pid is written (theseus-36to). The stop writes `cancel = requested`, then
+    /// reads the pid; the launch writes the pid, then this reads the cancel: one
+    /// of them sees the other. When both do, the job gets a second SIGTERM, which
+    /// is harmless. Never inside `before_a_message`, which would drop it.
+    pub(super) async fn stop_if_told(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        pid: u32,
+    ) -> Result<()> {
+        let a = tc.kernel.action(correlation_id)?;
+        if a.is_some_and(|a| a.cancel.is_some()) {
+            self.stop_launched(tc, correlation_id, pid).await;
+        }
+        Ok(())
+    }
+
+    /// Stop a job a stop or a cancel reached during its launch
+    /// (theseus-36to), through the one stop (`terminate_all`): its wrapper
+    /// is asked to stop its tree, and its cancel walks to a verdict. A
+    /// cancel step on an action the stop already settled writes nothing, so
+    /// the `job.stopped_at_launch` row is what says the job was stopped.
     async fn stop_launched(&self, tc: &TurnCtx<'_>, correlation_id: &str, pid: u32) {
         let ended = self
             .terminate_all(tc.kernel, tc.store, &[correlation_id.to_string()], false)

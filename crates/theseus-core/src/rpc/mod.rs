@@ -770,17 +770,23 @@ impl Core {
     /// after that checkpoint is replayed by the next start, and a clean
     /// stop leaves nothing to replay.
     pub(crate) fn ledger_unless_closed(&self, row: &LedgerRow) {
+        let write = || {
+            if let Err(e) = self.store.append_ledger(row) {
+                tracing::warn!(error = %e, "ledger append failed");
+            }
+        };
+        if self.unless_closed(write).is_none() {
+            tracing::debug!(kind = %row.kind, "the stop's last checkpoint is written: a row after it is dropped");
+        }
+    }
+
+    /// `write`, unless the stop has written its last checkpoint: then none.
+    pub(crate) fn unless_closed<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
         let closed = self
             .closed
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if *closed {
-            tracing::debug!(kind = %row.kind, "the stop's last checkpoint is written: a row after it is dropped");
-            return;
-        }
-        if let Err(e) = self.store.append_ledger(row) {
-            tracing::warn!(error = %e, "ledger append failed");
-        }
+        (!*closed).then(write)
     }
 
     /// The stop's last checkpoint is next: from now on `ledger_unless_closed`
