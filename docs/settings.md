@@ -183,20 +183,31 @@ Theseus says about it:
   three lines, not "+3 −1". When the changed lines do not fit the card, the card says plainly that it is a summary and
   not the text, and says where the whole is;
 - the **whole text, before and after**, is always there to read before you answer: `theseus config show` in your
-  terminal, "Read the whole text" on the card in the cockpit. (Discord cannot attach a file to a card, so there the
-  card is the changed lines, or the summary and the command.)
+  terminal, "Read the whole text" on the card in the cockpit. In Discord a card that does not hold the
+  whole has a Details button, which shows it to you alone (of a very long one the first twelve messages, and where the
+  rest is).
 - a character you cannot see (a control character, a direction mark, a zero-width or hidden one) is written `\u{..}` and
   counted, on the card and in the whole text; a backslash is shown doubled so a written `\u{..}` is never mistaken for one.
 
-Your yes needs **the second proof**, the same as for any setting that matters, with the same window: this is the
-highest-leverage text in the system. Theseus's own program writes the file (a temporary file beside it, then a rename;
+Your yes is your answer on the card, from a private place; no code is asked. Theseus's own program writes the file (a temporary file beside it, then a rename;
 the same permissions), after checking that it is still byte for byte the file the card was built from: a file you or
 anything else edited meanwhile is not written, and you ask again. The text before is kept (the last ten), and
-`theseus config history` lists the change; "undo that" puts the text before back, exactly, by the same card and the
-same proof, and says so if the file changed again since.
+`theseus config history` lists the change; "undo that" puts the text before back, exactly, by the same kind of card,
+and says so if the file changed again since.
+
+**Your own instruction file**, `AGENTS.md` in the state directory, goes into every conversation, task and persona, and
+Theseus carries the version you last accepted. When you (or somebody for you) changed it by hand, tell Theseus in your DM
+that it is accepted, or ask to see it: he puts the text on disk on a card, and your Approve, or your reply "yes" to that
+card, accepts exactly that text. What you say in the conversation never accepts it by itself. A context file goes the
+same way; `theseus own-file accept` at your terminal does it too.
+
+It is the place for your rules about yourself and about everything: tell Theseus "always do X" or "never do Y", and he
+proposes that line for the file on a card; your Approve, or your reply "yes" to the card, writes it and accepts it in one
+act, and the first one makes the file. A rule about one repository goes into that repository's own `AGENTS.md`, as an
+ordinary edit and commit.
 
 A prompt file is read again at every request, so **a change takes effect with Theseus's next message and nothing
-restarts**. Only a file the settings already name can be changed: this never makes a file or names a new path, never
+restarts**. Only a file the settings already name, or your own instruction file, can be changed: this never names a new path, never
 touches the settings file, the bindings, a secret or the proof's file, and a file larger than 256 KiB or a link is
 refused. A persona's file may not grow past the persona cap. Only the first 64 KiB of a context file reach a prompt, and
 the card says so when a new text is longer.

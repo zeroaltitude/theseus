@@ -46,13 +46,9 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   `Control::Revoke`), a press as `extension.revoke` with the presser's ids, which the core judges.
   **Consent** (issue 59, `runtime/consent.rs`): each interaction once, judged owner-in-private, a record per
   sign-in (user, stage, deadline); fixed words. For `mcp_sign_in.rs`, `google_sign_in.rs`, `aws_alerts.rs`.
-  `/orders` (`runtime/orders.rs`, theseus-a7vi; `add:<text> [kind:] [surface:]`, theseus-slvl.4, is `standing.add` as the presser): the owner's standing records from `standing.list` as the presser
-  (the core gives the text of a preference or a fact only to the owner in a private place), ephemeral, each with a
-  Revoke button (`orders-revoke:<id>`); a press goes through the place (`Control::Unorder`) as `standing.revoke` with
-  the presser's ids, which the core judges. The command is registered after `/extensions`, before the voice ones.
   `/thread new slug: [title:]` and `/thread list` (`runtime/thread.rs`, theseus-nhew): `thread.new` and `thread.list` as the presser
   (ephemeral), which the core judges: threads are private always, so only the owner, from a private place, makes or lists
-  them. Registered after `/orders`; answered in the `revokable_interaction` chain. `/thread link a: b:` and `/thread unlink a: b:`
+  them. Answered in the `revokable_interaction` chain. `/thread link a: b:` and `/thread unlink a: b:`
   (theseus-98bz.12; `thread_link_said`) are `thread.link` and `thread.unlink` as the presser, which the core judges the same way.
   **The link card** (`runtime/seal/link.rs`, `Buttons::Link`): the core's `link_card` post (a thread-link proposal, to the owner's
   DM only) gets **Link these threads** and **Not needed** (`link:<yes|no>:<here>:<other>`, at most 90 chars); a press is
@@ -112,15 +108,11 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   turn as ever. The message-to-question map (`Replies::asked`, planned by the lane, landed by the courier's
   write hook) is kept in META `discord.asked.<message>`, so a reply counts after a restart too (build 313). Tests: `tests_gateway/ask.rs`,
   `tests_gateway/cards.rs`, `runtime/reply/answer.rs`.
-  Capture's cards (`runtime/capture_card.rs`, theseus-slvl.5): the core's `standing_card` post goes to the owner's DM
-  alone, as the seal card does (`Buttons::Standing`): a record `directive.v3` kept, with **Undo**
-  (`standing:undo:<std id>`, `standing.revoke`), or an ask with **Keep**, **Keep everywhere** (when it would hold
-  narrower) and **Not this** (`standing:<keep|everywhere|not>:<ask id>`, `standing.answer`), each as the presser with
-  their `DiscordOrigin`, which the core judges. Only a Discord-origin message makes a card; the CLI and the web UI hear
-  the narrative line. Tests: `tests_gateway/standing.rs`.
+  An old `standing_card` post a store still holds goes to the owner's DM as a plain note, and a press on one of its buttons (`standing:…`,
+  or the retired list's `orders-revoke:…`) says that the records are retired and where a rule goes (`runtime/notice_press.rs`).
   **Live owner-card questions** (theseus-6f8t0, `runtime/card_question.rs`, `Buttons::CardQuestion`): the core's `card_question` post
-  (kind in `pacer::UNPROMPTED`; `jev_post`, the owner's DM alone) has **Keep**, **Edit**, **Not this** (add, pattern) or **End it** (stale)
-  (`card:<keep|edit|not|end>:<cdp id>`); a press is `card.answer` as the presser with their `DiscordOrigin` (`not` is option `decline`),
+  (kind in `pacer::UNPROMPTED`; `jev_post`, the owner's DM alone) has **Keep**, **Edit** and **Not this**
+  (`card:<keep|edit|not>:<cdp id>`; an old card's `end` is answered in words); a press is `card.answer` as the presser with their `DiscordOrigin` (`not` is option `decline`),
   **Edit** opens a modal of the proposal's words (read by `card.list` as the presser, at most 160 characters; `card:m:<id>`), and a counted
   answer removes the buttons (an update-message callback) and is told to the presser alone. Tests: `tests_gateway/card_question.rs`.
 - **Reminders** (theseus-8ux6x, `runtime/remind.rs`): the core's `reminder` post (a wake's note as it is, `Event::Reminder`, in no
@@ -555,9 +547,8 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
     (`in_a_shared_channel_a_tap_on_a_tasks_thread_does_nothing`), and the two 👎 tests the next entry names.
 - **👎 on a task that started itself is `task.not_this`** (theseus-o1h3f.2, `runtime/task_react.rs`, `Verb::NotThis`; the
   reaction-side of notify-work-feedback). It is the one control of that module's reactions that is a verdict and not a
-  command, and it is **not** the card or standing "Not this" above (those are buttons answering a proposal or an ask,
-  `card:not:`, `standing:not:`): it is `task.not_this` on a *task*, which cancels it, keeps the one rolling
-  preference against work like it and labels the offer (the core's `task.not_this` entry). `on_reaction` (`runtime/route.rs`)
+  command, and it is **not** the card's "Not this" above (a button answering a proposal,
+  `card:not:`): it is `task.not_this` on a *task*, which cancels it and labels the offer (the core's `task.not_this` entry). `on_reaction` (`runtime/route.rs`)
   asks `task_reaction` first. A 👎 (U+1F44E; not ⬇️, which is `route.correct`) counts only on a message that carries a task
   (`task_of_message`: a message in a task's thread or channel, a Follow mirror, a task's first message or its report line)
   **and** only when that task started itself, which `started_itself` reads from the task's graph record

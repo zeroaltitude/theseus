@@ -242,11 +242,6 @@ pub struct ContextCompiled {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub situation: Option<Situation>,
-    /// The standing records the request's tail carried, because the turn's
-    /// surface holds them (theseus-slvl.4); absent when none. The system's
-    /// own are the compilation's `manifest.standing`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub standing_here: Vec<String>,
     /// The ontology walk's guidance in the request, in tokens, as the census
     /// counts it (theseus-d9je7, measured only); absent when it carried none.
     #[serde(default, skip_serializing_if = "crate::is_zero")]
@@ -475,8 +470,14 @@ pub struct ConfirmResolved {
 pub struct NodeWritten {
     pub session_id: String,
     pub node_id: String,
-    /// `user_message`, `assistant_message`, `tool_call`, `tool_result`.
+    /// `user_message`, `assistant_message`, `tool_call`, `tool_result`; or `answer`, the answer to a message sent into a
+    /// running turn, whose words no stream carries: the session's history has them (build 314).
     pub kind: String,
+}
+
+impl NodeWritten {
+    /// The kind of an answer given beside a turn.
+    pub const ANSWER: &'static str = "answer";
 }
 
 /// `policy.notified`: a call ran at a `notify` posture, with its notice.
@@ -621,8 +622,6 @@ events! {
     ActionOutputEnd(crate::job_follow::ActionOutputEnd) = notify::ACTION_OUTPUT_END,
     /// The self-improvement switch moved (theseus-pw1q.19).
     SelfChanged(crate::rsi::SelfChanged) = notify::SELF_CHANGED,
-    /// A record kept from the owner's words, or a question about them (theseus-slvl.5).
-    StandingNoticed(crate::standing::StandingNoticed) = notify::STANDING_NOTICED,
     /// A calendar refresh found a change; no content (theseus-jid7t.1).
     CalendarChanged(crate::calendar::CalendarChanged) = notify::CALENDAR_CHANGED,
 }
@@ -650,7 +649,6 @@ impl Event {
             Event::JudgeNoticed(e) => Some(&e.session_id),
             Event::TaskChanged(e) => Some(&e.session_id),
             Event::WakeNoticed(e) => Some(&e.session_id),
-            Event::StandingNoticed(e) => Some(&e.session_id),
             Event::SessionMode(e) => Some(&e.session_id),
             Event::SessionProject(e) => Some(&e.session_id),
             Event::WorkChanged(_)
@@ -708,7 +706,6 @@ impl Event {
             | Event::ActionOutputChunk(_)
             | Event::ActionOutputEnd(_)
             | Event::SelfChanged(_)
-            | Event::StandingNoticed(_)
             | Event::CalendarChanged(_)
             | Event::EventsLost(_) => None,
         }

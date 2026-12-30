@@ -73,10 +73,6 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Say which project folders Theseus trusts, and let you change that or start a project.',
     'Each row of the list is a repository whose AGENTS.md and CLAUDE.md files Theseus reads as instructions, with who trusted it and when. Stop trusting takes two presses. Trust this folder asks first and says what will change. Start a project takes a title and what done looks like, one line each, and asks first, saying that it also sets up the project’s weekly review, which is written from the records and costs nothing.',
     'Those files tell Theseus how to behave in a repository, so trusting a folder is trusting its author. Check the list now and then, and stop trusting a folder you no longer want to guide it.'),
-  'simple.config.standing': e(
-    'Let you add a standing rule and answer what Theseus noticed about rules.',
-    'The first part adds a rule that every conversation carries until you revoke it. The second lists rules proposed from a persona’s notes, each to keep or dismiss. The third lists questions Theseus asked because it was unsure whether to keep a rule, and why it asked; answer with two presses. Revoking a rule is on the Standing rules tab.',
-    'A standing rule changes what Theseus does from its next turn, everywhere it applies. Keeping the list short and true is what keeps its behaviour predictable.'),
   'simple.config.personas': e(
     'Let you change a persona’s short fields, and bring an agent over as a persona.',
     'Pick a persona to edit its name, emoji, voice and how much it speaks first; Save is on only when something changed. To bring an agent over, give the place its files are in and a name, and press Preview: it lists the files that would come in and changes nothing. Import asks first and works only after a preview.',
@@ -724,13 +720,9 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Read one imported episode: where it came from, what it says and how it was labelled.',
     'Its provenance, its summary and its messages, a page at a time.',
     'It is the evidence behind a recall: check that what Theseus remembers is what was said.'),
-  'context.standing': e(
-    'Show what the owner has told Theseus to hold to, and let them take it back.',
-    'One group a kind: orders are followed, preferences honoured, facts known. Each record has its scope (everywhere, a session, a place, or a surface such as the terminal), when it began, where it came from, and how many compiles of its scope carried it. Revoke ends it at the next turn.',
-    'These ride every prompt of their scope, so a stale one costs tokens and shapes every answer; a surface’s records ride only that surface’s turns.'),
   'context.card': e(
     'Show what Theseus proposes to add to the owner’s card from their own history, and let them answer.',
-    'Each proposal is one question: a short fact or preference, how many of the imported episodes it rests on, and Keep, Edit or Not this. Keep writes a standing record; Not this is remembered, so those sources are never proposed again; an unanswered one becomes Not this after a while. At most a few dozen wait at once, and the job that makes them has a daily spend line.',
+    'Each proposal is one question: a short fact or preference, how many of the imported episodes it rests on, and Keep, Edit or Not this. Keep writes a line of your own instruction file; Not this is remembered, so those sources are never proposed again; an unanswered one becomes Not this after a while. At most a few dozen wait at once, and the job that makes them has a daily spend line.',
     'Nothing is added without an answer, so the card holds what the owner chose; what they decline is a label for the next proposals.'),
   'context.books': e(
     'Say plainly what exists today (shelves) and what does not yet (books).',

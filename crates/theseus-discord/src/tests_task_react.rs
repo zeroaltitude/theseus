@@ -315,15 +315,7 @@ fn started_itself(r: &Rig) {
         .unwrap();
 }
 
-fn preferences(r: &Rig) -> usize {
-    let all = r.core.runner.standing.all(&r.core.store).unwrap();
-    theseus_core::standing::live(&all, None, theseus_protocol::now_unix_ms())
-        .into_iter()
-        .filter(|p| p.source == theseus_protocol::task_not_this::SOURCE)
-        .count()
-}
-
-/// 👎 on a task that started itself cancels it and keeps one preference.
+/// 👎 on a task that started itself cancels it.
 #[tokio::test]
 async fn a_thumbs_down_on_a_task_that_started_itself_says_not_this() {
     let (r, t, first) = working().await;
@@ -331,7 +323,6 @@ async fn a_thumbs_down_on_a_task_that_started_itself_says_not_this() {
     started_itself(&r);
     react(&r, ANA, t.id, &first, NOT_THIS);
     until(&r, "the task is cancelled", || state(&r) == "cancelled").await;
-    assert_eq!(preferences(&r), 1);
     open_gate(&r);
 }
 
@@ -343,7 +334,6 @@ async fn a_thumbs_down_on_a_task_the_owner_asked_for_does_nothing() {
     react(&r, ANA, t.id, &first, NOT_THIS);
     quiet().await;
     assert_eq!(state(&r), "running");
-    assert_eq!(preferences(&r), 0);
     open_gate(&r);
 }
 

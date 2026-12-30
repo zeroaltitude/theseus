@@ -123,9 +123,9 @@ it names the steps not run.
     guidance, the handles or the proposals, and a test holds that.
   - *The reader of proposals* is `Core::person_proposals` and `proposed_person` (`rpc/proposals/person.rs`), over the same
     scan `ontology.proposals` lists from, so what the owner answered or rejected, and what the exclusions hide, stay out.
-- **`standing`** and **`sessions`** mirror `theseus standing` and `theseus sessions` (the gap analysis' G13): the owner's
-  live standing records (scope, date, source, text as one cut line, whether every compile carried them) and open asks; and a
-  page of twenty sessions newest opened first, with the `before` cursor of the next page. Neither is the CLI's `--all`.
+- **`sessions`** mirrors `theseus sessions` (the gap analysis' G13): a
+  page of twenty sessions newest opened first, with the `before` cursor of the next page; not the CLI's `--all`. (`standing` went with the
+  records in build 315.)
 - **Tokens.** The three parts and their `name`, `id` and `before` are in the look family's deferred schema: the family adds
   nothing to a request until it is loaded (`config_change::tests_look`, its ceiling in that test).
 

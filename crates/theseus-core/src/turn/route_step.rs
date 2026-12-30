@@ -1702,8 +1702,8 @@ impl TurnRunner {
 }
 
 impl TurnRunner {
-    /// The spec a turn's request takes on `target`: its profile's, with the session's block, the walk, the standing
-    /// orders, a helper's part and the tools settled for it (`route_to`, and a quick reply's way back,
+    /// The spec a turn's request takes on `target`: its profile's, with the session's block, the walk,
+    /// a helper's part and the tools settled for it (`route_to`, and a quick reply's way back,
     /// `quick_rate_limited`).
     pub(super) fn spec_for(
         &self,
@@ -1718,7 +1718,9 @@ impl TurnRunner {
             self.session_flagged(t.tc.session_id),
         );
         s.walk = self.walk(t.tc.session_id, t.tc.place().class);
-        self.stand(t, &mut s);
+        if self.input_alone(t.tc.session_id) {
+            Self::alone(&mut s);
+        }
         self.helper_spec(&mut s, t.tc.session_id);
         self.defer_tools(t, &mut s);
         if t.route.fan_out {

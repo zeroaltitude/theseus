@@ -5,6 +5,7 @@
 //! he gave, or leave a doubt the turn could settle itself? No list of phrases reads them. What follows each
 //! answer is its own step's, in this order, and the first that acts sends the turn on once:
 //!
+//! 0. a message of his that the turn has written nothing after (`beside_step::owes_him`, build 314);
 //! 1. a question he already answered, while a pursuit carries his yes (`reask_step`);
 //! 2. an edit's errors nobody has read, and a task's own open steps (`edit_errors_step`, `open_steps_step`);
 //! 3. the stop nudge, for a promise (`nudge_step`);
@@ -46,7 +47,8 @@ impl TurnRunner {
         // The answer to a held message, before anything else of this stop is read.
         Self::reask_answered(t, i);
         self.ask_stop(t, i).await?;
-        Ok(self.reask_guard(t, i)?
+        Ok(Self::owes_him(t)?
+            || self.reask_guard(t, i)?
             || self.edit_errors(t).await?
             || self.open_steps(t)?
             || self.stop_nudge(t, i)?

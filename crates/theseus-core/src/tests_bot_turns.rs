@@ -133,7 +133,6 @@ async fn bots_turn(core: &Arc<Core>, sid: &str, input: &str) {
     let sink = EventSink::new(core.bus.clone(), sid, None).with_arrival(Some(bots_mark(sid)));
     let req = TurnRequest {
         prompt: None,
-        surface: None,
         session: rec,
         input: Some(input.into()),
         target,
@@ -238,7 +237,6 @@ async fn a_bots_message_that_joins_the_owners_turn_ends_what_his_message_allowed
     let mark = crate::view_gate::test_mark(&core.runner, &sid, true);
     let owners = TurnRequest {
         prompt: None,
-        surface: None,
         session: rec.clone(),
         input: Some("start the survey task".into()),
         target,
@@ -345,7 +343,6 @@ async fn a_message_that_joins_the_owners_turn_in_a_trusted_channel_refuses_his_l
         let mark = crate::config_change::tests_wall::mark_of(900_000_000_000_000_001, true);
         let owners = TurnRequest {
             prompt: None,
-            surface: None,
             session: rec.clone(),
             input: Some("look at the work".into()),
             target,
@@ -489,7 +486,6 @@ async fn a_message_that_joins_the_owners_turn_withholds_his_calls() {
             let mark = crate::config_change::tests_wall::mark_of(900_000_000_000_000_001, true);
             TurnRequest {
                 prompt: None,
-                surface: None,
                 session: rec,
                 input: Some(input.into()),
                 target,

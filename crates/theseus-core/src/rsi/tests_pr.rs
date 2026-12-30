@@ -122,6 +122,7 @@ fn rig_launching(
         parts.launcher = l;
     }
     let core = Core::build(parts).unwrap();
+    crate::test_support::private_by_id(&core);
     core.tools.self_pr.set_env(hermetic());
     let cli = Answerer::from("the CLI");
     core.self_resume(&SelfResumeParams::default(), &cli)
@@ -172,6 +173,12 @@ impl Rig {
         self.turn_as(sid, None, tool, input).await
     }
 
+    /// A message in `sid`, for whatever turn hears it.
+    pub(crate) async fn message(&self, sid: &str, text: &str) {
+        let req = self.request(sid, text, None);
+        self.core.runner.run(req).await.unwrap();
+    }
+
     /// [`Self::turn`], its input arriving with `mark` (a guest's, a bot's).
     pub(crate) async fn turn_as(
         &self,
@@ -181,6 +188,17 @@ impl Rig {
         input: Value,
     ) -> String {
         self.model.calls.lock().unwrap().push((tool.into(), input));
+        let req = self.request(sid, "go on", mark);
+        self.core.runner.run(req).await.unwrap();
+        self.last_result()
+    }
+
+    fn request(
+        &self,
+        sid: &str,
+        text: &str,
+        mark: Option<crate::exchange::OwnerMark>,
+    ) -> TurnRequest {
         let rec: SessionRecord = self.core.store.get_session(sid).unwrap().unwrap();
         let (live, _) = self.core.live_profile();
         let target = self
@@ -188,24 +206,18 @@ impl Rig {
             .runner
             .resolve_target(&live, None, None, None)
             .unwrap();
-        self.core
-            .runner
-            .run(TurnRequest {
-                prompt: None,
-                surface: None,
-                session: rec,
-                input: Some("go on".into()),
-                target,
-                sink: EventSink::new(self.core.bus.clone(), sid, None).with_arrival(mark),
-                author: "test".into(),
-                attachments: vec![],
-                arrived: None,
-                reply_to: None,
-                answer_at: None,
-            })
-            .await
-            .unwrap();
-        self.last_result()
+        TurnRequest {
+            prompt: None,
+            session: rec,
+            input: Some(text.into()),
+            target,
+            sink: EventSink::new(self.core.bus.clone(), sid, None).with_arrival(mark),
+            author: "test".into(),
+            attachments: vec![],
+            arrived: None,
+            reply_to: None,
+            answer_at: None,
+        }
     }
 
     pub(crate) fn last_result(&self) -> String {

@@ -42,6 +42,7 @@ pub(crate) use guarded::{
 };
 use guarded::{guarded_paths, own_text_paths, state_dir_in_use};
 pub(crate) mod batch;
+pub mod behind;
 pub(crate) mod build_hold;
 mod calls;
 mod chat_act;
@@ -51,7 +52,6 @@ pub(crate) use flow_step::Stepped;
 pub mod catalogs;
 mod complete;
 mod cut;
-mod extend;
 pub mod fit;
 mod glide;
 pub(crate) mod handles;
@@ -367,7 +367,9 @@ pub struct ToolRuntime {
     /// L1 (M4 17b): `[sandbox]`, the class, an L1 job's view, the probe.
     pub sandbox: Arc<Sandbox>,
     /// What a cancel reaches besides jobs, and health's cancel counts (18a).
-    pub stops: crate::cancel::Stops,
+    pub stops: Arc<crate::cancel::Stops>,
+    /// The calls that go on behind their turn (build 314).
+    pub behind: Arc<behind::Board>,
     /// `[places] public_paths`, expanded and canonical: all a shared place's
     /// file tools reach (the place rule, theseus-nbsh).
     pub public_roots: Vec<PathBuf>,
@@ -655,6 +657,7 @@ impl ToolRuntime {
             forecasts: Default::default(),
             sandbox: Arc::new(Sandbox::new(&Default::default(), &[], &[])),
             stops: Default::default(),
+            behind: Default::default(),
             public_roots: Vec::new(),
             job_waits: Arc::default(),
             reads: Arc::default(),
@@ -1134,6 +1137,13 @@ impl ToolRuntime {
             return self.unknown_tool(tc, call).map(Admitted::Answered);
         };
         self.count(tool.name());
+        // The same call goes on behind: it runs once.
+        if let Some(why) = self.runs_already(tc, tool.name(), &call.input) {
+            self.not_run(tc, call, &why)?;
+            return Ok(Admitted::Answered(CallOutcome::Done {
+                status: ResultStatus::Cancelled,
+            }));
+        }
         if let Some(raw) = c.invalid {
             return self
                 .invalid_json(tc, call, tool.name(), raw)
@@ -1361,7 +1371,8 @@ impl ToolRuntime {
         // A one-run grant ends with its turn: a later turn's call finds none (issue 64).
         crate::config_change::vault_use::once::end_other_turns(self, tc);
         // A GitHub act's pull request's author, which its grant and its offer name (issue 92).
-        self.github_author(tc, tool, &call.input).await;
+        self.before_a_message(tc, self.github_author(tc, tool, &call.input))
+            .await;
         let at = order::At {
             place: tc.place(),
             labels: &|| crate::content_wait::flags_of(tc.store, tc.session_id),
@@ -1722,7 +1733,6 @@ impl ToolRuntime {
             req.plain = core.plain_of(&core.display_question(&req), &nodes);
         }
         tc.record(&fact::tool::CallAsked { request: &req });
-        crate::task_graph::budget::card_raised(self.self_pr.core(), tc, tool, &call.input);
         // It expires at its plan's time and the TTL, as `confirm.list` says
         // (theseus-830): the driver reads the questions by then.
         self.question_due.fetch_min(
@@ -1813,18 +1823,25 @@ impl ToolRuntime {
                 .await;
         }
         match tool.backend() {
+            // Each road's future is boxed: a flow's step runs within its flow's, and one stack holds them all.
             Backend::Inproc | Backend::Async => {
-                self.run_inproc(tc, correlation_id, tool, call, ran_at)
-                    .await
+                Box::pin(self.run_inproc(tc, correlation_id, tool, call, ran_at)).await
             }
             Backend::Job => {
-                self.run_job(tc, correlation_id, tool.as_ref(), call, ran_at, &class)
+                Box::pin(self.run_job(tc, correlation_id, tool.as_ref(), call, ran_at, &class))
                     .await
             }
-            // A proposed extension's trial waits for its server (M7 43a).
-            Backend::Harness if tool.name() == crate::rsi::pr::PROPOSE => {
-                self.run_self_pr(tc, correlation_id, tool.as_ref(), call)
-                    .await
+            // Whatever the harness waits for, in the one place a turn waits (`behind.rs`).
+            Backend::Harness if behind::is_waited(tool.name()) => {
+                let c = behind::Called {
+                    correlation_id: correlation_id.into(),
+                    tool,
+                    call: call.clone(),
+                    ran_at,
+                    started_ms: theseus_protocol::now_unix_ms(),
+                    t0: Instant::now(),
+                };
+                Box::pin(self.run_waited(tc, c)).await
             }
             Backend::Harness if crate::flow::is_flow(tool.name()) => {
                 // A step is a call too, so the future is boxed; the allow-list
@@ -1832,22 +1849,9 @@ impl ToolRuntime {
                 Box::pin(self.run_flow(tc, correlation_id, assistant_node, tool.as_ref(), call))
                     .await
             }
-            Backend::Harness
-                if tool.name() == crate::extend::PROPOSE
-                    || tool.name() == crate::mcp::restart::RESTART
-                    || crate::config_change::mcp_attach::is_async(tool.name()) =>
-            {
-                self.run_extend(tc, correlation_id, tool.as_ref(), call)
-                    .await
-            }
-            // A chat act (chat-acts-are-tools, S43-1): the allow tool awaits
-            // its second reading, so all three take the async harness road.
+            // A chat act (chat-acts-are-tools, S43-1).
             Backend::Harness if crate::chat_acts::conditional(tool.name()) => {
                 self.run_chat_act(tc, correlation_id, tool.as_ref(), call)
-                    .await
-            }
-            Backend::Harness if crate::rex::is_tool(tool.name()) => {
-                Box::pin(self.run_rex(tc, correlation_id, tool.as_ref(), call, ran_at)).await
             }
             Backend::Harness => self.run_harness(tc, correlation_id, tool.as_ref(), call, ran_at),
         }
@@ -2003,110 +2007,6 @@ impl ToolRuntime {
             (correlation_id, &call.id),
             ran_at == Posture::Approve,
         )
-    }
-
-    fn harness_started(tc: &TurnCtx<'_>, correlation_id: &str, tool: &dyn Tool, call: &ToolUse) {
-        tc.record(&fact::tool::ToolStarted {
-            session_id: tc.session_id,
-            turn_id: tc.turn_id,
-            tool_use_id: &call.id,
-            tool: tool.name(),
-            correlation_id,
-            backend: tool.backend().as_str(),
-        });
-    }
-
-    /// A harness call's result node, in its completion's frame; a task
-    /// edit's records ride in the same frame, and its task locks are held
-    /// until it is written (39a). A cancel that settled the call while it ran
-    /// writes none of it, and nothing follows from it (`harness_late`).
-    fn harness_done(
-        &self,
-        tc: &TurnCtx<'_>,
-        correlation_id: &str,
-        tool: &dyn Tool,
-        call: &ToolUse,
-        (started, t0): (u64, Instant),
-        (done, mut edit): (
-            Result<(String, Value), String>,
-            crate::task_graph::tools::Done<'_>,
-        ),
-    ) -> Result<CallOutcome> {
-        let dur = t0.elapsed().as_millis() as u64;
-        // A task tool's `Err` is the tool's own answer to the model (a held claim, a stale
-        // version, a closed task), as an in-process tool's refusal is: the completion's detail
-        // says so, and the nightly read files no cause for it.
-        let task_tool = crate::task_graph::tools::NAMES.contains(&tool.name());
-        let refusal = match &done {
-            Err(why) if task_tool => Some(why.clone()),
-            _ => None,
-        };
-        let (status, text, meta) = match done {
-            Ok((text, meta)) => (ResultStatus::Ok, text, meta),
-            Err(why) => (ResultStatus::Error, why, Value::Null),
-        };
-        // A request's answer is outside text, a 4xx or 5xx is an error, and one that may have
-        // reached its server unanswered is unknown (issue 65); so is a restart a stop cut short
-        // (issue 70), which says no more than that.
-        let (status, external) = match tool.name() == crate::web::request::REQUEST
-            || tool.name() == crate::mcp::restart::RESTART
-            || crate::rex::outside(tool.name())
-        {
-            true => result_node::sent(status, &meta),
-            false => (status, None),
-        };
-        let node = self.result_node(
-            tc,
-            ResultNode {
-                correlation_id: Some(correlation_id),
-                duration_ms: Some(dur),
-                meta: meta.clone(),
-                external,
-                ..ResultNode::new(&call.id, tool.name(), status, text)
-            },
-        );
-        let c = Completion {
-            correlation_id: correlation_id.into(),
-            outcome: match status {
-                ResultStatus::Ok => Outcome::Succeeded,
-                ResultStatus::Unknown => Outcome::Unknown,
-                _ => Outcome::Failed,
-            },
-            result_ref: Some(node.id.clone()),
-            external_op_id: None,
-            started_at_ms: started,
-            finished_at_ms: theseus_protocol::now_unix_ms(),
-            producer: format!("harness:{}", tool.name()),
-            signature: None,
-            cost_micros: None,
-            detail: Some(match refusal {
-                Some(why) => {
-                    json!({"duration_ms": dur, "error": why, "meta": {"refusal": true}})
-                }
-                None => json!({"duration_ms": dur, "meta": meta}),
-            }),
-        };
-        let rode = !edit.records.is_empty();
-        let mut records = vec![node.record()?];
-        records.append(&mut edit.records);
-        let wrote = tc.kernel.accept_completion_with(&c, records)?.wrote();
-        drop(edit.locks);
-        let (node, status) = match wrote {
-            true => (node, status),
-            false => self.harness_late(tc, correlation_id, call, (node, status), rode)?,
-        };
-        // Changes that no record rode with, their tool wrote itself.
-        if wrote || !rode {
-            self.changes_made(tc, &edit.changes, &edit.posts);
-        }
-        Self::announce_end(tc, &node);
-        // A harness tool's result is an item like any other tool's
-        // (theseus-sh1n3): this site wrote one and queued nothing, so a
-        // `task.create` result — or a wake's, a plan's, an `rsi.evidence`'s —
-        // was counted unjudged for ever and took its session off every model
-        // of restricted origin.
-        self.queue_content(tc.session_id, std::slice::from_ref(&node));
-        Ok(CallOutcome::Done { status })
     }
 }
 
@@ -2421,6 +2321,7 @@ pub fn build_runtime(
         forecasts: Default::default(),
         sandbox,
         stops: Default::default(),
+        behind: Default::default(),
         public_roots: crate::places::public_roots(cfg),
         job_waits: Arc::new(waits::JobWaits::steered(terms.steers.clone())),
         admission: crate::turn::admission::Admission::new(

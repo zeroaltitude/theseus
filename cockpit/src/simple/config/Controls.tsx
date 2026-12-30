@@ -1,4 +1,4 @@
-// Configuration, More controls: the settings that can change while Theseus runs and had no control elsewhere, twelve panels
+// Configuration, More controls: the settings that can change while Theseus runs and had no control elsewhere, eleven panels
 // in the order a person is likely to want them. Each act is one protocol call through `ActButton`, whose posture (one press,
 // two presses, or a sheet that says what will happen) comes from `verbs.ts`; each panel reads what it needs from the
 // daemon's own reads. A panel that cannot act (Google, whose methods the daemon answers only to its own command line)
@@ -17,7 +17,6 @@ import { Judging } from './controls/Judging'
 import { Kinds } from './controls/Kinds'
 import { Personas } from './controls/Personas'
 import { Projects } from './controls/Projects'
-import { Standing } from './controls/Standing'
 import { Index, Pins, Servers } from './controls/Upkeep'
 
 /** What the controls said, newest first: the daemon's own words after each act, kept after its row has gone, and held at the
@@ -48,7 +47,6 @@ export default function Controls() {
       <Notes />
       <div className="sf-two">
       {at('projects', <Projects />)}
-      {at('standing', <Standing />)}
       {at('personas', <Personas />)}
       {at('kinds', <Kinds />)}
       {at('judging', <Judging />)}

@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use serde_json::Value;
-use theseus_protocol::{StandingAddParams, StandingKind, StandingScope};
 
 use crate::bus::EventSink;
 use crate::provider::{ProviderRequest, Scripted};
@@ -39,7 +38,6 @@ async fn say(core: &Arc<Core>, sid: &str, input: &str) {
             arrived: None,
             reply_to: None,
             answer_at: None,
-            surface: None,
         })
         .await
         .unwrap();
@@ -81,7 +79,7 @@ fn text(r: &ProviderRequest, i: usize) -> String {
 
 /// Two sessions in two places on one project render layers 1 to 3 byte for
 /// byte: nothing of a session, a place or a day is inside them (the provider's
-/// cache). A session's own standing record goes to its own block. (Threads
+/// cache). The owner's own instruction file goes to the session's own block. (Threads
 /// were retired on 2026-11-22: their case left this test.)
 #[tokio::test]
 async fn sessions_threads_and_places_on_one_project_send_layers_one_to_three_byte_for_byte() {
@@ -91,39 +89,23 @@ async fn sessions_threads_and_places_on_one_project_send_layers_one_to_three_byt
     core.held_first_start().unwrap();
     crate::tests_day_ceiling::bind_dm(&core);
     let (a, b) = (session(&core, None), session(&core, Some("dm:5150")));
-    let add = |scope: StandingScope, text: &str| {
-        core.standing_add(
-            &StandingAddParams {
-                kind: StandingKind::Order,
-                text: text.into(),
-                scope,
-                ..Default::default()
-            },
-            "the CLI",
-        )
+    let rule = "- Quote every level in metres.";
+    core.add_own_line(rule, "a test", "the owner", "cli")
         .unwrap();
-    };
-    add(StandingScope::Everywhere, "Quote every level in metres.");
-    add(
-        StandingScope::Session(a.clone()),
-        "Sign each reply as the harbour clerk.",
-    );
     say(&core, &a, "the levels today").await;
     say(&core, &b, "the levels today").await;
     let r = fake.requests();
     assert_eq!(r.len(), 2);
     assert_eq!(layers(&r[0]), layers(&r[1]), "two sessions, two places");
-    assert!(text(&r[0], 0).contains("Quote every level in metres."));
     assert!(text(&r[0], 2).contains("The harbour log."));
-    // The session's own order is in its own block, never in a layer.
-    assert!(text(&r[0], 3).contains("Sign each reply as the harbour clerk."));
+    // His own file is in the session's own block, never in a layer.
+    assert!(r.iter().all(|q| text(q, 3).contains(rule)));
     for q in &r {
         for i in 0..3 {
             let t = text(q, i);
-            for own in [&*a, &*b, "harbour clerk", "Directory:", "2026-"] {
+            for own in [&*a, &*b, rule, "Directory:", "2026-"] {
                 assert!(!t.contains(own), "{own} is inside layer {}", i + 1);
             }
         }
     }
-    assert!(!text(&r[1], 3).contains("harbour clerk"));
 }

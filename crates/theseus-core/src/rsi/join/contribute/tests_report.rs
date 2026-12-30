@@ -187,7 +187,7 @@ async fn a_case_with_something_of_his_own_is_never_on_the_card() {
     assert!(t.p.card("report").reason.contains("Moor it twice."));
     let again = t.tells.asked.lock().unwrap()[1].1.clone().unwrap();
     assert!(
-        again.contains("your id") && !again.contains(&OWNER.to_string()),
+        again.contains("Jev judged") && !again.contains(&OWNER.to_string()),
         "{again}"
     );
 
@@ -206,6 +206,31 @@ async fn a_case_with_something_of_his_own_is_never_on_the_card() {
         c.reason
     );
     assert_eq!(t.tells.asked.lock().unwrap().len(), 2);
+}
+
+/// A report he agreed to while Jev could not judge it goes out once Jev has cleared it, and not at all when he refuses.
+#[tokio::test]
+async fn a_report_is_sent_only_once_jev_cleared_it() {
+    use crate::judge::private::{Said, Silent};
+    for (then, sent) in [
+        (Said::Clear, 1),
+        (Said::Private("money".into()), 0),
+        (Said::Unsure, 0),
+    ] {
+        let cases = vec![case("Moor it twice.")];
+        let t = told(cases, &[], TaskState::Proposed, only).await;
+        let judge = &t.p.r.core.runner.judge;
+        judge.private_with(Some(Arc::new(|_| Err(Silent::Unreached))));
+        t.pass().await;
+        t.p.answer("report", true);
+        t.pass().await;
+        assert!(t.p.hub.st().issues.is_empty(), "not before he has");
+        judge.private_with(Some(Arc::new(move |_| Ok(then.clone()))));
+        t.pass().await;
+        t.pass().await;
+        assert_eq!(t.p.hub.st().issues.len(), sent);
+        assert!(t.p.book().reports[0].step.settled());
+    }
 }
 
 /// Where fixes are built, a fault is told once its item came to its end without one, and not before.

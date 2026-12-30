@@ -3,7 +3,7 @@
 //!
 //! The report is made by code from what the backlog counts: the fault's own class, how often, when last, the build. Beside that
 //! stands a **made-up case** that shows it, by one turn that has no tool but its form ([`Teller`]) and is given those counts and
-//! nothing else. The whole goes through the check a change goes through, and the card shows all of it. Never the
+//! nothing else. Jev judges the whole as he judges a change (`private.rs`), and the card shows all of it. Never the
 //! item's words, its evidence or a log: those are the person's. Only a fault the ledger itself names is reported; a finding in
 //! somebody's words and a pattern of somebody's work are not.
 //!
@@ -24,6 +24,7 @@ use theseus_protocol::LedgerKind;
 use super::book::{Book, Step};
 use super::card::{Ask, Card, Stands};
 use super::github::{Entry, GitHub};
+use super::{private, Kept};
 use crate::judge::same_fault::REPORTS;
 use crate::rpc::Core;
 use crate::rsi::backlog::attempts;
@@ -250,23 +251,6 @@ fn words(m: &Meta, class: &str, case: Option<&Case>) -> (String, String) {
     (format!("Fault seen: {class}"), text)
 }
 
-/// The report's own words, with nothing of a fault in them.
-pub fn template() -> String {
-    let nothing = json!({"cause": "", "source": "", "count": 0, "usd": 0.0, "person": false, "task_failed": false,
-                         "work": 0, "last_ms": 0});
-    let none = Case::default();
-    serde_json::from_value::<Meta>(nothing).map_or_else(
-        |_| String::new(),
-        |m| {
-            format!(
-                "{}\n{}",
-                words(&m, "", None).1,
-                words(&m, "", Some(&none)).1
-            )
-        },
-    )
-}
-
 /// Whether the item `t` came to its end without a fix.
 fn without_a_fix(t: &TaskRecord) -> bool {
     t.state == TaskState::Failed || (attempts::capped(t) && t.state != TaskState::Done)
@@ -349,14 +333,25 @@ impl Core {
         let told = self.report_words(item, m, seams).await?;
         let (title, text) = match told {
             Ok(words) => words,
-            Err(why) => return self.report_kept(&reported(Step::Stopped(why))),
+            Err(why) => {
+                let kind = crate::owner_note::Kind::Fyi;
+                self.contribute_tell(kind, "A report is not made", &why, "Nothing was sent.");
+                return self.report_kept(&reported(Step::Stopped(why)));
+            }
         };
         let known = self
             .report_known(&hub, &root, item, &format!("{title}\n{text}"))
             .await;
         let card = match &known {
             Some(e) => me_too((&login, &root), item, &title, e),
-            None => report_card((&login, &root), item, &title, &text),
+            None => {
+                let mut card = report_card((&login, &root), item, &title, &text);
+                if self.contribute_waits(&self::reported(&title, &text))? {
+                    let jev = "Jev has not judged yet whether it may be public: after your yes it is sent only once he has cleared it.";
+                    card.question = format!("{jev}\n\n{}", card.question);
+                }
+                card
+            }
         };
         let step = Step::Asked(self.contribute_ask(&card)?);
         self.report_kept(&reported(step))
@@ -369,14 +364,6 @@ impl Core {
         m: &Meta,
         seams: &Seams,
     ) -> Result<Result<(String, String), String>> {
-        let clean = |(title, text): &(String, String)| {
-            let parts = [
-                ("the title".to_string(), title.clone()),
-                ("the text".to_string(), text.clone()),
-            ];
-            let kept = self.contribute_private(&parts, Some(item), &|_, _| false)?;
-            anyhow::Ok(kept.map_err(|why| why.why().to_string()))
-        };
         let live = self.live_profile().0;
         let class = class_of(m, &|w| self.tools.registry.get(w).is_some());
         let mut ask = TellAsk {
@@ -394,13 +381,33 @@ impl Core {
                 }
             };
             let words = words(m, &class, Some(&case));
-            match clean(&words)? {
-                Ok(()) => return Ok(Ok(words)),
-                Err(why) => ask.again = Some(why),
+            match self.report_clean(item, &words).await? {
+                // One that waits for Jev may be read and agreed to: it is not sent before he has cleared it.
+                Ok(()) | Err(Kept::Waits(_)) => return Ok(Ok(words)),
+                Err(kept) => ask.again = Some(kept.why().to_string()),
             }
         }
         let words = words(m, &class, None);
-        Ok(clean(&words)?.map(|()| words))
+        Ok(match self.report_clean(item, &words).await? {
+            Ok(()) | Err(Kept::Waits(_)) => Ok(words),
+            Err(kept) => Err(kept.why().to_string()),
+        })
+    }
+
+    /// Whether the report of `item` may be public.
+    async fn report_clean(
+        self: &Arc<Self>,
+        item: &str,
+        (title, text): &(String, String),
+    ) -> Result<Result<(), Kept>> {
+        self.contribute_private(private::Leaving {
+            parts: reported(title, text),
+            goes_as: private::REPORT,
+            of: item.to_string(),
+            called: Some("a report of a fault".into()),
+            ..private::Leaving::default()
+        })
+        .await
     }
 
     /// The open report of the root's that tells of the fault `told` already; none when nobody can say so.
@@ -476,7 +483,7 @@ impl Core {
 
     /// What he said yes to, once: the issue, or the thumb under the one that is there. False when that one is not what his card
     /// showed any more.
-    async fn report_sent(&self, r: &mut Reported, ask: Ask) -> Result<bool> {
+    async fn report_sent(self: &Arc<Self>, r: &mut Reported, ask: Ask) -> Result<bool> {
         let asked = r.step.clone();
         let (hub, now) = match self.contribute_key().await {
             Ok((hub, _, who)) => (hub, who.login),
@@ -522,6 +529,23 @@ impl Core {
             Ask::Report {
                 root, title, text, ..
             } => {
+                // One he agreed to before Jev had judged it, or that was made ready by an older check.
+                let words = (title.clone(), text.clone());
+                match self.report_clean(&r.item, &words).await? {
+                    Ok(()) => {}
+                    Err(Kept::Waits(_)) => return Ok(true),
+                    Err(kept) => {
+                        r.step = Step::Stopped(kept.why().into());
+                        let kind = crate::owner_note::Kind::Fyi;
+                        self.contribute_tell(
+                            kind,
+                            "A report is not sent",
+                            kept.why(),
+                            "Nothing was sent.",
+                        );
+                        return Ok(true);
+                    }
+                }
                 if refused(self).is_some() {
                     return Ok(true);
                 }
@@ -555,6 +579,14 @@ impl Core {
         }
         Ok(true)
     }
+}
+
+/// A report, as what is about to be public.
+fn reported(title: &str, text: &str) -> private::Parts {
+    vec![
+        ("the title".to_string(), title.to_string()),
+        ("the text".to_string(), text.to_string()),
+    ]
 }
 
 /// What the question about the item is kept under.

@@ -4,17 +4,16 @@
 //! fixed order under one budget, counted in the view's budget before the other bands are admitted, and
 //! laid first in the block beside the message, frozen for the turn (`view_step`).
 //!
-//! - **The order** (the order of [`Name`]): the date and the place's facts, DEFCON, who answers, what stands here, what the
+//! - **The order** (the order of [`Name`]): the date and the place's facts, DEFCON, who answers, what the
 //!   harness did with a yes, the pending wakes, the task graph, the day's observations, the coding hint,
 //!   the fan-out cue, the project. Facts come before hints, so a hint that differs leaves the facts' bytes
 //!   alone.
 //! - **The budget** ([`BUDGET_TOKENS`]): parts are dropped whole from the end of the order until the block
-//!   fits, and one line says which were left out. The date and the place's facts, DEFCON, who answers, and what
-//!   stands here are never dropped: the standing check fails a request without its records
-//!   (`standing::missing_here`).
+//!   fits, and one line says which were left out. The date and the place's facts, DEFCON and who answers
+//!   are never dropped.
 //! - **Within a turn** the block says what was true at the turn's first call. A tool that changes a task,
 //!   a wake or the branch says so in its own result; the next turn composes afresh. The parts rendered
-//!   from records the owner can take back keep those records' ids (the surface's standing records, the
+//!   from records the owner can take back keep those records' ids (the
 //!   day's observations, the project he attached): before every call they are read again (`now_stale`, from `view_gone`), and a
 //!   part one of whose records is gone is rendered again from its producer and the view re-frozen on a
 //!   new chain (`now_refreshed`), never sent stale. A record added during the turn applies from the next.
@@ -30,8 +29,7 @@ use crate::session::SessionRecord;
 use crate::task_graph::view::BYTES_PER_TOKEN;
 
 /// How the harness's part begins: a reader of a request tells it from the person's words
-/// (`task_graph::view::is_head`). Each part under it says whose it is by its own head (the standing
-/// records' `standing::FRAMING`, the fan-out cue's `CONTEXT_NOT_THE_OWNERS`, the yes-fact's own), so the
+/// (`task_graph::view::is_head`). Each part under it says whose it is by its own head (the fan-out cue's `CONTEXT_NOT_THE_OWNERS`, the yes-fact's own), so the
 /// heading lays no one sentence over all of them.
 pub const HEAD: &str =
     "[The harness: this turn's block beside the message, of what is true where you \
@@ -72,8 +70,6 @@ pub(crate) enum Name {
     Defcon,
     /// Who answers this turn (`engage::Engaged::line`).
     Persona,
-    /// The records of the turn's surface (`standing::Block::here_text`).
-    Standing,
     /// What the harness did with the owner's yes (`yes_fact::shown`).
     Yes,
     /// The pending wakes, watches and routines (`commitments::shown`).
@@ -92,11 +88,10 @@ pub(crate) enum Name {
 
 /// The fixed order of the parts: the order of `Name`.
 #[cfg(test)]
-const ORDER: [Name; 11] = [
+const ORDER: [Name; 10] = [
     Name::Env,
     Name::Defcon,
     Name::Persona,
-    Name::Standing,
     Name::Yes,
     Name::Commitments,
     Name::Tasks,
@@ -113,7 +108,6 @@ impl Name {
             Self::Env => "the date and the place's facts",
             Self::Defcon => "DEFCON",
             Self::Persona => "who answers",
-            Self::Standing => "what stands here",
             Self::Yes => "what the harness did with a yes",
             Self::Commitments => "the pending wakes",
             Self::Tasks => "the task graph",
@@ -126,10 +120,7 @@ impl Name {
 
     /// Never dropped for room.
     fn kept(self) -> bool {
-        matches!(
-            self,
-            Self::Env | Self::Defcon | Self::Persona | Self::Standing
-        )
+        matches!(self, Self::Env | Self::Defcon | Self::Persona)
     }
 }
 
@@ -278,12 +269,6 @@ pub(super) fn traced(t: &mut Turn<'_>, c: &Composed) {
     );
 }
 
-/// The surface's records as a part, with the ids of those whose text it shows.
-fn here_part(b: &crate::standing::Block) -> Option<(String, Vec<String>)> {
-    let ids = (b.used.iter()).filter(|u| u.shown).map(|u| u.id.clone());
-    b.here_text().map(|text| (text.to_string(), ids.collect()))
-}
-
 /// What the route's lines may add after the view was frozen at the turn's first compile, reserved in the
 /// view's budget then: the coding hint, the fan-out cue and a persona's line.
 pub(crate) fn routed_reserve() -> u64 {
@@ -309,7 +294,6 @@ impl TurnRunner {
             r.set(Name::Defcon, Some(self.defcon.snapshot().block));
         }
         Self::now_routed(t, &mut r);
-        r.sourced(Name::Standing, t.standing.here.as_ref().and_then(here_part));
         if self.cfg.standing.yes_fact && session.task.is_none() {
             let yes = crate::yes_fact::shown(&self.yes_facts, t.tc.session_id, t.tc.turn_id);
             r.set(Name::Yes, yes);
@@ -364,21 +348,7 @@ impl TurnRunner {
         crate::card::noted::shown(&self.store, self.kernel.now_ms())
     }
 
-    /// The surface's standing records as the turn's own read gives them now (`standing_step`); an
-    /// unreadable set is an error here, never a block without them.
-    fn standing_here_now(&self, t: &Turn<'_>) -> anyhow::Result<Option<crate::standing::Block>> {
-        self.standing.all(&self.store)?;
-        let (_, here) = self.standing_blocks(
-            t.tc.session_id,
-            t.tc.place().class,
-            t.standing.surface,
-            t.target.persona.as_deref(),
-        );
-        Ok(here)
-    }
-
-    /// The parts whose records are gone since the turn rendered them: a standing record of the surface no
-    /// longer live (revoked, lapsed, erased, its source gone), or an observation no longer one of today's
+    /// The parts whose records are gone since the turn rendered them: an observation no longer one of today's
     /// open ones. A read that fails counts as gone, so the part is rendered again (or the turn fails).
     pub(super) fn now_stale(&self, t: &Turn<'_>) -> Vec<Name> {
         let Some(r) = t.now.as_ref() else {
@@ -386,16 +356,6 @@ impl TurnRunner {
         };
         let gone = |had: &[String], now: &[String]| had.iter().any(|id| !now.contains(id));
         let mut out = Vec::new();
-        let had = r.ids(Name::Standing);
-        if !had.is_empty() {
-            let now = match self.standing_here_now(t) {
-                Ok(here) => here.as_ref().and_then(here_part).map(|(_, ids)| ids),
-                Err(_) => None,
-            };
-            if gone(had, &now.unwrap_or_default()) {
-                out.push(Name::Standing);
-            }
-        }
         let had = r.ids(Name::Noted);
         if !had.is_empty() {
             let now = self.noted_now().ok().flatten().map(|(_, ids)| ids);
@@ -456,19 +416,10 @@ impl TurnRunner {
         }
     }
 
-    /// The stale parts rendered again from their producers, the turn's surface block with them (its check
-    /// holds the block to the records live now), so the next freeze composes only what is live. A producer
+    /// The stale parts rendered again from their producers, so the next freeze composes only what is live. A producer
     /// that cannot be read fails the turn plainly: a stale part is never sent.
     pub(super) fn now_refreshed(&self, t: &mut Turn<'_>) -> anyhow::Result<()> {
         let stale = self.now_stale(t);
-        if stale.contains(&Name::Standing) {
-            let here = self.standing_here_now(t)?;
-            let part = here.as_ref().and_then(here_part);
-            t.standing.here = here;
-            if let Some(r) = t.now.as_mut() {
-                r.sourced(Name::Standing, part);
-            }
-        }
         if stale.contains(&Name::Noted) {
             let part = self.noted_now()?;
             if let Some(r) = t.now.as_mut() {
@@ -542,7 +493,6 @@ pub(crate) fn part(req: &crate::provider::ProviderRequest, head: &str) -> Option
     let heads = [
         super::env_tail::HEAD,
         "DEFCON ",
-        crate::standing::HERE,
         crate::yes_fact::HEAD,
         crate::commitments::HEAD,
         crate::task_graph::view::HEAD,
@@ -585,17 +535,17 @@ mod tests {
             (Name::Project, 10),
             (Name::Env, 10),
             (Name::Tasks, 10),
-            (Name::Standing, 10),
+            (Name::Persona, 10),
         ]);
         let c = compose(&given, BUDGET_TOKENS).unwrap();
         assert!(c.text.starts_with(HEAD), "{}", c.text);
         let at = |n: Name| c.text.find(n.as_str()).unwrap();
-        assert!(at(Name::Env) < at(Name::Standing));
-        assert!(at(Name::Standing) < at(Name::Tasks));
+        assert!(at(Name::Env) < at(Name::Persona));
+        assert!(at(Name::Persona) < at(Name::Tasks));
         assert!(at(Name::Tasks) < at(Name::Project));
         assert_eq!(
             c.shown.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
-            [Name::Env, Name::Standing, Name::Tasks, Name::Project]
+            [Name::Env, Name::Persona, Name::Tasks, Name::Project]
         );
         assert!(c.left_out.is_empty() && !c.text.contains("Left out"));
         assert_eq!(c.tokens, tokens(&c.text));
@@ -607,7 +557,7 @@ mod tests {
     fn over_the_budget_parts_go_whole_from_the_end_and_one_line_says_which() {
         let given = parts(&[
             (Name::Env, 60),
-            (Name::Standing, 300),
+            (Name::Persona, 300),
             (Name::Commitments, 600),
             (Name::Tasks, 3_000),
             (Name::Project, 900),
@@ -631,12 +581,12 @@ mod tests {
         let given = parts(&[
             (Name::Env, 300),
             (Name::Persona, 30),
-            (Name::Standing, 4_000),
+            (Name::Persona, 4_000),
             (Name::Coding, 300),
         ]);
         let c = compose(&given, BUDGET_TOKENS).unwrap();
         assert_eq!(c.left_out, [Name::Coding]);
-        assert!(c.text.contains(Name::Standing.as_str()));
+        assert!(c.text.contains(Name::Persona.as_str()));
         assert!(
             c.tokens > BUDGET_TOKENS,
             "the kept parts are counted as they are"

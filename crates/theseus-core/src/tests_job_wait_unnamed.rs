@@ -40,7 +40,6 @@ async fn results(script: Vec<Scripted>) -> Vec<(ResultStatus, String)> {
         .runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("go".into()),
             target,

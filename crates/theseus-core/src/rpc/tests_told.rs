@@ -7,10 +7,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use theseus_protocol::{
-    method, Message, Request, Response, StandingAddParams, StandingKind, StandingRevokeParams,
-    StandingScope,
-};
+use theseus_protocol::{method, rsi::SelfPauseParams, Message, Request, Response};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::{ToldUndoResult, FAULT_RECEIPT, PROBED};
@@ -28,68 +25,57 @@ fn owner() -> Answerer {
     }
 }
 
-/// A standing order and its note: the order's id and the note's post id.
-fn ordered(core: &Core) -> (String, String) {
-    let id = core
-        .standing_add(
-            &StandingAddParams {
-                kind: StandingKind::Order,
-                text: "read the tide table in metres".into(),
-                scope: StandingScope::Surface("terminal".into()),
-                ..Default::default()
-            },
-            owner(),
-        )
-        .unwrap()
-        .record
-        .id;
+const WHY: &str = "the tide table is wrong";
+
+/// A note that new self builds may start again, whose undo pauses them: its post id.
+fn unpaused(core: &Core) -> String {
     let (a, frame) = told::stage(
         &core.outbox,
         None,
-        "Theseus kept a standing order",
+        "Theseus let new self builds start",
         "In “Tides”, without asking you",
         "",
-        &Undo::StandingRevoke(id.clone()),
+        &Undo::SelfPause(WHY.into()),
     )
     .unwrap();
     core.store.append(&frame).unwrap();
     core.outbox.posted(&a);
-    (id, a.correlation_id)
+    a.correlation_id
 }
 
-/// How many revokes ended the order.
-fn ends(core: &Core, id: &str) -> usize {
-    let all = core.runner.standing.all(&core.store).unwrap();
-    all.iter().filter(|x| x.ends.as_deref() == Some(id)).count()
+/// When the pause in force was set: none while there is none, and another time for another pause.
+fn paused(core: &Core) -> Option<u64> {
+    core.self_paused().map(|p| p.at_ms)
 }
 
 fn marked(core: &Core, post: &str) -> bool {
     told::undone(&core.store, post).unwrap().is_some()
 }
 
-/// The state a crash between effect and receipt leaves: the order revoked
-/// by its own method, the note not marked. A press finds the revoke, marks
-/// the note, says so, and revokes nothing again.
+/// The state a crash between effect and receipt leaves: the pause set
+/// by its own method, the note not marked. A press finds the pause, marks
+/// the note, says so, and pauses nothing again.
 #[tokio::test]
 async fn a_press_after_an_effect_whose_receipt_was_lost_marks_and_runs_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let core = crate::tests_unlabel::core_in(dir.path());
-    let (id, post) = ordered(&core);
-    let p = StandingRevokeParams {
-        id: id.clone(),
+    let post = unpaused(&core);
+    let p = SelfPauseParams {
+        why: Some(WHY.into()),
         ..Default::default()
     };
-    core.standing_revoke(&p, owner()).unwrap();
+    core.self_pause(&p, &owner()).unwrap();
+    let was = paused(&core);
     assert!(!marked(&core, &post));
     let done = core.told_undo(&post, &owner()).await.unwrap();
     assert!(
         done.text
-            .ends_with("\n↩️ Nothing left to undo: the standing order is revoked."),
+            .ends_with("\n↩️ Nothing left to undo: new self builds are paused."),
         "{}",
         done.text
     );
     assert!(!done.text.contains("Undo: `"), "{}", done.text);
-    assert_eq!(ends(&core, &id), 1, "revoked once");
+    assert_eq!(paused(&core), was, "paused once");
     assert!(marked(&core, &post));
 }
 
@@ -100,21 +86,22 @@ async fn a_press_after_an_effect_whose_receipt_was_lost_marks_and_runs_nothing()
 async fn a_fault_between_effect_and_receipt_then_a_second_press_undoes_once() {
     let dir = tempfile::tempdir().unwrap();
     let core = crate::tests_unlabel::core_in(dir.path());
-    let (id, post) = ordered(&core);
+    let post = unpaused(&core);
     FAULT_RECEIPT.store(true, Ordering::SeqCst);
     let e = core.told_undo(&post, &owner()).await.unwrap_err();
     assert!(e.message.starts_with("The undo was done"), "{}", e.message);
     assert_eq!(e.data["done"], true);
-    assert_eq!(ends(&core, &id), 1, "the effect was written");
+    let was = paused(&core);
+    assert!(was.is_some(), "the effect was written");
     assert!(!marked(&core, &post), "the receipt was not");
     let done = core.told_undo(&post, &owner()).await.unwrap();
     assert!(done.found, "{}", done.text);
     assert!(done.text.contains("Nothing left to undo"), "{}", done.text);
-    assert_eq!(ends(&core, &id), 1, "nothing ran twice");
+    assert_eq!(paused(&core), was, "nothing ran twice");
     assert!(marked(&core, &post));
     let again = core.told_undo(&post, &owner()).await.unwrap_err();
     assert_eq!(again.data["undone_by"], "the CLI");
-    assert_eq!(ends(&core, &id), 1);
+    assert_eq!(paused(&core), was);
 }
 
 /// An undo whose own call fails says it did not finish, never that nothing
@@ -126,10 +113,10 @@ async fn a_failing_undo_says_it_did_not_finish_and_marks_nothing() {
     let (a, frame) = told::stage(
         &core.outbox,
         None,
-        "Theseus kept a standing order",
+        "Theseus filed an item",
         "In “Tides”, without asking you",
         "",
-        &Undo::StandingRevoke("std_no_such_order".into()),
+        &Undo::SelfDrop("bkl_no_such_item".into()),
     )
     .unwrap();
     core.store.append(&frame).unwrap();
@@ -142,19 +129,16 @@ async fn a_failing_undo_says_it_did_not_finish_and_marks_nothing() {
         e.message
     );
     assert!(!e.message.contains("Nothing was undone"), "{}", e.message);
-    assert!(e
-        .message
-        .contains("`theseus standing revoke std_no_such_order`"));
+    assert!(e.message.contains("`theseus self drop bkl_no_such_item`"));
     assert!(!marked(&core, &post));
 }
 
-/// Two presses at once: one undoes, the other is refused as already undone;
-/// the order is revoked once.
+/// Two presses at once: one undoes, the other is refused as already undone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_presses_at_once_undo_once() {
     let dir = tempfile::tempdir().unwrap();
     let core: Arc<Core> = crate::tests_unlabel::core_in(dir.path());
-    let (id, post) = ordered(&core);
+    let post = unpaused(&core);
     let press = |core: Arc<Core>, post: String| {
         tokio::spawn(async move { core.told_undo(&post, &owner()).await })
     };
@@ -167,7 +151,7 @@ async fn two_presses_at_once_undo_once() {
     assert_eq!(undone, 1, "{a:?} {b:?}");
     let refused = [a, b].into_iter().find_map(Result::err).unwrap();
     assert_eq!(refused.data["undone_by"], "the CLI");
-    assert_eq!(ends(&core, &id), 1);
+    assert!(paused(&core).is_some());
 }
 
 /// A note of the tests' undo with no method of its own: its post id.

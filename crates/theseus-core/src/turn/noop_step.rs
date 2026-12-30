@@ -46,6 +46,10 @@ impl TurnRunner {
             && NO_CALL.contains(&result.stop_reason.as_str())
             && t.wakes.is_empty()
             && t.woke_by.is_empty();
+        // He has read the answer already, and the turn had nothing to add (build 314).
+        if t.heard.may_be_silent && t.said.is_empty() && result.loops > 0 {
+            return Ok(());
+        }
         if !no_call {
             return self.stage_reply(t, result);
         }

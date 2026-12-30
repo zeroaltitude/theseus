@@ -263,7 +263,9 @@ impl Core {
         };
         tokio::spawn(async move {
             let t0 = tokio::time::Instant::now();
-            while core.tools.admission.load().0 > 0 && t0.elapsed() < wait {
+            // A call that goes on behind its turn is waited for as the turn it was in would be.
+            let busy = || core.tools.admission.load().0 > 0 || core.tools.behind.count() > 0;
+            while busy() && t0.elapsed() < wait {
                 tokio::time::sleep(Duration::from_millis(500)).await;
             }
             core.ask_restart(r);

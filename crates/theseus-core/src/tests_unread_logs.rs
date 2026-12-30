@@ -37,14 +37,14 @@ fn logged<T>(named: &[&str], f: impl FnOnce() -> T) -> T {
 }
 
 /// The readers of a whole prefix that leave out a record they cannot read: a card proposal, a card
-/// observation and a standing proposal.
+/// observation and a standing record.
 #[test]
 fn a_prefix_reader_names_a_record_it_cannot_read_by_its_key_alone() {
     let (_dir, s) = store();
     let keys = [
         format!("{CARD_PROPOSAL_PREFIX}odd"),
         format!("{CARD_OBS_PREFIX}odd"),
-        format!("{}odd", crate::standing_proposals::PREFIX),
+        format!("{}odd", crate::standing::PREFIX),
     ];
     for k in &keys {
         s.put_meta(k, &words()).unwrap();
@@ -54,7 +54,7 @@ fn a_prefix_reader_names_a_record_it_cannot_read_by_its_key_alone() {
         (
             crate::card::state::proposals(&s).unwrap(),
             crate::card::state::observations(&s, None).unwrap(),
-            crate::standing_proposals::all(&s).unwrap(),
+            crate::standing::read_all(&s).unwrap(),
         )
     });
     assert!(proposals.is_empty() && observations.is_empty() && standing.is_empty());

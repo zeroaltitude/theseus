@@ -8,16 +8,15 @@ use serde_json::Value;
 
 use super::history::FileEntry;
 use super::put::{put_file, Ask};
-use super::{read_text, resolve};
+use super::{resolve, text_of};
 use crate::config_change::history::Entry;
 use crate::config_change::undo::{Since, Undoes};
 use crate::config_copy::sha256;
 use crate::rpc::Core;
-use crate::toolrun::{ToolRuntime, TurnCtx};
+use crate::toolrun::TurnCtx;
 
 /// Plan and put the undo of change `e`, a prompt file's.
 pub fn run(
-    rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     core: &Core,
     correlation_id: &str,
@@ -36,7 +35,7 @@ pub fn run(
             crate::config_change::write::KEEP
         )
     })?;
-    let now = read_text(&named.path).map_err(|why| format!("{}: {why}", f.path))?;
+    let now = text_of(&named).map_err(|why| format!("{}: {why}", f.path))?;
     if now == before {
         return Err(format!(
             "there is nothing to undo: the file already says what it said before change #{n}"
@@ -73,7 +72,8 @@ pub fn run(
         before: &now,
         after: before,
         reason,
-        undoes: Some((&undoes, preface)),
+        undoes: Some(&undoes),
+        preface: Some(preface),
     };
-    put_file(rt, tc, core, correlation_id, ask)
+    put_file(tc, core, correlation_id, ask)
 }

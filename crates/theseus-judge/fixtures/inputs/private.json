@@ -1,0 +1,8 @@
+{
+  "goes_as": "a change to a public program",
+  "leaving": [
+    {"of": "the title", "text": "Trim the sails before the wind"},
+    {"of": "what is added to fix.sh", "text": "# found by marisol\necho trimmed\n"}
+  ],
+  "names": [{"name": "marisol", "is": "the owner's user name", "already_public": true}]
+}

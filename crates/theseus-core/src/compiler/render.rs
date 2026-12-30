@@ -212,6 +212,12 @@ impl State {
                 vec![json!({"type": "text", "text": crate::check::render(pieces, claim.as_ref())})],
             ),
             Body::AssistantMessage { .. } if ctx.replaced.contains(n.id.as_str()) => {}
+            // "Nothing to add", which only the model reads back (build 314).
+            Body::AssistantMessage { stop_reason, .. }
+                if stop_reason.as_deref() == Some(crate::turn::beside_step::SILENT) =>
+            {
+                push(out, "assistant", nothing_to_add());
+            }
             Body::AssistantMessage {
                 blocks,
                 provider: wrote,
@@ -319,6 +325,11 @@ impl State {
             efforts: self.efforts,
         }
     }
+}
+
+/// What the model reads back where a turn had nothing to add.
+fn nothing_to_add() -> Vec<Value> {
+    vec![json!({"type": "text", "text": crate::turn::beside_step::NOTHING_TO_ADD})]
 }
 
 /// Add a message's blocks: consecutive same-role messages merge.

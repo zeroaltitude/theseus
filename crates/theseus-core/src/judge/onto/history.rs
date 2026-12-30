@@ -340,7 +340,6 @@ impl JudgeService {
             task: false,
             own: false,
             persona: Default::default(),
-            capture: false,
             todo: false,
             data_names: Default::default(),
             attachments: Vec::new(),

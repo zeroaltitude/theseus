@@ -373,3 +373,18 @@ fn a_drop_inside_its_own_executions_frame_is_left_to_the_reconcile() {
     let (before, call) = dropped_in_a_frame_writes_nothing(&w, &exec, owed);
     the_reconcile_holds_it(&w, &before, &call);
 }
+
+/// A stop settled the call before its answer came: what was to be written with the answer is not, and its writer is told so.
+#[test]
+fn a_settlement_after_the_cancel_says_that_it_wrote_nothing() {
+    let (w, owed) = world();
+    owed.sending();
+    let to_kill = w.kernel.cancel_execution(&w.exec, "test").unwrap();
+    cancel_step(&w.kernel, &to_kill);
+    let answered = Completion {
+        outcome: Outcome::Succeeded,
+        cost_micros: Some(7),
+        ..unknown(&w.call)
+    };
+    assert!(!owed.settle(&answered, Vec::new()).unwrap());
+}

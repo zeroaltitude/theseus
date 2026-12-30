@@ -381,14 +381,6 @@ ledger_kinds! {
     SpendDayWarning = "spend.day_warning",
     SpoolSwept = "spool.swept",
     SweepStopping = "sweep.stopping",
-    StandingAdded = "standing.added",
-    StandingAnswered = "standing.answered",
-    StandingAsked = "standing.asked",
-    StandingCandidate = "standing.candidate",
-    StandingCaptured = "standing.captured",
-    StandingProposalAnswered = "standing.proposal_answered",
-    StandingRepeated = "standing.repeated",
-    StandingRevoked = "standing.revoked",
     StartupStep = "startup.step",
     ThreadCreated = "thread.created",
     ThreadDone = "thread.done",
@@ -469,6 +461,7 @@ ledger_kinds! {
     TurnReplayed = "turn.replayed",
     TurnStarted = "turn.started",
     TurnSteered = "turn.steered",
+    TurnAnsweredBeside = "turn.answered_beside",
     TurnTrace = "turn.trace",
     VaultKeep = "vault.keep",
     VoiceBargeIn = "voice.barge_in",
@@ -503,11 +496,19 @@ impl LedgerKind {
     /// before). A query for either name reads both.
     pub const RENAMED: &[(LedgerKind, &str)] = &[(LedgerKind::ActionDeclined, "action.denied")];
 
-    /// Kinds this build writes no more, whose stored rows a query still finds by name (issue 176).
+    /// Kinds this build writes no more, whose stored rows a query still finds by name (issue 176; the standing records', build 315).
     pub const GONE: &[&str] = &[
         "recall.shadow",
         "route.replay.judged",
         "rubric.created",
+        "standing.added",
+        "standing.answered",
+        "standing.asked",
+        "standing.candidate",
+        "standing.captured",
+        "standing.proposal_answered",
+        "standing.repeated",
+        "standing.revoked",
         "synthesis.scored",
         "task.draft",
     ];

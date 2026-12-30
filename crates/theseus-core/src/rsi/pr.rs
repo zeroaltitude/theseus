@@ -587,6 +587,7 @@ pub async fn propose(
     board: &Board,
     tc: &TurnCtx<'_>,
     input: &Value,
+    correlation_id: &str,
 ) -> Result<(String, Value), String> {
     // A session the loop opened as a fixer, an approver or a reviewer builds nothing, whatever it
     // was offered (issue 36, round 2: `super::roles`).
@@ -598,7 +599,7 @@ pub async fn propose(
         .ok_or("the core is not attached")?;
     let principal = crate::task_graph::principal_of(tc.kernel, tc.execution_id);
     if principal != PRINCIPAL {
-        return for_owner(&core, board, tc, &i).await;
+        return for_owner(&core, board, tc, &i, correlation_id).await;
     }
     if i.commit.is_some() || i.asked.is_some() {
         return Err("Not run: `commit` and `asked` are for a change the owner asked for, outside the self loop.".into());
@@ -624,7 +625,7 @@ pub async fn propose(
     // or not one is set (issue 96: nothing asks first whether L1 can run; a mask that cannot be
     // made is a build that does not start, and says why).
     let mut place = board.place(&repo);
-    place.stop = Some(stop_of(&core, tc.execution_id));
+    place.stop = Some(stop_of_call(&core, tc.execution_id, correlation_id));
     let (p, item) = (place.clone(), i.item.clone());
     let found = blocking(move || Ok(tree::find(&p, &item))).await?;
     let Some(t) = found else {
@@ -696,6 +697,7 @@ async fn for_owner(
     board: &Board,
     tc: &TurnCtx<'_>,
     i: &Input,
+    correlation_id: &str,
 ) -> Result<(String, Value), String> {
     use super::owner_work;
     let asked = owner_work::may(tc, i.asked.as_deref())?;
@@ -711,7 +713,7 @@ async fn for_owner(
         return Err("Not run: [self] repo is unset, so there are no self branches.".into());
     };
     let mut place = board.place(&repo);
-    place.stop = Some(stop_of(core, tc.execution_id));
+    place.stop = Some(stop_of_call(core, tc.execution_id, correlation_id));
     let p = place.clone();
     let head = blocking(move || owner_work::commit_of(&p, &from))
         .await
@@ -781,6 +783,20 @@ pub(super) fn stop_of(core: &Arc<Core>, execution_id: &str) -> tree::Stop {
         stopped(&core).or_else(|| {
             let e = core.kernel.execution(&exec).ok()??;
             e.stopped.map(|s| format!("stopped by {}", s.by))
+        })
+    })
+}
+
+/// [`stop_of`], and a stop of the call itself: one that goes on behind its turn is stopped by its action alone, since no
+/// turn of the execution need run then.
+fn stop_of_call(core: &Arc<Core>, execution_id: &str, correlation_id: &str) -> tree::Stop {
+    let (of_turn, call) = (stop_of(core, execution_id), correlation_id.to_string());
+    let core = Arc::downgrade(core);
+    tree::Stop::new(move || {
+        of_turn.check().or_else(|| {
+            let a = core.upgrade()?.kernel.action(&call).ok()??;
+            a.cancel?;
+            Some(a.resolution.unwrap_or_else(|| "stopped".into()))
         })
     })
 }

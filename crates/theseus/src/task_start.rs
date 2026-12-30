@@ -42,13 +42,12 @@ pub enum TaskCmd {
         /// The task: its id, or the end of it (four characters at least).
         id: String,
     },
-    /// Say "not this" to a task: it is cancelled, one standing preference (the last one's replacement)
-    /// tells Theseus not to start work like it on its own, and the offer that produced it is labelled
+    /// Say "not this" to a task: it is cancelled, and the offer that produced it is labelled
     /// wrong. `theseus task not-this a1b2c3 "too noisy"`. Yours alone (refused inside a job).
     NotThis {
         /// The task: its id, or the end of it (four characters at least).
         id: String,
-        /// Why, in your words; it rides the preference.
+        /// Why, in your words; it rides the offer's label.
         reason: Option<String>,
     },
     /// Send a task's report to another conversation, no model turn.
@@ -202,14 +201,7 @@ async fn not_this(conn: &mut Conn, json: bool, id: &str, reason: Option<String>)
 /// What `not-this` did, in words.
 fn not_this_line(r: &TaskNotThisResult) -> String {
     let short = task_tree::short_id(&r.task.task_id);
-    let mut line = format!(
-        "Not this: {short} is {}. Preference {} will keep Theseus from starting work like it",
-        r.task.state, r.preference.id
-    );
-    if let Some(old) = &r.replaced {
-        line.push_str(&format!(" (it replaces {old})"));
-    }
-    line.push('.');
+    let mut line = format!("Not this: {short} is {}.", r.task.state);
     if r.labeled.is_some() {
         line.push_str(" The offer that produced it is labelled wrong.");
     }
@@ -387,17 +379,7 @@ mod tests {
     }
 
     #[test]
-    fn not_this_names_the_task_the_preference_and_what_it_replaced() {
-        let rec = |id: &str| theseus_protocol::StandingRecord {
-            id: id.into(),
-            kind: theseus_protocol::StandingKind::Preference,
-            text: "Not this".into(),
-            scope: theseus_protocol::StandingScope::Everywhere,
-            since_ms: 1,
-            until_ms: None,
-            source: "task.not_this".into(),
-            ends: None,
-        };
+    fn not_this_names_the_task_and_the_label() {
         let mut r = TaskNotThisResult {
             task: serde_json::from_value(serde_json::json!({
                 "task_id": "ses_0000a1b2c3", "short": "a1b2c3", "execution_id": "exe_1",
@@ -406,22 +388,10 @@ mod tests {
                 "turns": 1, "created_at_ms": 1, "updated_at_ms": 2
             }))
             .unwrap(),
-            preference: rec("std_0001"),
-            replaced: None,
             labeled: None,
         };
-        let l = not_this_line(&r);
-        assert!(
-            l.contains("a1b2c3 is cancelled") && l.contains("std_0001"),
-            "{l}"
-        );
-        assert!(!l.contains("replaces") && !l.contains("labelled"), "{l}");
-        r.replaced = Some("std_0000".into());
+        assert_eq!(not_this_line(&r), "Not this: a1b2c3 is cancelled.");
         r.labeled = Some("jdg_1".into());
-        let l = not_this_line(&r);
-        assert!(
-            l.contains("replaces std_0000") && l.contains("labelled wrong"),
-            "{l}"
-        );
+        assert!(not_this_line(&r).ends_with("The offer that produced it is labelled wrong."));
     }
 }

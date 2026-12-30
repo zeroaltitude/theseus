@@ -88,7 +88,7 @@ async fn before_the_warm_read_a_turn_asks_nothing_and_reads_nothing_of_the_ladde
     let c = core_at(dir.path(), work.path(), Some(&jev));
     let j = &c.runner.judge;
     let before = pack_modes(&c);
-    assert_eq!(before, 5, "four adoptions and the rollback");
+    assert_eq!(before, 4, "three adoptions and the rollback");
 
     let res = turn(&c, None, "Say hi, then tell me.").await;
     assert_eq!(res.tool_calls, 1, "{res:?}");
@@ -142,7 +142,7 @@ async fn before_the_warm_read_a_turn_asks_nothing_and_reads_nothing_of_the_ladde
     assert_eq!(j.ladder().reads(), 1, "the new day read nothing");
 }
 
-/// On a fresh store the warm read writes the four adoptions, between
+/// On a fresh store the warm read writes the three adoptions, between
 /// turns: none while a turn runs, all once it has ended and a quiet stretch
 /// has passed. The turn is held well past the warm read's own quiet stretch
 /// after serving (its 500 ms sleep), so a read that only slept, and never
@@ -171,7 +171,7 @@ async fn the_warm_reads_adoptions_wait_for_a_moment_between_turns() {
     );
     let ended = Instant::now();
     drop(running);
-    until("the adoptions", || pack_modes(&c) == 4).await;
+    until("the adoptions", || pack_modes(&c) == 3).await;
     assert!(
         ended.elapsed() >= crate::memory_pass::QUIET,
         "written a quiet stretch after the turn ended, not before"

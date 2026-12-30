@@ -3,21 +3,6 @@ import type { DiscordOrigin } from "./DiscordOrigin";
 
 export type StandingListParams = { 
 /**
- * Every record, the ended and the expired too.
- */
-all: boolean, 
-/**
- * Whose scope: records of this session, its place, and everywhere. Every
- * scope when none.
- */
-session_id?: string | null, 
-/**
- * With a session: the surface the asker speaks through, so the records
- * scoped to it are in the scope too. Without one, only the other
- * scopes are (a surface's records show on that surface).
- */
-surface?: string | null, 
-/**
  * Who asks. The text of a preference or a fact goes only to the owner,
  * from a private place; to anyone else it reads `(private)`.
  */

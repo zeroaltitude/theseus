@@ -63,7 +63,7 @@ fn each_shown_exchange_carries_its_mark_and_the_finding_is_said_once() {
 fn without_marks_the_route_state_has_no_focus_and_the_shared_state_never_has_one() {
     let plain = route_state(&input(), 3000, &NoScrub).state;
     assert!(!plain.json.contains("\"focus\""), "{}", plain.json);
-    // The shared inbound state (classify, directive, onto, split) is the same with marks or without.
+    // The shared inbound state (classify, todo, onto, split) is the same with marks or without.
     assert_eq!(
         inbound(&input(), 3000, &NoScrub).state.json,
         inbound(&marked(), 3000, &NoScrub).state.json

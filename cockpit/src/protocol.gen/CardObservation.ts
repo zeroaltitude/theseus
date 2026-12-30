@@ -27,7 +27,7 @@ text: string,
  */
 at_ms: number, 
 /**
- * The standing record it contradicts, if the observer found one.
+ * The standing record it contradicts, on an observation from before build 315.
  */
 contradicts?: string | null, state: ObservationState, 
 /**

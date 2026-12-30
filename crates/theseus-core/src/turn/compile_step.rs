@@ -96,7 +96,6 @@ impl TurnRunner {
         Self::recall_compiled(t, &mut compiled);
         t.fill = super::fill_step::Fill::of(&compiled, self.fill_window(spec));
         Self::cleared_recorded(t, &compiled, i);
-        Self::standing_listed(t, &mut compiled);
         self.defer_noted(t, spec, &compiled);
         // An await after the view's assembly and before the call is sent, as the old tail's git read
         // was: a test's seam for what is removed in between.
@@ -405,9 +404,6 @@ impl TurnRunner {
             tasks,
             project,
             situation: Some(compiled.situation.clone()),
-            standing_here: (t.standing.here.iter())
-                .flat_map(|b| b.used.iter().map(|u| u.id.clone()))
-                .collect(),
             // Counted by the step, which reads the catalog.
             walk_tokens: 0,
         }

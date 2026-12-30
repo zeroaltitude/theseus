@@ -1,7 +1,7 @@
 // The inspector's sections, as facts (theseus-jid7t.6): a task's or conversation's numbers, its Record, what stands
 // for it, its last turns, and a job's command and eta. Pure: the components draw these lines and nothing else, and
 // `test/ops-sections.test.ts` runs them over invented fixtures.
-import type { NodeInfo, StandingInfo, TaskRecord, WorkForecast } from '@protocol'
+import type { NodeInfo, TaskRecord, WorkForecast } from '@protocol'
 import { ago, clock, ms, short, usd } from '../lib/figures.ts'
 import { alive, counterLabel, selects, type AllCounters, type OpsRow } from './board.ts'
 import type { Bucket } from './address.ts'
@@ -58,11 +58,6 @@ export function recordFacts(rec: TaskRecord | undefined, now: number): RecordFac
   if (rec.deps.length) lines.push({ label: 'waits on', value: rec.deps.join(', ') })
   if (rec.evidence.length) lines.push({ label: 'evidence', value: `${rec.evidence.length} · the last ${ago(rec.evidence[rec.evidence.length - 1].at_ms, now)} by ${rec.evidence[rec.evidence.length - 1].by}` })
   return { lines, objective: rec.objective, acceptance: rec.acceptance, waiting: rec.proposal ? { by: rec.proposal.by, card: rec.proposal.card } : undefined }
-}
-
-/** The standing records a session carries, live ones first: the kind, its words and its scope's. */
-export function standingLines(records: readonly StandingInfo[]): Array<{ id: string; kind: string; text: string; scope: string }> {
-  return records.filter((r) => r.state === 'live' || r.state === 'active').map((r) => ({ id: r.id, kind: r.kind, text: r.text, scope: r.scope.kind === 'everywhere' ? 'everywhere' : `${r.scope.kind} ${r.scope.of}` }))
 }
 
 /** The last `n` turns' messages, oldest first: who said it and the start of what was said. */

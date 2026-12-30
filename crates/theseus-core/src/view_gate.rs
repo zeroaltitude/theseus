@@ -111,25 +111,6 @@ pub fn session_marks(
     }
 }
 
-/// The standing records, of `(id, source)`, a turn may not be shown: each kept from a message
-/// (`capture:<node>`) whose message is gone or cannot be read (a removed thing is not sent again). A record
-/// from no conversation (the owner's own surfaces) is source-free. Anything goes (2026-11-22): no place,
-/// presence or seal holds one.
-pub fn standing_held<'r>(
-    runner: &TurnRunner,
-    _asker: &str,
-    records: impl Iterator<Item = (&'r str, &'r str)>,
-) -> std::collections::HashSet<String> {
-    records
-        .filter(|(_, source)| {
-            source
-                .strip_prefix("capture:")
-                .is_some_and(|node| !matches!(runner.store.get_node(node), Ok(Some(_))))
-        })
-        .map(|(id, _)| id.to_string())
-        .collect()
-}
-
 /// The point of view of one turn, for the view's gate: made here alone, the widest at the turn's own
 /// place ([`widest`]), never from what a caller says of itself; and whether the turn is of a self-loop
 /// session that does not build, which lays its own place only ([`Verified::own_place_only`]).

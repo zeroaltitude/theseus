@@ -160,7 +160,10 @@ impl Core {
         let handed = (book.handed.into_iter().rev())
             .map(|h| {
                 let (state, words) = match &h.step {
-                    Step::Open => ("waits", "its card is about to be asked".to_string()),
+                    Step::Open => (
+                        "waits",
+                        "its card is asked once Jev has judged that it may be public".to_string(),
+                    ),
                     Step::Asked(_) => ("waits", "its card waits for the owner".into()),
                     Step::Agreed => (
                         "agreed",

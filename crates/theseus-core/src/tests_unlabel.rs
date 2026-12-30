@@ -359,7 +359,6 @@ async fn turn(core: &Arc<Core>, sid: &str, input: &str) -> theseus_protocol::Tur
             attachments: vec![],
             arrived: None,
             reply_to: None,
-            surface: None,
         })
         .await
         .unwrap()

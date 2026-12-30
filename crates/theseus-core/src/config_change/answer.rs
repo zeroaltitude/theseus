@@ -53,6 +53,15 @@ impl Answer<'_> {
 }
 
 /// What a yes did.
+enum Yes {
+    /// A file was written.
+    Wrote(Box<Applied>),
+    /// What is on disk of an instruction file is accepted, and nothing was
+    /// written: the record is the accept's own (`own_file.accepted`).
+    Accepted,
+}
+
+/// What a yes wrote.
 struct Applied {
     previous: u32,
     before: String,
@@ -77,6 +86,67 @@ fn keep_note(a: &Action, answer: &Answer<'_>, note: Option<&str>) -> Result<Opti
         Answer::Yes => note.unwrap_or_default().to_string(),
     };
     super::vault_keep::told(a, &told)
+        .map(|n| n.record())
+        .transpose()
+}
+
+/// The ledger's row of an answer that wrote settings or a file, or of one that did nothing; none for an
+/// accept, whose record is its own.
+fn done_row(
+    a: &Action,
+    args: &Value,
+    who: &Value,
+    (by, via): (&str, &str),
+    answer: &Answer<'_>,
+    (done, note): (&Option<Yes>, &Option<String>),
+) -> Option<LedgerRow> {
+    let session = Some(a.session_id.as_str());
+    let corr = a.correlation_id.as_str();
+    match done {
+        Some(Yes::Accepted) => None,
+        Some(Yes::Wrote(d)) => Some(LedgerRow::new(
+            LedgerKind::ConfigChanged,
+            session,
+            None,
+            json!({
+                "source": "owner", "question": corr, "paths": args["paths"],
+                "asked_by": who, "approved_by": by, "via": via,
+                "digest_before": d.before, "digest_after": d.after,
+                "previous_copy": d.previous, "restart": d.restart,
+                "restart_only": args["restart_only"].as_bool().unwrap_or(false),
+                "file": args["file"],
+            }),
+        )),
+        None => Some(LedgerRow::new(
+            LedgerKind::ConfigDeclined,
+            session,
+            None,
+            json!({
+                "question": corr, "paths": args["paths"], "asked_by": who,
+                "answered_by": by, "via": via, "file": args["file"],
+                "outcome": match answer { Answer::Yes => "refused", Answer::No(_) => "declined", Answer::Expired(_) => "expired" },
+                "why": note,
+            }),
+        )),
+    }
+}
+
+/// The note the conversation reads when a card for an instruction file's accept ends: none for any other
+/// question.
+fn accept_note(
+    a: &Action,
+    answer: &Answer<'_>,
+    accepted: bool,
+    note: Option<&str>,
+) -> Result<Option<NewRecord>> {
+    let said = note.map(|n| format!(": {n}")).unwrap_or_default();
+    let how = match answer {
+        _ if accepted => "the owner accepted it, and it is carried from your next request".into(),
+        Answer::Yes => format!("the owner said yes, and it did not go through{said}"),
+        Answer::No(_) => format!("the owner declined it, and nothing was accepted{said}"),
+        Answer::Expired(_) => format!("it expired, and nothing was accepted{said}"),
+    };
+    super::prompt_file::accept::told(a, &how)
         .map(|n| n.record())
         .transpose()
 }
@@ -172,7 +242,18 @@ impl Core {
         })
     }
 
-    /// The yes: write the candidate the card showed, or say why not.
+    /// The yes: accept what is on disk, or write what the card showed; or say
+    /// why not.
+    fn do_change(&self, a: &Action, args: &Value, by: &str, via: &str) -> Result<Yes, String> {
+        if super::prompt_file::accept::is_card(args) {
+            let _one = one_write(&self.tools.config_change)?;
+            return self.accept_shown(args, by, via).map(|()| Yes::Accepted);
+        }
+        self.write_change(a, args, by, via)
+            .map(|d| Yes::Wrote(Box::new(d)))
+    }
+
+    /// Write the candidate the card showed, or say why not.
     fn write_change(
         &self,
         a: &Action,
@@ -286,6 +367,19 @@ impl Core {
         })
     }
 
+    /// Forget the texts kept for a settled card, but for what a waiting one
+    /// shows too; with the waiting cards unread, every copy stays.
+    pub(super) fn forget_kept(&self, args: &Value) {
+        let Ok(waiting) = self.kernel.pending_confirms() else {
+            return;
+        };
+        let waiting: Vec<Value> = waiting
+            .into_iter()
+            .filter_map(|w| w.proposal.map(|p| p.args))
+            .collect();
+        super::prompt_file::write::drop_kept(&self.tools.config_change.state, args, &waiting);
+    }
+
     /// The answer to `a`, a `config.ack` question still waiting, by `by`
     /// through `via`.
     pub(crate) fn answer_config_change(
@@ -301,44 +395,19 @@ impl Core {
             .map(|p| p.args.clone())
             .unwrap_or_default();
         let state = self.tools.config_change.state.clone();
-        let (applied, note): (Option<Applied>, Option<String>) = match answer {
-            Answer::Yes => match self.write_change(a, &args, by, via) {
+        let (done, note): (Option<Yes>, Option<String>) = match answer {
+            Answer::Yes => match self.do_change(a, &args, by, via) {
                 Ok(done) => (Some(done), None),
                 Err(why) => (None, Some(why)),
             },
             Answer::No(n) => (None, n.map(str::to_string)),
             Answer::Expired(why) => (None, Some(why.to_string())),
         };
-        let approve = applied.is_some();
+        let approve = done.is_some();
         let session = Some(a.session_id.as_str());
         let corr = a.correlation_id.as_str();
         let who = asked_by(a, &args);
-        let row = match &applied {
-            Some(d) => LedgerRow::new(
-                LedgerKind::ConfigChanged,
-                session,
-                None,
-                json!({
-                    "source": "owner", "question": corr, "paths": args["paths"],
-                    "asked_by": who, "approved_by": by, "via": via,
-                    "digest_before": d.before, "digest_after": d.after,
-                    "previous_copy": d.previous, "restart": d.restart,
-                    "restart_only": args["restart_only"].as_bool().unwrap_or(false),
-                    "file": args["file"],
-                }),
-            ),
-            None => LedgerRow::new(
-                LedgerKind::ConfigDeclined,
-                session,
-                None,
-                json!({
-                    "question": corr, "paths": args["paths"], "asked_by": who,
-                    "answered_by": by, "via": via, "file": args["file"],
-                    "outcome": match answer { Answer::Yes => "refused", Answer::No(_) => "declined", Answer::Expired(_) => "expired" },
-                    "why": note,
-                }),
-            ),
-        };
+        let row = done_row(a, &args, &who, (by, via), &answer, (&done, &note));
         let answered = CallAnswered {
             action: a,
             approve,
@@ -351,15 +420,16 @@ impl Core {
                 "decline"
             }),
         };
-        let mut rows = vec![
-            crate::fact::row(&answered, session, None)?,
-            NewRecord::json(kinds::LEDGER, None, &row)?,
-        ];
+        let mut rows = vec![crate::fact::row(&answered, session, None)?];
+        if let Some(row) = &row {
+            rows.push(NewRecord::json(kinds::LEDGER, None, row)?);
+        }
+        rows.extend(accept_note(a, &answer, approve, note.as_deref())?);
         // An undo that was written names the change it undid.
         rows.extend(undone_row(a, approve, &args, &who, by, via)?);
         rows.extend(keep_note(a, &answer, note.as_deref())?);
         // A server attached or removed by asking: who did it rides in the frame.
-        let live = match applied.is_some() {
+        let live = match approve {
             true => self.mcp_prepare(&args, by, via, &a.session_id)?,
             false => None,
         };
@@ -380,16 +450,20 @@ impl Core {
         if let Some(sha) = args["candidate_sha256"].as_str() {
             write::drop_candidate(&state, sha);
         }
-        super::prompt_file::write::drop_kept(&state, &args);
+        self.forget_kept(&args);
         self.session_rec(&a.session_id).announce(&answered);
-        self.card_closed(corr, answer.closed(applied.is_some(), by, note.as_deref()));
+        self.card_closed(corr, answer.closed(approve, by, note.as_deref()));
         // The board takes the server on, or lets it go, with no restart.
         if let Some(l) = live {
             self.mcp_apply(l);
         }
         // Written and answered: now the restart, which waits for a running
         // turn to end for a stated time and then cuts it.
-        if let Some(p) = applied.as_ref().and_then(|d| d.pending.as_ref()) {
+        let pending = match &done {
+            Some(Yes::Wrote(d)) => d.pending.as_ref(),
+            _ => None,
+        };
+        if let Some(p) = pending {
             self.restart_for_change(p, std::time::Duration::from_secs(super::RESTART_WAIT_SECS));
         }
         Ok(theseus_protocol::ActionConfirmResult {

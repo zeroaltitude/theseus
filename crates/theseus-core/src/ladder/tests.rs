@@ -413,7 +413,7 @@ async fn a_level_of_twice_the_step_folds_into_one_above_built_by_code() {
         "no model writes a level above the first"
     );
     // His lines above the first level: the flagged kept, the rest counted.
-    assert!(!two.his.is_empty() && two.his.iter().all(|h| h.standing));
+    assert!(!two.his.is_empty() && two.his.iter().all(|h| h.correction));
     assert_eq!(
         two.his.len() as u32 + two.counted,
         (FOLD_STEP * FOLD_STEP) as u32
@@ -429,14 +429,11 @@ async fn a_level_of_twice_the_step_folds_into_one_above_built_by_code() {
     assert_eq!(l.window.len(), WINDOW_FLOOR);
 }
 
-/// Every tenth of the person's lines made a standing record.
+/// Every tenth of the person's lines is a correction.
 struct Flagged;
 
 impl fold::Flags for Flagged {
-    fn correction(&self, _: &str, _: &str) -> bool {
-        false
-    }
-    fn standing(&self, node: &str) -> bool {
+    fn correction(&self, _: &str, node: &str) -> bool {
         node.ends_with('0')
     }
 }

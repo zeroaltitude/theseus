@@ -73,7 +73,6 @@ async fn say(r: &Rig, input: &str) {
         .runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

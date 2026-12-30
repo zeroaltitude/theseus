@@ -63,7 +63,6 @@ async fn run(core: &Arc<Core>, sid: &str, input: Option<&str>) -> TurnSubmitResu
             attachments: vec![],
             arrived: None,
             reply_to: None,
-            surface: None,
         })
         .await
         .unwrap()

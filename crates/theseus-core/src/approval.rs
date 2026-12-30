@@ -321,16 +321,9 @@ mod tests {
     /// names stay what the ledger holds.
     #[test]
     fn a_stored_surface_shows_its_display_name() {
-        use crate::standing::surface_name;
         use Surface::*;
         assert_eq!(Cli.as_str(), "cli");
         assert_eq!(Web.as_str(), "web");
-        assert_eq!(surface_name(Cli, false), Some("terminal"));
-        assert_eq!(surface_name(Web, false), Some("cockpit"));
-        assert_eq!(surface_name(Discord, false), Some("discord"));
-        assert_eq!(surface_name(Discord, true), Some("voice"));
-        assert_eq!(surface_name(Mcp, false), Some("mcp"));
-        assert_eq!(surface_name(Unnamed, false), None);
         assert_eq!(display_name("cli"), "terminal");
         assert_eq!(display_name("web"), "cockpit");
         assert_eq!(display_name("discord:dm"), "discord:dm");

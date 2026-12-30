@@ -243,7 +243,6 @@ impl Rig {
             .unwrap();
         TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("start it again".into()),
             target,

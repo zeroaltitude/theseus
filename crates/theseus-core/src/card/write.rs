@@ -21,8 +21,7 @@
 //! reverted: an answer back to Open (and posted), or `posted_ms` lost, so the
 //! day gave one extra post.
 //!
-//! [`Core::card_frame`] is the whole fix, and it is the shape
-//! [`crate::standing::Board::write`] already uses for the records' board: the
+//! [`Core::card_frame`] is the whole fix: the
 //! proposals are read **again under the lock**, the frame is built from that
 //! read, and it is appended before the lock is released. The lock is a plain
 //! `std::sync::Mutex` taken inside [`theseus_store::blocking`] and **never

@@ -304,7 +304,7 @@ async fn a_threads_earlier_session_is_summarised_like_any_other() {
 
 #[tokio::test]
 async fn a_correction_the_judge_named_is_kept_above_the_first_level() {
-    use super::build::Standing;
+    use super::build::Corrections;
     use super::fold::Flags;
     let (_d, core, _) = core(&[]);
     let sid = session(&core);
@@ -314,10 +314,7 @@ async fn a_correction_the_judge_named_is_kept_above_the_first_level() {
         .unwrap()
         .ask
         .unwrap();
-    let flags = Standing {
-        sources: Vec::new(),
-        store: &core.store,
-    };
+    let flags = Corrections { store: &core.store };
     assert!(!flags.correction(&turn, &ask));
     let kinds = ["new_ask", "follow_up", "correction", "other"];
     let j = crate::tests_learning::judgment(

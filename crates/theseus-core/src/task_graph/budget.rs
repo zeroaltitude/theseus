@@ -1,8 +1,7 @@
 //! A running task's budget, changed by `task.update { patch: { budget_usd } }`
 //! (issue 90): the owner's act, so it always takes his yes on the card, as every
 //! owner-only act does (`Plan::authority`). His words are not read for a yes
-//! (issue 174). The card is the question, so the message the turn began with is
-//! not also offered as "Keep as a standing order" (`Core::asked_on_a_card`).
+//! (issue 174).
 //!
 //! **The change** is the kernel's (`Kernel::change_task_limit`): the task's
 //! limit, its parent's carve and one `budget.limit_changed` row with the old
@@ -24,19 +23,6 @@ use crate::toolrun::TurnCtx;
 /// Whether a `task.update` call changes a task's budget.
 pub fn is_budget(input: &Value) -> bool {
     input.pointer("/patch/budget_usd").is_some()
-}
-
-/// A call's card has been raised: for a budget change, the owner's words that asked for it are set aside
-/// ([`crate::rpc::Core::asked_on_a_card`]).
-pub fn card_raised(
-    core: Option<std::sync::Arc<crate::rpc::Core>>,
-    tc: &TurnCtx<'_>,
-    tool: &str,
-    input: &Value,
-) {
-    if let Some(core) = core.filter(|_| tool == super::tools::UPDATE && is_budget(input)) {
-        core.asked_on_a_card(tc);
-    }
 }
 
 /// The card's words for a budget change: before it, in the owner's terms.

@@ -9,7 +9,7 @@
 //!    again.
 //! 3. **Told**, with the one question, in the message that tells what the turn changed (`acts/help.rs`).
 //!
-//! Only the owner's own typed words come here (`capture::expect`). What he says where others read is told to him in his
+//! Only the owner's own typed words come here (`owner_words`). What he says where others read is told to him in his
 //! direct messages, in Home's frame, and nothing of it is said or shown there. No judge, no model or no money: nothing is
 //! made of the message; it is tried again a few times, and then left with a row that says so. A list that changed while it was
 //! being read, by him or by another conversation, is read again before anything is written (`Read::list`).

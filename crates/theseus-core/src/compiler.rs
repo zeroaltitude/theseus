@@ -63,6 +63,14 @@ pub const COMPILATION_SCHEMA: u16 = 1;
 pub const BETA_THINKING_UPDATES: &str = "thinking-display-updates-2026-08-18";
 pub const BETA_FALLBACKS: &str = "server-side-fallback-2026-07-01";
 
+/// A standing record a request listed (store format 29). Nothing lists one since build 315; an older manifest holds them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StandingUsed {
+    pub id: String,
+    /// Its text was in the request.
+    pub shown: bool,
+}
+
 /// What a compilation froze: everything that, if it changed, would change the
 /// prefix bytes or invalidate thinking blocks.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,7 +111,7 @@ pub struct Manifest {
     pub guidance: Vec<theseus_ontology::GuidanceUsed>,
     /// The owner's standing records the second block listed (theseus-a7vi).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub standing: Vec<crate::standing::StandingUsed>,
+    pub standing: Vec<StandingUsed>,
     /// The tool families the request loaded (theseus-7m7w.2); None before
     /// deferral, or with it off. An append takes these again.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -37,6 +37,7 @@ use super::contribute::card::{Ask, Card, Stands};
 use super::contribute::github::{Entry, Failed, GitHub, Word, COMMENT};
 use super::contribute::road::Road;
 use super::contribute::sending::BY;
+use super::contribute::Kept;
 use super::{blocking, git, refused, remote_of, Seams};
 use crate::owner_note::{detailed, Kind as Note};
 use crate::rpc::Core;
@@ -458,7 +459,7 @@ impl Core {
         })
     }
 
-    /// `made`, without words to its writer that hold something of the maintainer's own.
+    /// `made`, without words to its writer that may not be public. Those that wait for Jev stay: none is sent before he has cleared it.
     async fn takes_sayable(
         self: &Arc<Self>,
         at: &At,
@@ -468,13 +469,18 @@ impl Core {
     ) -> Result<Made> {
         let there = reader::prompt(Kind::Pull, offer);
         for text in [&mut made.question, &mut made.decline] {
-            if let Err(why) = self
-                .contribute_may_say(&at.place, main, &there, text, None)
-                .await?
-            {
-                tracing::warn!(%why, "self-takes: words made ready for a writer are not offered");
-                text.clear();
-            }
+            let Some(whole) = signed(text) else { continue };
+            let to = (&at.place, main);
+            let Err(kept) = (self.contribute_may_say(to, there.clone(), &whole, "")).await? else {
+                continue;
+            };
+            made.kept = Some(match kept {
+                Kept::Waits(why) => format!("{why}. After your yes they go there only once he has"),
+                kept => {
+                    text.clear();
+                    format!("they are not offered, because {}", kept.why())
+                }
+            });
         }
         Ok(made)
     }
@@ -655,7 +661,7 @@ impl Core {
     }
 
     /// Carry out what he pressed, a take aside. One that GitHub refuses is told, and holds no other back.
-    async fn takes_do(&self, at: &At) -> Result<()> {
+    async fn takes_do(self: &Arc<Self>, at: &At) -> Result<()> {
         let closing = "(Your words are there already: it is only still to be closed.)".to_string();
         for t in Book::read(&self.store)?.theirs {
             if refused(self).is_some() {
@@ -694,7 +700,7 @@ impl Core {
 
     /// Say `text` under `t`, once; then close it, where he declined it.
     async fn takes_say(
-        &self,
+        self: &Arc<Self>,
         at: &At,
         t: &Theirs,
         (text, close, since): (&str, bool, &str),
@@ -712,6 +718,31 @@ impl Core {
             let Some(e) = self.takes_still(at, t).await? else {
                 return Ok(());
             };
+            // One he agreed to before Jev had judged it, or that was made ready by an older check.
+            let (p, r) = (at.place.clone(), at.remote.clone());
+            let main = blocking(move || git::main_of(&p, &r)).await?;
+            let to = (&at.place, main.as_str());
+            match (self.contribute_may_say(to, String::new(), text, "")).await? {
+                Ok(()) => {}
+                Err(Kept::Waits(_)) => return Ok(()),
+                Err(kept) => {
+                    let note = (
+                        Note::Fyi,
+                        "Not sent",
+                        kept.why(),
+                        "Nothing was said there. It comes back on the list without those words.",
+                    );
+                    return self.takes_told(t, note, vec![], |t| {
+                        if let Some(made) = &mut t.made {
+                            made.question.clear();
+                            made.decline.clear();
+                            made.kept =
+                                Some(format!("they are not offered, because {}", kept.why()));
+                        }
+                        t.goes_on(Step::Open);
+                    });
+                }
+            }
             if refused(self).is_some() {
                 return Ok(());
             }
@@ -833,7 +864,6 @@ fn takes_card(
             says: made.says.clone(),
         }),
     }
-    let signed = |text: &str| (!text.is_empty()).then(|| format!("{text}\n\n{BY}"));
     offers.extend(signed(&made.question).map(|text| Offer::Ask { text }));
     offers.extend(signed(&made.decline).map(|text| Offer::Decline { text }));
     offers.push(Offer::Later);
@@ -870,6 +900,11 @@ fn takes_card(
 /// What its card's question is kept under.
 fn branch_of(t: &Theirs) -> String {
     format!("{}-{}", t.kind.words().replace(' ', "-"), t.number)
+}
+
+/// Words to a writer as they are sent; none where there are none.
+fn signed(text: &str) -> Option<String> {
+    (!text.is_empty()).then(|| format!("{text}\n\n{BY}"))
 }
 
 /// Why taking `t` is not offered; empty when it is.
@@ -1010,11 +1045,8 @@ fn words(
             facts.commits, t.url
         ));
     }
-    for p in &made.twice {
-        say(format!("Look twice at {}: {}", quoted(&p.place), p.why));
-    }
-    for l in &facts.look_twice {
-        say(format!("Look twice: {l}"));
+    for l in look_twice(facts, made) {
+        say(l);
     }
     if t.kind.pull() {
         for why in withheld {
@@ -1037,6 +1069,17 @@ fn words(
     lines.extend(answers(offers, login));
     lines.extend(rest(others, unread));
     lines.join("\n")
+}
+
+/// What to look at twice, and why words to its writer are missing.
+fn look_twice(facts: &Facts, made: &Made) -> Vec<String> {
+    let places =
+        (made.twice.iter()).map(|p| format!("Look twice at {}: {}", quoted(&p.place), p.why));
+    let kept = (made.kept.iter()).map(|why| format!("The words to its writer: {why}"));
+    places
+        .chain(facts.look_twice.iter().map(|l| format!("Look twice: {l}")))
+        .chain(kept)
+        .collect()
 }
 
 /// What else is there: the others of today's list, and how many wait for a reader.

@@ -146,14 +146,12 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   act on it now); `task pause ID` and `task resume ID` are `task.pause` and `task.resume` (in `client::OPERATORS`), printing what
   changed, or the daemon's refusal of an ended task. `task not-this ID [REASON]` (theseus-o1h3f.2; this file, beside `pause` and
   `resume`, not `ops_cmd.rs`; clap's `TaskCmd::NotThis`, `ID` as `task.cancel` takes it, a task's id or the end of it) is one
-  `task.not_this` call with no model turn (cancel the task, keep the one rolling preference against work like it, label the offer
+  `task.not_this` call with no model turn (cancel the task, label the offer
   that produced it; the core's `task.not_this` entry says how), in `client::OPERATORS`, so a job's shell is refused. It is the verb
-  of the owner's "not this" on a task, and no other "Not this" (a declined card proposal is `card decline`, a capture ask's
-  "Not this" is `standing answer`). It prints one line (`not_this_line`): `Not this: <short> is <state>. Preference <id> will keep Theseus from
-  starting work like it`, then ` (it replaces <id>)` when the call ended an earlier preference, then ` The offer that produced it is
+  of the owner's "not this" on a task, and no other "Not this" (a declined card proposal is `card decline`). It prints one line (`not_this_line`): `Not this: <short> is <state>.`,
+  then ` The offer that produced it is
   labelled wrong.` when the answer's `labeled` is set; a task that had already ended is answered the same, never refused; `--json`
-  the whole result. Test: `task_start.rs`'s `not_this_names_the_task_the_preference_and_what_it_replaced` (the line, with and without
-  `replaced` and `labeled`). `src/ops_cmd.rs` (theseus-5iqf8) holds the Operations page's three verbs, one call each, no model turn, all in `client::OPERATORS`: `task rehome ID HOME` (`task.rehome`; HOME a conversation or `thread:<slug>`), `task reschedule ID (--at WHEN | --in-time SPAN)` (`task.reschedule`, with `task start`'s `start_when`; prints the undo) and `sessions model SESSION (PROFILE | --off)` (`session.profile`; `--off` sends null; a `refused` answer prints its reason and exits 1). A test walks clap's tree for every `OPERATORS` command. Tests: `tests/task_start.rs` (a scripted daemon), `tests/task_history.rs`, `tests/ops_verbs.rs`.
+  the whole result. Test: `task_start.rs`'s `not_this_names_the_task_and_the_label`. `src/ops_cmd.rs` (theseus-5iqf8) holds the Operations page's three verbs, one call each, no model turn, all in `client::OPERATORS`: `task rehome ID HOME` (`task.rehome`; HOME a conversation or `thread:<slug>`), `task reschedule ID (--at WHEN | --in-time SPAN)` (`task.reschedule`, with `task start`'s `start_when`; prints the undo) and `sessions model SESSION (PROFILE | --off)` (`session.profile`; `--off` sends null; a `refused` answer prints its reason and exits 1). A test walks clap's tree for every `OPERATORS` command. Tests: `tests/task_start.rs` (a scripted daemon), `tests/task_history.rs`, `tests/ops_verbs.rs`.
 - `src/open.rs` (theseus-x9swu): `theseus open turn [TURN] [--session S] [--print]`: `turn.inspect` for the link the daemon built from
   `[cockpit] public_url`, printed (stdout alone; `--json` the ids and the link) and opened with `$BROWSER`, `wslview`,
   `xdg-open` or `open` where one is found. The turn is found among the session's `turn.started` rows (`ledger.tail`), so a detour's turn, which compiles no context, opens too (theseus-v8h48); `why` stays on `context.explain`. The status line ends with ` · inspect <url>` when the result carries one. Tests:
@@ -205,11 +203,8 @@ Key modules: `main.rs`, `cmd.rs`, `render.rs`, `client.rs`. Read by: (a binary).
   date, what is overdue, steps done, the weekly review's next run), `project show ID` (the tree with dates, overdue marked),
   `project new TITLE [--objective] [--accept]… [--milestone TITLE@WHEN]… [--review SCHEDULE|none]`, `project attached [SESSION]` (a read), `project attach SESSION
   ID` and `project detach SESSION` (each names what it replaces: `docs/design/project-filing.md`). `new` and `attach` are in `client::OPERATORS`, so a job's shell is refused. A review opens no run: it is the project's week, posted (`project week`). The lines are `list_lines` and `show_lines` (tested).
-- `src/standing_cmd.rs` (theseus-a7vi): `theseus standing` (the live records: id, kind, scope, since, source, text,
-  and a last line "in every compile of their scope since they began: N compiles, M missing" from the manifests;
-  `--all` adds the ended), `standing add [--kind order|preference|fact] [--scope everywhere|place:T|surface:NAME|session:ID | --surface
-  terminal|discord|voice|cockpit|mcp] [--until AGE] [--replaces ID] TEXT`, `standing revoke ID` (the undo of a record Theseus kept from your words) and `standing answer ID keep|everywhere|not` (an ask `directive.v3` raised; the list shows the open asks, `[kept from your words]`, and `[said again Nx this week]`; theseus-slvl.5). The writes are in `client::OPERATORS`, so a job's shell
-  is refused. The rows' words are `list_lines` (goldens in its tests).
+- `src/standing_cmd.rs` (theseus-a7vi): `theseus standing`, the history of the owner's standing records (retired, build 315): each with its
+  kind, scope, start, how it ended and source, then what it said. A read. The rows' words are `list_lines` (its own tests).
 - `src/seen.rs` and `src/shown.rs` (theseus-yus0): the machine's seen file (`$XDG_STATE_HOME/theseus/seen.json`) and
   the one call, `shown::shown(conn, sessions)`, by which a command records what it displayed: after its output,
   at the position `session.wait` gives (one answered at once per session, 450 bytes; a snapshot is 70 KB and misses a session past its 200), never failing the command (one line on stderr). `history` (to the end of

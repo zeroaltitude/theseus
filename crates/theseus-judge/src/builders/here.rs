@@ -15,8 +15,8 @@
 //!   with its place, its age and who opened it, the words clipped and the place's one-line `did` summary when
 //!   there is one. Background only; the route pack's words say so. It rides the route slice ALONE: the
 //!   shared inbound state is also `onto`'s, which files the session by what the message is about, and
-//!   `split`'s, and neither should read another place's subject as this message's; `classify` and
-//!   `directive` judge the message against this conversation, which is `here`.
+//!   `split`'s, and neither should read another place's subject as this message's; `classify`
+//!   judges the message against this conversation, which is `here`.
 //!
 //! **The trim order** (the state's cap holds whatever the inputs): `everywhere` has the lowest priority, so it
 //! shrinks first (its oldest line first) and then goes; `here` comes next (its oldest exchange first); only

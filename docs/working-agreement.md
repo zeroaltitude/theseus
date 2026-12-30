@@ -307,7 +307,7 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 
 ## 10. Judgment packs and benchmarks
 
-- **A judgment pack is never edited in place once shipped.** A change is a new version (`route.v15`, `directive.v3`).
+- **A judgment pack is never edited in place once shipped.** A change is a new version (`route.v15`, `classify.v6`).
   The old one is kept byte for byte, embedded while it may be replayed or under `packs/retired/` once retired, and
   its judgments stay under its own name. It goes live on landing,
   with no trial period (as `security.v6` did, issue 105). **A judgment decides something, or it is not asked** (the

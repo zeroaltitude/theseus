@@ -3,12 +3,21 @@
 
 use theseus_protocol::DiscordOrigin;
 use twilight_model::application::interaction::Interaction;
+use twilight_model::http::interaction::InteractionResponseType;
 
 use super::Shared;
 
+/// What a press on an old card of a standing record says.
+const RETIRED: &str = "Standing records are retired, so this button does nothing. A rule for every conversation is a \
+                       line of your own instruction file: tell Theseus the line, and it asks you to add it.";
+
+/// Whether a button is one of a standing record's cards or of the list with Revoke, which nothing makes now.
+fn of_a_standing_record(custom_id: &str) -> bool {
+    custom_id.starts_with("standing:") || custom_id.starts_with("orders-revoke:")
+}
+
 impl Shared {
-    /// A press on one of the owner's DM notices: Jev's label, a standing
-    /// record's, a question's. Whether it was one of them.
+    /// A press on one of the owner's DM notices: Jev's label, a question's, an old card's. Whether it was one of them.
     pub(super) async fn notice_press(
         &self,
         i: &Interaction,
@@ -20,8 +29,6 @@ impl Shared {
             self.jev_press(i, press, who, discord).await;
         } else if let Some(press) = super::proposal_press::parse(custom_id) {
             self.proposal_press(i, press, discord).await;
-        } else if let Some(press) = super::capture_card::parse(custom_id) {
-            self.standing_press(i, press, who, discord).await;
         } else if let Some(press) = super::plans::parse(custom_id) {
             self.plan_press(i, press, who, discord).await;
         } else if let Some(press) = super::card_question::parse(custom_id) {
@@ -68,11 +75,52 @@ impl Shared {
             self.ask_details(i, &q, discord).await;
         } else if let Some(press) = super::failed_task::parse(custom_id) {
             self.failed_task_press(i, press, discord).await;
-        } else if let Some((verb, task)) = super::pursuit_press::parse(custom_id) {
+        } else {
+            return self.notice_press_last(i, custom_id, who, discord).await;
+        }
+        true
+    }
+
+    /// The end of the chain: a pursuit's buttons, and those of a card of what is retired, answered with what took its
+    /// place.
+    async fn notice_press_last(
+        &self,
+        i: &Interaction,
+        custom_id: &str,
+        who: &str,
+        discord: Option<DiscordOrigin>,
+    ) -> bool {
+        if let Some((verb, task)) = super::pursuit_press::parse(custom_id) {
             self.pursuit_press(i, verb, &task, who, discord).await;
+        } else if of_a_standing_record(custom_id) {
+            self.respond(
+                i,
+                InteractionResponseType::ChannelMessageWithSource,
+                Some(RETIRED.into()),
+                true,
+            )
+            .await;
         } else {
             return false;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_standing_cards_buttons_are_known() {
+        for id in [
+            "standing:undo:std_1",
+            "standing:keep:ask_1",
+            "orders-revoke:std_1",
+        ] {
+            assert!(of_a_standing_record(id), "{id}");
+        }
+        assert!(!of_a_standing_record("card:keep:cdp_1"));
+        assert!(RETIRED.contains("instruction file"));
     }
 }

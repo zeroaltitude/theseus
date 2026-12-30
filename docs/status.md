@@ -159,8 +159,8 @@ and installed. The tagged build is the `release` profile (fat LTO). What it chan
   call whose Flux socket never opens falls back to Nova-3 and says so once.
 - **Live learning** (theseus-6f8t0): when a private conversation the owner is alone in pauses, one cheap call reads the
   owner's own lines and keeps what should hold from now on as private, unconfirmed notes (`theseus card observed`).
-  Each night the card turns them into questions (Add, Pattern, Stale), answered Keep, Edit, Not this or End it, and up
-  to 3 a day reach the owner's DM as cards. Nothing becomes a record without the owner's answer.
+  Each night the card turns them into questions (Add, Pattern), answered Keep, Edit or Not this, and up
+  to 3 a day reach the owner's DM as cards. A kept one is a line of his own instruction file; nothing is without his answer.
 - **The Operations page** (theseus-jid7t.1 to .6): the cockpit's Agenda grows into `/ops`, one place to see and act on
   every task, session and model. It has a needs-you queue, a command bar, and Board, Threads, Graph and Timeline lenses
   (the Timeline with the owner's calendars; sensitive calendars are marked and masked under redact). Pick many and act

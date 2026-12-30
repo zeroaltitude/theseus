@@ -1,22 +1,25 @@
 //! The owner card's methods (theseus-slvl.6): `card.propose`, `card.list`,
-//! `card.answer` and `card.done`, routed with the standing records'. The job,
+//! `card.answer` and `card.done`. The job,
 //! the reads and the writes are `card/`; each method is the owner's act from a
-//! private place (`judge_act`, as `standing.add` is), and the CLI refuses the
-//! writes inside a job.
+//! private place (`judge_act`), and the CLI refuses the
+//! writes inside a job. A keep writes a line of his own instruction file and
+//! accepts it (`prompt_file::direct`), by this one press.
 
 use anyhow::anyhow;
 use serde_json::{json, Value};
+use theseus_protocol::card::card_line;
 use theseus_protocol::{
-    error_code, method, CardAnswerParams, CardAnswerResult, CardAsk, CardDoneParams,
-    CardDoneResult, CardListParams, CardObservedParams, CardProposeParams, ObservationState,
-    StandingAddParams, StandingChanged, StandingScope,
+    error_code, method, CardAnswerParams, CardAnswerResult, CardDoneParams, CardDoneResult,
+    CardKept, CardListParams, CardObservedParams, CardProposeParams, ObservationState,
+    StandingScope,
 };
 
 use super::confirms::Act;
 use super::server::{parse, reply, Conn, RpcFailure};
 use super::Core;
 use crate::approval::{Answerer, Refusal};
-use crate::card::answer::option_of;
+use crate::card::answer::{option_of, shows_its_line, Keep};
+use crate::config_change::prompt_file::{direct, own_path};
 
 /// A write's error on the wire: a judged refusal is `REFUSED`.
 fn failure(e: anyhow::Error) -> RpcFailure {
@@ -79,7 +82,7 @@ impl Core {
         method: &'static str,
         what: &str,
     ) -> Result<(), RpcFailure> {
-        self.judge_act(who, Act::Standing { method, what })
+        self.judge_act(who, Act::Owners { method, what })
             .map_err(failure)
     }
 
@@ -166,11 +169,16 @@ impl Core {
         self.judge_card(&who, method::CARD_ANSWER, "an answer to a card proposal")?;
         let option = option_of(&p.option).ok_or_else(|| {
             RpcFailure::invalid(anyhow!(
-                "{:?} is not one of the question's options: keep, edit, or decline (\"Not this\"); \
-                 end, for a question about a record you keep; or scope, for a kept one",
+                "{:?} is not one of the question's options: keep, edit, or decline (\"Not this\")",
                 p.option
             ))
         })?;
+        if option == "end" {
+            return Err(RpcFailure::invalid(anyhow!(
+                "that question was about a standing record, and those are retired (build 315): \
+                 your rules are lines of your own instruction file, which you change there"
+            )));
+        }
         // The owner's scope is read before anything is written.
         let scope = p
             .scope
@@ -178,32 +186,19 @@ impl Core {
             .map(StandingScope::from_words)
             .transpose()
             .map_err(|e| RpcFailure::invalid(anyhow!(e)))?;
-        if option == "scope" {
-            let scope = scope.ok_or_else(|| {
-                RpcFailure::invalid(anyhow!("a move gives the scope: --scope or SCOPE"))
-            })?;
-            return self.card_rescope(p, scope, who).await;
-        }
         if option == "decline" && scope.is_some() {
             return Err(RpcFailure::invalid(anyhow!("a decline takes no scope")));
         }
         let prop = self.card_open(&p.id).await.map_err(RpcFailure::invalid)?;
-        if option == "end" && prop.ask != CardAsk::Stale {
-            return Err(RpcFailure::invalid(anyhow!(
-                "{} asks to add something to your card, not about a record you keep: \
-                 end it answers a Stale question; use keep, edit, or decline here",
-                prop.id
-            )));
-        }
         let (by, via) = (who.who(), who.via());
         if option == "decline" {
-            let proposal = self
+            let (proposal, _) = self
                 .card_settle(&prop, option, None, &by, &via)
                 .await
                 .map_err(RpcFailure::invalid)?;
             return Ok(CardAnswerResult {
                 proposal,
-                record: None,
+                kept: None,
             });
         }
         let text = match (option, p.text.as_deref().map(str::trim)) {
@@ -217,60 +212,52 @@ impl Core {
             }
             _ => prop.text.clone(),
         };
-        if prop.ask == CardAsk::Stale {
-            let edited = (option == "edit").then(|| text.clone());
-            return self.card_stale(p, &prop, option, edited, scope, who).await;
+        // His press is the yes to the line, so it is his own: no agent's process gives it.
+        if let Some(agent) = &who.agent {
+            let r = Refusal {
+                who: by,
+                via,
+                why: format!(
+                    "a line of the owner's own instruction file is kept by his own answer, and this \
+                     one came from an agent's process ({agent})"
+                ),
+            };
+            let act = Act::Owners {
+                method: method::CARD_ANSWER,
+                what: "an answer to a card proposal",
+            };
+            self.refused(act, &who, &r).map_err(RpcFailure::invalid)?;
+            return Err(failure(r.into()));
         }
-        let add = StandingAddParams {
-            kind: prop.kind,
-            text: text.clone(),
-            scope: scope.unwrap_or_else(|| prop.scope.clone()),
-            source: Some(format!("card:{}", prop.id)),
-            author: p.author.clone(),
-            discord: p.discord.clone(),
-            ..StandingAddParams::default()
-        };
-        let StandingChanged { record, .. } = self.standing_add(&add, who.clone())?;
-        let proposal = self
-            .card_settle(&prop, option, Some((text, &record)), &by, &via)
-            .await
-            .map_err(RpcFailure::invalid)?;
-        Ok(CardAnswerResult {
-            proposal,
-            record: Some(record),
-        })
-    }
-
-    /// `card.answer` with `scope`: a kept proposal's record written again in
-    /// `scope`, with its kind, its words and its source, ending the old one
-    /// in the same frame; then the proposal names the new record.
-    async fn card_rescope(
-        &self,
-        p: &CardAnswerParams,
-        scope: StandingScope,
-        who: Answerer,
-    ) -> Result<CardAnswerResult, RpcFailure> {
-        let prop = self.card_kept(&p.id).map_err(RpcFailure::invalid)?;
-        let text = prop.kept_text.clone().unwrap_or_else(|| prop.text.clone());
-        let add = StandingAddParams {
-            kind: prop.kind,
-            text: text.clone(),
+        // A question from before a Keep changed a file never said that it would.
+        if !shows_its_line(&prop) {
+            let now = self
+                .card_ask_anew(&prop)
+                .await
+                .map_err(RpcFailure::invalid)?;
+            return Err(RpcFailure::invalid(anyhow!(
+                "nothing was kept yet: this question is from before a kept answer became a line of your own \
+                 instruction file. It asks now: {now} Answer once more if you want that"
+            )));
+        }
+        let scope = scope.unwrap_or_else(|| prop.scope.clone());
+        let line = direct::line_of(&card_line(&text, &scope));
+        let kept = Keep {
+            text,
             scope,
-            source: Some(format!("card:{}", prop.id)),
-            replaces: prop.standing_id.clone(),
-            author: p.author.clone(),
-            discord: p.discord.clone(),
-            ..StandingAddParams::default()
+            line: line.clone(),
         };
-        let StandingChanged { record, .. } = self.standing_add(&add, who.clone())?;
-        let (by, via) = (who.who(), who.via());
-        let proposal = self
-            .card_settle(&prop, "scope", Some((text, &record)), &by, &via)
+        let (proposal, change) = self
+            .card_settle(&prop, option, Some(kept), &by, &via)
             .await
             .map_err(RpcFailure::invalid)?;
         Ok(CardAnswerResult {
             proposal,
-            record: Some(record),
+            kept: Some(CardKept {
+                line,
+                file: own_path(&self.cfg).display().to_string(),
+                change,
+            }),
         })
     }
 }

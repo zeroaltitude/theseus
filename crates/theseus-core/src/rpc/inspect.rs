@@ -376,13 +376,10 @@ impl Loops {
         else {
             return;
         };
-        let i = n.loop_index.unwrap_or(0);
-        self.of_answer.insert(n.id.clone(), i);
         add(&mut out.totals.usage, usage);
         out.totals.cost_usd += cost_usd.unwrap_or(0.0);
         out.totals.model_calls += 1;
-        self.order.entry(i).or_default().push(n.id.clone());
-        self.loops.entry(i).or_default().answer = Some(InspectAnswer {
+        let answer = InspectAnswer {
             node_id: n.id.clone(),
             at_ms: n.created_at_ms,
             model: model.clone(),
@@ -397,7 +394,15 @@ impl Loops {
             blocks: blocks.clone(),
             thinking_chars: thinking_chars(blocks),
             redacted: vec![],
-        });
+        };
+        // One given beside the turn is of no loop (`turn/beside_step.rs`).
+        let Some(i) = n.loop_index else {
+            out.beside.push(answer);
+            return;
+        };
+        self.of_answer.insert(n.id.clone(), i);
+        self.order.entry(i).or_default().push(n.id.clone());
+        self.loops.entry(i).or_default().answer = Some(answer);
     }
 
     fn call(&mut self, out: &mut TurnInspectResult, n: &Node) {

@@ -170,19 +170,11 @@ not retired or merged); otherwise every holder is returned as a candidate, the l
 ## A thing's card (`names::card`)
 
 One read: the title (`Topic: Ledger (topic:ledger)`, with `(closed)` for a thing no longer live), and under it at
-most 12 lines: what it is about (a thread's goal, a task's objective, a category's description), up to five
-current facts, up to two open tasks, the owner's guidance (a category's), and the newest three exchanges of its
+most 12 lines: what it is about (a thread's goal, a task's objective, a category's description), up to two open tasks, the owner's guidance (a category's), and the newest three exchanges of its
 timeline with the words that opened each, cut by code. A cut list says how many it left out.
 
-- **Facts** are the owner's standing records whose scope is the thing's own place or session (a line of work's
-  `thread:<slug>` place and its session, a task's session), live ones only (`standing::live`: a revoked,
-  replaced or lapsed record is dropped). No stored record names a fact's subject yet, so a topic has no facts of
-  its own until one does.
 - **The gate is a parameter** (`card::Admits`) and covers the whole card: the thing's own record first (refused,
-  there is no card at all: no title, goal, task, guidance or id), then every open task, the guidance, every
-  standing record and every exchange, before it is read. A method a gate does not give denies.
-- **Facts are decided inside the admitted history**: the gate filters the standing records first and only then
-  is what is current resolved, so a refused correction ends nothing the card shows.
+  there is no card at all: no title, goal, task, guidance or id), then every open task, the guidance and every exchange, before it is read. A method a gate does not give denies.
 - **Exchanges are paged** back through the timeline until three are admitted or it ends: refused exchanges crowd
   out none it admits, and no hidden count is reported. The view's gate (`view::gate`) is meant to stand behind it.
 
@@ -221,6 +213,5 @@ filing. Its role line is not laid: no reader clears an operator's or an import's
 rules. Each text is read once for the turn and laid by the renderer as one block of its own provenance. A card
 and a waiting line carry the sessions and exchanges they were read from. The view record checks that provenance
 again before showing the piece (`card`, `waiting`); a record with none is unproven and neither shown nor counted.
-Seals and moved-message records do not revoke a card. In the view, standing facts come through the standing
-reader rather than the card (`ViewAdmits::fact` returns false). Authorship and name matching still describe where
+Seals and moved-message records do not revoke a card. Authorship and name matching still describe where
 a card came from; they are not a private-to-shared memory boundary.

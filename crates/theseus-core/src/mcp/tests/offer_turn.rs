@@ -178,7 +178,6 @@ async fn another_participants_turn_is_offered_no_sign_in() {
     core.runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("sign the owner in to docs".into()),
             target,

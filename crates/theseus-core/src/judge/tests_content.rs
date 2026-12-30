@@ -1672,7 +1672,6 @@ async fn take_a_turn(core: std::sync::Arc<crate::Core>, sid: String) {
     core.runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("hello".into()),
             target,

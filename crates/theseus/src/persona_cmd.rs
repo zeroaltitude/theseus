@@ -129,7 +129,7 @@ pub enum PersonaCmd {
     },
     /// Carry an agent's workspace over as a persona, unchanged: its persona files are copied
     /// byte for byte into the state dir, the persona's soul is pointed at the first, a specialization card is
-    /// drafted for you to read, and the agent's feedback is proposed as standing records. Yours alone.
+    /// drafted for you to read, and the feedback in the agent's notes is listed. Yours alone.
     Import {
         /// The agent's workspace folder (SOUL.md, IDENTITY.md, USER.md, AGENTS.md, MEMORY.md, memory/).
         #[arg(long, value_name = "DIR")]
@@ -589,29 +589,14 @@ pub fn import_lines(r: &PersonaImportResult) -> Vec<String> {
         )),
         None => out.push("  no card could be drafted: write one with `theseus persona edit --card`".into()),
     }
-    if r.proposals_known > 0 {
+    if !r.feedback.is_empty() {
         out.push(format!(
-            "  {} already proposed earlier (`theseus standing proposals --all`)",
-            r.proposals_known
+            "  {} of what the agent was told by way of feedback, found in its notes. None of it is a rule yet: add what \
+             you want to the persona's own file, or to your own instruction file:",
+            r.feedback.len()
         ));
-    }
-    if !r.proposals.is_empty() {
-        out.push(format!(
-            "  {} standing record(s) proposed from the agent's feedback; none is live until you keep it:",
-            r.proposals.len()
-        ));
-        for p in &r.proposals {
-            out.push(format!(
-                "    {} [{}] {}  (from {})",
-                p.id,
-                // A preview asks the judge nothing: which are orders is said by the import.
-                match r.dry_run {
-                    true => "sorted by the import",
-                    false => p.kind.name(),
-                },
-                p.text,
-                p.from
-            ));
+        for f in &r.feedback {
+            out.push(format!("    - {}  (from {})", f.text, f.from));
         }
     }
     out
@@ -950,8 +935,8 @@ mod tests {
 
     /// The import's report says what is carried, what is a draft, and that nothing is live.
     #[test]
-    fn the_import_report_names_the_draft_and_the_proposals() {
-        use theseus_protocol::{ImportedFile, OverLimit, ProposedStanding, StandingKind};
+    fn the_import_report_names_the_draft_and_the_feedback() {
+        use theseus_protocol::{FoundFeedback, ImportedFile, OverLimit};
         let r = PersonaImportResult {
             name: "wren".into(),
             agent: "wren".into(),
@@ -973,9 +958,7 @@ mod tests {
             }],
             skipped: vec!["USER.md: empty".into()],
             card: Some("Tides.".into()),
-            proposals: vec![ProposedStanding {
-                id: "stp_aaaaaaaaaaaa".into(),
-                kind: StandingKind::Order,
+            feedback: vec![FoundFeedback {
                 text: "Never pad.".into(),
                 from: "memory/b.md".into(),
             }],
@@ -992,18 +975,10 @@ mod tests {
             "not carried: USER.md: empty",
             "card (a DRAFT; no model wrote it): Tides.",
             "--confirm-card",
-            "none is live until you keep it",
-            "stp_aaaaaaaaaaaa [sorted by the import] Never pad.",
+            "None of it is a rule yet",
+            "- Never pad.  (from memory/b.md)",
         ] {
             assert!(text.contains(want), "{want:?} not in\n{text}");
         }
-        // The import itself says which are orders.
-        let done = import_lines(&PersonaImportResult {
-            dry_run: false,
-            ..r
-        });
-        assert!(done
-            .join("\n")
-            .contains("stp_aaaaaaaaaaaa [order] Never pad."));
     }
 }

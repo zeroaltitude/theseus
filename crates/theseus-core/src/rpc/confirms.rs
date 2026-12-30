@@ -66,6 +66,9 @@ pub struct Rides<'a> {
     /// The answer was typed or spoken as words: it can carry no proof and is
     /// covered by no window (`proof_gate`).
     pub typed: bool,
+    /// And the words are a person's reply to the question's own card in Discord,
+    /// never the model's answer tool (`judge_typed_settings`).
+    pub on_card: bool,
     /// The offer taken, on a card of a change to contribute (issue 160): checked against what the card offered.
     pub grant: Option<&'a theseus_protocol::grants::GrantAnswer>,
 }
@@ -431,6 +434,7 @@ impl Core {
             ask,
             code,
             typed,
+            on_card,
             grant,
         } = rides;
         let who = by.into();
@@ -512,7 +516,7 @@ impl Core {
         // A settings question or a floor hold is not answered by words, in the
         // owner's name (after the proof gate, which says its own words first
         // for a question that needs a code).
-        self.judge_typed_settings(&who, &a, approve, typed)?;
+        self.judge_typed_settings(&who, &a, approve, (typed, on_card))?;
         let via = who.via();
         if a.tool == BUDGET_TOOL {
             return self.answer_budget(&a, approve, note, by, &via);
@@ -1421,10 +1425,9 @@ pub(crate) enum Act<'a> {
     /// refusal is the session's row. `what` names it:
     /// `Removing injection from session ses_…`.
     Unlabel { session: &'a str, what: &'a str },
-    /// A standing record's addition or revoke (theseus-a7vi): the owner's
-    /// orders ride every prompt of their scope, so a job's process that wrote
-    /// one would steer every session. `what` names it: `the revoke of std_…`.
-    Standing { method: &'static str, what: &'a str },
+    /// An act of the owner's own from a private place, with no rule beside that one: the owner card's (a kept answer
+    /// writes a line every conversation carries), and "not this" on a task. `what` names it: `not this, of the task …`.
+    Owners { method: &'static str, what: &'a str },
     /// A repository's instruction files granted or revoked (theseus-me9fc,
     /// `project.trust`, `project.untrust`): a grant lets that repository's
     /// own `AGENTS.md` and `CLAUDE.md` into the system block with an
@@ -1524,7 +1527,7 @@ impl Act<'_> {
             Act::Import { method, .. } => method,
             Act::Session { method, .. } => method,
             Act::Unlabel { .. } => theseus_protocol::method::CONTENT_UNLABEL,
-            Act::Standing { method, .. } | Act::Trust { method, .. } => method,
+            Act::Owners { method, .. } | Act::Trust { method, .. } => method,
             Act::Routine { method, .. } => method,
             Act::Watch { method, .. } => method,
             Act::SelfResume { .. } => theseus_protocol::method::SELF_RESUME,

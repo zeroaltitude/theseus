@@ -83,7 +83,7 @@ export const PARITY: readonly ParityRow[] = [
   { id: 'B10', group: '1e', datum: 'PgUp / PgDn / End in the transcript', home: 'here', at: [[KEYS, "verb: 'scroll_up'"], [KEYS, "verb: 'scroll_end'"], [OPS, 'scrollTranscript(']] },
   { id: 'B12', group: '1e', datum: 'r d o on a failure', home: 'here', at: [[KEYS, "verb: 'retry'"], [KEYS, "verb: 'dismiss'"], [KEYS, "verb: 'open'"]] },
   { id: 'B13', group: '1e', datum: 'L self changes', home: 'here', at: [[KEYS, "verb: 'self_changes'"], [OPS, '<SelfChangesCard'], ['src/ops/PaletteGroups.tsx', 'Self changes']] },
-  { id: 'B14', group: '1e', datum: 'p standing records / parent', home: 'here', at: [[KEYS, "verb: 'parent'"], ['src/ops/InspectorSections.tsx', "'standing.list'"], ['src/ops/Inspector.tsx', '<StandingBlock']] },
+  { id: 'B14', group: '1e', datum: 'p the parent', home: 'here', at: [[KEYS, "verb: 'parent'"]] },
   { id: 'B15', group: '1e', datum: 'I the newest turn', home: 'here', at: [[KEYS, "verb: 'last_turn'"], [OPS, '/turn/${t}']] },
   { id: 'B16', group: '1e', datum: 'H the Horizon (j k z p r x enter)', home: 'here', at: [[KEYS, "verb: 'mark_next'"], [KEYS, "verb: 'mark_snooze'"], [KEYS, "verb: 'mark_open'"], ['src/ops/timelinekeys.ts', 'horizonVerb(mark, k)']] },
   { id: 'B17', group: '1e', datum: 'flash lines (toasts)', home: 'here', at: [[OPS, 'setFlash(']] },

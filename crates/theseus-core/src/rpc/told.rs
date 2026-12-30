@@ -29,7 +29,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use theseus_protocol::{error_code, DiscordOrigin, StandingRevokeParams};
+use theseus_protocol::{error_code, DiscordOrigin};
 
 use super::confirms::Act;
 use super::server::{Conn, RpcFailure};
@@ -261,16 +261,6 @@ impl Core {
     /// The undo's lasting outcome, when it is there now: what was found.
     fn undo_found(&self, undo: &Undo) -> Result<Option<&'static str>, RpcFailure> {
         Ok(match undo {
-            Undo::StandingRevoke(id) => {
-                let all = self
-                    .runner
-                    .standing
-                    .all(&self.store)
-                    .map_err(RpcFailure::invalid)?;
-                all.iter()
-                    .any(|r| r.ends.as_deref() == Some(id.as_str()))
-                    .then_some("the standing order is revoked")
-            }
             Undo::SelfDrop(id) => self
                 .self_item_dropped(id)
                 .map_err(RpcFailure::invalid)?
@@ -292,14 +282,6 @@ impl Core {
     /// one when the undo has no method of its own.
     fn undo_now(&self, undo: &Undo, who: &Answerer) -> Result<Effect, RpcFailure> {
         match undo {
-            Undo::StandingRevoke(id) => {
-                let p = StandingRevokeParams {
-                    id: id.clone(),
-                    author: Some(who.label.clone()),
-                    discord: who.discord.clone(),
-                };
-                self.standing_revoke(&p, who.clone()).map(|_| Effect::Done)
-            }
             // A filing's undo, only while the item is still as filed.
             Undo::SelfDrop(id) => match self.self_drop_as_filed(id, who) {
                 Ok(true) => Ok(Effect::Done),

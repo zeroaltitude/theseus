@@ -17,8 +17,8 @@ the words mean.
   approval, 7 refused, 8 cut by a limit, 9 stopped. `wait` exits 4 when it times out.
 - Ids: a session, task, wake, job or node is named by its whole id or by a unique end of it (four characters at least;
   six for a wake or a node).
-- Writes that change what Theseus does for the owner (answers, undo of a tightening, removing a content label, publish, the standing
-  orders, routines, projects) are refused inside a job, whose shell carries `THESEUS_SESSION`; the operator
+- Writes that change what Theseus does for the owner (answers, undo of a tightening, removing a content label, publish, your own
+  instruction file, routines, projects) are refused inside a job, whose shell carries `THESEUS_SESSION`; the operator
   runs them from their own shell.
 
 On a terminal, bare `theseus` (no argument) opens a conversation in this directory, the same as `theseus chat`.
@@ -177,7 +177,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   what is on disk, once, and says so; `theseusd check` says it beforehand. The context files your settings name
   (`[context] files`) are held the same way: `theseus own-file --file PATH` and `theseus own-file accept --file PATH`
   show and accept one of them, the first start that names a file accepts it once, and a change you asked Theseus to
-  make and said yes to is accepted by that yes.
+  make and said yes to is accepted by that yes. Away from the terminal, tell Theseus in your DM that the file is
+  accepted: he puts the text on disk on a card there, and your Approve, or your reply "yes" to that card, accepts it.
 - **`ledger`**: recent ledger rows (every turn, loop, provider call, state change, error). `theseus ledger -n 20 -k provider.call`;
   `--since T` and `--until T` (an age like `2h`, a time of day, or an RFC 3339 time) read a window, with `-n` the newest N of it;
   `ledger verify`, `ledger head`; `ledger exchanges` sums the exchange ledger's rows of private turns (counts only),
@@ -237,15 +238,14 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`packs`**: the ladder: each Jev pack's rung, share and why, its rollback rules and last rows.
   `theseus packs`; `packs promote|rollback`.
 
-## Persona, owner and standing wishes
+## Persona, owner and your rules
 
 - **`persona`**: the persona as data: every persona, its voice, files and places. `theseus persona`;
   `persona add|soul|set|retire|default|edit|import|history`.
 - **`persona voice`**: the voice a call speaks in; `persona voice audition` makes the greeting in several voices. `theseus persona voice`.
 - **`persona rate`**: rate the latest message Theseus sent unprompted. `theseus persona rate up`.
-- **`standing`**: the owner's standing orders, preferences and facts, kept in every prompt of their scope.
-  `theseus standing add --kind order "no emoji"`; `standing revoke ID`. The agent reads the list with `look.theseus`
-  `standing`.
+- **`standing`**: the history of your standing records, each with how it ended. They are retired: a rule for every conversation is a
+  line of your own instruction file (`theseus own-file`), which you ask Theseus for in words. `theseus standing`.
 - **`grants`**: the groups of similar calls and the GitHub act grants you allowed, standing now, each with its id,
   its conversation, what it allows and the time left. `theseus grants`; `theseus grants end ID` ends one at once
   (refused inside a job). A restart ends them all (issue 98, `docs/design/call-groups.md`). From your own private
@@ -267,8 +267,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   agrees. Refused inside a Theseus job, with a pipe or a redirected standard error, and by the daemon from every surface but your own terminal;
   every run leaves a `vault.keep` row (`theseus ledger -k vault.keep`). Never paste a secret into chat.
 - **`card`**: the owner card, proposed from imported history; each proposal is a question to keep, edit or decline.
-  `theseus card`; `card propose|keep|edit|decline|scope|done`; `card keep ID --scope surface:terminal` says where a kept
-  one holds, and `card scope ID everywhere` moves a kept one's record.
+  `theseus card`; `card propose|keep|edit|decline|done`. A kept one is a line of your own instruction file, which your answer
+  accepts; `card keep ID --scope surface:terminal` has the line say where it holds.
 
 ## Memory
 

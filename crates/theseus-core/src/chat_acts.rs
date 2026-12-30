@@ -25,7 +25,7 @@
 //! project's items) is reached by matching his words.**
 //!
 //! ⛔ That is the claim, and it is narrower than "no code path reads his
-//! text": `expect_correction` and `expect_capture` read his words too, but hand
+//! text": `expect_correction` reads his words too, but hands
 //! a hint to Jev rather than acting. The read of the whole turn path for issue 13
 //! found no other place acting on a match of a message's text. The rest of issue
 //! 13's notes for the core are in `docs/design/trust-tools-and-data.md`.
@@ -333,7 +333,7 @@ impl Board {
     ///
     /// ⛔ **For the answer tool this rule CHANGED, and the change is not a
     /// loss — say so rather than letting a reader of main's text think it was
-    /// dropped.** `answer_in_words` took `capture::owner_alone`'s surfaces
+    /// dropped.** `answer_in_words` took `owner_words::owner_alone`'s surfaces
     /// (the CLI, the web UI, an owner's DM) and deliberately **not** a guild
     /// channel bound private, for the reason main's `AGENTS.md` gave at
     /// length: *a typed answer names its question and loose words do not, so

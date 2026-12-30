@@ -7,25 +7,17 @@ import type { StandingScope } from "./StandingScope";
  */
 export type StandingInfo = { 
 /**
- * `live`, `revoked`, `replaced`, or `expired`.
+ * `revoked`, `replaced`, `expired`, or `live`: in force when the records were retired.
  */
 state: string, 
 /**
- * Compilations of its scope since it began, from the manifests, and how
- * many of them did not list it.
+ * When it ended, if it did.
  */
-compiles: number, missing: number, 
+ended_ms?: number | null, 
 /**
- * Times in the last seven days the owner said it again (a message
- * the directive pack matched to this record): a non-zero week means the
- * record's wording or its delivery failed.
+ * The record that replaced it.
  */
-repeats: number, 
-/**
- * How it came to be: `capture` when the directive pack kept it from the
- * owner's words (then `source` names the node), else empty.
- */
-captured_by?: string, 
+replaced_by?: string | null, 
 /**
  * `std_` and a UUIDv7.
  */

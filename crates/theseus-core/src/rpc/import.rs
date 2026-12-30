@@ -62,7 +62,7 @@ pub(super) fn prefixed(name: &str) -> bool {
         || super::watch::OWN.contains(&name)
         || super::projects::OWN.contains(&name)
         || super::undo_allow::owner_in_person_method(name)
-        || name.starts_with("standing.")
+        || name == method::STANDING_LIST
         || name.starts_with("card.")
         || name.starts_with("thread.")
         || name.starts_with("work.")
@@ -127,8 +127,8 @@ impl Core {
         if super::rsi::OWN.contains(&name) {
             return self.rpc_self(name, params, conn);
         }
-        if name.starts_with("standing.") {
-            return self.rpc_standing(name, params, conn);
+        if name == method::STANDING_LIST {
+            return self.rpc_standing(params, conn);
         }
         if name.starts_with("card.") {
             return self.rpc_card(name, params, conn).await;

@@ -67,7 +67,6 @@ async fn try_continue(r: &Rig, sid: &str) -> anyhow::Result<()> {
         .runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: None,
             target,

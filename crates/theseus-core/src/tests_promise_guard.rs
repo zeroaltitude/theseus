@@ -1039,7 +1039,6 @@ async fn a_progress_stop_that_promises_goes_straight_to_the_wake() {
         .runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("Build the tide tables and make the check pass.".into()),
             target,

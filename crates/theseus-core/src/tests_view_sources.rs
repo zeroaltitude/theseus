@@ -333,42 +333,6 @@ fn task_named(store: &crate::store::Store, slug: &str) -> String {
     r.session_id
 }
 
-/// KEY: a named thing's card shows no standing record: a Fact and a Preference scoped to the thing's own
-/// working session are neither printed nor counted on its card, even for the owner alone (the most any
-/// reader sees); the standing reader is the only place that shows them.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_cards_thing_shows_no_standing_facts_or_preferences() {
-    use theseus_protocol::{StandingAddParams, StandingKind, StandingScope};
-    let session = std::cell::RefCell::new(String::new());
-    let r =
-        crate::tests_places::rig_setup(|_| {}, |s| *session.borrow_mut() = task_named(s, "kelp"));
-    let c = &r.core;
-    let kelp_sid = session.into_inner();
-    for (kind, text) in [
-        (
-            StandingKind::Fact,
-            "the kelp beds are leased to Harbor Nine",
-        ),
-        (StandingKind::Preference, "send kelp reports on Fridays"),
-    ] {
-        let p = StandingAddParams {
-            kind,
-            text: text.into(),
-            scope: StandingScope::Session(kelp_sid.clone()),
-            ..Default::default()
-        };
-        c.standing_add(&p, "the CLI").unwrap();
-    }
-    let desk = session_in(c, None, &r.root);
-    turn_as(c, &desk, "desk: what about task:tsk_kelp?", true).await;
-    let all = texts(&asked(&r, "desk: what about task:tsk_kelp?").pop().unwrap());
-    let card = card_of(&all, "task:tsk_kelp").unwrap_or_else(|| panic!("no card: {all}"));
-    assert!(!card.contains("Harbor Nine"), "{card}");
-    assert!(!card.contains("on Fridays"), "{card}");
-    assert!(!card.contains("Fact:"), "{card}");
-    assert!(!card.contains("more facts"), "{card}");
-}
-
 /// KEY: the owner alone is told who is speaking (his held person's name) and his own guidance for it; the
 /// role line, here written by the operator, is laid with them (the owner's word of 2026-11-24); an agent's
 /// process at the terminal, which is no person and never the owner alone, is told none of it.

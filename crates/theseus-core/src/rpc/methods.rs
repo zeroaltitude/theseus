@@ -1255,7 +1255,7 @@ impl Core {
         // The turn's time, when the client gave one (theseus-yct32).
         crate::turn::clock_step::set_deadline(&session.session_id, conn.arrived, p.deadline_secs)
             .map_err(RpcFailure::invalid)?;
-        self.expect_capture(&p, conn, &session.session_id);
+        self.note_own_words(&p, conn, &session.session_id);
         let arrival = self.arrival_of(&p, conn, (&place_home, arrived), &session.session_id);
         // A one-run daemon's client follows the session's later turns, so
         // its connection hears them from the start (theseus-mqxk).
@@ -1340,7 +1340,6 @@ impl Core {
             _ => Vec::new(),
         });
         self.note_agent_input(&session.session_id, sink.agent.as_deref());
-        let voice = p.surface.as_deref() == Some("voice");
         // What this message is, for the chat acts (chat-acts-are-tools, S43-1).
         // **Nothing is read out of its WORDS here.** What is staged is who
         // spoke, what they said and whether it is the owner's own typed input;
@@ -1370,7 +1369,6 @@ impl Core {
                 reply_to: p.reply_to,
                 prompt,
                 answer_at: None,
-                surface: crate::standing::surface_name(conn.surface, voice),
             })
             .await;
         match result {
@@ -1615,6 +1613,7 @@ impl Core {
         // what was asked for, else its tool calls back to the call's.
         let page = self.history_page(&p.session_id, p.n, p.after, p.before)?;
         let whole = p.n.is_none() && p.after.is_none() && p.before.is_none();
+        let newest = p.after.is_none() && p.before.is_none();
         let cards = if whole || mine.is_empty() {
             None
         } else {
@@ -1624,6 +1623,12 @@ impl Core {
         // page's cursors were taken from the page as read (history-pages, theseus-xo0m).
         let mut page = page;
         page.nodes = crate::import::shown(&self.store, std::mem::take(&mut page.nodes))?;
+        // What he was answered beside a turn that has not written it yet (build 314).
+        if newest {
+            for (at, a) in crate::answered::of(&self.store, &p.session_id)? {
+                page.nodes.extend([(at, a.message), (at, a.answer)]);
+            }
+        }
         let known = cards.as_deref().unwrap_or(&page.nodes);
         let asks = self.pending_by_execution(&mine, Some((&p.session_id, known)));
         let cites = self.page_cites(&p.session_id, &page.nodes)?;

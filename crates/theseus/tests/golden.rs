@@ -1265,6 +1265,20 @@ fn health_says_where_the_push_stands() {
     );
 }
 
+/// A call that goes on behind its turn (build 314) stands among the turns held: whoever restarts the daemon by that number
+/// would cut it.
+#[test]
+fn health_counts_a_call_behind_its_turn_as_held() {
+    let mut h = health();
+    h["kernel"]["turns_held"] = json!(0);
+    let line = |h: &Value| run(&["health"], vec![step("health", h.clone())]);
+    assert!(line(&h).contains("turns held 0/8 · "), "{}", line(&h));
+    h["kernel"]["calls_behind"] = json!(1);
+    let one = line(&h);
+    let says = "turns held 1/8 (1 of them a call that goes on behind its turn)";
+    assert!(one.contains(says), "{one}");
+}
+
 /// A daemon with the index tender (roadmap row 51): health's `index:` line,
 /// and the tender in its `children:` line; off, and down.
 #[test]

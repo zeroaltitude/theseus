@@ -60,6 +60,7 @@ pub fn due<'a>(
     all.iter()
         .filter(|p| {
             p.state == ProposalState::Open
+                && p.ask != CardAsk::Stale
                 && !p.observations.is_empty()
                 && p.posted_ms.is_none()
                 && p.expires_ms > now_ms
@@ -71,17 +72,13 @@ pub fn due<'a>(
 /// A post's title and the line under it, by what the question asks.
 fn words(ask: CardAsk) -> (&'static str, &'static str) {
     match ask {
-        CardAsk::Add => (
-            "Add this to your card?",
+        CardAsk::Add | CardAsk::Stale => (
+            "Add this to your own instructions?",
             "Something you said in your recent conversations",
         ),
         CardAsk::Pattern => (
             "A pattern across your conversations",
             "The same thing came up in several of them",
-        ),
-        CardAsk::Stale => (
-            "Is this still true?",
-            "A recent conversation seems to contradict a record on your card",
         ),
     }
 }

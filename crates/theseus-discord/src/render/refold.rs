@@ -170,6 +170,8 @@ fn fold(
     {
         let li = n.loop_index.unwrap_or(0);
         match &n.body {
+            // An answer given beside the turn is a post of its own (build 314).
+            Body::AssistantMessage { .. } if n.loop_index.is_none() => {}
             Body::AssistantMessage { blocks, .. } => {
                 let text: String = blocks
                     .iter()

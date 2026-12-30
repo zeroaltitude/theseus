@@ -163,7 +163,7 @@ impl Tool for LookTheseus {
          memory, binary, unit state); `log`: its journal (`since`, `match`, `limit`); when asked for \
          (`ontology`), its kinds, categories \
          and pending proposals, and the people it holds by name; `proposals`: Jev's waiting ones, paged, \
-         a person once, to go through with the owner; `person`: one person's record; `standing`; `sessions`. Use this for such questions; Theseus's \
+         a person once, to go through with the owner; `person`: one person's record; `sessions`. Use this for such questions; Theseus's \
          own command line in a shell is not the way. Never a key's value. Changes \
          nothing. Offered only to the owner, in a private place."
     }

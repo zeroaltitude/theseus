@@ -101,6 +101,7 @@ pub const OPERATOR_KINDS: &[&str] = &[
     // No producer since the link offer went (XD3): kept so an old staged card still delivers.
     "link_card",
     "initiative",
+    // No producer since build 315: kept so an old staged card still delivers.
     "standing_card",
     "digest",
     "privacy_warning",
@@ -1722,7 +1723,7 @@ mod tests {
     /// to the `)` that closes it, counting nesting and stepping over literals
     /// and comments. Taking the next `;` instead — which this did until the
     /// review of theseus-gm7bd — over-runs for every call in expression
-    /// position: at `capture/act.rs` it ran 149 bytes past the call, out
+    /// position: at one it ran 149 bytes past the call, out
     /// through two closing braces and a doc comment and into the next
     /// function. Nothing failed only because no over-run happened to contain
     /// a `"kind":`, and `kind` is a common word in this crate, so the next
@@ -1852,7 +1853,6 @@ mod tests {
     /// legal, it records that this call's kind cannot be read from the
     /// source and must be held at run time instead.
     const COMPUTED_SITES: &[&str] = &[
-        "capture/act.rs",
         "card/dm.rs",
         "day_ceiling.rs",
         "defcon/tend.rs",

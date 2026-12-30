@@ -251,7 +251,7 @@ async fn a_confirm_band_answer_is_filed_and_told_with_its_undo() {
     let filed = kinds(&r.core.store, "onto.filed");
     assert_eq!(filed[0].data["steps"][0]["outcome"], "filed");
     // Someone else's press, from a shared channel: refused, nothing undone.
-    let theirs = crate::tests_capture::call_on(
+    let theirs = crate::tests_call::call_on(
         &r.core,
         crate::approval::Surface::Discord,
         "ontology.undo",

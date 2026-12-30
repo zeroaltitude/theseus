@@ -9,7 +9,7 @@
 //! clusters whose episodes were mostly seen already; ask the judge which of
 //! those this run reads say nothing lasting about the owner (issue 174: they
 //! are done with); then, for the rest, in batches of [`ask::BATCH`], reserve
-//! the call's worst case on `[card] day_usd` and the day ceiling, call, parse, drop the statements that repeat a live standing
+//! the call's worst case on `[card] day_usd` and the day ceiling, call, parse, drop the statements that repeat a line of his own
 //! record or another proposal, and write the call's proposals, the episodes
 //! it was sent, the spend and the `card.proposed` row in **one frame**. The
 //! run stops when `[card] max_open` are waiting, the day's line would be
@@ -34,7 +34,6 @@ use super::state::{self, State};
 use crate::fact::card::CardProposed;
 use crate::judge::{keep::TOGETHER, spend};
 use crate::rpc::Core;
-use crate::standing;
 
 /// The most model calls one run makes.
 pub const MAX_CALLS: usize = 8;
@@ -53,7 +52,7 @@ pub(super) struct Job<'a> {
     pub(super) clusters: &'a [Cluster],
     pub(super) target: crate::turn::Target,
     pub(super) provider: std::sync::Arc<dyn crate::provider::Provider>,
-    /// Texts a statement must not repeat: live standing records and every
+    /// Texts a statement must not repeat: the lines of the owner's own instruction file and every
     /// proposal's words, kept, open or declined.
     pub(super) texts: Vec<String>,
     /// Proposals the queue still has room for.
@@ -231,7 +230,7 @@ impl Core {
             .card_model(fresh.len() as u32)
             .await
             .map_err(|e| anyhow::anyhow!(e))?;
-        let texts = self.known_texts(&all, now)?;
+        let texts = self.known_texts(&all);
         let mut job = Job {
             run: if dry_run {
                 String::new()
@@ -337,20 +336,16 @@ impl Core {
         Ok(stays)
     }
 
-    /// What a new statement must not repeat: the standing board's live texts,
+    /// What a new statement must not repeat: the owner's own instruction file's lines,
     /// then every proposal's text and its kept text.
-    fn known_texts(&self, all: &[CardProposal], now: u64) -> anyhow::Result<Vec<String>> {
-        let board = self.runner.standing.all(&self.store)?;
-        let mut texts: Vec<String> = standing::live(&board, None, now)
-            .iter()
-            .map(|r| r.text.clone())
-            .collect();
+    fn known_texts(&self, all: &[CardProposal]) -> Vec<String> {
+        let mut texts = self.own_lines();
         texts.extend(all.iter().flat_map(|p| {
             let mut v = vec![p.text.clone()];
             v.extend(p.kept_text.clone());
             v
         }));
-        Ok(texts)
+        texts
     }
 
     /// The most the batches could cost: each call also lists, at most, a

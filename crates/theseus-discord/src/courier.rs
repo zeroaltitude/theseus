@@ -1034,8 +1034,9 @@ impl Lane {
             // A content label (theseus-9ymz0): the one message the locked DM flow gains.
             k @ ("content_label" | "content_flag") => self.content_label_post(k, &body, corr).await,
             "report" => self.report_post(&body, corr).await,
-            // Another profile's answer to a call of the turn (issue 28), before its reply.
-            "subagent" => self.subagent_post(&body).await,
+            // What a turn posts beside its own reply: an answer to a message sent into it (build 314), and another
+            // profile's answer to a call of it (issue 28).
+            k @ ("answer" | "subagent") => self.beside_post(k, &body, corr).await,
             "offer" => Ok(self.offer_post(&body)),
             // A hands group's one line (step 40 part 2): under its group's
             // key, so each new state of it edits the one message.
@@ -1098,7 +1099,7 @@ impl Lane {
             // (theseus-pw1q.8), a self-join's card or notice (theseus-pw1q.9), a narrower policy for a
             // hand role and the red after its apply (theseus-pw1q.15), and Jev's privacy warning
             // (theseus-gasov), and a home past its size (theseus-jg1eg): the owner's DM alone.
-            // An old seal or link card a store still holds is a plain note: threads are gone.
+            // An old seal, link or standing card a store still holds is a plain note: threads and those records are gone.
             "jev_notice" | "jev_paused" | "spend_ceiling" | "self_digest" | "retraction"
             | "self_keel" | "seal_card" | "self_join" | "self_narrow" | "self_narrow_red"
             | "initiative" | "standing_card" | "plan_told" | "digest" | "privacy_warning"
@@ -1330,6 +1331,7 @@ impl Lane {
         } else {
             Event::Card
         };
+        self.takes_reply(&req, &key, closed.is_none());
         let mut writes = Vec::new();
         // A card whose words run past one message goes as several, each whole
         // and silent; the last carries the buttons and is the one that pings.
@@ -1382,7 +1384,7 @@ impl Lane {
         // The card itself, as V2 when it goes as one: its words and answers.
         for w in writes.iter_mut().filter(|w| v2 && w.key == key_of_card(&q)) {
             let text = std::mem::take(&mut w.content);
-            (w.content, w.buttons) = card_message(&q, text, &req.options, closed.is_some());
+            (w.content, w.buttons) = card_message(&q, text, &req, closed.is_some());
         }
         if let Some(n) = note {
             let ping = self.pings(Event::CardNote);
@@ -1813,20 +1815,11 @@ impl Lane {
             ),
             // A live owner-card question (theseus-6f8t0).
             "card_question" => {
-                let (ask, id) = crate::runtime::card_question::card_of(body);
+                let id = crate::runtime::card_question::card_of(body);
                 (
                     body["text"].as_str().unwrap_or("").to_string(),
                     format!("cardq:{}", a.correlation_id),
-                    Buttons::CardQuestion(ask, id),
-                )
-            }
-            // What `directive.v3` kept, or asks about (theseus-slvl.5).
-            "standing_card" => {
-                let (mode, id, everywhere) = crate::runtime::capture_card(body);
-                (
-                    body["text"].as_str().unwrap_or("").to_string(),
-                    format!("standing:{}", a.correlation_id),
-                    Buttons::Standing(mode, id, everywhere),
+                    Buttons::CardQuestion(id),
                 )
             }
             // What Theseus changed of his plan in this turn, with Undo (issue 157).
@@ -2402,13 +2395,15 @@ fn parts_of(question: &str, channel: u64, parts: &[String]) -> Vec<Write> {
 fn card_message(
     question: &str,
     text: String,
-    options: &[theseus_protocol::work::AnswerOption],
+    req: &theseus_protocol::ConfirmRequest,
     closed: bool,
 ) -> (String, Buttons) {
     let comps = if closed {
         render::card_v2::closed(&text)
     } else {
-        render::card_v2::waiting(question, &text, options)
+        let details = render::settings::cut_short(req)
+            .then(|| (crate::runtime::details_id(question), "Details"));
+        render::card_v2::waiting(question, &text, &req.options, details)
     };
     (
         serde_json::to_string(&comps).unwrap_or_default(),

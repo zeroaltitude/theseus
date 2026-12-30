@@ -18,7 +18,6 @@ import { Empty, Field, Panel, Pill, Segmented } from '@/components/ui'
 import { ChartPanel, StatTile, TipArea, TipBody, TipTarget } from '@/components/ChartPanel'
 import { useInPast } from '@/components/OntologyParts'
 import { AskIndex, TurnContext } from '@/components/ContextTurn'
-import { StandingRecords } from '@/components/StandingRecords'
 import { CardProposals } from '@/components/CardProposals'
 import { BOOK_WORDS } from '@/lib/books'
 import {
@@ -44,7 +43,6 @@ const TAB_WORDS: Record<Tab, { word: string; icon: ReactNode }> = {
   turn: { word: 'A turn’s context', icon: <Layers size={13} /> },
   search: { word: 'Ask the index', icon: <Search size={13} /> },
   books: { word: 'The shelves', icon: <BookOpen size={13} /> },
-  standing: { word: 'Standing', icon: <Pin size={13} /> },
   card: { word: 'Card', icon: <Pin size={13} /> },
 }
 
@@ -69,7 +67,6 @@ export default function Context() {
       {tab === 'episodes' && <Episodes params={params} set={set} />}
       {tab === 'turn' && <TurnContext session={params.get('session')} turn={params.get('turn')} set={set} />}
       {tab === 'search' && <AskIndex ask={params.get('ask') ?? ''} set={set} />}
-      {tab === 'standing' && <StandingRecords />}
       {tab === 'card' && <CardProposals />}
       {tab === 'books' && <Books go={(book) => set({ tab: null, book, page: null, episode: null })} />}
     </div>

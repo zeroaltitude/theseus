@@ -410,7 +410,15 @@ impl ToolRuntime {
         bound: Duration,
     ) -> Result<Result<Launched<'s>, CallOutcome>> {
         let asked = self.hint_ask(tc, job.tool, &job.call.input, job.correlation_id);
-        let launched = self.launch(tc, job, spec, waiting, bound).await?;
+        // Before its program starts a job may wait for a secret: that wait gives way to a message too.
+        let launch = Box::pin(self.launch(tc, job, spec, waiting, bound));
+        let Some(launched) = self.before_a_message(tc, launch).await else {
+            let (id, tool) = (job.correlation_id, job.tool.name());
+            return self
+                .settle_job_failure(tc, id, tool, job.call, super::behind::NOT_STARTED)
+                .map(Err);
+        };
+        let launched = launched?;
         if launched.is_ok() {
             self.hint_settle(tc, asked, job.correlation_id, &job.call.input)
                 .await;

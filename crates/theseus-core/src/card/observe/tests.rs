@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use theseus_protocol::{CardObservation, StandingAddParams, StandingKind, StandingScope};
+use theseus_protocol::CardObservation;
 
-use super::extract::{self, filter, parse, Held, OwnerLine, Shown};
+use super::extract::{self, filter, parse, OwnerLine};
 use super::{Seen, SWEEP_WINDOW_MS};
 use crate::card::state;
 use crate::judge::exchange_end::{Mark, EVERY};
@@ -96,7 +96,7 @@ fn asked(r: &Rig) -> Vec<crate::provider::ProviderRequest> {
 
 /// The owner says `text` in `sid`: the note `turn.submit` makes, then the turn.
 async fn says(core: &Arc<Core>, sid: &str, text: &str) {
-    core.runner.standing.expected.note_owner(sid, text);
+    core.runner.own_words.note_owner(sid, text);
     turn(core, sid, text).await;
     // An exchange end that finds the last one's decision still running makes
     // none (as `people.v1`'s): the next waits for the last.
@@ -172,15 +172,6 @@ fn node_ids(core: &Core, sid: &str) -> Vec<(String, String)> {
 fn line(n: usize, text: &str) -> OwnerLine {
     OwnerLine {
         node: format!("nod_{n}"),
-        text: text.into(),
-    }
-}
-
-fn shown(id: &str, text: &str) -> Shown {
-    Shown {
-        id: id.into(),
-        kind: "fact",
-        scope: "everywhere".into(),
         text: text.into(),
     }
 }
@@ -330,7 +321,7 @@ async fn a_place_or_sender_that_is_not_the_owner_alone_gives_no_request() {
     deciding().insert(sid.clone());
     for i in 0..EVERY {
         let t = format!("Mooring line {i}: is it chafing at low tide?");
-        r.core.runner.standing.expected.note_owner(&sid, &t);
+        r.core.runner.own_words.note_owner(&sid, &t);
         turn(&r.core, &sid, &t).await;
     }
     deciding().remove(&sid);
@@ -377,14 +368,14 @@ async fn turn_submit_notes_only_the_owners_own_messages() {
             p.as_object_mut()
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
-            crate::tests_capture::call_on(&core, surface, "turn.submit", p).await
+            crate::tests_call::call_on(&core, surface, "turn.submit", p).await
         }
     };
     let own = |text: &str| {
         node_ids(&r.core, &sid)
             .into_iter()
             .find(|(_, t)| t == text)
-            .map(|(id, _)| r.core.runner.standing.expected.is_owner(&id))
+            .map(|(id, _)| r.core.runner.own_words.is_owner(&id))
     };
     sent(Surface::Cli, json!({}), "cli words").await;
     let job = sent(Surface::Cli, json!({"opened_from": sid}), "job words").await;
@@ -400,23 +391,14 @@ async fn turn_submit_notes_only_the_owners_own_messages() {
     }
 }
 
-// 3. A restatement of a live record writes no observation and counts as said again.
+// 3. A restatement of a line of his own instruction file writes no observation and counts as said again.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_restatement_of_a_live_record_is_counted_and_writes_nothing() {
+async fn a_restatement_of_his_files_line_is_counted_and_writes_nothing() {
     let r = rig_with(EVERY, |_| {});
-    let rec = r
-        .core
-        .standing_add(
-            &StandingAddParams {
-                kind: StandingKind::Fact,
-                text: "Works from the north jetty office".into(),
-                scope: StandingScope::Everywhere,
-                ..Default::default()
-            },
-            "the CLI",
-        )
+    let line = "- Works from the north jetty office";
+    r.core
+        .add_own_line(line, "a test", "the owner", "cli")
         .unwrap();
-    let id = rec.record.id.clone();
     let sid = session(&r.core, Some(&dm()));
     let mut again = item("fact", "Works from the north jetty office", &["L2"]);
     again["restates"] = json!("R1");
@@ -437,11 +419,7 @@ async fn a_restatement_of_a_live_record_is_counted_and_writes_nothing() {
         ),
         (json!(1), json!(0), json!(1))
     );
-    let now = theseus_protocol::now_unix_ms();
-    let held = r.core.runner.standing.capture.peek(&r.core.store).unwrap();
-    assert_eq!(held.week_of(&id, now), 1);
-    assert_eq!(kinds(&r.core.store, "standing.repeated").len(), 1);
-    // The model was shown the record.
+    // The model was shown the line.
     assert!(serde_json::to_string(&asked(&r)[0])
         .unwrap()
         .contains("north jetty"));
@@ -677,7 +655,7 @@ fn parse_drops_what_is_not_a_lasting_cited_short_observation() {
     let got = parse(
         &call(json!([c])),
         &lines,
-        &[shown("std_1", "Works at the quay")],
+        &["Works at the quay".to_string()],
     )
     .unwrap();
     assert_eq!((got.items.len(), got.items[0].contradicts), (1, None));
@@ -690,14 +668,14 @@ fn filter_counts_a_restatement_and_keeps_a_contradiction() {
         1,
         "I work from the east quay these days, not the north jetty.",
     )];
-    let records = [shown("std_1", "Works from the north jetty office")];
+    let records = ["Works from the north jetty office".to_string()];
     let mut contra = item("correction", "Works from the east quay office", &["L1"]);
     contra["contradicts"] = json!("R1");
     let mut said = item("fact", "Works at the north jetty office", &["L1"]);
     said["restates"] = json!("");
     let parsed = parse(&call(json!([contra, said])), &lines, &records).unwrap();
-    let f = filter(parsed, &records, &Held::default());
-    assert_eq!(f.restated, vec![(0, "nod_1".to_string())]);
+    let f = filter(parsed, &records, &[]);
+    assert_eq!(f.restated, 1);
     assert_eq!(f.keep.len(), 1);
     assert_eq!(f.keep[0].contradicts, Some(0));
     // An item the model names as both a restatement and a contradiction of one
@@ -708,12 +686,12 @@ fn filter_counts_a_restatement_and_keeps_a_contradiction() {
     let f = filter(
         parse(&call(json!([both])), &lines, &records).unwrap(),
         &records,
-        &Held::default(),
+        &[],
     );
-    assert!(f.restated.is_empty(), "{:?}", f.restated);
+    assert_eq!(f.restated, 0);
     assert_eq!(f.keep.len(), 1);
     assert_eq!(f.keep[0].contradicts, Some(0));
-    // Capped at eight; an ask capture holds is not kept again.
+    // Capped at eight; what the session said before is not kept again.
     let things = [
         "Keeps a spare anchor aboard",
         "Reads the barometer every morning",
@@ -729,13 +707,9 @@ fn filter_counts_a_restatement_and_keeps_a_contradiction() {
         "Paints the mast in April",
     ];
     let many: Vec<Value> = things.iter().map(|t| item("fact", t, &["L1"])).collect();
-    let f = filter(
-        parse(&call(json!(many)), &lines, &[]).unwrap(),
-        &[],
-        &Held::default(),
-    );
+    let f = filter(parse(&call(json!(many)), &lines, &[]).unwrap(), &[], &[]);
     assert_eq!(f.keep.len(), extract::MAX_KEPT);
-    let asked = ["Keeps a spare anchor aboard".to_string()];
+    let earlier = ["Keeps a spare anchor aboard".to_string()];
     let f = filter(
         parse(
             &call(json!([item(
@@ -748,10 +722,7 @@ fn filter_counts_a_restatement_and_keeps_a_contradiction() {
         )
         .unwrap(),
         &[],
-        &Held {
-            asked: &asked,
-            earlier: &[],
-        },
+        &earlier,
     );
     assert!(f.keep.is_empty());
 }
@@ -782,7 +753,7 @@ async fn the_sweep_reads_what_never_came_due_and_skips_tasks_and_shared_places()
     exchange(&r.core, &shared, 2, 1).await;
     for text in ["Mooring line 0: is it chafing?", M1] {
         let n = Node::user_with(&task, None, "op", text, vec![]);
-        r.core.runner.standing.expected.mark_owner(&n.id);
+        r.core.runner.own_words.mark_owner(&n.id);
         let rec = theseus_store::NewRecord::json(theseus_store::kinds::NODE, Some(&n.id), &n)
             .unwrap()
             .scoped(&task);
@@ -913,7 +884,7 @@ async fn a_tasks_session_reads_none_of_the_notes() {
         rec.session_id
     };
     // Why it needs a guard of its own: a task's place is its parent's, so
-    // `capture::owner_alone` says yes to it, as it does to the owner's turn.
+    // `owner_words::owner_alone` says yes to it, as it does to the owner's turn.
     assert!(
         r.core.owner_alone_in(&task),
         "a task's place is no longer its parent's: re-read this guard"

@@ -1,14 +1,13 @@
 //! The import itself: read the workspace, plan the copy, and (unless it is a
 //! dry run) write it. The only code here that touches the disk.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 use sha2::{Digest, Sha256};
 use theseus_protocol::{
-    ImportedFile, OverLimit, PersonaImportParams, PersonaImportResult, ProposedStanding,
-    StandingKind,
+    FoundFeedback, ImportedFile, OverLimit, PersonaImportParams, PersonaImportResult,
 };
 
 use super::manifest::Manifest;
@@ -41,7 +40,7 @@ struct Item {
     note: bool,
 }
 
-/// What the workspace gave, and what it did not: read once, so what the judge is asked about is what is imported.
+/// What the workspace gave, and what it did not, read once.
 pub struct Plan {
     items: Vec<Item>,
     skipped: Vec<String>,
@@ -57,27 +56,19 @@ pub fn digest(bytes: &[u8]) -> String {
 }
 
 impl Plan {
-    /// The feedback it found, each once, for the judge to say which are rules. What a file named like a key says is
-    /// not put to anyone.
-    pub fn feedback(&self) -> BTreeSet<String> {
-        (self.feedback_from.iter())
-            .filter(|(rel, _)| !looks_like_a_secret(rel.rsplit('/').next().unwrap_or(rel)))
-            .flat_map(|(_, text)| feedback::of_note(text).items)
-            .collect()
-    }
-
-    /// What it proposes for persona `name`: the feedback among `rules` as an order.
-    fn proposals(&self, name: &str, rules: &BTreeSet<String>) -> Vec<ProposedStanding> {
-        let mut out: Vec<ProposedStanding> = Vec::new();
+    /// The feedback it found, each once, in the notes' order. What a file named like a key says is not listed.
+    fn feedback(&self) -> Vec<FoundFeedback> {
+        let mut out: Vec<FoundFeedback> = Vec::new();
         for (rel, text) in &self.feedback_from {
-            for t in feedback::of_note(text).items {
-                let kind = match rules.contains(&t) {
-                    true => StandingKind::Order,
-                    false => StandingKind::Preference,
-                };
-                let pr = feedback::proposal(name, rel, kind, t);
-                if !out.iter().any(|q| q.id == pr.id) {
-                    out.push(pr);
+            if looks_like_a_secret(rel.rsplit('/').next().unwrap_or(rel)) {
+                continue;
+            }
+            for text in feedback::of_note(text).items {
+                if !out.iter().any(|f| f.text == text) {
+                    out.push(FoundFeedback {
+                        text,
+                        from: rel.clone(),
+                    });
                 }
             }
         }
@@ -104,14 +95,13 @@ pub fn look(p: &PersonaImportParams, names: &[String], limit: usize) -> Result<P
     Ok(plan)
 }
 
-/// Import `plan` ([`look`]'s, of `p`); the feedback among `rules` is proposed as an order.
+/// Import `plan` ([`look`]'s, of `p`).
 pub fn import(
     state_dir: &Path,
     p: &PersonaImportParams,
     plan: Plan,
-    rules: &BTreeSet<String>,
     now_ms: u64,
-) -> Result<(PersonaImportResult, Vec<ProposedStanding>)> {
+) -> Result<PersonaImportResult> {
     let dir = dir_of(state_dir, &p.name);
     let before = Manifest::read(&dir);
     let agent = p.agent.clone().unwrap_or_else(|| p.name.clone());
@@ -147,7 +137,7 @@ pub fn import(
         (Some(m), false) => m.version + 1,
     };
     let draft = card::draft(plan.identity.as_deref(), plan.agents.as_deref());
-    let proposals = plan.proposals(&p.name, rules);
+    let feedback = plan.feedback();
     let context_paths = files
         .iter()
         .filter(|f| !f.note)
@@ -165,11 +155,10 @@ pub fn import(
         skipped: plan.skipped,
         card: draft.clone(),
         unchanged,
-        proposals: proposals.clone(),
-        proposals_known: 0,
+        feedback,
     };
     if p.dry_run || unchanged {
-        return Ok((result, proposals));
+        return Ok(result);
     }
     write(&dir, &plan.items, before.as_ref(), version)?;
     let confirmed = before
@@ -191,7 +180,7 @@ pub fn import(
     manifest
         .write(&dir)
         .context("the import's record cannot be written")?;
-    Ok((result, proposals))
+    Ok(result)
 }
 
 /// Write the plan's files, moving the earlier version's aside first.

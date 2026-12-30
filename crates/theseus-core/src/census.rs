@@ -2,7 +2,7 @@
 //! for a kind of place, compiled once and counted part by part down to each tool's schema. Nothing is sent
 //! and nothing is written; `exact` asks the provider's token counter (not a model) when a key resolves.
 //!
-//! It compiles as a turn does (`TurnRunner::census_request`: the spec a turn builds, its standing block, the
+//! It compiles as a turn does (`TurnRunner::census_request`: the spec a turn builds, the
 //! turn's own assembler and the view's compile, `turn::view_step::preview::census`; a task's at its own place,
 //! a fresh session's at an empty place of its kind), so it follows whatever the compile changes, then
 //! apportions the compile's own estimate to the parts (`Ledger`): a part's tokens are the difference of the
@@ -102,7 +102,6 @@ pub struct NextRequest {
     /// file's own name: the persona layer's parts.
     pub persona_files: Vec<(String, String)>,
     pub guidance: Vec<(String, String)>,
-    pub standing: String,
     /// The tokens of the recalled notes the request holds: none, as the census runs no recall.
     pub recall_tokens: u64,
     pub notes: Vec<String>,
@@ -193,7 +192,6 @@ impl TurnRunner {
         } else {
             notes.push("a fresh session has no category guidance yet".to_string());
         }
-        let standing = self.census_standing(&sid, target.persona.as_deref(), view.class, &mut spec);
         let nodes = match rec {
             Some(r) => self.store.transcript(&r.session_id)?,
             None => Vec::new(),
@@ -236,7 +234,6 @@ impl TurnRunner {
                 .iter()
                 .map(|(n, _, t)| (n.clone(), t.clone()))
                 .collect(),
-            standing,
             recall_tokens: 0,
             compiled,
             spec,
@@ -320,33 +317,6 @@ impl TurnRunner {
             }
         }
     }
-
-    /// The standing block a turn of `sid` would carry, applied to `spec`; its text, empty when none.
-    fn census_standing(
-        &self,
-        sid: &str,
-        persona: Option<&str>,
-        class: PlaceClass,
-        spec: &mut RequestSpec,
-    ) -> String {
-        let Ok(all) = self.standing.all(&self.store) else {
-            return String::new();
-        };
-        let place = self.target_of(sid);
-        let scope = crate::standing::Scope {
-            session: sid,
-            place: place.as_deref(),
-            surface: None,
-            persona,
-        };
-        match crate::standing::Block::of(&all, scope, class, theseus_protocol::now_unix_ms()) {
-            Some(b) => {
-                b.apply(spec);
-                b.text
-            }
-            None => String::new(),
-        }
-    }
 }
 
 /// The system blocks the request carries, in order, each as (its name, its layer): the persona layer and the
@@ -382,15 +352,10 @@ fn sections_of(next: &NextRequest, name: &str, layer: &str, text: &str) -> Vec<(
         v.iter().map(|(p, t)| (p.clone(), t.len() as u64)).collect()
     };
     let sections: Vec<(String, u64)> = match layer {
-        // The standing orders for everywhere end the header layer (`standing::Block::apply`).
         HEADER => next
             .header
             .iter()
             .map(|(n, t)| ((*n).to_string(), t.len() as u64))
-            .chain(
-                (!next.standing.is_empty())
-                    .then(|| ("standing orders".to_string(), next.standing.len() as u64)),
-            )
             .collect(),
         PERSONA => sizes(&next.persona_files),
         PROJECT => sizes(&next.files)
@@ -712,7 +677,7 @@ pub(crate) async fn exact_counts(
 pub fn withhold_names(r: &mut ContextCensusResult) {
     for b in r.system.iter_mut().filter(|b| b.block == "context") {
         for p in &mut b.parts {
-            if p.name != "standing orders" && p.name != "joins" {
+            if p.name != "joins" {
                 p.name = "context".to_string();
             }
         }

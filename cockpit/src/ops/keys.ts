@@ -62,7 +62,7 @@ export const KEYS: readonly KeyDef[] = [
   { verb: 'stop', keys: ['s'], ctx: 'running', words: 'twice: stop the running turn', act: true, twice: true },
   { verb: 'stop_all', keys: ['S'], ctx: 'running', words: 'stop, and cancel every task under it (asks)', act: true },
   { verb: 'cancel', keys: ['c'], ctx: 'task', words: 'twice: cancel the task', act: true, twice: true },
-  { verb: 'not_this', keys: ['u'], ctx: 'task', words: 'twice: not this: cancel the task, and tell Theseus not to start work like it', act: true, twice: true },
+  { verb: 'not_this', keys: ['u'], ctx: 'task', words: 'twice: not this: cancel the task, and mark the offer that made it wrong', act: true, twice: true },
   { verb: 'cancel_wake', keys: ['x'], ctx: 'wake', words: 'on a wake: cancel it (asks), the TUI’s x', act: true },
   // issue 156: finished work is reviewed one after another, and the one mark is the daemon's clear.
   { verb: 'reviewed', keys: ['v'], ctx: 'card', words: 'on finished work: reviewed. It leaves every list, here, in the terminal and on Discord (a panel goes as one)', act: true },

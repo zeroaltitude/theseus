@@ -2,17 +2,12 @@
 //! behind `card.list`, `card.answer` and `card.done` (`rpc/card.rs` judges
 //! the act and calls these).
 //!
-//! - **Keep and Edit** write the standing record through `standing_add` (its
-//!   own judgment, frame and row, `source` `card:<id>`), then the proposal as
-//!   kept with the record's id and a `card.answered` row naming the episodes
-//!   it rests on (`settle`). A crash between the two leaves a live record and
-//!   an open proposal; answering again finds the record already live (the
-//!   same kind, scope and text) and settles the proposal.
-//! - **Scope** (theseus-ly75u): `keep` and `edit` take the owner's scope in
-//!   place of the proposal's; `scope` on a kept proposal writes its record
-//!   again in the new scope (`standing.add` with `replaces`, so the old one
-//!   ends in the same frame; the same kind, words and source), then the
-//!   proposal with the new record's id and a `card.answered` row.
+//! - **Keep and Edit** write a line of the owner's own instruction file and
+//!   accept it (`prompt_file::direct`: its own copy, row and undo), then the
+//!   proposal as kept and a `card.answered` row naming the episodes it rests
+//!   on (`settle`). A crash between the two leaves the line and an open
+//!   proposal; answering again finds the line there and settles the proposal.
+//!   The scope, his or the proposal's, is words of the line.
 //! - **Not this** is the same key written again as declined: the sources are
 //!   seen for good, and the statement's words are never proposed again.
 //! - **Expiry** is applied when the card is read or the job runs
@@ -20,8 +15,9 @@
 //!   by `expiry`, in one frame with its row. No timer.
 
 use anyhow::{anyhow, bail, Result};
+use theseus_protocol::card::{card_line, card_question};
 use theseus_protocol::{
-    CardListResult, CardProposal, ProposalState, StandingRecord, CARD_LIST_ANSWERED,
+    CardListResult, CardProposal, ProposalState, StandingScope, CARD_LIST_ANSWERED,
 };
 
 use super::state::{self, State};
@@ -31,18 +27,30 @@ use crate::rpc::Core;
 use theseus_protocol::{CardAsk, CardObservation, ObservationState};
 use theseus_store::NewRecord;
 
-/// An option's word, any case: `keep`, `edit`, `decline`; or `scope`, the
-/// owner's move of a kept proposal's record (theseus-ly75u); or `end`, End it,
-/// the owner's answer that a record a Stale question names no longer holds.
+/// An option's word, any case: `keep`, `edit`, `decline`; or `end`, the button
+/// of a question about a standing record, which `card.answer` answers in words.
 pub fn option_of(s: &str) -> Option<&'static str> {
     match s.trim().to_lowercase().replace(['_', '-'], " ").as_str() {
         "keep" | "k" | "yes" | "1" => Some("keep"),
         "edit" | "e" | "2" => Some("edit"),
         "decline" | "not this" | "no" | "drop" | "3" => Some("decline"),
-        "scope" => Some("scope"),
         "end" | "end it" => Some("end"),
         _ => None,
     }
+}
+
+/// What the owner keeps: the words, where they hold, and the line of his own
+/// instruction file they become.
+pub(crate) struct Keep {
+    pub text: String,
+    pub scope: StandingScope,
+    pub line: String,
+}
+
+/// Whether `p`'s question shows the line a Keep writes. One asked before build
+/// 315 speaks of the card, where a Keep changed no file.
+pub(crate) fn shows_its_line(p: &CardProposal) -> bool {
+    p.question.contains(&card_line(&p.text, &p.scope))
 }
 
 impl Core {
@@ -109,34 +117,38 @@ impl Core {
         Ok(p.clone())
     }
 
-    /// The kept proposal `id` names, or why there is none: what a re-scope
-    /// moves.
-    pub(crate) fn card_kept(&self, id: &str) -> Result<CardProposal> {
-        let all = theseus_store::blocking(|| state::proposals(&self.store))?;
-        let p = state::resolve(&all, id).map_err(|e| anyhow!(e))?;
-        if p.state != ProposalState::Kept || p.standing_id.is_none() {
-            bail!(
-                "{} is {}: only a kept proposal's record can be moved to another scope",
-                p.id,
-                p.state.name()
-            );
-        }
-        Ok(p.clone())
+    /// `prop`'s question in today's words, for one asked before a Keep wrote a
+    /// line of the owner's own file ([`shows_its_line`]): what it asks now.
+    pub(crate) async fn card_ask_anew(&self, prop: &CardProposal) -> Result<String> {
+        self.card_frame(|all| {
+            let mut next = state::resolve(all, &prop.id)
+                .map_err(|e| anyhow!(e))?
+                .clone();
+            next.question = card_question(&next.text, &next.scope, next.support);
+            let said = next.question.clone();
+            let open = next.state == ProposalState::Open;
+            let frame = open.then(|| state::record(&next)).transpose()?;
+            Ok((frame.into_iter().collect(), said))
+        })
+        .await
     }
 
-    /// Write `prop`'s answer: the proposal as `state` with the words kept (when
-    /// they were edited), the standing record's id and scope, and its row.
+    /// Write `prop`'s answer: for a keep, the line of the owner's own file
+    /// first, once the proposal is seen to be open still, under the one card
+    /// lock that holds to the end, so no other answer comes between; then the
+    /// proposal as `state` with the words kept (when they were edited) and the
+    /// scope they hold in, and its row. The change the line made is the row's.
     pub(crate) async fn card_settle(
         &self,
         prop: &CardProposal,
         option: &str,
-        kept: Option<(String, &StandingRecord)>,
+        kept: Option<Keep>,
         by: &str,
         via: &str,
-    ) -> Result<CardProposal> {
+    ) -> Result<(CardProposal, Option<u32>)> {
         let episodes: Vec<String> = prop.sources.iter().map(|s| s.episode.clone()).collect();
         let answered_ms = theseus_protocol::now_unix_ms();
-        let next = self
+        let (next, change) = self
             .card_frame(|all| {
                 // The proposal as it stands now, not as the caller read it
                 // (theseus-kxb8d): between that read and here the DM post may
@@ -151,17 +163,25 @@ impl Core {
                         fresh.state.name()
                     );
                 }
+                let change = match &kept {
+                    Some(k) => {
+                        let asked = format!("card:{}", prop.id);
+                        self.add_own_line(&k.line, &asked, by, via)
+                            .map_err(|e| anyhow!(e))?
+                            .0
+                    }
+                    None => None,
+                };
                 let mut next = fresh.clone();
                 next.answered_ms = Some(answered_ms);
                 next.answered_by = Some("owner".into());
                 match kept {
-                    Some((text, record)) => {
-                        if text != next.text {
-                            next.kept_text = Some(text);
+                    Some(k) => {
+                        if k.text != next.text {
+                            next.kept_text = Some(k.text);
                         }
                         // The scope it holds in: the owner's, when he named one.
-                        next.scope = record.scope.clone();
-                        next.standing_id = Some(record.id.clone());
+                        next.scope = k.scope;
                         next.state = ProposalState::Kept;
                     }
                     None => next.state = ProposalState::Declined,
@@ -172,11 +192,11 @@ impl Core {
                     by,
                     via,
                     episodes: &episodes,
-                    standing_id: next.standing_id.as_deref(),
+                    change,
                 };
                 let mut frame = vec![state::record(&next)?, crate::fact::row(&f, None, None)?];
                 frame.extend(self.obs_moves(prop, option)?);
-                Ok((frame, next))
+                Ok((frame, (next, change)))
             })
             .await?;
         self.rec(None).announce(&CardAnswered {
@@ -185,24 +205,18 @@ impl Core {
             by,
             via,
             episodes: &episodes,
-            standing_id: next.standing_id.as_deref(),
+            change,
         });
-        Ok(next)
+        Ok((next, change))
     }
 
     /// The records that move the observations `prop` rests on once it is
     /// answered with `option` (theseus-6f8t0): they were `used` when it was
-    /// made, and stay so for an add that was kept or edited and a record that
-    /// was edited or ended; a Not this, an expiry and a Keep of a Stale
-    /// question set them aside (`dropped`), so none is asked again.
+    /// made, and stay so for one that was kept or edited; a Not this and an
+    /// expiry set them aside (`dropped`), so none is asked again.
     fn obs_moves(&self, prop: &CardProposal, option: &str) -> Result<Vec<NewRecord>> {
-        let keeps = match (prop.ask, option) {
-            (CardAsk::Stale, "keep") => false,
-            (_, "keep" | "edit" | "end" | "scope") => true,
-            _ => false,
-        };
         let mut out = Vec::new();
-        if keeps {
+        if matches!(option, "keep" | "edit") {
             return Ok(out);
         }
         for id in &prop.observations {
@@ -232,14 +246,15 @@ impl Core {
     }
 
     /// Open proposals past their expiry become "Not this" (by `expiry`), each
-    /// with its row, in one frame. How many.
+    /// with its row, in one frame; and so does an old question about a standing
+    /// record, whose subject is retired. How many.
     pub(crate) async fn card_expire(&self, now: u64) -> Result<usize> {
         // Read and written under the one card lock (theseus-kxb8d): expiry and
         // an answer landing together used to revert each other.
         let expired: Vec<(String, Vec<String>)> = self
             .card_frame(|all| {
                 let due: Vec<&CardProposal> = state::in_state(all, ProposalState::Open)
-                    .filter(|p| p.expires_ms <= now)
+                    .filter(|p| p.expires_ms <= now || p.ask == CardAsk::Stale)
                     .collect();
                 if due.is_empty() {
                     return Ok((Vec::new(), Vec::new()));
@@ -257,7 +272,7 @@ impl Core {
                         by: "expiry",
                         via: "clock",
                         episodes: e,
-                        standing_id: None,
+                        change: None,
                     })
                     .collect();
                 let mut frame = Vec::new();
@@ -289,7 +304,7 @@ impl Core {
                 by: "expiry",
                 via: "clock",
                 episodes,
-                standing_id: None,
+                change: None,
             });
         }
         Ok(expired.len())

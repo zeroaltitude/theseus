@@ -56,7 +56,7 @@ fn point(t: &mut toml::Table, model: &FakeModel) {
     j.insert("api_base".into(), jev.base().into());
     j.insert("stop_nudge".into(), false.into());
     let packs = table(j, "packs");
-    for p in ["classify.v6", "route.v24", "directive.v3"] {
+    for p in ["classify.v6", "route.v24"] {
         table(packs, p).insert("rung".into(), "off".into());
     }
     table(t, "model").insert("api_base".into(), model.base.clone().into());

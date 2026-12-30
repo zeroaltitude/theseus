@@ -64,7 +64,8 @@ pub struct CardAnswered<'a> {
     pub via: &'a str,
     /// The episodes the proposal rests on.
     pub episodes: &'a [String],
-    pub standing_id: Option<&'a str>,
+    /// The change of the owner's own instruction file a keep made, by its number.
+    pub change: Option<u32>,
 }
 
 impl Fact for CardAnswered<'_> {
@@ -72,7 +73,7 @@ impl Fact for CardAnswered<'_> {
 
     fn row(&self) -> Value {
         json!({"id": self.id, "option": self.option, "by": self.by, "via": self.via,
-               "episodes": self.episodes, "standing": self.standing_id})
+               "episodes": self.episodes, "change": self.change})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
@@ -101,8 +102,8 @@ pub struct CardObserved<'a> {
     /// Observations the model returned, and those kept.
     pub returned: u32,
     pub kept: u32,
-    /// Those that restated a live standing record: each wrote no
-    /// observation and counted as said again.
+    /// Those that say a line of the owner's own instruction file again: each
+    /// wrote no observation.
     pub restated: u32,
 }
 
