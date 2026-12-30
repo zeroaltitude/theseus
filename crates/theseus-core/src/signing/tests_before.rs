@@ -92,6 +92,24 @@ fn a_read_that_says_nothing_never_clears_the_look() {
     assert!(why.is_none() && live.len() == 1);
 }
 
+/// The daemon started as `theseusd`, with no arguments, does not take itself for a job of before; another process
+/// that reads so still may be one.
+#[test]
+fn the_daemon_by_its_bare_name_is_no_job_of_before() {
+    let (dir, spool) = spool();
+    let other = StandIn::of(dir.path(), &spool);
+    let bare = |pid: u32| {
+        move |p: u32, f: &str| match p == pid && f == "cmdline" {
+            true => Read::Bytes(b"theseusd\0".to_vec()),
+            false => proc_read::read(p, f),
+        }
+    };
+    let (live, why) = survey(&spool, u64::MAX, &bare(std::process::id()));
+    assert!(why.is_none() && live.len() == 1, "{why:?}");
+    let (live, why) = survey(&spool, u64::MAX, &bare(other.0.id()));
+    assert!(live.is_empty() && why.is_some());
+}
+
 /// A wrapper whose command line spells the spool another way is found by its job, which the spool's records name,
 /// whatever they hold: a marker a full disk left empty was passed over, and the wrapper with it. One that then does
 /// not read whole is said, as any other.
@@ -192,6 +210,8 @@ fn only_the_front_of_a_wrappers_command_line_may_be_one() {
         assert!(of.may_be_cut(cut.as_bytes()), "{cut:?}");
     }
     for not in [
+        // The owner's client, started with no arguments.
+        "theseus\0",
         "sh\0",
         "/opt/chrome --type=zygote",
         "sshd: me@pts/0",

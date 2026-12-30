@@ -200,7 +200,8 @@ impl Ours<'_> {
         let mode = job::WRAPPER_MODE.as_bytes();
         let own = match args[..] {
             [] => return b"theseusd".starts_with(cut),
-            [name] => return b"theseusd".starts_with(name) && mode.starts_with(cut),
+            // A name a NUL ends is whole: `theseus` alone is the owner's client, not a front of `theseusd`.
+            [name] => return name == b"theseusd" && mode.starts_with(cut),
             [_, m, ref own @ ..] if m == mode => own,
             _ => return false,
         };
@@ -262,7 +263,12 @@ fn survey(spool: &Spool, since: u64, look: Look) -> (Vec<Live>, Option<String>) 
         },
         Err(e) => return (Vec::new(), Some(failed(e))),
     };
+    let me = std::process::id();
     let see = |pid: u32| {
+        // The daemon is no job of its own, and started by its bare name it reads as the front of a wrapper's.
+        if pid == me {
+            return None;
+        }
         let mut left = LOOKS;
         loop {
             match told(pid, &of, since, look) {
