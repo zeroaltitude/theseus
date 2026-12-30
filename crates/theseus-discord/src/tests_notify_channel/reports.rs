@@ -12,7 +12,7 @@ use crate::tests_gateway::missed::killed;
 use crate::tests_gateway::CY;
 use crate::tests_task_threads::{model, start, ASK, REEF};
 
-fn post(r: &Rig, channel: Option<u64>, body: Value) {
+pub(super) fn post(r: &Rig, channel: Option<u64>, body: Value) {
     let target = match channel {
         None => format!("discord:dm:{ANA}"),
         Some(c) => format!("discord:channel:{c}"),
@@ -21,7 +21,7 @@ fn post(r: &Rig, channel: Option<u64>, body: Value) {
 }
 
 /// A report as the core writes it; `informs`: with the mark of one that asks nothing.
-fn report(title: &str, outcome: &str, informs: bool) -> Value {
+pub(super) fn report(title: &str, outcome: &str, informs: bool) -> Value {
     let mut b = json!({"kind": "report", "task": format!("ses_{title}"), "short": "abc123", "title": title,
         "execution_id": format!("exe_{title}"), "outcome": outcome, "text": format!("words of {title}"),
         "spent_usd": 0.1, "limit_usd": 1.0, "turns": 1, "elapsed_ms": 5});
@@ -32,14 +32,14 @@ fn report(title: &str, outcome: &str, informs: bool) -> Value {
 }
 
 /// `#lab` is the notify channel, on `guild`.
-async fn lab_rig(guild: Guild) -> Rig {
+pub(super) async fn lab_rig(guild: Guild) -> Rig {
     let r = rig_with(guild, &bindings(true, "notify = true\n"), |_| {}).await;
     connected(&r, 1).await;
     r
 }
 
 /// The bot knows itself, for the `n`th time: before that nothing is shown to be his alone.
-async fn connected(r: &Rig, n: usize) {
+pub(super) async fn connected(r: &Rig, n: usize) {
     until(r, "the connection is up", || {
         r.ledger("discord.ready").len() >= n
     })
@@ -47,7 +47,7 @@ async fn connected(r: &Rig, n: usize) {
 }
 
 /// `#lab` seen by ana and the bot alone.
-fn closed_lab() -> Guild {
+pub(super) fn closed_lab() -> Guild {
     let mut g = guild(false);
     let lab = g.channels.iter_mut().find(|c| c.id == LAB).unwrap();
     lab.overwrites.retain(|o| o.id != BEN && o.id != CY);
@@ -55,7 +55,7 @@ fn closed_lab() -> Guild {
 }
 
 /// `user` may view `#lab` or not; no event tells the bot.
-fn lets_in(r: &Rig, user: u64, yes: bool) {
+pub(super) fn lets_in(r: &Rig, user: u64, yes: bool) {
     let allow = if yes { 1024 } else { 0 };
     assert!(r.fake.put_overwrite(
         LAB,
@@ -68,7 +68,7 @@ fn lets_in(r: &Rig, user: u64, yes: bool) {
     ));
 }
 
-fn seen(r: &Rig, method: &str, outcome: &str) -> Vec<Seen> {
+pub(super) fn seen(r: &Rig, method: &str, outcome: &str) -> Vec<Seen> {
     let all = r.fake.seen().into_iter();
     all.filter(|s| s.method == method && s.outcome == outcome)
         .collect()
@@ -150,7 +150,7 @@ async fn a_report_goes_only_where_he_alone_is_shown_to_read() {
 }
 
 /// The report's delivery is on the record, which is what a reply and a start go by: a kill before that sends it again.
-async fn settled(r: &Rig) {
+pub(super) async fn settled(r: &Rig) {
     let done = |a: &theseus_kernel::Action| {
         theseus_core::outbox::kind_of(a) == "report"
             && a.state == theseus_kernel::ActionState::Succeeded
@@ -161,7 +161,7 @@ async fn settled(r: &Rig) {
     .await;
 }
 
-async fn restarted(
+pub(super) async fn restarted(
     r: Rig,
     lab: &str,
     notify: &str,
@@ -249,7 +249,7 @@ async fn a_refused_report_is_in_his_dm_once() {
     r.stop();
 }
 
-fn typed<'a>(user: (u64, &'static str), channel: u64, content: &'a str) -> Typed<'a> {
+pub(super) fn typed<'a>(user: (u64, &'static str), channel: u64, content: &'a str) -> Typed<'a> {
     Typed {
         user: user.0,
         name: user.1,
@@ -260,7 +260,7 @@ fn typed<'a>(user: (u64, &'static str), channel: u64, content: &'a str) -> Typed
 }
 
 /// Everything the conversation of ana's DM holds, as the store has it.
-fn dm_holds(r: &Rig, words: &str) -> bool {
+pub(super) fn dm_holds(r: &Rig, words: &str) -> bool {
     let s = r.core.outbox.place_session(&format!("dm:{ANA}"));
     let nodes = r.core.store.transcript(&s.unwrap().unwrap()).unwrap();
     let has = |n: &theseus_core::node::Node| serde_json::to_string(n).unwrap().contains(words);
@@ -268,7 +268,12 @@ fn dm_holds(r: &Rig, words: &str) -> bool {
 }
 
 /// A task started in his DM, whose report is in the notify channel: that message's id.
-async fn reported(guild: Guild, binds: &str, name: &str, parent: &[&str]) -> (Rig, u64, String) {
+pub(super) async fn reported(
+    guild: Guild,
+    binds: &str,
+    name: &str,
+    parent: &[&str],
+) -> (Rig, u64, String) {
     let mut script = vec![start(&[REEF]), Scripted::text("Started.")];
     script.extend(parent.iter().map(|t| Scripted::text(t)));
     let r = rig_in(

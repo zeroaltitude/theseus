@@ -23,8 +23,8 @@
 //!   in: who may speak, what addresses Theseus, and a bot's limit are asked
 //!   there. Messages one person wrote one after another are one turn
 //!   ([`PlaceMsg::Missed`]).
-//! - **In the announcement channel** (`notify_channel.rs`), which is no conversation, only his replies to a task's
-//!   message that was moved there are run ([`Shared::moved_report`]); nothing else written there is answered late. Its
+//! - **In the announcement channel** (`notify_channel.rs`), which is no conversation, only his replies are
+//!   run, for one may be to a task's report that was moved there (`task_moved.rs`); nothing else written there is answered late. Its
 //!   route is known some time after the connection, and it is read then.
 //! - **With a bound**: none older than [`MOST_MS`], and the last [`MOST`] in a
 //!   place. What is left out is said there ([`cut_words`]).
@@ -858,7 +858,7 @@ impl Shared {
         }
         let notify = self.task_posts.notify.is_it(channel);
         if notify {
-            for id in theseus_store::blocking(|| self.not_to_a_task(&all)) {
+            for id in self.no_reply_of_his(&all) {
                 all.remove(&id);
                 drop(self.claim(channel, id, Some(at.1)));
             }
@@ -914,14 +914,11 @@ impl Shared {
         }
     }
 
-    /// Those of `all`, missed in the announcement channel, that are no reply of his to a task's message moved there.
-    fn not_to_a_task(&self, all: &BTreeMap<u64, (Message, bool)>) -> Vec<u64> {
-        let to_a_task = |m: &Message| {
-            let answered = self.answers_here(m)?;
-            self.moved_report(m.channel_id.get(), answered)
-        };
+    /// Those of `all`, missed in the announcement channel, that are no reply of his. One that is may be to a task's
+    /// message, which its place finds out (`task_moved.rs`): it is never dropped because that could not be read here.
+    fn no_reply_of_his(&self, all: &BTreeMap<u64, (Message, bool)>) -> Vec<u64> {
         (all.iter())
-            .filter(|(_, (m, missed))| *missed && to_a_task(m).is_none())
+            .filter(|(_, (m, missed))| *missed && self.answers_here(m).is_none())
             .map(|(id, _)| *id)
             .collect()
     }
@@ -1007,7 +1004,7 @@ impl Group {
         let reply = i.reply_turn.is_some()
             || i.reply_unheld.is_some()
             || i.task.is_some()
-            || i.answers.is_some();
+            || (i.answers).is_some_and(|m| s.is_to_a_moved_report(i.channel.get(), m));
         let open = words && !i.bot && !reply;
         let written = written.filter(|_| words);
         if let Some(g) = groups.last_mut() {
