@@ -738,8 +738,8 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
     (
         "toolrun/job.rs",
         "launch_noted",
-        2,
-        "`before_a_message`; 400 ms (`call_groups/hint.rs`)",
+        3,
+        "`before_a_message`; `stop_if_told`; 400 ms (`call_groups/hint.rs`)",
     ),
     (
         "toolrun/job.rs",
@@ -756,7 +756,7 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
     (
         "toolrun/job.rs",
         "launch",
-        3,
+        2,
         "`launch_noted` and `run_steps` wait for it `before_a_message`",
     ),
     (
@@ -765,12 +765,13 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
         2,
         "`launch_noted` and `run_steps` wait for it `before_a_message`",
     ),
+    ("toolrun/job.rs", "stop_if_told", 1, "`stop_launched`"),
     ("toolrun/job.rs", "stop_launched", 1, "a stop's grace"),
     (
         "toolrun/steps.rs",
         "run_steps",
-        3,
-        "a step gives way as a job does; 2 s for a wrapper's exit",
+        4,
+        "`stop_if_told`; a step gives way as a job does; 2 s for a wrapper's exit",
     ),
     ("toolrun/steps.rs", "hold_step", 1, "`hold`"),
     ("toolrun/reversible.rs", "decided_or_walled", 1, "`decided`"),
