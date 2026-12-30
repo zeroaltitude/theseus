@@ -2,6 +2,8 @@
 //! proposal (`tools.rs`) and an undo (`undo.rs`) come here and nowhere else, so
 //! an undo is held to everything a proposal is.
 
+use std::path::PathBuf;
+
 use serde_json::{json, Value};
 use theseus_kernel::Proposal;
 
@@ -10,6 +12,7 @@ use crate::config_change::proof_seam::Needs;
 use crate::config_change::shown;
 use crate::config_change::undo::Undoes;
 use crate::config_change::write::{self, Kept};
+use crate::project_context::own_file::Whose;
 use crate::rpc::Core;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -54,14 +57,19 @@ pub fn refusal(core: &Core, named: &Named, before: &str, after: &str) -> Option<
 /// `named`: it is a context file and `before` is not its accepted version
 /// (`held::base_refusal`). Asked at the proposal (and an undo's) and again at
 /// the yes.
-pub fn held_base(core: &Core, named: &Named, before: &str) -> Option<String> {
-    crate::project_context::held::base_refusal(
-        &core.cfg,
-        &core.store,
-        &core.runner.context_files,
-        &named.path,
-        before,
-    )
+///
+/// The owner's own instruction file is held to the same rule. `as_these` is
+/// what the file is carried as (`Core::carried_as`), read once by the caller:
+/// the yes accepts the text for exactly what is checked here.
+pub fn held_base(core: &Core, as_these: &[(PathBuf, Whose)], before: &str) -> Option<String> {
+    use crate::project_context::held;
+    let (cfg, store, files) = (&core.cfg, &core.store, &core.runner.context_files);
+    let (own, named): (Vec<_>, Vec<_>) = as_these.iter().partition(|(_, w)| *w == Whose::Own);
+    let named: Vec<PathBuf> = named.into_iter().map(|(p, _)| p.clone()).collect();
+    (!own.is_empty())
+        .then(|| held::own_base_refusal(cfg, store, files, before))
+        .flatten()
+        .or_else(|| held::base_refusal(store, files, &named, before))
 }
 
 /// Build the card, keep the two texts for it, and ask the owner.
@@ -75,7 +83,7 @@ pub fn put_file(
     if let Some(why) = refusal(core, a.named, a.before, a.after) {
         return Err(why);
     }
-    if let Some(why) = held_base(core, a.named, a.before) {
+    if let Some(why) = held_base(core, &core.carried_as(&a.named.path), a.before) {
         return Err(why);
     }
     let w = &rt.config_change;
@@ -96,6 +104,7 @@ pub fn put_file(
         reason: a.reason,
         preface: a.undoes.as_ref().map(|(_, p)| p.as_str()),
         undoing: a.undoes.as_ref().map(|(u, _)| u.number),
+        own: a.named.is_own(),
     });
     let kept = |kind, text: &str| {
         write::keep_text(&w.state, kind, text)
@@ -113,12 +122,14 @@ pub fn put_file(
                 diff.added,
                 diff.removed,
                 a.undoes.as_ref().map(|(u, _)| u.number),
+                a.named.is_own(),
             ),
             "kind": KIND,
             "whole": true,
             "file": {
                 "path": path, "who": who, "before": facts(&before), "after": facts(&after),
                 "added": diff.added, "removed": diff.removed, "shown_whole": whole,
+                "own": a.named.is_own(),
             },
             "base_sha256": base_sha,
             "candidate_sha256": new_sha,
@@ -138,9 +149,14 @@ pub fn put_file(
         resource: Some("prompt-file".into()),
         policy_context: json!({}),
     };
+    let reply = match a.named.is_own() {
+        true => " (a reply to the card itself that says yes is one)",
+        false => "",
+    };
     let said = format!(
-        "Asked the owner:\n{question}Nothing changes until they say yes, from a private place; \
-         the daemon then writes the file itself. If they decline, or do not answer in time, \
+        "Asked the owner:\n{question}Nothing changes until they say yes on the card, from a \
+         private place; the daemon then writes the file itself, and that yes accepts it too. What \
+         they write to you in the conversation is no yes{reply}. If they decline, or do not answer in time, \
          nothing is written.\n{}\n{}",
         crate::config_change::waiting::FILE_CHECKED,
         crate::config_change::waiting::waiting(tc)

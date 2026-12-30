@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::history::FileEntry;
 use super::put::{put_file, Ask};
-use super::{read_text, resolve};
+use super::{resolve, text_of};
 use crate::config_change::history::Entry;
 use crate::config_change::undo::{Since, Undoes};
 use crate::config_copy::sha256;
@@ -36,7 +36,7 @@ pub fn run(
             crate::config_change::write::KEEP
         )
     })?;
-    let now = read_text(&named.path).map_err(|why| format!("{}: {why}", f.path))?;
+    let now = text_of(&named).map_err(|why| format!("{}: {why}", f.path))?;
     if now == before {
         return Err(format!(
             "there is nothing to undo: the file already says what it said before change #{n}"

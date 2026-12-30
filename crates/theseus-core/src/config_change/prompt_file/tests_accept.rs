@@ -21,6 +21,13 @@ const RULES: &str = "# Everywhere\n\n- Answer in plain words.\n- Never write in 
 /// The rig, the absence of the owner's own file accepted, and then `text`
 /// written there by hand.
 fn by_hand(text: &str) -> Files {
+    let f = absent();
+    std::fs::write(own(&f).path, text).unwrap();
+    f
+}
+
+/// The rig, the absence of the owner's own file accepted.
+pub(super) fn absent() -> Files {
     let f = files();
     let owner = Answerer {
         label: "cli".into(),
@@ -30,16 +37,15 @@ fn by_hand(text: &str) -> Files {
     };
     let none = f.r.core.own_file_accept("", owner);
     assert!(none.unwrap().kept, "absence is accepted");
-    std::fs::write(own(&f).path, text).unwrap();
     f
 }
 
-fn own(f: &Files) -> Look {
+pub(super) fn own(f: &Files) -> Look {
     let core = &f.r.core;
     Look::of(&core.cfg, &core.store, &core.runner.context_files)
 }
 
-fn seq(f: &Files) -> Option<u64> {
+pub(super) fn seq(f: &Files) -> Option<u64> {
     match own(f).accepted {
         Accepted::Some(n) => Some(n.seq),
         _ => None,
@@ -52,7 +58,7 @@ fn on_disk() -> Value {
 
 /// The owner's reply in his DM, as the binding sends it: to the card itself
 /// (`on_card`), or to a header that names several.
-async fn replies(
+pub(super) async fn replies(
     f: &Files,
     q: &ConfirmRequest,
     words: &str,

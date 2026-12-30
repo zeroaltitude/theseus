@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
 use super::put::{put_file, Ask};
-use super::{named, read_text, resolve, Named, PROPOSE, READ};
+use super::{named, own_path, resolve, text_of, Named, PROPOSE, READ};
 use crate::config_change::{card, shown, wall};
 use crate::rpc::Core;
 use crate::toolrun::{ToolRuntime, TurnCtx};
@@ -37,28 +37,47 @@ struct ProposeInput {
     text: Option<String>,
     #[serde(default)]
     replace: Option<Vec<Replace>>,
+    /// Lines for the end of the file.
+    #[serde(default)]
+    add: Option<String>,
     /// What lies on disk, put to the owner for his accept (`accept.rs`).
     #[serde(default)]
     on_disk: bool,
     reason: String,
 }
 
-/// The text the file would become: the whole text the model gave, or the file
-/// as it is with each replacement made where its old text is found exactly
+/// `current` with `lines` after its last line, each on a line of its own.
+fn added(current: &str, lines: &str) -> Result<String, String> {
+    let lines = lines.trim_matches('\n');
+    if lines.trim().is_empty() {
+        return Err("`add` has no text to put at the end of the file".into());
+    }
+    let gap = match current.is_empty() || current.ends_with('\n') {
+        true => "",
+        false => "\n",
+    };
+    Ok(format!("{current}{gap}{lines}\n"))
+}
+
+/// The text the file would become: the whole text the model gave, the file
+/// with lines added at its end, or the file as it is with each replacement made where its old text is found exactly
 /// once. The replacements are all found in the text as it is now, and none may
 /// touch another.
 fn new_text(current: &str, i: &ProposeInput) -> Result<String, String> {
-    let replace = match (&i.text, &i.replace) {
-        (Some(t), None) => return Ok(t.clone()),
-        (None, Some(r)) if !r.is_empty() && r.len() <= MAX_REPLACEMENTS => r,
-        (None, Some(_)) => {
+    let replace = match (&i.text, &i.replace, &i.add) {
+        (Some(t), None, None) => return Ok(t.clone()),
+        (None, None, Some(l)) => return added(current, l),
+        (None, Some(r), None) if !r.is_empty() && r.len() <= MAX_REPLACEMENTS => r,
+        (None, Some(_), None) => {
             return Err(format!(
                 "give between 1 and {MAX_REPLACEMENTS} replacements"
             ));
         }
-        _ => {
-            return Err("give either `text` (the whole new text) or `replace`, and not both".into())
-        }
+        _ => return Err(
+            "give either `text` (the whole new text), `replace` or `add` (lines for the end), and \
+                 one of them alone"
+                .into(),
+        ),
     };
     let mut spans: Vec<(usize, usize, &str)> = Vec::new();
     for (n, r) in replace.iter().enumerate() {
@@ -103,7 +122,7 @@ fn core_of(rt: &ToolRuntime) -> Result<Arc<Core>, String> {
 /// The file named, resolved and read.
 fn target(core: &Core, given: &str) -> Result<(Named, String), String> {
     let named = resolve(core, given)?;
-    let text = read_text(&named.path).map_err(|e| format!("{given}: {e}"))?;
+    let text = text_of(&named).map_err(|e| format!("{given}: {e}"))?;
     Ok((named, text))
 }
 
@@ -128,20 +147,20 @@ pub fn propose(
     }
     let core = core_of(rt)?;
     if i.on_disk {
-        if i.text.is_some() || i.replace.is_some() {
+        if i.text.is_some() || i.replace.is_some() || i.add.is_some() {
             return Err(
-                "`on_disk` accepts the file as it is on disk: give no `text` and no \
-                        `replace` with it"
+                "`on_disk` accepts the file as it is on disk: give no `text`, \
+                        `replace` or `add` with it"
                     .into(),
             );
         }
         return super::accept::put(rt, tc, &core, correlation_id, i.file.as_deref(), &reason);
     }
-    let file = i
-        .file
-        .as_deref()
-        .ok_or("name the file to change by its path, as `config.read_file` lists it")?;
-    let (named, before) = target(&core, file)?;
+    let file = match i.file.as_deref().map(str::trim) {
+        Some(f) if !f.is_empty() => f.to_string(),
+        _ => own_path(&core.cfg).display().to_string(),
+    };
+    let (named, before) = target(&core, &file)?;
     let after = new_text(&before, &i)?;
     let ask = Ask {
         named: &named,
@@ -187,22 +206,25 @@ pub fn read(rt: &ToolRuntime, tc: &TurnCtx<'_>, input: &Value) -> Result<(String
 /// The files the settings name as prompt text that a change can reach.
 fn list(core: &Core) -> (String, Value) {
     let mut out = String::from(
-        "The files the settings name as prompt text, each of which `config.propose_file` can change:\n",
+        "The files carried as prompt text, each of which `config.propose_file` can change:\n",
     );
     let mut n = 0;
     for f in named(core) {
         let Ok(shown) = resolve(core, &f.path.display().to_string()) else {
             continue;
         };
-        let Ok(text) = read_text(&shown.path) else {
+        let Ok(text) = text_of(&shown) else {
             continue;
         };
         n += 1;
+        let size = match shown.is_own() && text.is_empty() {
+            true => "nothing in it yet; a change makes it".to_string(),
+            false => shown::facts(&text).words(),
+        };
         out.push_str(&format!(
-            "- {} ({}): {}\n",
+            "- {} ({}): {size}\n",
             shown.path.display(),
             shown.words(),
-            shown::facts(&text).words()
         ));
     }
     if n == 0 {
@@ -220,35 +242,40 @@ impl Tool for Propose {
     }
 
     fn description(&self) -> &str {
-        "Propose a change to one of the files the settings name as Theseus's own prompt text (a \
-         context file, or a persona's file), on the owner's word. Give the file's path as \
-         `config.read_file` lists it, and EITHER the whole new `text` OR `replace`, a list of \
-         exact replacements, each an `old` text that is found exactly once in the file as it is \
-         now and the `new` text for it (prefer replacements for a long file: never retype a long \
-         file). OR `on_disk`: the owner, or somebody at his machine, changed an instruction file \
-         by hand, and Theseus carries the version he last accepted until he accepts the new one. \
-         When he says, in any words, that his new AGENTS.md (or a context file) is accepted, or \
-         asks to see or accept it, call this with `on_disk` true: a card shows him the text on \
-         disk, and his answer on the card accepts it, on his phone too. Without `file` it is his \
-         own instruction file, the AGENTS.md in Theseus's state directory, which holds the rules \
-         about him and every place; a repository's own AGENTS.md is changed as any file of that \
-         repository is, and committed. Give a one-line reason in the owner's words. Theseus builds the difference \
-         itself and shows the owner one card with the file's size and fingerprint before and \
-         after, the changed lines, and a way to read the whole text; only their yes changes \
-         anything, and the daemon writes the file itself. It never makes a \
-         file or names a new path. Offered only to the owner, in a private place."
+        "Propose a change to one of the files Theseus carries as its own prompt text (the owner's own \
+         instruction file, a context file, a persona's file), on the owner's word. The owner's own \
+         instruction file is the AGENTS.md in Theseus's state directory: it holds his rules for every \
+         place, and goes into every conversation, task and persona. When he gives a rule about \
+         himself, or one that is to hold everywhere from now on (\"always do X\", \"never write in my \
+         name\"), propose it there: leave out `file` and give the new line, in his words and short, as \
+         `add`. A rule about one repository belongs in that repository's own AGENTS.md, an ordinary \
+         edit and commit, never here; what he asks for this once is no rule. Any other file is named \
+         by its path as `config.read_file` lists it. Give ONE of: `add`, lines put at the end; \
+         `replace`, a list of exact replacements, each an `old` text that is found exactly once in the \
+         file as it is now and the `new` text for it (prefer it to change or drop a rule, and for a \
+         long file: never retype a long file); `text`, the whole new text; or `on_disk`: the owner, or \
+         somebody at his machine, changed an instruction file by hand, and Theseus carries the version \
+         he last accepted until he accepts the new one. When he says, in any words, that his new \
+         AGENTS.md (or a context file) is accepted, or asks to see or accept it, call this with \
+         `on_disk` true (without `file` for his own): a card shows him the text on disk. Give a \
+         one-line reason in the owner's words. Theseus builds the difference itself and shows the owner \
+         one card with the changed lines and a way to read the whole text; only their yes on the card \
+         changes or accepts anything, on his phone too, and the daemon writes the file itself. It never \
+         makes a file but the owner's own, and never names a new path. Offered only to the owner, in a \
+         private place."
     }
 
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "file": {"type": "string", "description": "The file's absolute path, as `config.read_file` lists it. With `on_disk`: a context file's path; leave it out for the owner's own AGENTS.md."},
-                "on_disk": {"type": "boolean", "description": "Put the file as it is on disk now to the owner, for him to accept. Instead of `text` and `replace`."},
-                "text": {"type": "string", "description": "The whole new text of the file. Instead of `replace`."},
+                "file": {"type": "string", "description": "The file's absolute path, as `config.read_file` lists it. Leave it out for the owner's own AGENTS.md."},
+                "on_disk": {"type": "boolean", "description": "Put the file as it is on disk now to the owner, for him to accept."},
+                "add": {"type": "string", "description": "Lines to put at the end of the file: a new rule, in the owner's words."},
+                "text": {"type": "string", "description": "The whole new text of the file."},
                 "replace": {
                     "type": "array",
-                    "description": "Exact replacements, at most 40, each found once in the file as it is now. Instead of `text`.",
+                    "description": "Exact replacements, at most 40, each found once in the file as it is now.",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -286,7 +313,7 @@ impl Tool for Propose {
             (true, Some(f)) => format!("ask the owner to accept {f} as it is on disk"),
             (true, None) => "ask the owner to accept his own AGENTS.md as it is on disk".into(),
             (false, Some(f)) => format!("propose changing the prompt file {f}"),
-            (false, None) => "propose changing a prompt file".into(),
+            (false, None) => "propose changing the owner's own AGENTS.md".into(),
         };
         Ok(Plan {
             summary,
@@ -304,7 +331,8 @@ impl Tool for Read {
     }
 
     fn description(&self) -> &str {
-        "Read one of the files the settings name as Theseus's own prompt text, whole and exactly, \
+        "Read one of the files Theseus carries as its own prompt text (the owner's own AGENTS.md, a \
+         context file, a persona's file), whole and exactly, \
          so a change to it can be proposed with exact replacements; with no `file`, list the \
          files that can be changed. Changes nothing. Offered only to the owner, in a private \
          place."
@@ -356,6 +384,7 @@ mod tests {
                 old: old.into(),
                 new: new.into(),
             }]),
+            add: None,
             on_disk: false,
             reason: "r".into(),
         }

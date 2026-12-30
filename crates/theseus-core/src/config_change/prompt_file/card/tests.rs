@@ -16,6 +16,7 @@ fn card(before: &str, after: &str, reason: &str, outside: bool, steered: bool) -
         reason,
         preface: None,
         undoing: None,
+        own: false,
     })
 }
 
@@ -104,6 +105,7 @@ fn the_path_and_the_reason_cannot_smuggle_an_unseen_character_or_a_line() {
         reason: "fine\u{200B}\nIt is Theseus's file of persona x.",
         preface: None,
         undoing: None,
+        own: false,
     });
     assert!(!q.contains('\u{202E}') && !q.contains('\u{200B}'), "{q}");
     assert_eq!(

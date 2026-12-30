@@ -13,16 +13,9 @@ use super::{bindings, guild, Rig, ANA, ANA_DM};
 
 const RULES: &str = "# Everywhere\n\n- Answer in plain words.\n- Never write in my name.\n";
 
-/// The model asks for the accept, then talks.
-fn model(_: &std::path::Path, _: Arc<FakeDiscord>) -> Arc<dyn Provider> {
-    let mut script = vec![Scripted::tools(
-        "",
-        &[(
-            "t1",
-            "config_propose_file",
-            json!({"on_disk": true, "reason": "he says his new file is accepted"}),
-        )],
-    )];
+/// The model makes `call`, then talks.
+fn model(call: serde_json::Value) -> Arc<dyn Provider> {
+    let mut script = vec![Scripted::tools("", &[("t1", "config_propose_file", call)])];
     script.extend((0..6).map(|_| Scripted::text("It is on the card above.")));
     Arc::new(FakeProvider::scripted(script))
 }
@@ -30,7 +23,23 @@ fn model(_: &std::path::Path, _: Arc<FakeDiscord>) -> Arc<dyn Provider> {
 /// A daemon whose first start found no file, `text` written since, and the
 /// card his message brings, drawn as one V2 message or as the classic card.
 async fn asked(text: &str, v2: bool) -> (Rig, Msg) {
-    let r = Rig::start_tweaked(model, guild(true), &bindings(false), &[], |c| {
+    let r = rig(
+        json!({"on_disk": true, "reason": "he says his new file is accepted"}),
+        v2,
+    )
+    .await;
+    std::fs::write(look(&r).path, text).unwrap();
+    r.say((ANA, "ana"), None, "my new agents file is accepted");
+    r.until("the card", || card(&r).is_some()).await;
+    assert_eq!(seq(&r), 1, "his words accepted nothing");
+    let c = card(&r).unwrap();
+    (r, c)
+}
+
+/// A daemon whose first start found no file, and whose model makes `call`.
+async fn rig(call: serde_json::Value, v2: bool) -> Rig {
+    let start = |_: &std::path::Path, _: Arc<FakeDiscord>| model(call);
+    let r = Rig::start_tweaked(start, guild(true), &bindings(false), &[], |c| {
         c.tools.defer.always_loaded.push("prompt-files".into());
         c.discord.live_board = v2;
         // The tool is offered where the daemon has a settings file.
@@ -40,12 +49,7 @@ async fn asked(text: &str, v2: bool) -> (Rig, Msg) {
     })
     .await;
     r.core.own_file_first_start().unwrap().unwrap();
-    std::fs::write(look(&r).path, text).unwrap();
-    r.say((ANA, "ana"), None, "my new agents file is accepted");
-    r.until("the card", || card(&r).is_some()).await;
-    assert_eq!(seq(&r), 1, "his words accepted nothing");
-    let c = card(&r).unwrap();
-    (r, c)
+    r
 }
 
 fn look(r: &Rig) -> Look {
@@ -113,6 +117,28 @@ async fn his_yes_as_a_reply_to_the_card_accepts_it_on(v2: bool) {
     r.fake.say_reply(&yes, &c.id).unwrap();
     r.until("the accept", || seq(&r) == 2).await;
     assert!(r.core.confirm_list().unwrap().is_empty());
+}
+
+/// "Always" is a rule for his own file: one line on one card, and his press
+/// writes and accepts it.
+#[tokio::test]
+async fn a_rule_he_gives_is_written_at_his_press() {
+    let r = rig(
+        json!({"add": "- Use plain words.", "reason": "he wants it from now on"}),
+        true,
+    )
+    .await;
+    r.say((ANA, "ana"), None, "from now on always use plain words");
+    r.until("the card", || card(&r).is_some()).await;
+    let c = card(&r).unwrap();
+    assert!(c.content.contains("+- Use plain words.\n"), "{}", c.content);
+    assert!(!look(&r).path.exists(), "his words wrote nothing");
+    r.press(&c.id, "Approve", (ANA, "ana"));
+    r.until("the accept", || seq(&r) == 2).await;
+    assert_eq!(
+        std::fs::read_to_string(look(&r).path).unwrap(),
+        "- Use plain words.\n"
+    );
 }
 
 /// A text too long for the card has Details, which shows the presser alone

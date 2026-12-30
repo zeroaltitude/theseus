@@ -33,10 +33,11 @@ fn change(path: &str, reason: &str, before: &str, after: &str) -> (ConfirmReques
         reason,
         preface: None,
         undoing: None,
+        own: false,
     });
     let args = json!({
         "question": text, "kind": "prompt_file", "whole": true,
-        "settled": words::file(path, d.added, d.removed, None),
+        "settled": words::file(path, d.added, d.removed, None, false),
     });
     let req = ConfirmRequest {
         correlation_id: "act_0000feed".into(),

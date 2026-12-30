@@ -80,7 +80,7 @@ pub fn change(settings: &[Setting], undoing: Option<u32>) -> String {
 /// it adds and removes; for an undo of change `undoing`, what it puts back. The
 /// path is written out so no character in it can hide, and goes between
 /// backticks.
-pub fn file(path: &str, added: usize, removed: usize, undoing: Option<u32>) -> String {
+pub fn file(path: &str, added: usize, removed: usize, undoing: Option<u32>, own: bool) -> String {
     let path = super::shown::escape_line(path).0;
     let n = |k: usize, one, many| crate::narrative::count(k as u64, one, many);
     let lines = format!(
@@ -88,9 +88,13 @@ pub fn file(path: &str, added: usize, removed: usize, undoing: Option<u32>) -> S
         n(added, "line", "lines"),
         n(removed, "line", "lines")
     );
+    let which = match own {
+        true => "the owner's own instruction file",
+        false => "the prompt file",
+    };
     match undoing {
-        Some(n) => format!("undo change #{n}, putting back the prompt file `{path}` ({lines})"),
-        None => format!("change the prompt file `{path}` ({lines}); no restart"),
+        Some(n) => format!("undo change #{n}, putting back {which} `{path}` ({lines})"),
+        None => format!("change {which} `{path}` ({lines}); no restart"),
     }
 }
 

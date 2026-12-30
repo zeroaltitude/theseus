@@ -782,9 +782,12 @@ async fn a_context_accept_that_may_be_written_refuses_every_turn_and_says_so() {
         .store
         .retain_plain_frame(move |rows| rows.iter().any(|x| x.key.as_deref() == Some(&key)));
     let real = std::fs::canonicalize(&path).unwrap();
-    let said = h
-        .core
-        .held_written(&real, &format!("{LATER}\n"), "the owner", "cli");
+    let said = h.core.held_written(
+        &h.core.carried_as(&real),
+        &format!("{LATER}\n"),
+        "the owner",
+        "cli",
+    );
     assert_eq!(said, Some(crate::rpc::own_file::WRITTEN_UNCONFIRMED));
     assert!(said
         .unwrap()

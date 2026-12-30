@@ -78,7 +78,9 @@ fn file_words(core: &Core, args: &Value) -> Result<String, String> {
             shown::whole("carried now", &before),
         ));
     }
-    let now = match super::prompt_file::read_text(std::path::Path::new(path)) {
+    let now = match super::prompt_file::resolve(core, path)
+        .and_then(|n| super::prompt_file::text_of(&n))
+    {
         Ok(t) if sha256(&t) == sha("base_sha256") => "It has not changed since the card was made.",
         Ok(_) => "THE FILE HAS CHANGED since the card was made: a yes would write nothing.",
         Err(_) => "The file cannot be read now: a yes would write nothing.",
