@@ -27,6 +27,12 @@ impl Core {
         };
         // A hand is its own reconciler's, which asks AWS first (step 40).
         let ev = crate::aws::hands::overdue::Evidence(&ev);
+        // A call behind its turn runs in this process, however long.
+        let ev = crate::toolrun::behind::Evidence {
+            of: &ev,
+            store: &self.store,
+            board: Some(&self.tools.behind),
+        };
         match self.kernel.reconcile(&ev) {
             Ok(rep) => {
                 let changed = !rep.woke_due.is_empty()

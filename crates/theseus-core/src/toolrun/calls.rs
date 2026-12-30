@@ -10,6 +10,7 @@ use anyhow::Result;
 use serde_json::json;
 use theseus_tools::{Tool, ToolClass};
 
+use super::behind::{AFTER_ONE_BEHIND, A_MESSAGE_FIRST};
 use super::{
     parallel, Admitted, Batch, Call, CallOutcome, Gated, Ran, ResultNode, ToolRuntime, TurnCtx,
 };
@@ -88,8 +89,14 @@ impl ToolRuntime {
         // One id on two calls of one response: neither runs (issue 44). A result and a record name their call
         // by its response and that id, so which use a result answered could not be told.
         let repeated = repeated_ids(calls.iter().map(|c| c.call.id.as_str()));
+        let began = tokio::time::Instant::now();
         for (i, c) in calls.iter().enumerate() {
             let started = Instant::now();
+            // The gates themselves have kept a message waiting (build 314): the rest is not asked about.
+            if i > 0 && self.message_first(tc, began) {
+                ran.push(self.left_out(tc, (i, c.call), ran.len(), A_MESSAGE_FIRST)?);
+                continue;
+            }
             let answered = match self.admitted(tc, assistant_node, c, &repeated).await? {
                 Admitted::Answered(outcome) => outcome,
                 Admitted::Asks(_, g) if declined => {
@@ -121,24 +128,30 @@ impl ToolRuntime {
             let touch = parallel::Touch::of(tool.as_ref(), &calls[i].call.input, &g.plan);
             let verdict = open.admit(i, &touch);
             if !verdict.joins {
-                let (run, note) = (std::mem::take(&mut group), std::mem::take(&mut held));
-                self.run_group(tc, assistant_node, calls, (run, note), &mut next, &mut ran)
+                let run = (std::mem::take(&mut group), std::mem::take(&mut held));
+                self.group_in_turn(tc, assistant_node, (calls, began), run, &mut next, &mut ran)
                     .await?;
             }
             group.push((i, tool, g));
             held.push(verdict.held);
         }
-        self.run_group(
+        let last = (group, held);
+        self.group_in_turn(
             tc,
             assistant_node,
-            calls,
-            (group, held),
+            (calls, began),
+            last,
             &mut next,
             &mut ran,
         )
         .await?;
         let mut awaiting = None;
         if let Some((i, tool, g)) = ask {
+            if let Some(why) = self.no_more(tc, (calls, began), &ran) {
+                ran.push(self.left_out(tc, (i, calls[i].call), next, why)?);
+                ran.sort_by_key(|r| r.index);
+                return Ok(Batch { ran, awaiting });
+            }
             let started = Instant::now();
             let (outcome, judged) = self
                 .start(tc, assistant_node, calls[i].call, tool, g)
@@ -159,6 +172,66 @@ impl ToolRuntime {
         Ok(Batch { ran, awaiting })
     }
 
+    /// Why nothing more of a response is started (build 314): a call before it goes on behind, so what was to start once
+    /// that had ended does not, or a message has waited long enough. Its calls are answered `left_out`.
+    fn no_more(
+        &self,
+        tc: &TurnCtx<'_>,
+        (calls, began): (&[Call<'_>], tokio::time::Instant),
+        ran: &[Ran],
+    ) -> Option<&'static str> {
+        if ran
+            .iter()
+            .any(|r| self.went_behind(calls[r.index].call, &r.outcome))
+        {
+            return Some(AFTER_ONE_BEHIND);
+        }
+        self.message_first(tc, began).then_some(A_MESSAGE_FIRST)
+    }
+
+    /// A call of a response that is not started, answered so.
+    fn left_out(
+        &self,
+        tc: &TurnCtx<'_>,
+        (index, call): (usize, &ToolUse),
+        group: usize,
+        why: &str,
+    ) -> Result<Ran> {
+        let started = Instant::now();
+        self.not_run(tc, call, why)?;
+        Ok(Ran {
+            index,
+            outcome: CallOutcome::Done {
+                status: ResultStatus::Cancelled,
+            },
+            started,
+            ended: Instant::now(),
+            group,
+            judged: Vec::new(),
+        })
+    }
+
+    /// `run_group`, or the group's calls left out (`no_more`).
+    async fn group_in_turn(
+        &self,
+        tc: &TurnCtx<'_>,
+        assistant_node: &str,
+        (calls, began): (&[Call<'_>], tokio::time::Instant),
+        (group, held): (Group, Held),
+        next: &mut usize,
+        ran: &mut Vec<Ran>,
+    ) -> Result<()> {
+        if let Some(why) = self.no_more(tc, (calls, began), ran) {
+            for (i, ..) in group {
+                ran.push(self.left_out(tc, (i, calls[i].call), *next, why)?);
+                *next += 1;
+            }
+            return Ok(());
+        }
+        self.run_group(tc, assistant_node, (calls, began), (group, held), next, ran)
+            .await
+    }
+
     /// A group of calls, each started at once in the caller's task, at most
     /// `[tools] parallel_reads`, `parallel_writes` or `parallel_runs` (by
     /// the group's class) at a time: the rest wait for a slot, and every
@@ -170,7 +243,7 @@ impl ToolRuntime {
         &self,
         tc: &TurnCtx<'_>,
         assistant_node: &str,
-        calls: &[Call<'_>],
+        (calls, began): (&[Call<'_>], tokio::time::Instant),
         (group, held): (Group, Held),
         next: &mut usize,
         ran: &mut Vec<Ran>,
@@ -198,6 +271,16 @@ impl ToolRuntime {
             async move {
                 let _slot = slots.acquire().await;
                 let started = Instant::now();
+                // One that waited for its slot while a message came is not started (build 314).
+                if self.message_first(tc, began) {
+                    let left = self.left_out(tc, (i, calls[i].call), id, A_MESSAGE_FIRST);
+                    return (
+                        i,
+                        started,
+                        Instant::now(),
+                        left.map(|r| (r.outcome, r.judged)),
+                    );
+                }
                 let call = self.start(tc, assistant_node, calls[i].call, tool, g);
                 let r = parallel::BESIDE.scope(beside, call);
                 let r = match note {

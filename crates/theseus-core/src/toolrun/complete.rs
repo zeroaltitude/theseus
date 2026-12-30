@@ -2,10 +2,14 @@
 //! `toolrun.rs` at rewind's join (theseus-23rk), which gave the frame the
 //! records that ride in it.
 
-use anyhow::Result;
-use theseus_kernel::{Accepted, Completion};
+use std::time::Instant;
 
-use super::{ResultNode, ToolRuntime, TurnCtx};
+use anyhow::Result;
+use serde_json::{json, Value};
+use theseus_kernel::{Accepted, Completion};
+use theseus_tools::Tool;
+
+use super::{result_node, CallOutcome, ResultNode, ToolRuntime, TurnCtx};
 use crate::fact;
 use crate::node::{Node, ResultStatus};
 use crate::policy::Posture;
@@ -205,7 +209,7 @@ impl ToolRuntime {
     /// A Google result raises its label where it is written (theseus-gyjyo.5):
     /// after the frame that wrote it, since landing takes the session's lock.
     /// Nothing is raised with `session_flags` off (`land_deterministic`).
-    fn label_google(&self, session_id: &str, node: &Node) {
+    pub(super) fn label_google(&self, session_id: &str, node: &Node) {
         let Some(judge) = self.judge.get() else {
             return;
         };
@@ -231,6 +235,148 @@ impl ToolRuntime {
             .collect();
         if !items.is_empty() {
             judge.ask_content(session_id, items);
+        }
+    }
+}
+
+impl ToolRuntime {
+    pub(super) fn harness_started(
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        tool: &dyn Tool,
+        call: &ToolUse,
+    ) {
+        tc.record(&fact::tool::ToolStarted {
+            session_id: tc.session_id,
+            turn_id: tc.turn_id,
+            tool_use_id: &call.id,
+            tool: tool.name(),
+            correlation_id,
+            backend: tool.backend().as_str(),
+        });
+    }
+
+    /// A harness call's result node, in its completion's frame; a task
+    /// edit's records ride in the same frame, and its task locks are held
+    /// until it is written (39a). A cancel that settled the call while it ran
+    /// writes none of it, and nothing follows from it (`harness_late`).
+    pub(super) fn harness_done(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        tool: &dyn Tool,
+        call: &ToolUse,
+        (started, t0): (u64, Instant),
+        (done, mut edit): (
+            Result<(String, Value), String>,
+            crate::task_graph::tools::Done<'_>,
+        ),
+    ) -> Result<CallOutcome> {
+        let (node, status, c) = self.harness_end(
+            tc,
+            correlation_id,
+            (tool.name(), call),
+            (started, t0),
+            done,
+            false,
+        );
+        let rode = !edit.records.is_empty();
+        let mut records = vec![node.record()?];
+        records.append(&mut edit.records);
+        let wrote = tc.kernel.accept_completion_with(&c, records)?.wrote();
+        drop(edit.locks);
+        let (node, status) = match wrote {
+            true => (node, status),
+            false => self.harness_late(tc, correlation_id, call, (node, status), rode)?,
+        };
+        // Changes that no record rode with, their tool wrote itself.
+        if wrote || !rode {
+            self.changes_made(tc, &edit.changes, &edit.posts);
+        }
+        Self::announce_end(tc, &node);
+        // A harness tool's result is an item like any other tool's
+        // (theseus-sh1n3): this site wrote one and queued nothing, so a
+        // `task.create` result — or a wake's, a plan's, an `rsi.evidence`'s —
+        // was counted unjudged for ever and took its session off every model
+        // of restricted origin.
+        self.queue_content(tc.session_id, std::slice::from_ref(&node));
+        Ok(CallOutcome::Done { status })
+    }
+    /// What a harness call came to: its result's node, its status and its completion. `late`: it went on behind its turn,
+    /// and the node is for the turn that takes it.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn harness_end(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        (tool, call): (&str, &ToolUse),
+        (started, t0): (u64, Instant),
+        done: Result<(String, Value), String>,
+        late: bool,
+    ) -> (Node, ResultStatus, Completion) {
+        let dur = t0.elapsed().as_millis() as u64;
+        // A task tool's `Err` is the tool's own answer to the model (a held claim, a stale
+        // version, a closed task), as an in-process tool's refusal is: the completion's detail
+        // says so, and the nightly read files no cause for it.
+        let task_tool = crate::task_graph::tools::NAMES.contains(&tool);
+        let refusal = match &done {
+            Err(why) if task_tool => Some(why.clone()),
+            _ => None,
+        };
+        let (status, text, meta) = match done {
+            Ok((text, meta)) => (ResultStatus::Ok, text, meta),
+            Err(why) => (ResultStatus::Error, why, Value::Null),
+        };
+        // A request's answer is outside text, a 4xx or 5xx is an error, and one that may have
+        // reached its server unanswered is unknown (issue 65); so is a restart a stop cut short
+        // (issue 70), which says no more than that.
+        let (status, external) = match tool == crate::web::request::REQUEST
+            || tool == crate::mcp::restart::RESTART
+            || crate::rex::outside(tool)
+        {
+            true => result_node::sent(status, &meta),
+            false => (status, None),
+        };
+        let node = self.result_of(
+            tc,
+            late,
+            ResultNode {
+                correlation_id: Some(correlation_id),
+                duration_ms: Some(dur),
+                meta: meta.clone(),
+                external,
+                ..ResultNode::new(&call.id, tool, status, text)
+            },
+        );
+        let c = Completion {
+            correlation_id: correlation_id.into(),
+            outcome: super::behind::outcome_of(status),
+            result_ref: Some(node.id.clone()),
+            external_op_id: None,
+            started_at_ms: started,
+            finished_at_ms: theseus_protocol::now_unix_ms(),
+            producer: format!("harness:{}", tool),
+            signature: None,
+            cost_micros: None,
+            detail: Some(match refusal {
+                Some(why) => {
+                    json!({"duration_ms": dur, "error": why, "meta": {"refusal": true}})
+                }
+                None => json!({"duration_ms": dur, "meta": meta}),
+            }),
+        };
+        (node, status, c)
+    }
+
+    /// A result's node: this turn's, or a call's that ended behind its turn, which takes nothing that waits for the
+    /// turn's own results.
+    pub(super) fn result_of(&self, tc: &TurnCtx<'_>, late: bool, r: ResultNode<'_>) -> Node {
+        match late {
+            false => self.result_node(tc, r),
+            true => {
+                let r = ResultNode { late, ..r };
+                self.result_node_in(tc.session_id, Some(tc.turn_id), tc.loop_index, r)
+            }
         }
     }
 }

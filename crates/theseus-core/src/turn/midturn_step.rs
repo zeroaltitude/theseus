@@ -28,8 +28,9 @@
 //!
 //! Waits that start with a message already queued do not wait: `job.wait` and
 //! `time.wait` return at once (`toolrun/waits/steer.rs`, `Watch::raised`), and
-//! a `proc.run` step goes to the background (`steps.rs`), which is the rest of
-//! what OpenClaw's skipped-tail rule does for a long tool.
+//! a `proc.run` step goes to the background (`steps.rs`). Any other call goes on
+//! behind the turn once it has had three seconds, and what the response had left
+//! is not started (`toolrun/behind.rs`).
 
 use std::time::Instant;
 

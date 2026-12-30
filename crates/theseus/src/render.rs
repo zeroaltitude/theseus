@@ -1827,6 +1827,17 @@ fn plan_line(p: &theseus_protocol::PlanStatus) -> String {
     line
 }
 
+/// The turns held of how many. Whoever restarts the daemon by this line asks whether anything runs that a restart cuts: a
+/// call that goes on behind its turn is (build 314), so it is counted.
+fn turns_held(k: &theseus_protocol::KernelStatus) -> String {
+    let held = u64::from(k.turns_held) + k.calls_behind;
+    let of = match k.calls_behind {
+        0 => String::new(),
+        n => format!(" ({n} of them a call that goes on behind its turn)"),
+    };
+    format!("{held}/{}{of}", k.admission_ceiling)
+}
+
 /// `theseus health`: every line, `now_ms` for the ones that say how long ago.
 /// All `Plain`.
 #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
@@ -1859,10 +1870,9 @@ pub fn health_lines(h: &theseus_protocol::HealthResult, now_ms: u64) -> Vec<Line
         }
     };
     push(o, Tag::Plain, &format!(
-        "kernel: {} · turns held {}/{} · executions [{}] · actions [{}] · quarantined completions {}{}{}",
+        "kernel: {} · turns held {} · executions [{}] · actions [{}] · quarantined completions {}{}{}",
         if k.accepting { "accepting" } else { "starting" },
-        k.turns_held,
-        k.admission_ceiling,
+        turns_held(k),
         external::executions(k),
         fmt_counts(&k.actions_by_state),
         k.quarantined_completions,

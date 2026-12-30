@@ -260,3 +260,36 @@ fn an_unanswered_question_still_parks_its_execution() {
     assert!(!ended.resume_pending);
     drop(e);
 }
+
+/// A call that went on behind its turn (build 314) may ask once that turn has ended, and do nothing else with it: no
+/// action of its own, no turn freed, and no question on an execution that has ended.
+#[test]
+fn a_call_behind_its_turn_may_only_ask() {
+    let w = world();
+    let (_, e, g) = running(&w);
+    let behind = w.kernel.behind(&g);
+    let _ = w.kernel.end_turn(g, TurnEnd::Wait { wake: Wake::Input });
+    assert!(!w.kernel.is_held(&e.id));
+    let ask = proposal("fs.write");
+    let plan = |k: &Kernel| {
+        k.plan_confirm_with(&behind, &ask, RetryClass::NonRepeatable, None, |_| {
+            Ok(vec![])
+        })
+    };
+    let q = plan(&w.kernel).unwrap();
+    assert_eq!(
+        w.kernel.pending_confirms().unwrap()[0].correlation_id,
+        q.correlation_id
+    );
+    let own = w
+        .kernel
+        .plan_action(&behind, &ask, RetryClass::NonRepeatable, None, 0);
+    assert!(own.is_err(), "it plans nothing");
+    // A turn held meanwhile is not freed by it.
+    let held = w.kernel.admit_input(&e.id).unwrap();
+    drop(w.kernel.behind(&held));
+    assert!(w.kernel.is_held(&e.id));
+    drop(held);
+    w.kernel.cancel_execution(&e.id, "test").unwrap();
+    assert!(plan(&w.kernel).is_err(), "nor on one that ended");
+}

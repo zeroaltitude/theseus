@@ -280,6 +280,7 @@ const READERS: &[&str] = &[
     "rsi/mine/read.rs 1 command results mined, no store: the fixed line for parts (`words_or_line`)",
     "rsi/mint/source.rs 1 command results read, rendered when they hold parts",
     "toolrun.rs 1 the writer",
+    "toolrun/behind.rs 1 the writer: a stop's word before what a call that went on behind its turn said",
     "toolrun/parts.rs 2 the writer: the stored record's words cleared when it holds parts",
     "turn/checkpoint_step.rs 1 a failed command's error result",
     "turn/picks_step.rs 1 the harness's own tools_find result for Jev's picks, written whole (issue 137)",
