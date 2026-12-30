@@ -94,7 +94,8 @@ his. A turn left unfinished (parked on a question, failed, stopped) counts with 
 its work. A wake a guest's turn set, a task it led to, or a wake whose origin was not kept (an older build's, or one
 set by hand rather than in a turn) waits for his press, whatever he has written since; so does his own wake once a
 guest's turn has moved it, or an agent (or anyone not shown to be him in person) has moved it or let it go on. The
-origin is the wake's or the task's own record of the call that made it, beside its node (`cause.<node>`).
+origin is the wake's or the task's own record of what made it, kept as it is set (`cause.<wake>`) and beside its node
+(`cause.<node>`).
 The wall is asked once more at the launch (issues 91 and 93): another participant's
 message that came after the call keeps it from starting.
 

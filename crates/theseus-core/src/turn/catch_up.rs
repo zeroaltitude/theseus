@@ -197,11 +197,6 @@ impl TurnRunner {
                         &text,
                     );
                     records.push(n.record()?);
-                    records.extend(crate::exchange::cause::of_task(
-                        &self.store,
-                        &n.id,
-                        &r.task,
-                    )?);
                     // The first transmission edge (12a, theseus-n4m): the
                     // relayed node copies the task's last message, so
                     // `node.reach` follows it from there. A task that did
@@ -217,6 +212,11 @@ impl TurnRunner {
                             .record()?,
                         );
                     }
+                    records.extend(crate::exchange::cause::of_task(
+                        &self.store,
+                        &n.id,
+                        &r.task,
+                    )?);
                     nodes.push(n);
                     reports.push(r);
                 }

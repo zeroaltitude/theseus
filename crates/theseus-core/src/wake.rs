@@ -48,6 +48,7 @@ use theseus_kernel::{
 };
 use theseus_tools::{parse, Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
+use crate::exchange::cause::{self, Cause};
 use crate::scrub::Cuts;
 use crate::toolrun::TurnCtx;
 
@@ -464,8 +465,8 @@ pub fn set(
             .first()
             .map(|p| format!("discord:{p}"));
     }
-    let set = match tc.kernel.set_wake_as(
-        tc.guard,
+    let set = match cause::set_wake(
+        tc,
         correlation_id,
         NewWake {
             due_at_ms: due,
@@ -475,6 +476,7 @@ pub fn set(
             purpose,
             run,
         },
+        Cause::Call(correlation_id.into()),
     ) {
         Ok(s) => s,
         Err(e) => {
@@ -634,12 +636,8 @@ pub fn set_for_promise(
         ..Default::default()
     };
     // No call made it: whose doing it is, is this turn's (`exchange::cause`).
-    let cause = crate::exchange::cause::Cause::Turn(tc.turn_id.into());
-    tc.store.append(&[crate::exchange::cause::record(
-        &theseus_kernel::wake_id(&by),
-        &[cause],
-    )?])?;
-    let set = tc.kernel.set_wake_as(tc.guard, &by, new)?;
+    let cause = Cause::Turn(tc.turn_id.into());
+    let set = cause::set_wake(tc, &by, new, cause)?;
     tc.commitments.set(set.list.clone());
     Ok(set)
 }
@@ -668,7 +666,7 @@ pub fn set_for_pursuit(tc: &TurnCtx<'_>, due_ms: u64, note: &str) -> anyhow::Res
         target: tc.outbox.target(tc.session_id),
         ..Default::default()
     };
-    let set = tc.kernel.set_wake_as(tc.guard, &by, new)?;
+    let set = cause::set_wake(tc, &by, new, Cause::Turn(tc.turn_id.into()))?;
     tc.commitments.set(set.list.clone());
     Ok(set)
 }

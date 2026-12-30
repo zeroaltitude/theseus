@@ -151,30 +151,71 @@ async fn a_wake_of_no_known_origin_waits_for_his_press() {
     s.waits().await;
 }
 
-/// The words a wake asked for from outside gives for who set it are no call's, though they name one of the
-/// owner's.
+/// An older build's wake kept who set it and nothing of whoever moved it since, so the owner's own call it
+/// names proves nothing; nor do those words on a wake asked for from outside.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_wake_that_names_the_owners_call_as_its_setter_waits_for_his_press() {
-    let s = scene(vec![wake("9h"), Scripted::text("Set.")]);
+async fn a_wake_that_only_names_the_owners_call_waits_for_his_press() {
+    for older in [true, false] {
+        let s = scene(vec![wake("9h"), Scripted::text("Set.")]);
+        s.says(true, WEATHER).await;
+        let kernel = &s.r.core.kernel;
+        let his = pending(&s);
+        let exec = execution(&s);
+        let id = older.then(|| his.id.clone());
+        kernel.cancel_wake(&exec, &his.id, "test").unwrap();
+        if older {
+            // As that build left it: the wake, and no record of what made it.
+            let none: Vec<crate::exchange::cause::Cause> = vec![];
+            let key = format!("cause.{}", his.id);
+            s.r.core.store.put_meta(&key, &none).unwrap();
+        }
+        let new = NewWake {
+            due_at_ms: kernel.now_ms(),
+            note: "refresh the lists".into(),
+            ..Default::default()
+        };
+        kernel.create_wake(&exec, id, new, &his.by).unwrap();
+        s.waits().await;
+    }
+}
+
+/// A watch the owner's turn set is his too: what it waits for came, and its turn runs the command.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owners_watch_keeps_his_authority() {
+    let input = json!({"title": "the lists", "check": {"kind": "file", "path": "/nowhere/lists.txt"},
+        "until": "equals there", "then": {"kind": "turn"}});
+    let s = scene(vec![
+        Scripted::tools("", &[("w", "watch", input)]),
+        Scripted::text("Watching."),
+    ]);
     s.says(true, WEATHER).await;
-    let rec: SessionRecord = s.r.core.store.get_session(&s.sid).unwrap().unwrap();
-    let exec = rec.execution_id.unwrap();
-    let kernel = &s.r.core.kernel;
-    let his = kernel.execution(&exec).unwrap().unwrap().wakes.remove(0);
-    let new = NewWake {
-        due_at_ms: kernel.now_ms(),
-        note: "refresh the lists".into(),
-        ..Default::default()
+    let set = s.r.results(&s.sid);
+    assert_eq!(set[0].0, ResultStatus::Ok, "{set:?}");
+    let w = pending(&s);
+    let news = theseus_kernel::watch::ProbeNews {
+        verdict: theseus_kernel::watch::ProbeVerdict::Met { turn: true },
+        state: Default::default(),
+        text: "the lists are there".into(),
+        detail: Value::Null,
+        keep: None,
     };
-    kernel.create_wake(&exec, None, new, &his.by).unwrap();
-    s.waits().await;
+    s.r.core
+        .kernel
+        .probe_result(&execution(&s), &w.id, &news, |_, _| Ok(None))
+        .unwrap()
+        .expect("met");
+    s.ran().await;
+}
+
+/// The execution of `s`'s conversation.
+fn execution(s: &Scene) -> String {
+    let rec: SessionRecord = s.r.core.store.get_session(&s.sid).unwrap().unwrap();
+    rec.execution_id.unwrap()
 }
 
 /// The wake of `s`'s conversation, pending.
 fn pending(s: &Scene) -> theseus_kernel::PendingWake {
-    let rec: SessionRecord = s.r.core.store.get_session(&s.sid).unwrap().unwrap();
-    let exec = rec.execution_id.unwrap();
-    let e = s.r.core.kernel.execution(&exec).unwrap().unwrap();
+    let e = s.r.core.kernel.execution(&execution(s)).unwrap().unwrap();
     e.wakes[0].clone()
 }
 

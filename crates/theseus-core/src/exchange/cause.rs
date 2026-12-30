@@ -9,16 +9,15 @@
 //! message, a wake or a report whose origin was not kept (an older build's), a call that is not in the
 //! conversation, a history that cannot be read.
 //!
-//! What it reads besides the transcript is one small record beside the node of each wake and report a
-//! turn takes in (`cause.<node>`), written in the node's own frame, and one for a wake the harness set
-//! for a turn without a call of its own (`cause.<wake>`, a promise's) or that someone gave another time. `proc.sudo` reads it
-//! (`sudo::unowned`).
+//! What it reads besides the transcript is one small record (`cause.<id>`) of each wake a turn sets,
+//! written in the frame that sets it and added to by whoever gives it another time, and one beside the node
+//! of each wake and report a turn takes in, in that node's frame. `proc.sudo` reads it (`sudo::unowned`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use theseus_kernel::PendingWake;
+use theseus_kernel::{NewWake, PendingWake, WakeSet};
 use theseus_store::{kinds, NewRecord};
 
 use super::{mark, prompt_owned, Peer, OWNER};
@@ -26,6 +25,7 @@ use crate::node::{Body, Origin};
 use crate::session::SessionRecord;
 use crate::store::{Store, Transcript};
 use crate::stub::{Kind, Stub};
+use crate::toolrun::TurnCtx;
 
 /// The key of a cause: `cause.<node id>`, or `cause.<wake id>`.
 const PREFIX: &str = "cause.";
@@ -57,17 +57,20 @@ fn kept(store: &Store, id: &str) -> Vec<Cause> {
         .unwrap_or_default()
 }
 
-/// What made the wake `w`: its record (a promise's, or one given another time since), else the call that
-/// set it. A wake says who set it in words (`by`), and those are a call's only where the wake's own id was
-/// made from them, which no one who asks for a wake chooses: the daemon makes any other wake's id itself.
+/// Set `new` for the turn `tc`, as `Kernel::set_wake_as`, with what made it in the same frame.
+pub fn set_wake(tc: &TurnCtx<'_>, by: &str, new: NewWake, cause: Cause) -> anyhow::Result<WakeSet> {
+    let made = record(&theseus_kernel::wake_id(by), &[cause])?;
+    tc.kernel.set_wake_with(tc.guard, by, new, vec![made])
+}
+
+/// What made the wake `w`, and whoever had a hand in it since. One that kept nothing (an older build's,
+/// which may have been moved by anyone, or one asked for over the protocol) is shown to be no one's: the
+/// words it has for who set it (`by`) are not read.
 fn of_pending(store: &Store, w: &PendingWake) -> Vec<Cause> {
     let kept = kept(store, &w.id);
-    if !kept.is_empty() {
-        return kept;
-    }
-    match theseus_kernel::wake_id(&w.by) == w.id {
-        true => vec![Cause::Call(w.by.clone())],
-        false => vec![Cause::Unshown],
+    match kept.is_empty() {
+        true => vec![Cause::Unshown],
+        false => kept,
     }
 }
 

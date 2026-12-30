@@ -603,16 +603,16 @@ fn relay(
         &r.node_text(&cuts),
     );
     let mut records = vec![node.record()?];
-    records.extend(crate::exchange::cause::of_task(
-        &core.store,
-        &node.id,
-        &r.task,
-    )?);
     if let Some(last) = &r.node {
         let kind = crate::graph::EdgeKind::DerivedFrom;
         let edge = crate::graph::Edge::new(kind, &node.id, last, crate::graph::VIA_REPORT);
         records.push(edge.record()?);
     }
+    records.extend(crate::exchange::cause::of_task(
+        &core.store,
+        &node.id,
+        &r.task,
+    )?);
     let got = Delivered {
         report: r,
         node,
