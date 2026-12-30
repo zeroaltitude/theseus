@@ -3134,9 +3134,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   ($2,000; 0 never): the refusal and its sticky rule below are then the runaway line's (`Reached.runaway`, its own words
   and class `daily_runaway`). **`stop`** is the money row's: the ceiling refuses. A turn's refused call fails it, class
   `daily_ceiling` (or `daily_runaway`), and leaves a harness note the next context reads (`turn/ceiling_step.rs`); the
-  judge's day budget holds on it (`DayBudget::set_ceiling`), and consolidation holds through `TurnRunner::day_hold`; the audit, replay, backfill
-  and the learning writer through `day_charge` (`day_unbooked.rs`: a META record a run, `day_ceiling.unbooked.<run>`, has its calls
-  from before each is sent until the frame of the run's row deletes it, so a restart counts a run whose row was never written); speech asks before its call. The stop is sticky (theseus-l9on): after a refusal every call that day is refused,
+  judge's day budget holds on it (`DayBudget::set_ceiling`), and consolidation holds through `TurnRunner::day_hold`; the audit, replay, backfill,
+  the learning writer, people's extraction, the card's calls, a past turn's replay and a self-exam's review through `day_charge`
+  (`day_unbooked.rs`: a META record a run, `day_ceiling.unbooked.<run>`, has its calls by local day from before each is sent until the
+  frame of the run's counted row deletes it, and to the day's end where there is none); speech asks before its call. The stop is sticky (theseus-l9on): after a refusal every call that day is refused,
   however small, until local midnight or a higher bar at the next start; the words say a refused turn or task ends (it
   does not wait). **The burn-rate brake** (`[kernel] runaway_usd_per_10min`, $200; 0 never): a settled provider call
   fills a small in-memory ring per execution and per ancestor (`DayCeiling::burn_record`, at the settle); a call planned while the last

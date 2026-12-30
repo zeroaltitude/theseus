@@ -345,3 +345,40 @@ async fn a_call_that_was_out_at_a_restart_is_in_the_days_total() {
     let (live, after) = live_and_after_a_restart(&s, &jev, &c);
     assert_eq!(after, live);
 }
+
+/// A run over midnight: the new day is charged what was paid on it and not what was paid before, by the live counter
+/// and by a start's read, whether the run's row was written or not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_over_midnight_charges_each_day_its_own() {
+    use crate::tests_audit::{audit, audit_answer, five};
+    for lost in [false, true] {
+        let _clock = crate::test_support::pin_mid_period();
+        let jev = FakeJev::start().unwrap();
+        let (_dir, s) = store();
+        let gate = RequestGate::at(1);
+        let mut provider = FakeProvider::scripted(vec![audit_answer(), audit_answer()]);
+        provider.gate = Some(gate.clone());
+        let (c, _) = core_on(&s, &jev, provider, |_| {});
+        five(&c);
+        if lost {
+            s.fail_plain_frame(holds("judge.audit"));
+        }
+        let day = c.kernel.day_ceiling().clone();
+        let (ran, before) = tokio::join!(c.judge_audit(audit(&c, 2), "cli"), async {
+            gate.reached().await;
+            let before = day.today(day.now()).spent;
+            let tomorrow = theseus_protocol::now_unix_ms() + 24 * 3_600_000;
+            theseus_protocol::time::move_clock_to(tomorrow);
+            gate.open();
+            before
+        });
+        assert_eq!(ran.is_err(), lost, "{ran:?}");
+        assert!(before > 0, "the first call was paid the day before");
+        let (live, after) = live_and_after_a_restart(&s, &jev, &c);
+        assert!(live > 0);
+        assert_eq!(
+            after, live,
+            "row lost: {lost}; {before} was the day before's"
+        );
+    }
+}

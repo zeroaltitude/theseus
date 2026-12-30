@@ -129,3 +129,35 @@ async fn a_hold_left_behind_and_an_older_builds_records_count() {
     r.core.store.put_meta(DAY, &cut).unwrap();
     assert_eq!(r.core.people_money().await.unwrap().spent(), 1_300_000);
 }
+
+/// A reading that was paid for and whose row was not written is still the day's once a restart reads it back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paid_reading_whose_row_is_lost_is_the_days_after_a_restart() {
+    let _clock = crate::test_support::pin_mid_period();
+    for lost in [false, true] {
+        let (_jev, r, _private, _shared) = shut_gate(20.0).await;
+        for _ in 0..2 {
+            r.fake.when_tool(super::extract::TOOL, answer(json!([])));
+        }
+        if lost {
+            r.core.store.fail_plain_frame(|f| {
+                f.iter().any(|x| {
+                    serde_json::from_slice::<serde_json::Value>(&x.payload)
+                        .is_ok_and(|v| v["kind"] == "people.extracted")
+                })
+            });
+        }
+        let _ = r.core.people_sweep("nightly").await;
+        let both = || crate::tests_day_ceiling::live_and_restarted(&r.core);
+        // What Jev was asked meanwhile is written by its own queue, a moment later.
+        for _ in 0..100 {
+            if both().0 == both().1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let (live, restarted) = both();
+        assert!(live > 0);
+        assert_eq!(restarted, live, "row lost: {lost}");
+    }
+}

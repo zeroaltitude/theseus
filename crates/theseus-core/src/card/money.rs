@@ -16,13 +16,14 @@ use super::state::State;
 use crate::judge::spend;
 use crate::rpc::Core;
 use crate::sweep_notice::SweepId;
+use crate::turn::TurnRunner;
 
 /// A call's worst case, held on the card's day and on the day ceiling.
 pub(super) struct CardHold {
     /// The day it is held on, and booked on.
     day: String,
     id: String,
-    ceiling: theseus_kernel::Hold,
+    ceiling: crate::day_unbooked::Charge,
 }
 
 /// What a held call cost, still to be booked on the card's day.
@@ -35,8 +36,8 @@ pub(super) struct Cost {
 impl CardHold {
     /// The call is over, and cost `micros`: settled on the day ceiling, and to
     /// be booked with [`Cost::book`] in the frame that says what came of it.
-    pub(super) fn cost(self, micros: Micros) -> Cost {
-        self.ceiling.settle(micros);
+    pub(super) fn cost(self, runner: &TurnRunner, micros: Micros) -> Cost {
+        runner.day_settle(self.ceiling, micros);
         Cost {
             day: self.day,
             id: self.id,
@@ -48,6 +49,16 @@ impl CardHold {
 impl Cost {
     pub(super) fn book(&self, st: &mut State) {
         st.settle(&self.day, &self.id, micros_to_usd(self.micros));
+    }
+
+    /// `frame`, which holds the row that says the cost: the day counts it from
+    /// there. A failed observation has none, and stays in the day's own record.
+    pub(super) fn rowed(
+        &self,
+        runner: &TurnRunner,
+        frame: Vec<NewRecord>,
+    ) -> Result<Vec<NewRecord>> {
+        runner.day_frame(&self.id, frame)
     }
 }
 
@@ -95,7 +106,7 @@ impl Core {
         if !fits {
             return Ok(Err(self.card_stopped(line, used, need, &today)));
         }
-        match self.runner.day_hold(need, "card") {
+        match self.runner.day_charge(&id, need, "card") {
             Ok(ceiling) => {
                 self.runner.sweep_heads_up(SweepId::Card, line, used, need);
                 Ok(Ok(CardHold {

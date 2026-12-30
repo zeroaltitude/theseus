@@ -367,3 +367,62 @@ async fn a_dry_run_past_the_line_counts_to_the_stop() {
     assert!(!dry.needs_over_day_line, "{dry:?}");
     assert!((dry.day_left_usd - super::DAY_USD * 9.0).abs() < 1e-9);
 }
+
+/// What the day's summaries cost is in the day's total once a restart reads it back, with a call that was out then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_counts_the_days_summaries() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (_d, core, _) = core(&["Read gauge 7 and found it 2 mm high."]);
+    let sid = session(&core);
+    let turn = exchange_at(&core.store, &sid, PLACE, 1_000, false);
+    let end = ExchangeEnd {
+        session_id: sid.clone(),
+        execution_id: String::new(),
+        turn_id: turn.clone(),
+    };
+    core.runner.judge.ladder_at_exchange_end(&end, false);
+    until_line(&core, &turn).await.expect("the line is written");
+    let (live, restarted) = crate::tests_day_ceiling::live_and_restarted(&core);
+    assert!(live > 0);
+    assert_eq!(restarted, live);
+    DayPurse::new(&core.store, None, false)
+        .reserve(0.25)
+        .unwrap();
+    let (_, restarted) = crate::tests_day_ceiling::live_and_restarted(&core);
+    assert_eq!(restarted, live + 250_000);
+}
+
+/// Two exchanges that end at once, with room for one summary's worst case: one call holds the day's account until it
+/// is settled, so the second sees what it left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_summaries_at_once_share_the_days_account() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (_d, core, _) = core(&[]);
+    let sid = session(&core);
+    let turns = [1_000, 2_000].map(|at| exchange_at(&core.store, &sid, PLACE, at, false));
+    let day = Day {
+        day: crate::judge::spend::local_day(theseus_protocol::now_unix_ms()),
+        spent_usd: super::DAY_USD - 0.015,
+        ..Day::default()
+    };
+    core.store.put_meta(DAY_KEY, &day).unwrap();
+    let w = Fake {
+        cost: 0.01,
+        ..Fake::default()
+    };
+    let purses = [0, 1].map(|_| DayPurse::new(&core.store, None, false));
+    let (a, b) = tokio::join!(
+        did::write(&core.store, &w, &turns[0], &purses[0]),
+        did::write(&core.store, &w, &turns[1], &purses[1])
+    );
+    let wrote = |o: &Outcome| matches!(o, Outcome::Written(_));
+    assert_eq!(
+        [a.unwrap(), b.unwrap()].iter().filter(|o| wrote(o)).count(),
+        1
+    );
+    let kept: Day = core.store.get_meta(DAY_KEY).unwrap().unwrap();
+    assert!(
+        (kept.spent_usd - day.spent_usd - 0.01).abs() < 1e-9,
+        "{kept:?}"
+    );
+}

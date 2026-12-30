@@ -17,7 +17,7 @@ use crate::tests_replay::{call_row, judgment, loop_state, rig, rows};
 
 /// What the audit model answers: two of loop.v3's questions rightly, one
 /// outside its options, and one the pack does not ask.
-fn audit_answer() -> Scripted {
+pub(crate) fn audit_answer() -> Scripted {
     Scripted::text(
         r#"Here: {"work_state": "progressing", "announced_unfinished": false,
         "stopping_point_defined": "maybe", "invented": true}"#,
@@ -25,7 +25,7 @@ fn audit_answer() -> Scripted {
 }
 
 /// Five answered `loop.v3` judgments, each with its state's blob.
-fn five(c: &Core) {
+pub(crate) fn five(c: &Core) {
     let mut records = Vec::new();
     for (i, name) in ["heron", "wren", "gull", "tern", "kite"].iter().enumerate() {
         let (state, blob) = loop_state(c, &format!("Count the {name}s at dusk."));
@@ -41,7 +41,7 @@ fn five(c: &Core) {
     c.store.append(&records).unwrap();
 }
 
-fn audit(c: &Core, sample: u32) -> JudgeAuditParams {
+pub(crate) fn audit(c: &Core, sample: u32) -> JudgeAuditParams {
     JudgeAuditParams {
         pack: "loop".into(),
         sample,

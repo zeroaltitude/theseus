@@ -185,3 +185,22 @@ async fn a_call_over_midnight_is_the_day_it_began() {
     // Two equal calls, one a day.
     assert!((st.day_usd - paid / 2.0).abs() < 1e-9, "{st:?} of ${paid}");
 }
+
+/// What an observation cost is in the day's total once a restart reads it back, a failed one's too, which has no row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_counts_an_observation_that_failed() {
+    let _clock = crate::test_support::pin_mid_period();
+    let lost = ProviderError::Network {
+        message: "the line dropped".into(),
+    };
+    let script = vec![seen_one(), Scripted::Fail(lost)];
+    let r = rig_with(FakeProvider::scripted(script), |_| {});
+    let mut last = 0;
+    for fails in [false, true] {
+        assert_eq!(matches!(observe(&r).await, Seen::Failed(_)), fails);
+        let (live, restarted) = crate::tests_day_ceiling::live_and_restarted(&r.core);
+        assert!(live > last);
+        assert_eq!(restarted, live, "fails: {fails}");
+        last = live;
+    }
+}

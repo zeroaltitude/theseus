@@ -389,7 +389,7 @@ impl Core {
         let cost = answered.as_ref().map_or(need, |r| {
             self.runner.priced(r, &job.target.model, need, started_ms)
         });
-        let cost = hold.cost(cost);
+        let cost = hold.cost(&self.runner, cost);
         let cost_usd = micros_to_usd(cost.micros);
         out.calls += 1;
         out.spent_usd += cost_usd;
@@ -427,6 +427,7 @@ impl Core {
             frame.push(state::lines_record(state::SENT_PREFIX, &call, sent)?);
         }
         frame.push(crate::fact::row(&f, None, None)?);
+        let frame = cost.rowed(&self.runner, frame)?;
         // Under the one card lock, as every proposal write is (theseus-kxb8d).
         // These proposals are new ids, so nothing here reverts another
         // writer's record; it takes the lock so that the rule has no exception

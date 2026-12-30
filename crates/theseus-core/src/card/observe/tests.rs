@@ -495,13 +495,14 @@ async fn a_failed_call_writes_nothing_and_a_good_one_writes_one_frame() {
     };
     assert_eq!(
         frames() - before,
-        2,
-        "the call's hold, then the observation, mark, cost and row in one frame"
+        4,
+        "the call's hold on the card's day and on the day's total, what it cost there, then the observation, mark, cost \
+         and row in one frame"
     );
     assert_eq!((report.returned, report.kept), (1, 1));
     // The observation, the moved mark and the row sit in one frame: their
-    // positions are within the four records it holds (those three and the
-    // card's state).
+    // positions are within the five records it holds (those three, the end of
+    // the day's own record and the card's state).
     use theseus_store::Store as _;
     let first = |prefix: &str| {
         r.core

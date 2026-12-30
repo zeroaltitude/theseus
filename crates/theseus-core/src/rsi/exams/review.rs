@@ -153,7 +153,9 @@ impl Reviewer for CoreReviewer<'_> {
                 Reserved::Granted(r) => r,
                 Reserved::Stopped(s) => return Err(anyhow!("{s}")),
             };
-            let hold = match c.runner.day_hold(need, "self-exams") {
+            // Nothing but this record tells a start's read of the day what it cost.
+            let run = crate::new_id("exr");
+            let charge = match c.runner.day_charge(&run, need, "self-exams") {
                 Ok(h) => h,
                 Err(e) => {
                     c.runner.self_budget.settle(held, 0.0)?;
@@ -166,7 +168,7 @@ impl Reviewer for CoreReviewer<'_> {
             let cost = answered.as_ref().map_or(need, |r| {
                 c.runner.priced(r, &target.model, need, started_ms)
             });
-            hold.settle(cost);
+            c.runner.day_settle(charge, cost);
             c.runner.self_budget.settle(held, micros_to_usd(cost))?;
             let r = answered?;
             if crate::provider::hit_cap(r.stop_reason.as_deref()) {

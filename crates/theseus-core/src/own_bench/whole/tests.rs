@@ -635,3 +635,53 @@ async fn a_replay_past_its_line_goes_on_and_he_is_told() {
         "{text}"
     );
 }
+
+/// What replays cost is in the day's total once a restart reads it back, and once: a whole turn's, a first request's,
+/// and one whose model did not answer, which writes no row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_counts_what_the_replays_cost() {
+    let _clock = crate::test_support::pin_mid_period();
+    let _g = SERIAL.lock().await;
+    let w = world(|_| {});
+    let t = original(&w).await;
+    let both = || crate::tests_day_ceiling::live_and_restarted(&w.rig.core);
+    let mut last = both().0;
+    for (whole, fails) in [(true, false), (false, false), (false, true), (true, true)] {
+        push(
+            &w.rig,
+            match fails {
+                false => Scripted::text(DONE),
+                true => Scripted::Fail(crate::provider::ProviderError::Network {
+                    message: "the line dropped".into(),
+                }),
+            },
+        );
+        let mut p = params(&w, &t);
+        if !whole {
+            p.scope = None;
+        }
+        let ran = w.rig.core.turn_replay(p, "cli").await;
+        assert_eq!(ran.is_err(), fails, "{ran:?}");
+        let (live, restarted) = both();
+        assert!(live > last, "whole {whole}, fails {fails}");
+        assert_eq!(restarted, live, "whole {whole}, fails {fails}");
+        last = live;
+    }
+}
+
+/// Each replay has a line of its own: a second one of the same turn that passes it is told as the first was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_replay_of_one_turn_past_its_line_is_told_too() {
+    let _g = SERIAL.lock().await;
+    let w = world(|c| {
+        c.route_bench.whole_usd = 0.000_1;
+        c.kernel.spend_limit_hard_multiple = 0;
+    });
+    let t = original(&w).await;
+    let told = || crate::tests_day_ceiling::posts(&w.rig.core, "spend_ceiling").len();
+    for n in 1..=2 {
+        push(&w.rig, Scripted::text(DONE));
+        assert!(replay(&w, &t).await.unwrap().cost_usd > 0.000_1);
+        assert_eq!(told(), n);
+    }
+}

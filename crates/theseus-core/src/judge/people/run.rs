@@ -265,19 +265,19 @@ impl Core {
         if cap.is_some_and(|cap| need > cap) {
             return Err(Unpassed::paid(RUN_TOO_SMALL.into(), 0));
         }
-        let hold = self.runner.day_hold(need, "people")?;
+        let id = crate::new_id("ppl");
+        let charge = self.runner.day_charge(&id, need, "people")?;
         let started_ms = theseus_protocol::now_unix_ms();
         let mut quiet = |_: crate::provider::Delta<'_>| {};
         let answered = provider.stream_message(&request, &mut quiet).await;
         let cost = answered.as_ref().map_or(need, |r| {
             self.runner.priced(r, &target.model, need, started_ms)
         });
-        hold.settle(cost);
+        self.runner.day_settle(charge, cost);
         let mut pass = Pass {
             spent: cost,
             ..Pass::default()
         };
-        let id = crate::new_id("ppl");
         let Heard {
             model,
             usage,
@@ -348,6 +348,7 @@ impl Core {
         if !incomplete {
             records.extend(s.mark);
         }
+        let records = (self.runner.day_frame(&id, records)).map_err(|e| paid(e.to_string()))?;
         self.people_write(&records)
             .await
             .map_err(|e| paid(format!("the extraction's row was not written: {e:#}")))?;

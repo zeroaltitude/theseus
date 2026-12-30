@@ -707,3 +707,11 @@ fn fact_impls(file: &str, text: &str) -> Vec<String> {
     );
     items
 }
+
+/// What the daemon on `core` counts of today, and what one that starts now on its store would.
+pub(crate) fn live_and_restarted(core: &Core) -> (u64, u64) {
+    let c = core.kernel.day_ceiling();
+    let (day, since, _) = c.day_of(c.now());
+    let read = crate::day_ceiling::read_today(&core.store, since, &day, c.limit());
+    (c.today(c.now()).spent, read.unwrap().unwrap().seed.spent)
+}

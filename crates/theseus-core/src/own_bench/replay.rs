@@ -131,6 +131,8 @@ impl Core {
             Some(e) => Some(parse_effort(e).with_context(|| format!("{e:?} is not an effort"))?),
             None => target.effort,
         };
+        // Its money is counted under it, and its notices are its own.
+        let run = crate::new_id("rpl");
         let me = self.clone();
         let (session, turn) = (p.session.clone(), p.turn.clone());
         let original = tokio::task::spawn_blocking(move || me.rebuild_first(&session, &turn))
@@ -150,14 +152,14 @@ impl Core {
                     &original,
                     (provider.as_ref(), &request),
                     &target,
-                    (left, minted),
+                    (&run, left, minted),
                     spent,
                 )
                 .await?;
             (done.replay, Some(done.whole), done.original)
         } else {
             let replay = self
-                .call_replay(provider.as_ref(), &request, &target, left, spent)
+                .call_replay(&run, provider.as_ref(), &request, &target, left, spent)
                 .await?;
             (replay, None, original.said.clone())
         };
@@ -192,6 +194,7 @@ impl Core {
     /// settled at its price.
     async fn call_replay(
         &self,
+        run: &str,
         provider: &dyn crate::provider::Provider,
         request: &crate::provider::ProviderRequest,
         target: &crate::turn::Target,
@@ -199,14 +202,17 @@ impl Core {
         spent: &mut u64,
     ) -> anyhow::Result<Said> {
         let (resp, cost) = self
-            .call_model(provider, request, target, left, spent)
+            .call_model(run, provider, request, target, left, spent)
             .await?;
         Ok(said_of_response(&resp, cost))
     }
 
-    /// The replay's one model call, as the model answered it.
+    /// The replay's one model call, as the model answered it. What it costs
+    /// stays in the day's record of `run`: its row is not one the day counts,
+    /// and a replay that fails writes none.
     pub(super) async fn call_model(
         &self,
+        run: &str,
         provider: &dyn crate::provider::Provider,
         request: &crate::provider::ProviderRequest,
         target: &crate::turn::Target,
@@ -220,9 +226,9 @@ impl Core {
             // Who gave the cap tells the owner (theseus-3i6d1, D18): a caller's is the caller's, one replay's the whole loop's.
             return Err(CapReached { need, left: l }.into());
         }
-        let hold = self
+        let charge = self
             .runner
-            .day_hold(need, "a replay")
+            .day_charge(run, need, "a replay")
             .map_err(|why| anyhow::anyhow!("{why}"))?;
         let started_ms = theseus_protocol::now_unix_ms();
         let mut quiet = |_: crate::provider::Delta<'_>| {};
@@ -230,7 +236,7 @@ impl Core {
         let cost = answered.as_ref().map_or(need, |r| {
             self.runner.priced(r, &target.model, need, started_ms)
         });
-        hold.settle(cost);
+        self.runner.day_settle(charge, cost);
         *spent = cost;
         let resp = answered.with_context(|| format!("{} did not answer", target.profile))?;
         Ok((resp, cost))
