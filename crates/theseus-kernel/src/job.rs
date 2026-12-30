@@ -7,7 +7,8 @@
 //! output to the spool's `results/`, writes the `Completion` to the spool
 //! (tmp+rename), then pokes the harness over a Unix socket if one is given.
 //! It is a child subreaper, so a descendant that a double fork orphans stays
-//! under it, and it lingers until the last one has exited (theseus-6qy).
+//! under it, and it lingers until the last one has exited (theseus-6qy), or the
+//! job's limit has passed, when it stops what is left.
 //! The daemon reaps each wrapper it spawned once it exits (`children`,
 //! theseus-z4b), so a wrapper's pid can be another process's afterwards: a
 //! wrapper is alive only while its pid's command line still names its job.
@@ -301,9 +302,11 @@ pub use theseus_sandbox::Limits as SandboxLimits;
 /// answers an approval looks for. While the command runs, the wrapper reaps
 /// every child that exits, so orphans never pile up as zombies. It reports
 /// the command's result as `run_wrapper` does, then lingers until no
-/// descendant remains, and only then exits. It kills nothing but key agents
-/// left alone in a view of the job's own (`agents_left_alone`).
+/// descendant remains, and only then exits. Until the job's limit it kills
+/// nothing but key agents left alone in a view of the job's own
+/// (`agents_left_alone`); at the limit it stops what is left (`linger`).
 pub fn run_wrapper_process(args: &WrapperArgs) -> Result<()> {
+    let end = Instant::now().checked_add(Duration::from_millis(args.deadline_ms));
     // Its own session and process group, first: the daemon dying does not
     // take the job with it, and a stop's kill of the group reaches the
     // command. Made here, since the spawn copied nothing to make it in
@@ -326,14 +329,8 @@ pub fn run_wrapper_process(args: &WrapperArgs) -> Result<()> {
         Reap::Descendants,
         (!errors.is_empty()).then(|| errors.join("; ")),
     )?;
-    // SAFETY: geteuid cannot fail.
-    let runtime = PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() }));
-    let own_runtime = args
-        .mask
-        .as_ref()
-        .is_some_and(|m| m.private.contains(&runtime))
-        && runtime.is_dir();
-    linger(&spool, &args.correlation_id, marked, own_runtime);
+    let own = own_runtime(args.mask.as_ref());
+    linger(&spool, &args.correlation_id, marked, own, end);
     // What a descendant printed after the report goes through the copy too,
     // to the pipe's end, which comes once the last descendant has gone.
     copier.wait_behind(crate::redact::DRAIN);
@@ -351,6 +348,15 @@ pub fn run_wrapper_process(args: &WrapperArgs) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Whether a job under `mask` has a runtime directory of its own, where a `gpg`
+/// that finds no agent starts one that nobody outside the job can reach. False
+/// for a job in the operator's own view, whose agent may serve all of it.
+pub fn own_runtime(mask: Option<&crate::mask::MaskSpec>) -> bool {
+    // SAFETY: geteuid cannot fail.
+    let runtime = PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() }));
+    mask.is_some_and(|m| m.private.contains(&runtime)) && runtime.is_dir()
 }
 
 /// What asked the wrapper to stop its job (M4 18a), as its SIGTERM handler
@@ -402,8 +408,8 @@ extern "C" fn on_sigterm(_: libc::c_int, info: *mut libc::siginfo_t, _: *mut lib
     crate::job_wait::poke();
 }
 
-/// Catch SIGTERM (M4 18a). Without `SA_RESTART`, so the linger's blocking
-/// wait returns to look. `/proc/<pid>/status` then shows it caught, which is
+/// Catch SIGTERM (M4 18a). Without `SA_RESTART`, so a blocking wait returns
+/// to look. `/proc/<pid>/status` then shows it caught, which is
 /// how the daemon tells this wrapper from one from before 18a.
 fn catch_sigterm() -> std::result::Result<(), String> {
     // SAFETY: a handler that only stores to an atomic, installed for SIGTERM.
@@ -989,13 +995,27 @@ fn reap_children(command: u32) -> std::io::Result<Option<std::process::ExitStatu
 /// After the report: wait for every descendant that outlived the command,
 /// each reparented here as its parent exited (theseus-6qy). While any
 /// remains, the spool's `lingering/<id>` names this wrapper, which health
-/// counts; `marked`, it was written before the report (theseus-v18k). The
-/// wrapper signals nothing unless it is asked to stop (18a): then it stops
-/// what is left of its tree, and a cancel gets its verdict. One exception:
-/// `own_runtime`, a job whose runtime directory was its own (the light mask's),
-/// and nothing left of it but key agents ([`agents_left_alone`]), which are
-/// ended.
-fn linger(spool: &Spool, correlation_id: &str, marked: bool, own_runtime: bool) {
+/// counts; `marked`, it was written before the report (theseus-v18k).
+///
+/// **It ends.** The job's limit is its whole tree's: at `end`, the limit
+/// counted from the wrapper's start (at once when the command itself ran past
+/// it, printing), what is left is stopped as a stop does it, once
+/// (`stop_at_the_limit`). With no such end one forgotten browser kept its
+/// wrapper for as long as it lived, and a daemon started since, which takes the
+/// wrapper for a job of before, would not unlock the signing key.
+///
+/// Before that the wrapper signals nothing unless it is asked to stop (18a):
+/// then it stops what is left of its tree, and a cancel gets its verdict. One
+/// exception: `own_runtime`, a job whose runtime directory was its own (the
+/// light mask's), and nothing left of it but key agents
+/// ([`agents_left_alone`]), which are ended.
+fn linger(
+    spool: &Spool,
+    correlation_id: &str,
+    marked: bool,
+    own_runtime: bool,
+    mut end: Option<Instant>,
+) {
     #[cfg(unix)]
     {
         let mut marked = marked;
@@ -1017,13 +1037,22 @@ fn linger(spool: &Spool, correlation_id: &str, marked: bool, own_runtime: bool) 
                     let _ = spool.write_stop(correlation_id, &v);
                 }
             }
+            if end.is_some_and(|e| Instant::now() >= e) {
+                end = None;
+                stop_at_the_limit(own_runtime);
+            }
             let mut status = 0;
-            let flags = if marked { 0 } else { libc::WNOHANG };
-            match unsafe { libc::waitpid(-1, &mut status, flags) } {
+            match unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } {
                 0 => {
-                    // Descendants remain, and none has exited: say so, then block.
-                    let _ = spool.write_lingering(correlation_id, std::process::id());
-                    marked = true;
+                    // Descendants remain, and none has exited: say so, then sleep
+                    // until one does, a stop is asked, or the limit comes.
+                    if !marked {
+                        let _ = spool.write_lingering(correlation_id, std::process::id());
+                        marked = true;
+                    }
+                    crate::job_wait::wait_woken(end.map_or(Duration::MAX, |e| {
+                        e.saturating_duration_since(Instant::now())
+                    }));
                 }
                 -1 if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) => {}
                 // ECHILD: no descendant remains.
@@ -1037,8 +1066,34 @@ fn linger(spool: &Spool, correlation_id: &str, marked: bool, own_runtime: bool) 
     }
     #[cfg(not(unix))]
     {
-        let _ = (spool, correlation_id, marked, own_runtime);
+        let _ = (spool, correlation_id, marked, own_runtime, &mut end);
     }
+}
+
+/// Stop what a job left running, its limit past: the whole tree, as a stop
+/// does. In the operator's own view (not `own_runtime`) all but the key agents
+/// and what they started: an agent there may serve programs that are no part of
+/// the job, and the wrapper stays for it, as it does before the limit.
+fn stop_at_the_limit(own_runtime: bool) {
+    if own_runtime {
+        stop_tree(STOP_GRACE, &mut serde_json::json!({}));
+        return;
+    }
+    let mut scan = |_: u32| {
+        let mut left = whole_tree();
+        for agent in left.clone().iter().filter(|p| is_key_agent(p.pid)) {
+            let below = crate::tree::descendants(agent.pid);
+            left.retain(|p| p != agent && !below.contains(p));
+        }
+        left
+    };
+    // An agent left is a child left, so the reap cannot say the rest is gone:
+    // the scan does, and it is whole.
+    let mut reap = || match reap_all() {
+        crate::tree::Left::Some => crate::tree::Left::Unknown,
+        left => left,
+    };
+    crate::tree::stop_with(std::process::id(), STOP_GRACE, &mut reap, &mut scan);
 }
 
 /// The daemons GnuPG starts by itself and leaves running, by process name.
@@ -1053,23 +1108,32 @@ const KEY_AGENTS: [&str; 4] = ["gpg-agent", "keyboxd", "dirmngr", "scdaemon"];
 /// end; the daemon, started again, then took it for a job of before and would
 /// not unlock the signing key.
 ///
+/// The agents alone are ended, each by its own pid.
+fn agents_left_alone() -> Vec<crate::tree::Proc> {
+    let left = whole_tree();
+    match left.iter().all(|p| is_key_agent(p.pid)) {
+        true => left,
+        false => Vec::new(),
+    }
+}
+
+/// Whether `pid` is one of GnuPG's own daemons, by its name.
+pub fn is_key_agent(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/comm"))
+        .is_ok_and(|c| KEY_AGENTS.contains(&c.trim_end()))
+}
+
+/// Every live process below this wrapper, none missed.
+///
 /// A look at a live tree can miss a process whose parent exits meanwhile
-/// (`tree::descendants`), and one missed may be using the agent. Whatever is
+/// (`tree::descendants`), and one missed may be using an agent. Whatever is
 /// left hangs below the wrapper's own children, so such an exit is one of
 /// theirs, and the wrapper's to reap: with none to reap once the look is over,
-/// it missed nothing; with one, it looks again. The agents alone are ended,
-/// each by its own pid.
-fn agents_left_alone() -> Vec<crate::tree::Proc> {
-    let agent = |p: &crate::tree::Proc| {
-        std::fs::read_to_string(format!("/proc/{}/comm", p.pid))
-            .is_ok_and(|c| KEY_AGENTS.contains(&c.trim_end()))
-    };
+/// it missed nothing; with one, it looks again.
+fn whole_tree() -> Vec<crate::tree::Proc> {
     loop {
         reap_all();
         let left = crate::tree::descendants(std::process::id());
-        if !left.iter().all(agent) {
-            return Vec::new();
-        }
         let mut status = 0;
         // SAFETY: waitpid writes the status alone.
         match unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } {

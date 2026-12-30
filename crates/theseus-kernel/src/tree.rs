@@ -347,8 +347,9 @@ pub fn stop(root: u32, grace: Duration, reap: &mut dyn FnMut() -> Left) -> Stopp
     stop_with(root, grace, reap, &mut descendants)
 }
 
-/// `stop`, with the scan that finds the tree: `descendants`, or a test's.
-fn stop_with(
+/// `stop`, with the scan that finds the tree: `descendants`, a test's, or one
+/// that leaves out what the stop must not touch (`job::stop_but_agents`).
+pub(crate) fn stop_with(
     root: u32,
     grace: Duration,
     reap: &mut dyn FnMut() -> Left,

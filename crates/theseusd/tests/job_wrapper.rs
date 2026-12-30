@@ -341,7 +341,7 @@ impl Rig {
     /// the rig's directory) and exits, `beside` it another process that ends with the file `release`
     /// when there is one; under the mask, `/run/user/<uid>` its own, when `masked`. The wrapper,
     /// once the job has reported, and the agent.
-    fn leaves_an_agent(&self, id: &str, masked: bool, beside: bool) -> (u32, u32) {
+    fn leaves_an_agent(&self, id: &str, masked: bool, beside: bool, limit_ms: u64) -> (u32, u32) {
         use std::os::unix::fs::PermissionsExt;
         let agent = self.path("gpg-agent");
         std::fs::write(
@@ -366,7 +366,7 @@ impl Rig {
             ..Default::default()
         });
         let limits = (None, job::DEFAULT_OUTPUT_MAX_BYTES);
-        let wrapper = self.start_masked(id, &script, limits, 60_000, mask);
+        let wrapper = self.start_masked(id, &script, limits, limit_ms, mask);
         let c = wait_for("the completion", || self.spool.read_completion(id).unwrap());
         assert_eq!(c.outcome, theseus_kernel::Outcome::Succeeded, "{c:?}");
         (wrapper, self.pid("agent.pid"))
@@ -397,13 +397,13 @@ fn a_key_agent_left_alone_in_a_masked_jobs_view_does_not_keep_the_wrapper() {
         return;
     }
     let rig = Rig::new();
-    let (wrapper, agent) = rig.leaves_an_agent("act_agent", true, false);
+    let (wrapper, agent) = rig.leaves_an_agent("act_agent", true, false, 60_000);
     wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
     assert!(!alive(agent), "the agent outlived its job");
     assert!(rig.spool.lingering().is_empty());
 
     let rig = Rig::new();
-    let (wrapper, agent) = rig.leaves_an_agent("act_beside", true, true);
+    let (wrapper, agent) = rig.leaves_an_agent("act_beside", true, true, 60_000);
     wait_for("the lingering mark", || {
         (!rig.spool.lingering().is_empty()).then_some(())
     });
@@ -437,7 +437,7 @@ fn an_agent_is_never_ended_under_a_process_that_changes_its_parent() {
     .unwrap();
     std::fs::set_permissions(&hop, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(rig.path("hops"), "200").unwrap();
-    let (wrapper, agent) = rig.leaves_an_agent("act_hops", true, false);
+    let (wrapper, agent) = rig.leaves_an_agent("act_hops", true, false, 60_000);
     wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
     assert!(rig.path("hopped").exists(), "the hops were cut short");
     let lost = std::fs::read_to_string(rig.path("lost")).unwrap_or_default();
@@ -450,9 +450,67 @@ fn an_agent_is_never_ended_under_a_process_that_changes_its_parent() {
 #[test]
 fn an_agent_in_the_operators_own_view_is_left_running() {
     let rig = Rig::new();
-    let (wrapper, agent) = rig.leaves_an_agent("act_open", false, false);
+    let (wrapper, agent) = rig.leaves_an_agent("act_open", false, false, 60_000);
     wait_for("the lingering mark", || {
         (!rig.spool.lingering().is_empty()).then_some(())
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(alive(wrapper) && alive(agent));
+    kill(agent);
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+}
+
+/// What a job's command left running has the job's own limit and no more: the wrapper lingered for a
+/// headless browser for as long as it lived, eight hours past the job's hour (2026-12-29), and a daemon
+/// started again would not unlock the signing key meanwhile. At the limit the leftovers are stopped
+/// as any stop stops them, one that ignores SIGTERM too, and the wrapper ends. The job's own report, made
+/// long before, stands.
+#[test]
+fn what_a_job_left_running_is_ended_at_the_jobs_limit() {
+    const LIMIT: Duration = Duration::from_secs(3);
+    let rig = Rig::new();
+    let t0 = Instant::now();
+    let left = |name: &str, trap: &str| {
+        format!(
+            "( setsid sh -c '{trap} echo $$ > {name}.tmp; mv {name}.tmp {name}.pid; \
+             while [ -d \"$1\" ]; do sleep 0.02; done' sh \"$1\" > /dev/null 2>&1 < /dev/null & ); \
+             while [ ! -e {name}.pid ]; do sleep 0.02; done; "
+        )
+    };
+    let script = format!(
+        "{}{}echo done",
+        left("plain", ""),
+        left("deaf", "trap \"\" TERM;")
+    );
+    let limits = (None, job::DEFAULT_OUTPUT_MAX_BYTES);
+    let wrapper = rig.start_limited("act_left", &script, limits, LIMIT.as_millis() as u64);
+    let c = wait_for("the completion", || {
+        rig.spool.read_completion("act_left").unwrap()
+    });
+    assert_eq!(c.outcome, theseus_kernel::Outcome::Succeeded, "{c:?}");
+    let (plain, deaf) = (rig.pid("plain.pid"), rig.pid("deaf.pid"));
+    let before = [wrapper, plain, deaf].map(alive);
+    // A loaded machine may take the whole limit to get here.
+    if t0.elapsed() < LIMIT {
+        assert_eq!(before, [true; 3], "until the limit they run on");
+    }
+    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    assert!(t0.elapsed() >= LIMIT, "not before the job's limit");
+    assert!(!alive(plain) && !alive(deaf), "a leftover outlived its job");
+    assert!(rig.spool.lingering().is_empty());
+    let c = rig.spool.read_completion("act_left").unwrap().unwrap();
+    assert_eq!(c.outcome, theseus_kernel::Outcome::Succeeded, "{c:?}");
+}
+
+/// At its limit a job in the operator's own view loses what it left running, but for a key agent,
+/// which may serve all of that view: the agent runs on, and the wrapper with it.
+#[test]
+fn at_the_limit_an_agent_in_the_operators_own_view_is_left_running() {
+    let rig = Rig::new();
+    let (wrapper, agent) = rig.leaves_an_agent("act_open_limit", false, true, 2_000);
+    let below = || theseus_kernel::tree::descendants(wrapper);
+    wait_for("the other leftover to end", || {
+        below().iter().all(|p| p.pid == agent).then_some(())
     });
     std::thread::sleep(Duration::from_millis(300));
     assert!(alive(wrapper) && alive(agent));
