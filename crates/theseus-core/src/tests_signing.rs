@@ -1156,7 +1156,7 @@ async fn a_finished_job_with_no_marker_is_not_told_as_a_running_one() {
             && notes
                 .last()
                 .unwrap()
-                .contains("no record that its command ended"),
+                .contains("Its command ended, but what Theseus noted"),
         "{notes:?}"
     );
 }

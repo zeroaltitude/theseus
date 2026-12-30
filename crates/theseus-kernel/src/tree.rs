@@ -86,7 +86,11 @@ pub struct Stat {
 /// `/proc/<pid>/stat`, read. The comm may hold spaces and parentheses, so the
 /// fields start after its last `)`.
 pub fn stat(pid: u32) -> Option<Stat> {
-    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat_in(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// [`stat`], over the file's text.
+fn stat_in(s: &str) -> Option<Stat> {
     let f: Vec<&str> = s.get(s.rfind(')')? + 1..)?.split_whitespace().collect();
     Some(Stat {
         state: f.first()?.chars().next()?,
@@ -168,6 +172,61 @@ pub fn descendants(root: u32) -> Vec<Proc> {
     }
     out.sort_unstable();
     out
+}
+
+/// Every process below `root`, or why a look cannot say that it saw them all: for a caller that acts on
+/// what *none* of them is. [`descendants`] passes over what it cannot read, and all that hangs below it, which is
+/// right for a stop that looks again and wrong for a proof. One that ends while it is looked at is such a gap too,
+/// since its children go to another parent meanwhile; so is a kernel without the `children` files.
+pub fn all_below(root: u32) -> Result<Vec<Proc>, String> {
+    all_below_with(root, &crate::proc_read::read)
+}
+
+/// [`all_below`], with how a `/proc/<pid>/<file>` is read: a test's stand-in for what it cannot bring about.
+fn all_below_with(
+    root: u32,
+    look: &dyn Fn(u32, &str) -> crate::proc_read::Read,
+) -> Result<Vec<Proc>, String> {
+    let bytes = |pid: u32, file: &str| match look(pid, file) {
+        crate::proc_read::Read::Bytes(b) => Ok(String::from_utf8_lossy(&b).into_owned()),
+        told => Err(format!(
+            "{file} of process {pid} could not be read: {told:?}"
+        )),
+    };
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![root];
+    while let Some(p) = queue.pop() {
+        let failed =
+            |e: std::io::Error| format!("the threads of process {p} could not be read: {e}");
+        let mut threads = 0;
+        let mut kids = Vec::new();
+        for t in std::fs::read_dir(format!("/proc/{p}/task")).map_err(failed)? {
+            let t = t.map_err(failed)?.file_name();
+            threads += 1;
+            for k in bytes(p, &format!("task/{}/children", t.to_string_lossy()))?.split_whitespace()
+            {
+                kids.push(
+                    k.parse::<u32>()
+                        .map_err(|e| format!("a child of process {p}: {e}"))?,
+                );
+            }
+        }
+        if p != root {
+            let s = stat_in(&bytes(p, "stat")?)
+                .ok_or_else(|| format!("stat of process {p} was cut short"))?;
+            // A zombie whose other threads run on is a process that runs.
+            if !dead(s.state) || threads > 1 {
+                out.push(Proc {
+                    pid: p,
+                    start: s.start,
+                });
+            }
+        }
+        queue.extend(kids.into_iter().filter(|k| seen.insert(*k)));
+    }
+    out.sort_unstable();
+    Ok(out)
 }
 
 /// What the caller knows of the stop's root's children once it has reaped
@@ -373,9 +432,8 @@ pub fn stop(root: u32, grace: Duration, reap: &mut dyn FnMut() -> Left) -> Stopp
     stop_with(root, grace, reap, &mut descendants)
 }
 
-/// `stop`, with the scan that finds the tree: `descendants`, a test's, or one
-/// that leaves out what the stop must not touch (`job::stop_but_agents`).
-pub(crate) fn stop_with(
+/// `stop`, with the scan that finds the tree: `descendants`, or a test's.
+fn stop_with(
     root: u32,
     grace: Duration,
     reap: &mut dyn FnMut() -> Left,
@@ -587,6 +645,57 @@ mod tests {
         child.wait().unwrap();
         assert!(!descendants(std::process::id()).iter().any(|p| p.pid == pid));
         assert!(!alive(p));
+    }
+
+    /// A look for a proof says when it did not see all: a process it cannot read may have more below it, so the
+    /// whole look fails, where [`descendants`] passes over it and what hangs there. Two of those agreed, and the
+    /// signing key's look took that for proof.
+    #[test]
+    fn a_look_for_a_proof_fails_where_a_stops_look_passes_over() {
+        use crate::proc_read::{read, Read};
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & wait"])
+            .spawn()
+            .unwrap();
+        let sh = child.id();
+        let until = Instant::now() + Duration::from_secs(20);
+        // `sh` reads as itself from its fork on; its `sleep` comes a moment later.
+        let below = loop {
+            match all_below(sh) {
+                Ok(b) if !b.is_empty() => break b,
+                _ => assert!(Instant::now() < until, "no sleep"),
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let kid = below[0].pid;
+        let look = |at: u32, file: &'static str, gives: fn() -> Read| {
+            all_below_with(sh, &move |p, f| match p == at && f.ends_with(file) {
+                true => gives(),
+                false => read(p, f),
+            })
+        };
+        let failed = || Read::Failed(std::io::Error::from_raw_os_error(libc::EIO));
+        let told = [
+            look(kid, "none", failed),
+            look(kid, "stat", failed),
+            look(kid, "stat", || Read::Gone),
+            look(kid, "stat", || Read::Bytes(b"1 (cut".to_vec())),
+            look(kid, "children", failed),
+            look(sh, "children", failed),
+        ];
+        for p in descendants(sh) {
+            signal(p, libc::SIGKILL);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(told[0].as_ref().unwrap(), &below);
+        for (n, t) in told.iter().enumerate().skip(1) {
+            assert!(t.is_err(), "{n}: {t:?}");
+        }
+        assert!(
+            all_below(sh).is_err(),
+            "nothing is known of one that is gone"
+        );
     }
 
     /// theseus-g11i, reading (b): a scan can miss a live child (a `children`

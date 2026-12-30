@@ -451,13 +451,15 @@ pub fn ask_to_stop(pid: u32, grace: Duration) -> bool {
 /// the signals it catches (`SigCgt`). A wrapper from 18a on does from its
 /// first moments; one from before dies at it.
 pub fn catches_sigterm(pid: u32) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/status"))
-        .ok()
-        .and_then(|s| {
-            let hex = s.lines().find_map(|l| l.strip_prefix("SigCgt:"))?;
-            u64::from_str_radix(hex.trim(), 16).ok()
-        })
-        .is_some_and(|mask| mask & (1 << (libc::SIGTERM - 1)) != 0)
+    sigterm_caught(pid) == Some(true)
+}
+
+/// [`catches_sigterm`], none when it could not be read: that is no older wrapper, to be stopped by its group.
+pub fn sigterm_caught(pid: u32) -> Option<bool> {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let hex = s.lines().find_map(|l| l.strip_prefix("SigCgt:"))?;
+    let mask = u64::from_str_radix(hex.trim(), 16).ok()?;
+    Some(mask & (1 << (libc::SIGTERM - 1)) != 0)
 }
 
 /// The wrapper's body on a thread of this process (the tests' in-process
@@ -578,8 +580,8 @@ fn run(
     // cancel that asked, and no completion, as a cancelled job wrote none
     // before; once the copy has ended, since the stop left no writer.
     if detail.get("stopped").is_some() {
-        // The plain wait, not `wait_behind`: the daemon kills a wrapper that has not answered within a few seconds
-        // of the grace (`ANSWER_WAIT`), and a stop's verdict carries no output to wait for.
+        // The plain wait, not `wait_behind`: the daemon says of a wrapper that has not answered within a few
+        // seconds of the grace (`ANSWER_WAIT`) that its stop is uncertain, and a stop's verdict carries no output to wait for.
         let _ = copier.wait(crate::redact::DRAIN);
         let marked = mark_if_lingering(&spool, &args.correlation_id, reap);
         // What the job reached on the network ends with the wrapper unless it is left: first, so that
@@ -1235,8 +1237,8 @@ const KILL_WAIT: Duration = Duration::from_millis(500);
 /// How long past the grace a wrapper asked to stop its tree has to answer
 /// (M4 18a): its freeze (up to 500 ms) and its kill's wait
 /// (`tree::KILL_WAIT`, 2 s since theseus-g11i) take up to 2.5 s, and its
-/// verdict and exit the rest. Then the daemon kills its group, and the
-/// cancel is uncertain.
+/// verdict and exit the rest. Then the daemon kills the rest of its group, and
+/// the cancel is uncertain.
 pub const ANSWER_WAIT: Duration = Duration::from_millis(3000);
 
 /// The longest a stop waits between two looks at its jobs.
@@ -1256,9 +1258,13 @@ const STOP_POLL_MAX: Duration = Duration::from_millis(50);
 /// (`catches_sigterm`): it gets SIGTERM alone, by `ask_to_stop`, stops its
 /// whole tree itself (`tree::stop`, or the L1 job's init), writes
 /// its verdict to the spool, and exits. Its job is gone once it has, and its
-/// verdict says how that is known. One that has not answered within the
-/// grace and `ANSWER_WAIT`, or that exits with no verdict and no completion,
-/// has its process group killed, and its verdict is uncertain, with why.
+/// verdict says how that is known. One that exits with no verdict and no
+/// completion has its process group killed, and its verdict is uncertain, with
+/// why. So has one that has not answered within the grace and `ANSWER_WAIT`,
+/// but for the wrapper itself, which is never killed: what left its group
+/// would outlive it with nobody to know of it, and the wrapper's exit is what
+/// a later daemon takes for the job's (the signing key waits for it). It goes on
+/// stopping what is left (`job_linger`).
 ///
 /// A wrapper from before 18a dies at the first SIGTERM, so it is stopped as
 /// every job was before: its process group gets SIGTERM, then SIGKILL past the
@@ -1289,7 +1295,8 @@ struct Stopped {
     /// How it was asked: `None` until its pid read as its wrapper, or as no
     /// live process.
     asked: Option<Asked>,
-    /// When its group got SIGKILL.
+    /// When its group got SIGKILL, the wrapper left out once it was asked to
+    /// stop its tree.
     killed: Option<Instant>,
     /// Its group's live members when it was asked (an older wrapper's).
     members: u32,
@@ -1366,6 +1373,8 @@ impl Stopping {
                     let v = self.left_behind(i, true);
                     self.jobs[i].verdict = Some(v);
                 }
+                // Not to be told now: an older wrapper is one that is seen not to catch it.
+                Holder::Wrapper if sigterm_caught(pid).is_none() => {}
                 Holder::Wrapper if catches_sigterm(pid) => {
                     // Opened before the check, the pidfd names the process
                     // the check reads, or one that has since exited.
@@ -1452,6 +1461,12 @@ impl Stopping {
             }
             let (pid, alive, in_group) =
                 (j.pid, wrapper_alive(j.pid, &j.job), live.contains(&j.pid));
+            // It was in its first moments when it was asked, before its handler: it is asked as what it is.
+            if j.asked == Some(Asked::Group) && j.killed.is_none() && alive && catches_sigterm(pid)
+            {
+                self.jobs[i].asked = None;
+                continue;
+            }
             let killed_over = j.killed.is_some_and(|k| now >= k + KILL_WAIT);
             let verdict = match j.asked {
                 // Never read as its wrapper: once the kill's time is past too.
@@ -1486,22 +1501,24 @@ impl Stopping {
                     }
                     None
                 }
-                Some(Asked::Tree) if !alive && j.killed.is_none() => Some(self.left_behind(i, true)),
-                Some(Asked::Tree) if killed_over || (!alive && j.killed.is_some()) => Some(Verdict {
-                    survivors: Some(group_members(pid)),
+                Some(Asked::Tree) if !alive => Some(self.left_behind(i, true)),
+                Some(Asked::Tree) if killed_over => Some(Verdict {
+                    // The wrapper is of the group and not of what it left.
+                    survivors: Some(group_members(pid).saturating_sub(1)),
                     ms,
                     ..Verdict::uncertain(
                         VerifiedBy::Tree,
                         format!(
-                            "its wrapper did not answer within {} ms, so its process group was killed",
+                            "its wrapper did not answer within {} ms: the rest of its process group was killed, \
+                             and the wrapper stays for what may be left",
                             (self.grace + ANSWER_WAIT).as_millis()
                         ),
                     )
                 }),
                 Some(Asked::Tree) => {
-                    if j.killed.is_none() && answer_over {
-                        signal_group(pid, libc::SIGKILL);
-                        self.jobs[i].killed = Some(now);
+                    if answer_over {
+                        kill_group_of(pid);
+                        self.jobs[i].killed.get_or_insert(now);
                     }
                     None
                 }
@@ -1597,6 +1614,18 @@ fn signal_group(pgid: u32, signal: libc::c_int) {
     // SAFETY: kill(2) on a negated pid signals that group; no memory is shared.
     unsafe {
         libc::kill(-(pgid as i32), signal);
+    }
+}
+
+/// SIGKILL to each member of the process group a live wrapper `pid` leads, but for the wrapper: while it lives
+/// the group's id is nobody else's.
+fn kill_group_of(pid: u32) {
+    let of = |p: u32| proc_stat(p).is_some_and(|s| s.pgrp == pid);
+    for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let member = e.file_name().to_str().and_then(|s| s.parse::<u32>().ok());
+        if let Some(p) = member.filter(|&p| p != pid && of(p)) {
+            crate::tree::signal_if(p, libc::SIGKILL, || of(p));
+        }
     }
 }
 

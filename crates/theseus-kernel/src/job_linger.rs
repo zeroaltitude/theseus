@@ -1,7 +1,8 @@
 //! What a job's wrapper does once its command has ended and its report is made: it keeps what the command left
 //! running until the last of it is gone, says what it could not say before, and ends what is left at the job's
-//! limit. Whatever fails here, a full disk or a stop that something outlives, the wrapper stays: it is the only
-//! process that knows what its job left, and a daemon started since reads its exit as the job's.
+//! limit when the job's view was its own. Whatever fails here, a full disk or a stop that something outlives, the
+//! wrapper stays: it is the only process that knows what its job left, and a daemon started since reads its exit
+//! as the job's.
 
 use std::time::{Duration, Instant};
 
@@ -18,18 +19,21 @@ use crate::spool::Spool;
 /// here at each look. A report that could not be written is tried again every
 /// `SAY_AGAIN`, and once more at the end, whose error is this one's.
 ///
-/// **It ends.** The job's limit is its whole tree's: at `end`, the limit
-/// counted from the wrapper's start (at once when the command itself ran past
-/// it, printing), what is left is stopped as a stop does it
-/// (`stop_at_the_limit`), and stopped again, less and less often, while
-/// something outlives the stop. With no such end one forgotten browser kept its
-/// wrapper for as long as it lived, and a daemon started since, which takes the
-/// wrapper for a job of before, would not unlock the signing key.
+/// **It ends, in a view of its own.** The limit of a job whose runtime
+/// directory was its own ([`OWN_RUNTIME`]) is its whole tree's: at `end`, the
+/// limit counted from the wrapper's start (at once when the command itself ran
+/// past it, printing), what is left is stopped as a stop does it. With no such
+/// end one forgotten browser kept its wrapper for as long as it lived, and a
+/// daemon started since, which takes the wrapper for a job of before, would not
+/// unlock the signing key. A job in the operator's own view gets no such stop:
+/// nobody asked for it, and a program there may serve more than the job, so the
+/// wrapper stays for as long as it does, and such a daemon says what holds the
+/// key.
 ///
-/// Before that the wrapper signals nothing unless it is asked to stop (18a):
-/// then it stops what is left of its tree, and a cancel gets its verdict. One
-/// exception: a job whose runtime directory was its own ([`OWN_RUNTIME`]), and
-/// nothing left of it but key agents ([`agents_left_alone`]), which are ended.
+/// Asked to stop (18a), a wrapper stops what is left of its tree in any view,
+/// and a cancel gets its verdict. What outlives a stop is stopped again, less
+/// and less often. Beyond these the wrapper signals nothing, but for key agents
+/// left alone in a view of the job's own ([`agents_left_alone`]).
 pub(crate) fn linger(
     spool: &Spool,
     args: &WrapperArgs,
@@ -46,6 +50,7 @@ pub(crate) fn linger(
         let mut by_pid = unsaid.is_some() || marked == Marked::Failed;
         let mut marked = marked == Marked::Yes;
         let mut stopped = false;
+        end = end.filter(|_| own_runtime);
         let mut again = STOP_GRACE;
         let mut later = || {
             let at = Instant::now().checked_add(again);
@@ -71,10 +76,8 @@ pub(crate) fn linger(
                 }
             }
             if end.is_some_and(|e| Instant::now() >= e) {
-                end = match stop_at_the_limit(own_runtime) {
-                    true => None,
-                    false => later(),
-                };
+                let v = stop_tree(STOP_GRACE, &mut serde_json::json!({}));
+                end = (v.survivors != Some(0)).then(&mut later).flatten();
             }
             if unsaid.is_some() && Instant::now() >= say_at {
                 unsaid.take_if(|c| say(spool, args, c).is_ok());
@@ -127,32 +130,6 @@ const SAY_AGAIN: Duration = Duration::from_secs(5);
 /// The longest between two stops of what outlived one.
 const STOP_AGAIN_MAX: Duration = Duration::from_secs(300);
 
-/// Stop what a job left running, its limit past: the whole tree, as a stop
-/// does. In the operator's own view (not `own_runtime`) all but the key agents
-/// and what they started: an agent there may serve programs that are no part of
-/// the job, and the wrapper stays for it, as it does before the limit. False when
-/// something outlived the stop, or the looks could not say that nothing else is
-/// left: it is stopped again.
-fn stop_at_the_limit(own_runtime: bool) -> bool {
-    if own_runtime {
-        return stop_tree(STOP_GRACE, &mut serde_json::json!({})).survivors == Some(0);
-    }
-    let mut sure = true;
-    let mut scan = |_: u32| {
-        let left = all_but_agents();
-        sure = left.is_some();
-        left.unwrap_or_default()
-    };
-    // An agent left is a child left, so the reap cannot say the rest is gone:
-    // a scan that finds nothing does.
-    let mut reap = || match reap_all() {
-        crate::tree::Left::Some => crate::tree::Left::Unknown,
-        left => left,
-    };
-    let s = crate::tree::stop_with(std::process::id(), STOP_GRACE, &mut reap, &mut scan);
-    sure && s.left() == 0
-}
-
 /// The daemons GnuPG starts by itself and leaves running, by process name.
 const KEY_AGENTS: [&str; 4] = ["gpg-agent", "keyboxd", "dirmngr", "scdaemon"];
 
@@ -193,30 +170,4 @@ fn agents_left_alone() -> Vec<crate::tree::Proc> {
 fn is_key_agent(p: &crate::tree::Proc) -> bool {
     std::fs::read_to_string(format!("/proc/{}/comm", p.pid))
         .is_ok_and(|c| KEY_AGENTS.contains(&c.trim_end()))
-}
-
-/// How often [`all_but_agents`] looks again for what a look may have missed.
-const LOOKS: u32 = 100;
-
-/// What is below this wrapper but the key agents and what they started. One look
-/// is enough while it finds something, which the stop then sees to; that nothing
-/// is left is said only of a look that missed nothing (`agents_left_alone`).
-/// None when `LOOKS` of them did: a tree that never rests holds up no stop.
-fn all_but_agents() -> Option<Vec<crate::tree::Proc>> {
-    for _ in 0..LOOKS {
-        reap_all();
-        let mut left = crate::tree::descendants(std::process::id());
-        let agents: Vec<_> = left.iter().copied().filter(is_key_agent).collect();
-        for agent in &agents {
-            let below = crate::tree::descendants(agent.pid);
-            left.retain(|p| p != agent && !below.contains(p));
-        }
-        let mut status = 0;
-        // SAFETY: waitpid writes the status alone.
-        let missed = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } > 0;
-        if !left.is_empty() || !missed {
-            return Some(left);
-        }
-    }
-    None
 }

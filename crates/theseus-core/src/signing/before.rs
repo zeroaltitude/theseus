@@ -13,12 +13,13 @@
 //!   wrapper (its producer is the pid), and how the command it waited for exited, which a wrapper writes of no
 //!   other end. The spool must say the same: its lingering marker names the wrapper, and its pid file is gone;
 //! - **its limit has passed**, counted from the wrapper's own start;
-//! - **every process it left has a runtime directory of its own**, read from the view each has now
-//!   (`theseus_kernel::own_view`), and its job was asked for one: a process in the operator's view may be the key
+//! - **every process it left has a runtime directory of its own**, read from the view each has now, by a look
+//!   that missed none (`theseus_kernel::own_view`), and its job was asked for one: a process in the operator's view may be the key
 //!   agent all of it uses, which the stop would take along. The mask a wrapper was asked for is no evidence of it:
 //!   a directory that was not there when the job started was passed over, and may have come since;
 //! - **it stops its tree itself** at the asking (`catches_sigterm`), and leaves only once nothing of the job is
-//!   left. It is never killed: a wrapper killed over its job would let the rest of it escape unseen.
+//!   left. It is never killed, here or by a cancel (`job::Stopping`): a wrapper killed over its job would let the
+//!   rest of it escape unseen.
 //!
 //! One that lacks any of these is left alone, and why is said ([`Alone`]).
 //!
@@ -57,7 +58,8 @@ struct Known {
 /// How far a job of before has come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stage {
-    /// Its command runs: its pid file names its wrapper, and the record holds no report of it.
+    /// Its pid file names its wrapper, and the record holds no report of it: its command runs, or it ended and its
+    /// wrapper could not say so yet (a full disk).
     Runs,
     /// Something of it runs with the job's limit still to run: its command, or what that left.
     Left,
@@ -70,15 +72,22 @@ pub(super) enum Stage {
 /// Why a job of before is left alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Alone {
-    /// Nothing shows that its command has ended.
+    /// No record says how its command ended.
     Unproven,
+    /// A report says that its command ended, and the spool does not say the same: its marker is not there, or
+    /// its pid file is.
+    Unmarked,
+    /// Its limit could not be read, so nothing says that it has passed.
+    NoLimit,
     /// What it left may be in the operator's own view.
     View,
     /// Its wrapper does not stop its job at the asking.
     Deaf,
     /// It was asked, and is still there.
     Asked,
-    /// It was found before, was not seen to exit, and does not read as a job's wrapper now.
+    /// It was to be asked, and the signal could not be sent.
+    Unasked,
+    /// It was found, was not seen to exit, and does not read as a job's wrapper now, or not whole.
     Unread,
 }
 
@@ -132,8 +141,15 @@ enum Told {
     Unsure(String),
 }
 
+/// How a wrapper of this spool's is told: by the spool's own path, or, where its command line spells that another
+/// way, by a job the spool's records name.
+struct Ours<'a> {
+    spool: &'a std::path::Path,
+    named: HashSet<String>,
+}
+
 /// What `pid` is, as `look` reads it.
-fn told(pid: u32, spool: &Spool, since: u64, look: Look) -> Told {
+fn told(pid: u32, of: &Ours, since: u64, look: Look) -> Told {
     let unsure = |why: String| {
         Told::Unsure(format!(
             "whether process {pid} is a job of before the last restart could not be told: {why}"
@@ -153,7 +169,7 @@ fn told(pid: u32, spool: &Spool, since: u64, look: Look) -> Told {
         Read::Gone | Read::Others => return Told::Not,
         Read::Failed(e) => return unsure(e.to_string()),
     };
-    if super::wrapper_of(&cmdline, spool.dir()) {
+    if of.wrapper(&cmdline) {
         return match start {
             Some(start) => Told::Wrapper(Live {
                 proc: tree::Proc { pid, start },
@@ -162,37 +178,43 @@ fn told(pid: u32, spool: &Spool, since: u64, look: Look) -> Told {
             None => unsure("its start could not be read".into()),
         };
     }
-    if !may_be_cut(&cmdline, spool) || over(&stat) || !ours(pid, look) {
+    if !of.may_be_cut(&cmdline) || over(&stat) || !ours(pid, look) {
         return Told::Not;
     }
     unsure("its command line is empty or cut short".into())
 }
 
-/// Whether `cmdline`, no wrapper's of `spool` as it reads, may be the front of one's: a process in its exec or on
-/// its way out reads as an empty one, or as less than it has. A wrapper's own begins `theseusd job-wrapper --spool`.
-fn may_be_cut(cmdline: &[u8], spool: &Spool) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let ended = cmdline.last() == Some(&0);
-    let args: Vec<&[u8]> = cmdline
-        .strip_suffix(&[0])
-        .unwrap_or(cmdline)
-        .split(|&b| b == 0)
-        .collect();
-    let mode = job::WRAPPER_MODE.as_bytes();
-    match args[..] {
-        [name] => b"theseusd".starts_with(name),
-        [_, front] if !ended => mode.starts_with(front),
-        [_, m, ref own @ ..] if m == mode => {
-            let whole = own.contains(&b"--".as_slice());
-            match own.windows(2).position(|w| w[0] == b"--spool") {
-                // Its value, unless the cut is in it.
-                Some(at) if ended || at + 2 < own.len() => {
-                    own[at + 1] == spool.dir().as_os_str().as_bytes()
-                }
-                _ => !whole,
-            }
+impl Ours<'_> {
+    fn wrapper(&self, cmdline: &[u8]) -> bool {
+        super::wrapper_of(cmdline, self.spool)
+            || matches!(job::job_in_cmdline(cmdline), job::WrapperIdentity::Job(j) if self.named.contains(&j))
+    }
+
+    /// Whether `cmdline`, no wrapper's of this spool as it reads, may be the front of one's: a process in its exec
+    /// or on its way out reads as an empty one, or as less than it has. A wrapper's own begins `theseusd
+    /// job-wrapper --spool`. Only what a NUL ends is an argument: a last one without may be the front of a longer.
+    fn may_be_cut(&self, cmdline: &[u8]) -> bool {
+        use std::os::unix::ffi::OsStrExt;
+        let mut args: Vec<&[u8]> = cmdline.split(|&b| b == 0).collect();
+        let cut = args.pop().unwrap_or_default();
+        let mode = job::WRAPPER_MODE.as_bytes();
+        let own = match args[..] {
+            [] => return b"theseusd".starts_with(cut),
+            [name] => return b"theseusd".starts_with(name) && mode.starts_with(cut),
+            [_, m, ref own @ ..] if m == mode => own,
+            _ => return false,
+        };
+        let whole = own.contains(&b"--".as_slice());
+        let own = own.split(|a| *a == b"--").next().unwrap_or_default();
+        let value = |name: &[u8]| own.windows(2).find(|w| w[0] == name).map(|w| w[1]);
+        let spool = value(b"--spool");
+        if spool == Some(self.spool.as_os_str().as_bytes()) {
+            return true;
         }
-        _ => false,
+        match value(b"--correlation-id") {
+            Some(id) => self.named.contains(&*String::from_utf8_lossy(id)),
+            None => !whole && (spool.is_none() || !self.named.is_empty()),
+        }
     }
 }
 
@@ -231,13 +253,19 @@ const APART: Duration = Duration::from_millis(20);
 /// Every job wrapper of `spool` that runs and started no later than `since`, and why there may be more, when a
 /// look failed.
 fn survey(spool: &Spool, since: u64, look: Look) -> (Vec<Live>, Option<String>) {
-    let mut out: Vec<Live> = Vec::new();
     let failed = |e| format!("the jobs of before the last restart could not be looked for: {e}");
     let mut why = None;
-    let mut see = |pid: u32| {
+    let of = match spool.named() {
+        Ok(named) => Ours {
+            spool: spool.dir(),
+            named,
+        },
+        Err(e) => return (Vec::new(), Some(failed(e))),
+    };
+    let see = |pid: u32| {
         let mut left = LOOKS;
         loop {
-            match told(pid, spool, since, look) {
+            match told(pid, &of, since, look) {
                 Told::Not => return None,
                 Told::Wrapper(w) => return Some(w),
                 Told::Unsure(_) if left > 0 => std::thread::sleep(APART),
@@ -253,36 +281,11 @@ fn survey(spool: &Spool, since: u64, look: Look) -> (Vec<Live>, Option<String>) 
         d.map(|e| Ok(e?.file_name().to_str().and_then(|n| n.parse::<u32>().ok())))
             .collect::<std::io::Result<Vec<_>>>()
     });
-    let pids = match pids {
-        Ok(pids) => pids,
-        Err(e) => return (out, Some(failed(e))),
+    let live = match pids {
+        Ok(pids) => pids.into_iter().flatten().filter_map(see).collect(),
+        Err(e) => return (Vec::new(), Some(failed(e))),
     };
-    out.extend(pids.into_iter().flatten().filter_map(&mut see));
-    // Those the spool's own records name, a wrapper that lingers among them: one whose command line spells the
-    // spool another way is found by its job.
-    let named = match spool.named() {
-        Ok(named) => named,
-        Err(e) => return (out, why.or(Some(failed(e)))),
-    };
-    for (job, pid) in named {
-        if out.iter().any(|w| w.proc.pid == pid) {
-            continue;
-        }
-        let (Read::Bytes(stat), Read::Bytes(cmdline)) = (look(pid, "stat"), look(pid, "cmdline"))
-        else {
-            // Gone, or not to be told, which the look above has said.
-            continue;
-        };
-        let start = start_in(&stat).filter(|s| *s <= since);
-        if let (Some(start), true) = (
-            start,
-            job::job_in_cmdline(&cmdline) == job::WrapperIdentity::Job(job),
-        ) {
-            let proc = tree::Proc { pid, start };
-            out.push(Live { proc, cmdline });
-        }
-    }
-    (out, why)
+    (live, why)
 }
 
 /// Whether the wrapper `proc` is seen to have exited: by its pidfd, or, where the host gave none, by a `/proc`
@@ -322,6 +325,13 @@ impl Watch {
         for (b, _) in self.0.lock().unwrap().held.values_mut() {
             b.stage = Stage::Stays(Alone::Unread);
         }
+    }
+
+    /// Whether `p`, found before, is not seen to have exited.
+    fn holds(&self, p: &tree::Proc) -> bool {
+        let known = self.0.lock().unwrap();
+        let held = known.held.get(p);
+        held.is_some_and(|(_, exit)| !seen_to_exit(*p, exit.as_ref(), &proc_read::read))
     }
 
     fn asked(&self, p: &tree::Proc) -> bool {
@@ -383,27 +393,33 @@ fn wrapper(core: &crate::Core, spool: &Spool, w: Live, now: u64, watch: &Watch) 
     let is = |f: &dyn Fn(&str) -> bool| job.as_deref().is_some_and(f);
     let reported = is(&|j| reported(core, j, proc.pid));
     let lingers = is(&|j| lingers(spool, j, proc.pid));
+    let cgroup = own_arg(&cmdline, "--cgroup")
+        .zip(job.as_deref())
+        .map(|(dir, j)| std::path::Path::new(&dir).join(format!("job-{j}")));
+    let own_view = || {
+        let own = own_view::all_below(proc.pid, cgroup.as_deref());
+        if let Err(why) = &own {
+            let job = job.as_deref();
+            tracing::info!(job, why, "signing: a job of before is left alone");
+        }
+        own.is_ok()
+    };
     let stage = if !reported && !lingers && is(&|j| spool.read_pid(j) == Some(proc.pid)) {
         Stage::Runs
-    } else if limit.is_some_and(|l| ran_ms <= l) {
-        Stage::Left
-    } else if !(reported && lingers && limit.is_some()) {
-        Stage::Stays(Alone::Unproven)
-    } else if watch.asked(&proc) {
-        Stage::Stays(Alone::Asked)
-    } else if !asked_for_its_own(&cmdline) {
-        Stage::Stays(Alone::View)
-    } else if let Err(why) = own_view::all_below(proc.pid) {
-        tracing::info!(
-            job = job.as_deref(),
-            why,
-            "signing: a job of before is left alone"
-        );
-        Stage::Stays(Alone::View)
-    } else if !job::catches_sigterm(proc.pid) {
-        Stage::Stays(Alone::Deaf)
     } else {
-        Stage::Over
+        match limit {
+            None => Stage::Stays(Alone::NoLimit),
+            Some(l) if ran_ms <= l => Stage::Left,
+            _ if !reported => Stage::Stays(Alone::Unproven),
+            _ if !lingers => Stage::Stays(Alone::Unmarked),
+            _ if watch.asked(&proc) => Stage::Stays(Alone::Asked),
+            _ if !asked_for_its_own(&cmdline) || !own_view() => Stage::Stays(Alone::View),
+            _ => match job::sigterm_caught(proc.pid) {
+                Some(true) => Stage::Over,
+                Some(false) => Stage::Stays(Alone::Deaf),
+                None => Stage::Stays(Alone::Unread),
+            },
+        }
     };
     Before {
         proc,
@@ -482,15 +498,28 @@ pub(super) async fn clear(
     }
     let (gone, stay): (Vec<_>, Vec<_>) = over.into_iter().partition(|(_, fd)| goes(fd));
     theseus_store::blocking(|| gone.iter().for_each(|(b, _)| say(core, b)));
-    hold.extend(stay.into_iter().map(|(b, _)| Before {
-        stage: Stage::Stays(Alone::Asked),
-        ..b
-    }));
+    hold.extend(
+        stay.into_iter()
+            .filter_map(|(b, fd)| still(b, fd.is_some(), watch)),
+    );
     match hold.is_empty() {
         // One the first look missed is still seen.
         true => look(),
         false => Ok(hold),
     }
+}
+
+/// How `b`, which was to be asked to end and was not seen to go, stands: none when it has gone by itself, which is
+/// why no signal could be sent.
+fn still(b: Before, asked: bool, watch: &Watch) -> Option<Before> {
+    let why = match asked {
+        true => Alone::Asked,
+        false => Alone::Unasked,
+    };
+    watch.holds(&b.proc).then_some(Before {
+        stage: Stage::Stays(why),
+        ..b
+    })
 }
 
 /// What was ended, in its session's record.

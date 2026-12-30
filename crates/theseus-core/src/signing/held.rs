@@ -51,12 +51,17 @@ impl Why {
                     .limit_ms
                     .map_or("no limit read".into(), |l| format!("limit {}", at(l)));
                 let how = match b.stage {
-                    Stage::Runs => "its command runs",
+                    Stage::Runs => "there, with no report that its command ended",
                     Stage::Left => "something of it runs within the limit",
                     Stage::Over => "ended, a program it left is still to be stopped",
                     Stage::Stays(Alone::Unproven) => {
-                        "past its limit, left alone: no record shows that its command ended"
+                        "past its limit, left alone: no record says how its command ended"
                     }
+                    Stage::Stays(Alone::Unmarked) => {
+                        "past its limit, left alone: its command ended, and the spool's marks of what it left \
+                         are missing or do not agree"
+                    }
+                    Stage::Stays(Alone::NoLimit) => "left alone: its limit could not be read",
                     Stage::Stays(Alone::View) => {
                         "ended, a program it left is left alone: it is not shown to be out of the \
                          operator's own view"
@@ -66,6 +71,9 @@ impl Why {
                     }
                     Stage::Stays(Alone::Asked) => {
                         "ended, a program it left was asked to stop and is still there"
+                    }
+                    Stage::Stays(Alone::Unasked) => {
+                        "ended, a program it left is still there: the signal that asks it to stop could not be sent"
                     }
                     Stage::Stays(Alone::Unread) => {
                         "found before and not seen to end, though it could not be read this time"
@@ -125,7 +133,7 @@ impl Why {
         let (kind, what, then) = match first.stage {
             Stage::Runs => (
                 Kind::Fyi,
-                format!("{safe}, and a job started at {since} is still running."),
+                format!("{safe}, and a job started at {since} is still there."),
                 format!("Nothing to do yet: the first commit after that job is gone tries again. Stop the job to have it sooner. {AGAIN}"),
             ),
             Stage::Left => (
@@ -157,7 +165,13 @@ fn stays(stage: Stage, since: &str) -> String {
         format!("a program that a job of {since} left behind is still running past its time.");
     match stage {
         Stage::Stays(Alone::Unproven) => format!(
-            "a job of {since} is still there past its time. Theseus has no record that its command ended, so it left it alone."
+            "a job of {since} is still there past its time. Theseus has no record of how its command ended, so it left it alone."
+        ),
+        Stage::Stays(Alone::Unmarked) => format!(
+            "a job of {since} is still there past its time. Its command ended, but what Theseus noted of the programs it left is missing or does not agree, so it left it alone."
+        ),
+        Stage::Stays(Alone::NoLimit) => format!(
+            "a job of {since} is still there. Theseus can't read when its time is up, so it left it alone."
         ),
         Stage::Stays(Alone::View) => format!(
             "{left} Theseus can't tell whether ending it would also end the key agent your own programs use, so it left it alone."
@@ -166,6 +180,9 @@ fn stays(stage: Stage, since: &str) -> String {
             format!("{left} An older version started it, and Theseus can't end it safely, so it left it alone.")
         }
         Stage::Stays(Alone::Asked) => format!("{left} Theseus asked it to end, and it has not."),
+        Stage::Stays(Alone::Unasked) => {
+            format!("{left} Theseus tried to ask it to end, and could not.")
+        }
         Stage::Stays(Alone::Unread) => format!(
             "a job of {since} was running and was never seen to end. Theseus can't read what it is doing now."
         ),
@@ -242,8 +259,19 @@ mod tests {
         for (why, says, row) in [
             (
                 Alone::Unproven,
-                "no record that its command ended",
-                "no record shows",
+                "no record of how its command ended",
+                "no record says how",
+            ),
+            (Alone::Unmarked, "Its command ended, but", "do not agree"),
+            (
+                Alone::NoLimit,
+                "can't read when its time is up",
+                "limit could not be read",
+            ),
+            (
+                Alone::Unasked,
+                "tried to ask it to end, and could not",
+                "could not be sent",
             ),
             (
                 Alone::View,
@@ -270,7 +298,15 @@ mod tests {
             assert!(held.row().contains(row), "{}", held.row());
             assert_eq!(
                 t.contains("left behind"),
-                !matches!(why, Alone::Unproven | Alone::Unread),
+                matches!(
+                    why,
+                    Alone::View | Alone::Deaf | Alone::Asked | Alone::Unasked
+                ),
+                "{t}"
+            );
+            assert_eq!(
+                t.contains("past its time"),
+                !matches!(why, Alone::NoLimit | Alone::Unread),
                 "{t}"
             );
         }
@@ -312,6 +348,12 @@ mod tests {
             assert_eq!(crate::owner_note::kind_of(&t), Some(kind), "{t}");
             assert_eq!(crate::owner_note::jargon(&t), None, "{t}");
             assert!(t.contains(wants), "{t}");
+            // A job with no report may have ended: its wrapper is there, and no more is known.
+            assert!(
+                !t.contains("is still running.")
+                    || !matches!(&why, Why::Jobs(j) if j[0].stage == Stage::Runs && j.len() == 1),
+                "{t}"
+            );
             assert_eq!(why.needs_somebody(), kind == Kind::Action, "{t}");
         }
     }

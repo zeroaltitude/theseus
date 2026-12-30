@@ -340,24 +340,15 @@ impl Spool {
         out
     }
 
-    /// Every wrapper a record of the spool names, by its pid file or its lingering marker, as (job, pid): for a
-    /// reader that must miss none, so a directory or a record that cannot be read is an error. A record that
-    /// holds no pid is passed over: it is being written, or its writer was cut short, and names nobody.
-    pub fn named(&self) -> std::io::Result<Vec<(String, u32)>> {
-        let there = |r: std::io::Result<String>| match r {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            r => r.map(Some),
-        };
-        let mut out = Vec::new();
+    /// Every job a record of the spool names, by its pid file or its lingering marker: for a reader that must miss
+    /// none, so a directory that cannot be listed is an error. The record's name says the job; what it holds, the
+    /// wrapper's pid, may be missing or in part (it is being written, or the disk was full), and is not read. The
+    /// pid files come first: a wrapper writes its marker before that goes.
+    pub fn named(&self) -> std::io::Result<std::collections::HashSet<String>> {
+        let mut out = std::collections::HashSet::new();
         for kind in ["pids", "lingering"] {
             for e in fs::read_dir(self.dir.join(kind))? {
-                let e = e?;
-                let Some(text) = there(fs::read_to_string(e.path()))? else {
-                    continue;
-                };
-                if let Ok(pid) = text.trim().parse() {
-                    out.push((e.file_name().to_string_lossy().into_owned(), pid));
-                }
+                out.insert(e?.file_name().to_string_lossy().into_owned());
             }
         }
         Ok(out)

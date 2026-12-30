@@ -425,6 +425,20 @@ impl Job {
     }
 }
 
+/// Every process in the cgroup at `dir`, or an error when one could not be told; none where there is no such
+/// cgroup.
+pub(crate) fn members(dir: &Path) -> io::Result<BTreeSet<u32>> {
+    let tasks = match fs::read_to_string(dir.join("cgroup.threads")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        t => t?,
+    };
+    let of = |t: &str| t.parse().ok().and_then(tgid);
+    tasks
+        .split_whitespace()
+        .map(|t| of(t).ok_or_else(|| io::Error::other(format!("task {t} could not be read"))))
+        .collect()
+}
+
 /// A task's thread group: its process.
 fn tgid(task: u32) -> Option<u32> {
     fs::read_to_string(format!("/proc/{task}/status"))

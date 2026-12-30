@@ -256,6 +256,10 @@ const BARE: &[(&str, &str)] = &[
         "test-only: a process outside the cgroup, killed and waited for; no serve path's sweep runs in the test",
     ),
     ("theseus-kernel/src/job_wait.rs", "test-only: a pidfd wait"),
+    (
+        "theseus-kernel/src/own_view.rs",
+        "test-only: a shell and its sleep, killed and waited for; no serve path's sweep runs in the test",
+    ),
     ("theseus-kernel/src/spool.rs", "test-only"),
     ("theseus-kernel/src/tests_enosys.rs", "test-only"),
     ("theseus-kernel/src/tests_gone.rs", "test-only"),

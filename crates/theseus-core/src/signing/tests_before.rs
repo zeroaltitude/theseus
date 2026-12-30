@@ -10,11 +10,15 @@ struct StandIn(Child);
 
 impl StandIn {
     fn of(dir: &std::path::Path, spool: &Spool) -> Self {
+        Self::named(dir, spool, "c-1")
+    }
+
+    fn named(dir: &std::path::Path, spool: &Spool, id: &str) -> Self {
         std::fs::write(dir.join("job-wrapper"), "read x\n:\n").unwrap();
         let child = Command::new("sh")
             .args(["job-wrapper", "--spool"])
             .arg(spool.dir())
-            .args(["--correlation-id", "c-1", "--"])
+            .args(["--correlation-id", id, "--"])
             .current_dir(dir)
             .stdin(Stdio::piped())
             .spawn()
@@ -88,13 +92,32 @@ fn a_read_that_says_nothing_never_clears_the_look() {
     assert!(why.is_none() && live.len() == 1);
 }
 
-/// A record of the spool that cannot be read is no clean look either; one that names nobody says nothing.
+/// A wrapper whose command line spells the spool another way is found by its job, which the spool's records name,
+/// whatever they hold: a marker a full disk left empty was passed over, and the wrapper with it. One that then does
+/// not read whole is said, as any other.
 #[test]
-fn a_record_that_cannot_be_read_is_said() {
-    let (_dir, spool) = spool();
-    std::fs::write(spool.dir().join("lingering/c-empty"), "").unwrap();
-    assert!(survey(&spool, 0, &proc_read::read).1.is_none());
-    std::fs::create_dir(spool.dir().join("lingering/c-odd")).unwrap();
+fn a_wrapper_only_a_record_names_is_found_or_said() {
+    let (dir, spool) = spool();
+    let other = dir.path().join("other-name");
+    std::os::unix::fs::symlink(spool.dir(), &other).unwrap();
+    // A job of its own: another test's stand-in, in its own process beside this one, is no record's here.
+    let id = format!("c-spelled-{}", std::process::id());
+    let w = StandIn::named(dir.path(), &Spool::open(&other).unwrap(), &id);
+    let pid = w.0.id();
+    assert!(survey(&spool, u64::MAX, &proc_read::read).0.is_empty());
+    for held in ["", "12x", &pid.to_string()] {
+        std::fs::write(spool.dir().join("lingering").join(&id), held).unwrap();
+        let (live, why) = survey(&spool, u64::MAX, &proc_read::read);
+        assert!(why.is_none() && live.len() == 1, "{held:?}: {why:?}");
+    }
+    for file in ["stat", "cmdline"] {
+        let look = |p: u32, f: &str| match p == pid && f == file {
+            true => Read::Failed(io::Error::from_raw_os_error(libc::EIO)),
+            false => proc_read::read(p, f),
+        };
+        assert!(survey(&spool, u64::MAX, &look).1.is_some(), "{file}");
+    }
+    std::fs::remove_dir_all(spool.dir().join("lingering")).unwrap();
     assert!(survey(&spool, 0, &proc_read::read).1.is_some());
 }
 
@@ -149,6 +172,10 @@ fn one_found_is_kept_until_its_exit_is_seen() {
 fn only_the_front_of_a_wrappers_command_line_may_be_one() {
     let (_dir, spool) = spool();
     let ours = spool.dir().display();
+    let of = Ours {
+        spool: spool.dir(),
+        named: HashSet::new(),
+    };
     let front = format!("theseusd\0job-wrapper\0--spool\0{ours}");
     for cut in [
         "",
@@ -162,7 +189,7 @@ fn only_the_front_of_a_wrappers_command_line_may_be_one() {
         // A wrapper of this spool, whole, that names no job.
         &format!("{front}\0--\0"),
     ] {
-        assert!(may_be_cut(cut.as_bytes(), &spool), "{cut:?}");
+        assert!(of.may_be_cut(cut.as_bytes()), "{cut:?}");
     }
     for not in [
         "sh\0",
@@ -173,6 +200,58 @@ fn only_the_front_of_a_wrappers_command_line_may_be_one() {
         "theseusd\0job-wrapper\0--spool\0/another/spool\0--correl",
         "theseusd\0job-wrapper\0--\0",
     ] {
-        assert!(!may_be_cut(not.as_bytes(), &spool), "{not:?}");
+        assert!(!of.may_be_cut(not.as_bytes()), "{not:?}");
     }
+}
+
+/// Every front of a genuine wrapper's command line is told as a wrapper's or as what may be one: cut inside
+/// `--spool`, after its two dashes, it read as whole and another's.
+#[test]
+fn every_cut_of_a_wrappers_command_line_is_a_wrappers_or_may_be() {
+    let (_dir, spool) = spool();
+    for (spelled, named) in [(spool.dir(), None), ("/other/name".as_ref(), Some("c-1"))] {
+        let of = Ours {
+            spool: spool.dir(),
+            named: named.into_iter().map(String::from).collect(),
+        };
+        let line = format!(
+            "theseusd\0job-wrapper\0--spool\0{}\0--correlation-id\0c-1\0--deadline-ms\060000\0--\0sh\0-c\0true\0",
+            spelled.display()
+        );
+        for n in 0..=line.len() {
+            let cut = &line.as_bytes()[..n];
+            assert!(of.wrapper(cut) || of.may_be_cut(cut), "{:?}", &line[..n]);
+        }
+    }
+}
+
+/// What the owner is told of one that was to be asked: that it was, only when a signal was sent; and nothing of one
+/// that had gone by then, which is why none was.
+#[test]
+fn one_no_signal_was_sent_to_is_not_told_as_asked() {
+    let (dir, spool) = spool();
+    let mut w = StandIn::of(dir.path(), &spool);
+    let pid = w.0.id();
+    let proc = tree::Proc {
+        pid,
+        start: tree::stat(pid).unwrap().start,
+    };
+    let b = Before {
+        proc,
+        // Another job's: what it was found as no longer holds, so nothing is sent.
+        job: "c-2".into(),
+        stage: Stage::Over,
+        at_ms: 0,
+        limit_ms: None,
+    };
+    let watch = Watch::default();
+    watch.keep(vec![b.clone()], &proc_read::read);
+    let sent = ask(&b, &watch).is_some();
+    assert!(!sent && !watch.asked(&proc), "it is tried again");
+    let stage = |asked| still(b.clone(), asked, &watch).map(|b| b.stage);
+    assert_eq!(stage(sent), Some(Stage::Stays(Alone::Unasked)));
+    assert_eq!(stage(true), Some(Stage::Stays(Alone::Asked)));
+    w.0.kill().unwrap();
+    w.0.wait().unwrap();
+    assert_eq!(stage(sent), None);
 }

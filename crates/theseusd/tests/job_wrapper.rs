@@ -3,7 +3,7 @@
 //! double-forked descendant is reparented to it instead of to init; it reaps
 //! the orphans that exit while the command runs; after the command exits it
 //! reports as before, then lingers until the last descendant has exited, or
-//! the job's limit has come and it stops what is left; and
+//! the job's limit has come and it stops what is left in a view of the job's own; and
 //! a cancel stops its whole tree (M4 18a): the wrapper is asked alone, and
 //! stops every descendant, one in its own session too.
 
@@ -338,6 +338,19 @@ fn a_double_fork_stays_under_its_wrapper_which_lingers_until_it_ends() {
 }
 
 impl Rig {
+    /// The mask that gives a job a runtime directory of its own. It hides one of the rig's too, as the daemon's
+    /// always hides one: the cover of each file is made there, and a job's own view has files at the runtime
+    /// directory, so a test run by a job needs it.
+    fn own_view(&self) -> theseus_kernel::mask::MaskSpec {
+        let hidden = self.path("hidden");
+        std::fs::create_dir_all(&hidden).unwrap();
+        theseus_kernel::mask::MaskSpec {
+            private: vec![runtime_dir()],
+            hide: vec![hidden],
+            ..Default::default()
+        }
+    }
+
     /// A job that leaves a stand-in agent running (a script named `gpg-agent`, which ends only with
     /// the rig's directory) and exits, `beside` it another process that ends with the file `release`
     /// when there is one; under the mask, `/run/user/<uid>` its own, when `masked`. The wrapper,
@@ -362,11 +375,8 @@ impl Rig {
              if [ -e hops ]; then ./hop $(cat hops) > /dev/null 2>&1 < /dev/null & fi",
             if beside { other } else { "" }
         );
-        let mask = masked.then(|| theseus_kernel::mask::MaskSpec {
-            private: vec![runtime_dir()],
-            ..Default::default()
-        });
         let limits = (None, job::DEFAULT_OUTPUT_MAX_BYTES);
+        let mask = masked.then(|| self.own_view());
         let wrapper = self.start_masked(id, &script, limits, limit_ms, mask);
         let c = wait_for("the completion", || self.spool.read_completion(id).unwrap());
         assert_eq!(c.outcome, theseus_kernel::Outcome::Succeeded, "{c:?}");
@@ -378,6 +388,19 @@ impl Rig {
 fn runtime_dir() -> PathBuf {
     // SAFETY: geteuid cannot fail.
     PathBuf::from(format!("/run/user/{}", unsafe { libc::geteuid() }))
+}
+
+/// Why no job here has a view of its own, said; none when one can.
+fn no_own_view() -> bool {
+    // SAFETY: geteuid cannot fail.
+    let no = unsafe { libc::geteuid() } == 0 || !runtime_dir().is_dir();
+    if no {
+        eprintln!(
+            "skipped: root's jobs get no mask, and one with no {} has none of its own",
+            runtime_dir().display()
+        );
+    }
+    no
 }
 
 /// A masked job's `gpg` that finds no agent starts one, in the runtime directory that is the job's
@@ -530,13 +553,16 @@ fn a_wrapper_that_cannot_write_its_verdict_finishes_all_the_same() {
     );
 }
 
-/// What a job's command left running has the job's own limit and no more: the wrapper lingered for a
+/// What a job's command left running in a view of the job's own has the job's limit and no more: the wrapper lingered for a
 /// headless browser for as long as it lived, eight hours past the job's hour (2026-12-29), and a daemon
 /// started again would not unlock the signing key meanwhile. At the limit the leftovers are stopped
 /// as any stop stops them, one that ignores SIGTERM too, and the wrapper ends. The job's own report, made
 /// long before, stands.
 #[test]
 fn what_a_job_left_running_is_ended_at_the_jobs_limit() {
+    if no_own_view() {
+        return;
+    }
     const LIMIT: Duration = Duration::from_secs(3);
     let rig = Rig::new();
     let t0 = Instant::now();
@@ -553,7 +579,8 @@ fn what_a_job_left_running_is_ended_at_the_jobs_limit() {
         left("deaf", "trap \"\" TERM;")
     );
     let limits = (None, job::DEFAULT_OUTPUT_MAX_BYTES);
-    let wrapper = rig.start_limited("act_left", &script, limits, LIMIT.as_millis() as u64);
+    let limit = LIMIT.as_millis() as u64;
+    let wrapper = rig.start_masked("act_left", &script, limits, limit, Some(rig.own_view()));
     let c = wait_for("the completion", || {
         rig.spool.read_completion("act_left").unwrap()
     });
@@ -576,31 +603,38 @@ fn what_a_job_left_running_is_ended_at_the_jobs_limit() {
 /// limit like any other: no look at the tree waits for it to be still.
 #[test]
 fn a_leftover_that_keeps_forking_is_ended_at_the_limit_too() {
+    if no_own_view() {
+        return;
+    }
     let rig = Rig::new();
     let script = "( setsid sh -c 'echo $$ > churn.tmp; mv churn.tmp churn.pid; \
          while [ -d \"$1\" ]; do ( true & ); done' sh \"$1\" > /dev/null 2>&1 < /dev/null & ); \
          while [ ! -e churn.pid ]; do sleep 0.02; done";
     let limits = (None, job::DEFAULT_OUTPUT_MAX_BYTES);
-    let wrapper = rig.start_limited("act_churn", script, limits, 1_500);
+    let wrapper = rig.start_masked("act_churn", script, limits, 1_500, Some(rig.own_view()));
     let churn = rig.pid("churn.pid");
     wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
     assert!(!alive(churn), "the leftover outlived its job");
 }
 
-/// At its limit a job in the operator's own view loses what it left running, but for a key agent,
-/// which may serve all of that view: the agent runs on, and the wrapper with it.
+/// Nobody asked for the stop at the limit, so nothing in the operator's own view is stopped by it, a key agent or
+/// any other program: what runs there may serve more than the job. Any but an agent told by its name was stopped,
+/// one whose name could not be read among them. The wrapper stays with them, and a cancel still ends them all.
 #[test]
-fn at_the_limit_an_agent_in_the_operators_own_view_is_left_running() {
+fn at_the_limit_nothing_in_the_operators_own_view_is_stopped() {
     let rig = Rig::new();
-    let (wrapper, agent) = rig.leaves_an_agent("act_open_limit", false, true, 2_000);
+    let (wrapper, agent) = rig.leaves_an_agent("act_open_limit", false, true, 1_500);
     let below = || theseus_kernel::tree::descendants(wrapper);
-    wait_for("the other leftover to end", || {
-        below().iter().all(|p| p.pid == agent).then_some(())
+    let other = wait_for("both leftovers", || {
+        below().into_iter().map(|p| p.pid).find(|p| *p != agent)
     });
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(alive(wrapper) && alive(agent));
-    kill(agent);
-    wait_for("the wrapper to end", || (!alive(wrapper)).then_some(()));
+    // The limit, and a stop's grace past it.
+    std::thread::sleep(Duration::from_millis(1_500) + job::STOP_GRACE);
+    let other_runs = || below().iter().any(|p| p.pid != agent);
+    let left = (alive(wrapper), alive(agent), other_runs());
+    let v = job::terminate(&rig.spool, wrapper, "act_open_limit", job::STOP_GRACE);
+    assert_eq!(left, (true, true, true), "{other}");
+    assert!(!alive(agent) && !alive(wrapper), "{v:?}");
 }
 
 /// theseus-v18k: a wrapper that will linger marks itself before it reports.

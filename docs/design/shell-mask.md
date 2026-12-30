@@ -113,7 +113,8 @@ of its own, there is no door and the daemon presets nothing; nor does it preset 
 runs with the view the build that started it gave it: it never unlocks an agent a job could reach (reviews r1 and r2,
 B2 and B1). What the mask cannot do is change the view of a job that is already running: a job started before an install
 keeps the view its own build gave it until it ends. What such a job left
-running does not hold the key past the job's limit: the wrapper stops it then, and for a wrapper of a build from before that
+running in a view of its own does not hold the key past the job's limit: the wrapper stops it then (in the operator's own
+view it stops nothing unasked), and for a wrapper of a build from before that
 rule the daemon asks, once, before it presets (`signing/before.rs`: a report in the record names it and its command's exit, its limit passed, and every process it left
 shows, in its own mounts, a runtime directory the mask made; never killed). Without that evidence it is left alone, and the
 owner is told why. The mask a job was asked for is not evidence: a directory not there at its start was passed over.
