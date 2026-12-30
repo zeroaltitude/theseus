@@ -215,8 +215,7 @@ impl Place {
                 Some(t) => format!("“{}”", t.title),
                 None => "your tasks".to_string(),
             };
-            let lost =
-                |e: String| format!("-# ⚠️ Your reply about {about} did not reach anyone: {e}");
+            let lost = |e: String| format!("-# ⚠️ Your reply about {about} got no answer: {e}");
             // The task itself hears him while it goes on, where it answers him alone.
             if let Some(t) = of.task.as_ref().filter(|t| shared.takes_his_words(t)) {
                 words.session_id = Some(t.session.clone());
