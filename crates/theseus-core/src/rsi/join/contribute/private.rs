@@ -202,6 +202,7 @@ fn cuts(text: &str, room: usize) -> Vec<&str> {
         };
         all.push(head);
         let mut next = head.len() - OVERLAP.min(head.len() / 2);
+        // plain cut: on to a character's edge; nothing is lost, for the stretch before holds it
         while !head.is_char_boundary(next) {
             next += 1;
         }
