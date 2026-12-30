@@ -93,7 +93,8 @@ fn with_no_accepted_version_the_text_is_named_and_not_carried() {
         format!(
             "The owner's own instruction file is at {} (25 B). No version of it has been \
              accepted yet, so its text is not here. The owner accepts it with \
-             `theseus own-file accept` at a terminal.",
+             `theseus own-file accept` at a terminal, or on a card: when he says it is accepted, or asks about it, in his own private \
+             conversation, call `config.propose_file` with `on_disk`.",
             o.path().display()
         )
     );
@@ -133,7 +134,8 @@ fn a_changed_file_carries_the_accepted_text_and_one_line_and_never_the_new_text(
         text.ends_with(&format!(
             "The owner's own instruction file on disk differs from the version accepted on \
              {on} (changed since {today}); the accepted version is what is above. The \
-             owner accepts the new one with `theseus own-file accept` at a terminal.",
+             owner accepts the new one with `theseus own-file accept` at a terminal, or on a card: when he says it is accepted, or asks about it, in his own private \
+             conversation, call `config.propose_file` with `on_disk`.",
             on = accepted_day()
         )),
         "{text}"
@@ -158,7 +160,8 @@ fn a_deleted_file_keeps_the_accepted_text_and_says_gone() {
     assert!(
         text.ends_with(&format!(
             "the version accepted on {} is what is above. The owner accepts its \
-             removal with `theseus own-file accept` at a terminal.",
+             removal with `theseus own-file accept` at a terminal, or on a card: when he says it is accepted, or asks about it, in his own private \
+             conversation, call `config.propose_file` with `on_disk`.",
             accepted_day()
         )),
         "{text}"

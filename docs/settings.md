@@ -183,8 +183,9 @@ Theseus says about it:
   three lines, not "+3 −1". When the changed lines do not fit the card, the card says plainly that it is a summary and
   not the text, and says where the whole is;
 - the **whole text, before and after**, is always there to read before you answer: `theseus config show` in your
-  terminal, "Read the whole text" on the card in the cockpit. (Discord cannot attach a file to a card, so there the
-  card is the changed lines, or the summary and the command.)
+  terminal, "Read the whole text" on the card in the cockpit. In Discord a card that does not hold the
+  whole has a Details button, which shows it to you alone (of a very long one the first twelve messages, and where the
+  rest is).
 - a character you cannot see (a control character, a direction mark, a zero-width or hidden one) is written `\u{..}` and
   counted, on the card and in the whole text; a backslash is shown doubled so a written `\u{..}` is never mistaken for one.
 
@@ -194,6 +195,12 @@ the same permissions), after checking that it is still byte for byte the file th
 anything else edited meanwhile is not written, and you ask again. The text before is kept (the last ten), and
 `theseus config history` lists the change; "undo that" puts the text before back, exactly, by the same card and the
 same proof, and says so if the file changed again since.
+
+**Your own instruction file**, `AGENTS.md` in the state directory, goes into every conversation, task and persona, and
+Theseus carries the version you last accepted. When you (or somebody for you) changed it by hand, tell Theseus in your DM
+that it is accepted, or ask to see it: he puts the text on disk on a card, and your Approve, or your reply "yes" to that
+card, accepts exactly that text. What you say in the conversation never accepts it by itself. A context file goes the
+same way; `theseus own-file accept` at your terminal does it too.
 
 A prompt file is read again at every request, so **a change takes effect with Theseus's next message and nothing
 restarts**. Only a file the settings already name can be changed: this never makes a file or names a new path, never

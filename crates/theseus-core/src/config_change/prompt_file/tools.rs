@@ -1,5 +1,6 @@
 //! `config.propose_file` and `config.read_file` (issue 23): the owner's own
-//! turn reads a prompt file the settings name and proposes a change to it.
+//! turn reads a prompt file the settings name and proposes a change to it, or
+//! puts what lies on disk to the owner for his accept (`accept.rs`).
 //! Neither writes anything; the daemon does, after the owner's yes
 //! (`write.rs`). The wall is issue 22's (`wall.rs`): the owner, in a
 //! private place, on their own turn, in their own conversation. A job, a task, the self loop, a
@@ -30,11 +31,15 @@ struct Replace {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ProposeInput {
-    file: String,
+    #[serde(default)]
+    file: Option<String>,
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
     replace: Option<Vec<Replace>>,
+    /// What lies on disk, put to the owner for his accept (`accept.rs`).
+    #[serde(default)]
+    on_disk: bool,
     reason: String,
 }
 
@@ -122,7 +127,21 @@ pub fn propose(
         return Err("give a reason in the owner's words, one line".into());
     }
     let core = core_of(rt)?;
-    let (named, before) = target(&core, &i.file)?;
+    if i.on_disk {
+        if i.text.is_some() || i.replace.is_some() {
+            return Err(
+                "`on_disk` accepts the file as it is on disk: give no `text` and no \
+                        `replace` with it"
+                    .into(),
+            );
+        }
+        return super::accept::put(rt, tc, &core, correlation_id, i.file.as_deref(), &reason);
+    }
+    let file = i
+        .file
+        .as_deref()
+        .ok_or("name the file to change by its path, as `config.read_file` lists it")?;
+    let (named, before) = target(&core, file)?;
     let after = new_text(&before, &i)?;
     let ask = Ask {
         named: &named,
@@ -206,7 +225,14 @@ impl Tool for Propose {
          `config.read_file` lists it, and EITHER the whole new `text` OR `replace`, a list of \
          exact replacements, each an `old` text that is found exactly once in the file as it is \
          now and the `new` text for it (prefer replacements for a long file: never retype a long \
-         file). Give a one-line reason in the owner's words. Theseus builds the difference \
+         file). OR `on_disk`: the owner, or somebody at his machine, changed an instruction file \
+         by hand, and Theseus carries the version he last accepted until he accepts the new one. \
+         When he says, in any words, that his new AGENTS.md (or a context file) is accepted, or \
+         asks to see or accept it, call this with `on_disk` true: a card shows him the text on \
+         disk, and his answer on the card accepts it, on his phone too. Without `file` it is his \
+         own instruction file, the AGENTS.md in Theseus's state directory, which holds the rules \
+         about him and every place; a repository's own AGENTS.md is changed as any file of that \
+         repository is, and committed. Give a one-line reason in the owner's words. Theseus builds the difference \
          itself and shows the owner one card with the file's size and fingerprint before and \
          after, the changed lines, and a way to read the whole text; only their yes changes \
          anything, and the daemon writes the file itself. It never makes a \
@@ -217,7 +243,8 @@ impl Tool for Propose {
         json!({
             "type": "object",
             "properties": {
-                "file": {"type": "string", "description": "The file's absolute path, as `config.read_file` lists it."},
+                "file": {"type": "string", "description": "The file's absolute path, as `config.read_file` lists it. With `on_disk`: a context file's path; leave it out for the owner's own AGENTS.md."},
+                "on_disk": {"type": "boolean", "description": "Put the file as it is on disk now to the owner, for him to accept. Instead of `text` and `replace`."},
                 "text": {"type": "string", "description": "The whole new text of the file. Instead of `replace`."},
                 "replace": {
                     "type": "array",
@@ -234,7 +261,7 @@ impl Tool for Propose {
                 },
                 "reason": {"type": "string", "description": "One line, in the owner's words: why they want it."}
             },
-            "required": ["file", "reason"],
+            "required": ["reason"],
             "additionalProperties": false
         })
     }
@@ -254,9 +281,15 @@ impl Tool for Propose {
 
     fn plan(&self, input: &Value, _ctx: &ToolCtx) -> Result<Plan, String> {
         let i: ProposeInput = parse(input)?;
-        let (file, _) = shown::escape_line(&i.file);
+        let file = i.file.as_deref().map(|f| shown::escape_line(f).0);
+        let summary = match (i.on_disk, file) {
+            (true, Some(f)) => format!("ask the owner to accept {f} as it is on disk"),
+            (true, None) => "ask the owner to accept his own AGENTS.md as it is on disk".into(),
+            (false, Some(f)) => format!("propose changing the prompt file {f}"),
+            (false, None) => "propose changing a prompt file".into(),
+        };
         Ok(Plan {
-            summary: format!("propose changing the prompt file {file}"),
+            summary,
             ..Default::default()
         })
     }
@@ -317,12 +350,13 @@ mod tests {
 
     fn input(old: &str, new: &str) -> ProposeInput {
         ProposeInput {
-            file: "/x".into(),
+            file: Some("/x".into()),
             text: None,
             replace: Some(vec![Replace {
                 old: old.into(),
                 new: new.into(),
             }]),
+            on_disk: false,
             reason: "r".into(),
         }
     }

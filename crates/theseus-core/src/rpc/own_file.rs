@@ -4,7 +4,9 @@
 //! the line `theseus health` shows while a file on disk is not the accepted
 //! one, and the owner's two methods: `own_file.show`, a read, and
 //! `own_file.accept`, the owner's act at their own terminal. Each names a
-//! context file by `file`, and the owner's own file without it.
+//! context file by `file`, and the owner's own file without it. The owner's
+//! other way to accept is a card the model puts to him
+//! (`config_change::prompt_file::accept`), on the same records.
 
 use std::sync::Arc;
 
@@ -352,7 +354,7 @@ impl Core {
 
     /// The file `file` names, as the show and the accept look at it: a
     /// context file the settings name, or the owner's own file without it.
-    fn own_file_look(&self, file: Option<&str>) -> Result<(Look, Whose)> {
+    pub(crate) fn own_file_look(&self, file: Option<&str>) -> Result<(Look, Whose)> {
         let files = &self.runner.context_files;
         let Some(given) = file else {
             return Ok((Look::of(&self.cfg, &self.store, files), Whose::Own));
@@ -513,22 +515,33 @@ impl Core {
                 });
             }
         }
-        let v = look.disk.version(
-            &look.path,
-            theseus_protocol::now_unix_ms(),
-            &who.who(),
-            &who.via(),
-            own_file::HOW_ACCEPT,
-        );
-        let seq = match whose {
-            Whose::Own => self.own_file_keep(&look, &v)?,
-            Whose::Context => self.own_file_kept(&look, &v, false, whose)?,
-        };
+        let seq = self.own_file_take(&look, whose, &who.who(), &who.via())?;
         Ok(OwnFileAcceptResult {
             path,
             seq,
             kept: true,
         })
+    }
+
+    /// The owner's accept of what `look` read of the disk, by `by` through
+    /// `via`: the version's number. Who may, and that this is what he was
+    /// shown, is the caller's: the terminal's accept above, or the yes to a
+    /// card (`prompt_file::accept`).
+    pub(crate) fn own_file_take(
+        &self,
+        look: &Look,
+        whose: Whose,
+        by: &str,
+        via: &str,
+    ) -> Result<u64> {
+        let at_ms = theseus_protocol::now_unix_ms();
+        let v = look
+            .disk
+            .version(&look.path, at_ms, by, via, own_file::HOW_ACCEPT);
+        match whose {
+            Whose::Own => self.own_file_keep(look, &v),
+            Whose::Context => self.own_file_kept(look, &v, false, whose),
+        }
     }
 
     /// `Err` when `who` may not accept: the owner in person

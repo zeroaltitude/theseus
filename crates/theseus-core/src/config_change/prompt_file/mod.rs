@@ -22,11 +22,16 @@
 //! - **The yes** (`write.rs`) re-reads the file: one that is not byte for byte
 //!   the file the card was built from is not written.
 //!
+//! What somebody changed on disk by hand, of the owner's own instruction file or
+//! of a context file, goes to the owner by the same door for his accept
+//! (`accept.rs`): nothing is written, and only what the card showed is accepted.
+//!
 //! A prompt file is read again at every request (`context_files.rs`), so a
 //! change takes effect with the next message and nothing restarts; a context
 //! file's yes is also its accept (`write.rs`), so the version carried is the
 //! text written.
 
+pub mod accept;
 pub mod card;
 pub mod history;
 pub mod put;
@@ -211,6 +216,8 @@ pub fn read_text(path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_accept;
 #[cfg(test)]
 mod tests_answer;
 #[cfg(test)]

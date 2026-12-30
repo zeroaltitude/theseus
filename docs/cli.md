@@ -177,7 +177,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   what is on disk, once, and says so; `theseusd check` says it beforehand. The context files your settings name
   (`[context] files`) are held the same way: `theseus own-file --file PATH` and `theseus own-file accept --file PATH`
   show and accept one of them, the first start that names a file accepts it once, and a change you asked Theseus to
-  make and said yes to is accepted by that yes.
+  make and said yes to is accepted by that yes. Away from the terminal, tell Theseus in your DM that the file is
+  accepted: he puts the text on disk on a card there, and your Approve, or your reply "yes" to that card, accepts it.
 - **`ledger`**: recent ledger rows (every turn, loop, provider call, state change, error). `theseus ledger -n 20 -k provider.call`;
   `--since T` and `--until T` (an age like `2h`, a time of day, or an RFC 3339 time) read a window, with `-n` the newest N of it;
   `ledger verify`, `ledger head`; `ledger exchanges` sums the exchange ledger's rows of private turns (counts only),

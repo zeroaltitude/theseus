@@ -1330,6 +1330,7 @@ impl Lane {
         } else {
             Event::Card
         };
+        self.takes_reply(&req, &key, closed.is_none());
         let mut writes = Vec::new();
         // A card whose words run past one message goes as several, each whole
         // and silent; the last carries the buttons and is the one that pings.
@@ -1382,7 +1383,7 @@ impl Lane {
         // The card itself, as V2 when it goes as one: its words and answers.
         for w in writes.iter_mut().filter(|w| v2 && w.key == key_of_card(&q)) {
             let text = std::mem::take(&mut w.content);
-            (w.content, w.buttons) = card_message(&q, text, &req.options, closed.is_some());
+            (w.content, w.buttons) = card_message(&q, text, &req, closed.is_some());
         }
         if let Some(n) = note {
             let ping = self.pings(Event::CardNote);
@@ -2402,13 +2403,15 @@ fn parts_of(question: &str, channel: u64, parts: &[String]) -> Vec<Write> {
 fn card_message(
     question: &str,
     text: String,
-    options: &[theseus_protocol::work::AnswerOption],
+    req: &theseus_protocol::ConfirmRequest,
     closed: bool,
 ) -> (String, Buttons) {
     let comps = if closed {
         render::card_v2::closed(&text)
     } else {
-        render::card_v2::waiting(question, &text, options)
+        let details = render::settings::cut_short(req)
+            .then(|| (crate::runtime::details_id(question), "Details"));
+        render::card_v2::waiting(question, &text, &req.options, details)
     };
     (
         serde_json::to_string(&comps).unwrap_or_default(),
