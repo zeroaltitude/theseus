@@ -118,7 +118,7 @@ async fn one_fact_gives_one_add_citing_its_message_even_when_done() {
     );
     assert_eq!(
         p.question,
-        "Add to your own instruction file: 'keeps the survey boat at the north jetty' (from 1 source)? [Keep] [Edit] [Not this]"
+        "Add to your own instruction file: 'About the owner: keeps the survey boat at the north jetty' (from 1 source)? [Keep] [Edit] [Not this]"
     );
     assert!(r.fake.requests().is_empty(), "a lone fact needs no call");
     let o = observation(&r, "cob_f1");
@@ -453,7 +453,7 @@ async fn a_nights_line_starts_at_its_learning_hour() {
 }
 
 /// A proposal written before live learning (no `ask`) reads and answers as
-/// an Add.
+/// an Add, once its question has shown the line a Keep writes.
 #[tokio::test]
 async fn an_old_proposal_answers_as_an_add() {
     let r = rig(vec![], |_| {});
@@ -466,6 +466,19 @@ async fn an_old_proposal_answers_as_an_add() {
     r.core.store.put_meta("card.proposal.cdp_old1", &v).unwrap();
     let p = &state::proposals(&r.core.store).unwrap()[0];
     assert_eq!(p.ask, CardAsk::Add);
+    let keep = theseus_protocol::CardAnswerParams {
+        id: "cdp_old1".into(),
+        option: "keep".into(),
+        ..Default::default()
+    };
+    let shown = r.core.card_answer(&keep, cli()).await.unwrap_err();
+    assert!(
+        shown
+            .message
+            .contains("'About the owner: keeps tide tables in a blue binder'"),
+        "{}",
+        shown.message
+    );
     let got = answer(&r, "cdp_old1", "keep", None).await;
     assert_eq!(got.proposal.state, ProposalState::Kept);
     assert_eq!(

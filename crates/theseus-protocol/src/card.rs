@@ -398,6 +398,24 @@ pub struct CardDoneResult {
     pub done: bool,
 }
 
+/// Where a line of the owner's own instruction file holds, in words after it: nothing for everywhere. One file holds
+/// for every place, so a line for one place says so itself.
+pub fn only_in(scope: &StandingScope) -> String {
+    match scope {
+        StandingScope::Everywhere => String::new(),
+        StandingScope::Session(s) => format!(" (only in the conversation {s})"),
+        StandingScope::Place(p) => format!(" (only in the place {p})"),
+        StandingScope::Surface(s) => format!(" (only when he writes through {s})"),
+        StandingScope::Persona(p) => format!(" (only when you speak as the persona {p})"),
+    }
+}
+
+/// The line, without its list mark, that Keep writes for `text`: what the question shows is what is written.
+pub fn card_line(text: &str, scope: &StandingScope) -> String {
+    let line = format!("About the owner: {text}{}", only_in(scope));
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The question a proposal asks, in the words every surface shows.
 pub fn card_question(text: &str, scope: &StandingScope, support: u32) -> String {
     let n = if support == 1 {
@@ -405,12 +423,9 @@ pub fn card_question(text: &str, scope: &StandingScope, support: u32) -> String 
     } else {
         format!("{support} sources")
     };
-    let where_ = match scope {
-        StandingScope::Everywhere => String::new(),
-        other => format!(" ({})", other.words()),
-    };
     format!(
-        "Add to your own instruction file{where_}: '{text}' (from {n})? [Keep] [Edit] [Not this]"
+        "Add to your own instruction file: '{}' (from {n})? [Keep] [Edit] [Not this]",
+        card_line(text, scope)
     )
 }
 

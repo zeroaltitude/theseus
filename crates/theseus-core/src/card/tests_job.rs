@@ -195,7 +195,7 @@ async fn a_run_proposes_cited_questions() {
     assert_eq!(p.text, "wants your opinion when you have one");
     assert_eq!(
         p.question,
-        "Add to your own instruction file: 'wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"
+        "Add to your own instruction file: 'About the owner: wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"
     );
     assert_eq!(p.options, ["Keep", "Edit", "Not this"]);
     assert_eq!(
@@ -694,6 +694,38 @@ async fn a_keep_waits_for_a_file_changed_by_hand() {
         std::fs::read_to_string(own_file(&r)).unwrap(),
         format!("{line}\n")
     );
+}
+
+/// A question asked before a Keep changed a file does not say that it would: a Keep on it writes nothing, says what the
+/// question asks now, and counts when it is given again. A Not this counts at once.
+#[tokio::test]
+async fn a_question_from_before_is_shown_anew_before_a_keep_counts() {
+    let r = rig(vec![two()], |_| {});
+    archive(&r).await;
+    let got = propose(&r).await;
+    let (mut a, mut b) = (got.proposed[0].clone(), got.proposed[1].clone());
+    for p in [&mut a, &mut b] {
+        p.question = format!("Add to your card: '{}' (from 3 sources)? [Keep]", p.text);
+        let rec = crate::card::state::record(p).unwrap();
+        r.core.store.append(&[rec]).unwrap();
+    }
+    let keep = CardAnswerParams {
+        id: a.id.clone(),
+        option: "keep".into(),
+        ..Default::default()
+    };
+    let e = r.core.card_answer(&keep, cli()).await.unwrap_err();
+    let line = format!("About the owner: {}", a.text);
+    assert!(
+        e.message.contains("nothing was kept yet") && e.message.contains(&line),
+        "{}",
+        e.message
+    );
+    assert!(!own_file(&r).exists());
+    let kept = r.core.card_answer(&keep, cli()).await.unwrap();
+    assert_eq!(kept.kept.unwrap().line, format!("- {line}"));
+    let no = answer(&r, &b.id, "decline", None).await;
+    assert_eq!(no.proposal.state, ProposalState::Declined);
 }
 
 /// A call that fails writes its row and is not remembered as sent: the next

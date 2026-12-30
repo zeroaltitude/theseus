@@ -33,7 +33,7 @@ fn proposal(n: u64, ask: CardAsk) -> CardProposal {
         id: format!("cdp_{n:08}"),
         kind: StandingKind::Fact,
         scope: StandingScope::Everywhere,
-        question: format!("Add to your own instruction file: '{text}' (from 2 sources)?"),
+        question: theseus_protocol::card_question(&text, &StandingScope::Everywhere, 2),
         text,
         options: theseus_protocol::card_options(),
         sources: vec![CardSource {

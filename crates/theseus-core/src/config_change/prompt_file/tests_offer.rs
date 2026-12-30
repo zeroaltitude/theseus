@@ -179,3 +179,84 @@ async fn it_waits_for_the_files_accept_and_is_silent_with_nothing_to_offer() {
     assert_eq!(core.offer_standing_lines(true).unwrap(), Offer::Nothing);
     assert_eq!(core.health().own_file, None);
 }
+
+/// A rule with an end says when it ends in its line: a file's line does not end by itself. Past its end it is not
+/// offered.
+#[tokio::test]
+async fn a_rule_that_ends_is_offered_with_its_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = crate::tests_unlabel::core_in(dir.path());
+    let now = theseus_protocol::now_unix_ms();
+    let all = StandingScope::Everywhere;
+    let ends = |n, text: &str, at| {
+        let mut r = rec(n, StandingKind::Order, text, all.clone());
+        r.until_ms = Some(at);
+        put_standing(&core.store, &r);
+    };
+    ends(1, "no calls before noon", now + 86_400_000);
+    ends(2, "over since yesterday", now - 86_400_000);
+    let q = asked(&core);
+    core.confirm_action(&q, true, None, "test").unwrap();
+    let day = crate::owner_note::day(now + 86_400_000);
+    let line = on_disk(&core);
+    assert!(
+        line.starts_with(&format!("- no calls before noon (only until {day} "))
+            && line.lines().count() == 1,
+        "{line}"
+    );
+}
+
+/// A text he has not accepted says nothing for him, though it holds every line; and lines that would pass what is carried
+/// of the file are not offered, for they would be accepted and never read. Health says which.
+#[tokio::test]
+async fn a_text_not_accepted_and_a_full_file_both_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = crate::tests_unlabel::core_in(dir.path());
+    held(&core);
+    std::fs::write(own_path(&core.cfg), LINES).unwrap();
+    assert_eq!(core.offer_standing_lines(true).unwrap(), Offer::Waits);
+    let health = core.health().own_file.unwrap();
+    assert!(
+        health.contains("3 lines") && health.contains("own-file accept"),
+        "{health}"
+    );
+
+    let full = format!("- {}\n", "w".repeat(crate::context_files::MAX_BYTES - 20));
+    std::fs::write(own_path(&core.cfg), &full).unwrap();
+    let digest = core.own_file_show().digest;
+    core.own_file_accept(&digest, super::tests_own::owner())
+        .unwrap();
+    let sessions = || {
+        core.store
+            .list_sessions::<crate::session::SessionRecord>()
+            .unwrap()
+            .len()
+    };
+    let was = sessions();
+    assert_eq!(core.offer_standing_lines(true).unwrap(), Offer::Waits);
+    assert_eq!((sessions(), on_disk(&core)), (was, full.clone()));
+    let health = core.health().own_file.unwrap();
+    assert!(health.contains("has no room"), "{health}");
+    let e = core
+        .add_own_line(
+            "- a line longer than what is left",
+            "a test",
+            "the owner",
+            "cli",
+        )
+        .unwrap_err();
+    assert!(e.contains("has no room") && e.contains("stays open"), "{e}");
+    assert_eq!(on_disk(&core), full, "nothing is written");
+
+    // Accepted, and longer than is carried already: shortening it helps, and no accept does.
+    std::fs::write(own_path(&core.cfg), full.repeat(2)).unwrap();
+    let digest = core.own_file_show().digest;
+    core.own_file_accept(&digest, super::tests_own::owner())
+        .unwrap();
+    assert_eq!(core.offer_standing_lines(true).unwrap(), Offer::Waits);
+    let health = core.health().own_file.unwrap();
+    assert!(
+        health.contains("is longer than the 65,536 bytes") && !health.contains("own-file accept"),
+        "{health}"
+    );
+}

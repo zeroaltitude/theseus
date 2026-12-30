@@ -9,8 +9,8 @@
 //! - **Once.** The mark is a META record in the question's own frame. His no is final. A yes that could not be written,
 //!   because the file had changed under the card (a card's Keep writes it too), is asked again within [`EVERY`]; a
 //!   question he left to expire, at the next start.
-//! - **It waits** while another text lies on disk than the one he accepted: a yes would accept that text too. Until then
-//!   `theseus health` says so ([`Core::standing_offer_health`]).
+//! - **It waits** while another text lies on disk than the one he accepted, since a yes would accept that text too, and
+//!   while the file has no room for the lines (`direct::no_room`). Until then `theseus health` says which ([`Core::standing_offer_health`]).
 //! - No record in force: nothing is asked, written or said.
 
 use std::sync::atomic::Ordering::SeqCst;
@@ -21,6 +21,7 @@ use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_kernel::{ActionState, RetryClass, TurnEnd, Wake};
+use theseus_protocol::own_file::OwnFileState;
 use theseus_protocol::SessionOpenParams;
 use theseus_store::{kinds, NewRecord};
 
@@ -51,7 +52,7 @@ pub enum Offer {
     Open,
     /// Asked now: the question's id.
     Asked(String),
-    /// Not yet: another text lies on disk than the one he accepted.
+    /// Not yet: another text lies on disk than the one he accepted, or the file has no room for the lines.
     Waits,
 }
 
@@ -107,7 +108,7 @@ impl Core {
         let live = standing::live(&all, theseus_protocol::now_unix_ms());
         let mut out: Vec<String> = Vec::new();
         for r in live {
-            let line = direct::line_for(r.kind, &r.text, &r.scope);
+            let line = direct::line_for(r);
             if !out.contains(&line) && !text.lines().any(|l| l.trim_end() == line) {
                 out.push(line);
             }
@@ -147,14 +148,21 @@ impl Core {
         let named =
             resolve(self, &own_path(&self.cfg).display().to_string()).map_err(|e| anyhow!(e))?;
         let before = text_of(&named).map_err(|e| anyhow!(e))?;
+        if self.standing_lines("")?.is_empty() {
+            return Ok(Offer::Nothing);
+        }
+        // Before what the file says counts: a text he has not accepted says nothing for him.
+        if put::held_base(self, &self.carried_as(&named.path), &before).is_some() {
+            return Ok(Offer::Waits);
+        }
         let lines = self.standing_lines(&before)?;
         if lines.is_empty() {
             return Ok(Offer::Nothing);
         }
-        if put::held_base(self, &self.carried_as(&named.path), &before).is_some() {
+        let after = tools::added(&before, &lines.join("\n")).map_err(|e| anyhow!(e))?;
+        if direct::no_room(&after).is_some() {
             return Ok(Offer::Waits);
         }
-        let after = tools::added(&before, &lines.join("\n")).map_err(|e| anyhow!(e))?;
         let rec = self.open_session(SessionOpenParams {
             dir: None,
             kind: None,
@@ -214,28 +222,53 @@ impl Core {
 
     /// `theseus health`'s line until the offer is settled.
     pub(crate) fn standing_offer_health(&self) -> Option<String> {
-        let what = match self.offer_stands().ok()? {
-            Stands::Settled => return None,
-            Stands::Open => "wait for your yes on a card (`theseus status` names it)",
-            Stands::Unwritten => {
-                "were not written, since the file had changed under the card: they are offered again in a few minutes"
+        let stands = self.offer_stands().ok()?;
+        if stands == Stands::Settled {
+            return None;
+        }
+        let read = resolve(self, &own_path(&self.cfg).display().to_string())
+            .and_then(|named| text_of(&named).map(|text| (named, text)));
+        // As the offer reads it: a text he has not accepted says nothing for him.
+        let (on_disk, refused) = match read {
+            Ok((named, text)) => {
+                let why = put::held_base(self, &self.carried_as(&named.path), &text);
+                (text, why)
             }
-            Stands::Expired => {
-                "were on a card that ended without your answer: they are offered again at the next start"
-            }
-            Stands::Never => {
-                "are to be offered to you, once the text on disk is the one you accepted (`theseus own-file accept`)"
-            }
+            Err(why) => (String::new(), Some(why)),
         };
-        let on_disk = resolve(self, &own_path(&self.cfg).display().to_string())
-            .and_then(|named| text_of(&named))
-            .unwrap_or_default();
-        let n = self.standing_lines(&on_disk).ok()?.len();
-        (n > 0).then(|| {
-            let n = crate::narrative::count(n as u64, "line", "lines");
-            format!(
-                "your own instruction file: {n} from the standing records you had in force {what}"
-            )
-        })
+        let accepted = refused.is_none();
+        let lines = (self.standing_lines(if accepted { &on_disk } else { "" })).ok()?;
+        if lines.is_empty() {
+            return None;
+        }
+        let full = (tools::added(&on_disk, &lines.join("\n")).ok())
+            .and_then(|after| direct::no_room(&after));
+        let what = match (stands, full) {
+            (Stands::Open, _) => {
+                "wait for your yes on a card (`theseus status` names it)".to_string()
+            }
+            // Accepted as it is, and longer than is carried: another accept would change nothing.
+            _ if self.own_file_show().state == OwnFileState::Same && !accepted => format!(
+                "cannot be offered yet: {} (`theseus standing` lists them)",
+                refused.unwrap_or_default()
+            ),
+            _ if !accepted => {
+                "are to be offered to you, once the text on disk is the one you accepted (`theseus own-file accept`)"
+                    .into()
+            }
+            (_, Some(why)) => format!("cannot be offered yet: {why} (`theseus standing` lists them)"),
+            (Stands::Unwritten, _) => {
+                "were not written, since the file had changed under the card: they are offered again in a few minutes"
+                    .into()
+            }
+            (Stands::Expired, _) => {
+                "were on a card that ended without your answer: they are offered again at the next start".into()
+            }
+            _ => "are offered to you in a few minutes".into(),
+        };
+        let n = crate::narrative::count(lines.len() as u64, "line", "lines");
+        Some(format!(
+            "your own instruction file: {n} from the standing records you had in force {what}"
+        ))
     }
 }

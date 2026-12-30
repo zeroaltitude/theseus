@@ -465,7 +465,7 @@ mod tests {
             ProposalState::Open,
         )]);
         let lines = list_lines(&r);
-        assert!(lines[0].starts_with("11112222  Add to your own instruction file: 'wants your opinion when you have one' (from 14 sources)? [Keep] [Edit] [Not this]"), "{lines:?}");
+        assert!(lines[0].starts_with("11112222  Add to your own instruction file: 'About the owner: wants your opinion when you have one' (from 14 sources)? [Keep] [Edit] [Not this]"), "{lines:?}");
         assert!(
             lines
                 .last()

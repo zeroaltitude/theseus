@@ -241,10 +241,11 @@ fn a_statement_is_kept_only_when_it_cites_its_clusters_episodes() {
 fn the_question_says_what_the_owner_is_asked() {
     assert_eq!(
         card_question("wants your opinion when you have one", &StandingScope::Everywhere, 14),
-        "Add to your own instruction file: 'wants your opinion when you have one' (from 14 sources)? [Keep] [Edit] [Not this]"
+        "Add to your own instruction file: 'About the owner: wants your opinion when you have one' (from 14 sources)? [Keep] [Edit] [Not this]"
     );
     assert!(
-        card_question("x", &StandingScope::Surface("voice".into()), 1).contains("(surface:voice)")
+        card_question("x", &StandingScope::Surface("voice".into()), 1)
+            .contains("(only when he writes through voice)")
     );
     assert!(card_question("x", &StandingScope::Everywhere, 1).contains("from 1 source)"));
     assert_eq!(card_options(), ["Keep", "Edit", "Not this"]);

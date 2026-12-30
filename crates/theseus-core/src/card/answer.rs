@@ -15,6 +15,7 @@
 //!   by `expiry`, in one frame with its row. No timer.
 
 use anyhow::{anyhow, bail, Result};
+use theseus_protocol::card::{card_line, card_question};
 use theseus_protocol::{
     CardListResult, CardProposal, ProposalState, StandingScope, CARD_LIST_ANSWERED,
 };
@@ -38,12 +39,18 @@ pub fn option_of(s: &str) -> Option<&'static str> {
     }
 }
 
-/// What the owner kept: the words, where they hold, and the change of his
-/// own instruction file they made.
-pub(crate) struct Kept {
+/// What the owner keeps: the words, where they hold, and the line of his own
+/// instruction file they become.
+pub(crate) struct Keep {
     pub text: String,
     pub scope: StandingScope,
-    pub change: Option<u32>,
+    pub line: String,
+}
+
+/// Whether `p`'s question shows the line a Keep writes. One asked before build
+/// 315 speaks of the card, where a Keep changed no file.
+pub(crate) fn shows_its_line(p: &CardProposal) -> bool {
+    p.question.contains(&card_line(&p.text, &p.scope))
 }
 
 impl Core {
@@ -110,20 +117,38 @@ impl Core {
         Ok(p.clone())
     }
 
-    /// Write `prop`'s answer: the proposal as `state` with the words kept (when
-    /// they were edited) and the scope they hold in, and its row.
+    /// `prop`'s question in today's words, for one asked before a Keep wrote a
+    /// line of the owner's own file ([`shows_its_line`]): what it asks now.
+    pub(crate) async fn card_ask_anew(&self, prop: &CardProposal) -> Result<String> {
+        self.card_frame(|all| {
+            let mut next = state::resolve(all, &prop.id)
+                .map_err(|e| anyhow!(e))?
+                .clone();
+            next.question = card_question(&next.text, &next.scope, next.support);
+            let said = next.question.clone();
+            let open = next.state == ProposalState::Open;
+            let frame = open.then(|| state::record(&next)).transpose()?;
+            Ok((frame.into_iter().collect(), said))
+        })
+        .await
+    }
+
+    /// Write `prop`'s answer: for a keep, the line of the owner's own file
+    /// first, once the proposal is seen to be open still, under the one card
+    /// lock that holds to the end, so no other answer comes between; then the
+    /// proposal as `state` with the words kept (when they were edited) and the
+    /// scope they hold in, and its row. The change the line made is the row's.
     pub(crate) async fn card_settle(
         &self,
         prop: &CardProposal,
         option: &str,
-        kept: Option<Kept>,
+        kept: Option<Keep>,
         by: &str,
         via: &str,
-    ) -> Result<CardProposal> {
+    ) -> Result<(CardProposal, Option<u32>)> {
         let episodes: Vec<String> = prop.sources.iter().map(|s| s.episode.clone()).collect();
         let answered_ms = theseus_protocol::now_unix_ms();
-        let change = kept.as_ref().and_then(|k| k.change);
-        let next = self
+        let (next, change) = self
             .card_frame(|all| {
                 // The proposal as it stands now, not as the caller read it
                 // (theseus-kxb8d): between that read and here the DM post may
@@ -138,6 +163,15 @@ impl Core {
                         fresh.state.name()
                     );
                 }
+                let change = match &kept {
+                    Some(k) => {
+                        let asked = format!("card:{}", prop.id);
+                        self.add_own_line(&k.line, &asked, by, via)
+                            .map_err(|e| anyhow!(e))?
+                            .0
+                    }
+                    None => None,
+                };
                 let mut next = fresh.clone();
                 next.answered_ms = Some(answered_ms);
                 next.answered_by = Some("owner".into());
@@ -162,7 +196,7 @@ impl Core {
                 };
                 let mut frame = vec![state::record(&next)?, crate::fact::row(&f, None, None)?];
                 frame.extend(self.obs_moves(prop, option)?);
-                Ok((frame, next))
+                Ok((frame, (next, change)))
             })
             .await?;
         self.rec(None).announce(&CardAnswered {
@@ -173,7 +207,7 @@ impl Core {
             episodes: &episodes,
             change,
         });
-        Ok(next)
+        Ok((next, change))
     }
 
     /// The records that move the observations `prop` rests on once it is

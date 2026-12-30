@@ -207,7 +207,7 @@ fn the_run_proposes_three(r: &Rig) -> Vec<String> {
         "{out}"
     );
     assert!(
-        out.contains("Add to your own instruction file: 'wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"),
+        out.contains("Add to your own instruction file: 'About the owner: wants your opinion when you have one' (from 3 sources)? [Keep] [Edit] [Not this]"),
         "{out}"
     );
     let sent: Vec<String> = r.model.requests().iter().map(|v| v.to_string()).collect();

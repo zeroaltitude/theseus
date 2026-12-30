@@ -7,6 +7,7 @@
 
 use anyhow::anyhow;
 use serde_json::{json, Value};
+use theseus_protocol::card::card_line;
 use theseus_protocol::{
     error_code, method, CardAnswerParams, CardAnswerResult, CardDoneParams, CardDoneResult,
     CardKept, CardListParams, CardObservedParams, CardProposeParams, ObservationState,
@@ -17,7 +18,7 @@ use super::confirms::Act;
 use super::server::{parse, reply, Conn, RpcFailure};
 use super::Core;
 use crate::approval::{Answerer, Refusal};
-use crate::card::answer::{option_of, Kept};
+use crate::card::answer::{option_of, shows_its_line, Keep};
 use crate::config_change::prompt_file::{direct, own_path};
 
 /// A write's error on the wire: a judged refusal is `REFUSED`.
@@ -191,7 +192,7 @@ impl Core {
         let prop = self.card_open(&p.id).await.map_err(RpcFailure::invalid)?;
         let (by, via) = (who.who(), who.via());
         if option == "decline" {
-            let proposal = self
+            let (proposal, _) = self
                 .card_settle(&prop, option, None, &by, &via)
                 .await
                 .map_err(RpcFailure::invalid)?;
@@ -228,20 +229,25 @@ impl Core {
             self.refused(act, &who, &r).map_err(RpcFailure::invalid)?;
             return Err(failure(r.into()));
         }
+        // A question from before a Keep changed a file never said that it would.
+        if !shows_its_line(&prop) {
+            let now = self
+                .card_ask_anew(&prop)
+                .await
+                .map_err(RpcFailure::invalid)?;
+            return Err(RpcFailure::invalid(anyhow!(
+                "nothing was kept yet: this question is from before a kept answer became a line of your own \
+                 instruction file. It asks now: {now} Answer once more if you want that"
+            )));
+        }
         let scope = scope.unwrap_or_else(|| prop.scope.clone());
-        let line = direct::line_of(&format!(
-            "About the owner: {text}{}",
-            direct::only_in(&scope)
-        ));
-        let asked = format!("card:{}", prop.id);
-        let added = theseus_store::blocking(|| self.add_own_line(&line, &asked, &by, &via))
-            .map_err(|e| RpcFailure::invalid(anyhow!(e)))?;
-        let kept = Kept {
+        let line = direct::line_of(&card_line(&text, &scope));
+        let kept = Keep {
             text,
             scope,
-            change: added.0,
+            line: line.clone(),
         };
-        let proposal = self
+        let (proposal, change) = self
             .card_settle(&prop, option, Some(kept), &by, &via)
             .await
             .map_err(RpcFailure::invalid)?;
@@ -250,7 +256,7 @@ impl Core {
             kept: Some(CardKept {
                 line,
                 file: own_path(&self.cfg).display().to_string(),
-                change: added.0,
+                change,
             }),
         })
     }

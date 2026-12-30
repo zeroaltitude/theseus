@@ -20,7 +20,7 @@ fn add(lines: &str) -> Value {
 }
 
 /// The owner at his own terminal.
-fn owner() -> Answerer {
+pub(super) fn owner() -> Answerer {
     Answerer {
         label: "cli".into(),
         surface: Surface::Cli,

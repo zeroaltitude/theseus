@@ -4,8 +4,9 @@
 //! refusal while another text lies on disk (`put::held_base`); the same row, copy and undo.
 
 use serde_json::json;
+use theseus_protocol::card::{card_line, only_in};
 use theseus_protocol::own_file::OwnFileState;
-use theseus_protocol::{LedgerKind, StandingKind, StandingScope};
+use theseus_protocol::{LedgerKind, StandingKind, StandingRecord};
 use theseus_store::{kinds, NewRecord};
 
 use super::{own_path, put, resolve, text_of, tools, KIND};
@@ -22,16 +23,28 @@ pub const ACCEPT_FIRST: &str =
      question stays open. Accept your file first (tell Theseus it is accepted and press Approve on its card, or \
      `theseus own-file accept` at your terminal), then answer again";
 
-/// Where a line holds, in words after it: nothing for everywhere. One file holds for every place, so a line for one
-/// place says so itself.
-pub fn only_in(scope: &StandingScope) -> String {
-    match scope {
-        StandingScope::Everywhere => String::new(),
-        StandingScope::Session(s) => format!(" (only in the conversation {s})"),
-        StandingScope::Place(p) => format!(" (only in the place {p})"),
-        StandingScope::Surface(s) => format!(" (only when he writes through {s})"),
-        StandingScope::Persona(p) => format!(" (only when you speak as the persona {p})"),
-    }
+/// When a rule that ends does so, in words after it: a line of a file does not end by itself.
+fn until(ends_ms: Option<u64>) -> String {
+    ends_ms.map_or_else(String::new, |ms| {
+        let t = crate::wake::local(ms);
+        let day = crate::owner_note::day(ms);
+        format!(" (only until {day} {:02}:{:02})", t.hour, t.minute)
+    })
+}
+
+/// Why the file may not become `after`: a line past what is carried of it would be written, accepted and never read.
+pub fn no_room(after: &str) -> Option<String> {
+    let over = after
+        .len()
+        .checked_sub(crate::context_files::MAX_BYTES)
+        .filter(|n| *n > 0)?;
+    let bytes = |n: usize| crate::narrative::thousands(n as u64);
+    Some(format!(
+        "your own instruction file has no room for it: Theseus carries the first {} bytes, and this would be {} more. \
+         Shorten the file first",
+        bytes(crate::context_files::MAX_BYTES),
+        bytes(over)
+    ))
 }
 
 /// `text` as one line of the file, a list item.
@@ -43,12 +56,12 @@ pub fn line_of(text: &str) -> String {
 }
 
 /// The line a standing record's words become: a fact and a preference are about the owner, an order is the rule itself.
-pub fn line_for(kind: StandingKind, text: &str, scope: &StandingScope) -> String {
-    let about = match kind {
-        StandingKind::Order => "",
-        StandingKind::Preference | StandingKind::Fact => "About the owner: ",
+pub fn line_for(r: &StandingRecord) -> String {
+    let said = match r.kind {
+        StandingKind::Order => format!("{}{}", r.text, only_in(&r.scope)),
+        StandingKind::Preference | StandingKind::Fact => card_line(&r.text, &r.scope),
     };
-    line_of(&format!("{about}{text}{}", only_in(scope)))
+    line_of(&format!("{said}{}", until(r.until_ms)))
 }
 
 /// The change a kept line made: none when the file already said it.
@@ -96,6 +109,11 @@ impl Core {
             return Ok(Added(None));
         }
         let after = tools::added(&before, line)?;
+        if let Some(why) = no_room(&after) {
+            return Err(format!(
+                "{why}. Nothing was written, and this question stays open"
+            ));
+        }
         let keep = |kind, text: &str| {
             write::keep_text(state, kind, text)
                 .map_err(|e| format!("the text could not be kept: {e}"))
