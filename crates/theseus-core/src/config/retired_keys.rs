@@ -90,6 +90,8 @@ const DIGEST: &str =
 const REPLAY: &str = "past turns are no longer replayed at night on cheaper models (issue 176): nothing acted on what it \
                       found. `theseus model replay` still sends one past turn to another model when you ask";
 
+const INJECTION: &str = "no label stops a conversation any more (build 316): one that reads like an attempt to steer Theseus is \
+                         told once, by the item it came in, and nothing is refused for it";
 const STANDING: &str = "standing records are retired (build 315): a rule for every conversation is a line of your own \
                         instruction file, the AGENTS.md in Theseus's state directory; ask Theseus to add it";
 const STALE: &str = "the owner card no longer asks whether a standing record still holds: those records are retired \
@@ -203,6 +205,8 @@ pub const RETIRED: &[Retired] = &[
     // The standing records, and the owner card's questions about them (build 315).
     r("standing", "capture", STANDING),
     r("card", "stale_per_night", STALE),
+    // What a label on a conversation did to its calls (build 316).
+    r("content_based_security", "injection", INJECTION),
 ];
 
 const fn r(section: &'static str, key: &'static str, why: &'static str) -> Retired {

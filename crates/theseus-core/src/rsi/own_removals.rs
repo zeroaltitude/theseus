@@ -10,8 +10,8 @@
 //!
 //! So for a session of the self principal this module LOWERS A HOLD, and only a hold, when every
 //! place the call can remove from is the session's own. It never lowers `irreversible_final`, which
-//! reaches the owner, and it runs after `refusals` (the sealed set, the place rule, plan mode, the
-//! injection freeze), so none of those moved. What it covers, and why each is certain:
+//! reaches the owner, and it runs after `refusals` (the sealed set, the place rule, plan mode),
+//! so none of those moved. What it covers, and why each is certain:
 //!
 //! - **A program call in L1 with no host beyond the self builder's network** (`rsi::deps::hosts`:
 //!   the package registries; a self session's sandboxed command does NOT carry the operator's

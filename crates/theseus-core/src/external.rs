@@ -1,8 +1,8 @@
 //! The `external` marker (DD5): a tool result whose text came from outside Theseus carries `external` on its node.
 //! The marker is all there is: it holds nothing and waits for no one. What reads it is the content pack (the
 //! source of a label), Jev's security state (the first outside text a session read), the index (recall marks
-//! outside text, and leaves it out where `[memory] include_external` is off) and egress's "outside text". The `injection` label is the one place a read of
-//! outside text can stop a later call, and it does that at the act bar, by the owner's design (R6, theseus-gyjyo.8).
+//! outside text, and leaves it out where `[memory] include_external` is off) and egress's "outside text". It also says
+//! which results are Theseus's own words, which are not asked whether they steer him (`content::own_words`).
 //!
 //! **It goes by the tool** (issue 174). [`PLACED`] says for every tool, each action a tool of its own, whose words its
 //! result is. No command, script or terminal is read for a word: what a program prints is the owner's machine's, and

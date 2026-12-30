@@ -1,19 +1,16 @@
 // The Graph lens's nodes (theseus-jid7t.4): a work node (a conversation, an anchor; a task; a step) with
-// its state header, glyph and word, short id, title, progress line, spend bar, model chip, place and a lock for private
-// or sensitive data; a job as a pill beside its session; the folds ("✓ N done", "+N folded"); the "+ future" nodes;
+// its state header, glyph and word, short id, title, progress line, spend bar, model chip and place; a job as a pill beside its session; the folds ("✓ N done", "+N folded"); the "+ future" nodes;
 // and the lane's band with its label. Colour is for state and always goes with a glyph or a word; glows only for what
 // needs the owner (amber), what is picked or focused (gold) and what is live (cyan).
 import { memo, type CSSProperties } from 'react'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
-import { Lock } from 'lucide-react'
-import type { DataMark } from '@protocol'
 import { progressLine } from '@/lib/progressLine'
 import { taskShort } from '@/lib/taskgraph'
 import { stateTone, toneHex } from '@/lib/taxonomy'
 import { clock, cn, usd } from '@/lib/format'
 import type { OpsRow } from './board'
 import { bucketGlyph, bucketOfNode, bucketTone, FADED, FILTERED_OUT, isEndedState, isFailure, look } from './state'
-import { masked, NODE_W, shownTitle, type GLane, type GNode } from './graph'
+import { NODE_W, type GLane, type GNode } from './graph'
 import { STEP_WORDS, toneVar, type Badge, type Progress } from './forms'
 import { PlanLine } from './planLine'
 import { PlanBar } from './BoardLens'
@@ -31,8 +28,6 @@ export interface NodeData extends Record<string, unknown> {
   onFold?: () => void
   /** An opened "+N folded" root: the way back, folding its subtree again. */
   onFoldBack?: () => void
-  /** `?redact=1`: a private or sensitive node shows its kind and short id for its title. */
-  redact?: boolean
   /** A plan's chevron: the owner folds or opens it (the lens keeps the fold). */
   onPlan?: () => void
 }
@@ -45,8 +40,6 @@ const GLYPH: Readonly<Record<string, string>> = {
   complete: '✓', in_progress: '◐', blocked: '■', waiting_human: '●', suspended: '⏸', abandoned: '⊘', proposed: '○', accepted: '○', open: '○', unknown: '·',
 }
 const FUTURE_GLYPH: Readonly<Record<string, string>> = { wake: '◷', routine: '↻', watch: '◎', project: '◈' }
-
-const locked = (d: DataMark | undefined) => d === 'private' || d === 'sensitive'
 
 /** The ring and glow a node wears: amber for what needs the owner, gold for the picked or focused, the drop's answer. */
 function ring(d: NodeData, tone: string): CSSProperties {
@@ -69,9 +62,8 @@ function keysOf(d: NodeData): string {
 
 /** The strip along the bottom of the step or plan a task carries out: its glyph, the word "task", the model chip, the
  *  spend bar and its live progress line. A claim reads "worked by ‹title›". */
-function BadgeStrip({ b, hide, redact }: { b: Badge; hide: boolean; redact?: boolean }) {
-  const held = hide || (!!redact && locked(b.byData))
-  if (b.kind === 'claim') return <div className="mt-1.5 truncate rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] text-ink-dim ring-1 ring-line" title={held ? 'claimed: worked by a task' : `claimed: worked by ${b.by}`}>worked by {held ? 'a task' : b.by}</div>
+function BadgeStrip({ b }: { b: Badge }) {
+  if (b.kind === 'claim') return <div className="mt-1.5 truncate rounded-md bg-black/20 px-1.5 py-0.5 text-[10px] text-ink-dim ring-1 ring-line" title={`claimed: worked by ${b.by}`}>worked by {b.by}</div>
   const tone = b.asks ? toneHex.wait : b.running ? toneHex.live : undefined
   return (
     <div data-badge="task" className="mt-1.5 rounded-md bg-black/25 px-1.5 py-1 text-[10px] ring-1" style={{ boxShadow: `0 0 0 1px ${tone ? `color-mix(in srgb, ${tone} 40%, transparent)` : 'rgb(176 141 87 / 0.25)'}` }}>
@@ -128,8 +120,8 @@ function Work({ data: d }: NodeProps<Node<NodeData>>) {
   const tone = step ? toneVar(step.tone) : toneHex[bucketTone(bucket, n.state) ?? stateTone(n.state === 'paused' ? 'queued' : n.state)] ?? toneHex.idle
   const conv = n.kind === 'conversation'
   const v = n.view
-  const line = v && !masked(n, !!d.redact) && !isEndedState(v.state) ? progressLine(v, now) : undefined
-  const title = shownTitle(n, !!d.redact)
+  const line = v && !isEndedState(v.state) ? progressLine(v, now) : undefined
+  const title = n.title
   const shortId = n.kind === 'step' || step ? taskShort(n.record?.id ?? n.id) : row?.short ?? n.id.slice(-6)
   return (
     <div data-drop={conv && row?.sessionId ? `conversation:${row.sessionId}` : undefined} data-node={n.id} data-form={f?.form}
@@ -140,7 +132,6 @@ function Work({ data: d }: NodeProps<Node<NodeData>>) {
         <Pick on={d.picked} />
         {step ? <span aria-hidden className="text-[12px] leading-none" title={STEP_WORDS[step.word]}>{step.glyph}</span> : <span aria-hidden>{bucketGlyph(bucket, n.state) ?? GLYPH[n.state] ?? '·'}</span>}
         <span className="font-semibold uppercase tracking-wider">{step ? STEP_WORDS[step.word] : n.state.replace('_', ' ')}</span>
-        {locked(n.data) && <span title={`${n.data} data: content label, not a model-origin restriction`} className="flex items-center gap-0.5 text-ink-dim"><Lock size={10} aria-label={n.data} />{n.data}</span>}
         {n.asks > 0 && <span className="rounded-full bg-wait/15 px-1.5 text-wait" title="questions it asks: answer them in the queue">? {n.asks}</span>}
         <span className="num ml-auto text-ink-faint" title={n.id}>{conv ? 'conversation' : step ? `step · ${shortId}` : shortId}</span>
         {d.onFoldBack && <button type="button" onClick={(e) => { e.stopPropagation(); d.onFoldBack?.() }} className="nodrag rounded px-1 text-[10px] text-ink-dim ring-1 ring-line hover:text-ink" title="fold its subtree again">fold</button>}
@@ -148,7 +139,7 @@ function Work({ data: d }: NodeProps<Node<NodeData>>) {
       <div className={cn('mt-1 line-clamp-2 leading-snug text-ink', conv ? 'font-display text-[13px] font-bold tracking-[0.02em]' : 'text-[12px] font-medium')} title={title}>{title}</div>
       <PlanLine kind={n.kind} progress={f?.progress} />
       {line && !f?.badge && <div className="num mt-0.5 truncate text-[10.5px] text-ink-dim" title={line}>{line}</div>}
-      {f?.badge ? <BadgeStrip b={f.badge} hide={!!d.redact && locked(n.data)} redact={d.redact} /> : <Spend d={d} />}
+      {f?.badge ? <BadgeStrip b={f.badge} /> : <Spend d={d} />}
       {n.needs && <div className="num mt-1.5 rounded bg-wait/10 px-1.5 py-0.5 text-[10px] text-wait ring-1 ring-wait/30">needs you · {keysOf(d)}</div>}
       <Handle type="source" position={Position.Right} className="!h-1.5 !w-1.5 !border-0 !bg-line-strong" />
     </div>
@@ -165,8 +156,8 @@ function Plan({ data: d }: NodeProps<Node<NodeData>>) {
   const p = f.progress ?? { n: 0, m: 0, counts: {} as Progress['counts'], failed: 0, summary: '', needs: 0 }
   const tone = f.look ? toneVar(f.look.tone) : toneHex.idle
   const open = n.open !== false
-  const title = shownTitle(n, !!d.redact)
-  const line = n.view && !masked(n, !!d.redact) && !isEndedState(n.view.state) ? progressLine(n.view, now) : undefined
+  const title = n.title
+  const line = n.view && !isEndedState(n.view.state) ? progressLine(n.view, now) : undefined
   return (
     <div data-node={n.id} data-form="plan" className="relative mt-3" style={{ width: NODE_W }}>
       <div className="absolute -top-[13px] left-3 flex items-center gap-1 rounded-t-md bg-hull px-2 pb-[1px] pt-[1px] text-[9.5px] ring-1 ring-line" style={{ color: tone }}>
@@ -180,7 +171,6 @@ function Plan({ data: d }: NodeProps<Node<NodeData>>) {
           <Pick on={d.picked} />
           {f.look && <span aria-hidden className="text-[12px] leading-none">{f.look.glyph}</span>}
           <span className="font-semibold uppercase tracking-wider">{f.look ? STEP_WORDS[f.look.word] : n.state}</span>
-          {locked(n.data) && <span className="flex items-center gap-0.5 text-ink-dim" title={`${n.data} data`}><Lock size={10} aria-label={n.data} />{n.data}</span>}
           {n.asks > 0 && <span className="rounded-full bg-wait/15 px-1.5 text-wait" title="questions it asks: answer them in the queue">? {n.asks}</span>}
         </div>
         <div className="mt-1 line-clamp-2 text-[12px] font-medium leading-snug text-ink" title={title}>{title}</div>
@@ -188,7 +178,7 @@ function Plan({ data: d }: NodeProps<Node<NodeData>>) {
         {!open && p.summary && <div className="num mt-0.5 truncate text-[10.5px] text-ink-dim" title={p.summary}>{p.summary}</div>}
         {!open && p.needs > 0 && <div className="num mt-1 inline-block rounded-full bg-wait/15 px-2 text-[10.5px] text-wait">● {p.needs} needs you</div>}
         {line && !f.badge && <div className="num mt-0.5 truncate text-[10.5px] text-ink-dim" title={line}>{line}</div>}
-        {f.badge ? <BadgeStrip b={f.badge} hide={!!d.redact && locked(n.data)} redact={d.redact} /> : <Spend d={d} />}
+        {f.badge ? <BadgeStrip b={f.badge} /> : <Spend d={d} />}
         {n.needs && <div className="num mt-1.5 rounded bg-wait/10 px-1.5 py-0.5 text-[10px] text-wait ring-1 ring-wait/30">needs you · {keysOf(d)}</div>}
         <Handle type="source" position={Position.Right} className="!h-1.5 !w-1.5 !border-0 !bg-line-strong" />
       </div>
@@ -203,7 +193,7 @@ function Ask({ data: d }: NodeProps<Node<NodeData>>) {
     <div data-node={n.id} data-form="ask" className={cn('w-[210px] rounded-lg bg-hull/95 px-2.5 py-1.5', n.fresh && 'ops-fade-in', d.dim && FILTERED_OUT)} style={ring(d, toneHex.wait)}>
       <Handle type="target" position={Position.Left} className="!h-1 !w-1 !border-0 !bg-line-strong" />
       <div className="flex items-center gap-1.5 text-[10px] text-wait"><Pick on={d.picked} /><span aria-hidden>●</span><span className="font-semibold uppercase tracking-wider">ask</span></div>
-      <div className="mt-0.5 line-clamp-3 text-[11.5px] text-ink" title={shownTitle(n, !!d.redact)}>{shownTitle(n, !!d.redact)}</div>
+      <div className="mt-0.5 line-clamp-3 text-[11.5px] text-ink" title={n.title}>{n.title}</div>
       <div className="num mt-1 text-[10px] text-wait">{keysOf(d)}</div>
     </div>
   )
@@ -214,11 +204,11 @@ function Job({ data: d }: NodeProps<Node<NodeData>>) {
   const tone = toneHex[stateTone(n.state)] ?? toneHex.idle
   const { faded } = look(bucketOfNode(n, d.now), d.dim)
   return (
-    <div className={cn('flex w-[210px] items-center gap-1.5 rounded-full bg-hull/95 px-2.5 py-1 text-[10.5px]', n.fresh && 'ops-fade-in', d.dim && FILTERED_OUT, faded && FADED)} style={ring(d, tone)} title={`job · ${shownTitle(n, !!d.redact)}`}>
+    <div className={cn('flex w-[210px] items-center gap-1.5 rounded-full bg-hull/95 px-2.5 py-1 text-[10.5px]', n.fresh && 'ops-fade-in', d.dim && FILTERED_OUT, faded && FADED)} style={ring(d, tone)} title={`job · ${n.title}`}>
       <Handle type="target" position={Position.Left} className="!h-1 !w-1 !border-0 !bg-line-strong" />
       <Pick on={d.picked} />
       <span style={{ color: tone }} aria-hidden>{GLYPH[n.state] ?? '·'}</span>
-      <span className="num min-w-0 flex-1 truncate text-ink-dim">⚙ {shownTitle(n, !!d.redact)}</span>
+      <span className="num min-w-0 flex-1 truncate text-ink-dim">⚙ {n.title}</span>
       <span className="text-[9.5px]" style={{ color: tone }}>{n.state}</span>
     </div>
   )
@@ -245,7 +235,7 @@ function Future({ data: d }: NodeProps<Node<NodeData>>) {
       <Handle type="target" position={Position.Left} className="!h-1 !w-1 !border-0 !bg-line-strong" />
       <div className="flex items-center gap-1.5 text-[10px] text-think"><span aria-hidden>{FUTURE_GLYPH[n.kind]}</span><span className="uppercase tracking-wider">{n.kind}</span>
         {v?.next_at_ms != null && <span className="num ml-auto text-ink-faint">{clock(v.next_at_ms)}</span>}</div>
-      <div className="mt-0.5 line-clamp-2 text-[11.5px] text-ink">{shownTitle(n, !!d.redact)}</div>
+      <div className="mt-0.5 line-clamp-2 text-[11.5px] text-ink">{n.title}</div>
       {project && n.record && <div className="num mt-0.5 text-[9.5px] text-ink-dim">◈ since {clock(n.record.created_at_ms)} · updated {clock(n.record.updated_at_ms)}</div>}
       {project && n.form?.progress && n.form.progress.m > 0 && <PlanBar p={n.form.progress} />}
       {project && <div className="mt-0.5 text-[9.5px] text-ink-faint">drop a task or a conversation here to attach it</div>}

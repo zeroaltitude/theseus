@@ -556,22 +556,6 @@ pub fn did(store: &Store, turn: &str) -> Result<Vec<Did>> {
     Ok(out)
 }
 
-/// The conversations the words of `t` came from: a run under it takes their marks.
-pub fn words_from(store: &Store, t: &TaskRecord) -> Result<Vec<String>> {
-    let (goal, done) = goal_hands(store, t)?;
-    let title = crate::task_graph::title_hand(store, t)?;
-    let mut from: Vec<String> = ([goal, done, title].into_iter())
-        .filter_map(|h| match h {
-            crate::content::Hand::Model(s) => Some(s),
-            _ => None,
-        })
-        .collect();
-    from.push(t.origin.session.clone());
-    // And those whose words are in its notes and links.
-    from.extend(marks(store, &t.id)?.noted_by);
-    Ok(from)
-}
-
 /// What `turn` left behind that comes by itself (issue 167): a task it gave Theseus, or one of his with a date, which reminds
 /// him. In the words of a promise that is kept.
 pub fn comes(store: &Store, turn: &str, now_ms: u64) -> Result<Option<String>> {

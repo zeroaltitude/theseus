@@ -10,7 +10,6 @@ use theseus_protocol::stage::Stage;
 use theseus_protocol::tasks::TaskState;
 
 use crate::approval::Surface;
-use crate::content::{ContentFlags, Flag, ItemKind, Label};
 use crate::project::acts::Hand;
 use crate::project::doing;
 use crate::provider::Scripted;
@@ -79,31 +78,14 @@ async fn stop(r: &Rig, run: &str) {
     r.core.task_cancel_by(&short, "test").await.unwrap();
 }
 
-/// KEY: given to a running task by its name, the task says who has it; that run hears of it once, with the labels of where its
-/// words came from; and what it closes is done, told with Undo, and is no news to the run that closed it.
+/// KEY: given to a running task by its name, the task says who has it; that run hears of it once; and what
+/// it closes is done, told with Undo, and is no news to the run that closed it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_running_task_hears_of_it_once_and_closes_it() {
     let does: Does = Arc::default();
     let r = harbour(does.clone());
     let run = asleep(&r).await;
     let id = written(&r, "Order the rope").await.id;
-    // Its words came from Home, which holds a label.
-    let home = r.core.home().unwrap().session_id;
-    let mut rec: SessionRecord = r.core.store.get_session(&home).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Confidential,
-        node: None,
-        kind: ItemKind::ToolResult,
-        source: "a letter".into(),
-        confidence: 0.9,
-        band: theseus_judge::band::Band::Act,
-        at_ms: 1,
-        judgment: String::new(),
-    });
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(&home, &rec).unwrap();
-
     let said = give(&r, &id, "paint the buoys").await.said;
     assert_eq!(
         said,
@@ -144,11 +126,6 @@ async fn a_running_task_hears_of_it_once_and_closes_it() {
         "{:?}",
         news(&r)
     );
-    let of: SessionRecord = r.core.store.get_session(&run).unwrap().unwrap();
-    let held = of
-        .data
-        .is_some_and(|d| d.label(Flag::Confidential).is_some());
-    assert!(held, "the labels came with the words");
     r.core.drive();
     let kinds: Vec<String> = (all(&r.core.store, &run).into_iter().map(|m| m.kind)).collect();
     assert_eq!(

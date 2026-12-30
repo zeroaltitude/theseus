@@ -2,13 +2,7 @@
 //! command line prints (`theseus project list`, `theseus routine list`, `theseus wake list`), read from
 //! the same views (`Core::projects_upto`, which is `project_list`'s with a limit, `routine_list`, `wakes`). Names, states, times and counts.
 //!
-//! Whose words each is. A project's title and its next milestone's, and a routine's title and stop, are
-//! written by the owner or by a model, and the record says which (`content::Hand`): a project by
-//! `origin.by_model` and the retitle mark (`task_graph::title_hand`), a routine by `created_by`. The
-//! owner's are given as theirs and are never held or taken on; a model's are the words of the session it
-//! wrote them in (`Reader::hand`). A reminder's note is not provable: `wake.create` is not judged as an
-//! owner's act and its `by` is a label any caller names, so a note is the words of the session that
-//! holds it (`Reader::words`), as before. Each short field is clipped by itself (`reader::field`).
+//! Another conversation's words are said to be that by the part that gives them (`WRITTEN`, `OTHERS`).
 
 use std::fmt::Write;
 
@@ -18,7 +12,7 @@ use theseus_protocol::WakeInfo;
 
 use super::reader::{field, Reader};
 use super::tasks::OTHERS;
-use super::{clip, COMING_MAX, PROJECTS_MAX, ROUTINES_MAX};
+use super::{COMING_MAX, PROJECTS_MAX, ROUTINES_MAX};
 use crate::scrub::Cuts;
 
 /// What a project's words are: written when it was made, not by this conversation.
@@ -86,10 +80,9 @@ pub(super) fn projects(r: &Reader<'_>) -> String {
     }
     let mut out = format!("Projects ({} open). {WRITTEN}:\n", list.len() + older);
     for row in &list {
-        let title = r.hand(&row.title, &row.info.title, 100);
+        let title = r.words(&row.info.title, 100);
         let next = match (&row.info.next_title, &row.next) {
-            (Some(t), Some(hand)) => Some(r.hand(hand, t, 80)),
-            (Some(t), None) => Some(clip(t, 80, r.cuts)),
+            (Some(t), _) => Some(r.words(t, 80)),
             _ => None,
         };
         out.push_str(&project_line(&row.info, &title, next, r.cuts));
@@ -98,11 +91,11 @@ pub(super) fn projects(r: &Reader<'_>) -> String {
     out
 }
 
-pub(super) fn routine_line(s: &RoutineInfo, hand: &crate::content::Hand, r: &Reader<'_>) -> String {
+pub(super) fn routine_line(s: &RoutineInfo, r: &Reader<'_>) -> String {
     routine_row(
         s,
-        &r.hand(hand, &s.title, 100),
-        s.stopped.as_deref().map(|why| r.hand(hand, why, 80)),
+        &r.words(&s.title, 100),
+        s.stopped.as_deref().map(|why| r.words(why, 80)),
         r.cuts,
     )
 }
@@ -161,8 +154,8 @@ pub(super) fn routines(r: &Reader<'_>) -> String {
         return "Routines: there are none.\n".into();
     }
     let mut out = format!("Routines ({}). {OTHERS}:\n", list.len());
-    for (s, hand) in list.iter().take(ROUTINES_MAX) {
-        out.push_str(&routine_line(s, hand, r));
+    for (s, _) in list.iter().take(ROUTINES_MAX) {
+        out.push_str(&routine_line(s, r));
     }
     left_out(
         &mut out,
@@ -183,7 +176,7 @@ fn wake_line(w: &WakeInfo, r: &Reader<'_>) -> String {
         false => format!(" · in {}", r.place(&w.session_id)),
     };
     let note = w.title.as_deref().unwrap_or(&w.note);
-    wake_row(w, &place, &r.words(&w.session_id, note, 100), r.cuts)
+    wake_row(w, &place, &r.words(note, 100), r.cuts)
 }
 
 /// One reminder or check-in as a line, its `place` (already worded) and `note` given; its fields cut at a

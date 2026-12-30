@@ -297,7 +297,7 @@ pub(crate) fn outside_text(tc: &TurnCtx<'_>) -> (bool, bool) {
     };
     let steered = matches!(
         tc.store.get_session::<crate::session::SessionRecord>(tc.session_id),
-        Ok(Some(s)) if s.data.as_ref().is_some_and(|d| d.frozen())
+        Ok(Some(s)) if s.data.as_ref().is_some_and(|d| d.has(crate::content::Flag::Injection))
     );
     (outside, steered)
 }
@@ -321,6 +321,12 @@ pub fn hold_words(what: &str, outside: bool, steered: bool, way: &str) -> Option
         (true, false) => Some(format!("{what}: {OUTSIDE_HOLD}")),
         (false, false) => None,
     }
+}
+
+/// The hold's words for a call held for outside text alone (`what` is what the call asks to do), or None when the
+/// turn has read none since the owner's last message.
+pub fn outside_words(what: &str, outside: bool) -> Option<String> {
+    outside.then(|| format!("{what}: {OUTSIDE_HOLD}"))
 }
 
 /// How the owner clears the session's flag, where this conversation is.

@@ -1,8 +1,7 @@
 //! A Google result is a label source (theseus-gyjyo.5): a result raises
 //! `confidential` (a sensitive calendar's raises `personal`) where it is
-//! written, with source `google.<tool>`, and the operator removes it like any
-//! other. Nothing else marks a session: no META record, no task-local scope, no
-//! lineage walk, no recall follow. These six tests replace `tests_private_*`.
+//! written, on that item, with source `google.<tool>`, and the owner clears it like
+//! any other.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -159,7 +158,7 @@ pub(super) fn new_session(core: &crate::Core) -> String {
 
 use super::tests_calendar_cache::{ev, install, two, NOON, PERSONAL};
 use crate::approval::{Answerer, Surface};
-use crate::content::{ContentFlags, Flag, ItemKind};
+use crate::content::{Flag, ItemKind};
 use crate::node::Node;
 
 fn cli() -> Answerer {
@@ -171,10 +170,9 @@ fn cli() -> Answerer {
     }
 }
 
-/// The session's content flags, as stored.
-fn flags(core: &crate::Core, sid: &str) -> ContentFlags {
-    let rec: SessionRecord = core.store.get_session(sid).unwrap().unwrap();
-    rec.data.map(|b| *b).unwrap_or_default()
+/// The labels on the items of `sid`: the item, the flag, its source.
+fn flags(core: &crate::Core, sid: &str) -> Vec<(String, String, String)> {
+    crate::test_support::item_flags(core, sid)
 }
 
 /// The last tool result `tool` wrote in `sid`.
@@ -207,30 +205,31 @@ fn read_calendar(id: &str, which: &str) -> Scripted {
     Scripted::tools("", &[(id, "calendar_events", json!({"calendar": which}))])
 }
 
-/// Test 1. A Google result raises `confidential`, where it is written, from
-/// the tool that made it: no model call (the rig has no Jev), one label, its
-/// node the result's, its source `google.<tool>`, and the operator told as for
-/// any label (a `content.labelled` row). No META record marks the session.
+/// Test 1. A Google result raises `confidential`, where it is written, on
+/// its own item, from the tool that made it: no model call (the rig has no
+/// Jev), one label, its source `google.<tool>`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_google_result_raises_confidential_from_its_tool() {
     let fake = Fake::start().await;
     files(&fake);
     let (r, _) = rig(None, &fake, read_files());
     let sid = new_session(&r.core);
-    assert!(flags(&r.core, &sid).labels.is_empty());
+    assert!(flags(&r.core, &sid).is_empty());
     run_on(&r.core, &sid, "list my files", None).await.unwrap();
     let node = result_of(&r.core, &sid, "google.call");
-    let f = flags(&r.core, &sid);
-    assert_eq!(f.labels.len(), 1, "one label for the flag: {:?}", f.labels);
-    let l = &f.labels[0];
-    assert_eq!(l.flag, Flag::Confidential);
-    assert_eq!(l.kind, ItemKind::ToolResult);
-    assert_eq!(l.source, "google.call");
-    assert_eq!(l.node.as_deref(), Some(node.id.as_str()));
-    assert!(l.judgment.is_empty(), "no model raised it: {l:?}");
-    let rows = super::tests::ledgered(&r.core, "content.labelled");
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0]["source"], "google.call");
+    let named = |node: &str, flag: &str, source: &str| {
+        (node.to_string(), flag.to_string(), source.to_string())
+    };
+    assert_eq!(
+        flags(&r.core, &sid),
+        [named(&node.id, "confidential", "google.call")]
+    );
+    let item = crate::item_labels::read(&r.core.store, &node.id)
+        .unwrap()
+        .expect("the item's record");
+    assert_eq!(item.kind, ItemKind::ToolResult);
+    assert_eq!(item.raised[0].flag, Flag::Confidential);
+    assert!(item.raised[0].judgment.is_empty(), "no model raised it");
     assert!(
         r.core
             .store
@@ -239,22 +238,19 @@ async fn a_google_result_raises_confidential_from_its_tool() {
             .is_none(),
         "the old marker writes no record"
     );
-    // `theseus content` (session.list's labels) shows the source, and the
-    // wire's data mark reads the label.
-    let all: theseus_protocol::SessionListResult =
-        serde_json::from_value(crate::tests_route::call(&r.core, "session.list", json!({})).await)
-            .unwrap();
-    let listed = all
-        .sessions
-        .into_iter()
-        .find(|s| s.session_id == sid)
-        .unwrap();
-    assert_eq!(listed.labels.len(), 1, "{:?}", listed.labels);
-    assert_eq!(listed.labels[0].source, "google.call");
-    assert_eq!(listed.data, Some(theseus_protocol::ops::DataMark::Private));
+    // `theseus content` lists the item with its source; the conversation's own record holds nothing.
+    let listed: theseus_protocol::ContentListResult = serde_json::from_value(
+        crate::tests_route::call(&r.core, "content.list", json!({"session_id": sid})).await,
+    )
+    .unwrap();
+    assert_eq!(listed.items.len(), 1, "{listed:?}");
+    assert_eq!(listed.items[0].node, node.id);
+    assert_eq!(listed.items[0].flags[0].source, "google.call");
+    let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
+    assert!(rec.data.is_none());
     // A session that read nothing carries nothing.
     let other = new_session(&r.core);
-    assert!(flags(&r.core, &other).labels.is_empty());
+    assert!(flags(&r.core, &other).is_empty());
 }
 
 /// Test 3. A sensitive calendar's read raises `personal`, an ordinary one's
@@ -282,101 +278,26 @@ async fn a_sensitive_calendar_raises_personal_and_an_ordinary_one_confidential()
         .await
         .unwrap();
     let f = flags(&r.core, &sensitive);
-    assert_eq!(f.labels.len(), 1, "{:?}", f.labels);
-    assert_eq!(f.labels[0].flag, Flag::Personal);
-    assert_eq!(f.labels[0].source, "google.calendar.events");
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(
+        (f[0].1.as_str(), f[0].2.as_str()),
+        ("personal", "google.calendar.events")
+    );
     let plain = new_session(&r.core);
     run_on(&r.core, &plain, "what is on my personal calendar?", None)
         .await
         .unwrap();
     let f = flags(&r.core, &plain);
-    assert_eq!(f.labels.len(), 1, "{:?}", f.labels);
-    assert_eq!(f.labels[0].flag, Flag::Confidential);
-    assert_eq!(f.labels[0].source, "google.calendar.events");
-}
-
-/// Test 4. A task carries its parent's labels from its first call, whether
-/// the model started it (`task.create`) or the operator did (`task.start`):
-/// `fork` already copied them; a child of a session that read a calendar must
-/// not be a way around the label.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_task_carries_its_parents_labels() {
-    use crate::tests_tasks::{only_task, parent_session, rig, turn, ASK};
-    let r = rig(
-        |req| {
-            if crate::tests_tasks::first_user(req).contains("CHILD") {
-                return Scripted::text("Done.");
-            }
-            match crate::tests_tasks::answers_a_call(req) {
-                true => Scripted::text("Started."),
-                false => Scripted::tools(
-                    "Starting it.",
-                    &[(
-                        "t_task",
-                        "task_create",
-                        json!({"brief": "CHILD: count", "arrangement": crate::tests_tasks::arranged()}),
-                    )],
-                ),
-            }
-        },
-        |_| {},
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_eq!(
+        (f[0].1.as_str(), f[0].2.as_str()),
+        ("confidential", "google.calendar.events")
     );
-    let parent = parent_session(&r.core);
-    let mut labelled = ContentFlags::default();
-    labelled.raise(crate::content::deterministic::label(
-        Flag::Confidential,
-        "nod_read",
-        ItemKind::ToolResult,
-        "google.call".into(),
-        1,
-    ));
-    r.core
-        .store
-        .update_session(&parent, |rec| {
-            rec.data = Some(Box::new(labelled.clone()));
-            Ok(vec![])
-        })
-        .unwrap();
-    turn(&r.core, &parent, ASK).await;
-    let child = only_task(&r.core, &parent).session_id;
-    let f = flags(&r.core, &child);
-    assert_eq!(f.labels.len(), 1, "task.create: {:?}", f.labels);
-    assert_eq!(f.labels[0].flag, Flag::Confidential);
-    assert_eq!(f.labels[0].source, "google.call");
-    // `task.start`, from the same parent as its home.
-    let p = theseus_protocol::task_start::TaskStartParams {
-        brief: "CHILD: second".into(),
-        home: Some(parent.clone()),
-        ..Default::default()
-    };
-    let started = r
-        .core
-        .task_start(&p, crate::tests_task_brief::cli())
-        .unwrap();
-    let f = flags(&r.core, &started.session_id);
-    assert_eq!(f.labels.len(), 1, "task.start: {:?}", f.labels);
-    // A task of a session with no label has none.
-    let plain = parent_session(&r.core);
-    turn(&r.core, &plain, "hello").await;
-    let p = theseus_protocol::task_start::TaskStartParams {
-        brief: "CHILD: third".into(),
-        home: Some(plain),
-        ..Default::default()
-    };
-    let started = r
-        .core
-        .task_start(&p, crate::tests_task_brief::cli())
-        .unwrap();
-    assert!(flags(&r.core, &started.session_id).labels.is_empty());
 }
 
-/// Test 5. A Remove sticks against the result that raised the label, and a
-/// result written after it raises the label again, as any item does
-/// (the review of theseus-gyjyo.4, C1: `land_deterministic` takes the entry
-/// time of the item, and `raise_after` refuses what the operator removed after
-/// it entered).
+/// Test 5. A cleared label stays cleared on its item, and a result written after it raises its own, as any item does.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_removed_google_label_returns_only_with_a_later_result() {
+async fn a_cleared_google_label_returns_only_with_a_later_result() {
     let fake = Fake::start().await;
     files(&fake);
     let (r, _) = rig(
@@ -392,21 +313,20 @@ async fn a_removed_google_label_returns_only_with_a_later_result() {
     );
     let sid = new_session(&r.core);
     run_on(&r.core, &sid, "list my files", None).await.unwrap();
-    let first = flags(&r.core, &sid).labels[0].node.clone();
-    r.core.unlabel_session(&sid, "confidential", cli()).unwrap();
-    assert!(flags(&r.core, &sid).labels.is_empty());
+    let first = flags(&r.core, &sid)[0].0.clone();
+    r.core.clear_label(&first, "confidential", cli()).unwrap();
+    assert!(flags(&r.core, &sid).is_empty());
     // A turn that reads nothing raises nothing.
     run_on(&r.core, &sid, "thanks", None).await.unwrap();
-    assert!(flags(&r.core, &sid).labels.is_empty(), "Remove sticks");
+    assert!(flags(&r.core, &sid).is_empty(), "the clearing sticks");
     // A later read raises it again, from the new result.
     tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     run_on(&r.core, &sid, "list them again", None)
         .await
         .unwrap();
     let f = flags(&r.core, &sid);
-    assert_eq!(f.labels.len(), 1, "{:?}", f.labels);
-    assert_ne!(f.labels[0].node, first, "from the later result");
-    assert_eq!(f.removed.len(), 1, "the removal stays on the record");
+    assert_eq!(f.len(), 1, "{f:?}");
+    assert_ne!(f[0].0, first, "from the later result");
 }
 
 /// Test 6. With `[content_based_security] session_flags = false` the source is
@@ -430,8 +350,7 @@ async fn with_session_flags_off_a_google_read_raises_nothing() {
     );
     let sid = new_session(&r.core);
     run_on(&r.core, &sid, "list my files", None).await.unwrap();
-    assert!(flags(&r.core, &sid).labels.is_empty());
-    assert!(super::tests::ledgered(&r.core, "content.labelled").is_empty());
+    assert!(flags(&r.core, &sid).is_empty());
     assert!(r
         .core
         .store
@@ -440,11 +359,8 @@ async fn with_session_flags_off_a_google_read_raises_nothing() {
         .is_none());
 }
 
-/// Test 7. The label's entry time is the result node's, not the moment it
-/// lands: the time a Remove is compared against (`raise_after`). The label
-/// itself is stamped when it was raised, so the two differ, and a write site
-/// that passed the landing time for the entry time would let a Remove made
-/// between the result's write and its label's landing be overridden by it.
+/// Test 7. The label's entry time is the result node's, not the moment it lands; the label itself is stamped when it
+/// was raised.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_labels_entry_time_is_the_result_nodes_and_not_when_it_lands() {
     let fake = Fake::start().await;
@@ -465,15 +381,11 @@ async fn a_labels_entry_time_is_the_result_nodes_and_not_when_it_lands() {
     assert!(super::private::label(&plain, later).is_none());
 }
 
-/// Test 8. A Remove sticks against the pack's verdict on the same Google
-/// result. A Google result is both a deterministic label source and a content
-/// item the pack judges, and a pack that lands after the operator's Remove
-/// must not raise again from the item that entered before it (R3's C1, here on
-/// a Google node, where R3's tests use a name's). The pack is held until the
-/// Remove is made; its verdict is `confidential: yes`; it lands, and the flag
-/// stays off, with the one `content.labelled` row the write site made.
+/// Test 8. A clearing sticks against the pack's verdict on the same Google result, which is both a deterministic label
+/// source and an item the pack judges. The pack is held until the owner has cleared the label; its verdict is
+/// `confidential: yes`; it lands, and the flag stays off.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_remove_sticks_against_the_packs_verdict_on_the_same_google_result() {
+async fn a_clearing_sticks_against_the_packs_verdict_on_the_same_google_result() {
     use theseus_judge::fake::Scripted as Jev;
     let jev = FakeJev::start().unwrap();
     for q in ["injection", "secret", "confidential", "personal"] {
@@ -517,9 +429,9 @@ async fn a_remove_sticks_against_the_packs_verdict_on_the_same_google_result() {
             .any(|j| j["node"] == google.as_str())
     };
     // The write site raised it; the pack's verdict is still held.
-    assert_eq!(flags(&r.core, &sid).labels.len(), 1);
+    assert_eq!(flags(&r.core, &sid).len(), 1);
     assert!(!landed(&r.core));
-    r.core.unlabel_session(&sid, "confidential", cli()).unwrap();
+    r.core.clear_label(&google, "confidential", cli()).unwrap();
     let start = Instant::now();
     while !landed(&r.core) {
         // The ask reaches Jev off the turn's path, some time after the turn:
@@ -533,9 +445,9 @@ async fn a_remove_sticks_against_the_packs_verdict_on_the_same_google_result() {
     }
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let f = flags(&r.core, &sid);
-    assert!(f.labels.is_empty(), "the removed flag came back: {f:?}");
-    assert_eq!(f.removed.len(), 1);
-    let told = super::tests::ledgered(&r.core, "content.labelled");
-    assert_eq!(told.len(), 1, "only the write site's row: {told:?}");
-    assert_eq!(told[0]["source"], "google.call");
+    assert!(f.is_empty(), "the cleared flag came back: {f:?}");
+    let item = crate::item_labels::read(&r.core.store, &google)
+        .unwrap()
+        .unwrap();
+    assert_eq!((item.raised.len(), item.removed.len()), (1, 1), "{item:?}");
 }

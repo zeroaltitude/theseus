@@ -99,8 +99,7 @@ impl Core {
         self.task_start_as(p, who, false)
     }
 
-    /// `task_start`, with the task's session labelled `confidential` from its
-    /// first turn when `private` (its quotes are the owner's Google content).
+    /// `task_start`, with the task's brief labelled `confidential` when `private` (its quotes are the owner's Google content).
     pub(crate) fn task_start_as(
         &self,
         p: &TaskStartParams,
@@ -118,14 +117,13 @@ impl Core {
     }
 
     /// Open the run of a task that is Theseus's (`project/drive.rs`), whose caller holds the plan's lock and has the owner's
-    /// word: the run hangs under it, reports to Home, takes the marks of the conversations `from` over, and what `kept`
+    /// word: the run hangs under it, reports to Home, and what `kept`
     /// writes rides in its frame. The error is why it could not start, in words.
     pub(crate) fn open_under(
         &self,
         (title, brief, budget): (&str, &str, theseus_kernel::Micros),
         home: &crate::wake_home::Home,
         (task, root): (&str, &crate::task_graph::TaskRecord),
-        from: &[String],
         kept: &dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
     ) -> Result<(), String> {
         let p = TaskStartParams {
@@ -147,7 +145,6 @@ impl Core {
             task,
             project,
             home_target: home.target.clone(),
-            from,
             kept,
         };
         self.open_started(&p, &who, false, Some(&under))
@@ -407,8 +404,6 @@ struct Under<'a> {
     task: &'a str,
     project: Option<String>,
     home_target: Option<String>,
-    /// The conversations its words came from.
-    from: &'a [String],
     /// What is kept of the task once the run in that session is opened.
     kept: &'a dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
 }
@@ -476,26 +471,6 @@ impl Core {
         );
         rec.title = Some(d.title.to_string());
         rec.execution_id = Some(task.id.clone());
-        // A task carries its parent's labels from its first call
-        // (theseus-gyjyo.5), and a mail watch's, whose brief quotes the owner's
-        // mail, the label that mail raises.
-        rec.data = d.parent_rec.data.as_deref().and_then(|f| f.inherited());
-        for s in d.under.iter().flat_map(|u| u.from) {
-            let of = self.store.get_session::<SessionRecord>(s)?;
-            let marks = of.and_then(|r| r.data).and_then(|f| f.inherited());
-            rec.data = crate::content::ContentFlags::merge(rec.data.take(), marks.as_deref());
-        }
-        if d.private {
-            let mut f = rec.data.take().unwrap_or_default();
-            f.raise(crate::content::deterministic::label(
-                crate::content::Flag::Confidential,
-                &d.brief_node.id,
-                crate::content::ItemKind::TaskBrief,
-                crate::google::private::source("mail.watch"),
-                d.now,
-            ));
-            rec.data = Some(f);
-        }
         // A task works where its parent does (theseus-aab7).
         rec.dir = d.parent_rec.dir.clone();
         rec.last_target = d.target.cloned();
@@ -514,6 +489,22 @@ impl Core {
             &rec,
         )?];
         records.push(d.brief_node.record()?);
+        if d.private {
+            // A mail watch's brief quotes the owner's mail: its item says so, with no model asked.
+            let source = crate::google::private::source("mail.watch");
+            let kind = crate::content::ItemKind::TaskBrief;
+            let label = crate::content::deterministic::label(
+                crate::content::Flag::Confidential,
+                &d.brief_node.id,
+                kind,
+                source.clone(),
+                d.now,
+            );
+            let mut item =
+                crate::item_labels::ItemLabels::new(&d.brief_node.id, kind, &source, d.now);
+            crate::item_labels::raise(&mut item, label);
+            records.push(item.record()?);
+        }
         if let Some(s) = &d.started {
             records.push(crate::started::record(&rec.session_id, s)?);
         }

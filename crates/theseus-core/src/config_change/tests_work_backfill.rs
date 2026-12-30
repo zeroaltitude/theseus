@@ -8,19 +8,10 @@ use std::collections::BTreeSet;
 use serde_json::json;
 use theseus_store::{kinds, NewRecord};
 
-use super::tests::{rig, rig_with, Rig};
-use super::tests_work_global::{conversation, mark, said};
-use crate::content::{Flag, Hand};
+use super::tests::{rig, Rig};
+use crate::content::Hand;
 use crate::ledger::LedgerRow;
 use crate::task_graph::retitle::{retitlers, ROWS_MAX, ROWS_READ};
-
-fn restricted_rig() -> Rig {
-    rig_with(|cfg, _| cfg.serve_default_from_cn())
-}
-
-fn flags(r: &Rig, session: &str) -> Option<crate::content::ContentFlags> {
-    crate::content_wait::flags_of(&r.core.store, session).filter(|f| !f.labels.is_empty())
-}
 
 /// The owner's project and its milestone, from the CLI: the project's id.
 fn owners(r: &Rig) -> String {
@@ -58,98 +49,6 @@ fn row(kind: &str, task: &str, session: &str, fields: &str) -> NewRecord {
         data: json!({"task": task, "title": "x", "version": 2, "state": "accepted", "fields": fields}),
     };
     NewRecord::json(kinds::LEDGER, None, &row).unwrap()
-}
-
-/// A retitle as it was made before the mark: the record carries the new title at the next version, the
-/// row names the session, and no mark is written.
-fn retitle_the_old_way(r: &Rig, id: &str, title: &str, by: &str) {
-    let mut rec = task(r, id);
-    rec.title = title.into();
-    rec.version += 1;
-    r.core
-        .store
-        .append(&[
-            crate::task_graph::record(&rec).unwrap(),
-            row("task.updated", id, by, "title"),
-        ])
-        .unwrap();
-}
-
-/// An owner's project that a model retitled before the mark existed is that model's session's words: its
-/// flags are taken by the turn given them, a turn bound for a model of restricted origin as much as any
-/// (nothing is held from one since 2026-11-21). The owner's milestone beside it is theirs.
-#[tokio::test]
-async fn an_old_retitle_is_the_retitling_sessions_words() {
-    for restricted in [true, false] {
-        let r = match restricted {
-            true => restricted_rig(),
-            false => rig(),
-        };
-        let id = owners(&r);
-        let renamer = conversation(&r).await;
-        retitle_the_old_way(&r, &id, "Reef survey", &renamer);
-        assert!(r
-            .core
-            .store
-            .get_meta::<String>(&crate::task_graph::title_by_key(&id))
-            .unwrap()
-            .is_none());
-        mark(&r, &renamer);
-        let here = conversation(&r).await;
-        let text = said(&r, &here, json!({"what": ["projects"]})).await;
-        assert!(text.contains("next Outer harbour"), "{text}");
-        assert!(text.contains("Reef survey"), "{text}");
-        let f = flags(&r, &here).expect("the renamer's flags are taken");
-        assert!(f.has(Flag::Confidential));
-    }
-}
-
-/// The owner's project nobody retitled is untouched: given as theirs, nothing held, nothing taken; and it
-/// costs no read of the ledger (its version is 1). One edited otherwise (version above 1, a row that touched
-/// `deps`) finds no title row and is answered as it was before: the owner's.
-#[tokio::test]
-async fn an_owners_project_nobody_retitled_is_untouched() {
-    let r = restricted_rig();
-    let id = owners(&r);
-    let renamer = conversation(&r).await;
-    mark(&r, &renamer);
-    // Rows of other tasks' retitles by the marked session are in the ledger: they must not matter.
-    r.core
-        .store
-        .append(&[row("task.updated", "tsk_other", &renamer, "title")])
-        .unwrap();
-    ROWS_READ.with(|c| c.set(0));
-    let here = conversation(&r).await;
-    let text = said(&r, &here, json!({"what": ["projects"]})).await;
-    assert!(
-        text.contains("Harbour survey") && text.contains("next Outer harbour"),
-        "{text}"
-    );
-    assert!(
-        !text.contains("held back") && flags(&r, &here).is_none(),
-        "{text}"
-    );
-    assert_eq!(
-        ROWS_READ.with(std::cell::Cell::get),
-        0,
-        "a never-edited project reads no ledger"
-    );
-    // Edited otherwise: its version moves, a row says `deps`, and it is still the owner's.
-    let mut rec = task(&r, &id);
-    rec.version += 1;
-    r.core
-        .store
-        .append(&[
-            crate::task_graph::record(&rec).unwrap(),
-            row("task.updated", &id, &renamer, "deps"),
-        ])
-        .unwrap();
-    let text = said(&r, &here, json!({"what": ["projects"]})).await;
-    assert!(
-        text.contains("Harbour survey") && !text.contains("held back"),
-        "{text}"
-    );
-    assert!(flags(&r, &here).is_none());
 }
 
 /// The mark beats the ledger; the newest row beats an older one; a `change_accepted` row counts; a pruned
@@ -271,41 +170,6 @@ fn a_look_over_many_edited_titles_reads_the_cap_once() {
     assert_eq!(ROWS_READ.with(std::cell::Cell::get), ROWS_MAX);
 }
 
-/// A look at an owner's project edited otherwise (version 2) whose title's row is out of the walk's reach:
-/// at the cap (2,001 task rows, the title's the oldest) it is unproven: given, and nothing is taken, on a
-/// turn bound for a model of restricted origin as on any (2026-11-21). The owner's milestone (never edited)
-/// is theirs in both.
-#[tokio::test]
-async fn a_title_out_of_the_walks_reach_is_held_as_unproven() {
-    for restricted in [true, false] {
-        let r = match restricted {
-            true => restricted_rig(),
-            false => rig(),
-        };
-        let id = owners(&r);
-        let renamer = conversation(&r).await;
-        mark(&r, &renamer);
-        // The title's row first, then 2,000 newer rows of another task: it is the 2,001st newest.
-        let mut rec = task(&r, &id);
-        rec.title = "Reef survey".into();
-        rec.version += 1;
-        let mut recs = vec![
-            crate::task_graph::record(&rec).unwrap(),
-            row("task.updated", &id, &renamer, "title"),
-        ];
-        recs.extend((0..ROWS_MAX).map(|_| row("task.updated", "tsk_other", "ses_x", "deps")));
-        r.core.store.append(&recs).unwrap();
-        let here = conversation(&r).await;
-        let text = said(&r, &here, json!({"what": ["projects"]})).await;
-        assert!(text.contains("next Outer harbour"), "{text}");
-        assert!(
-            text.contains("Reef survey") && !text.contains("held back"),
-            "{text}"
-        );
-        assert!(flags(&r, &here).is_none(), "no session to take flags from");
-    }
-}
-
 /// A walk that ran to the end of the rows without a title row is a different answer: the record's own word
 /// stands, given. And a ledger that begins after the record was created has lost a stretch of its life, so
 /// a title with no row there is unproven.
@@ -372,44 +236,4 @@ fn in_the_shape_building_window_a_short_ledger_is_read_whole_and_a_long_one_is_c
         Hand::Unproven(None),
         "the index walk is cut at the cap too"
     );
-}
-
-/// A record a model made, edited (version above 1), with its title's row out of the walk's reach: the original
-/// words are still its maker's conversation's, so a turn is given them AND takes that conversation's flags
-/// on, as it did before the walk was cut safe; a turn bound for a model of restricted origin too (2026-11-21).
-#[tokio::test]
-async fn an_unproven_title_a_model_made_still_has_its_makers_flags_taken_on() {
-    for restricted in [true, false] {
-        let r = match restricted {
-            true => restricted_rig(),
-            false => rig(),
-        };
-        // A project with no milestone, so the title is the only words of the maker's in the look.
-        let maker = conversation(&r).await;
-        r.turn_with(
-            "task_create",
-            &maker,
-            json!({"kind": "project", "title": "Harbour survey", "review": "none"}),
-        )
-        .await;
-        mark(&r, &maker);
-        let mut rec = crate::task_graph::all(&r.core.store)
-            .unwrap()
-            .into_iter()
-            .find(|t| t.kind == theseus_protocol::tasks::TaskKind::Project)
-            .unwrap();
-        rec.version += 1;
-        // One more row than the cap, so the walk is cut and does not run to the end.
-        let mut recs = vec![crate::task_graph::record(&rec).unwrap()];
-        recs.extend((0..=ROWS_MAX).map(|_| row("task.updated", "tsk_other", "ses_x", "deps")));
-        r.core.store.append(&recs).unwrap();
-        assert_eq!(
-            crate::task_graph::title_hand(&r.core.store, &rec).unwrap(),
-            Hand::Unproven(Some(maker.clone()))
-        );
-        let here = conversation(&r).await;
-        let text = said(&r, &here, json!({"what": ["projects"]})).await;
-        assert!(text.contains("Harbour survey"), "{text}");
-        assert!(flags(&r, &here).is_some(), "the maker's flags are taken on");
-    }
 }

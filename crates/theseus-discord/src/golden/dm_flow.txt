@@ -72,6 +72,3 @@ risk: writes a file · why it asks: you set this kind of call to ask first
 Written.
 -# sonnet · claude-sonnet-5-6 · subagent task report · 2 turns · $<cost> of $25 · <dur> · `…task-1`
 === the one message a content label adds (theseus-9ymz0), in the DM
---- 1 bot []
-⚑ **injection** — this session is holding: a fetched page from `http.fetch https://example.com/x` tried to steer me, so writes, programs and sends are refused until you clear it.
-[Remove (2) content:remove:<ses>:injection]

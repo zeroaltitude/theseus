@@ -1418,12 +1418,9 @@ pub(crate) enum Act<'a> {
     /// sessions could hide the owner's conversations from the default view.
     /// `what` names it: `the retirement of ses_…`.
     Session { method: &'static str, what: &'a str },
-    /// The owner's removal of a content label (theseus-9ymz0,
-    /// `content.unlabel`): it lets a frozen session act again, or lets one
-    /// that is off the China-origin models use them, so a job's process that
-    /// could remove one would clear its own. A session's own act, so its
-    /// refusal is the session's row. `what` names it:
-    /// `Removing injection from session ses_…`.
+    /// The owner clearing a label of one item (theseus-9ymz0, `content.clear`): it lets the item be recalled again and
+    /// says the check was wrong, so a job's process that could would clear its own. The refusal is the row of the
+    /// session the item came into. `what` names it: `Clearing injection from …`.
     Unlabel { session: &'a str, what: &'a str },
     /// An act of the owner's own from a private place, with no rule beside that one: the owner card's (a kept answer
     /// writes a line every conversation carries), and "not this" on a task. `what` names it: `not this, of the task …`.
@@ -1526,7 +1523,7 @@ impl Act<'_> {
             Act::Ladder { method, .. } => method,
             Act::Import { method, .. } => method,
             Act::Session { method, .. } => method,
-            Act::Unlabel { .. } => theseus_protocol::method::CONTENT_UNLABEL,
+            Act::Unlabel { .. } => theseus_protocol::method::CONTENT_CLEAR,
             Act::Owners { method, .. } | Act::Trust { method, .. } => method,
             Act::Routine { method, .. } => method,
             Act::Watch { method, .. } => method,

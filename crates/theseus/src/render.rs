@@ -2314,7 +2314,7 @@ pub fn session_row(s: &SessionInfo) -> Line {
                 None => s.execution_state.clone().unwrap_or_else(|| "-".into()),
             } + &sessions::state_column(s),
             s.model.as_deref().unwrap_or("-"),
-            sessions::name_column(s) + &session_dir::column(s) + &content::flag_column(s)
+            sessions::name_column(s) + &session_dir::column(s)
         ),
     )
 }

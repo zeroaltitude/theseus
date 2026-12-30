@@ -173,7 +173,7 @@ pub(crate) fn effective(
 }
 
 /// The ceiling of a session whose role cannot be read: the local reads of files and code, and nothing
-/// that writes, runs or leaves (`content::local_read`'s own tools, as a frozen session keeps them).
+/// that writes, runs or leaves.
 static UNREAD: LazyLock<Ceiling> = LazyLock::new(|| {
     let mut c = ceiling(
         "a session whose job cannot be read",

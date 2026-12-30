@@ -5,7 +5,7 @@
 // with a revert and the toast's Undo). If the daemon still refuses, the toast shows its words and nothing changes.
 import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Lock, Undo2, X } from 'lucide-react'
+import { Undo2, X } from 'lucide-react'
 import type { CatalogList, ProfileList, SessionInfo, SessionMode, SessionModeResult, SessionProfileResult } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useHistoryRows } from '@/lib/history'
@@ -93,7 +93,7 @@ export function ModelMenu({ session, onClose }: { session: SessionInfo; onClose:
   const sid = session.session_id
   const sticky = useSticky(sid)
   const current = sticky ?? session.profile
-  const list = profileRows(pl?.profiles ?? [], sl?.sessions ?? [session], session.data, current, pricing(cat))
+  const list = profileRows(pl?.profiles ?? [], sl?.sessions ?? [session], current, pricing(cat))
   // One `session.profile` call at a time: a double click would send two, and the Undo would undo only to the first.
   const [busy, setBusy] = useState(false)
   const out = useRef(false)
@@ -113,7 +113,6 @@ export function ModelMenu({ session, onClose }: { session: SessionInfo; onClose:
     <Pop title={`Model · ${session.title || session.label || sid.slice(-6)}`} onClose={onClose}>
       <div className="mb-2 flex flex-wrap items-center gap-2 px-1 text-[11.5px] text-ink-dim">
         <span>now on <span className="num text-model">◇ {current ?? 'the default'}</span>{sticky && ' (held from now on)'}</span>
-        {session.data && session.data !== 'open' && <Pill tone="wait" title="content label; it does not restrict model origin"><Lock size={10} /> {session.data} data</Pill>}
         {sticky && <button onClick={() => void set(null)} disabled={busy || !on('model_sticky')} className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-live ring-1 ring-live/40 hover:bg-live/10"><Undo2 size={11} /> Revert to the default</button>}
       </div>
       <ul className="flex flex-col gap-1" data-testid="model-menu">

@@ -65,6 +65,7 @@ pub fn is_head(text: &str) -> bool {
         || text.starts_with(crate::turn::midturn_step::ANSWERED_TEXT)
         || text.starts_with(crate::turn::midturn_step::BESIDE_TEXT)
         || text.starts_with(crate::turn::midturn_step::CHECK_TEXT)
+        || text.starts_with(crate::turn::steering_step::HEAD)
 }
 
 /// The view's text and what it showed.

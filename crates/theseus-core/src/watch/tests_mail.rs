@@ -269,17 +269,12 @@ async fn a_trusted_senders_mail_starts_a_private_task_that_is_not_held() {
         .unwrap()
         .to_string();
     assert!(rows(&r.core, "session.external_read").is_empty());
-    let rec: crate::session::SessionRecord = r.core.store.get_session(&task).unwrap().unwrap();
-    let labelled = rec
-        .data
-        .as_deref()
-        .map(|f| f.labels.clone())
-        .unwrap_or_default();
+    let labelled = crate::test_support::item_flags(&r.core, &task);
     assert_eq!(labelled.len(), 1, "{labelled:?}");
     assert_eq!(
-        (labelled[0].flag, labelled[0].source.as_str()),
-        (crate::content::Flag::Confidential, "google.mail.watch"),
-        "and it carries the mail's label from the start"
+        (labelled[0].1.as_str(), labelled[0].2.as_str()),
+        ("confidential", "google.mail.watch"),
+        "and its brief carries the mail's label from the start"
     );
     until("the task's first write to run", 20, || note.exists()).await;
     assert!(

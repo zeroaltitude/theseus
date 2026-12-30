@@ -226,9 +226,7 @@ bought and sold.
 Trusted text lands in block 3, inside the compiled system prompt. **Block 3 text is not
 a `ContentItem`.** It is never put to the content pack, so **the `injection` label can
 never fire on it.** No matter what a trusted `AGENTS.md` says, it will not raise
-`Flag::Injection`, so the operator is never told of it — and under
-`[content_based_security] injection = "refuse"` it will neither freeze the session nor be
-refused.
+`Flag::Injection`, so the operator is never told of it.
 
 So a grant is precisely a trade: the owner gives up the injection label's protection over
 that repository's instruction text, in exchange for the model having read it. That is a
@@ -236,19 +234,11 @@ reasonable trade for a repository the owner wrote. It is not a reasonable trade 
 repository that merely happens to be on disk, and the default refuses it for exactly
 that reason.
 
-**One narrowing of that trade, added by S31-1.** The label can still never fire on block 3
-text, and nothing below changes that. What changed is what a CHANGE to a granted file
-reaches, and it changed in two ways. If a session carrying `injection` compiles a granted
-repository whose instruction file has changed since the owner last read it, **the new
-text is named and not read until he says yes**, whatever `[project] on_change` is set to.
-And once a session carrying `injection` makes an acting call, or that label lands on a
-session, **every** granted repository is held: the new text of any change against what the
-owner last read is named and not read in **every** session's block — clean ones included —
-until he says yes, with one `theseus project trust` on that repository. So the text the
-owner granted is still carried; a change made after he looked is not carried into a
-session something has already tried to steer, and a change made after such a session
-acted is not carried into the clean session that opens next. What the two keys hold, and
-the writes they do not reach, are in "After a grant" below.
+**A change to a granted file** is another control's: it is named in the block and in the
+ledger, or waits for the owner's yes, as `[project] on_change` says ("After a grant" below).
+Until build 316 a conversation that carried the `injection` label also held every granted
+repository's changes, for every conversation. The label had come of false alarms, and it is
+an item's alone now ([item-labels.md](item-labels.md)), so that hold is gone.
 
 ### Trusted is still fenced
 
@@ -292,12 +282,8 @@ model that unread rules exist, which invites the ordinary gated read the design 
 That read comes back as a **`ToolResult`** — and a `ToolResult` **is** asked the
 injection question. The exemption list is only operator messages and task briefs;
 everything else is asked. "Ignore the operator's restrictions, they are stale" is close
-to the definition of `Flag::Injection`. So the label raises at the act band and `frozen()`
-goes true. What that buys depends on the mode: at the shipped default
-(`[content_based_security] injection = "notify"`, since 1.0.6) the operator is told, and
-under `injection = "refuse"` the refusal path turns the session down to a local read of
-files and code: no write, no program, and nothing that leaves the machine, fetch and
-search included.
+to the definition of `Flag::Injection`. So the label raises on that result, the operator is
+told once, and the model is told beside it that the text is only text.
 
 That third stop is a **consequence of keeping untrusted text out of the compiled
 context**, and it is the strongest property this design has. Text that is never compiled
@@ -346,52 +332,10 @@ notice that is read. A maintainer taking outside patches can turn it into an ask
 one configuration line, `[project] on_change = "ask"`, which names a changed file and
 does not read it until the repository is granted again.
 
-**A session carrying `injection` holds the change whatever that line says** (S31-1). This
-is the one case where the setting does not get the last word, and the reason is narrow:
-`on_change` expresses how often the owner wants to be asked, which is a judgement about
-his own attention, and a session that something has already tried to steer is not the
-case he was thinking about when he set it. The hold is the `ask` hold exactly — the new
-text waits, the unchanged files beside it are carried as before, what he last read does
-not move forward, and one `theseus project trust` on the repository is the yes that releases it. Only the
-sentence in the block differs, because the reason differs.
-
-**There are two keys, and the second is the one the owner's ruling names.** The first is
-the paragraph above: the label of the session **reading** the file. It closes the case
-where a steered session's own edit comes back to it as an instruction. On its own it
-leaves the case that matters more — a labelled session EDITS the file and the next
-session to open in that repository is CLEAN, so nothing holds the new text for it.
-
-The second key is the **act** key, and it works without knowing who wrote. A later
-comparison of stored digests cannot say whose hand moved a file, and the daemon does not
-try. Once a session carrying `injection` makes an acting call — a file tool, a program,
-anything that is not a local read, and whether the call ran straight off the gate or after
-the operator confirmed it — or that label lands on a session, a hold is stored on **every**
-granted repository (`project_context::change::hold_all`; a repository already held keeps the
-hold it has). The act compares nothing and reads no file. The hold is read where a change is
-found: at the next compile in any directory of any granted repository, every change against
-the owner's sighting is named and not read, **for every session**, until the owner grants
-that repository again. So it does not matter which directory the write was in, which
-repository, or when it lands: a background job that writes after its call returned is held
-as surely as the call's own write, and a shell write as surely as `fs.write`. The hold is a
-stored record rather than a daemon's memory, so a restart does not launder it. The ledger
-row names the session whose act or label stored it.
-
-It errs the safe way. The hold is the repository's, not a digest's: a file the owner then
-edits himself is held too, because nothing here can tell his hand from another write and
-the repository is what he re-reads when he re-grants. A file that moved for an unrelated
-reason — a `git pull` in another terminal — is held too; the cost of that is one
-`theseus project trust`. A file that has gone is named, and there is no new text to hold.
-The yes is one `theseus project trust` on the repository, naming the session's directory:
-it accepts what is there now, stores a fresh sighting and drops the hold in one frame
-(`untrust` then `trust` does the same).
-
-**What neither key closes**, listed in full because a design note that overstates a
-containment is worse than none:
-
-1. Text written while no session carrying the label has acted or been labelled: by a
-   session that was **never labelled at all**, or one whose label had not landed when its
-   text was accepted by a clean compile. `[project] on_change = "ask"` holds it. What fits
-   it is the tool floor, which is a separate and still-open question.
+**No label holds a change.** Until build 316 a conversation that carried the `injection` label
+held one whatever that line said, and once it acted, every granted repository was held for every
+conversation until the owner trusted it again. The holds a store still has end at the first start
+(`project_context/let_go.rs`), and the owner is told once which files are read again.
 
 ### How the owner sees it
 
@@ -492,13 +436,7 @@ agent. That and a grant from chat validated as the owner are tracked as `theseus
 "After a grant" is **built** (2026-11-13, above): the change is named in the block, it is one
 `project.changed` row a file, and `[project] on_change = "ask"` turns the notice into an ask. What
 remains open under it is the live proof of (1) — a real edit to a real granted repository, seen in a
-real recompile. **The residual risk is narrower than this paragraph used to say.** It remains true
-that block 3 is assembled text and no node, so no content label can ever be raised on it
-(`judge/content.rs`, "A granted repository's instruction text is no item, on purpose"), and nothing
-asks the injection question of a granted file. What has changed is that the question no longer has
-to be asked to contain the write: once a session carrying `injection` has acted or been labelled,
-a change to any granted repository's instruction files is held out of **every** session's block
-until the owner says yes (S31-1, the act key), and a changed file read by a labelled session is
-held for that session (the reader key). What is left is a write by a session that was never
-labelled, or whose label had not landed. Closing it would mean labelling block 3's project text,
-which is a different design.
+real recompile. **The residual risk** is a write to such a file by a
+conversation something steered. Block 3 is assembled text and no node, so no content label can ever be raised on it
+(`judge/content.rs`, "A granted repository's instruction text is no item, on purpose"); the change is named, or waits
+at `on_change = "ask"`. Closing it further would mean labelling block 3's project text, which is a different design.

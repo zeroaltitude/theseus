@@ -56,8 +56,8 @@ build.
   the explorer's own turn view in this frame. The explorer and the shelves stay behind them as hosted tabs
   (`?v=context`, `?v=books`). Its pure half is `memories/find.ts` (the addresses, the matching, the chain of a topic),
   tested by `test/simple-memories.test.ts`; every address it writes stays under `/memories` except a session's.
-  `/session/:id`, `/session/:id/turn/:turn` and `/session/:id/unlabel/:flag` are routes of the simple frame
-  (`memories/Session.tsx` hosts the Ship's `SessionDeck`, `TurnInspect` and `Unlabel` whole, with a way back to Ops and
+  `/session/:id` and `/session/:id/turn/:turn` are routes of the simple frame
+  (`memories/Session.tsx` hosts the Ship's `SessionDeck` and `TurnInspect` whole, with a way back to Ops and
   to what the turn was shown; `test/simple-session.test.ts` pins that no Ship route matches them too). Nothing here
   writes the ontology: people and topics are changed on the Configuration page.
 
@@ -245,8 +245,7 @@ build.
     `turn.submit` (`askCalls`); a refused hold sends no turn. **The Graph's keys** `j k h l` walk its nodes (`stepNode`
     over the lens's last layout, handed up by a ref; left from column 0 goes to the queue); a `+N folded` node opens its
     subtree (`opened` in `LayoutOpts`) while the 400 cap holds, folding other subtrees, or folding back with "could not
-    open" (`Graph.cantOpen`); "tidy" forgets the openings. Under `?redact=1` a private or sensitive node is drawn
-    by `shownTitle` (its kind and short id). Only a node with a row is picked; a right-click opens
+    open" (`Graph.cantOpen`); "tidy" forgets the openings. Only a node with a row is picked; a right-click opens
     the page's one `VerbMenu`; the palette opens over the selection while cards are picked.
   - **Leftovers** (theseus-vhtuv): the calendar hook's answer drops to `EMPTY` when it has no span (`heldRead`, `ops/calendarread.ts`); `layout()` decides an opening in its one cap step (`cantOpen` only when the opening is the cause); a refused Ask hold is said as a toast, and the deck mounts the same `<Toast />`.
 - The time machine: `src/components/TimeMachine.tsx` (the ship's log, at every page's foot), `src/lib/history.ts`
@@ -351,14 +350,14 @@ build.
   `theseus_protocol::joinable` and `task_redirect_line` in TypeScript; keep their words identical), `test/taskpage.test.ts`.
 - `src/components/ConfirmCard.tsx` draws its buttons from the question's own `options` and hides them when it says
   `may_answer: false` (pure parts: `src/lib/answers.ts`, `test/answers.test.ts`); every answer is `work.answer`.
-- Content labels (theseus-9ymz0): a session's labels (`SessionInfo.labels`: `injection` says something tried to steer the session — the call still runs, and only `[content_based_security] injection = "refuse"` refuses its writes, programs and sends; `secret`, `confidential` and `personal` keep it off China-origin models) show as chips in the session deck's header, `⚑ injection · node nod_e1`, the kind, source and confidence in the tooltip, `injection` in the warning tone and the others dimmer, each with a Remove that asks first and calls `content.unlabel` (verb `unlabel`, `theseus content remove`; Remove is the re-trust of the session, the only thing that lifts an `injection` refusal where `injection = "refuse"` is set). Pure half `src/lib/labels.ts` (`chipsOf`, `toneOf`, `unlabelCall`, and `effectWords`, which composes the two sentences Remove says — what the label does, then what removing it gives up — so the question and the removal page cannot drift apart), tested by `test/labels.test.ts`. `rpc.ts` reads again on `session.labelled` and `session.unlabelled`; the Boundaries view reads the `content.labelled` and `content.removed` rows. Under the time machine the labels are the present's.
-  **The footer's removal link** (theseus-emqbm): every reply's footer lists the labels its session carries, each linking
-  `/session/:id/unlabel/:flag` (`src/views/Unlabel.tsx`, lazy; `unlabelRoute`, `removedWords` and `unlabelFailureWords` in
-  `src/lib/labels.ts`, tested by `test/labels.test.ts`). It is the cockpit's own client-side route, so the daemon serves it from
-  the app shell and `web.rs` gains nothing. **It asks once and does not act on load**: the removal is a one-way door (the
-  classifier will not raise that flag again for anything that entered the session before it, and removing `injection` gives up
-  the refusal `[content_based_security] injection = "refuse"` would otherwise apply), so a browser's prefetch, a reopened
-  tab or a restored history entry must not make it. An already-removed label is said plainly, not as a failure.
+- Content labels (theseus-9ymz0; build 316): a label (`injection`, `secret`, `confidential`, `personal`) is one item's, never a
+  conversation's. `components/ItemLabels.tsx` reads `content.list` once per conversation and draws a chip beside each labelled
+  item in the transcript and the turn inspector, and all of them in the session deck's header (a long row folds to every
+  injection and the newest others), where a chip leads to its item (`data-item`) and Clear asks, then calls `content.clear`. `injection`
+  takes the warning tone, the others the dim one; a cleared label has no chip, and a daemon that does not know the method shows
+  none. Pure half: `src/lib/labels.ts` (`test/labels.test.ts`). No push tells of a label, so the list is read every five seconds.
+  The Boundaries view still reads old `content.labelled` rows beside `content.removed`. An old reply's link,
+  `/session/:id/unlabel/:flag`, redirects to `/session/:id` (`ToSession` in `main.tsx`).
 - `src/components/Budgets.tsx` (Money's Budgets panel; its pure parts are `src/lib/budgets.ts`): `budget.list`'s tree,
   the burn per hour from the history's `provider.call` rows, recent resets, the judge's day and the AWS hands. The
   budget questions waiting (with `ConfirmCard`) are its `BudgetQuestions`, first on Money, above the river, only while

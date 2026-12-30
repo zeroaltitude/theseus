@@ -689,7 +689,6 @@ async fn the_admitted_inputs_of_real_turns() {
         &theirs.turn_id,
         ex.as_ref()
     ));
-    assert!(!steered(&core.store, &his.session_id));
     // A page the session read, even before his message, is admitted too.
     read_a_page(&core.store, &his.session_id);
     let ex = crate::exchange::exchange(&core.store, &his.turn_id).unwrap();

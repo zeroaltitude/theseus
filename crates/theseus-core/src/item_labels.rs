@@ -1,15 +1,14 @@
 //! Jev's labels on the item (issue 44): what the content pack said about ONE item, kept beside its node
 //! (`labels.<node>`), so "what does Jev say about this node?" has an answer wherever the node is read from.
 //!
-//! - **Beside, never instead.** The session's `ContentFlags` and everything that acts on them (the injection
-//!   label's freeze, the cards, the footer) are untouched. The item's record is written in the same frame as
-//!   the session's, from the same answer, through [`land`]: one function decides both, so the two cannot
-//!   disagree (`tests::the_items_and_the_session_always_agree`).
+//! - **The one place a label stands** (build 316). Until then a label also stood on the conversation, and calls were
+//!   held or refused for it. Nothing asks what a conversation carries any more.
 //! - **Failed is not clean.** An ask that failed, was refused or could not be built is kept as that, and an
 //!   answer already kept is never replaced by a later failure ([`ItemLabels::asked`]).
 //! - **No record is "not judged then".** An item from before this record has none, and nothing backfills it.
-//! - **A description, not a permission.** Nothing withholds on it: an assembler may read it as data
-//!   ([`of_node`]); none does today.
+//! - **In front of the model.** [`context::standing_in`] lists the labelled items in the context of one turn's request.
+//! - **A description, not a permission.** Nothing is refused for it. An injection label is told once to the owner and
+//!   beside the item to the model (`turn/steering_step.rs`), and keeps the item out of recall.
 //!
 //! - **A touch beside it** (issue 44): each raised label also writes the touch `label:<flag>` by its item's turn,
 //!   at that turn's time ([`touch_root`], [`landing`]), in the same frame, a reply's too, so "everything labelled
@@ -22,11 +21,12 @@
 use serde::{Deserialize, Serialize};
 use theseus_judge::band::Band;
 use theseus_protocol::{ItemFlag, ItemLabelsView, ItemQuestion};
-use theseus_store::{kinds, NewRecord};
+use theseus_store::{kinds, NewRecord, Store as _};
 
-use crate::content::{ContentFlags, Flag, ItemKind, Label, Removed};
+use crate::content::{ContentFlags, Flag, ItemKind, Label};
 use crate::store::Store;
 
+pub mod context;
 pub mod kept;
 
 /// An item's record: `labels.<node id>`.
@@ -76,7 +76,7 @@ pub struct ItemLabels {
     pub node: String,
     pub kind: ItemKind,
     pub source: String,
-    /// When the item entered its session: a removal of a flag on the session at or after it covers it.
+    /// When the item entered its session: an older build's removal of the session's flag at or after it covers it.
     pub entered_ms: u64,
     /// The pack's ask, when it was asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,16 +84,16 @@ pub struct ItemLabels {
     /// Each flag raised on the item, once: the pack's at its bar, or a source that needs no model.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raised: Vec<Label>,
-    /// The owner's removals of a session's label that named this item, each with the session it was
-    /// removed from: a removal speaks for that session alone (a fork or a child carries the same node's
-    /// label, and its removal is its own).
+    /// The owner's removals: of this item's flag ([`clear`]), and an older build's removals of a session's label that
+    /// named this item, each with the session it was removed from and speaking for that session alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub removed: Vec<ItemRemoved>,
 }
 
-/// One removal kept on an item: the session's removal, and which session it was.
+/// One removal kept on an item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ItemRemoved {
+    /// The session an older build removed its label from; empty for the item's own, which every reader reads.
     pub session: String,
     pub flag: Flag,
     pub by: String,
@@ -101,8 +101,8 @@ pub struct ItemRemoved {
     pub at_ms: u64,
 }
 
-/// Whom an item is read for: a session, and the labels it carries now. A removal applies only when read for
-/// the session it was made in.
+/// Whom an item is read for: a session, and what its record held of labels until build 316, for the removals made
+/// there.
 #[derive(Clone, Copy)]
 pub struct Reading<'a> {
     pub session: &'a str,
@@ -131,21 +131,21 @@ impl ItemLabels {
         self.asked = Some(a);
     }
 
-    /// Whether `f` stands on the item, read for `r`: raised, and not removed there since the item entered.
+    /// Whether `f` stands on the item, read for `r`: raised, and not removed since.
     pub fn stands(&self, f: Flag, r: Reading<'_>) -> bool {
         self.raised.iter().any(|l| l.flag == f) && self.removal(f, r).is_none()
     }
 
-    /// The owner's removal that covers `f` on this item read for `r`, as `(by, via)`: one kept on the item
-    /// for that session, or, for an input, that session's own at or after the item entered (the rule
-    /// `ContentFlags::raise_after` keeps). A removal made in another session never covers it here. A reply's
-    /// label was never a session's, so no session's removal covers it.
+    /// The owner's removal that covers `f` on this item read for `r`, as `(by, via)`: the item's own; an older
+    /// build's kept on the item for that session; or, for an input, that session's own at or after the item entered.
+    /// A reply's label was never a session's, so no session's removal covers it.
     pub fn removal<'a>(&'a self, f: Flag, r: Reading<'a>) -> Option<(&'a str, &'a str)> {
-        let own = (self.removed.iter().rev()).find(|x| x.flag == f && x.session == r.session);
+        let own = (self.removed.iter().rev())
+            .find(|x| x.flag == f && (x.session.is_empty() || x.session == r.session));
         if let Some(x) = own {
             return Some((x.by.as_str(), x.via.as_str()));
         }
-        if !self.kind.on_session() {
+        if !self.kind.came_in() {
             return None;
         }
         (r.flags.removed.iter().rev())
@@ -164,9 +164,16 @@ pub fn key(node: &str) -> String {
     format!("{PREFIX}{node}")
 }
 
-/// `node`'s record, as last written.
+/// `node`'s record, as last written, today's shape or the older one (`kept`). One that reads as neither is an error,
+/// never "no labels".
 pub fn read(store: &Store, node: &str) -> anyhow::Result<Option<ItemLabels>> {
-    store.get_meta(&key(node))
+    let Some(r) = store.inner().latest_by_key(kinds::META, &key(node))? else {
+        return Ok(None);
+    };
+    match kept::of_record(&r) {
+        kept::Kept::Whole(i) | kept::Kept::Older(i) => Ok(Some(i)),
+        kept::Kept::Unread => anyhow::bail!("the record {} does not read", key(node)),
+    }
 }
 
 // ------------------------------------------------------------ the label's touch (issue 44)
@@ -247,36 +254,70 @@ pub fn touches_of<'a>(
     out
 }
 
-/// **The one rule both records are written by**: `label`, raised by an item that entered at `entered_ms`, goes
-/// on the session as `ContentFlags::raise_after` decides, unless the INCOMING label's own kind is one whose
-/// labels stay on the item (a reply: `ItemKind::on_session`). That decision reads the label alone, never the
-/// stored record. Beside it the label is kept on the item's record, when there is one to write (`item`: none
-/// when the stored record could not be read, [`Pending::of`]). True when the session took it.
-pub fn land(
-    flags: &mut ContentFlags,
-    item: Option<&mut ItemLabels>,
-    label: Label,
-    entered_ms: u64,
-) -> bool {
-    if let Some(item) = item {
-        if !item.raised.iter().any(|l| l.flag == label.flag) {
-            item.raised.push(label.clone());
-            item.raised.sort_by_key(|l| l.flag);
-        }
+/// Raise `label` on its item. True when the item did not hold the flag yet: a second raise keeps the first label and
+/// is told no one.
+pub fn raise(item: &mut ItemLabels, label: Label) -> bool {
+    if item.raised.iter().any(|l| l.flag == label.flag) {
+        return false;
     }
-    label.kind.on_session() && flags.raise_after(label, entered_ms)
+    item.raised.push(label);
+    item.raised.sort_by_key(|l| l.flag);
+    true
 }
 
-/// The owner removed `removed.flag` from `session`, whose label named this item: kept on the item, as that
-/// session's.
-pub fn removed(item: &mut ItemLabels, session: &str, removed: &Removed) {
+/// The owner cleared `flag` on this item: kept on it, for every reader.
+pub fn clear(item: &mut ItemLabels, flag: Flag, by: &str, via: &str, at_ms: u64) {
     item.removed.push(ItemRemoved {
-        session: session.into(),
-        flag: removed.flag,
-        by: removed.by.clone(),
-        via: removed.via.clone(),
-        at_ms: removed.at_ms,
+        session: String::new(),
+        flag,
+        by: by.into(),
+        via: via.into(),
+        at_ms,
     });
+}
+
+/// `node`'s record against what its session's record held, as every reader of one item reads it: the record of
+/// `labels.<node>`, else, for an item labelled before items kept their own, one made of the label the session's
+/// record names it by. None when nothing was said of it.
+pub fn of_item(
+    store: &Store,
+    node: &str,
+    session: &str,
+) -> anyhow::Result<(Option<ItemLabels>, ContentFlags)> {
+    let old = match session.is_empty() {
+        true => ContentFlags::default(),
+        false => store
+            .get_session::<crate::session::SessionRecord>(session)?
+            .and_then(|r| r.data)
+            .map(|b| *b)
+            .unwrap_or_default(),
+    };
+    let named: Vec<&Label> = (old.labels.iter())
+        .filter(|l| l.node.as_deref() == Some(node))
+        .collect();
+    let mut item = read(store, node)?;
+    for l in named {
+        let i = item.get_or_insert_with(|| ItemLabels::new(node, l.kind, &l.source, l.at_ms));
+        raise(i, l.clone());
+    }
+    Ok((item, old))
+}
+
+/// The label of `flag` that stands on `node` of `session`, or none. An error is one the caller must not read as clean.
+pub fn standing(
+    store: &Store,
+    node: &str,
+    session: &str,
+    flag: Flag,
+) -> anyhow::Result<Option<Label>> {
+    let (item, old) = of_item(store, node, session)?;
+    let r = Reading {
+        session,
+        flags: &old,
+    };
+    Ok(item
+        .filter(|i| i.stands(flag, r))
+        .and_then(|i| i.raised.into_iter().find(|l| l.flag == flag)))
 }
 
 /// The records of a frame, by node: read once from the store and changed in memory, so two landings of one
@@ -291,8 +332,7 @@ pub struct Pending {
 
 impl Pending {
     /// `node`'s record in this frame: the one already changed, else the stored one, else a new one. None
-    /// when the stored record could not be read (logged): the landing writes nothing for that item, and its
-    /// session's labels land as ever.
+    /// when the stored record could not be read (logged): the landing writes nothing for that item.
     pub fn of(
         &mut self,
         store: &Store,
@@ -328,7 +368,7 @@ impl Pending {
 
 // ------------------------------------------------------------ the reader
 
-/// What an item's record says, against its session's labels: `labelled`, `clean`, `failed`, `not_judged`.
+/// What an item's record says: `labelled`, `clean`, `failed`, `not_judged`.
 pub fn state(item: Option<&ItemLabels>, r: Reading<'_>) -> &'static str {
     let Some(item) = item else {
         return "not_judged";
@@ -448,7 +488,7 @@ pub fn topics(
     Ok(out)
 }
 
-/// What Jev says of `node`, read for its own session: its record against that session's labels, with its
+/// What Jev says of `node`, read for its own session, with its
 /// exchange's topics when an `ontology` is given. The one reader (`node.reach`, `view.show`, and any
 /// assembler later).
 pub fn of_node(
@@ -460,24 +500,16 @@ pub fn of_node(
     of_node_in(store, ontology, node, own.as_deref().unwrap_or_default())
 }
 
-/// What Jev says of `node`, read for `session` (a fork or a child holds the same node's label, and a removal
-/// made there is its own): its record against that session's labels and removals.
+/// What Jev says of `node`, read for `session` (a fork holds the same nodes, and a removal an older build made there
+/// is its own).
 pub fn of_node_in(
     store: &Store,
     ontology: Option<&theseus_ontology::Ontology>,
     node: &str,
     session: &str,
 ) -> anyhow::Result<ItemLabelsView> {
-    let item = read(store, node)?;
+    let (item, flags) = of_item(store, node, session)?;
     let found = store.get_node(node)?.map(|(_, n)| n);
-    let flags = match session.is_empty() {
-        true => ContentFlags::default(),
-        false => store
-            .get_session::<crate::session::SessionRecord>(session)?
-            .and_then(|r| r.data)
-            .map(|b| *b)
-            .unwrap_or_default(),
-    };
     let topics = match (ontology, found.as_ref().and_then(|n| n.turn_id.as_deref())) {
         (Some(o), Some(turn)) => topics(store, o, turn)?,
         _ => Vec::new(),
@@ -489,9 +521,41 @@ pub fn of_node_in(
     Ok(view(node, item.as_ref(), r, topics))
 }
 
+/// The items of `session` a label stands on, in the transcript's order. One keyed read a node, and only a labelled one
+/// is read further: a page asks this every few seconds of a conversation of thousands. An item whose record does not
+/// read is among them, as `failed`: it is not known to be clean.
+pub fn labelled_in(store: &Store, session: &str) -> anyhow::Result<Vec<ItemLabelsView>> {
+    let old: Vec<String> = (store.get_session::<crate::session::SessionRecord>(session)?)
+        .and_then(|r| r.data)
+        .map(|d| d.labels.into_iter().filter_map(|l| l.node).collect())
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for (_, n) in store.transcript(session)?.iter() {
+        let said = match read(store, &n.id) {
+            Ok(Some(i)) => !i.raised.is_empty(),
+            Ok(None) => false,
+            Err(_) => true,
+        };
+        if !said && !old.contains(&n.id) {
+            continue;
+        }
+        match of_node(store, None, &n.id) {
+            Ok(v) if v.state == "labelled" => out.push(v),
+            Ok(_) => {}
+            Err(_) => out.push(ItemLabelsView {
+                node: n.id.clone(),
+                state: "failed".into(),
+                why: Some("its record does not read".into()),
+                ..ItemLabelsView::default()
+            }),
+        }
+    }
+    Ok(out)
+}
+
 /// The items a piece of a view is read from, by node, as `view show` reads its text (`view::record::text`):
 /// the ask, the person's other messages and the reply of its first and last exchange, or the node a recall
-/// found. None for a piece made from items (a fold, a card, a fact): its labels are its sources'.
+/// found. None for a piece made from items (a card, a fact); a fold's are its sources' ([`context::of_fold`]).
 pub fn items_of_piece(store: &Store, kind: &str, first: &str, last: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     match kind {
@@ -520,6 +584,14 @@ pub fn piece_lines(
     ontology: Option<&theseus_ontology::Ontology>,
     (kind, first, last): (&str, &str, &str),
 ) -> Vec<String> {
+    if kind == "folds" {
+        // A summary's labels are those of the items it was made from.
+        let nodes = context::of_fold(store, first).unwrap_or_default();
+        return (nodes.iter())
+            .filter_map(|n| Some((n, of_node(store, None, n).ok()?)))
+            .map(|(n, v)| format!("made from {n}: {}", v.line()))
+            .collect();
+    }
     items_of_piece(store, kind, first, last)
         .into_iter()
         .map(|n| match of_node(store, ontology, &n) {

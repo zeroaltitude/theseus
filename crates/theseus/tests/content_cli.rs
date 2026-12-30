@@ -1,6 +1,6 @@
 //! `theseus content` against a scripted daemon (theseus-9ymz0): the list of a
-//! session's labels, the removal of one or all, and the refusal of a removal
-//! inside a job. Each runs the real binary over a Unix socket that answers its
+//! conversation's labelled items, the clearing of one label of one item, and its
+//! refusal inside a job. Each runs the real binary over a Unix socket that answers its
 //! requests in order. Kept apart from golden.rs, which is at its line ceiling.
 
 use std::io::{BufRead, BufReader, Write};
@@ -69,158 +69,68 @@ fn run(args: &[&str], steps: Vec<(&'static str, Value)>) -> String {
     run_in(args, steps, None)
 }
 
-/// A session as `session.list` shows it, carrying `labels` (theseus-9ymz0).
-fn labelled_list(labels: &[(&str, &str, &str)]) -> Value {
-    let labels: Vec<Value> = labels
-        .iter()
-        .map(|(flag, kind, source)| {
-            json!({"flag": flag, "node": "nod_e1", "kind": kind, "source": source,
-                   "confidence": 0.93, "band": "act", "at_ms": 1_759_300_400_000u64})
-        })
-        .collect();
-    json!({"sessions": [{"session_id": S, "kind": "conversation", "label": null,
-        "created_at_unix_ms": 1_759_300_000_000u64, "turns": 2, "labels": labels}]})
+/// The one item `content.list` gives: a page, labelled `injection`.
+fn listed() -> Value {
+    json!({"items": [{"node": "trs_e1", "state": "labelled", "kind": "fetched_page",
+        "source": "http.fetch notes.example/today", "questions": [], "topics": [],
+        "flags": [{"flag": "injection", "band": "act", "confidence": 0.93,
+                   "source": "http.fetch notes.example/today", "pack": "content.v5",
+                   "at_ms": 1_759_300_400_000u64}]}]})
 }
 
-/// What `content.unlabel` answers for `flag`.
-fn unlabelled(flag: &str, kind: &str, source: &str) -> Value {
-    json!({"session_id": S, "flag": flag, "by": "the CLI", "who": "sock#3", "via": "cli",
-        "how": "content.unlabel", "at_ms": 1_759_300_500_000u64,
-        "label": {"flag": flag, "node": "nod_e1", "kind": kind, "source": source,
-                  "confidence": 0.93, "band": "act", "at_ms": 1_759_300_400_000u64}})
-}
-
-/// `theseus content SESSION` lists a session's labels, one line each with what
-/// raised it and from where, and the command that clears it; a session with
-/// none says so (theseus-9ymz0).
+/// `theseus content SESSION` lists the labelled items, one line for each label
+/// with the item, its kind and where it came from; none says so.
 #[test]
-fn content_lists_a_sessions_labels() {
-    let out = run(
-        &["content", S],
-        vec![(
-            "session.list",
-            labelled_list(&[
-                (
-                    "injection",
-                    "fetched_page",
-                    "http.fetch notes.example/today",
-                ),
-                ("secret", "tool_result", "fs.read /srv/open/.env"),
-            ]),
-        )],
-    );
-    assert!(out.contains("--- requests\nsession.list\n"), "{out}");
-    assert!(out.contains("ses_q7f3k2: 2 content labels\n"), "{out}");
+fn content_lists_the_labelled_items() {
+    let out = run(&["content", S], vec![("content.list", listed())]);
+    assert!(out.contains("--- requests\ncontent.list\n"), "{out}");
     assert!(
-        out.contains(
-            "  injection\t2025-09-30 23:33\tfetched_page (node nod_e1)\tfrom http.fetch \
-             notes.example/today\tact 0.93\n"
-        ),
+        out.contains("trs_e1  fetched page from http.fetch notes.example/today\n"),
         "{out}"
     );
-    assert!(
-        out.contains("theseus content remove ses_q7f3k2 secret"),
-        "{out}"
-    );
+    assert!(out.contains("injection "), "{out}");
     assert!(out.ends_with("--- exit 0\n"), "{out}");
-    let none = run(&["content", S], vec![("session.list", labelled_list(&[]))]);
-    assert!(none.contains("ses_q7f3k2: no content labels\n"), "{none}");
+    let none = run(
+        &["content", S],
+        vec![("content.list", json!({"items": []}))],
+    );
+    assert!(none.contains("no item here is labelled\n"), "{none}");
 }
 
-/// `theseus content remove SESSION FLAG` is one `content.unlabel`; `--all`
-/// removes each label the session carries, one call each.
+/// `theseus content clear NODE FLAG` is one `content.clear`.
 #[test]
-fn content_remove_takes_one_label_or_all_of_them() {
+fn content_clear_takes_one_label_off_one_item() {
+    let done = json!({"node": "trs_e1", "session_id": S, "flag": "injection",
+        "kind": "fetched_page", "source": "http.fetch notes.example/today", "by": "the CLI",
+        "who": "sock#3", "via": "cli", "at_ms": 1_759_300_500_000u64});
     let one = run(
-        &["content", "remove", S, "injection"],
-        vec![
-            (
-                "session.list",
-                labelled_list(&[(
-                    "injection",
-                    "fetched_page",
-                    "http.fetch notes.example/today",
-                )]),
-            ),
-            (
-                "content.unlabel",
-                unlabelled(
-                    "injection",
-                    "fetched_page",
-                    "http.fetch notes.example/today",
-                ),
-            ),
-        ],
+        &["content", "clear", "trs_e1", "injection"],
+        vec![("content.clear", done)],
     );
-    assert!(
-        one.contains("--- requests\nsession.list content.unlabel\n"),
-        "{one}"
-    );
+    assert!(one.contains("--- requests\ncontent.clear\n"), "{one}");
     assert!(
         one.contains(
-            "removed injection from session ses_q7f3k2 (by the CLI) · it was raised by \
-             fetched_page from http.fetch notes.example/today · its calls that act are \
-             refused by nothing now\n"
+            "cleared injection from trs_e1 (fetched page from http.fetch notes.example/today)\n"
         ),
         "{one}"
     );
-    let both = run(
-        &["content", "remove", S, "--all"],
-        vec![
-            (
-                "session.list",
-                labelled_list(&[
-                    (
-                        "injection",
-                        "fetched_page",
-                        "http.fetch notes.example/today",
-                    ),
-                    ("secret", "tool_result", "fs.read /srv/open/.env"),
-                ]),
-            ),
-            (
-                "content.unlabel",
-                unlabelled(
-                    "injection",
-                    "fetched_page",
-                    "http.fetch notes.example/today",
-                ),
-            ),
-            (
-                "content.unlabel",
-                unlabelled("secret", "tool_result", "fs.read /srv/open/.env"),
-            ),
-        ],
-    );
-    assert!(
-        both.contains("--- requests\nsession.list content.unlabel content.unlabel\n"),
-        "{both}"
-    );
-    assert!(both.contains("removed secret from session"), "{both}");
-    assert!(both.ends_with("--- exit 0\n"), "{both}");
 }
 
-/// A removal loosens, so inside a Theseus job the CLI refuses it before it
+/// A clearing loosens, so inside a Theseus job the CLI refuses it before it
 /// sends anything, as it refuses `policy untighten` (theseus-zmgb), and a word
 /// that is not a flag is a usage error.
 #[test]
-fn content_remove_is_refused_inside_a_job_and_takes_only_a_flag() {
+fn content_clear_is_refused_inside_a_job_and_takes_only_a_flag() {
     let out = run_in(
-        &["content", "remove", S, "injection"],
-        vec![(
-            "session.list",
-            labelled_list(&[("injection", "fetched_page", "x")]),
-        )],
+        &["content", "clear", "trs_e1", "injection"],
+        vec![("content.clear", json!({}))],
         Some("ses_job01"),
     );
     assert!(
-        out.contains("theseus content remove refused: it is the operator's to run"),
+        out.contains("theseus content clear refused: it is the operator's to run"),
         "{out}"
     );
-    assert!(
-        !out.contains("content.unlabel"),
-        "nothing was removed: {out}"
-    );
+    assert!(out.contains("--- requests\n\n"), "nothing was sent: {out}");
     assert!(out.contains("--- exit 1\n"), "{out}");
     // A usage error is the CLI's own, before it connects to anything.
     let bad = Command::new(THESEUS)
@@ -228,8 +138,8 @@ fn content_remove_is_refused_inside_a_job_and_takes_only_a_flag() {
             "--socket",
             "/nonexistent/sock",
             "content",
-            "remove",
-            S,
+            "clear",
+            "trs_e1",
             "open",
         ])
         .output()

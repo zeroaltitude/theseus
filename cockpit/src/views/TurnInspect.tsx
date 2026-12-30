@@ -13,6 +13,7 @@ import { blockWords, breakpointParts, cacheShare, callTiming, layout, loopDiff, 
 import { Empty, Panel, Pill } from '@/components/ui'
 import { JsonView } from '@/components/JsonView'
 import { TurnFlame } from '@/components/TurnFlame'
+import { ItemLabels, LabelsOf } from '@/components/ItemLabels'
 import { stateTone } from '@/lib/taxonomy'
 
 export default function TurnInspect() {
@@ -34,6 +35,7 @@ export default function TurnInspect() {
   if (error || !data) return <Empty>{error ? String((error as Error).message ?? error) : 'no such turn'}</Empty>
   const loopOpen = (i: number) => open.has(i)
   return (
+    <LabelsOf session={id}>
     <div className="flex flex-col gap-3 pb-8">
       <Header r={data} />
       {data.withheld && <div className="rounded-md bg-wait/10 px-3 py-1.5 text-[12px] text-wait ring-1 ring-inset ring-wait/30">{data.withheld}</div>}
@@ -59,13 +61,14 @@ export default function TurnInspect() {
         ))}
         {(data.beside ?? []).map((a) => (
           <div key={a.node_id} className="rounded border border-line p-3">
-            <Kv k="beside the turn">{a.model} answered a message sent into it{a.cost_usd != null ? ` · ${usd(a.cost_usd)}` : ''} · {stamp(a.at_ms)}</Kv>
+            <Kv k="beside the turn">{a.model} answered a message sent into it{a.cost_usd != null ? ` · ${usd(a.cost_usd)}` : ''} · {stamp(a.at_ms)} <ItemLabels nodes={[a.node_id]} /></Kv>
             {a.blocks.map((b, i) => <Block key={i} b={b as Record<string, unknown>} />)}
           </div>
         ))}
       </div>
       <Rows r={data} />
     </div>
+    </LabelsOf>
   )
 }
 
@@ -98,7 +101,7 @@ function Header({ r }: { r: TurnInspectResult }) {
         </div>
       </div>
       <div className="rounded-md bg-black/20 px-3 py-2 ring-1 ring-inset ring-line">
-        <div className="mb-0.5 text-[11px] text-ink-faint">{r.prompt.author ?? 'the harness'} · {stamp(r.prompt.at_ms)} · {r.prompt.chars.toLocaleString('en-US')} chars</div>
+        <div className="mb-0.5 text-[11px] text-ink-faint">{r.prompt.author ?? 'the harness'} · {stamp(r.prompt.at_ms)} · {r.prompt.chars.toLocaleString('en-US')} chars <ItemLabels nodes={[r.prompt.node_id]} /></div>
         {r.prompt.text ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words text-[12.5px] text-ink">{r.prompt.text}</pre> : <div className="text-[12px] text-ink-faint">{r.prompt.chars ? '(withheld)' : 'no input: a continuation'}</div>}
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
@@ -153,6 +156,7 @@ function LoopCard({ l, prev, r, open, onToggle }: { l: InspectLoop; prev: Inspec
         {a && a.thinking_chars > 0 && <span className="flex items-center gap-1 text-[11px] text-think"><Brain size={11} />{a.thinking_chars.toLocaleString('en-US')} chars of thinking</span>}
         {l.calls.length > 0 && <span className="flex items-center gap-1 text-[11px] text-tool"><Wrench size={11} />{l.calls.length}</span>}
         {failed && <Pill tone="fault">a call failed</Pill>}
+        {a && <ItemLabels nodes={[a.node_id]} />}
       </button>
       {open && (
         <div className="border-t border-line">
@@ -325,6 +329,7 @@ function CallCard({ c, r }: { c: InspectCall; r: TurnInspectResult }) {
         {c.status ? statePill(c.status) : <Pill tone="wait">no result</Pill>}
         {c.is_error && <Pill tone="fault">error</Pill>}
         {c.late && <Pill tone="wait">late result</Pill>}
+        <ItemLabels nodes={[c.call_node, c.result_node]} />
         {c.duration_ms != null && <span className="num text-[11px] text-live">{ms(c.duration_ms)}</span>}
         <span className="num text-[11px] text-ink-faint">{c.bytes_total.toLocaleString('en-US')} bytes{c.truncated ? ' · cut' : ''}</span>
         <span className="num ml-auto text-[10.5px] text-ink-faint">{c.tool_use_id}</span>

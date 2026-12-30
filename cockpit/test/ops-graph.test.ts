@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { WorkView } from '../src/protocol.gen/index.ts'
-import { COL_W, foldBacks, GUTTER, HOME, labelHeight, LANE_HEAD, LANE_LABEL_PAD, LANE_TITLE_LINE, NODE_CAP, opsLayout, shownTitle, stepNode, titleLines, viewsOf, type Graph } from '../src/ops/graph.ts'
+import { COL_W, foldBacks, GUTTER, HOME, labelHeight, LANE_HEAD, LANE_LABEL_PAD, LANE_TITLE_LINE, NODE_CAP, opsLayout, stepNode, titleLines, viewsOf, type Graph } from '../src/ops/graph.ts'
 import { boardRows } from '../src/ops/board.ts'
 import { board, HOUR, MIN, NOW, record, view } from './ops-fixtures.ts'
 
@@ -222,15 +222,6 @@ test('the keys walk from a step node and from a task’s record id (join fix A)'
   assert.equal(node(g, 'ses_t2')!.record?.id, 'tsk_a')
   assert.equal(stepNode(g, 'tsk_a', 1, 0), stepNode(g, 'ses_t2', 1, 0), 'l from a task’s record id is l from its node')
   assert.equal(stepNode(g, 'tsk_a', 0, 1), stepNode(g, 'ses_t2', 0, 1), 'j from a task’s record id is j from its node')
-})
-
-test('redact masks a private or sensitive node’s title, not an open one’s', () => {
-  const secret = { id: 'ses_harbour_7f3a2c', kind: 'task', title: 'Tide survey for the invented quay', data: 'sensitive' as const }
-  assert.equal(shownTitle(secret, true), 'task 7f3a2c')
-  assert.equal(shownTitle({ ...secret, data: 'private' }, true), 'task 7f3a2c')
-  assert.equal(shownTitle(secret, false), secret.title, 'no redact: the title')
-  assert.equal(shownTitle({ ...secret, data: 'open' }, true), secret.title)
-  assert.equal(shownTitle({ ...secret, data: undefined }, true), secret.title)
 })
 
 test('an opening is not blamed when the graph is over its cap for another reason', () => {

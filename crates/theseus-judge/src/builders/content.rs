@@ -69,6 +69,9 @@ pub struct ContentInput {
     /// Which piece of a long item this is, and of how many.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub piece: Option<(u32, u32)>,
+    /// The assistant's own words (its tool list, a look it made): the `injection` question is not asked of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
     /// The operator's own names for open and private matter.
     #[serde(default, skip_serializing_if = "DataNames::is_empty")]
     pub data_names: DataNames,
@@ -160,7 +163,7 @@ pub fn content(i: &ContentInput, pack_version: u32, cap: u64, scrub: &dyn Scrub)
     }
     b.text("text", 9, share(cap, 75), Keep::Both, &i.text);
     let mut dynamic = Dynamic::default();
-    if asks_injection(&i.kind) {
+    if asks_injection(&i.kind) && !i.own {
         dynamic.sources.insert(
             Source::Untrusted,
             vec![Item {

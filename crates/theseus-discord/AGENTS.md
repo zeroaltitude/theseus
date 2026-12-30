@@ -438,24 +438,10 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   drew to the DM in the instant between the state and this message may leave one more there (not handled). A lane that has no board of its own (a restart: its id went with the process) looks once among the DM's pins for the bot's board, V2 or text, and removes it (theseus-bs8dl; `Lane::earlier_board`); the rig reaches the binding's own state through `task_home::daemon_for_tests`.
 - **The DM task flow is locked** (the owner, 2026-10-22; theseus-hd8l2): `tests_dm_flow_golden.rs` drives one DM task end to end and compares
   every message with `src/golden/dm_flow.txt`. Times, durations, costs and the temp path are normalized there (the footer reads `$<cost> this reply · $<cost> in 24 h · $<cost> in 7 days`), so that golden is no canary for request growth. Change the golden only with the owner's OK (`THESEUS_GOLDEN=write cargo nextest run -p theseus-discord dm_flow`).
-- **The one message a content label adds** (theseus-9ymz0, the only approved addition to that flow): when the core raises a label it calls `Core::tell_label`, a
-  `content_label` post in the session's place; the courier renders it with one **Remove** button, `content:remove:<session>:<flag>` (`runtime/content.rs`:
-  `parse`, `buttons`, `content_press`). A press is `content.unlabel` as the presser, judged by `judge_act`, which `/trust` also goes through (it is this press for `injection`, typed); a counted press settles the
-  message, a guest's is refused and told alone. The DM golden gets one section at its end for it (recorded apart, so every locked line is as it was);
-  `tests_gateway/content.rs` drives the press. Under notify: `content_flag` (issue 54).
-- **Every reply's footer lists the session's labels** (theseus-emqbm; `render::labels_bit`): after the stop words and before
-  `[inspect]`, `labels: injection ([remove](<url>)), personal ([remove](<url>))`, one entry per label the session carries **now**
-  and a masked link each, in angle brackets as `[inspect]`'s is, on the footer's one line. The Remove button above is reachable
-  only at the moment a label goes up; this is reachable at any time afterwards, which is what the owner asked for ("messages
-  should always show labels they are currently carrying ... a link to the ship UI that has a special url to immediately remove
-  the label from the session id"), and it is a link, not a button. The words and the addresses are the core's
-  (`TurnSubmitResult.labels`, `theseus_protocol::LabelLink`, built in `turn.rs`'s `footer_labels` from the stored record under
-  its own lock, so a label this turn raised is on the reply that carries it); a label whose daemon serves no web UI has no
-  address and is still named. **A session with no labels appends nothing** — no separator, no count, no empty bracket — so the
-  locked DM flow's golden does not move; `render::tests::a_session_with_no_labels_has_the_footer_it_always_had` and the core's
-  `tests_unlabel::a_session_with_no_labels_puts_nothing_on_its_result_or_on_the_wire` hold it. The link opens the cockpit's own
-  client-side route `/session/<id>/unlabel/<flag>` (`cockpit/src/views/Unlabel.tsx`), which asks once and then calls
-  `content.unlabel`, so the core judges it as it judges the button's press and `theseusd`'s `web.rs` is untouched.
+- **Content labels add nothing here** (build 316): a label is its item's. An item that seems to steer is a plain FYI `notice`
+  (`Core::tell_steering`). `runtime/content.rs` answers the Remove button under an older message in words, and
+  `/trust` clears `injection` from the place's items, one `content.clear` an item. The
+  DM golden's last section stands empty.
 - **The mode on the board line** (theseus-lyxy): the task board's first line ends `· mode: plan` when the place's session is
   not in `ask` (`render::board`'s `mode`; no key, no command: Discord only shows it), and a `session.mode` notification
   redraws that board (`runtime/board.rs::routed`). A place with no task has no board, so shows none.
@@ -651,7 +637,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
 ## Invariants
 
 - **What a person does goes through the protocol** (a message is `turn.submit`, a press `action.confirm`, `/stop`
-  `execution.stop`, `/trust` a `content.unlabel`), so the core judges Discord as it judges the CLI and the web UI. What
+  `execution.stop`), so the core judges Discord as it judges the CLI and the web UI. What
   the binding delivers and reports, it reads and writes in the core directly: the outbox, the cards' questions, its
   ledger rows (Item 30).
 - **What must be seen is an outbox post**, written by the core when it happens: a reply, a card, a card's settle, a
@@ -721,7 +707,7 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
   reply's `allowed_mentions`. The paths that do not edit (`Shared::followup`, `respond` and `say_ephemeral`,
   theseus-emqbm) call `command_reply::leaving`, the same mask and cut: a new path that sends text to an interaction
   does the same, and gets its four tests in that file.
-- **Slash commands are bare names** (`/new`, `/stop`, `/trust`, …), and each control has one effect (Item 9).
+- **Slash commands are bare names** (`/new`, `/stop`, …), and each control has one effect (Item 9).
 
 ## Tests
 

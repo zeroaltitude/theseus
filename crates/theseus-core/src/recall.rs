@@ -940,47 +940,11 @@ fn outside_only_in_private(params: &mut theseus_memory::Params, asking: &Place) 
     }
 }
 
-/// A session's content labels as the store holds them, or `Err` when its record cannot be read (issue 126's review:
-/// a read error must not read as "no labels"). A session with no record, or none of its own, has none.
-fn session_flags(
-    store: &crate::store::Store,
-    session: &str,
-) -> Result<crate::content::ContentFlags, ()> {
-    match store.get_session::<crate::session::SessionRecord>(session) {
-        Ok(Some(rec)) => Ok(rec.data.map(|b| *b).unwrap_or_default()),
-        Ok(None) => Ok(crate::content::ContentFlags::default()),
-        Err(e) => {
-            tracing::warn!(session, error = %format!("{e:#}"),
-                "recall: a session's labels cannot be read; its nodes are left out as if labelled");
-            Err(())
-        }
-    }
-}
-
-/// Whether an injection label is on `node` of `session` (issue 126), read as the item's own record says it
-/// (`item_labels`: raised on that item, and not removed in its session since it entered), and, for a label from
-/// before those records, as its session's labels name it. A record or a session the store cannot read counts as
-/// labelled: no recall rather than an unread label. `flags` is the session's labels, read once by the caller.
-fn injected(
-    store: &crate::store::Store,
-    node: &str,
-    session: &str,
-    flags: &Result<crate::content::ContentFlags, ()>,
-) -> bool {
-    use crate::content::Flag;
-    let Ok(f) = flags else { return true };
-    if f.labels
-        .iter()
-        .any(|l| l.flag == Flag::Injection && l.node.as_deref() == Some(node))
-    {
-        return true;
-    }
-    match crate::item_labels::read(store, node) {
-        Ok(Some(item)) => item.stands(
-            Flag::Injection,
-            crate::item_labels::Reading { session, flags: f },
-        ),
-        Ok(None) => false,
+/// Whether an injection label stands on `node` of `session` (`item_labels::standing`; issue 126). An item whose
+/// labels cannot be read counts as labelled: no recall rather than an unread label.
+pub fn node_injected(store: &crate::store::Store, node: &str, session: &str) -> bool {
+    match crate::item_labels::standing(store, node, session, crate::content::Flag::Injection) {
+        Ok(l) => l.is_some(),
         Err(e) => {
             tracing::warn!(node, error = %format!("{e:#}"),
                 "recall: an item's labels cannot be read; it is left out as if labelled");
@@ -989,26 +953,12 @@ fn injected(
     }
 }
 
-/// Whether an injection label is on `node` of `session`: [`injected`], its session's labels read here. For a
-/// surface that shows one node at a time (the history tool's lines).
-pub fn node_injected(store: &crate::store::Store, node: &str, session: &str) -> bool {
-    injected(store, node, session, &session_flags(store, session))
-}
-
-/// The nodes of `candidates` an injection label is on (issue 126; [`injected`]). One META read per candidate and
-/// one session record per session.
+/// The nodes of `candidates` an injection label is on (issue 126; [`node_injected`]).
 pub fn injected_in(store: &crate::store::Store, candidates: &[Candidate]) -> BTreeSet<String> {
-    let mut flags: BTreeMap<String, Result<crate::content::ContentFlags, ()>> = BTreeMap::new();
-    let mut out = BTreeSet::new();
-    for c in candidates {
-        let f = flags
-            .entry(c.session_id.clone())
-            .or_insert_with(|| session_flags(store, &c.session_id));
-        if injected(store, &c.node_id, &c.session_id, f) {
-            out.insert(c.node_id.clone());
-        }
-    }
-    out
+    (candidates.iter())
+        .filter(|c| node_injected(store, &c.node_id, &c.session_id))
+        .map(|c| c.node_id.clone())
+        .collect()
 }
 
 /// A check's recall is blind to the work it checks (issue 148): no candidate of those sessions, nor one that derives
@@ -1365,11 +1315,11 @@ mod tests_outside {
             assert_eq!(p.include_external, keeps, "{asking:?}");
         }
     }
-    /// Review r1 of issue 126: an injection label on an item stands until the owner removes it in its session, and
-    /// a node of a session whose record cannot be read counts as labelled.
+    /// Review r1 of issue 126: an injection label on an item stands until the owner clears it, and an item whose
+    /// record cannot be read counts as labelled.
     #[test]
-    fn an_injected_node_is_known_by_its_record_and_an_unread_session_fails_closed() {
-        use crate::content::{deterministic, ContentFlags, Flag, ItemKind};
+    fn an_injected_node_is_known_by_its_record_and_an_unread_one_fails_closed() {
+        use crate::content::{deterministic, Flag, ItemKind};
         let dir = tempfile::tempdir().unwrap();
         let store = crate::store::Store::open(&dir.path().join("store")).unwrap();
         let mut item =
@@ -1386,10 +1336,17 @@ mod tests_outside {
             .unwrap();
         assert!(node_injected(&store, "msg_a", "ses_x"));
         assert!(!node_injected(&store, "msg_b", "ses_x"));
-        let unread: Result<ContentFlags, ()> = Err(());
+        crate::item_labels::clear(&mut item, Flag::Injection, "the owner", "cli", 2);
+        store
+            .put_meta(&crate::item_labels::key("msg_a"), &item)
+            .unwrap();
+        assert!(!node_injected(&store, "msg_a", "ses_x"), "cleared");
+        store
+            .put_meta(&crate::item_labels::key("msg_c"), &"no item's labels")
+            .unwrap();
         assert!(
-            injected(&store, "msg_b", "ses_x", &unread),
-            "an unread session fails closed"
+            node_injected(&store, "msg_c", "ses_x"),
+            "an unread record fails closed"
         );
     }
 }

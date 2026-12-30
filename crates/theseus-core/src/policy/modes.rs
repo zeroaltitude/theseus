@@ -121,37 +121,16 @@ pub fn is_refusal(why: &str) -> bool {
     why.starts_with(REFUSAL)
 }
 
-/// The gate record's reason, and the result's word, for a call a content
-/// label refuses ([`content_refusal`], F2a of the live freeze of
-/// 2026-11-13): a freeze is neither a mode's refusal nor a place's, and the
-/// arm below had only those two, so the owner read `gate: deny … place: this
-/// session is holding: …` for something the place rule had no part in. It
-/// made the freeze look like a place's doing, which is why the finding
-/// before this one was read as "the gate reads holding from somewhere
-/// unreadable".
+/// The lead of a refusal by the label a conversation carried, as the gate's record of an earlier build has it. No
+/// label refuses a call since build 316; the readers of the ledger still know the word.
 pub const CONTENT_REFUSAL: &str = "content";
 
-/// The lead of that refusal's words. They are built in `content::refusal`,
-/// which is not ours to name a const in; `tests_content_freeze`'s
-/// `a_content_freeze_is_recorded_as_a_content_refusal_and_not_a_places`
-/// holds this copy against a real refusal's, so a reword there reds here
-/// rather than quietly restoring the `place:` prefix.
-const CONTENT_HOLD: &str = "this session is holding:";
-
-/// Whether `reason` words a content label's refusal (`content::refusal`).
-pub fn is_content_refusal(why: &str) -> bool {
-    why.starts_with(CONTENT_HOLD)
-}
-
 /// A refusal's `reason` in the gate's record: a place's is `place: …`, a
-/// mode's `mode: …`, a content label's `content: …`, and a GitHub act's
+/// mode's `mode: …`, and a GitHub act's
 /// owner's wall `owner: …` ([`OWNER_REFUSAL`]).
 pub fn refusal_reason(why: &str) -> String {
     if is_refusal(why) {
         return format!("mode: {why}");
-    }
-    if is_content_refusal(why) {
-        return format!("{CONTENT_REFUSAL}: {why}");
     }
     if crate::github_acts::is_refusal(why) {
         return format!("{OWNER_REFUSAL}: {why}");
@@ -176,29 +155,7 @@ impl ToolRuntime {
             .or_else(|| crate::rsi::own_state::refusal(self, at.session, plan))
             .or_else(|| plan_refusal(self, at, tool, plan))
             .or_else(|| helper_refusal(self, at, tool))
-            .or_else(|| content_refusal(self, at, tool, plan))
     }
-}
-
-/// The `injection` label's refusal (theseus-9ymz0, `content::refusal`), in
-/// words the model can act on: while the session is frozen, a call is refused
-/// unless it is a local read of files and code (`content::local_read`): a
-/// write, a program, and anything that leaves the machine, a fetch or a
-/// search included. A local read, and every call in `notify` mode
-/// (`[content_based_security] injection`, **the default since 1.0.6**: the call
-/// runs and the operator is told), never reads the session's labels.
-fn content_refusal(rt: &ToolRuntime, at: &At<'_>, tool: &dyn Tool, plan: &Plan) -> Option<String> {
-    let class = plan.class.unwrap_or(tool.class());
-    if class == ToolClass::Read && crate::content::local_read(tool.name()) {
-        return None;
-    }
-    at.session?;
-    let mode = rt.jobs.core()?.cfg.content_based_security.injection;
-    if mode == crate::content::InjectionMode::Notify {
-        return None;
-    }
-    let flags = (at.labels)();
-    crate::content::refusal(flags.as_ref(), mode, class, tool.name())
 }
 
 /// A helper's refusal (theseus-z9mze.3): it reads and reports, so a call to a

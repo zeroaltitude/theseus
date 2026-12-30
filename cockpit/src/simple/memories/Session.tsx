@@ -1,6 +1,6 @@
-// A session's own pages under the simple bar (GitHub issue 17): a whole session (`/session/:id`), one turn of it
-// (`/session/:id/turn/:turn`) and a label taken off it (`/session/:id/unlabel/:flag`). Each is the Ship's own view, so
-// what it shows and does is what it was; only the frame around it is the plain one. Their addresses are unchanged.
+// A session's own pages under the simple bar (GitHub issue 17): a whole session (`/session/:id`) and one turn of it
+// (`/session/:id/turn/:turn`). Each is the Ship's own view, so what it shows and does is what it was;
+// only the frame around it is the plain one. Their addresses are unchanged.
 import { Suspense, lazy } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft } from 'lucide-react'
@@ -9,7 +9,6 @@ import { turnHere } from './find'
 const VIEWS = {
   deck: lazy(() => import('@/views/SessionDeck')),
   turn: lazy(() => import('@/views/TurnInspect')),
-  unlabel: lazy(() => import('@/views/Unlabel')),
 } as const
 
 export default function SimpleSession({ view }: { view: keyof typeof VIEWS }) {

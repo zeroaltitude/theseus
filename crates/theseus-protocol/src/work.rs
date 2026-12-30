@@ -295,10 +295,6 @@ pub struct WorkView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub shelf: Option<shelf::Shelf>,
-    /// What its data may reach, as the floor reads it (a conversation's or a task's).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub data: Option<crate::ops::DataMark>,
     /// A panel role's place in its panel (issue 156): what groups its rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -955,7 +951,6 @@ impl WorkView {
             routine: None,
             watch: None,
             project: None,
-            data: None,
             panel: None,
             started: None,
             shelf: None,

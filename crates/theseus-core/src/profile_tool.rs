@@ -43,7 +43,7 @@ use theseus_tools::{
 
 use crate::approval::Answerer;
 use crate::chat_acts::Said;
-use crate::config_change::{flag_way, hold_words, outside_text, wall};
+use crate::config_change::{outside_text, outside_words, wall};
 use crate::toolrun::TurnCtx;
 use crate::Core;
 
@@ -99,8 +99,8 @@ pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
     if !NAMES.contains(&name) {
         return plan;
     }
-    let (outside, steered) = outside_text(tc);
-    held(name, outside, steered, &flag_way(tc), plan)
+    let (outside, _) = outside_text(tc);
+    held(name, outside, plan)
 }
 
 /// Handing work to a profile starts a task, so where `task.create` is held to ask first (its
@@ -117,11 +117,10 @@ pub(crate) fn ask_if_task_asks(name: &str, task_asks: bool, mut plan: Plan) -> P
     plan
 }
 
-/// [`ask_if_outside`], on the facts it reads: each cause in its own words, with `way` to clear
-/// the session's flag.
-fn held(name: &str, outside: bool, steered: bool, way: &str, mut plan: Plan) -> Plan {
+/// [`ask_if_outside`], on the fact it reads.
+fn held(name: &str, outside: bool, mut plan: Plan) -> Plan {
     if NAMES.contains(&name) {
-        if let Some(said) = hold_words(about(name), outside, steered, way) {
+        if let Some(said) = outside_words(about(name), outside) {
             plan.authority = Some(said);
         }
     }

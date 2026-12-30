@@ -1159,8 +1159,8 @@ impl Core {
             let told = Arc::downgrade(&core);
             core.runner.judge.label_told(move |session, label| {
                 if let Some(core) = told.upgrade() {
-                    if let Err(e) = core.tell_label(session, label) {
-                        tracing::warn!(error = %format!("{e:#}"), "a content label was not told");
+                    if let Err(e) = core.tell_steering(session, label) {
+                        tracing::warn!(error = %format!("{e:#}"), "an item that seems to steer Theseus was not told");
                     }
                 }
             });

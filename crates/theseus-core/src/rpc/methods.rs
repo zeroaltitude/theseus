@@ -801,16 +801,6 @@ impl Core {
         i.execution_state = e.as_ref().map(|e| e.state.as_str().to_string());
         i.started_on = self.started_on(r);
         i.started = (e.as_ref()).and_then(|e| crate::started::of(self, e));
-        i.labels = r
-            .data
-            .as_deref()
-            .map(|f| f.labels.iter().map(super::content::label_view).collect())
-            .unwrap_or_default();
-        i.data = Some(
-            r.data
-                .as_deref()
-                .map_or(theseus_protocol::ops::DataMark::Open, |f| f.mark()),
-        );
         let asks = r
             .execution_id
             .as_deref()

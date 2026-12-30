@@ -25,8 +25,7 @@ pub(crate) fn on_sonnet_5_5(c: &mut crate::Config) {
     c.set_profile_model("sonnet", "claude-sonnet-5-5");
 }
 
-/// `sid` carries a `flag` label, as a Google result's write site leaves it
-/// (source `google.call`), without a turn that read one.
+/// `sid`'s record holds a `flag` label, as a build before 316 left one on a conversation. Nothing asks for it.
 pub(crate) fn label_session(core: &Core, sid: &str, flag: crate::content::Flag) {
     let mut f = crate::content::ContentFlags::default();
     f.raise(crate::content::deterministic::label(
@@ -42,6 +41,19 @@ pub(crate) fn label_session(core: &Core, sid: &str, flag: crate::content::Flag) 
             Ok(vec![])
         })
         .unwrap();
+}
+
+/// The labels that stand on the items of `sid`, in the transcript's order: the item, the flag and its source.
+pub(crate) fn item_flags(core: &Core, sid: &str) -> Vec<(String, String, String)> {
+    let items = crate::item_labels::labelled_in(&core.store, sid).unwrap();
+    (items.into_iter())
+        .flat_map(|i| {
+            let node = i.node;
+            (i.flags.into_iter())
+                .filter(|f| f.removed.is_none())
+                .map(move |f| (node.clone(), f.flag, f.source))
+        })
+        .collect()
 }
 
 pub(crate) async fn turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmitResult {

@@ -9,8 +9,8 @@
 //! ToolRuntime::judge_reversibility
 //!   |
 //!   |-- refusals(...)     the sealed holdout, the place rule, the place's
-//!   |                     ceiling, plan mode, the helper's set, the
-//!   |                     injection freeze. Nothing is sent to a model
+//!   |                     ceiling, plan mode, the helper's set.
+//!   |                     Nothing is sent to a model
 //!   |                     before these: a call the gate was going to refuse
 //!   |                     must not have its content, its paths and the bytes
 //!   |                     it was about to write serialised and sent first.

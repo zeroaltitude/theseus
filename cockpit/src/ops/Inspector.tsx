@@ -5,7 +5,7 @@
 import { KindWord } from '@/components/KindTile'
 import { kindOfRow } from './kindof'
 import { Link } from 'react-router'
-import { Box, CircleStop, ExternalLink, Lock, MousePointerClick, OctagonX, Pause, Play } from 'lucide-react'
+import { Box, CircleStop, ExternalLink, MousePointerClick, OctagonX, Pause, Play } from 'lucide-react'
 import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult, TaskListResult, TaskRecord } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { Fragment, useEffect, useState } from 'react'
@@ -165,7 +165,6 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
       <div className="flex items-center gap-1.5">
         {f.paused ? <Pill tone="wait">{f.pill}</Pill> : <StatePill state={f.pill} />}
         <KindWord kind={kindOfRow(r, cx.rows)} className="!text-[12px]" />
-        {r.data && r.data !== 'open' && <Pill tone="wait" title="content label; it does not restrict model origin"><Lock size={10} /> {r.data}</Pill>}
         {f.links.map((l, i) => {
           const cls = cn('flex items-center gap-1 text-[11.5px] text-live hover:underline', i === 0 && 'ml-auto')
           const title = i === 0 ? `o: ${l.title}` : l.title

@@ -25,14 +25,8 @@
 //!
 //! A granted repository's file that has *changed* since the owner last read
 //! it is named here too (§8, "After a grant"), and it is named and not read
-//! at `[project] on_change = "ask"`, or when the compiling session carries
-//! `injection`, or when a session carrying `injection` has acted or been
-//! labelled since the owner last read the repository -- the last of which
-//! holds every granted repository's new text for **every** session, this one
-//! included, whether or not it carries anything, until the owner runs
-//! `theseus project trust` on it (S31-1's two keys, `project_context::change`).
-//! Each holds whatever that setting says. `turn/project_step.rs` is the same
-//! notice's ledger half.
+//! at `[project] on_change = "ask"`. `turn/project_step.rs` is the same notice's
+//! ledger half.
 //!
 //! This block takes **no** breakpoint (`layers::cache_layout` leaves it
 //! unmarked, whatever its size). The provider's four are the header, the

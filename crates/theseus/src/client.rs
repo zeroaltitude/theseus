@@ -338,7 +338,7 @@ pub const OPERATORS: [(&str, &str); 116] = [
     (method::PROJECT_CLOSE, "theseus project close"),
     (method::PROJECT_ACT, "theseus project"),
     (method::POLICY_UNTIGHTEN, "theseus policy untighten"),
-    (method::CONTENT_UNLABEL, "theseus content remove"),
+    (method::CONTENT_CLEAR, "theseus content clear"),
     (method::PLACE_PUBLISH, "theseus publish"),
     (method::AWS_BOOTSTRAP, "theseus aws bootstrap"),
     (method::AWS_CONFIRM_ALERTS, "theseus aws confirm-alerts"),

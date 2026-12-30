@@ -58,7 +58,7 @@ fn marked(core: &Core, post: &str) -> bool {
 #[tokio::test]
 async fn a_press_after_an_effect_whose_receipt_was_lost_marks_and_runs_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let post = unpaused(&core);
     let p = SelfPauseParams {
         why: Some(WHY.into()),
@@ -85,7 +85,7 @@ async fn a_press_after_an_effect_whose_receipt_was_lost_marks_and_runs_nothing()
 #[tokio::test]
 async fn a_fault_between_effect_and_receipt_then_a_second_press_undoes_once() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let post = unpaused(&core);
     FAULT_RECEIPT.store(true, Ordering::SeqCst);
     let e = core.told_undo(&post, &owner()).await.unwrap_err();
@@ -109,7 +109,7 @@ async fn a_fault_between_effect_and_receipt_then_a_second_press_undoes_once() {
 #[tokio::test]
 async fn a_failing_undo_says_it_did_not_finish_and_marks_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let (a, frame) = told::stage(
         &core.outbox,
         None,
@@ -137,7 +137,7 @@ async fn a_failing_undo_says_it_did_not_finish_and_marks_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_presses_at_once_undo_once() {
     let dir = tempfile::tempdir().unwrap();
-    let core: Arc<Core> = crate::tests_unlabel::core_in(dir.path());
+    let core: Arc<Core> = crate::tests_small_core::core_in(dir.path());
     let post = unpaused(&core);
     let press = |core: Arc<Core>, post: String| {
         tokio::spawn(async move { core.told_undo(&post, &owner()).await })
@@ -199,7 +199,7 @@ async fn call(core: &Arc<Core>, client: Client, m: &str, params: Value) -> Respo
 #[tokio::test]
 async fn a_method_less_notes_undo_line_names_the_verb_with_its_own_post_id() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let post = probe_note(&core);
     let (text, undo) = told::of(&core.kernel, &post).unwrap().unwrap();
     assert_eq!(undo, Undo::Probe("thing_1".into()));
@@ -221,7 +221,7 @@ async fn a_method_less_notes_undo_line_names_the_verb_with_its_own_post_id() {
 #[tokio::test]
 async fn told_undo_from_the_cli_surface_undoes_once() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let post = probe_note(&core);
     let full = json!({"post": &post});
     let cli = || Client::new("test", Surface::Cli);
@@ -243,7 +243,7 @@ async fn told_undo_from_the_cli_surface_undoes_once() {
 #[tokio::test]
 async fn only_the_full_post_id_names_a_note() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let post = probe_note(&core);
     for name in [&post[post.len() - 6..], &post[..post.len() - 1], ""] {
         let e = core.told_undo(name, &owner()).await.unwrap_err();
@@ -265,7 +265,7 @@ async fn only_the_full_post_id_names_a_note() {
 async fn an_agent_or_a_jobs_connection_is_refused_and_the_owners_terminal_passes() {
     use crate::peer_proc::{Behind, JOB, NO_TERMINAL};
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let post = probe_note(&core);
     for (surface, name) in [
         (Surface::Cli, "claude"),
@@ -303,7 +303,7 @@ async fn an_agent_or_a_jobs_connection_is_refused_and_the_owners_terminal_passes
 async fn told_undos_copies_over_the_rpc_are_masked() {
     const SECRET: &str = "told-test-secret-0123456789";
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     assert!(core.exits.on());
     core.secrets.publish(
         [(

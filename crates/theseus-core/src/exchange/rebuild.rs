@@ -241,7 +241,7 @@ fn records(
 /// new in this run is touched where it begins) or else the exchange on record (`item_labels::landing`).
 /// A record under the prefix that reads as neither an item's labels nor their older shape
 /// (`item_labels::kept`) is passed over, left as it is, and counted (the second of the pair).
-fn label_touches(
+pub(super) fn label_touches(
     store: &Store,
     starts: &HashMap<&str, (&str, u64)>,
 ) -> anyhow::Result<(Vec<NewRecord>, u64)> {

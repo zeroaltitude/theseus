@@ -1,181 +1,89 @@
-//! A session's content labels in the CLI's lines (theseus-9ymz0): the column
-//! `theseus sessions` shows, `theseus content`'s list, and what a removal
-//! prints. The words of what each flag does are the core's
-//! (`content::Flag::means`); the CLI carries only the short form, since it
-//! links the protocol and nothing else.
+//! `theseus content`'s lines (theseus-9ymz0): the labelled items of a conversation, one line for each label, and what
+//! a clearing did.
 
-use theseus_protocol::{LabelView, SessionInfo, UnlabelResult};
+use theseus_protocol::{ContentCleared, ItemLabelsView};
 
-use super::fmt_date;
-
-/// What a flag does to a session, in a few words. `injection`'s effect is the
-/// daemon's `[content_based_security] injection`, which the CLI cannot read
-/// from here, and whose default is `notify` since 1.0.6 — so the words name the
-/// mode the freeze belongs to rather than promising it.
-pub fn effect(flag: &str) -> &'static str {
-    match flag {
-        "injection" => "writes, programs and sends are refused under injection = \"refuse\"",
-        "secret" | "confidential" | "personal" => "the session is marked by it",
-        _ => "",
+/// The items' lines: `injection  12-08 14:47  trs_…  a fetched page from http.fetch https://…`, a cleared label said as
+/// that. One line that says so when no item is labelled.
+pub fn item_lines(items: &[ItemLabelsView]) -> Vec<String> {
+    if items.is_empty() {
+        return vec!["no item here is labelled".into()];
     }
-}
-
-/// `theseus sessions`' flag column: `\t⚑ injection,secret`, or nothing for a
-/// session with no label (and from a daemon before them), so a row without
-/// one is the row it always was.
-pub(super) fn flag_column(s: &SessionInfo) -> String {
-    if s.labels.is_empty() {
-        return String::new();
-    }
-    let flags: Vec<&str> = s.labels.iter().map(|l| l.flag.as_str()).collect();
-    format!("\t⚑ {}", flags.join(","))
-}
-
-/// One label, as `theseus content` lists it: the flag, when it was raised,
-/// what raised it (the item's kind and its node), and from where.
-pub fn label_line(l: &LabelView) -> String {
-    let node = match &l.node {
-        Some(n) => format!(" (node {n})"),
-        None => String::new(),
-    };
-    format!(
-        "{}\t{}\t{}{}\tfrom {}\t{} {:.2}",
-        l.flag,
-        fmt_date(l.at_ms),
-        l.kind,
-        node,
-        l.source,
-        l.band,
-        l.confidence
-    )
-}
-
-/// What `theseus content SESSION` prints: a line for each label, each with
-/// what it does, or that there is none.
-pub fn labels_lines(session: &str, labels: &[LabelView]) -> Vec<String> {
-    if labels.is_empty() {
-        return vec![format!("{session}: no content labels")];
-    }
-    let mut out = vec![format!(
-        "{session}: {} content label{}",
-        labels.len(),
-        if labels.len() == 1 { "" } else { "s" }
-    )];
-    for l in labels {
-        out.push(format!("  {}", label_line(l)));
-        out.push(format!(
-            "    {}; clear it with `theseus content remove {session} {}`",
-            effect(&l.flag),
-            l.flag
-        ));
-        if let Some(j) = &l.judgment {
+    let mut out = Vec::new();
+    for i in items {
+        let kind = i.kind.as_deref().unwrap_or("item").replace('_', " ");
+        for f in &i.flags {
+            let cleared = match &f.removed {
+                Some(by) => format!("  (cleared by {by})"),
+                None => String::new(),
+            };
             out.push(format!(
-                "    raised by {j}; if it should not have been, `theseus judge label {j} no --question {}` teaches the classifier and leaves the label",
-                l.flag
+                "{:<12} {}  {}  {kind} from {}{cleared}",
+                f.flag,
+                super::fmt_time(f.at_ms),
+                i.node,
+                f.source
             ));
         }
     }
     out
 }
 
-/// What `theseus content remove` prints for one removal.
-pub fn unlabelled_line(r: &UnlabelResult) -> String {
+/// What a clearing did.
+pub fn cleared_line(r: &ContentCleared) -> String {
     format!(
-        "removed {} from session {} (by {}) · it was raised by {} from {} · {}",
+        "cleared {} from {} ({} from {})",
         r.flag,
-        r.session_id,
-        r.by,
-        r.label.kind,
-        r.label.source,
-        match r.flag.as_str() {
-            "injection" => "its calls that act are refused by nothing now",
-            _ => "the session is no longer marked by it",
-        }
+        r.node,
+        r.kind.replace('_', " "),
+        r.source
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use theseus_protocol::ItemFlag;
 
-    fn label(flag: &str) -> LabelView {
-        LabelView {
+    #[test]
+    fn each_label_has_its_line_with_the_item_and_its_source() {
+        let flag = |flag: &str, removed: Option<&str>| ItemFlag {
             flag: flag.into(),
-            node: Some("msg_7".into()),
-            kind: "tool_result".into(),
-            source: "http.fetch example.invalid/x".into(),
-            confidence: 0.93,
-            band: "act".into(),
-            at_ms: 1_760_000_000_000,
-            judgment: None,
-        }
-    }
-
-    fn info(labels: Vec<LabelView>) -> SessionInfo {
-        let mut s: SessionInfo = serde_json::from_value(serde_json::json!({
-            "session_id": "ses_a1b2", "kind": "conversation", "label": null,
-            "created_at_unix_ms": 1, "turns": 0}))
-        .unwrap();
-        s.labels = labels;
-        s
-    }
-
-    /// A session with labels shows its flags after its other columns, and one
-    /// without shows no column at all, so a daemon before the flags prints the
-    /// rows it always did.
-    #[test]
-    fn the_flag_column_is_there_only_for_a_labelled_session() {
-        assert_eq!(flag_column(&info(vec![])), "");
-        assert_eq!(
-            flag_column(&info(vec![label("injection"), label("secret")])),
-            "\t⚑ injection,secret"
+            source: "http.fetch https://example.com/x".into(),
+            at_ms: 1_000,
+            removed: removed.map(str::to_string),
+            ..ItemFlag::default()
+        };
+        let item = ItemLabelsView {
+            node: "trs_1".into(),
+            kind: Some("fetched_page".into()),
+            flags: vec![flag("injection", None), flag("secret", Some("the CLI cli"))],
+            ..ItemLabelsView::default()
+        };
+        let lines = item_lines(&[item]);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(
+            lines[0].starts_with("injection ")
+                && lines[0].ends_with("trs_1  fetched page from http.fetch https://example.com/x"),
+            "{}",
+            lines[0]
         );
-    }
-
-    /// A label's line says the flag, what raised it and from where, with the
-    /// node it came from and how sure it was.
-    #[test]
-    fn a_label_line_says_what_raised_it_and_from_where() {
-        let l = label_line(&label("injection"));
-        assert!(l.starts_with("injection\t"), "{l}");
-        assert!(l.contains("tool_result (node msg_7)"), "{l}");
-        assert!(l.contains("from http.fetch example.invalid/x"), "{l}");
-        assert!(l.ends_with("act 0.93"), "{l}");
-        let none = LabelView {
-            node: None,
-            ..label("secret")
+        assert!(
+            lines[1].ends_with("(cleared by the CLI cli)"),
+            "{}",
+            lines[1]
+        );
+        assert_eq!(item_lines(&[]), ["no item here is labelled"]);
+        let r = ContentCleared {
+            node: "trs_1".into(),
+            flag: "injection".into(),
+            kind: "fetched_page".into(),
+            source: "http.fetch https://example.com/x".into(),
+            ..ContentCleared::default()
         };
-        assert!(!label_line(&none).contains("node"));
-    }
-
-    /// A label that names its judgment says how to call it wrong; one raised
-    /// before store format 53 names none.
-    #[test]
-    fn the_list_names_the_judgment_a_wrong_label_is_taught_through() {
-        let with = LabelView {
-            judgment: Some("jdg_x1".into()),
-            ..label("secret")
-        };
-        let lines = labels_lines("ses_a1b2", &[with, label("personal")]);
-        let said: Vec<&String> = lines.iter().filter(|l| l.contains("judge label")).collect();
-        assert_eq!(said.len(), 1, "{lines:#?}");
-        assert!(said[0].contains("theseus judge label jdg_x1 no --question secret"));
-    }
-
-    /// The list names the remedy for each label, and says so when there is none.
-    #[test]
-    fn the_list_names_the_command_that_clears_each_label() {
-        let lines = labels_lines("ses_a1b2", &[label("injection"), label("personal")]);
-        assert_eq!(lines[0], "ses_a1b2: 2 content labels");
-        assert!(lines
-            .iter()
-            .any(|l| l.contains("writes, programs and sends are refused")));
-        assert!(lines
-            .iter()
-            .any(|l| l.contains("theseus content remove ses_a1b2 personal")));
         assert_eq!(
-            labels_lines("ses_a1b2", &[]),
-            vec!["ses_a1b2: no content labels".to_string()]
+            cleared_line(&r),
+            "cleared injection from trs_1 (fetched page from http.fetch https://example.com/x)"
         );
     }
 }

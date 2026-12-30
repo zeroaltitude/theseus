@@ -865,7 +865,6 @@ fn the_order_alone_ends_at_approve() {
     let plan = tool.plan(&input, &ctx).unwrap();
     let at = crate::toolrun::order::At {
         place: theseus_protocol::PlaceClass::Private.into(),
-        labels: &|| None,
         mcp: &|| None,
         glide: None,
         session: None,

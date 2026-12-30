@@ -1,53 +1,19 @@
 //! `[content_based_security] outside` (issue 54), played through the whole core: at the default
-//! the seven tools run after outside text or with the flag and the owner is told once a span; at
-//! `ask` each is asked, and "Approve and clear" approves the call and ends the hold; the freeze at
-//! `injection = "refuse"` is untouched by either.
+//! the seven tools run after outside text and the owner is told once a span; at `ask` each is
+//! asked, and "Approve and clear" approves the call and ends the hold.
 
 use serde_json::{json, Value};
-use theseus_protocol::grants::{GrantAnswer, GrantOffer, CLEAR_FLAG, CLEAR_OUTSIDE};
+use theseus_protocol::grants::{GrantAnswer, GrantOffer, CLEAR_OUTSIDE};
 
-use super::hold::{self, Cause};
+use super::hold;
 use super::tests::{rig_with, Rig};
 use super::tests_answer::owner_in_dm;
-use crate::content::{Flag, InjectionMode, OutsideMode};
+use crate::content::OutsideMode;
 use crate::node::{Body, Node, ResultStatus};
 use crate::session::SessionRecord;
 
 fn at(outside: OutsideMode) -> Rig {
     rig_with(move |c, _| c.content_based_security.outside = outside)
-}
-
-/// A session whose turns run as the owner's, flagged.
-fn flagged(r: &Rig) -> String {
-    let sid = r.session();
-    crate::test_support::label_session(&r.core, &sid, Flag::Injection);
-    sid
-}
-
-/// A session flagged now, by a label whose source is `source`.
-fn flagged_at(r: &Rig, source: &str) -> String {
-    let sid = r.session();
-    raise_now(r, &sid, source);
-    sid
-}
-
-/// The injection flag raised on `sid` now, from `source`.
-fn raise_now(r: &Rig, sid: &str, source: &str) {
-    let mut f = crate::content::ContentFlags::default();
-    f.raise(crate::content::deterministic::label(
-        Flag::Injection,
-        "nod_now",
-        crate::content::ItemKind::FetchedPage,
-        source.into(),
-        theseus_protocol::now_unix_ms(),
-    ));
-    r.core
-        .store
-        .update_session(sid, |rec: &mut SessionRecord| {
-            rec.data = Some(Box::new(f));
-            Ok(vec![])
-        })
-        .unwrap();
 }
 
 /// A guest's words in another place: a turn that opens them reads outside text, as the history
@@ -121,11 +87,6 @@ async fn continue_turn(r: &Rig, sid: &str) {
         })
         .await
         .unwrap();
-}
-
-fn flag_of(r: &Rig, sid: &str) -> bool {
-    let rec: SessionRecord = r.core.store.get_session(sid).unwrap().unwrap();
-    rec.data.is_some_and(|d| d.frozen())
 }
 
 /// Each of the seven tools, with an input it takes, and the look at the machine's processes (issue 72).
@@ -203,34 +164,11 @@ fn ran(r: &Rig, sid: &str, tool: &str) {
     }
 }
 
-/// At the default, each of the seven runs with the flag and after outside text, unasked, and the
+/// At the default, each of the seven runs after outside text, unasked, and the
 /// owner is told once, by a note that names where the text came from and none of what it said.
 #[tokio::test]
 async fn at_the_default_each_tool_runs_unasked_and_the_owner_is_told_once() {
     for (tool, wire, input) in seven() {
-        let r = at(OutsideMode::default());
-        r.answers_plain("hello");
-        if wire == "profile_run" {
-            r.agents_report("done", None);
-        }
-        let sid = flagged(&r);
-        the_owner_speaks(&r, &sid);
-        r.steps(&sid, vec![(wire, input.clone()), (wire, input.clone())])
-            .await;
-        ran(&r, &sid, tool);
-        assert!(
-            r.asked().iter().all(|q| q.tool != tool),
-            "{tool}: {:?}",
-            r.asked()
-        );
-        let told = notes(&r);
-        assert_eq!(told.len(), 1, "{tool}: one note for the span: {told:?}");
-        assert!(
-            told[0].contains("text that looked like it was trying to steer it"),
-            "{}",
-            told[0]
-        );
-
         let r = at(OutsideMode::default());
         r.answers_plain("hello");
         if wire == "profile_run" {
@@ -272,9 +210,9 @@ async fn at_the_default_each_tool_runs_unasked_and_the_owner_is_told_once() {
 }
 
 /// A span is told once, and the next is told again: outside text read after the owner's next
-/// message is a new span; the flag's span lasts until it is cleared, across turns.
+/// message is a new span.
 #[tokio::test]
-async fn a_second_span_tells_again_and_the_flags_lasts_across_turns() {
+async fn a_second_span_tells_again() {
     let r = at(OutsideMode::default());
     guest(&r);
     let sid = r.session();
@@ -286,13 +224,6 @@ async fn a_second_span_tells_again_and_the_flags_lasts_across_turns() {
     // A turn that read nothing from outside tells nothing.
     r.turn_with("look_theseus", &sid, json!({})).await;
     assert_eq!(notes(&r).len(), 2, "{:?}", notes(&r));
-
-    let r = at(OutsideMode::default());
-    let sid = flagged(&r);
-    r.turn_with("look_theseus", &sid, json!({})).await;
-    r.turn_with("config_show", &sid, json!({"paths": ["policy"]}))
-        .await;
-    assert_eq!(notes(&r).len(), 1, "{:?}", notes(&r));
 }
 
 /// The note in words: FYI-headed; the conversation by its short id and never its title; each
@@ -327,7 +258,7 @@ fn the_note_names_safe_sources_and_the_conversation_by_its_id() {
     );
     let n = hold::note_text(
         "ses_0123456789abcdef",
-        &Cause::Outside(named),
+        &named,
         hold::call_words("look.theseus"),
     );
     assert!(crate::owner_note::is_headed(&n), "{n}");
@@ -342,47 +273,6 @@ fn the_note_names_safe_sources_and_the_conversation_by_its_id() {
     assert!(!n.contains(" ran") && !n.contains("went on"), "{n}");
     assert!(n.contains("until your next message"), "{n}");
     assert!(n.contains("outside = \"ask\""), "{n}");
-    let f = hold::note_text(
-        "ses_0123456789abcdef",
-        &Cause::Flag("http.fetch https://x.example.test/p/PRIVATE-10?k=v".into()),
-        hold::call_words("config.show"),
-    );
-    assert!(f.contains("(from https://x.example.test)"), "{f}");
-    assert!(
-        !f.contains("PRIVATE") && !f.contains("k=v") && !f.contains("layer 1"),
-        "{f}"
-    );
-    assert!(
-        f.contains("trying to steer it") && f.contains("until the flag is cleared"),
-        "{f}"
-    );
-}
-
-/// Through a real turn: a titled conversation that read a page whose address carries a token in
-/// its path and fragment is told with the page's host alone, and never its title.
-#[tokio::test]
-async fn a_told_span_names_no_title_and_no_path() {
-    let r = at(OutsideMode::default());
-    let sid = flagged_at(
-        &r,
-        "https://pages.example.test/reset/PRIVATE-TOKEN#PRIVATE-FRAG",
-    );
-    r.core
-        .store
-        .update_session(&sid, |rec: &mut SessionRecord| {
-            rec.title = Some("PRIVATE-TITLE".into());
-            Ok(vec![])
-        })
-        .unwrap();
-    r.turn_with("look_theseus", &sid, json!({})).await;
-    let told = notes(&r);
-    assert_eq!(told.len(), 1, "{told:?}");
-    assert!(
-        told[0].contains("https://pages.example.test"),
-        "{}",
-        told[0]
-    );
-    assert!(!told[0].contains("PRIVATE"), "{}", told[0]);
 }
 
 /// The hold counts from the owner's message, or from the result an "Approve and clear" ran,
@@ -444,201 +334,6 @@ fn the_hold_counts_from_a_cleared_result() {
     );
 }
 
-/// At `ask` the card offers "Approve and clear" for the flag; its press removes the flag as
-/// `/trust` does and approves the call, and a later call is free. A press by anyone else changes
-/// nothing: the flag stays and the card waits.
-#[tokio::test]
-async fn at_ask_the_flags_clear_removes_it_and_a_later_call_is_free() {
-    let r = at(OutsideMode::Ask);
-    let sid = flagged(&r);
-    r.steps(
-        &sid,
-        vec![
-            ("look_theseus", json!({})),
-            ("config_show", json!({"paths": ["policy"]})),
-        ],
-    )
-    .await;
-    let asks = r.asked();
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    let q = &asks[0];
-    assert_eq!(q.grant_offer, Some(GrantOffer::clear(true)));
-    assert!(
-        q.options.iter().any(|o| o.label == "Approve and clear"),
-        "{:?}",
-        q.options
-    );
-    let answer = GrantAnswer {
-        pattern: CLEAR_FLAG.into(),
-    };
-
-    let e = r
-        .core
-        .confirm_granting(
-            &q.correlation_id,
-            None,
-            crate::test_support::stranger(),
-            &answer,
-        )
-        .expect_err("a stranger's press");
-    assert!(!format!("{e:#}").is_empty());
-    assert!(flag_of(&r, &sid), "the flag stays");
-    assert_eq!(r.asked().len(), 1, "the card still waits");
-    assert!(!r.core.tools.holds.take_cleared(&q.correlation_id));
-
-    let done = r
-        .core
-        .confirm_granting(&q.correlation_id, None, owner_in_dm(), &answer)
-        .unwrap();
-    assert!(done.approved);
-    assert!(!flag_of(&r, &sid), "the press removed the flag");
-    assert!(
-        !r.rows("content.removed").is_empty(),
-        "removed as /trust removes it"
-    );
-    continue_turn(&r, &sid).await;
-    assert_eq!(r.result(&sid).0, ResultStatus::Ok);
-    assert_eq!(
-        r.result_of(&sid, "p2").0,
-        ResultStatus::Ok,
-        "the later call ran"
-    );
-    assert!(
-        r.asked().is_empty(),
-        "the later call is free: {:?}",
-        r.asked()
-    );
-}
-
-/// A stale or replayed "Approve and clear" changes nothing: cleared once, a new flag raised, the
-/// old answer given again is refused, and the new flag stays.
-#[tokio::test]
-async fn a_replayed_clear_leaves_a_new_flag() {
-    let r = at(OutsideMode::Ask);
-    let sid = flagged(&r);
-    r.steps(&sid, vec![("look_theseus", json!({}))]).await;
-    let q = r.asked().remove(0);
-    let answer = GrantAnswer {
-        pattern: CLEAR_FLAG.into(),
-    };
-    r.core
-        .confirm_granting(&q.correlation_id, None, owner_in_dm(), &answer)
-        .unwrap();
-    assert!(!flag_of(&r, &sid), "the press removed the flag");
-    continue_turn(&r, &sid).await;
-    raise_now(&r, &sid, "http.fetch https://pages.example.test/again");
-    assert!(flag_of(&r, &sid));
-    let removed = r.rows("content.removed").len();
-    let e = r
-        .core
-        .confirm_granting(&q.correlation_id, None, owner_in_dm(), &answer)
-        .expect_err("the question no longer waits");
-    assert!(format!("{e:#}").contains("not waiting"), "{e:#}");
-    assert!(flag_of(&r, &sid), "the new flag stays");
-    assert_eq!(r.rows("content.removed").len(), removed, "nothing removed");
-}
-
-/// The flag a clear removes is the one its question was asked under: one raised after the
-/// question, while it still waits, stays.
-#[tokio::test]
-async fn a_clear_removes_only_the_flag_it_was_offered_for() {
-    let r = at(OutsideMode::Ask);
-    let sid = flagged(&r);
-    r.steps(&sid, vec![("look_theseus", json!({}))]).await;
-    let q = r.asked().remove(0);
-    // The flag is removed elsewhere (a `/trust`), and a newer one raised, while the card waits.
-    r.core
-        .unlabel_session(&sid, "injection", owner_in_dm())
-        .unwrap();
-    raise_now(&r, &sid, "http.fetch https://pages.example.test/newer");
-    r.core
-        .confirm_granting(
-            &q.correlation_id,
-            None,
-            owner_in_dm(),
-            &GrantAnswer {
-                pattern: CLEAR_FLAG.into(),
-            },
-        )
-        .unwrap();
-    assert!(flag_of(&r, &sid), "the newer flag stays");
-}
-
-/// The removal compares the flag inside the session's own mutation: when, between the answer's
-/// check and the removal, the offered flag is removed by another path and a new one raised, the
-/// new flag stays, the call is still approved, and the owner is told the flag was left.
-#[tokio::test]
-async fn a_flag_raised_between_the_check_and_the_removal_stays() {
-    let r = at(OutsideMode::Ask);
-    let sid = flagged(&r);
-    r.steps(&sid, vec![("look_theseus", json!({}))]).await;
-    let q = r.asked().remove(0);
-    let core = r.core.clone();
-    let between = sid.clone();
-    crate::rpc::Core::between_clear_check(
-        &sid,
-        Box::new(move || {
-            // Another path removes the offered flag, and a new one is raised, in the gap.
-            core.store
-                .update_session(&between, |rec: &mut SessionRecord| {
-                    rec.data = None;
-                    Ok(vec![])
-                })
-                .unwrap();
-            let mut f = crate::content::ContentFlags::default();
-            f.raise(crate::content::deterministic::label(
-                Flag::Injection,
-                "nod_between",
-                crate::content::ItemKind::FetchedPage,
-                "a page read in the gap".into(),
-                theseus_protocol::now_unix_ms(),
-            ));
-            core.store
-                .update_session(&between, |rec: &mut SessionRecord| {
-                    rec.data = Some(Box::new(f));
-                    Ok(vec![])
-                })
-                .unwrap();
-        }),
-    );
-    let done = r
-        .core
-        .confirm_granting(
-            &q.correlation_id,
-            None,
-            owner_in_dm(),
-            &GrantAnswer {
-                pattern: CLEAR_FLAG.into(),
-            },
-        )
-        .unwrap();
-    assert!(done.approved);
-    let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let left = rec
-        .data
-        .as_ref()
-        .and_then(|d| d.label(Flag::Injection).cloned());
-    assert_eq!(
-        left.map(|l| l.source),
-        Some("a page read in the gap".to_string()),
-        "the new flag stays"
-    );
-    assert!(r.rows("content.removed").is_empty(), "nothing was removed");
-    let told: Vec<String> = r
-        .core
-        .outbox
-        .open_for(crate::outbox::OPERATOR_TARGET)
-        .iter()
-        .filter_map(|a| {
-            crate::outbox::body_of(a)["text"]
-                .as_str()
-                .map(str::to_string)
-        })
-        .filter(|t| t.starts_with("ℹ️ FYI · Approved, but the conversation is still flagged"))
-        .collect();
-    assert_eq!(told.len(), 1, "{told:?}");
-}
-
 /// At `ask`, outside text's card offers "Approve and clear"; its press ends the hold as if the
 /// owner had spoken: a later call is free, and one after new outside text is asked again.
 #[tokio::test]
@@ -656,7 +351,7 @@ async fn at_ask_outside_texts_clear_ends_the_hold_until_more_is_read() {
         r.steps(&sid, steps).await;
         let q = r.asked().remove(0);
         assert_eq!(q.tool, "look.theseus");
-        assert_eq!(q.grant_offer, Some(GrantOffer::clear(false)));
+        assert_eq!(q.grant_offer, Some(GrantOffer::clear()));
         r.core
             .confirm_granting(
                 &q.correlation_id,
@@ -699,42 +394,6 @@ async fn at_ask_outside_texts_clear_ends_the_hold_until_more_is_read() {
     }
 }
 
-/// The freeze at `injection = "refuse"` refuses each of the eleven in a flagged session at both
-/// `outside` settings, as it did before: nothing is asked, nothing is told, nothing is written.
-#[tokio::test]
-async fn the_freeze_refuses_all_eleven_at_both_settings() {
-    let mut nine = seven();
-    nine.push((
-        "vault.use",
-        "vault_use",
-        json!({"vault": "Harbor", "item": "Lantern key", "field": "credential",
-               "name": "lantern_key", "reason": "the key"}),
-    ));
-    nine.push((
-        "vault.keep",
-        "vault_keep",
-        json!({"vault": "Harbor", "title": "Lantern new", "field": "credential",
-               "purpose": "the key"}),
-    ));
-    for outside in [OutsideMode::Notify, OutsideMode::Ask] {
-        for (tool, wire, input) in &nine {
-            let r = rig_with(move |c, _| {
-                c.content_based_security.outside = outside;
-                c.content_based_security.injection = InjectionMode::Refuse;
-            });
-            let sid = flagged(&r);
-            the_owner_speaks(&r, &sid);
-            r.turn_with(wire, &sid, input.clone()).await;
-            let (status, text) = r.result(&sid);
-            assert_ne!(status, ResultStatus::Ok, "{outside:?} {tool}: {text}");
-            assert!(text.contains("this session is holding"), "{tool}: {text}");
-            assert!(r.asked().is_empty(), "{tool}: {:?}", r.asked());
-            assert!(notes(&r).is_empty(), "{tool}: {:?}", notes(&r));
-            assert_eq!(r.file_text(), super::tests::FILE, "{tool}");
-        }
-    }
-}
-
 /// `outside` takes `notify` or `ask` and nothing else, at a settings change too.
 #[tokio::test]
 async fn an_unknown_outside_is_refused_at_a_settings_change() {
@@ -763,38 +422,46 @@ async fn an_unknown_outside_is_refused_at_a_settings_change() {
     assert!(e.contains("loud"), "{e}");
 }
 
-/// `proc.list` is held as the looks are: at `ask` a flagged session is asked first, in the flag's words, and the
-/// card offers "Approve and clear"; the press runs the call (issue 72).
+/// `proc.list` is held as the looks are: at `ask` it is asked first after outside text, and the card offers "Approve
+/// and clear"; the press runs the call (issue 72). A press by a stranger, or the same answer again, changes nothing.
 #[tokio::test]
 async fn the_list_of_processes_is_asked_at_ask_and_a_clear_runs_it() {
     let r = at(OutsideMode::Ask);
-    let sid = flagged(&r);
-    r.steps(&sid, vec![("proc_list", json!({"limit": 1}))])
+    guest(&r);
+    let sid = r.session();
+    r.steps(&sid, vec![read_guest(), ("proc_list", json!({"limit": 1}))])
         .await;
     let asks = r.asked();
     assert_eq!(asks.len(), 1, "{asks:?}");
-    assert_eq!(asks[0].tool, "proc.list");
-    assert!(
-        asks[0].reason.contains(crate::config_change::FLAG_HOLD),
-        "{}",
-        asks[0].reason
-    );
-    assert_eq!(asks[0].grant_offer, Some(GrantOffer::clear(true)));
+    let q = &asks[0];
+    assert_eq!(q.tool, "proc.list");
+    assert!(q.reason.contains(super::OUTSIDE_HOLD), "{}", q.reason);
+    assert_eq!(q.grant_offer, Some(GrantOffer::clear()));
+    let answer = GrantAnswer {
+        pattern: CLEAR_OUTSIDE.into(),
+    };
+    r.core
+        .confirm_granting(
+            &q.correlation_id,
+            None,
+            crate::test_support::stranger(),
+            &answer,
+        )
+        .expect_err("a stranger's press");
+    assert_eq!(r.asked().len(), 1, "the card still waits");
+    assert!(!r.core.tools.holds.take_cleared(&q.correlation_id));
     let done = r
         .core
-        .confirm_granting(
-            &asks[0].correlation_id,
-            None,
-            owner_in_dm(),
-            &GrantAnswer {
-                pattern: CLEAR_FLAG.into(),
-            },
-        )
+        .confirm_granting(&q.correlation_id, None, owner_in_dm(), &answer)
         .unwrap();
     assert!(done.approved);
-    assert!(!flag_of(&r, &sid), "the press removed the flag");
     continue_turn(&r, &sid).await;
-    let (status, text) = r.result(&sid);
+    let (status, text) = r.result_of(&sid, "p2");
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(text.contains("PID"), "{text}");
+    let e = r
+        .core
+        .confirm_granting(&q.correlation_id, None, owner_in_dm(), &answer)
+        .expect_err("the question no longer waits");
+    assert!(format!("{e:#}").contains("not waiting"), "{e:#}");
 }

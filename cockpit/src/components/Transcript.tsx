@@ -25,6 +25,7 @@ import { LiveDot, Pill } from './ui'
 import { ShouldHaveAsked } from './ShouldHaveAsked'
 import { scoreWords, type Noticed, type Score } from '@/lib/scores'
 import { JudgmentLabels } from '@/components/JudgmentLabels'
+import { ItemLabels, LabelsOf } from '@/components/ItemLabels'
 import { authorWord } from '@/ship/words'
 import { ReplyMarkdown } from '@/components/Cites'
 import { replySpeaker } from '@/lib/speaker'
@@ -135,6 +136,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
 
   return (
     <PublishSession.Provider value={sessionId}>
+    <LabelsOf session={sessionId}>
     <div className="flex flex-col gap-4 p-4">
       {groups.map((g, gi) => {
         const t = g.turn_id ? turns.get(g.turn_id) : undefined
@@ -181,6 +183,7 @@ export function Transcript({ nodes, turns, live, asking, tightened, scores, noti
       {live && !groups.some((g) => g.turn_id === live.turn_id) && <LiveItem live={live} />}
       {drafts?.map((d) => <DraftItem key={d.id} d={d} />)}
     </div>
+    </LabelsOf>
     </PublishSession.Provider>
   )
 }
@@ -278,13 +281,14 @@ function UserItem({ n, steered }: { n: NodeInfo; steered?: boolean }) {
   // The harness's own line (a stop nudge, theseus-fh0u; a day ceiling's note): quiet, never the person's words.
   if (n.author?.startsWith('harness:')) return <div className="ml-[76px] px-3 py-1 text-[12px] italic text-ink-faint">{n.text}</div>
   return (
-    <div className="flex gap-3">
+    <div className="flex gap-3" data-item={n.node_id}>
       <Gutter icon={<User size={13} />} at={n.at_unix_ms} tone="bg-white/5 text-ink ring-line-strong" />
       <div className="min-w-0 flex-1 rounded-lg bg-white/[0.04] px-3 py-2 ring-1 ring-line">
         {/* Who wrote it in the Ship's words ("you, from the CLI"), with the connection's own label beside it. */}
         <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-ink-faint">
           {authorWord(n.author)}{n.author && authorWord(n.author) !== n.author && <span className="ml-1.5 font-normal normal-case tracking-normal opacity-80">{n.author}</span>}
           {steered && <span className="ml-2 rounded bg-live/10 px-1.5 text-live" title="sent while the turn ran: it reached the turn at its next step (turn.steered)">↪ steered</span>}
+          <span className="ml-2 inline-flex gap-1 normal-case tracking-normal"><ItemLabels nodes={[n.node_id]} /></span>
         </div>
         <div className="whitespace-pre-wrap text-[13px] text-ink">{n.text}</div>
       </div>
@@ -352,7 +356,7 @@ function AssistantItem({ n, cites, away, held, planning }: { n: NodeInfo; cites?
   const inspecting = params.get('msg') === n.node_id
   const u = d.usage as D | undefined
   return (
-    <div className="group flex gap-3">
+    <div className="group flex gap-3" data-item={n.node_id}>
       <Gutter icon={<Bot size={13} />} at={n.at_unix_ms} tone="bg-model/10 text-model ring-model/30" />
       <div className={cn('relative min-w-0 flex-1 rounded-lg bg-model/[0.05] px-3 py-2 ring-1', inspecting ? 'ring-model/60' : 'ring-model/15')}>
         <InspectMark
@@ -382,6 +386,7 @@ function AssistantItem({ n, cites, away, held, planning }: { n: NodeInfo; cites?
           {u && <span className="num">{tokens((u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0))} in · {tokens(u.output_tokens)} out · {tokens(u.cache_read_input_tokens)} cached</span>}
           {d.stop_reason && <span className="num">{d.stop_reason}</span>}
           {Array.isArray(d.tool_calls) && d.tool_calls.length > 0 && <span className="num text-tool">→ {d.tool_calls.map((t: D) => t.name).join(', ')}</span>}
+          <ItemLabels nodes={[n.node_id]} />
           {n.text && <PublishControl nodeId={n.node_id} />}
         </div>
       </div>
@@ -502,7 +507,7 @@ function ToolItem({ call, result, asking, tightened, scores, noticed, away }: { 
   const failed = r.is_error && !denied
   const tone = denied ? 'fault' : failed ? 'fault' : result ? 'ok' : 'wait'
   return (
-    <div className="group flex gap-3">
+    <div className="group flex gap-3" data-item={result ? `${call.node_id} ${result.node_id}` : call.node_id}>
       <Gutter icon={<Wrench size={13} />} at={call.at_unix_ms} tone="bg-tool/10 text-tool ring-tool/30" />
       <div className={cn('relative min-w-0 flex-1 rounded-lg bg-tool/[0.04] ring-1', inspecting ? 'ring-tool/60' : 'ring-tool/15')}>
         {callKey && (
@@ -517,6 +522,7 @@ function ToolItem({ call, result, asking, tightened, scores, noticed, away }: { 
           <ChevronRight size={13} className={cn('text-ink-faint transition-transform', open && 'rotate-90')} />
           <span className="num text-[12.5px] font-medium text-tool">{tool}</span>
           <span className="min-w-0 flex-1 truncate text-[12px] text-ink-dim">{d.plan?.summary ?? ((call.kind === 'tool_call' && callSummary(tool, d.input)) || summarizeInput(d.input))}</span>
+          <ItemLabels nodes={[call.node_id, result?.node_id]} />
           {gate && gate !== 'allow' && <Pill tone={gate === 'deny' ? 'fault' : 'wait'} title={decision?.reason}><ShieldCheck size={11} />{gate}</Pill>}
           {posture && gate === 'allow' && <span className="num text-[10.5px] text-ink-faint" title={decision?.reason}>{posture}</span>}
           {notice && gate !== 'notify' && <Pill tone="wait" title={`${notice.setting ?? ''}\n${notice.rule ?? ''}`}>notified</Pill>}

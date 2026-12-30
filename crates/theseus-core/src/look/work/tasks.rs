@@ -95,10 +95,10 @@ pub(super) fn task_line_in(t: &TaskInfo, r: &Reader<'_>) -> String {
     line(
         t,
         Said {
-            title: r.words(at, title_of(t), 100),
+            title: r.words(title_of(t), 100),
             // Why it ended was written in the task's own session (its failure, its stop), which carries
             // what it read: its labels, not its parent's, mark those words.
-            ended: ended_of(t).map(|s| r.words(&t.task_id, s, 120)),
+            ended: ended_of(t).map(|s| r.words(s, 120)),
             from: Some(r.place(at)),
         },
         r.cuts,
@@ -203,7 +203,7 @@ fn question_line_in(q: &ConfirmRequest, r: &Reader<'_>) -> String {
     if at == r.here {
         return question_line(q, r.cuts);
     }
-    question(q, Some(r.place(at)), r.words(at, &q.reason, 200), r.cuts)
+    question(q, Some(r.place(at)), r.words(&q.reason, 200), r.cuts)
 }
 
 /// What waits on the owner: every question and card anywhere, this place's first. They answer; this

@@ -23,8 +23,8 @@ pub mod check;
 pub mod cite;
 pub mod content;
 pub use content::{
-    ContentUnlabelParams, ItemFlag, ItemLabelsView, ItemQuestion, LabelLink, LabelRaised,
-    LabelView, UnlabelResult,
+    ContentClearParams, ContentCleared, ContentListParams, ContentListResult, ItemFlag,
+    ItemLabelsView, ItemQuestion,
 };
 pub mod context;
 mod cost;
@@ -732,13 +732,6 @@ pub struct SessionInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub shelf: Option<work::shelf::Shelf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub data: Option<ops::DataMark>,
-    /// The content labels it carries (theseus-9ymz0), in the flags' order. Empty
-    /// when it carries none, and from a daemon before them.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub labels: Vec<content::LabelView>,
     /// With `session.list`'s `with_text`: the words of its first user
     /// message and of its last message, cut short; and `prompts`, the head
     /// and the tail of each of its newest user messages, for a search.
@@ -1048,14 +1041,6 @@ pub struct TurnSubmitResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub inspect_url: Option<String>,
-    /// The content labels the session carries now (theseus-emqbm), in the
-    /// flags' order, each with the address that removes it. A reply's footer
-    /// lists them, so the operator can take one off at any time, not only from
-    /// the one message that raised it. Empty when the session carries none,
-    /// and from a daemon before them: a footer with nothing to list is
-    /// byte-identical to the footer before this field.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub labels: Vec<content::LabelLink>,
     /// DEFCON at settle (issue 87): every reply's footer says it, at every level, `DEFCON 4` included. Absent
     /// from a daemon before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

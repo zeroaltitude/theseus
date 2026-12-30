@@ -1,5 +1,5 @@
 // The New task sheet (theseus-jid7t.3, .6): every field of the Tasks page's form (a brief, a title, a budget, where it
-// goes) and what `task.start` takes besides: the profile, greyed by the home's data mark as the model menu is, a start
+// goes) and what `task.start` takes besides: the profile, a start
 // time and quotes. It calls `task.start`, which opens the task with no model turn; the row it makes is
 // selected on the board (the page writes it into the address), and a refusal shows the daemon's own words. `N` opens it
 // with the conversation under the cursor as its home. A caller may pass a profile, a brief and a title (the Timeline
@@ -25,8 +25,7 @@ export function NewTask({ home: initialHome = '', profile: initialProfile = '', 
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
   const { data: pl } = useRpc<ProfileListResult>('profile.list', undefined, 0)
   const open = (sl?.sessions ?? []).filter((s) => s.kind === 'conversation' && !s.retired && (s.shelf !== 'agents' || s.session_id === initialHome))
-  const mark = open.find((s) => s.session_id === f.home)?.data
-  const { choices } = profileChoices(pl?.profiles ?? [], mark)
+  const { choices } = profileChoices(pl?.profiles ?? [])
   const profile = f.profile
   const chosen = choices.find((c) => c.name === profile)
   const bad = dollarsOf(f.budget).bad
@@ -57,7 +56,7 @@ export function NewTask({ home: initialHome = '', profile: initialProfile = '', 
       <div className="flex flex-wrap items-center gap-2">
         <select value={f.home} onChange={set('home')} aria-label="Where it goes" className={cn(FIELD, 'max-w-64')}>
           <option value="">Home conversation</option>
-          {open.map((s) => <option key={s.session_id} value={s.session_id}>{s.title || s.label || short(s.session_id)}{s.data && s.data !== 'open' ? ` · ${s.data}` : ''}</option>)}
+          {open.map((s) => <option key={s.session_id} value={s.session_id}>{s.title || s.label || short(s.session_id)}</option>)}
         </select>
         <select value={profile} onChange={set('profile')} aria-label="Profile" className={cn(FIELD, 'max-w-64', chosen?.grey && 'ring-fault/60')}>
           <option value="">Profile: the parent’s model</option>

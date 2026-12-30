@@ -1974,30 +1974,25 @@ min_loops_between = 4                   # at most one verdict per this many loop
 #                                       # names the secrets a request carried either way
 
 # Content-based security (theseus-9ymz0, theseus-gyjyo.2; this table was `[content]`, and the old
-# name is an error that says where each key went): every item that enters a session — each
-# message you send, each tool result, each page fetched and each file read — is classified once
-# by Jev, and what it finds becomes a label on the session that survives compaction and restart.
-# `secret`, `confidential` and `personal` mark what the session holds (no model is kept off a
-# session for them: `cn_models` and `wait_ms` are retired, read and ignored); `injection` means something tried to steer the assistant, and by default you are told
-# and nothing is refused (`injection = "notify"` below; write `injection = "refuse"` to have its
-# session's calls that act refused until you clear the label with
-# `theseus content remove <session> injection`, or the button on the message).
-# The injection question is never asked of your own messages. A Google result
-# (`[google]`) raises `confidential` with no model call.
+# name is an error that says where each key went): every item that comes into a conversation — each
+# message, each tool result, each page fetched and each file read — is classified once by Jev, and
+# what it finds is a label on that item. `secret`, `confidential` and `personal` say what the item
+# shows; `injection` that it seems to steer the assistant. A label is its item's alone: nothing is
+# held, asked or refused because a conversation read one. An item that seems to steer is told to you
+# once, and to the model beside it. `theseus content <conversation>` lists the labelled items, and
+# `theseus content clear <item> <flag>` clears a label that is wrong. (`cn_models`, `wait_ms` and
+# `injection` are retired: read, ignored and said once at the start.)
+# The injection question is never asked of your own messages, nor of Theseus's own words (his list
+# of his tools, his history of what he said). A Google result (`[google]`) is labelled
+# `confidential` with no model call.
 # `[policy] external_text` and `external_programs` were retired with the external-text hold, and a
 # config that names either fails to load, naming this table. What is left of that hold is `outside`
-# below: the looks, the settings read and the profile tools, after outside text or with the flag.
+# below: the looks, the settings read and the profile tools, after outside text.
 # [content_based_security]
 # session_flags = true                  # off: nothing is classified and no label is raised
-# injection = "notify"                  # the default: the label is raised and told, and nothing
-#                                       # is refused. "refuse" freezes the session instead — every
-#                                       # call but a local read of files and code is refused until
-#                                       # you clear the label. The default is notify because an
-#                                       # unsandboxed L0 session is default-trusted: the
-#                                       # classifier warns you, it does not latch the session
 # outside = "notify"                    # the default: a look, a settings read or a profile call
-#                                       # made after outside text was read since your last message,
-#                                       # or with the injection flag, runs and you get one FYI note.
+#                                       # made after outside text was read since your last message
+#                                       # runs, and you get one FYI note.
 #                                       # "ask" puts each to you first, with an answer that also
 #                                       # clears the hold. vault.use and vault.keep ask first at both
 # max_pieces = 20                       # a long item is split at 6,000 characters a piece; this
@@ -2008,7 +2003,7 @@ min_loops_between = 4                   # at most one verdict per this many loop
 #                                       # work is public, given to the classifier as written (cut at
 #                                       # 800 characters); empty says nothing
 # judge_replies = true                  # Theseus's own replies are asked the same four questions,
-#                                       # each kept on its own item (never on the session). A
+#                                       # each kept on its own item. A
 #                                       # reply's ask is paid from the same judge day as an input's,
 #                                       # and replies stop at half the day's settled judge spend
 #                                       # (inputs keep the rest); false turns reply labels off

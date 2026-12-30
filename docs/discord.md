@@ -21,12 +21,12 @@ your own DM counts on its own** — it is your surface, and the core checks that
 | `/stop` | Stop what Theseus is doing here: its turn, jobs, and queued messages. The conversation goes on |
 | `/new` | Start a fresh session here; the old one stays in the web UI |
 | `/status` | This place's session: state, turns, dollars, waiting confirms |
+| `/trust` | Clear the `injection` label from the items this conversation read: they were no attempt to steer |
 | `/why` | What Theseus was shown for its last turn here, and why each piece was there (only you see it) |
 | `/digest` | What finished, failed or was answered here since you last looked (only you see it) |
-| `/trust` | Remove the injection label: this conversation's calls that change things run again |
 
-`/trust` is the Remove button's command. It clears this conversation's `injection` label through
-`content.unlabel`, and the removal is recorded with who did it. Messages are no longer routed to activity threads.
+An item that seems to be trying to steer Theseus is told to you once, in a note with no button. `/trust` clears that
+label from every item of this conversation; nothing is held or refused while it stands.
 
 ## Work
 
@@ -187,7 +187,7 @@ bots = ["<a bot's id>", "<another bot's id>"]
     one's message is in (a wake, a task's report, a job's end) acts on the last person's word in the
     conversation, so a wake a bot's message had Theseus set starts no task either, until you write;
   - answers no card or approval: its button press counts for nothing, its reply to a card is a
-    message, and its typed `/new`, `/stop`, `/trust` or `halt self` is words, not a command;
+    message, and its typed `/new`, `/stop` or `halt self` is words, not a command;
   - never joins a turn this place is running: its message waits for that turn to end and runs as a
     turn of its own (`/stop` drops what waits, and so does taking the bot off the list). If someone
     else's message joins a turn you began any other way (one you started from the CLI, say), what
@@ -209,7 +209,7 @@ bots = ["<a bot's id>", "<another bot's id>"]
 
 The model does not read this page on every turn. What it is told is one line of the **self card**
 (`crates/theseus-core/src/self_card.rs`), on a private Discord place only: that the person can act from
-chat with slash commands, that Discord lists them, that `/trust` clears a content label and
+chat with slash commands, that Discord lists them, that
 `/project trust <path>` grants a repository's files, and that it should not send anyone to a terminal
 for something a command here does. The card names the family rather than all twenty-nine commands,
 because a list in a cached header goes stale at the next command and the person has Discord's own menu.

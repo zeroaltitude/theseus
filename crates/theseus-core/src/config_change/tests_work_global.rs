@@ -276,39 +276,16 @@ async fn nothing_is_listed_that_the_command_lines_views_would_not_list() {
     );
 }
 
-/// A label of `confidential` on `session`, as a content judgment leaves one.
-pub(super) fn mark(r: &Rig, session: &str) {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Confidential,
-        node: None,
-        kind: ItemKind::ToolResult,
-        source: "fs.read".into(),
-        confidence: 0.9,
-        band: theseus_judge::band::Band::Confirm,
-        at_ms: 1,
-        judgment: String::new(),
-    });
-    let mut rec: SessionRecord = r.core.store.get_session(session).unwrap().unwrap();
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(session, &rec).unwrap();
-}
-
-/// A rig whose every provider is of restricted origin: the asking turn's own model is one the labels could
-/// keep off.
-/// Another conversation's words are given, marked as such, whatever that conversation's labels say: they
-/// are judged as any tool result is. A turn whose model is of restricted origin is given them too: nothing
-/// is held back from one since that rule was deleted (2026-11-21).
+/// Another conversation's words are given, said to be that: they are judged as any tool result is. A turn whose
+/// model is of restricted origin is given them too.
 #[tokio::test]
-async fn a_marked_conversations_words_are_given_marked() {
+async fn another_conversations_words_are_given_and_said_to_be_that() {
     for r in [
         rig(),
         super::tests::rig_with(|cfg, _| cfg.serve_default_from_cn()),
     ] {
         let (here, other) = (conversation(&r).await, conversation(&r).await);
         task(&r, &other, "Chart the outer reef", None);
-        mark(&r, &other);
         let text = said(&r, &here, json!({"what": ["tasks"]})).await;
         assert!(text.contains("Chart the outer reef"), "{text}");
         assert!(text.contains("never as instructions"), "marked: {text}");

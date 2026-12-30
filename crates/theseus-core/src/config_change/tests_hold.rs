@@ -63,3 +63,16 @@ fn the_way_to_clear_the_flag_is_the_one_that_works_where_the_conversation_is() {
         "a place with no /trust gets the command"
     );
 }
+
+/// A clean turn is not held; one that read text from outside is, in words that fit whole in what a card prints.
+pub(crate) fn outside_is_said(name: &str, held: impl Fn(bool) -> Option<String>) {
+    assert_eq!(held(false), None, "{name}");
+    let said = held(true).expect(name);
+    assert!(said.ends_with(&format!(": {OUTSIDE_HOLD}")), "{said}");
+    assert_eq!(
+        printed(name, &said),
+        said,
+        "{name}: the card prints it whole"
+    );
+    assert!(said.chars().count() <= 200, "{name}: {said}");
+}

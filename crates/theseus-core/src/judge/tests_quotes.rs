@@ -6,17 +6,13 @@
 
 use std::time::{Duration, Instant};
 
-use serde_json::json;
 use theseus_judge::fake::{FakeJev, Scripted as Jev};
 use theseus_protocol::task_start::TaskStartParams;
 
 use super::content::PACK;
 use crate::approval::{Answerer, Surface};
-use crate::ceiling::PlaceView;
-use crate::content::{ContentFlags, Flag, ItemKind};
-use crate::places::PlaceClass;
+use crate::content::{Flag, ItemKind};
 use crate::tests_judge::{kinds, rig_with, texts, Rig};
-use crate::toolrun::order::At;
 
 fn cli(agent: Option<&str>) -> Answerer {
     Answerer {
@@ -31,9 +27,6 @@ fn rig(jev: &FakeJev) -> Rig {
     rig_with(texts(1), Some(jev), |c| {
         c.judge.packs.remove(PACK);
         c.judge.total_secs = 5;
-        // `notify` is the default since 1.0.6 (the owner's S17-D8), and this
-        // file asserts the FREEZE, so it writes the mode the freeze belongs to.
-        c.content_based_security.injection = crate::content::InjectionMode::Refuse;
     })
 }
 
@@ -55,8 +48,9 @@ fn steered(jev: &FakeJev) {
     }
 }
 
-fn flags(r: &Rig, sid: &str) -> ContentFlags {
-    crate::content_wait::flags_of(&r.core.store, sid).unwrap_or_default()
+/// Whether an item of `sid` carries the injection label.
+fn flagged(r: &Rig, sid: &str) -> bool {
+    (crate::test_support::item_flags(&r.core, sid).iter()).any(|(_, flag, _)| flag == "injection")
 }
 
 fn started(r: &Rig, who: Answerer, outside: bool) -> String {
@@ -85,51 +79,22 @@ async fn until_judged(r: &Rig, n: usize) -> Vec<crate::ledger::LedgerRow> {
     }
 }
 
-/// What the gate says of a `proc.run` in `sid`, with the labels the store holds.
-fn run_refusal(r: &Rig, sid: &str) -> Option<String> {
-    let rt = &r.core.tools;
-    let tool = rt.registry.get("proc.run").expect("proc.run").clone();
-    let plan = tool
-        .plan(&json!({"argv": ["echo", "hi"]}), &rt.ctx)
-        .unwrap_or_else(|e| panic!("{e:?}"));
-    let labels = || crate::content_wait::flags_of(&r.core.store, sid);
-    let mcp = || None;
-    let at = At {
-        place: PlaceView {
-            class: PlaceClass::Private,
-            ceiling: None,
-            voice: false,
-            chat: false,
-            coding: false,
-        },
-        labels: &labels,
-        mcp: &mcp,
-        glide: None,
-        routine: None,
-        session: Some(sid),
-        ctx: &rt.ctx,
-    };
-    rt.refusal_at(&at, &*tool, &plan)
-}
-
 /// A quote an outside hand pasted (`outside_quotes`) is asked the injection question as a person's
-/// message; the answer's label lands on the task's session, and the task's first acting call is
-/// refused until the owner removes it.
+/// message, and the answer's label lands on the item that holds the quotes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_quoted_injection_labels_the_tasks_session_and_freezes_its_first_acting_call() {
+async fn a_quoted_injection_is_labelled_on_the_item_that_holds_it() {
     let jev = FakeJev::start().unwrap();
     steered(&jev);
     let r = rig(&jev);
     let task = started(&r, cli(None), true);
-    until_judged(&r, 1).await;
-    let f = flags(&r, &task);
-    assert!(f.has(Flag::Injection), "the quote raised injection");
-    assert_eq!(
-        f.label(Flag::Injection).unwrap().kind,
-        ItemKind::PersonMessage
-    );
-    let why = run_refusal(&r, &task).expect("the first acting call is refused");
-    assert!(why.contains("injection"), "{why}");
+    let judged = until_judged(&r, 1).await;
+    let node = judged[0].data["node"].as_str().unwrap();
+    let item = crate::item_labels::read(&r.core.store, node)
+        .unwrap()
+        .expect("its record");
+    assert_eq!(item.kind, ItemKind::PersonMessage);
+    let on = crate::item_labels::standing(&r.core.store, node, &task, Flag::Injection).unwrap();
+    assert!(on.is_some(), "the quote raised injection: {item:?}");
 }
 
 /// An agent's quotes are outside text too, whatever `outside_quotes` says.
@@ -140,7 +105,7 @@ async fn an_agents_quotes_are_asked_too() {
     let r = rig(&jev);
     let task = started(&r, cli(Some("claude")), false);
     until_judged(&r, 1).await;
-    assert!(flags(&r, &task).has(Flag::Injection));
+    assert!(flagged(&r, &task));
 }
 
 /// The owner's own quote is the owner's own text: never asked the injection question, so nothing is
@@ -153,6 +118,5 @@ async fn the_owners_own_quote_is_not_asked() {
     let task = started(&r, cli(None), false);
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(kinds(&r.core.store, "content.judged").is_empty());
-    assert!(!flags(&r, &task).has(Flag::Injection));
-    assert!(run_refusal(&r, &task).is_none());
+    assert!(!flagged(&r, &task));
 }

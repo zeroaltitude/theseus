@@ -17,7 +17,7 @@ the words mean.
   approval, 7 refused, 8 cut by a limit, 9 stopped. `wait` exits 4 when it times out.
 - Ids: a session, task, wake, job or node is named by its whole id or by a unique end of it (four characters at least;
   six for a wake or a node).
-- Writes that change what Theseus does for the owner (answers, undo of a tightening, removing a content label, publish, your own
+- Writes that change what Theseus does for the owner (answers, undo of a tightening, clearing a content label, publish, your own
   instruction file, routines, projects) are refused inside a job, whose shell carries `THESEUS_SESSION`; the operator
   runs them from their own shell.
 
@@ -198,13 +198,10 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
 - **`tools`**: the toollets: class, backend, what policy does with each, calls so far. `theseus tools`.
 - **`policy`**: "should have asked": make a tool ask first, undo it, or list every tool's posture and what set it.
   `theseus policy tighten proc.run`; `policy explain`.
-- **`content`**: a session's content labels: `injection` tells you something tried to steer the assistant — at the
-  shipped default (`[content_based_security] injection = "notify"`) nothing stops, and under `injection = "refuse"`
-  its calls that act are refused — and `secret`, `confidential` and
-  `personal` describe its content without restricting model origin or recall. A sensitive word you listed, a Google result and
-  Jev each raise them. `theseus content SESSION` lists them, each with its source and how to call it wrong;
-  `theseus content remove SESSION FLAG` (or `--all`) removes one, and is yours alone to run. In Discord, `/trust`
-  removes the conversation's `injection` label and nothing else.
+- **`content`**: what the content check found in the items of a conversation: `injection` (the item seems to steer the
+  assistant), `secret`, `confidential` and `personal` (what it shows). Nothing is held or refused for a label. `theseus
+  content SESSION` lists the labelled items, each with its source; `theseus content clear NODE FLAG` clears one label
+  when the check was wrong, and is yours alone to run.
 - **`mcp`**: the MCP servers the config attaches: state, tools, postures. `theseus mcp`; `mcp restart NAME` (the same
   restart is the `mcp.restart` tool in your own private conversation, for a server parked `failed`, so a fixed cause needs
   no terminal: `docs/design/mcp-restart.md`; a `failed` server is also tried again on its own every 10 to 30 minutes,

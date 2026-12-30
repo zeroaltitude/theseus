@@ -35,8 +35,8 @@ _(2026-12-05: the floor reads no command line any more (the owner: "removals of 
 
 The wall is `config.show`'s (`config_change/wall.rs`), so the tools are refused to a job, a task, the self-improvement loop,
 a session an MCP client opened and a shared place, each in the tool's own words. In the owner's own clean turn a look is
-*told* (a notice), not asked. **When the turn has read text from outside since the owner's last message (or its session
-carries the injection label), the look is asked first** (`look::ask_if_outside` sets the plan's `authority`, which the gate
+*told* (a notice), not asked. **When the turn has read text from outside since the owner's last message, the look
+is asked first** (`look::ask_if_outside` sets the plan's `authority`, which the gate
 asks for at every posture): titles are names, and a turn that was tricked must not list them, or map what Theseus runs on,
 unasked. Both tools are in `routine::grant::NEVER`.
 

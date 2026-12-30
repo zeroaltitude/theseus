@@ -82,6 +82,12 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const session = w.sessions.find((s) => s.session_id === p.session_id)
         return session ? { session: { ...session, usage: { input_tokens: 210_000, output_tokens: 44_000, cache_read_input_tokens: 2_900_000, cache_creation_input_tokens: 260_000 } }, nodes: talkOf(session.session_id, rows, now), pending_confirms: [] } : refuse()
       }
+      // Two labelled items of the talk: a page it read, and a message of the person's.
+      case 'content.list': {
+        const nodes = talkOf(String(p.session_id), rows, now)
+        const label = (n: (typeof nodes)[number] | undefined, flag: string, kind: string, source: string) => (n ? [{ node: n.node_id, state: 'labelled', kind, source, questions: [], topics: [], flags: [{ flag, band: 'act', confidence: 0.93, source, pack: 'content.v5', at_ms: n.at_unix_ms }] }] : [])
+        return { items: [...label(nodes.find((n) => n.kind === 'user_message'), 'personal', 'operator_message', 'cockpit'), ...label(nodes.findLast((n) => n.kind === 'tool_result'), 'injection', 'tool_result', 'web.search')] }
+      }
       case 'compilation.list': return { compilations: [] }
       case 'profile.list': return { live: 'deep', profiles: [{ name: 'deep', model: 'claude-opus-5-6', provider: 'anthropic', live: true, available: true }, { name: 'quick', model: 'claude-sonnet-5-6', provider: 'anthropic', live: false, available: true }] }
       case 'mcp.prompts': return { prompts: [] }

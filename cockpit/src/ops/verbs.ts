@@ -47,7 +47,6 @@ export const VERBS: readonly VerbDef[] = [
   { id: 'not_this', label: 'Not this: cancel it, and mark its offer wrong', on: ['task'], methods: ['task.not_this'], posture: 'arm' },
   { id: 'job_stop', label: 'Stop the job', on: ['job'], methods: ['job.stop'], posture: 'arm' },
   { id: 'answer', label: 'Answer', on: ['question'], methods: ['work.answer'], posture: 'floor' },
-  { id: 'unlabel', label: 'Remove a label', on: ['session', 'conversation'], methods: ['content.unlabel'], posture: 'ask' },
   { id: 'retry', label: 'Retry the failed task', on: ['task'], methods: ['task.retry'], posture: 'do' },
   { id: 'dismiss', label: 'Dismiss the failure', on: ['task', 'conversation', 'job'], methods: ['execution.dismiss'], posture: 'do' },
   { id: 'reviewed', label: 'Reviewed: clear it from every list', on: ['task', 'conversation'], methods: ['list.clear'], posture: 'do' },

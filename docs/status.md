@@ -632,10 +632,9 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   backup copy.
 - Text from outside (a page, a search, an MCP result, a mail, a GitHub issue read with `github.read`) carries an `external`
   marker, by the tool that brought it and never by a word in a command, and is
-  classified like any item: if Jev finds it trying to steer the assistant, the session carries an `injection` label,
-  and you are told — nothing is refused at the shipped default (`[content_based_security] injection = "notify"`). With
-  `injection = "refuse"` every call except a local read of files and code is refused until you remove the label
-  (`/trust`, `theseus content remove SESSION injection`, or the button on the message).
+  classified like any item: if Jev finds it trying to steer the assistant, that item carries an `injection` label, you
+  are told once and the model beside it. Nothing is held or refused for it, and nothing stands on the conversation
+  (build 316, [item-labels.md](design/item-labels.md)). `theseus content clear` clears a label that is wrong.
 - A secret broker that hands a program, sandboxed or not, only the credentials you've granted it, never through a
   shell or a program that runs others, and never to a cloned project's git hooks.
 - Budgets in dollars, the cockpit and The Narrative, crash recovery, restore from a backup copy, and a systemd

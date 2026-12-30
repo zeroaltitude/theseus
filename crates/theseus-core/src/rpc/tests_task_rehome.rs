@@ -4,7 +4,7 @@
 
 use serde_json::json;
 use theseus_kernel::ExecState;
-use theseus_protocol::ops::{DataMark, TaskRehomeParams};
+use theseus_protocol::ops::TaskRehomeParams;
 
 use crate::places::BoundPlace;
 use crate::provider::Scripted;
@@ -301,9 +301,6 @@ async fn a_private_task_can_report_into_an_open_home() {
     mark(&r, &task.session_id);
     let (open, private) = (terminal_home(&r), terminal_home(&r));
     mark(&r, &private);
-    for (home, mark) in [(&open, DataMark::Open), (&private, DataMark::Private)] {
-        assert_eq!(crate::content_wait::mark_of(&r.core.store, home), mark);
-    }
     r.core
         .task_rehome(&params(&task.id, &open), &cli())
         .unwrap();

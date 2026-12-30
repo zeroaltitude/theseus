@@ -172,7 +172,7 @@ test('the palette sees a watch the moment it appears or ends: its feed is recomp
   assert.match(feed, /\}\), \[[^\]]*\bviews\b[^\]]*\]\) $/)
 })
 
-test('the Graph’s follow-ups are wired: keys, the palette scope, the verb menu, row-backed picks, homes, space, redact', () => {
+test('the Graph’s follow-ups are wired: keys, the palette scope, the verb menu, row-backed picks, homes, space', () => {
   const lens = src('ops/GraphLens.tsx').replace(/\/\/.*$/gm, '')
   const board = src('ops/BoardLens.tsx')
   // n17am 1: the keys walk the graph's nodes from the lens's last layout.
@@ -184,7 +184,7 @@ test('the Graph’s follow-ups are wired: keys, the palette scope, the verb menu
   // n17am 5: one verb menu, the page's.
   assert.ok(!/function Menu\(/.test(lens) && !/offersFor|onVerb/.test(lens))
   assert.match(lens, /onContext\(n\.id, e\.clientX, e\.clientY\)/)
-  assert.match(page, /onContext=\{\(id, x, y\) => setCtxMenu\(\{ id, x, y \}\)\} redact=\{a\.redact\}/)
+  assert.match(page, /onContext=\{\(id, x, y\) => setCtxMenu\(\{ id, x, y \}\)\}/)
   // n17am 6: no ended or retired conversation is a home.
   assert.match(page, /r\.sessionId && alive\(r\) && !r\.session\?\.retired/)
   // n17am 7: only a node with a row is picked, by click and by lasso.
@@ -194,9 +194,7 @@ test('the Graph’s follow-ups are wired: keys, the palette scope, the verb menu
   // n17am 8: space picks the pick box that holds the DOM focus.
   assert.match(page, /document\.activeElement\?\.closest<HTMLElement>\('\[data-pick\]'\)/)
   assert.match(board, /<input type="checkbox" checked=\{picked\} onChange=\{\(\) => onPick\(r\.id\)\} data-pick=\{r\.id\}/)
-  // n17am 4: the node titles are drawn through shownTitle (the one lane's title is the constant "Home").
   const node = src('ops/GraphNode.tsx')
-  assert.ok(!/title=\{n\.title\}|⚙ \{n\.title\}|>\{n\.title\}<\/div>/.test(node.replace(/\/\/.*$/gm, "")), "a title is drawn bare")
   // theseus-hl0r1 F2: `tone` can be a CSS var() or an rgb(), so an alpha is never concatenated onto it
   // (an 8-digit hex is fine where the value is one of taxonomy's own `toneHex` literals, hence the word bound).
   assert.ok(!/\$\{[^}]*\btone\b[^}]*\}(55|66)/.test(node), 'an alpha is concatenated onto a tone, which makes the whole box-shadow invalid')

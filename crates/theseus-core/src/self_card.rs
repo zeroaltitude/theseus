@@ -107,9 +107,8 @@ fn voice_line(cfg: &crate::Config, place: PlaceView) -> Option<String> {
 fn chat_line(place: PlaceView) -> Option<String> {
     place.chat.then(|| {
         "The person can act here from chat with slash commands, which Discord lists when they \
-         type `/` \u{2014} `/trust` clears a content label this conversation is holding, and \
-         `/project trust <path>` grants or revokes a repository's own instruction files; \
-         never send them to a terminal for something a command here does."
+         type `/` \u{2014} `/trust` clears the injection label from what this conversation read, and \
+         `/project trust <path>` grants or revokes a repository's own instruction files; never send them to a terminal for something a command here does."
             .into()
     })
 }

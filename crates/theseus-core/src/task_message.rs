@@ -69,9 +69,6 @@ pub struct Sent {
     /// The delivered node derives from it (`graph::VIA_MESSAGE`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// The labels its words bring along: the session that reads it takes them over.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub marks: Option<Box<crate::content::ContentFlags>>,
     /// Of a task that is given: what the harness says after its words, how it is closed and handed back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub say: Option<String>,
@@ -543,7 +540,6 @@ fn unread_in(
             ),
             at_ms: now_ms,
             source: None,
-            marks: None,
             say: None,
         };
         out.extend(sent_records(&m.from, &said)?);
@@ -589,7 +585,6 @@ fn send(tc: &TurnCtx<'_>, call_id: &str, input: &Value) -> Result<ToolOutput, To
             .transcript(tc.session_id)
             .ok()
             .and_then(|nodes| crate::task::holder_of(&nodes, call_id)),
-        marks: None,
         say: None,
     };
     let mut now = r.execution.clone();

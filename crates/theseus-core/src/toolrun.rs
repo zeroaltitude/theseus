@@ -814,14 +814,6 @@ impl ToolRuntime {
             .unwrap_or_default()
     }
 
-    /// Whether `[content_based_security] injection = "refuse"`: a flagged session's calls that act
-    /// are refused.
-    pub(crate) fn frozen_refuses(&self) -> bool {
-        self.jobs.core().is_some_and(|c| {
-            c.cfg.content_based_security.injection == crate::content::InjectionMode::Refuse
-        })
-    }
-
     pub fn abandon_follows_posture(&self) -> bool {
         let name = crate::task_graph::tools::CLOSE;
         self.policy.tools.contains_key(name)
@@ -1335,7 +1327,6 @@ impl ToolRuntime {
             .await;
         let at = order::At {
             place: tc.place(),
-            labels: &|| crate::content_wait::flags_of(tc.store, tc.session_id),
             mcp: &mcp,
             glide: glide.as_ref().and_then(|g| g.as_ref().ok()),
             session: Some(tc.session_id),

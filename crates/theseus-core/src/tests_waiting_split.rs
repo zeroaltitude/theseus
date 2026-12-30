@@ -8,7 +8,7 @@
 
 use crate::approval::Answerer;
 use crate::test_support::turn;
-use crate::tests_unlabel::{core_in, session};
+use crate::tests_small_core::{core_in, session};
 use crate::{session::SessionRecord, Core};
 use std::path::Path;
 use std::sync::Arc;

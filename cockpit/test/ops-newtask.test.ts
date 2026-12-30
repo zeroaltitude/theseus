@@ -28,23 +28,18 @@ test('a bad budget blocks the start; blank is a quarter of what is left', () => 
 
 const prof = (name: string, origin: string): ProfileInfo => ({ name, provider: 'p', model: `m-${name}`, max_output_tokens: 1, has_system: false, live: false, origin })
 
-test('profile choices: the home’s mark greys no configured profile', () => {
+test('profile choices: no configured profile is greyed', () => {
   const ps = [prof('quick', 'us'), prof('kimi', 'cn')]
-  assert.deepEqual(profileChoices(ps, 'open').choices.map((c) => c.grey), [null, null])
-  const sens = profileChoices(ps, 'sensitive').choices
-  assert.equal(sens[0].grey, null)
-  assert.equal(sens[1].grey, null)
+  assert.deepEqual(profileChoices(ps).choices.map((c) => c.grey), [null, null])
 })
 
 // No rule reads a model's origin since 2026-11-21: a profile of China origin, as `profile.list` sends it, is offered
-// like any other, whatever the home holds, and nothing is picked for the owner.
+// like any other, and nothing is picked for the owner.
 test('a profile of cn origin that the daemon clears is offered like any other', () => {
   const kimi: ProfileInfo = prof('kimi', 'cn')
   const ps = [prof('quick', 'us'), kimi]
-  for (const mark of ['open', 'private', 'sensitive'] as const) {
-    const { choices } = profileChoices(ps, mark)
-    assert.deepEqual(choices.map((c) => [c.name, c.grey]), [['quick', null], ['kimi', null]], mark)
-    assert.match(choices[1].label, /kimi · m-kimi · cn/)
-  }
-  assert.ok(!('pick' in profileChoices(ps, 'open')), 'nothing is picked: the parent’s model, or the owner’s choice')
+  const { choices } = profileChoices(ps)
+  assert.deepEqual(choices.map((c) => [c.name, c.grey]), [['quick', null], ['kimi', null]])
+  assert.match(choices[1].label, /kimi · m-kimi · cn/)
+  assert.ok(!('pick' in profileChoices(ps)), 'nothing is picked: the parent’s model, or the owner’s choice')
 })

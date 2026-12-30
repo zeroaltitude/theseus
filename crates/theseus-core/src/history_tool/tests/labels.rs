@@ -7,7 +7,7 @@
 use serde_json::{json, Value};
 
 use super::{answer, args, ex, noon_nov, pov, put, Board, Ex, DM, HERE, LOBBY};
-use crate::content::{Flag, ItemKind, Label, Removed};
+use crate::content::{Flag, ItemKind, Label};
 use crate::item_labels::{self, ItemLabels};
 use crate::store::Store;
 use crate::view::{PointOfView, Present};
@@ -39,13 +39,7 @@ fn labelled(store: &Store, node: &str, kind: ItemKind, flag: Flag, removed: bool
         judgment: String::new(),
     });
     if removed {
-        let r = Removed {
-            flag,
-            by: "the owner".into(),
-            via: "cli".into(),
-            at_ms: 2,
-        };
-        item_labels::removed(&mut item, "ses_any", &r);
+        item_labels::clear(&mut item, flag, "the owner", "cli", 2);
     }
     store.append(&[item.record().unwrap()]).unwrap();
 }

@@ -43,7 +43,7 @@ use theseus_tools::{
     AsyncMediaRun, Backend, Registry, Retry, Tool, ToolClass, ToolCtx, ToolFailure, ToolOutput,
 };
 
-use crate::config_change::{flag_way, hold_words, outside_text, wall};
+use crate::config_change::{outside_text, outside_words, wall};
 use crate::secrets::OpReader;
 use crate::toolrun::TurnCtx;
 use crate::Core;
@@ -130,19 +130,18 @@ pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
     if !is_look(name) {
         return plan;
     }
-    let (outside, steered) = outside_text(tc);
-    held(name, outside, steered, &flag_way(tc), plan)
+    let (outside, _) = outside_text(tc);
+    held(name, outside, plan)
 }
 
-/// [`ask_if_outside`], on the facts it reads: each cause in its own words, with `way` to clear
-/// the session's flag. The look at work is named short, so the words fit the card whole.
-fn held(name: &str, outside: bool, steered: bool, way: &str, mut plan: Plan) -> Plan {
+/// [`ask_if_outside`], on the fact it reads. The look at work is named short, so the words fit the card whole.
+fn held(name: &str, outside: bool, mut plan: Plan) -> Plan {
     let what = match name {
         WORK => "read what work Theseus has going",
         n => about(n),
     };
     if is_look(name) {
-        if let Some(said) = hold_words(what, outside, steered, way) {
+        if let Some(said) = outside_words(what, outside) {
             plan.authority = Some(said);
         }
     }
@@ -528,15 +527,11 @@ impl Board {
                     Ok(a) => a,
                     Err(e) => return fail(e),
                 };
-                let (session, turn) = (tc.session_id.to_string(), tc.turn_id.to_string());
+                let session = tc.session_id.to_string();
                 // One snapshot of the values the runtime's scrubber knows, for every cut of this call.
                 let cuts = tc.scrubber.cuts();
                 Box::pin(async move {
-                    let who = work::Caller {
-                        session: &session,
-                        turn: &turn,
-                    };
-                    work::words(&core, &who, &ask, &cuts)
+                    work::words(&core, &session, &ask, &cuts)
                         .await
                         .map(|(said, shown)| {
                             // The messages it shows: its result's edges to them (`copies`); and the answer

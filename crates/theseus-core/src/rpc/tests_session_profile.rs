@@ -4,7 +4,7 @@
 //! hold, a task's next turn, and the pure refusal over every (mark x origin).
 
 use serde_json::json;
-use theseus_protocol::ops::{DataMark, SessionProfileParams, SessionProfileResult};
+use theseus_protocol::ops::{SessionProfileParams, SessionProfileResult};
 use theseus_protocol::{SessionKind, TurnSubmitResult};
 
 use crate::provider::Scripted;
@@ -132,10 +132,6 @@ async fn an_eu_profile_on_a_labelled_session_is_set_as_a_us_one_is() {
 async fn a_cn_profile_on_an_open_session_is_set_with_no_caveat() {
     let r = rig(None, 1, google_on(false));
     let sid = session(&r.core);
-    assert_eq!(
-        crate::content_wait::mark_of(&r.core.store, &sid),
-        DataMark::Open
-    );
     let got = hold(&r.core, &sid, Some("glm"));
     assert_eq!(got.refused, None);
     assert_eq!(got.profile.as_deref(), Some("glm"));

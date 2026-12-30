@@ -1033,7 +1033,6 @@ mod tests {
             routine: None,
             watch: None,
             project: None,
-            data: None,
             panel: None,
             started: None,
             shelf: None,

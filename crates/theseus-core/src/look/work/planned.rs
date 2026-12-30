@@ -112,7 +112,7 @@ fn lines(r: &Reader<'_>, rows: &[PlannedRow]) -> String {
         } else {
             "milestone · "
         };
-        let title = r.hand(&row.title, &t.title, 100);
+        let title = r.words(&t.title, 100);
         let _ = writeln!(
             out,
             "- {} v{} · {kind}{title} · {at}{part}{soon}{start}{due}{state}",

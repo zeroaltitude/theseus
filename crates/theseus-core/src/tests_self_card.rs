@@ -57,7 +57,7 @@ fn bound() -> PlaceRule {
 const VOICE: &str = "You can join a voice channel the bindings name: the person types /join in a private place to invite you.";
 const WAKES: &str = "You can set a wake to follow up later and run background tasks.";
 const HISTORY: &str = "Before asking the person what they meant by something you cannot place, read back through this place's history, or another place's, with context_history.";
-const CHAT: &str = "The person can act here from chat with slash commands, which Discord lists when they type `/` \u{2014} `/trust` clears a content label this conversation is holding, and `/project trust <path>` grants or revokes a repository's own instruction files; never send them to a terminal for something a command here does.";
+const CHAT: &str = "The person can act here from chat with slash commands, which Discord lists when they type `/` \u{2014} `/trust` clears the injection label from what this conversation read, and `/project trust <path>` grants or revokes a repository's own instruction files; never send them to a terminal for something a command here does.";
 
 #[test]
 fn a_private_place_with_voice_bound_says_all_four() {

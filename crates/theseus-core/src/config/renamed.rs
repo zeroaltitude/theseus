@@ -29,7 +29,7 @@ pub const RENAMED: &[(&str, &str)] = &[
 ];
 
 /// Every key this build retired outright, and what replaced it. Like a renamed key, one of these fails the load,
-/// where the retired-keys list's warns (theseus-gyjyo.8): the `injection` label replaced the external-text hold,
+/// where the retired-keys list's warns (theseus-gyjyo.8): the external-text hold is gone,
 /// and a config that still names it would otherwise believe a mechanism is there that is not.
 pub const RETIRED: &[(&str, &str)] = &[
     (
@@ -44,15 +44,13 @@ pub const RETIRED: &[(&str, &str)] = &[
     ),
     (
         "policy.external_text",
-        "the `injection` label replaced it: reading outside text no longer holds a session, and a session that \
-         carries `injection` runs its calls and tells the operator — only `[content_based_security] injection = \
-         \"refuse\"` refuses the calls that act until he removes the label",
+        "nothing holds a session for the outside text it read any more: an item that reads like an attempt to steer \
+         Theseus is told once, by its own name, and nothing is refused for it",
     ),
     (
         "policy.external_programs",
-        "the `injection` label replaced it: no program's output holds a session any more; the content pack asks \
-         of every result what it asks of a page, and `injection` tells the operator rather than stopping the \
-         session, unless `[content_based_security] injection = \"refuse\"` is set",
+        "no program's output holds a session any more: the content pack asks of a program's output what it asks of a \
+         page, and one that reads like an attempt to steer Theseus is told once, by its own name",
     ),
 ];
 

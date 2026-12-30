@@ -79,13 +79,13 @@ something; one that is off is not asked. `theseus judge log` lists them.
 
 ## L
 
-**label** (a content label): one of four flags on a session, `injection`, `secret`, `confidential` or `personal`, with what
-raised it. Jev's content pack raises them, and so does one free rule: a Google result. `secret`, `confidential` and `personal` describe content; they do not restrict model origin or recall. The
-retired `cn_models` setting loads with a warning and is ignored; `injection` tells you something tried to steer the assistant, and by default (`[content_based_security] injection =
-"notify"`) the call runs and you are told — write `injection = "refuse"` and the session's calls that act are refused
-instead, until you remove the label. Only you remove one, and a removal sticks
-(`crates/theseus-core/src/content.rs`). `theseus content SESSION`. Not the learning ledger's *labels* (your right, wrong
-or noise on a judgment), which a removed content label also writes.
+**label** (a content label): one of four flags on **one item** (a message, a tool's result, a page): `injection` (it seems
+to steer the assistant), `secret`, `confidential` or `personal` (what it shows). Jev's content pack raises them, and so
+does one free rule: a Google result. A label is its item's alone ([item-labels.md](design/item-labels.md)): nothing is
+held, asked or refused because a conversation read the item, and labels restrict neither model origin nor recall, but
+for one thing: an item that seems to steer is not recalled. Only you clear one, and it stays cleared. `theseus content
+SESSION` lists the labelled items, `theseus content clear NODE FLAG` clears one. Not the learning ledger's *labels*
+(your right, wrong or noise on a judgment), which a cleared content label also writes.
 
 ## K
 

@@ -130,16 +130,10 @@ impl Core {
         Some(v)
     }
 
-    /// Stamp each conversation's and task's view with its data mark, read from
-    /// its labels (`ContentFlags::mark`). The work board holds none (it reads no
-    /// store): a snapshot and each frame it sends are stamped here as they go
-    /// out.
+    /// Give each finished task's view its card, as it goes out: the work board reads no store.
     pub(crate) fn stamp_data(&self, views: &mut [theseus_protocol::work::WorkView]) {
         use theseus_protocol::work::WorkKind;
         for v in views {
-            if let (WorkKind::Conversation | WorkKind::Task, Some(sid)) = (v.kind, &v.session_id) {
-                v.data = Some(crate::content_wait::mark_of(&self.store, sid));
-            }
             // A finished task's card is made as it first goes out, and kept (issue 156).
             if v.kind == WorkKind::Task && v.state.ended() {
                 v.card = theseus_store::blocking(|| {

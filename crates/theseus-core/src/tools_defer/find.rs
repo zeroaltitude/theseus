@@ -136,6 +136,15 @@ pub fn matches(query: &str, hidden: &[HiddenTool]) -> Vec<(String, Vec<HiddenToo
     scored.into_iter().map(|(_, f, t)| (f, t)).collect()
 }
 
+/// The lines of a [`answer`] that a tool server wrote: each names a tool of its own and gives the first sentence of the
+/// server's description. The rest is Theseus's. Empty when it lists no server's tool.
+pub fn served(answer: &str) -> String {
+    (answer.lines())
+        .filter(|l| l.trim_start().starts_with("- mcp__"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The answer to a `tools_find`, and the families it asks for.
 pub fn answer(query: &str, hidden: &[HiddenTool]) -> (String, Vec<String>, Vec<String>) {
     let found = matches(query, hidden);

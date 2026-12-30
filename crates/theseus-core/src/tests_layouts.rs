@@ -1698,9 +1698,9 @@ fn a_format_44_task_reads_as_an_item_and_a_project_round_trips() {
 
 /// A format-47 session reads with no content labels (nothing judged, no
 /// label: no migration) and writes back byte for byte; one with labels round
-/// trips, and a write-back's merge of a record with none keeps none.
+/// trips, and a turn's write-back leaves them as they are.
 #[test]
-fn a_format_47_session_reads_with_no_labels_and_takes_some() {
+fn a_format_47_session_reads_with_no_labels_and_old_ones_round_trip() {
     use crate::content::{ContentFlags, Flag, ItemKind, Label};
     let mut s: SessionRecord = serde_json::from_str(SESSION_BEFORE_DATA).unwrap();
     assert!(s.data.is_none());
@@ -1720,6 +1720,7 @@ fn a_format_47_session_reads_with_no_labels_and_takes_some() {
         judgment: String::new(),
     });
     s.data = Some(Box::new(flags));
+    s.take_turns_fields(&turn);
     let text = serde_json::to_string(&s).unwrap();
     assert!(
         text.contains(r#","data":{"labels":[{"flag":"secret","node":"msg_00000000000000000000000000000484","kind":"tool_result""#)
@@ -1760,7 +1761,6 @@ fn a_format_51_session_reads_its_open_view_data_as_empty_content_flags() {
     let flags = read.data.as_deref().expect("the old layout reads");
     assert_eq!(*flags, ContentFlags::default(), "no labels");
     assert!(flags.labels.is_empty());
-    assert!(!flags.frozen());
     assert_eq!(
         read.title.as_deref(),
         Some("Chart the breakwater"),

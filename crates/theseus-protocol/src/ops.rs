@@ -1,21 +1,9 @@
 //! The Operations page's verbs (theseus-jid7t.2): a sticky model for a session
 //! (`session.profile`), a task's report home (`task.rehome`), a deferred
-//! task's start (`task.reschedule`), and the data mark the page greys by.
+//! task's start (`task.reschedule`).
 //! Each is the owner's act; none sends a Discord message.
 
 use serde::{Deserialize, Serialize};
-
-/// What a session's data may reach, as the floor reads it: `open` (any model a
-/// turn admitted open may use), `private` (US origin only), `sensitive` (US
-/// origin only, and never a shared place). Ordered weakest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[cfg_attr(test, derive(ts_rs::TS))]
-#[serde(rename_all = "snake_case")]
-pub enum DataMark {
-    Open,
-    Private,
-    Sensitive,
-}
 
 /// `session.profile`'s params.
 #[derive(Debug, Clone, Serialize, Deserialize)]

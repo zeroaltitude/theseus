@@ -25,7 +25,7 @@
 //! - this is not a task's own session; the call names the whole id; the
 //!   version it names is the newest, and his message is not older than it;
 //! - nothing the turn admitted came from outside or from another person
-//!   (`judged::outside_admitted`), and the session is not flagged steered;
+//!   (`judged::outside_admitted`);
 //! - the message carries the owner's mark (`exchange::mark`), in person, and
 //!   is of the current exchange of this very session;
 //! - his message has not authorised a change already: its one-use receipt
@@ -434,8 +434,8 @@ pub struct Records<'a> {
     /// The class of the place the turn's words go to.
     pub class: crate::places::PlaceClass,
     pub task: bool,
-    /// Something the turn admitted came from outside or from another person,
-    /// or the session is flagged steered (`judged::outside_admitted`).
+    /// Something the turn admitted came from outside or from another person
+    /// (`judged::outside_admitted`).
     pub outside: bool,
     /// A message has come for the running turn, which has not read it yet.
     pub waiting: bool,
@@ -449,7 +449,7 @@ impl<'a> Records<'a> {
             .flatten();
         let outside =
             super::judged::outside_admitted(tc.store, tc.session_id, tc.turn_id, ex.as_ref());
-        let steered = super::judged::steered(tc.store, tc.session_id) || super::judged::carried(tc);
+        let carried = super::judged::carried(tc);
         Self {
             store: tc.store,
             outbox: tc.outbox,
@@ -457,7 +457,7 @@ impl<'a> Records<'a> {
             turn: tc.turn_id,
             class: tc.class,
             task: tc.task.is_some(),
-            outside: outside || steered,
+            outside: outside || carried,
             waiting: (tc.steers.get(tc.session_id)).is_some_and(|s| s.pending()),
         }
     }

@@ -68,7 +68,6 @@ fn view(kind: WorkKind, state: WorkState) -> WorkView {
         read: false,
         retry_of: None,
         forecast: None,
-        data: None,
         panel: None,
         started: None,
         shelf: None,
