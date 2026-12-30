@@ -95,6 +95,12 @@ pub struct JudgeConfig {
     /// nothing.
     #[serde(default = "yes")]
     pub reversibility: bool,
+    /// Where Theseus's own cargo build folders are, one directory each. A
+    /// hold on the removal of one directly under it is lifted where code
+    /// finds it to be cargo's output that no running program uses
+    /// (`toolrun::own_builds`). Unset: every such removal is judged alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_root: Option<String>,
     /// `[judge.packs."<pack>"]`, by the pack's name (`loop.v1`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packs: BTreeMap<String, JudgePackConfig>,
@@ -255,6 +261,7 @@ impl Default for JudgeConfig {
             audit_limit_usd: audit_limit(),
             stop_nudge: true,
             reversibility: true,
+            build_root: None,
             holdout_days: holdout_days(),
             learn: LearnConfig::default(),
             packs: BTreeMap::new(),
@@ -280,6 +287,17 @@ impl JudgeConfig {
             anyhow::bail!(
                 "judge.connect_secs must be at least 1, and judge.total_secs at least connect_secs"
             );
+        }
+        if let Some(root) = &self.build_root {
+            use std::path::{Component, Path};
+            let plain = |c: &Component| matches!(c, Component::RootDir | Component::Normal(_));
+            let p = Path::new(root);
+            if !p.is_absolute() || !p.components().all(|c| plain(&c)) || p.components().count() < 3
+            {
+                anyhow::bail!(
+                    "judge.build_root must be an absolute path at least two directories deep, with no `..`"
+                );
+            }
         }
         let limit = self.limit_usd_per_day;
         if !limit.is_finite() || limit < 0.0 {

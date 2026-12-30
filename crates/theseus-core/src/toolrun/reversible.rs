@@ -63,6 +63,7 @@ use theseus_tools::{Backend, Plan, Tool};
 use super::batch::Turned;
 use super::holds;
 use super::order::{At, Layer};
+use super::own_builds::{self, Look};
 use super::{ToolRuntime, TurnCtx};
 use crate::judge::undo::{self, UndoVerdict};
 use crate::policy::{Decision, Posture};
@@ -289,6 +290,9 @@ impl ToolRuntime {
         // A self session's own removals are not held (issue 20): a hold is lowered, nothing else.
         let verdict = verdict
             .map(|v| crate::rsi::own_removals::lowered(self, tc.session_id, tool, plan, input, v));
+        // Nor is the removal of a build folder of Theseus's own that nothing uses: looked at here, after the answer.
+        let (verdict, build) =
+            own_builds::lowered(self, tc.session_id, tool, plan, input, verdict).await;
         // Point one, and the owner's override of it (theseus-p5kln). A hold
         // nobody overrode is the hold it always was: the call does not run,
         // the model re-plans it, and no card is made. An override admits
@@ -314,6 +318,9 @@ impl ToolRuntime {
                 // The file is another session's, still at work: the refusal names it (issue 150).
                 if let Some(other) = &at_work {
                     hold.why = format!("{} {}", hold.why, other.words());
+                }
+                if let Look::Kept(why) = &build {
+                    hold.why = format!("{} {why}", hold.why);
                 }
                 return Err(Blocked::Held(hold));
             }
@@ -352,7 +359,7 @@ impl ToolRuntime {
                 d
             }
         };
-        Ok((decision, bound))
+        Ok((own_builds::told(decision, &build), bound))
     }
 
     /// 0d itself: `undo.v1` asked once about this planned call. `None` is
