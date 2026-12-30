@@ -43,6 +43,7 @@ use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub(crate) mod check;
 pub(crate) mod classify;
+pub(crate) mod loan;
 pub(crate) mod once;
 pub(crate) mod request;
 mod service;
@@ -54,6 +55,10 @@ mod tests_once;
 mod tests_once_exits;
 #[cfg(test)]
 mod tests_once_handover;
+#[cfg(test)]
+mod tests_once_loan;
+#[cfg(test)]
+mod tests_once_output;
 #[cfg(test)]
 mod tests_once_owner;
 #[cfg(test)]
@@ -73,6 +78,12 @@ pub(crate) mod used;
 pub use check::Checked;
 
 pub const USE: &str = "vault.use";
+
+/// Whether the board's `name` is a value the vault gave one run or one request, held since or read
+/// again at this start.
+pub(crate) fn lent_name(name: &str) -> bool {
+    name.starts_with(crate::broker::ONCE_HANDLE) || name.starts_with(used::HANDLE)
+}
 /// The longest a secret's name may be.
 const MAX_NAME: usize = 48;
 

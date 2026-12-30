@@ -226,13 +226,13 @@ async fn a_notice_with_its_own_closed_line_says_it_without_a_press() {
     let r = rig("", None, vec![]).await;
     let mut body = fyi("the words behind it");
     body["closed"] = json!(format!(
-        "a key was lent for one run:\n\"{VALUE}\", to call.sh"
+        "a key was made ready for one run:\n\"{VALUE}\", for call.sh"
     ));
     let post = stage(&r, body);
     let m = folded(&r, ANA_DM, &post).await;
     let (head, rest) = (
-        "-# ℹ️ FYI: a key was lent for one run: \"",
-        "\", to call.sh",
+        "-# ℹ️ FYI: a key was made ready for one run: \"",
+        "\", for call.sh",
     );
     assert!(
         m.content.starts_with(head) && m.content.ends_with(rest) && !m.content.contains('\n'),

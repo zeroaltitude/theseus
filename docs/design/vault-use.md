@@ -92,7 +92,7 @@ second proof, nothing written to the settings, no restart. The model makes two c
    the requests the model is sent, the Discord courier's and the push line's text, whatever record holds it (a read of a
    running job, an earlier step's output, a capped output's kept file, a result taken after a restart). It is the item's
    **current** value that is masked after a restart: a value the item held before it was changed in the vault is not
-   known to Theseus. The record keeps what the job wrote, as for every configured secret a program prints. An item unread
+   known to Theseus. A lent run's own output is cleaned before it is kept at all (step 8). An item unread
    at the bound, or whose read failed, is named in one warning, and the start goes on without waiting for it; it is tried
    again in the background (three more times a minute apart, then once five minutes later) and held the moment a try
    succeeds. A record of the items that cannot be read is not an empty list: the start holds nothing from it, and the run
@@ -102,20 +102,39 @@ second proof, nothing written to the settings, no restart. The model makes two c
    the call sets, never by a shell, an interpreter or a wrapper around it. A run that does not take it leaves it for the
    next. It ends when a run takes it; when its turn ends, unless a run of that program's file waits on the owner's answer
    (the continuation his answer begins may still take it); and when any later occasion begins in that session (a message,
-   a wake, a task's report, a job that ended), before any call that occasion resumes runs. A run in the background is not given it, and its `secret.withheld` row says
+   a wake, a task's report, a job that ended), before any call that occasion resumes runs. **The turn that asks is noted
+   before the vault is read** (`Broker::once_ask`), and whatever ends its grants ends that too, under one lock: a vault that
+   answers after its turn is over makes nothing ready, and the call says so. A run in the background is not given it, and its `secret.withheld` row says
    why.
    **The last look is at the spawn itself** (`once::hand_over`), under the session's door that `proc.sudo`'s launch holds
    (`toolrun/waits/inbound.rs`): the wall once more, with another participant's input counted from the moment it reaches the
    daemon. A no takes the key back; the run goes on without it, and its row says why.
-8. **What a completed run printed is also replaced by the scrubber's marker in its stored result** (`Broker::scrub_once`).
+8. **What the run printed is cleaned before any of it is stored or read** (`toolrun/loaned.rs`): its result, a batch's
+   earlier step, a running job's tail (`job.read`, `job.wait`, the work board's peek and last line) and a cut result's kept
+   file. The value is found as it is, in the encodings the exits know, as a shell writes it (`set -x`, `printf %q`,
+   `export -p`), and by each of its lines of 8 characters or more (`scrub/lent.rs`). A program that changes the value some
+   other way before it prints it is not caught, here or at the exits. A running job shows whole lines only, up to a key it
+   has begun to print, and is not followed live (`action.output` says so once). A cut result's kept file holds the last 4 MiB,
+   what the result was read from. The spool's own file is what the program wrote, 0600, and goes with the result.
+   A record by the run's id says it was lent a key (`loan.rs`, `vault.loan.<call>`: the variable, the reference, and two
+   bytes of a salted digest of the value), so a daemon that restarted while the job ran cleans its output with the item read
+   again, and **shows none of it when the item cannot be read or its value is another now**: the result then says how the run
+   ended and why its output is not there.
 9. **The owner is told, and a row is kept, before the key can be used.** One FYI note, with Theseus's reason in its own words,
    the item, the field and the vault as the vault listed them, the program's file name, the variable, the conversation or task, and, when so, that
    the conversation had read text from outside or is flagged. With it, in one frame, a `vault.lent` row (`state: ready`). At the
    spawn a second row (`state: handed`): the item, the program, its arguments, the variable, the reason and the run's
-   `correlation_id`. **A row that cannot be written gives no key.** How the run ended is the run's own row, `action.succeeded`,
+   `correlation_id`. **A row that cannot be written gives no key.** A
+   write is answered before the disk has it, so the spawn waits until the second row is on disk (`Store::durable`), and with
+   it the note and the first row, which came before; **if that fails the program is not started.** How the run ended is the run's own row, `action.succeeded`,
    `action.failed` or `action.outcome_unknown`, by that `correlation_id`; `secret.granted` is written as for any grant. No row
-   and no note holds the value, nor does a reason or an argument that repeats it. Written is not delivered: Discord may be away, and then the note waits in the outbox. Where
-   notes fold, its closed line says that a key was lent, the item and the program (`outbox::CLOSED_KEY`). No Undo.
+   and no note holds the value, though the reason, an argument, the working directory or the program's own name repeats it:
+   each string is masked as it came, before it is folded, quoted or cut, in the notice of the call and the job's row too. The form's own
+   notice is written before the vault is read, so its reason and its program are left to the row `ready`. The
+   program runs with its arguments as they were given, and the call itself stays in the conversation's record as it was made.
+   The note goes to his DM and nowhere else (`outbox::DM_ALONE_KEY`): with no DM that takes approvals it is refused, not
+   posted in the conversation's channel. Written is not delivered: Discord may be away, and then the note waits in the outbox. Where
+   notes fold, its closed line says that a key was made ready, the item and the program (`outbox::CLOSED_KEY`). No Undo.
 
 ### Reading is never asked for
 

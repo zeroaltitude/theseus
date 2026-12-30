@@ -9,7 +9,10 @@
 //! instead.
 
 use std::io::{BufRead, BufReader, Read, Seek};
+#[cfg(test)]
 use std::path::Path;
+
+use super::job::Tail;
 
 /// The most of a job's output a peek reads for its last lines.
 pub const TAIL_BYTES: u64 = 64 * 1024;
@@ -36,7 +39,9 @@ pub struct Peek {
 
 /// The last `lines` lines of the job output at `path`, which its wrapper
 /// writes while the job runs (`Spool::result_path`), capped at
-/// `output_max_bytes`. A file not there yet is an empty peek.
+/// `output_max_bytes`. A file not there yet is an empty peek. The daemon reads
+/// a job's through `Loaned::peek`, which keeps a key it was lent out of it.
+#[cfg(test)]
 pub fn peek(path: &Path, lines: u64, output_max_bytes: u64) -> Peek {
     std::fs::File::open(path)
         .and_then(|f| peek_from(f, lines, output_max_bytes))
@@ -53,16 +58,15 @@ pub struct Newest {
     pub bytes: u64,
 }
 
-/// A stat and at most `TAIL_BYTES` read, by seek: the size of the job output
-/// at `path` and its last `lines` lines. A file not there yet is none.
-pub fn newest(path: &Path, lines: u64) -> Option<Newest> {
-    let f = std::fs::File::open(path).ok()?;
-    newest_from(f, lines).ok()
+/// [`newest_of`] over any reader that seeks.
+#[cfg(test)]
+pub(super) fn newest_from<R: Read + Seek>(mut r: R, lines: u64) -> std::io::Result<Newest> {
+    Ok(newest_of(super::job::read_tail(&mut r, TAIL_BYTES)?, lines))
 }
 
-/// `newest` over any reader that seeks.
-pub(super) fn newest_from<R: Read + Seek>(mut r: R, lines: u64) -> std::io::Result<Newest> {
-    let tail = super::job::read_tail(&mut r, TAIL_BYTES)?;
+/// The size of a job's output and its last `lines` lines, of the at most
+/// `TAIL_BYTES` read from its end.
+pub(super) fn newest_of(tail: Tail, lines: u64) -> Newest {
     let mut text = tail.text.as_str();
     // A tail cut from a longer output starts inside a line: that part goes.
     if tail.unread > 0 {
@@ -70,19 +74,20 @@ pub(super) fn newest_from<R: Read + Seek>(mut r: R, lines: u64) -> std::io::Resu
     }
     let all: Vec<&str> = text.lines().collect();
     let keep = all.len().saturating_sub(lines as usize);
-    Ok(Newest {
+    Newest {
         text: all[keep..].join("\n"),
         bytes: tail.total,
-    })
+    }
 }
 
 /// The bytes a last-line sample reads from the end of the output.
-const LAST_LINE_BYTES: u64 = 4096;
+pub(super) const LAST_LINE_BYTES: u64 = 4096;
 
 /// The last line a job has printed, for its work view (theseus-e1hu4): one
 /// stat and at most `LAST_LINE_BYTES` read. A progress bar's rewrites (`\r`)
 /// show the last one; control characters are dropped. None while it has
 /// printed nothing.
+#[cfg(test)]
 pub fn last_line(path: &Path) -> Option<String> {
     let f = std::fs::File::open(path).ok()?;
     last_line_from(f).ok().flatten()
@@ -117,8 +122,7 @@ fn plain(l: &str) -> String {
 /// is a line the job is still writing, and a sample taken mid-write would
 /// show half of it (`ch` of `chatty 41 …`, theseus-s8jod), so it is left for
 /// the next sample. A file with no terminated line yet has no last line.
-pub(super) fn last_line_from<R: Read + Seek>(mut r: R) -> std::io::Result<Option<String>> {
-    let tail = super::job::read_tail(&mut r, LAST_LINE_BYTES)?;
+pub(super) fn last_line_of(tail: &Tail) -> Option<String> {
     let whole = tail
         .text
         .rfind(['\n', '\r'])
@@ -129,16 +133,36 @@ pub(super) fn last_line_from<R: Read + Seek>(mut r: R) -> std::io::Result<Option
         .map(|l| l.rsplit('\r').find(|p| !p.trim().is_empty()).unwrap_or(""))
         .map(plain)
         .find(|l| !l.trim().is_empty());
-    Ok(line.map(|l| l.trim().to_string()))
+    line.map(|l| l.trim().to_string())
+}
+
+/// [`last_line_of`] over any reader that seeks.
+#[cfg(test)]
+pub(super) fn last_line_from<R: Read + Seek>(mut r: R) -> std::io::Result<Option<String>> {
+    Ok(last_line_of(&super::job::read_tail(
+        &mut r,
+        LAST_LINE_BYTES,
+    )?))
 }
 
 /// `peek` over any reader that seeks.
+#[cfg(test)]
 pub(super) fn peek_from<R: Read + Seek>(
     mut r: R,
     lines: u64,
     output_max_bytes: u64,
 ) -> std::io::Result<Peek> {
     let tail = super::job::read_tail(&mut r, TAIL_BYTES)?;
+    shown(tail, r, lines, output_max_bytes)
+}
+
+/// The peek of the output `r`, whose end was read as `tail`.
+pub(super) fn shown<R: Read + Seek>(
+    tail: Tail,
+    mut r: R,
+    lines: u64,
+    output_max_bytes: u64,
+) -> std::io::Result<Peek> {
     let bytes = tail.total;
     // A tail cut from a longer output starts inside a line: that part goes.
     let mut text = tail.text.as_str();

@@ -15,8 +15,11 @@
 //!   only at its spawn, after the caller's last look (`vault_use::once::hand_over`).
 //! - A run that takes one is launched as the very path matched here (`ForJob::launch`), so the
 //!   kernel does not search the PATH again and pass over a file this process may not execute.
-//! - What a run given a value printed is scrubbed of it before its result is kept
-//!   ([`Broker::scrub_once`]), so the stored result holds the scrubber's marker after a restart.
+//! - A run form that still reads the vault has its place here from before it began to read
+//!   ([`Broker::once_ask`]). What ends a grant ends that place too, under one lock, and a grant is
+//!   given only in a place that stands: a read that outlasts its turn gives a later one nothing.
+//! - What a run given a value printed is cleaned of it before any of it is kept or read
+//!   ([`Broker::lent_to`], `toolrun::loaned`).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,7 +29,8 @@ use serde_json::{json, Value};
 
 use super::{resolve, resolved, Broker, ForJob, Grant};
 use crate::policy::Posture;
-use crate::secrets::Secret;
+use crate::scrub::lent::Lent;
+use crate::secrets::{Secret, SecretState};
 
 /// The board's name of a run form's value: its call's id after this.
 pub const HANDLE: &str = "vault-use:";
@@ -39,13 +43,110 @@ pub struct OnceGrant {
     pub turn: String,
     /// The program's file, canonical.
     pub file: PathBuf,
+    /// The program's name as its rows and lines say it: never with the value in it.
+    pub shown: String,
     pub variable: String,
     /// The value's name on the board.
     pub handle: String,
-    /// The vault, the item and the field, as the vault listed them.
+    /// The vault, the item and the field, as its rows say them.
     pub vault: [String; 3],
+    /// The reference it was read by, which finds the value again after a restart.
+    pub reference: String,
     /// Why it was read, as its rows say it.
     pub reason: String,
+}
+
+/// A run form that reads the vault now, for one turn and one program's file.
+#[derive(Debug)]
+struct Asking {
+    id: u64,
+    session: String,
+    turn: String,
+    file: PathBuf,
+}
+
+/// The place of a run form that reads the vault ([`Broker::once_ask`]), let go of when dropped.
+pub struct OnceAsk<'a> {
+    broker: &'a Broker,
+    id: u64,
+}
+
+impl OnceAsk<'_> {
+    /// Whether nothing has ended it: the turn that asked still stands.
+    pub fn stands(&self) -> bool {
+        self.broker.once.live.lock().unwrap().asks(self.id)
+    }
+
+    /// Hold `value` on the board under the grant's handle, and give the grant to the next run of its
+    /// program in its turn: when the place still stands, looked at and given under the lock that
+    /// every end of it takes. False when it does not, and then nothing is held and nothing given.
+    #[must_use]
+    pub fn grant(self, g: OnceGrant, value: Secret) -> bool {
+        let once = &self.broker.once;
+        let mut live = once.live.lock().unwrap();
+        if !live.asks(self.id) {
+            return false;
+        }
+        self.broker.board.hold(&g.handle, value);
+        let named = Named {
+            vault: g.vault.clone(),
+            reference: g.reference.clone(),
+            reason: g.reason.clone(),
+        };
+        once.names.lock().unwrap().insert(g.handle.clone(), named);
+        live.grants.retain(|o| {
+            o.session != g.session
+                || (o.turn == g.turn && !(o.file == g.file && o.variable == g.variable))
+        });
+        live.grants.push(g);
+        true
+    }
+}
+
+impl Drop for OnceAsk<'_> {
+    fn drop(&mut self) {
+        let mut live = self.broker.once.live.lock().unwrap();
+        live.asking.retain(|a| a.id != self.id);
+    }
+}
+
+/// What is live: the grants no run has taken, and the run forms that still read.
+#[derive(Debug, Default)]
+struct Live {
+    grants: Vec<OnceGrant>,
+    asking: Vec<Asking>,
+    /// The number of the last run form.
+    last: u64,
+}
+
+impl Live {
+    fn asks(&self, id: u64) -> bool {
+        self.asking.iter().any(|a| a.id == id)
+    }
+
+    /// End, of `session`, every grant and every run form that `keep` (its turn, its file) says no to.
+    fn keep(&mut self, session: &str, keep: impl Fn(&str, &Path) -> bool) {
+        self.grants
+            .retain(|o| o.session != session || keep(&o.turn, &o.file));
+        self.asking
+            .retain(|a| a.session != session || keep(&a.turn, &a.file));
+    }
+}
+
+/// What is known of a handle: the vault, the item and the field, the reference, and why it was read.
+#[derive(Debug)]
+struct Named {
+    vault: [String; 3],
+    reference: String,
+    reason: String,
+}
+
+/// A value a job was given: its variable, the reference it was read by, and the value, when the
+/// board still holds it.
+pub struct GivenValue {
+    pub variable: String,
+    pub reference: String,
+    pub value: Option<Secret>,
 }
 
 impl OnceGrant {
@@ -59,7 +160,7 @@ impl OnceGrant {
 
     fn grant(&self) -> Grant {
         Grant {
-            to: self.program(),
+            to: self.shown.clone(),
             variable: Some(self.variable.clone()),
             secret: self.handle.clone(),
         }
@@ -120,8 +221,7 @@ fn matched(
             format!(
                 "{} got no {}: it is run by `{first}`, not by its own argv, and a program \
                  that runs others would hand the variable to each of them",
-                o.program(),
-                o.variable
+                o.shown, o.variable
             )
         }))
 }
@@ -129,29 +229,32 @@ fn matched(
 /// The broker's one-run grants: the live ones, what each job was given, and each handle's names.
 #[derive(Debug, Default)]
 pub(super) struct Table {
-    live: Mutex<Vec<OnceGrant>>,
+    live: Mutex<Live>,
     /// Each job given a value, by its correlation id: the variable and its handle.
     given: Mutex<BTreeMap<String, Vec<(String, String)>>>,
-    /// Each handle's vault, item and field, and why it was read.
-    names: Mutex<BTreeMap<String, ([String; 3], String)>>,
+    names: Mutex<BTreeMap<String, Named>>,
 }
 
 impl Broker {
-    /// Hold `value` on the board under the grant's handle, and give the grant to the next run of
-    /// its program in its turn. A later turn of the session ends what an earlier one left.
-    pub fn grant_once(&self, g: OnceGrant, value: Secret) {
-        self.board.hold(&g.handle, value);
-        self.once
-            .names
-            .lock()
-            .unwrap()
-            .insert(g.handle.clone(), (g.vault.clone(), g.reason.clone()));
+    /// A run form of `turn` of `session` begins to read the vault for the program `file`: its place,
+    /// which whatever ends that turn's grants ends too.
+    pub fn once_ask(&self, session: &str, turn: &str, file: &Path) -> OnceAsk<'_> {
         let mut live = self.once.live.lock().unwrap();
-        live.retain(|o| {
-            o.session != g.session
-                || (o.turn == g.turn && !(o.file == g.file && o.variable == g.variable))
+        live.last += 1;
+        let id = live.last;
+        live.asking.push(Asking {
+            id,
+            session: session.into(),
+            turn: turn.into(),
+            file: file.into(),
         });
-        live.push(g);
+        OnceAsk { broker: self, id }
+    }
+
+    /// A grant with no read before it.
+    #[cfg(test)]
+    pub fn grant_once(&self, g: OnceGrant, value: Secret) {
+        assert!(self.once_ask(&g.session, &g.turn, &g.file).grant(g, value));
     }
 
     /// Hold `value` on the board under `handle`, as a run form's is: from now every exit masks it
@@ -166,33 +269,23 @@ impl Broker {
         resolve(program, self.path.as_deref(), cwd, true)
     }
 
-    /// Whether `session` has a live one-run grant.
+    /// Whether `session` has a live one-run grant, or a run form that still reads.
     pub fn has_once(&self, session: &str) -> bool {
-        self.once
-            .live
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|o| o.session == session)
+        let live = self.once.live.lock().unwrap();
+        live.grants.iter().any(|o| o.session == session)
+            || live.asking.iter().any(|a| a.session == session)
     }
 
     /// End every one-run grant of `session`.
     pub fn once_end(&self, session: &str) {
-        self.once
-            .live
-            .lock()
-            .unwrap()
-            .retain(|o| o.session != session);
+        self.once.live.lock().unwrap().keep(session, |_, _| false);
     }
 
     /// Keep only the one-run grants of `session` whose program's file is one of `files`: the runs
     /// that wait on the owner's answer as its turn ends.
     pub fn once_keep_only(&self, session: &str, files: &[PathBuf]) {
-        self.once
-            .live
-            .lock()
-            .unwrap()
-            .retain(|o| o.session != session || files.contains(&o.file));
+        let mut live = self.once.live.lock().unwrap();
+        live.keep(session, |_, file| files.iter().any(|f| f == file));
     }
 
     /// The file a run of `program` in `cwd` with the job's PATH `job_path` runs, as the spawn's
@@ -212,7 +305,7 @@ impl Broker {
             .live
             .lock()
             .unwrap()
-            .retain(|o| o.session != session || o.turn == turn);
+            .keep(session, |t, _| t == turn);
     }
 
     /// The live grants of `turn` of `session` that a run of `argv` takes, taken: found and removed
@@ -226,11 +319,12 @@ impl Broker {
     ) -> Result<Taken, Option<String>> {
         let mut live = self.once.live.lock().unwrap();
         let mine: Vec<&OnceGrant> = live
+            .grants
             .iter()
             .filter(|o| o.session == session && o.turn == turn)
             .collect();
         let taken = matched(&mine, argv, cwd, job_path)?;
-        live.retain(|o| {
+        live.grants.retain(|o| {
             !taken
                 .grants
                 .iter()
@@ -249,7 +343,9 @@ impl Broker {
         job_path: Option<&str>,
     ) -> Vec<OnceGrant> {
         let live = self.once.live.lock().unwrap();
-        let mine: Vec<&OnceGrant> = live.iter().filter(|o| o.session == session).collect();
+        let mine: Vec<&OnceGrant> = (live.grants.iter())
+            .filter(|o| o.session == session)
+            .collect();
         if mine.is_empty() {
             return Vec::new();
         }
@@ -331,7 +427,7 @@ impl Broker {
                     if argv.first().is_some_and(|a| !a.contains('/')) {
                         out.launch = Some(taken.launch.clone());
                     }
-                    out.git_pinned |= matches!(grant.to.as_str(), "git" | "gh");
+                    out.git_pinned |= matches!(o.program().as_str(), "git" | "gh");
                     out.granted.push(grant);
                 }
             }
@@ -342,13 +438,13 @@ impl Broker {
     /// and field it was read from. None for any other grant.
     pub fn once_row(&self, g: &Grant) -> Option<Value> {
         let names = self.once.names.lock().unwrap();
-        let ([vault, item, field], _) = names.get(&g.secret)?;
+        let [vault, item, field] = &names.get(&g.secret)?.vault;
         Some(json!({"once": true, "vault": {"vault": vault, "item": item, "field": field}}))
     }
 
     /// Why the one-run value under `handle` was read, as its call said it.
     pub fn once_reason(&self, handle: &str) -> Option<String> {
-        Some(self.once.names.lock().unwrap().get(handle)?.1.clone())
+        Some(self.once.names.lock().unwrap().get(handle)?.reason.clone())
     }
 
     /// Count what a spawn gave from one-run grants.
@@ -358,27 +454,43 @@ impl Broker {
         }
     }
 
-    /// `text`, a job's output, with each value a one-run grant gave the job `correlation_id`
-    /// replaced by the scrubber's marker (named by its variable). Any other job's as it is.
-    pub fn scrub_once(&self, correlation_id: &str, text: String) -> String {
-        let given = self
-            .once
-            .given
-            .lock()
-            .unwrap()
-            .get(correlation_id)
-            .cloned()
-            .unwrap_or_default();
-        let values: Vec<(String, String)> = given
+    /// The values one-run grants gave the job `correlation_id` in this process, in the order given;
+    /// none for a job that took none, or that an earlier process started.
+    pub fn lent_to(&self, correlation_id: &str) -> Vec<GivenValue> {
+        let given = self.once.given.lock().unwrap();
+        let given = given.get(correlation_id).cloned().unwrap_or_default();
+        let names = self.once.names.lock().unwrap();
+        given
+            .into_iter()
+            .map(|(variable, handle)| GivenValue {
+                variable,
+                reference: names
+                    .get(&handle)
+                    .map_or(String::new(), |n| n.reference.clone()),
+                value: self.board.get(&handle),
+            })
+            .collect()
+    }
+
+    /// Every value the vault gave one run or one request that the board holds, to keep it out of the
+    /// words of a record; none when it holds none.
+    pub fn lent(&self) -> Option<Lent> {
+        let states = self.board.states();
+        let values: Vec<(String, String)> = states
             .iter()
-            .filter_map(|(var, handle)| {
-                Some((self.board.get(handle)?.expose().to_string(), var.clone()))
+            .filter(|(name, _)| crate::config_change::vault_use::lent_name(name))
+            .filter_map(|(name, s)| match s {
+                SecretState::Ready(v) => Some((v.expose().to_string(), name.clone())),
+                _ => None,
             })
             .collect();
-        if values.is_empty() {
-            return text;
-        }
-        crate::scrub::Scrubber::with_values(values).scrub(&text).0
+        drop(states);
+        (!values.is_empty()).then(|| Lent::new(values))
+    }
+
+    /// The value on the board under `name`, a remembered item's.
+    pub(crate) fn held(&self, name: &str) -> Option<Secret> {
+        self.board.get(name)
     }
 }
 

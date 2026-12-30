@@ -14,12 +14,16 @@
 //!   canonical file. What it does with the variable is the program's own.
 //! - **The item** is found and read as the card form's is (`check.rs`), and the value is kept,
 //!   not read twice.
+//! - **The turn** that asks is noted before the vault is read, and the key is made ready only while
+//!   that turn still stands (`Broker::once_ask`): a slow vault gives a later turn nothing.
 //! - **The value** is held on the board from the moment it is read, so every exit masks it, and
 //!   the broker gives it to the next run of that file in this turn by its own argv
-//!   (`broker/once.rs`). The run's stored result is scrubbed of it.
+//!   (`broker/once.rs`). What Theseus writes down of the run is cleaned of it: its output
+//!   (`toolrun::loaned`), and its rows and notes, each string before it is folded, quoted or cut.
 //! - **The owner is told**, and **a row is kept** (`vault.lent`), before the value can be used: one
 //!   when it is made ready, in the frame of the note, and one before the program starts. A row that
-//!   cannot be written gives no key. How the run ended is its own row, `action.*`, by the same
+//!   cannot be written gives no key, and a program is started with one only once both rows and the
+//!   note are on disk (`Store::durable`). How the run ended is its own row, `action.*`, by the same
 //!   `correlation_id`.
 
 use std::path::PathBuf;
@@ -31,11 +35,11 @@ use theseus_tools::parse;
 
 use super::check::{self, Read};
 use super::service::{self, Service};
-use super::USE;
+use super::{loan, USE};
 use crate::broker::{ForJob, OnceGrant};
 use crate::config_change::wall;
 use crate::node::{Body, Origin};
-use crate::scrub::Scrubber;
+use crate::scrub::lent::Lent;
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
 /// The hold's words when the owner's own message did not begin the turn.
@@ -47,6 +51,20 @@ pub const NOT_NOW: &str = "another participant's message reached this conversati
      longer the owner's own";
 /// [`NOT_NOW`], for the row.
 pub const NO_ROW: &str = "its use could not be written on the ledger";
+
+/// Why a run that was to be given a key does not start: the rows that tell of it may not be on disk.
+pub const NOT_ON_DISK: &str =
+    "the job was not started: Theseus could not make sure that the record \
+     of the key it was to be given is on disk";
+
+/// The answer when the turn that asked was over before the vault had answered.
+pub const MOVED_ON: &str =
+    "the conversation moved on while the vault was read, so the key was not \
+     made ready: nothing was given. Call this again if the key is still wanted";
+
+/// The answer for a variable's name that holds the value itself.
+pub const NAMED: &str = "`run.variable` holds the field's own value: choose another name for the \
+     variable the program reads";
 
 /// The answer when the owner's note, and the row with it, could not be written.
 pub const UNTOLD: &str = "the owner could not be told that the key would be used, so it was not \
@@ -91,6 +109,23 @@ struct Run {
 /// Whether a call is the run form.
 pub(crate) fn is_run(input: &Value) -> bool {
     input.get("run").is_some()
+}
+
+/// What stands in the notice of a run form's call for the words that may repeat the value.
+const BY_ITS_ROW: &str = "(see this call's vault.lent row)";
+
+/// The input of a run form's call as its notice and its row say it. They are written before the vault
+/// is read, when no one can tell the value in the model's own words: so its reason and its program are
+/// left to the row `ready`, which is written after and masked. Any other call's input is as it is.
+pub(crate) fn unread(tool: &str, input: &mut Value) {
+    if tool != USE || !is_run(input) {
+        return;
+    }
+    for at in ["/reason", "/run/program"] {
+        if let Some(v @ Value::String(_)) = input.pointer_mut(at) {
+            *v = BY_ITS_ROW.into();
+        }
+    }
 }
 
 /// The run form's plan: what it gives to which program.
@@ -306,6 +341,22 @@ pub(super) fn approved_since(
     !read && flag.is_none_or(|f| f <= at)
 }
 
+/// The occasion the turn `tc` acts in ([`turn_of`]), or none when a later message has begun another
+/// turn already: a call whose own task was slow to start is not that turn's.
+fn occasion(tc: &TurnCtx<'_>) -> Option<String> {
+    let nodes = tc.store.session_nodes(tc.session_id).ok()?;
+    let mine = nodes
+        .iter()
+        .rposition(|(_, n)| n.turn_id.as_deref() == Some(tc.turn_id));
+    let passed = mine.is_some_and(|i| {
+        nodes[i + 1..].iter().any(|(_, n)| {
+            matches!(n.body, Body::UserMessage { .. })
+                && n.turn_id.as_deref().is_some_and(|t| t != tc.turn_id)
+        })
+    });
+    (!passed).then(|| turn_of(tc))
+}
+
 /// A variable's name: letters, digits and `_`, not starting with a digit, as the settings take a
 /// program's.
 fn valid_variable(v: &str) -> bool {
@@ -379,6 +430,10 @@ pub(super) async fn run(
                 .into(),
         );
     };
+    // Whose key this will be, before the first wait: what ends this turn's grants from here on ends
+    // this too, and the vault may answer after it.
+    let turn = occasion(tc).ok_or(MOVED_ON)?;
+    let ask = rt.broker.once_ask(tc.session_id, &turn, &file);
     let read = check::reading(
         &reader,
         &i.vault,
@@ -395,53 +450,56 @@ pub(super) async fn run(
     if !crate::scrub::protectable(read.value.expose()) {
         return Err(SHORT.into());
     }
-    // Remembered by name before the value can reach a program, so every start masks it again.
-    super::used::remember(tc.store, &read.checked)?;
     let Read { checked, value, .. } = read;
-    let program = file
-        .file_name()
-        .and_then(|f| f.to_str())
-        .unwrap_or_default()
-        .to_string();
+    // Each string is masked as it came, before anything folds, quotes or cuts it.
+    let mask = Lent::new(vec![(value.expose().to_string(), variable.clone())]);
+    if mask.is_in(&variable) {
+        return Err(NAMED.into());
+    }
+    if !ask.stands() || turn_of(tc) != turn {
+        return Err(MOVED_ON.into());
+    }
+    // Remembered by name before the value can reach a program, so every start masks it again.
+    super::used::remember(tc.store, &checked)?;
+    let program = file.file_name().and_then(|f| f.to_str());
+    let program = mask.clean(program.unwrap_or_default());
+    let shown_file = mask.clean(&file.display().to_string());
     let handle = format!("{}{correlation_id}", crate::broker::ONCE_HANDLE);
-    // A reason that holds the value says it nowhere.
-    let mask = Scrubber::with_values(vec![(value.expose().to_string(), variable.clone())]);
-    let reason = mask.scrub(&reason).0;
-    let names = [
-        checked.vault.clone(),
-        checked.item.clone(),
-        checked.field.clone(),
-    ];
+    let reason = crate::config_change::card::reason_line(&mask.clean(&i.reason));
+    let names = [&checked.vault, &checked.item, &checked.field].map(|n| mask.clean(n));
     let ready = json!({"state": "ready", "form": correlation_id, "program": program,
-        "file": file, "variable": variable, "reason": reason,
+        "file": shown_file, "variable": variable, "reason": reason,
         "vault": {"vault": names[0], "item": names[1], "field": names[2]}});
     // The note stands in the card's place: written before the key can be used, or no key.
     let what = Told {
-        checked: &checked,
+        names: &names,
         program: &program,
         variable: &variable,
         reason: &reason,
+        mask: &mask,
     };
     tell(tc, &what, &service, ready)?;
-    rt.broker.grant_once(
-        OnceGrant {
-            session: tc.session_id.into(),
-            turn: turn_of(tc),
-            file: file.clone(),
-            variable: variable.clone(),
-            handle,
-            vault: names,
-            reason,
-        },
-        value,
-    );
+    let grant = OnceGrant {
+        session: tc.session_id.into(),
+        turn,
+        file,
+        shown: program.clone(),
+        variable: variable.clone(),
+        handle,
+        vault: names,
+        reference: checked.reference,
+        reason,
+    };
+    if !ask.grant(grant, value) {
+        return Err(MOVED_ON.into());
+    }
+    let named = mask.clean(i.run.program.trim());
     Ok((
         format!(
             "{variable} is ready for one run of {program} in this turn: run it by its own argv, \
-             as [\"{}\", …], with no `env` and not in the background ({}). The value is not \
+             as [\"{}\", …], with no `env` and not in the background ({shown_file}). The value is not \
              shown and never passes through you; nothing was written to the settings.",
-            crate::secrets::look::clean(i.run.program.trim()),
-            file.display()
+            crate::secrets::look::clean(&named),
         ),
         json!({"once": true, "program": program, "variable": variable}),
     ))
@@ -449,24 +507,24 @@ pub(super) async fn run(
 
 /// At the spawn of the job `correlation_id`, under its session's door (`waits::inbound`): the wall
 /// once more, with the `others` inputs of another participant's that are in flight, then a row of
-/// each key `once` holds, written before the program starts. A no, or a row that cannot be
-/// written, gives none of them, and the run goes on without.
+/// each key `once` holds and the record of what the job was lent (`loan.rs`), written before the
+/// program starts. A no, or a row that cannot be written, gives none of them, and the run goes on
+/// without. An error is why the job may not start at all: what was written, and the note and the row
+/// before it, may not be on disk.
 pub(crate) fn hand_over(
     rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     (correlation_id, argv): (&str, &[String]),
     others: usize,
     once: &mut ForJob,
-) {
+) -> Result<(), String> {
     if wall::read_refusal(rt, tc, others).is_some() {
-        return once.withhold_all(NOT_NOW);
+        once.withhold_all(NOT_NOW);
+        return Ok(());
     }
-    let values = once
-        .env
-        .iter()
-        .map(|(var, v)| (v.expose().to_string(), var.clone()));
-    let mask = Scrubber::with_values(values.collect());
-    let args: Vec<String> = argv.iter().skip(1).map(|a| mask.scrub(a).0).collect();
+    // Every value lent, not this run's alone: another's may stand in its arguments.
+    let lent = rt.broker.lent().unwrap_or_else(|| Lent::new(Vec::new()));
+    let args: Vec<String> = argv.iter().skip(1).map(|a| lent.clean(a)).collect();
     let rows: anyhow::Result<Vec<_>> = (once.granted.iter())
         .map(|g| {
             let form = g.secret.strip_prefix(crate::broker::ONCE_HANDLE);
@@ -481,21 +539,41 @@ pub(crate) fn hand_over(
             tc.ledger_record(theseus_protocol::LedgerKind::VaultLent, row)
         })
         .collect();
-    match rows.and_then(|r| tc.store.append(&r)) {
-        Ok(_) => rt.broker.once_counted(&once.granted),
+    let written = rows.and_then(|mut r| {
+        r.push(loan::record(
+            correlation_id,
+            &rt.broker.lent_to(correlation_id),
+        )?);
+        tc.store.append(&r)
+    });
+    let written = match written {
+        Ok(positions) => positions,
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "a key's use was not written: not given");
             once.withhold_all(NO_ROW);
+            return Ok(());
         }
+    };
+    // The answer to a write comes before the disk has it. The last of these on disk is all of them
+    // on disk, and with them the note and the row `ready`, which came before.
+    let last = written.last().copied().unwrap_or_default();
+    if let Err(e) = tc.store.durable(last) {
+        tracing::error!(error = %format!("{e:#}"), "a key's use is not on disk: its run is not started");
+        once.withhold_all(NO_ROW);
+        return Err(NOT_ON_DISK.into());
     }
+    rt.broker.once_counted(&once.granted);
+    Ok(())
 }
 
 /// What the owner is told of.
 struct Told<'a> {
-    checked: &'a super::Checked,
+    /// The vault, the item and the field.
+    names: &'a [String; 3],
     program: &'a str,
     variable: &'a str,
     reason: &'a str,
+    mask: &'a Lent,
 }
 
 /// The owner's one note, and the row `ready` with it, written now: an error is that they were not.
@@ -503,10 +581,11 @@ struct Told<'a> {
 fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> Result<(), String> {
     let clean = crate::secrets::look::clean;
     let Told {
-        checked,
+        names: [vault, item, field],
         program,
         variable,
         reason,
+        mask,
     } = what;
     let own = match service {
         Service::Not => String::new(),
@@ -517,22 +596,27 @@ fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> R
         ),
         Service::Unsure => "This may be a key Theseus itself runs on. ".into(),
     };
-    let (outside, flagged) = crate::config_change::outside_text(tc);
+    let (_, flagged) = crate::config_change::outside_text(tc);
+    // Since his own last message: a line of the harness's own (its clock) after what was read does
+    // not make it unread.
+    let outside = match tc.store.session_nodes(tc.session_id) {
+        Ok(nodes) => outside_since_owners_message(&nodes, &|_| false),
+        Err(_) => true,
+    };
     let read = match (outside, flagged) {
         (_, true) => "This conversation is flagged: something it read may be steering it. ",
         (true, false) => "This conversation had read text from outside. ",
         (false, false) => "",
     };
     let closed = format!(
-        "a key was lent for one run: \"{}\", to {}",
-        clean(&checked.item),
+        "a key was made ready for one run: \"{}\", for {}",
+        clean(item),
         clean(program)
     );
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!(
-            "Theseus made \"{}\" from your vault ready for one run of {program}",
-            checked.item
+            "Theseus made \"{item}\" from your vault ready for one run of {program}"
         ),
         &format!(
             "Its reason: \"{}\". {read}{own}It ends with that run, or with this turn if it does not \
@@ -545,13 +629,12 @@ fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> R
     let note = crate::owner_note::detailed(
         &said,
         &[
-            &format!(
-                "field \"{}\" in the vault \"{}\", given as {variable}",
-                checked.field, checked.vault
-            ),
+            &format!("field \"{field}\" in the vault \"{vault}\", given as {variable}"),
             &format!("{kind} {}", crate::narrative::short(tc.session_id)),
         ],
     );
+    // The words around those strings (a setting's name, among what runs on the key) hold none either.
+    let (note, closed) = (mask.clean(&note), mask.clean(&closed));
     tc.ledger_record(theseus_protocol::LedgerKind::VaultLent, ready)
         .map_err(|e| format!("{e:#}"))
         .and_then(|row| crate::config_change::hold::tell_owner_now(tc, &note, &closed, row))

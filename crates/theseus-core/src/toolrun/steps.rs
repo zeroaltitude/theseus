@@ -30,7 +30,7 @@ use theseus_kernel::{ActionState, Completion, Outcome, Spool};
 use theseus_tools::JobSpec;
 
 use super::behind::NOT_STARTED;
-use super::job::{read_result_file, Job, Launched, Look};
+use super::job::{unlent, Job, Launched, Look, MAX_RESULT_READ};
 use super::{CallOutcome, ResultNode, ToolRuntime, TurnCtx};
 use crate::node::ResultStatus;
 
@@ -130,13 +130,15 @@ impl ToolRuntime {
         let steer = self.job_waits.steers.watch(tc.session_id);
         let mut before = String::new();
         let mut passed: Vec<Value> = Vec::new();
+        // The steps as the answer names them; `specs` is what runs.
+        let said = &self.unlent_steps(specs)[..];
         for (i, spec) in specs.iter().enumerate() {
             // The memory hold is no run of a step: the batch's wait (`bound`)
             // counts from the end of it, so a long hold does not send the
             // step to the background the moment it starts.
             let held_at = Instant::now();
             let held = self
-                .hold_step(tc, job, specs, i, (&before, &passed))
+                .hold_step(tc, job, (specs, said), i, (&before, &passed))
                 .await?;
             t0 += held_at.elapsed();
             let start = match held {
@@ -146,16 +148,16 @@ impl ToolRuntime {
             // What its program needs first (a secret, a key of AWS) gives way to a message.
             let launch = Box::pin(self.launch(tc, job, spec, &waiting, bound));
             let Some(launched) = self.before_a_message(tc, launch).await else {
-                return self.step_refused(tc, job, specs, i, (&before, &passed), NOT_STARTED);
+                return self.step_refused(tc, job, said, i, (&before, &passed), NOT_STARTED);
             };
             let mut launched = match launched? {
                 Ok(l) => l,
                 Err(answered) => return Ok(answered),
             };
             launched.began_with(start, id, job.spool);
-            let head = format!("{before}[{}]\n", named(i, n, spec));
-            let after = not_run(specs, i + 1);
-            let steps = rows(specs, &passed, i);
+            let head = format!("{before}[{}]\n", named(i, n, &said[i]));
+            let after = not_run(said, i + 1);
+            let steps = rows(said, &passed, i);
             let look = Look {
                 spool: job.spool,
                 correlation_id: id,
@@ -209,13 +211,9 @@ impl ToolRuntime {
                 .and_then(|d| d.get("duration_ms"))
                 .and_then(Value::as_u64)
                 .unwrap_or(c.finished_at_ms.saturating_sub(c.started_at_ms));
-            let out = read_result_file(c.result_ref.as_deref()).text;
-            let out = match out.is_empty() {
-                true => "(no output)".to_string(),
-                false => tail_of(&out, room),
-            };
+            let out = self.step_output(tc, id, &c, room);
             before = format!("{head}[exit code 0, {ms} ms]\n{}\n", out.trim_end());
-            passed.push(json!({"step": i + 1, "argv": spec.argv, "cwd": spec.cwd, "ran": true, "exit_code": 0, "duration_ms": ms}));
+            passed.push(json!({"step": i + 1, "argv": said[i].argv, "cwd": said[i].cwd, "ran": true, "exit_code": 0, "duration_ms": ms}));
             // The step's wrapper removes the pid file just after its report:
             // the next step's launch waits for that, or it would lose its own
             // (`unlisted`; the look leaves the file to the wrapper).
@@ -235,6 +233,23 @@ impl ToolRuntime {
         Err(anyhow!("a batch's last step ended it without an answer"))
     }
 
+    /// The steps as the record says them (`unlent`).
+    fn unlent_steps(&self, specs: &[JobSpec]) -> Vec<JobSpec> {
+        let lent = self.broker.lent();
+        specs.iter().map(|s| unlent(lent.as_ref(), s)).collect()
+    }
+
+    /// What a step that passed printed, its end in `room` characters: clean of a key the batch was
+    /// lent (issue 64), since it goes into the batch's result.
+    fn step_output(&self, tc: &TurnCtx<'_>, id: &str, c: &Completion, room: usize) -> String {
+        let lent = self.loaned(tc.store, id);
+        let out = lent.ended(c.result_ref.as_deref(), MAX_RESULT_READ as u64);
+        match out.text.is_empty() {
+            true => "(no output)".to_string(),
+            false => tail_of(&out.text, room),
+        }
+    }
+
     /// The holds before step `i` (`ToolRuntime::hold`): the line that says it
     /// waited with its place among those that compile, or the call's answer when the step is not to start. The steps
     /// before it ran: their output and status (`before`, `passed`) stay in
@@ -243,27 +258,27 @@ impl ToolRuntime {
         &self,
         tc: &TurnCtx<'_>,
         job: &Job<'_>,
-        specs: &[JobSpec],
+        (specs, said): (&[JobSpec], &[JobSpec]),
         i: usize,
         (before, passed): (&str, &[Value]),
     ) -> Result<Result<super::job::Start, CallOutcome>> {
-        let (n, id, spec) = (specs.len(), job.correlation_id, &specs[i]);
-        let held = self.hold(tc, id, &spec.argv).await?;
+        let (n, id) = (specs.len(), job.correlation_id);
+        let held = self.hold(tc, id, &specs[i].argv).await?;
         Ok(Ok(match held {
             super::job::Held::Go(start) => start,
             super::job::Held::Refused(why) => {
                 return self
-                    .step_refused(tc, job, specs, i, (before, passed), &why)
+                    .step_refused(tc, job, said, i, (before, passed), &why)
                     .map(Err);
             }
             super::job::Held::Stopped(a) if i == 0 => {
                 return self.not_started(tc, &a, job.call, job.tool.name()).map(Err);
             }
             super::job::Held::Stopped(a) => {
-                let mut rows = rows(specs, passed, i);
+                let mut rows = rows(said, passed, i);
                 rows[i]["ran"] = json!(false);
-                let after = not_run(specs, i + 1);
-                let head = format!("{before}[{}]\n", named(i, n, spec));
+                let after = not_run(said, i + 1);
+                let head = format!("{before}[{}]\n", named(i, n, &said[i]));
                 return self
                     .not_started_in_batch(tc, &a, job.call, job.tool.name(), (&head, &after, rows))
                     .map(Err);

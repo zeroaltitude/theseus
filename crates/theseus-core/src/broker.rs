@@ -872,7 +872,7 @@ fn resolved(
 }
 
 mod once;
-pub use once::{OnceGrant, OnceRun, HANDLE as ONCE_HANDLE};
+pub use once::{GivenValue, OnceAsk, OnceGrant, OnceRun, HANDLE as ONCE_HANDLE};
 
 #[cfg(test)]
 mod tests;

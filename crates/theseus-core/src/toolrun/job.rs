@@ -46,7 +46,7 @@ fn placeholder_meta(pid: u32, name: &str, interrupted: bool) -> Value {
 /// the message waiting at most this long past its arrival.
 pub(super) const STEER_AFTER: Duration = Duration::from_secs(1);
 
-const MAX_RESULT_READ: usize = 4 * 1024 * 1024;
+pub(super) const MAX_RESULT_READ: usize = 4 * 1024 * 1024;
 
 /// `4 MiB` for a whole number of MiB, else the bytes: the sizes a job's
 /// result names.
@@ -106,6 +106,19 @@ impl Look<'_> {
             }
         }
         r
+    }
+}
+
+/// `spec` as the record says it: with no value the vault lent to one run in its argv or its
+/// directory (issue 64). What runs is the spec as it came.
+pub(super) fn unlent(lent: Option<&crate::scrub::lent::Lent>, spec: &JobSpec) -> JobSpec {
+    let Some(lent) = lent else {
+        return spec.clone();
+    };
+    JobSpec {
+        argv: spec.argv.iter().map(|a| lent.clean(a)).collect(),
+        cwd: lent.clean(&spec.cwd.display().to_string()).into(),
+        ..spec.clone()
     }
 }
 
@@ -208,6 +221,7 @@ fn memory_line(detail: &Value) -> Option<String> {
     ))
 }
 
+#[cfg(test)]
 pub(super) fn read_result_file(path: Option<&str>) -> Tail {
     let Some(p) = path else {
         return Tail::default();
@@ -360,6 +374,7 @@ impl ToolRuntime {
                 return Ok(CallOutcome::Done { status });
             }
         }
+        let spec = &unlent(self.broker.lent().as_ref(), spec);
         // Its handle (theseus-n8gk): a short id in its session, which the job
         // tools take, named in the placeholder's meta.
         let name = self
@@ -890,6 +905,10 @@ impl ToolRuntime {
         if let Some(run) = &self_run {
             self.self_pr.watch.started(run, pid);
         }
+        // From here the call is written down, not run: a key lent to one run is in none of it.
+        let lent = self.broker.lent();
+        let written = unlent(lent.as_ref(), spec);
+        let spec = &written;
         let granted = crate::broker::got(&brokered.granted);
         let withheld: Vec<String> = brokered
             .withheld
@@ -897,6 +916,7 @@ impl ToolRuntime {
             .map(|(g, _)| format!("{} got no {}", g.to, g.variable.as_deref().unwrap_or("")))
             .collect();
         let note = brokered.note();
+        let note = note.map(|n| lent.as_ref().map_or(n.clone(), |l| l.clean(&n)));
         let t0 = Instant::now();
         // An L1 job's command, for `sandbox.usage` until its row is written
         // (theseus-kpz1): listed until this call returns.
@@ -1153,7 +1173,8 @@ impl ToolRuntime {
 
     /// Start a job that took a one-run grant (issue 64): the last look at the spawn itself, under its
     /// session's door as an approved `proc.sudo`'s is, and the key laid in only when that says yes;
-    /// the job goes on without it when not.
+    /// the job goes on without it when not. The rows that tell of it are on disk before the key is
+    /// laid in; when they cannot be, the job does not start.
     fn spawn_with_key(
         &self,
         tc: &TurnCtx<'_>,
@@ -1165,7 +1186,7 @@ impl ToolRuntime {
     ) -> std::result::Result<u32, String> {
         use crate::config_change::vault_use::once::hand_over;
         self.job_waits.steers.inbound.held(tc.session_id, |others| {
-            hand_over(self, tc, (correlation_id, &args.argv), others, once);
+            hand_over(self, tc, (correlation_id, &args.argv), others, once)?;
             once.lay(args);
             (self.launcher.launch(spool, args, waiting.done()))
                 .map_err(|e| format!("could not start the job: {e}"))
@@ -1372,13 +1393,13 @@ impl ToolRuntime {
         if let Some(c) = completion {
             self.sandbox.launched(&detail, c.started_at_ms);
         }
+        // A value a one-run grant gave this job is in nothing kept of it (issue 64).
+        let lent = self.loaned(store, &a.correlation_id);
         let Tail {
             text: out,
             total,
             unread,
-        } = read_result_file(self.raw_output(a).as_deref());
-        // A value a one-run grant gave this job is not kept in its result (issue 64).
-        let out = self.broker.scrub_once(&a.correlation_id, out);
+        } = lent.ended(self.raw_output(a).as_deref(), MAX_RESULT_READ as u64);
         // Nor a sudo job's password (lane D), by the action's own tool: the job
         // tools deliver a job's result under `proc.run`'s name.
         let out = self.sudo.scrubbed(&a.tool, out);
@@ -1534,12 +1555,17 @@ impl ToolRuntime {
         );
         // Where its output is, kept whole should the cap cut it (theseus-v73m);
         // never a sudo job's, whose raw output is not scrubbed (lane D).
+        // A job's that was lent a key is kept as it was read, clean of it, never as the file is.
         let kept = (!out.is_empty() && a.tool != crate::sudo::TOOL).then(|| super::kept::Source {
-            raw: self.raw_output(a),
+            raw: self.raw_output(a).filter(|_| !lent.any()),
             unread,
             from_end: out.len(),
             after: 0,
         });
+        let header = match lent {
+            super::loaned::Loaned::Known(_) => lent.clean(header),
+            _ => header,
+        };
         let raw = if out.is_empty() && detail.get("spawn_error").is_some() {
             header
         } else if out.is_empty() {
@@ -1549,6 +1575,7 @@ impl ToolRuntime {
         };
         let duration_ms = detail.get("duration_ms").and_then(Value::as_u64);
         let mut meta = json!({"exit_code": exit, "detail": detail});
+        lent.clean_value(&mut meta["detail"]);
         // Theseus's own line naming the typed acts (issue 98), named beside the text so no reader takes it for output.
         let typed_line = self.call_groups.take_hint(&a.correlation_id);
         if let Some(line) = &typed_line {

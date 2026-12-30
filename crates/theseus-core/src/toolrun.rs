@@ -65,6 +65,7 @@ pub mod jobs_tools;
 mod kept;
 pub(crate) mod key_told;
 mod late;
+pub(crate) mod loaned;
 pub mod login_env;
 mod mcp_floor;
 pub(crate) mod mint_hint;
@@ -100,7 +101,7 @@ pub(crate) use mcp_floor::mcp_floor_of;
 pub(crate) use batch::Turned;
 pub use late::LateCall;
 pub(crate) use late::{announce_cancelled, not_run_results};
-pub use peek::{last_line, newest, peek, Newest, Peek};
+pub use peek::{Newest, Peek};
 pub use proposal::confirm_proposal;
 use result_node::{failure, not_run_answer, unanswered, Invalid, ResultNode};
 pub use turn_ctx::TurnCtx;
@@ -1166,7 +1167,7 @@ impl ToolRuntime {
         g: Gated,
     ) -> Result<(CallOutcome, Vec<crate::judge::gate::Mark>)> {
         let a = self.plan_call(tc, assistant_node, call, tool.as_ref(), &g)?;
-        let notice = Self::notified(tc, call, tool.name(), &a.correlation_id, &g);
+        let notice = self.notified_unlent(tc, call, tool.as_ref(), &a.correlation_id, &g);
         if let Some(notice) = &notice {
             // Its row rode in the frame that planned the call.
             tc.rec().announce(&fact::tool::ToolNotified { notice });
@@ -1659,7 +1660,7 @@ impl ToolRuntime {
         tc.kernel
             .plan_and_dispatch(tc.guard, &g.proposal, retry, deadline, 0, |a| {
                 let mut records = vec![node(a)?];
-                if let Some(p) = Self::notified(tc, call, tool.name(), &a.correlation_id, g) {
+                if let Some(p) = self.notified_unlent(tc, call, tool, &a.correlation_id, g) {
                     records.push(tc.rec().row(&fact::tool::ToolNotified { notice: &p })?);
                 }
                 Ok(records)

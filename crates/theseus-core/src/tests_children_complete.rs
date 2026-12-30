@@ -94,6 +94,10 @@ const BARE: &[(&str, &str)] = &[
         "test-only: which git is on the path, asked of a shell and waited for",
     ),
     (
+        "theseus-core/src/scrub/lent.rs",
+        "test-only: the shells whose quoting the scrub reads, asked to print a value and waited for",
+    ),
+    (
         "theseus-core/src/rsi/join/handed/tests.rs",
         "test-only: `ssh-keygen` for a throwaway key, waited for",
     ),

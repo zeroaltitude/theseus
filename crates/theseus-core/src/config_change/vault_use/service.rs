@@ -72,9 +72,7 @@ pub(super) fn of(rt: &ToolRuntime, read: &Read) -> Result<Service, String> {
     }
     // By value, under a name no setting has, but not the run form's own holds. A setting's name
     // that looks like one of those holds is not told from it, so nothing is known by value then.
-    let form = |name: &str| {
-        name.starts_with(crate::broker::ONCE_HANDLE) || name.starts_with(super::used::HANDLE)
-    };
+    let form = super::lent_name;
     let set = |name: &str| core.cfg.secrets.contains_key(name);
     let unknown = board.keys().any(|n| !set(n) && !form(n) && holds(n))
         || core.cfg.secrets.keys().any(|n| form(n))

@@ -28,7 +28,7 @@ fn full() -> String {
 }
 
 /// A call that reads a guest's words from another place.
-fn guest(r: &Rig) -> (&'static str, Value) {
+pub(super) fn guest(r: &Rig) -> (&'static str, Value) {
     crate::tests_security::history_exchange(
         &r.core,
         "ses_guest_lantern",

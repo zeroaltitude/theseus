@@ -81,7 +81,11 @@ async fn a_turn_a_job_submitted_asks_and_the_owners_own_does_not() {
         assert_eq!(asks.len(), usize::from(from_job), "{asks:?}");
         assert_eq!(logged(&o.vault).is_empty(), from_job, "{from_job}");
         if from_job {
+            assert_eq!(asks[0].tool, USE);
             assert!(asks[0].reason.contains(once::NOT_TYPED), "{asks:?}");
+        } else {
+            let (status, text) = r.result(&sid);
+            assert_eq!(status, ResultStatus::Ok, "{text}");
         }
     }
 }

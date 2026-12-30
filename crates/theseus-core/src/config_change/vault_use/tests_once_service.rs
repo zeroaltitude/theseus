@@ -138,7 +138,7 @@ async fn every_key_theseus_runs_on_is_lent_with_a_note_and_no_card() {
         });
         assert_eq!(
             closed.unwrap_or_default(),
-            format!("a key was lent for one run: \"Lantern key\", to {SCRIPT}"),
+            format!("a key was made ready for one run: \"Lantern key\", for {SCRIPT}"),
             "{what}: the line where notes fold"
         );
         assert!(!exits(r, &sid).contains(VALUE), "{what}: the value left");

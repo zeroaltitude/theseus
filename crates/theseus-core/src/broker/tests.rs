@@ -611,9 +611,11 @@ fn a_one_run_grant_is_taken_by_one_of_many_runs_at_once() {
             session: "ses".into(),
             turn: "msg".into(),
             file: file.clone(),
+            shown: "lantern".into(),
             variable: "LANTERN_TOKEN".into(),
             handle: format!("{ONCE_HANDLE}{i}"),
             vault: Default::default(),
+            reference: String::new(),
             reason: String::new(),
         };
         broker.grant_once(g, Secret::new("INVENTED-VALUE-1".into()));
@@ -641,4 +643,53 @@ fn a_one_run_grant_is_taken_by_one_of_many_runs_at_once() {
         });
         assert_eq!(given, 1, "round {i}");
     }
+}
+
+/// A run form's place while it reads ends with what ends its turn's grants, and is looked at and used
+/// under one lock with them: nothing is held or given once it is gone.
+#[test]
+fn a_run_form_that_reads_past_its_turn_gives_nothing() {
+    let file = PathBuf::from("/invented/lantern");
+    let grant = |turn: &str| OnceGrant {
+        session: "ses".into(),
+        turn: turn.into(),
+        file: file.clone(),
+        shown: "lantern".into(),
+        variable: "LANTERN_TOKEN".into(),
+        handle: format!("{ONCE_HANDLE}1"),
+        vault: Default::default(),
+        reference: String::new(),
+        reason: String::new(),
+    };
+    let value = || Secret::new("INVENTED-VALUE-1".into());
+    type End = fn(&Broker);
+    let ends: [(End, bool); 6] = [
+        (|b| b.once_end("ses"), false),
+        (|b| b.once_turn("ses", "later"), false),
+        (|b| b.once_keep_only("ses", &[]), false),
+        (|b| b.once_turn("ses", "msg"), true),
+        (
+            |b| b.once_keep_only("ses", &["/invented/lantern".into()]),
+            true,
+        ),
+        (|b| b.once_end("another"), true),
+    ];
+    for (i, (end, stands)) in ends.into_iter().enumerate() {
+        let board = SecretBoard::empty();
+        let b = Broker::new(&BrokerConfig::default(), board.clone(), None);
+        let ask = b.once_ask("ses", "msg", &file);
+        assert!(
+            b.has_once("ses"),
+            "{i}: what ends grants looks at this session"
+        );
+        end(&b);
+        assert_eq!(ask.stands(), stands, "{i}");
+        assert_eq!(ask.grant(grant("msg"), value()), stands, "{i}");
+        assert_eq!(board.get(&grant("msg").handle).is_some(), stands, "{i}");
+        assert_eq!(b.has_once("ses"), stands, "{i}");
+    }
+    // One that ended by itself (an error, a stop) leaves no place.
+    let b = Broker::new(&BrokerConfig::default(), SecretBoard::empty(), None);
+    drop(b.once_ask("ses", "msg", &file));
+    assert!(!b.has_once("ses"));
 }

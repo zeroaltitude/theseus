@@ -40,6 +40,7 @@ pub use cut::Cuts;
 
 mod cut;
 mod escaped;
+pub(crate) mod lent;
 #[cfg(test)]
 pub(crate) mod oracle;
 mod replay;

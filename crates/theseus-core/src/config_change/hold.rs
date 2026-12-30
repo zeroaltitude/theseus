@@ -341,7 +341,8 @@ pub(crate) fn tell(holds: &Holds, tc: &TurnCtx<'_>, freeze: bool, name: &str) {
 }
 
 /// One note to the owner alone that a call may not go on without, written in a frame of its own
-/// before this returns, with `row` in the same frame. `closed` is its line where notes fold.
+/// before this returns, with `row` in the same frame. `closed` is its line where notes fold. It goes
+/// to his direct messages and nowhere else.
 pub(crate) fn tell_owner_now(
     tc: &TurnCtx<'_>,
     text: &str,
@@ -353,7 +354,7 @@ pub(crate) fn tell_owner_now(
         .stage_to_operator(
             Some(tc.session_id),
             json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false,
-                   crate::outbox::CLOSED_KEY: closed}),
+                   crate::outbox::CLOSED_KEY: closed, crate::outbox::DM_ALONE_KEY: true}),
         )
         .map_err(|e| format!("{e:#}"))?;
     records.push(row);
