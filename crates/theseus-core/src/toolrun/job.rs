@@ -862,14 +862,17 @@ impl ToolRuntime {
         if !once.granted.is_empty() {
             super::waits::inbound::seam::at_launch(tc.session_id).await;
         }
-        let launched = self.spawn(
-            tc,
-            (tool.name(), &call.id, correlation_id),
-            (sudo.as_ref(), &mut once),
-            spool,
-            &mut args,
-            waiting,
-        );
+        let launched = match once.granted.is_empty() {
+            true => self.spawn(
+                tc,
+                (tool.name(), &call.id),
+                sudo.as_ref(),
+                spool,
+                &args,
+                waiting,
+            ),
+            false => self.spawn_with_key(tc, correlation_id, &mut once, spool, &mut args, waiting),
+        };
         drop(sudo);
         brokered.join(once);
         wipe(&mut args, &brokered);
@@ -1123,28 +1126,19 @@ impl ToolRuntime {
     /// spawn, as its input, or nowhere. An approved `proc.sudo` is asked once more at the spawn
     /// itself, under its session's door (issue 93): another participant's input that has reached
     /// the daemon and is not in the record yet (in its lane, an untaken steer, waiting for its
-    /// admission) refuses it, and one arriving now enters after it. A job that took a one-run
-    /// grant has its last look there too, and goes on without the key when that says no.
+    /// admission) refuses it, and one arriving now enters after it.
     fn spawn(
         &self,
         tc: &TurnCtx<'_>,
-        (tool, call_id, correlation_id): (&str, &str, &str),
-        (sudo, once): (Option<&crate::sudo::Prepared>, &mut crate::broker::ForJob),
+        (tool, call_id): (&str, &str),
+        sudo: Option<&crate::sudo::Prepared>,
         spool: &Spool,
-        args: &mut WrapperArgs,
+        args: &WrapperArgs,
         waiting: &super::waits::Waiting,
     ) -> std::result::Result<u32, String> {
         let started = |r: Result<u32>| r.map_err(|e| format!("could not start the job: {e}"));
         let Some(p) = sudo else {
-            if once.granted.is_empty() {
-                return started(self.launcher.launch(spool, args, waiting.done()));
-            }
-            return self.job_waits.steers.inbound.held(tc.session_id, |others| {
-                use crate::config_change::vault_use::once::hand_over;
-                hand_over(self, tc, (correlation_id, &args.argv), others, once);
-                once.lay(args);
-                started(self.launcher.launch(spool, args, waiting.done()))
-            });
+            return started(self.launcher.launch(spool, args, waiting.done()));
         };
         self.job_waits.steers.inbound.held(tc.session_id, |others| {
             if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, call_id, others) {
@@ -1154,6 +1148,27 @@ impl ToolRuntime {
                 Some(bytes) => self.launcher.launch_fed(spool, args, waiting.done(), bytes),
                 None => self.launcher.launch(spool, args, waiting.done()),
             })
+        })
+    }
+
+    /// Start a job that took a one-run grant (issue 64): the last look at the spawn itself, under its
+    /// session's door as an approved `proc.sudo`'s is, and the key laid in only when that says yes;
+    /// the job goes on without it when not.
+    fn spawn_with_key(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        once: &mut crate::broker::ForJob,
+        spool: &Spool,
+        args: &mut WrapperArgs,
+        waiting: &super::waits::Waiting,
+    ) -> std::result::Result<u32, String> {
+        use crate::config_change::vault_use::once::hand_over;
+        self.job_waits.steers.inbound.held(tc.session_id, |others| {
+            hand_over(self, tc, (correlation_id, &args.argv), others, once);
+            once.lay(args);
+            (self.launcher.launch(spool, args, waiting.done()))
+                .map_err(|e| format!("could not start the job: {e}"))
         })
     }
 

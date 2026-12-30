@@ -481,7 +481,7 @@ pub(crate) fn hand_over(
             tc.ledger_record(theseus_protocol::LedgerKind::VaultLent, row)
         })
         .collect();
-    match rows.and_then(|r| Ok(tc.store.append(&r)?)) {
+    match rows.and_then(|r| tc.store.append(&r)) {
         Ok(_) => rt.broker.once_counted(&once.granted),
         Err(e) => {
             tracing::warn!(error = %format!("{e:#}"), "a key's use was not written: not given");
