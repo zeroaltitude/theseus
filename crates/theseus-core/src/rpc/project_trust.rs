@@ -132,8 +132,7 @@ impl Core {
     ///
     /// **A trust of a repository already trusted accepts what is there now**
     /// (the owner, 2026-11-24): it is the same grant, its row, and a fresh
-    /// sighting, and it drops the act key's hold (`change::Held`), in one
-    /// frame. So the owner's yes to a held or waiting change is one command,
+    /// sighting, in one frame. So the owner's yes to a waiting change is one command,
     /// which he alone can give (`Act::Trust` above), and `untrust` then
     /// `trust` stays the same yes.
     pub fn project_trust(&self, path: &Path, who: impl Into<Answerer>) -> Result<Trusted> {
@@ -166,12 +165,7 @@ impl Core {
             change::grant(&self.runner.context_files, &root, path, grant.at_ms)
         });
         let rec = self.rec(None);
-        let mut records = vec![rec.row(&fact)?, grants.record()?, seen.record(&id)?];
-        if change::Held::read(&self.store, &id).is_some() {
-            records.push(theseus_store::NewRecord::delete_meta(&change::held_key(
-                &id,
-            )));
-        }
+        let records = vec![rec.row(&fact)?, grants.record()?, seen.record(&id)?];
         self.store.append(&records)?;
         rec.announce(&fact);
         Ok(Trusted { id, grant })
@@ -190,13 +184,6 @@ impl Core {
     /// `untrust` then `trust` the owner's accept of a change at
     /// `[project] on_change = "ask"`, where a changed file is named and not
     /// read until he does it.
-    ///
-    /// **The act key's hold goes with it** (`change::Held`, S31-1), for
-    /// the same two reasons and in the same frame. The release of that hold
-    /// is the trust route and no other: the card that built it was told not
-    /// to invent a command surface, and the state already had a yes -- he
-    /// reads the file and grants the repository again, with this then
-    /// `project_trust`, or with `project_trust` alone.
     pub fn project_untrust(&self, path: &Path, who: impl Into<Answerer>) -> Result<Trusted> {
         let who = who.into();
         self.judge_act(
@@ -224,11 +211,6 @@ impl Core {
         let mut records = vec![rec.row(&fact)?, grants.record()?];
         if change::Seen::read(&self.store, &id).is_some() {
             records.push(theseus_store::NewRecord::delete_meta(&change::seen_key(
-                &id,
-            )));
-        }
-        if change::Held::read(&self.store, &id).is_some() {
-            records.push(theseus_store::NewRecord::delete_meta(&change::held_key(
                 &id,
             )));
         }

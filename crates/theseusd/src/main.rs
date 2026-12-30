@@ -1490,6 +1490,8 @@ fn own_file_first_start(core: &Arc<Core>) {
     }
     // The standing records that were in force when they were retired, offered to him once as lines of that file.
     core.standing_offer_after_serving();
+    // The holds that conversation labels put on trusted repositories end here (build 316).
+    core.let_repositories_go();
 }
 
 /// The first of what runs once the socket answers: the ladder's warm read

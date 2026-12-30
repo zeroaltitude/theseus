@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use theseus_kernel::job::{spawn_detached, spawn_detached_fed, WrapperArgs};
 use theseus_kernel::{Accepted, Action, Completion, Outcome, Proposal, RetryClass, Spool};
 use theseus_protocol::{ConfirmRequest, GateRecord, GateResult, PolicyNotified};
-use theseus_tools::{Access, Backend, Plan, Registry, Retry, Tool, ToolClass, ToolCtx};
+use theseus_tools::{Access, Backend, Plan, Registry, Retry, Tool, ToolCtx};
 
 use crate::broker::Broker;
 use crate::fact;
@@ -1207,46 +1207,6 @@ impl ToolRuntime {
         Ok((outcome, judged))
     }
 
-    /// **The act key** (S31-1, the owner 2026-11-24): after an ACTING call
-    /// of a session carrying `injection`, every granted repository is held
-    /// for every session until the owner grants it again
-    /// ([`crate::project_context::change::hold_all`], which says why it
-    /// compares nothing here). Three gates, cheapest first: the call must act
-    /// ([`crate::content::acts`], the same predicate the freeze reads), the
-    /// session must carry the label, and the owner must have granted
-    /// something. A repository already held is left as it is.
-    ///
-    /// **Called from [`Self::execute`], which all three of its call sites go
-    /// through** -- the gate's `start`, and `resume.rs`'s `run_confirmed`
-    /// and `run_authorized`. A call that reaches `Posture::Approve` runs
-    /// from `resume.rs`, and what the operator confirms there is a shell
-    /// command, not the instruction text, so it holds as any other does.
-    ///
-    /// The class is the tool's own, not `g.plan.class`'s override, which
-    /// cannot change the answer: `acts` consults the class only for a tool
-    /// on the `local_read` allow-list, and no tool there sets a plan class.
-    fn hold_projects(&self, tc: &TurnCtx<'_>, tool: &str, class: ToolClass) {
-        if !crate::content::acts(class, tool) {
-            return;
-        }
-        let Some(core) = self.jobs.core() else { return };
-        if !core.runner.session_flagged(tc.session_id) {
-            return;
-        }
-        let records = match crate::project_context::change::hold_all(tc.store, tc.session_id) {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::warn!(error = %e, "the granted repositories were not held");
-                return;
-            }
-        };
-        for r in records {
-            if let Err(e) = tc.store.defer(r) {
-                tracing::warn!(error = %e, "a granted repository's hold was not stored");
-            }
-        }
-    }
-
     /// The gate's security pack (`security.v6` since issue 105, M5 step 24; issue 72's labels): the
     /// choice to judge the call, and the mark. Everything else is the judge's own task: the gate's
     /// decision stands as it was made.
@@ -1766,17 +1726,13 @@ impl ToolRuntime {
         }
     }
 
-    /// Run a dispatched action to a result (or a background placeholder),
-    /// and hold for the act key after it.
+    /// Run a dispatched action to a result (or a background placeholder).
     ///
     /// Dispatch is already durable: `plan_and_dispatch`, or `dispatch` for a
     /// call that was confirmed or authorized before a restart.
     /// `ran_at` is the posture it runs at: the gate's, or `approve` for a call
     /// the operator approved. The broker gives it no secret whose posture is
     /// stricter (theseus-dcy).
-    ///
-    /// **The act key's hold is here, and not at a call site, by
-    /// construction** ([`Self::hold_projects`], which carries the argument).
     async fn execute(
         &self,
         tc: &TurnCtx<'_>,
@@ -1786,25 +1742,17 @@ impl ToolRuntime {
         ran_at: Posture,
         class: sandbox::Bound,
     ) -> Result<CallOutcome> {
-        // Taken before the dispatch below moves the tool, not after: the
-        // act key asks what the call WAS, and the call is over by then.
-        let acted = (tool.name().to_string(), tool.class());
         // The self-made tool's hint reads the call before it runs (issue 123).
         self.mint_hint_call(tc, &call.id, tool.name(), &call.input);
-        let outcome = self
-            .dispatch_to_backend(
-                tc,
-                (correlation_id, assistant_node),
-                tool,
-                call,
-                ran_at,
-                class,
-            )
-            .await;
-        // After the call whatever became of it: one that failed may still
-        // have moved the file before it failed.
-        self.hold_projects(tc, &acted.0, acted.1);
-        outcome
+        self.dispatch_to_backend(
+            tc,
+            (correlation_id, assistant_node),
+            tool,
+            call,
+            ran_at,
+            class,
+        )
+        .await
     }
 
     /// [`Self::execute`]'s body: the call to the backend that runs it.

@@ -1941,9 +1941,7 @@ impl TurnRunner {
         // So is the place's class (the place rule): a class that changes
         // mid-turn applies at the next turn's first loop.
         let (mut spec, unreadable) = self.request_spec(target, session.kind, t.tc.place());
-        let flagged = self.session_flagged(sid); // §8's notice, read once (S31-1)
-        (spec.session_text, t.own_file) =
-            self.session_block_and_own(t.tc.dir, t.tc.place(), flagged);
+        (spec.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         spec.walk = self.walk(sid, t.tc.place().class);
         if self.input_alone(sid) {
             Self::alone(&mut spec);
@@ -1966,7 +1964,7 @@ impl TurnRunner {
         self.defer_tools(t, &mut spec);
         self.observe_persona(t, target, &spec);
         let (project_dir, project_place) = (t.tc.dir, t.tc.place());
-        self.observe_project(t, project_dir, project_place, flagged);
+        self.observe_project(t, project_dir, project_place);
         self.observe_own_file(t);
         for u in &unreadable {
             tracing::warn!(path = %u.path, error = %u.error, session_id = %sid,
