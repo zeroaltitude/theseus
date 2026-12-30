@@ -251,8 +251,8 @@ impl Mark {
     fn due(&self, at: Stage, multiple: u64) -> Option<Stage> {
         let further = multiple > self.multiple;
         match at {
-            _ if self.stage >= STOPPED => None,
-            Stage::Stopped => Some(at),
+            // Smaller steps go on after one that was refused, and what they pass is told.
+            Stage::Stopped => (self.stage < STOPPED).then_some(at),
             Stage::Near if self.stage < NEAR => Some(at),
             Stage::Near | Stage::Over => further.then_some(Stage::Over),
             Stage::Quiet => None,
@@ -269,9 +269,24 @@ impl TurnRunner {
     pub fn sweep_heads_up(&self, id: SweepId, cap: Micros, spent: Micros, need: Micros) -> Stage {
         let times = self.cfg.kernel.spend_limit_hard_multiple;
         let at = stage(cap, times, spent, need);
-        if at == Stage::Quiet {
-            return at;
+        if at != Stage::Quiet {
+            theseus_store::blocking(|| {
+                // One caller at a time reads the mark, decides, and writes it.
+                let _one = self.outbox.lines_told();
+                self.sweep_tell(id, at, (cap, times), (spent, need));
+            });
         }
+        at
+    }
+
+    /// Says a sweep is `at` its stage, if that is still to be said. Under `Outbox::lines_told`.
+    fn sweep_tell(
+        &self,
+        id: SweepId,
+        at: Stage,
+        (cap, times): (Micros, u64),
+        (spent, need): (Micros, Micros),
+    ) {
         let s = id.sweep();
         let today = crate::judge::spend::local_day(theseus_protocol::now_unix_ms());
         let key = mark_key(id);
@@ -299,7 +314,7 @@ impl TurnRunner {
             if said.posted {
                 the_rule_is_told();
             }
-            return at;
+            return;
         };
         let of = (said.multiple, multiple);
         let text = text(s, tell, (cap, stop), (spent, need), of);
@@ -353,7 +368,6 @@ impl TurnRunner {
         if let Err(e) = written {
             tracing::warn!(sweep = s.name, error = %format!("{e:#}"), "a sweep's notice was not written");
         }
-        at
     }
 }
 

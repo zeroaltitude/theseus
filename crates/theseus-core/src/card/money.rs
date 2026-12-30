@@ -19,12 +19,15 @@ use crate::sweep_notice::SweepId;
 
 /// A call's worst case, held on the card's day and on the day ceiling.
 pub(super) struct CardHold {
+    /// The day it is held on, and booked on.
+    day: String,
     id: String,
     ceiling: theseus_kernel::Hold,
 }
 
 /// What a held call cost, still to be booked on the card's day.
 pub(super) struct Cost {
+    day: String,
     id: String,
     pub(super) micros: Micros,
 }
@@ -35,6 +38,7 @@ impl CardHold {
     pub(super) fn cost(self, micros: Micros) -> Cost {
         self.ceiling.settle(micros);
         Cost {
+            day: self.day,
             id: self.id,
             micros,
         }
@@ -43,8 +47,7 @@ impl CardHold {
 
 impl Cost {
     pub(super) fn book(&self, st: &mut State) {
-        let today = spend::local_day(theseus_protocol::now_unix_ms());
-        st.settle(&today, &self.id, micros_to_usd(self.micros));
+        st.settle(&self.day, &self.id, micros_to_usd(self.micros));
     }
 }
 
@@ -95,7 +98,11 @@ impl Core {
         match self.runner.day_hold(need, "card") {
             Ok(ceiling) => {
                 self.runner.sweep_heads_up(SweepId::Card, line, used, need);
-                Ok(Ok(CardHold { id, ceiling }))
+                Ok(Ok(CardHold {
+                    day: today,
+                    id,
+                    ceiling,
+                }))
             }
             Err(why) => {
                 self.card_state(|st| {

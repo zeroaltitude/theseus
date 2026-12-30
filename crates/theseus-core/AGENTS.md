@@ -1315,7 +1315,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   further multiple); a refusal (`Stopped`) comes only past `[kernel] spend_limit_hard_multiple` times it, and writes
   `self.budget.stopped` once per branch and line. The other day lines (sweeps, card, initiative, notes, ladder) work the
   same way (`rule_notice::stops_at`, `Outbox::notify_over`, `sweep_heads_up`): derive every figure and word from the
-  configured multiple, tell only of a call that is made or paid, and write the mark of a notice in its post's frame. The account is one META record (`self.budget`) written with each row's frame; the first use
+  configured multiple, tell only of a call that is made or paid, and write the mark of a notice in its post's frame. A call is held on its day's stored account before it is sent and
+  settled as it comes back, whatever its work comes to; it is the day's it began (`card/money.rs`, `learning/money.rs`). The account is one META record (`self.budget`) written with each row's frame; the first use
   after a start settles a hold the old process left open at its worst case. A task session whose record has
   `origin.principal == rsi::SELF_PRINCIPAL` reserves each model call in `turn/self_budget_step.rs` (its branch is the
   root task's id; a failure of class `self_budget` ends the turn with the budget's words); other sessions pay one

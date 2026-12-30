@@ -71,8 +71,7 @@ impl State {
         }
     }
 
-    /// The account is `day`'s from here on. A call that began yesterday and
-    /// ends today does not turn it back.
+    /// The account is `day`'s from here on. It is never turned back.
     fn roll(&mut self, day: &str) {
         if self.day.as_str() < day {
             self.day = day.to_string();
@@ -87,12 +86,15 @@ impl State {
         self.holds.insert(id.to_string(), usd);
     }
 
-    /// The call held under `id` cost `usd`: its hold goes, and `day`'s spend
-    /// and the total grow by it.
+    /// The call held on `day` under `id` cost `usd`: its hold goes, and `day`'s spend
+    /// and the total grow by it. Once the account is a later day's, only the
+    /// total does: a call is the day's it began, whose stop had room for it.
     pub fn settle(&mut self, day: &str, id: &str, usd: f64) {
         self.roll(day);
         self.holds.remove(id);
-        self.day_usd += usd;
+        if self.day == day {
+            self.day_usd += usd;
+        }
         self.total_usd += usd;
     }
 }

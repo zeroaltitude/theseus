@@ -299,3 +299,61 @@ async fn an_older_builds_mark_silences_only_what_it_said() {
     let (_jev, r) = seeded(1, 2);
     assert_eq!(tell(&r, LINE), 0, "stopped was said");
 }
+
+/// A step too dear for what is left is refused, and smaller ones go on: the
+/// multiples they pass are told, the stop once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_refused_step_a_later_multiple_is_still_told() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (_jev, r) = at_multiple(5);
+    let tell = |spent, need| {
+        r.core
+            .runner
+            .sweep_heads_up(SweepId::Card, LINE, spent, need)
+    };
+    assert_eq!(tell(LINE, 10_000), Stage::Over);
+    assert_eq!(tell(LINE, 5 * LINE), Stage::Stopped);
+    for _ in 0..2 {
+        assert_eq!(tell(2 * LINE, 10_000), Stage::Over);
+        assert_eq!(tell(4 * LINE, 10_000), Stage::Near);
+        assert_eq!(tell(4 * LINE, 5 * LINE), Stage::Stopped);
+    }
+    let told = posts(&r);
+    for n in [1, 2, 4] {
+        assert_eq!(told.iter().filter(|t| says(t, n)).count(), 1, "{told:#?}");
+    }
+    let stops = told.iter().filter(|t| t.contains("has stopped updating"));
+    assert_eq!(stops.count(), 1, "{told:#?}");
+}
+
+/// Callers at once: each multiple is told once at most, and the mark is left at
+/// the highest.
+#[test]
+fn callers_at_once_repeat_nothing_and_never_lower_the_mark() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _rt = rt.enter();
+    let _clock = crate::test_support::pin_mid_period();
+    for _ in 0..8 {
+        let (_jev, r) = at_multiple(10);
+        let start = std::sync::Barrier::new(12);
+        std::thread::scope(|s| {
+            for i in 0..12u64 {
+                let (start, run) = (&start, &r.core.runner);
+                s.spawn(move || {
+                    start.wait();
+                    run.sweep_heads_up(SweepId::Card, LINE, (1 + i % 4) * LINE, 10_000);
+                });
+            }
+        });
+        let told = posts(&r);
+        for n in 1..=4 {
+            let of = told.iter().filter(|t| says(t, n)).count();
+            assert!(of <= 1, "{n} told {of} times: {told:#?}");
+        }
+        let mark: serde_json::Value = (r.core.store)
+            .get_meta(&super::mark_key(SweepId::Card))
+            .unwrap()
+            .unwrap();
+        assert_eq!(mark["multiple"], 4, "{mark}");
+    }
+}

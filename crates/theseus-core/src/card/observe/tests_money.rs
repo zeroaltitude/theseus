@@ -162,3 +162,26 @@ async fn between_the_line_and_the_stop_a_call_is_made() {
         assert!(matches!(seen, Seen::Done(_)), "{times}: {seen:?}");
     }
 }
+
+/// A call that is out over midnight is the day's it began: the new day neither
+/// loses sight of money it will be charged nor is charged it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_over_midnight_is_the_day_it_began() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (r, gate) = gated(vec![seen_one(), seen_one()]);
+    let (first, second) = tokio::join!(observe(&r), async {
+        gate.reached().await;
+        let tomorrow = theseus_protocol::now_unix_ms() + 24 * 3_600_000;
+        theseus_protocol::time::move_clock_to(tomorrow);
+        let seen = observe(&r).await;
+        gate.open();
+        seen
+    });
+    assert!(matches!(first, Seen::Done(_)), "{first:?}");
+    assert!(matches!(second, Seen::Done(_)), "{second:?}");
+    let (st, paid) = (State::read(&r.core.store).unwrap(), costs(&r));
+    assert!(st.holds.is_empty(), "{st:?}");
+    assert!((st.total_usd - paid).abs() < 1e-9, "{st:?} of ${paid}");
+    // Two equal calls, one a day.
+    assert!((st.day_usd - paid / 2.0).abs() < 1e-9, "{st:?} of ${paid}");
+}
