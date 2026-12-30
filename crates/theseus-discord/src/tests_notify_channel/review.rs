@@ -1,15 +1,91 @@
-//! What the independent review of the first report that left his conversation found (2026-12-30): his reply
-//! never reaches a shared conversation or a task that is over, and is never dropped in silence.
+//! What the independent review of the first report that left his conversation found (2026-12-30): each privacy check is for
+//! one request, a message left in the other place is never written over from his own, his reply never reaches a shared
+//! conversation or a task that is over, a moved report is no control, and it leaves only where his reply can be heard.
 
 use serde_json::{json, Value};
 use theseus_core::provider::Scripted;
 use theseus_core::session::SessionRecord;
 use theseus_protocol::SessionKind;
 
-use super::reports::{closed_lab, dm_holds, lab_rig, reported, restarted, typed};
-use super::{bindings, carries, guild, landed, until, NAME};
-use super::{Rig, ANA, ANA_DM, BEN, REEL};
+use super::reports::{
+    closed_lab, connected, dm_holds, lab_rig, lets_in, post, report, reported, restarted, seen,
+    settled, typed,
+};
+use super::{bindings, carries, guild, landed, rig_with, until, up, NAME};
+use super::{Rig, ANA, ANA_DM, BEN, LAB, REEL};
 use crate::tests_default_forum::OPS;
+
+/// KEY (finding 1): Discord is busy (429), and the channel is opened to another before the request is made again. One
+/// check stands for one transmission: the client's own repeat is not made, and his DM has the report.
+#[tokio::test]
+async fn a_busy_discord_is_asked_again_who_reads_before_the_repeat() {
+    let r = lab_rig(closed_lab()).await;
+    r.fake.fail_creates_in(LAB, Some(429));
+    post(&r, None, report("reef", "complete", true));
+    let at = format!("/channels/{LAB}/messages");
+    until(&r, "it was busy", || {
+        seen(&r, "POST", "failed").iter().any(|s| s.path == at)
+    })
+    .await;
+    lets_in(&r, BEN, true);
+    r.fake.fail_creates_in(LAB, None);
+    landed(&r, ANA_DM, "words of reef").await;
+    assert!(!carries(&r, LAB, "words of reef"), "{:#?}", r.posted(LAB));
+    r.stop();
+}
+
+/// The same of an edit: the first message came back under the nonce, and its new words are not written once another reads.
+#[tokio::test]
+async fn a_busy_edit_is_asked_again_too() {
+    let r = lab_rig(closed_lab()).await;
+    let r = second_words(r, 429).await;
+    lets_in(&r, BEN, true);
+    r.fake.fail_edits_in(LAB, None);
+    landed(&r, ANA_DM, "words of the lighthouse").await;
+    assert!(!wrote(&r, LAB, "lighthouse"), "{:#?}", r.posted(LAB));
+    r.stop();
+}
+
+/// The first report is in `#lab`; after a start a second one of the same task finds it by its nonce, and the edit that
+/// would bring it up to date answers `status`.
+async fn second_words(r: Rig, status: u16) -> Rig {
+    post(&r, None, report("reef", "complete", true));
+    landed(&r, LAB, "words of reef").await;
+    settled(&r).await;
+    let r = restarted(r, "notify = true\n", "", vec![], |_| {}).await;
+    connected(&r, 2).await;
+    r.fake.fail_edits_in(LAB, Some(status));
+    let mut again = report("reef", "complete", true);
+    again["text"] = "words of the lighthouse".into();
+    post(&r, None, again);
+    until(&r, "the edit was tried", || {
+        !seen(&r, "PATCH", "failed").is_empty()
+    })
+    .await;
+    r
+}
+
+fn wrote(r: &Rig, channel: u64, words: &str) -> bool {
+    (r.posted(channel).iter()).any(|m| m.versions.iter().any(|v| v.contains(words)))
+}
+
+/// KEY (finding 2): while the edit waits out an outage, the notify channel is turned off and opened. The report is
+/// planned for his DM now, and the message that stands in the old place is not written over.
+#[tokio::test]
+async fn a_message_in_the_place_it_left_is_not_written_over() {
+    let r = second_words(lab_rig(closed_lab()).await, 503).await;
+    std::fs::write(r.dir.path().join("bindings.toml"), bindings(true, "")).unwrap();
+    let shared = crate::runtime::task_home::daemon_for_tests(&r.core).unwrap();
+    until(&r, "no notify channel stands", || {
+        shared.announcement_place().is_none()
+    })
+    .await;
+    lets_in(&r, BEN, true);
+    r.fake.fail_edits_in(LAB, None);
+    landed(&r, ANA_DM, "words of the lighthouse").await;
+    assert!(!wrote(&r, LAB, "lighthouse"), "{:#?}", r.posted(LAB));
+    r.stop();
+}
 
 /// The task's record says that `parent` started it.
 fn started_by(r: &Rig, parent: &str) {
@@ -75,6 +151,42 @@ async fn a_reply_to_a_nested_tasks_report_reaches_the_conversation_above() {
     .await;
     landed(&r, ANA_DM, "Heard you about the reef.").await;
     assert!(dm_holds(&r, "what of the reef?"));
+    r.stop();
+}
+
+/// A report that was moved is no control: his 🔁 on it, after a start too, starts nothing and says so.
+#[tokio::test]
+async fn a_moved_report_is_no_control() {
+    let (r, notify, report) = reported(guild(false), &bindings(true, ""), NAME, &[]).await;
+    let none = "Nothing here is a control";
+    r.fake.react(ANA, notify, &report, "\u{1f501}").unwrap();
+    landed(&r, notify, none).await;
+    let r = restarted(r, "", NAME, vec![], |_| {}).await;
+    assert_eq!(up(&r).await, notify);
+    connected(&r, 2).await;
+    r.fake.react(ANA, notify, &report, "\u{1f501}").unwrap();
+    let said = || {
+        r.posted(notify)
+            .iter()
+            .filter(|m| m.content.contains(none))
+            .count()
+    };
+    until(&r, "it is said again", || said() == 2).await;
+    assert_eq!(r.core.kernel.tasks(None).unwrap().len(), 1, "none started");
+    r.stop();
+}
+
+/// With no DM bound nobody hears a reply in the channel made for the notices: the report stays.
+#[tokio::test]
+async fn a_report_stays_where_no_reply_could_be_heard() {
+    let binds = bindings(true, "");
+    let binds = binds.split("[[dm]]").next().unwrap();
+    let r = rig_with(guild(false), binds, |_| {}).await;
+    connected(&r, 1).await;
+    let notify = up(&r).await;
+    post(&r, Some(REEL), report("reef", "complete", true));
+    landed(&r, REEL, "words of reef").await;
+    assert!(!carries(&r, notify, "words of reef"));
     r.stop();
 }
 

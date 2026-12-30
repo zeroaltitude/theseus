@@ -66,8 +66,8 @@ pub(super) struct State {
     /// When the waiting FYIs are tried again.
     until: Option<tokio::time::Instant>,
     attempt: u32,
-    /// The post being written is a report that left its place (`aside.rs`).
-    pub(super) guarded: bool,
+    /// Where the post being written went, when it left its own place (`aside.rs`).
+    pub(super) aside: Option<u64>,
 }
 
 impl State {
@@ -261,7 +261,7 @@ impl Lane {
             return None;
         }
         let create = w.message.is_none() && !self.msgs.contains_key(&w.key);
-        if self.notices.guarded {
+        if self.is_aside(w.channel) {
             // Never lost: its own place gets a message of its own, whatever stands in the other.
             self.msgs.remove(&w.key);
             self.sent.remove(&w.key);

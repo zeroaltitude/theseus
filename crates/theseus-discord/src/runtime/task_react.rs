@@ -197,6 +197,10 @@ fn posted_about(kernel: &theseus_kernel::Kernel, message: u64) -> Option<String>
 const NO_TASK: &str =
     "I can't tell which task that message is about, so nothing was done. `/tasks` shows them, each with its buttons.";
 
+/// What a control on a report that was moved to the notices place is answered with.
+const NO_CONTROL: &str =
+    "Nothing here is a control, so nothing was done. Reply to this message to say something about its task; `/tasks` has the buttons.";
+
 /// How long what can wait does for the tasks to be read, just after a start.
 pub(super) const READ_WITHIN: Duration = Duration::from_secs(120);
 
@@ -307,10 +311,7 @@ impl Shared {
                 if !(his && means && ours) {
                     return false;
                 }
-                let kernel = self.core.kernel.clone();
-                let read = tokio::task::spawn_blocking(move || posted_about(&kernel, message));
-                let Some(task) = read.await.ok().flatten() else {
-                    self.quiet(channel, message, NO_TASK).await;
+                let Some(task) = self.task_posted(r).await else {
                     return true;
                 };
                 task
@@ -348,6 +349,27 @@ impl Shared {
             Err(words) => self.quiet(channel, message, &words).await,
         }
         true
+    }
+
+    /// The task that the posts' own record says the message reacted to is about, or him told why there is none.
+    async fn task_posted(self: &Arc<Self>, r: &GatewayReaction) -> Option<String> {
+        let (channel, message) = (r.channel_id.get(), r.message_id.get());
+        // What left his conversation to be read is no control (`task_moved.rs`).
+        if r.guild_id.is_some() {
+            let s = self.clone();
+            let read = tokio::task::spawn_blocking(move || s.moved_report(channel, message));
+            if !matches!(read.await, Ok(Ok(None))) {
+                self.quiet(channel, message, NO_CONTROL).await;
+                return None;
+            }
+        }
+        let kernel = self.core.kernel.clone();
+        let read = tokio::task::spawn_blocking(move || posted_about(&kernel, message));
+        let task = read.await.ok().flatten();
+        if task.is_none() {
+            self.quiet(channel, message, NO_TASK).await;
+        }
+        task
     }
 
     /// One quiet line, a reply to the message reacted to.

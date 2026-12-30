@@ -763,7 +763,7 @@ impl Lane {
     /// written to the DM instead (`notices.rs`).
     async fn deliver(&mut self, a: &Action) -> Result<(), SendErr> {
         let t0 = std::time::Instant::now();
-        (self.notices.dm, self.notices.guarded) = (None, false);
+        (self.notices.dm, self.notices.aside) = (None, None);
         self.folding.gone.clear();
         let mut plan = match self.planned(a).await {
             Ok(p) => p,
@@ -832,7 +832,7 @@ impl Lane {
             if let (Some(dm), None) = (fallback, &notices) {
                 w.channel = dm;
             }
-            self.copy_mark(&mut w, resend);
+            self.copy_mark(a, &mut w, resend);
             let wrote = self.note_write(a, &w).await;
             let fyi = (&mut notices, maybe_landed, &mut plan.extra);
             let Some(wrote) = self.through_notices(a, &w, wrote, fyi).await else {
@@ -2065,7 +2065,9 @@ impl Lane {
         }
         self.touch(&w.key);
         self.msgs.insert(w.key.clone(), (w.channel, m));
-        self.shared.noted(m, w.channel, &w.key);
+        if !self.is_aside(w.channel) {
+            self.shared.noted(m, w.channel, &w.key); // what left its place is no control
+        }
         let asked = self.shared.replies.asked();
         asked.landed(&self.shared.core.store, m, &w.key);
         if landed != w.content {
@@ -2099,7 +2101,6 @@ impl Lane {
                 .create_v2((channel, key, content), mentions, (wants, ping))
                 .await;
         }
-        self.still_his(channel).await?;
         // Discord may answer a nonce it has seen with the first message, wherever that is.
         let nonce = match self.is_aside(channel) {
             true => nonce(&format!("{key}@{channel}")),
@@ -2126,18 +2127,11 @@ impl Lane {
             body["message_reference"] =
                 json!({"message_id": a.to_string(), "fail_if_not_exists": false});
         }
-        let req = Request::builder(&HttpRoute::CreateMessage {
+        let route = HttpRoute::CreateMessage {
             channel_id: channel,
-        })
-        .json(&body)
-        .build()
-        .map_err(|e| SendErr::of(&e))?;
-        let resp = self
-            .shared
-            .http
-            .request::<Message>(req)
-            .await
-            .map_err(|e| SendErr::of(&e))?;
+        };
+        let req = || Request::builder(&route).json(&body).build();
+        let resp = (self.sent(channel, || Ok(self.shared.http.request::<Message>(req()?)))).await?;
         let m = resp.model().await.map_err(|e| SendErr {
             away: true,
             unsure: true,
@@ -2169,22 +2163,22 @@ impl Lane {
         if matches!(buttons, Buttons::V2) {
             return self.edit_v2(channel, message, content).await;
         }
-        self.still_his(channel).await?;
         let none = AllowedMentions::default();
         let comps = match buttons {
             Buttons::Keep | Buttons::V2 => None,
             b => Some(components::of(b)),
         };
-        let mut req = self
-            .shared
-            .http
-            .update_message(Id::new(channel), Id::new(message))
-            .content(Some(content))
-            .allowed_mentions(Some(&none));
-        if let Some(c) = &comps {
-            req = req.components(Some(c));
-        }
-        req.await.map_err(|e| SendErr::of(&e))?;
+        let http = &self.shared.http;
+        self.sent(channel, || {
+            let mut req = (http.update_message(Id::new(channel), Id::new(message)))
+                .content(Some(content))
+                .allowed_mentions(Some(&none));
+            if let Some(c) = &comps {
+                req = req.components(Some(c));
+            }
+            Ok(std::future::IntoFuture::into_future(req))
+        })
+        .await?;
         self.shared.board.update(|s| s.edits += 1);
         Ok(())
     }

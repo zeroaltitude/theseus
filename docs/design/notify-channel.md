@@ -22,15 +22,29 @@ budgets, questions, start lines, progress and changes with Undo stay where they 
 - **The core decides** (`crates/theseus-core/src/task/informs.rs`), in the frame that ends the run, and marks the report
   `"announce": true`. That the run ended well is not enough. The report stays when the task the run was opened for is not
   done by the run's own word (it named what only he can give, or said nothing), when a record above or below it waits for
-  him, when it left him a task of his own, when it or what it started has a question open, or when a line of its words
-  ends as a question. What cannot be read stays. A request in words that is no question is not seen.
+  him, when it left him a task of his own, or when it or what it started has a question open. It stays too when its words
+  may ask him something: a question anywhere in them, or a word that speaks to him or of what is left to do or decide
+  (`ASKING`). That list is wide and never whole: a plain report that says "you" stays, and a request in words it does not
+  hold moves. What cannot be read stays.
 - **Only where he alone reads** (`crates/theseus-discord/src/courier/aside.rs`): a plain text channel, bound private, that a
-  read of Discord made right before each request shows only the owners and the bot can view. With a role that sees
-  everything, that takes the bot's Server Members intent. Anything else, and the report is in its own place.
+  read of Discord shows only the owners and the bot can view. With a role that sees everything, that takes the bot's
+  Server Members intent. **One read stands for one transmission**: Discord's client repeats a request that met a busy
+  Discord, and may hold one back for its rate limit, so a repeat, and a request that waited 2 s, has the channel read
+  again first. Anything else, and the report is in its own place. What is there can be read later by someone who is let in
+  later: the read says who can view the channel as the message is written.
+- **Only where his reply is heard**: a channel this daemon hears him in. The channel made for the notices is heard by his
+  DM's place, so with no DM bound nothing moves there.
 - **Never lost:** refused there, it goes to its own place, also when an earlier send may have landed, so an outage can leave
-  a second copy. A Discord that is only away is waited for.
-- **His reply** to it reaches the conversation that started the task (`runtime/task_moved.rs`), also one he wrote while the
-  daemon was down. Anyone else's is an ordinary message of that channel.
+  a second copy. A Discord that is only away or busy is waited for. A message of it that stands in the place it does not go
+  to now is left as it is, and never written over from here.
+- **To be read, and nothing else:** it has no button, and a reaction on it does nothing, which one line says.
+- **His reply** to it (`runtime/task_moved.rs`), also one he wrote while the daemon was down, reaches the first conversation
+  above the task, whatever tasks stand between. **Never a place that others read**: where that conversation answers in a
+  shared place, or has none any more, the conversation of the report's own private place takes it, or his DM's, and his DM
+  says why. One that could not be passed on is told there too. Anyone else's is an ordinary message of that channel.
+- **Left open:** a daemon killed in the moment after Discord took a report and before that was recorded does not know the
+  message, and sends a second one. His reply to the first is then an ordinary message of the channel, which answers with
+  its own line.
 
 ## What a note says (issue 163)
 

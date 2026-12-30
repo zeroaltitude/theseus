@@ -214,8 +214,9 @@ impl Lane {
 
     /// Write `w` with the mark of a possible copy when the delivery is a
     /// `resend` and `w` is a new message's create; the lane keeps whether it
-    /// did, for the note write that follows (`note_write`).
-    pub(super) fn copy_mark(&mut self, w: &mut Write, resend: bool) {
+    /// did, for the note write that follows (`note_write`). A message of the post in another place is not its own first.
+    pub(super) fn copy_mark(&mut self, a: &Action, w: &mut Write, resend: bool) {
+        self.leave_behind(a, w);
         let append = resend
             && w.buttons != Buttons::V2
             && w.message.is_none()

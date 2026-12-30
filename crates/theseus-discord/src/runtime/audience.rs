@@ -34,6 +34,15 @@ impl Shared {
         }
     }
 
+    /// Whether what he writes in `channel` reaches a place of this daemon's.
+    pub(crate) fn is_heard(&self, channel: u64) -> bool {
+        self.routes
+            .lock()
+            .unwrap()
+            .by_channel
+            .contains_key(&channel)
+    }
+
     /// The channel's own overwrites and the guild's roles are enough when they let in nobody else and no role sees
     /// everything; else every member is read.
     async fn others_in(&self, channel: u64) -> anyhow::Result<Option<String>> {

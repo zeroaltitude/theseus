@@ -626,6 +626,8 @@ struct State {
     /// A message create in a channel named here answers its status, and
     /// nothing lands (`fail_creates_in`).
     fail_creates: BTreeMap<u64, u16>,
+    /// As `fail_creates`, for a message edit (`fail_edits_in`).
+    fail_edits: BTreeMap<u64, u16>,
     /// Each voice-status write that landed, in order: (when, channel, text).
     voice_statuses: Vec<(u64, String, String)>,
     /// The file the guild is read from again at every request (M4 19c), so a
@@ -1484,7 +1486,10 @@ impl FakeDiscord {
                 self.refuse_create(stream, c)
             }
             ("POST", ["channels", c, "messages"]) => self.create(stream, c, &body, mode),
-            ("PATCH", ["channels", c, "messages", m]) => self.edit(stream, c, m, &body),
+            ("PATCH", ["channels", c, "messages", m]) => match self.edit_fails(c) {
+                Some(status) => self.refuse_edit(stream, route, status),
+                None => self.edit(stream, c, m, &body),
+            },
             ("DELETE", ["channels", c, "messages", m]) => self.message_delete(stream, route, c, m),
             ("PUT", ["channels", c, "messages", "pins", m]) => self.pin(stream, c, m),
             ("PUT", ["channels", c, "messages", m, "reactions", e, "@me"]) => {
