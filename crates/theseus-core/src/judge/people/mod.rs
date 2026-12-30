@@ -52,6 +52,7 @@ pub mod cands;
 pub mod extract;
 pub mod house;
 pub mod live;
+pub mod money;
 pub mod run;
 pub mod same;
 pub mod seen;
@@ -70,6 +71,8 @@ mod tests_excl;
 mod tests_groups;
 #[cfg(test)]
 mod tests_handles;
+#[cfg(test)]
+mod tests_money;
 #[cfg(test)]
 mod tests_never;
 #[cfg(test)]

@@ -725,10 +725,13 @@ impl Core {
         })?;
         let limit = usd_to_micros(lc.writer_limit_usd_per_day);
         let spent = self.writer_spent_today(now);
-        self.runner
-            .sweep_heads_up(SweepId::LearnWriter, limit, spent, need);
+        let heads_up = || {
+            let id = SweepId::LearnWriter;
+            self.runner.sweep_heads_up(id, limit, spent, need);
+        };
         let stop = self.runner.day_stop(limit);
         if spent.saturating_add(need) > stop {
+            heads_up();
             let why = format!(
                 "the writer would reserve {} with {} spent today, past [judge.learn] \
                  writer_limit_usd_per_day ({}); nothing was sent",
@@ -760,6 +763,7 @@ impl Core {
             Ok(h) => h,
             Err(why) => return self.writer_refused(prop, parent_name, why, who, via),
         };
+        heads_up();
         // On the runtime, waited for here: a blocking pool thread the
         // request starts (a DNS lookup) is a worker's child, never the
         // nightly run's SCHED_IDLE thread's, whose policy it would keep

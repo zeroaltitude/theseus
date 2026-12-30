@@ -12,7 +12,7 @@ use crate::judge::onto::judged::{Mark, MARK};
 use crate::judge::onto::renamed::stale_names;
 use crate::ledger::LedgerRow;
 use crate::tests_onto_judged::{
-    fresh, held, id, machine, rig, session, snapshot, topic, Rig, CLASS,
+    at_the_line, fresh, held, id, machine, rig, session, snapshot, told, topic, Rig, CLASS,
 };
 
 const TITLES: [&str; 6] = [
@@ -239,6 +239,22 @@ async fn the_sweeps_new_asks_stop_at_the_days_money() {
     // The pair, the rename, and the new kind's entries' pair.
     assert_eq!(r.jev.seen().len(), 3, "{next:?}");
     assert_eq!((next.kinds, next.renamed), (1, 1));
+}
+
+/// The class call, which has a path of its own, tells the owner of the line it
+/// passes as the judged questions do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paid_class_past_the_line_goes_on_and_is_told() {
+    let _clock = crate::test_support::pin_mid_period();
+    let r = rig(kind_jev(0.9), |_| {});
+    crate::tests_day_ceiling::bind_dm(&r.core);
+    for s in ["o1", "o2", "o3"] {
+        said_other(&r, s, &["Lantern Ledger"]);
+    }
+    at_the_line(&r.core);
+    let swept = r.core.onto_sweep_night(fresh()).await.unwrap();
+    assert_eq!((swept.kinds, r.jev.seen().len()), (1, 0), "{swept:?}");
+    assert_eq!(told(&r.core), (vec!["over".to_string()], 1));
 }
 
 /// A class names the kind without buying a discarded name. Historical picks

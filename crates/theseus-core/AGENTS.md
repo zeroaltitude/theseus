@@ -383,7 +383,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   in a call, `card.sent.<call>`). `card::ask` is the request (`[card] profile`, Haiku; one tool, `state_cards`; scrubbed)
   and the parse (a statement must cite an episode its cluster showed, one a cluster). `card::run`
   (`Core::card_run`, behind `card.propose` and the nightly tender): at most `MAX_CALLS` calls of `BATCH` clusters, each
-  reserved on `[card] day_usd` and the day ceiling first, one frame a call (proposals, the sent episodes, the job's
+  held on `[card] day_usd` (`card/money.rs`: one account in `card.state` with the observer's calls, a hold's frame before
+  the call, and that record is changed only under the card lock, `card_state`) and the day ceiling first, one frame a call (proposals, the sent episodes, the job's
   state, the `card.proposed` spend row); a statement repeating a live standing record or any proposal's words
   (`cluster::similar`) is dropped; `[card] max_open` waiting at most (a real run that finds it full is an attempt: it
   records `last_run_ms`, scans nothing, and the next comes on the normal schedule; the tender also keeps a `ran` mark like
@@ -1313,7 +1314,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   spending, `settle(reservation, actual)` after. A line only tells (`self.budget.over` and a notice, at the line and each
   further multiple); a refusal (`Stopped`) comes only past `[kernel] spend_limit_hard_multiple` times it, and writes
   `self.budget.stopped` once per branch and line. The other day lines (sweeps, card, initiative, notes, ladder) work the
-  same way (`rule_notice::stops_at`, `Outbox::notify_over`). The account is one META record (`self.budget`) written with each row's frame; the first use
+  same way (`rule_notice::stops_at`, `Outbox::notify_over`, `sweep_heads_up`): derive every figure and word from the
+  configured multiple, tell only of a call that is made or paid, and write the mark of a notice in its post's frame. The account is one META record (`self.budget`) written with each row's frame; the first use
   after a start settles a hold the old process left open at its worst case. A task session whose record has
   `origin.principal == rsi::SELF_PRINCIPAL` reserves each model call in `turn/self_budget_step.rs` (its branch is the
   root task's id; a failure of class `self_budget` ends the turn with the budget's words); other sessions pay one
@@ -1722,7 +1724,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     purpose `sweep` for each private session, never a task's, with human text since the last sweep (a day, the
     first time) after its newest extraction; the live mark moves to what it read, never back. Under `[people]
     sweep_usd_per_day` (2.0 a local day; 0, or `live = false`, turns it off), the backfill's worst-case rule; a
-    `people.swept` row and META `people.sweep.last` (when, the day, its spend) in one frame. Tests:
+    `people.swept` row and META `people.sweep.last` (when, the day, its spend) in one frame; the
+    day's account, which the nightly sync shares one session at a time, is `people/money.rs` (`people.money.day`). Tests:
     `judge/people/tests_sweep.rs`.
     **One row per person** (theseus-fvyx, `rpc/proposal_groups.rs`): `ontology.proposals` with `by_person` groups
     the people's proposals by the held person (an exact handle or the folded name finds) or the folded name, a
@@ -2480,7 +2483,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   sessions) and `import.sync.record`, which writes META `import.sync.state` (the exporter's cursor, the run's counts,
   the people list) with the `import.synced` row in one frame, then makes the touched tags' people (`import::people`),
   reads each touched session's nodes after its mark (META `judge.people.<session>`, the live point's key; a WAL position)
-  for people under the sweep's cap, shared with the sweep (`people.sync.day` beside `people.sweep.last`), and writes the
+  for people under the sweep's cap, shared with the sweep (`people.money.day`), and writes the
   state again with the spend and the sessions left. Health's `imported.sync` (`HealthSync`) and its `warn` for a failed
   or a missed night (`SyncState::health`). Tests: `import/tests_sync.rs`, `judge/people/tests_sync.rs`, theseusd's
   `tests/import_sync.rs`.

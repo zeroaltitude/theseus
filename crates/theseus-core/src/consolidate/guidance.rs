@@ -473,10 +473,13 @@ impl Core {
                     continue;
                 }
             };
-            self.runner
-                .sweep_heads_up(SweepId::Consolidation, limit, spent, need);
+            let heads_up = || {
+                let id = SweepId::Consolidation;
+                self.runner.sweep_heads_up(id, limit, spent, need);
+            };
             let stop = self.runner.day_stop(limit);
             if spent.saturating_add(need) > stop {
+                heads_up();
                 self.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {
@@ -504,6 +507,7 @@ impl Core {
                     break;
                 }
             };
+            heads_up();
             called += 1;
             let started_ms = theseus_protocol::now_unix_ms();
             let mut quiet = |_: crate::provider::Delta<'_>| {};

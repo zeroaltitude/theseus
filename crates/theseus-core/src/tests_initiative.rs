@@ -457,20 +457,29 @@ async fn the_day_cap_counts_what_the_voiced_notes_spent() {
     let first = r.core.initiative_speak(&facts).await;
     assert!(first.voiced, "{first:?}");
     assert_eq!(r.model.requests.lock().unwrap().len(), 1);
-    // An earlier note today that spent all but a tenth of a cent.
+    // An earlier note today that spent four times the line, and then one that spent all but a tenth of a cent of ten times it.
     let earlier = crate::initiative::speak::Spoken {
         id: "ini_earlier".into(),
         text: "Earlier.".into(),
         voiced: true,
-        cost_usd: 0.499,
+        cost_usd: 0.2,
         model: None,
         stop_reason: None,
         output_tokens: None,
     };
     r.core.initiative_post("morning", &earlier).unwrap();
+    // Four times the line: a note is still written.
+    let past = r.core.initiative_speak(&facts).await;
+    assert!(past.voiced, "{past:?}");
+    r.model.requests.lock().unwrap().pop();
+    let last = crate::initiative::speak::Spoken {
+        cost_usd: 0.299,
+        ..earlier
+    };
+    r.core.initiative_post("morning", &last).unwrap();
     let spent = r.core.initiative_spent_today();
     assert!(
-        spent >= theseus_judge::price::usd_to_micros(0.049),
+        spent >= theseus_judge::price::usd_to_micros(0.499),
         "{spent}"
     );
     let second = r.core.initiative_speak(&facts).await;

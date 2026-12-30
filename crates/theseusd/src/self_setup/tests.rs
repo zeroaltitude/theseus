@@ -770,3 +770,56 @@ async fn a_reviewer_that_moved_is_said_and_one_that_was_changed_stays_whole() {
     );
     assert!(!now.contains("reviewer_profile"), "{now}");
 }
+
+/// Before he starts it he is told what it may cost: the lines that tell him, and where it stops, by the multiple his settings
+/// name; and that nothing stops it where they name none.
+#[tokio::test]
+async fn the_start_says_the_lines_and_the_real_stop() {
+    let cases: [(&str, &str, &[&str]); 4] = [
+        (
+            "",
+            "",
+            &[
+                "$10.00",
+                "$30.00",
+                "stops at $100",
+                "$300 a day",
+                "10 times",
+            ],
+        ),
+        (
+            "[kernel]\nspend_limit_hard_multiple = 5\n",
+            "[self.budget]\nbranch_usd = 100.0\nday_usd = 300.0\n",
+            &["$100", "$300", "stops at $500", "$1500 a day", "5 times"],
+        ),
+        (
+            "[kernel]\nspend_limit_hard_multiple = 1\n",
+            "",
+            &["stops at $10.00", "$30.00 a day"],
+        ),
+        (
+            "[kernel]\nspend_limit_hard_multiple = 0\n",
+            "",
+            &["$10.00", "$30.00", "no hard stop"],
+        ),
+    ];
+    for (kernel, budget, want) in cases {
+        let y = Yard::new().await;
+        let more = format!("[model]\nlive = \"opus\"\n[profiles.opus]\nmodel = \"claude-opus-5-6\"\n{kernel}{budget}");
+        std::fs::write(&y.config, y.text() + &more).unwrap();
+        y.parts(&y.args(), &[Part::Fork, Part::Clone, Part::Settings])
+            .await;
+        let look = SelfSetupArgs {
+            plan: true,
+            json: true,
+            ..y.args()
+        };
+        let (_, p) = y.run(&look, &[]).await;
+        let plan: Plan = serde_json::from_str(&p.told).unwrap();
+        let said = serde_json::to_string(step(&plan, "start")).unwrap();
+        for w in want {
+            assert!(said.contains(w), "{kernel}: {w}: {said}");
+        }
+        assert_eq!(said.contains("stops at"), !kernel.contains("= 0"), "{said}");
+    }
+}

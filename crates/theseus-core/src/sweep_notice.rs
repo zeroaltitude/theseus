@@ -8,11 +8,14 @@
 //! arithmetic cannot be one function. What can be one is the notice: every
 //! site that is about to refuse a call for want of its day's money first asks
 //! [`TurnRunner::sweep_heads_up`] with its [`SweepId`], and that is the only
-//! way a sweep's stop is told. It says so twice a local day at most: when the
-//! day's spend, with the next call's worst case, reaches [`NEAR_PERCENT`] of
-//! the cap ("going to stop"), and when the call that would pass the cap is
-//! refused ("stopped"). One META mark per sweep holds the day and the stage
-//! said, in the frame of the row and the owner's post.
+//! way a sweep's stop is told; and so does every site that has made one, since
+//! the line itself only tells. In a local day it says once that the line is
+//! reached and once each further multiple of it, once when the day's spend
+//! reaches [`NEAR_PERCENT`] of the stop (`[kernel] spend_limit_hard_multiple`
+//! times the line: "going to stop"), and once when a call that would pass the
+//! stop is refused ("stopped"). One META mark per sweep holds the day, the
+//! highest multiple said and the warning said, each apart from the other, in
+//! the frame of the row and the owner's post.
 //!
 //! [`SWEEPS`] lists them, and `tests` walks the list and the source: a sweep
 //! with no call site fails it.
@@ -150,8 +153,16 @@ pub fn mark_key(id: SweepId) -> String {
     format!("sweep.notice.{}", id.sweep().row.to_lowercase())
 }
 
-/// The owner's words for a stage (issue 163): what stops, that it goes on tomorrow, the figures; the setting last.
-pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) -> String {
+/// The owner's words for a sweep near its stop, or at it (issue 163): what stops, that it goes on tomorrow, the figures; the
+/// setting last. `more` is said after the figures.
+pub fn words(
+    s: &Sweep,
+    stage: Stage,
+    stop: Micros,
+    spent: Micros,
+    need: Micros,
+    more: &str,
+) -> String {
     use crate::owner_note::{could_cost, detailed, money, note, Kind};
     let usd = |m: Micros| money(theseus_kernel::micros_to_usd(m));
     let title = match stage {
@@ -164,17 +175,21 @@ pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) 
         Stage::Stopped if its_rule.is_some_and(|r| !r.rule.background()) => Kind::Alert,
         _ => Kind::Fyi,
     };
+    let next = match (stage, need) {
+        (_, 0) => String::new(),
+        (Stage::Near, n) => format!("; the next step could cost up to {}", usd(n)),
+        (_, n) => format!(
+            "; the next step {}",
+            could_cost(theseus_kernel::micros_to_usd(n))
+        ),
+    };
     let said = note(
         kind,
         &title,
         &format!(
-            "{} of its {} a day is spent; the next step {}.",
+            "{} of the {} a day where it stops is spent or set aside{next}.{more}",
             usd(spent),
-            usd(cap),
-            match stage {
-                Stage::Near => format!("could cost up to {}", usd(need)),
-                _ => could_cost(theseus_kernel::micros_to_usd(need)),
-            }
+            usd(stop)
         ),
         crate::rule_notice::TOMORROW,
     );
@@ -184,26 +199,73 @@ pub fn words(s: &Sweep, stage: Stage, cap: Micros, spent: Micros, need: Micros) 
     )
 }
 
+/// What the owner was told of a sweep, a META record.
 #[derive(serde::Serialize, serde::Deserialize, Default)]
 struct Mark {
     day: String,
+    /// The warning of the stop last said: [`NEAR`] or [`STOPPED`], and 0 none. The numbers are stored: a build before the
+    /// multiples wrote the same two, of a stop that was the line itself.
     stage: u8,
     /// Whether he was told, or only the ledger, with no direct message bound.
     #[serde(default = "yes")]
     posted: bool,
-    /// For `over`: the highest multiple of the line said.
+    /// The highest multiple of the line said, whatever `stage` is.
     #[serde(default)]
     multiple: u64,
+    /// The line `multiple` counts, and the stop `stage` is of; 0 in an older build's mark.
+    #[serde(default)]
+    line: Micros,
+    #[serde(default)]
+    stop: Micros,
 }
+
+const NEAR: u8 = 1;
+const STOPPED: u8 = 2;
 
 fn yes() -> bool {
     true
 }
 
+impl Mark {
+    /// What of the mark still holds today, for this line and this stop.
+    fn now(self, today: &str, dm: bool, line: Micros, stop: Micros) -> Self {
+        // One that only the ledger heard is told once there is where to tell it.
+        if self.day != today || (dm && !self.posted) {
+            return Self::default();
+        }
+        let or_line = |m: Micros| if m == 0 { line } else { m };
+        Self {
+            stage: match or_line(self.stop) == stop {
+                true => self.stage,
+                false => 0,
+            },
+            multiple: match or_line(self.line) == line {
+                true => self.multiple,
+                false => 0,
+            },
+            ..self
+        }
+    }
+
+    /// What is to be said of a sweep at `at`, `multiple` times its line: none when he has heard it.
+    fn due(&self, at: Stage, multiple: u64) -> Option<Stage> {
+        let further = multiple > self.multiple;
+        match at {
+            _ if self.stage >= STOPPED => None,
+            Stage::Stopped => Some(at),
+            Stage::Near if self.stage < NEAR => Some(at),
+            Stage::Near | Stage::Over => further.then_some(Stage::Over),
+            Stage::Quiet => None,
+        }
+    }
+}
+
 impl TurnRunner {
     /// A sweep is about to reserve `need` with `spent` of today's `cap` spent
-    /// (all in micros): says so once if it is going to stop, and once if it
-    /// has. Quiet, and no frame, otherwise; never fails the sweep.
+    /// or set aside (all in micros), or, with `need` 0, has just paid: says so
+    /// once at the line and at each multiple of it, once if it is going to
+    /// stop, and once if it has. Quiet, and no frame, otherwise; never fails
+    /// the sweep.
     pub fn sweep_heads_up(&self, id: SweepId, cap: Micros, spent: Micros, need: Micros) -> Stage {
         let times = self.cfg.kernel.spend_limit_hard_multiple;
         let at = stage(cap, times, spent, need);
@@ -224,30 +286,23 @@ impl TurnRunner {
             }
         };
         let told_by_its_rule = || its_rule.is_some_and(|r| self.outbox.rule_told(r.rule, &today));
-        let said: Mark = self.store.get_meta(&key).ok().flatten().unwrap_or_default();
-        let multiple = spent.saturating_add(need).checked_div(cap).unwrap_or(0);
-        let further = at == Stage::Over && said.stage == at as u8 && multiple > said.multiple;
-        if said.day == today && said.stage >= at as u8 && !further && (said.posted || !dm) {
+        let stop = crate::rule_notice::stops_at(cap, times);
+        let held: Mark = self.store.get_meta(&key).ok().flatten().unwrap_or_default();
+        let said = held.now(&today, dm, cap, stop);
+        // A refused step was not spent: it moves no multiple.
+        let after = spent.saturating_add(need);
+        let multiple = match at {
+            Stage::Stopped => said.multiple,
+            _ => (after / cap).max(said.multiple),
+        };
+        let Some(tell) = said.due(at, multiple) else {
             if said.posted {
                 the_rule_is_told();
             }
             return at;
-        }
-        let stop = crate::rule_notice::stops_at(cap, times);
-        let text = match at {
-            Stage::Over => crate::rule_notice::over_text(
-                &crate::rule_notice::Over {
-                    what: &format!("Today's {}", s.does),
-                    scope: &today,
-                    key: s.key,
-                    line: cap,
-                    spent: spent.saturating_add(need),
-                    stop,
-                },
-                multiple,
-            ),
-            _ => words(s, at, stop, spent, need),
         };
+        let of = (said.multiple, multiple);
+        let text = text(s, tell, (cap, stop), (spent, need), of);
         let written = (|| -> anyhow::Result<()> {
             let mut frame = Vec::new();
             let post = match dm && !told_by_its_rule() {
@@ -263,8 +318,8 @@ impl TurnRunner {
                 sweep: s.name,
                 row: s.row,
                 key: s.key,
-                stage: at.word(),
-                cap_micros: if at == Stage::Over { cap } else { stop },
+                stage: tell.word(),
+                cap_micros: if tell == Stage::Over { cap } else { stop },
                 spent_micros: spent,
                 needed_micros: need,
                 posted: post.is_some(),
@@ -276,9 +331,15 @@ impl TurnRunner {
                 Some(&key),
                 &Mark {
                     day: today.clone(),
-                    stage: at as u8,
+                    stage: match tell {
+                        Stage::Stopped => STOPPED,
+                        Stage::Near => NEAR,
+                        _ => said.stage,
+                    },
                     posted: dm,
                     multiple,
+                    line: cap,
+                    stop,
                 },
             )?);
             self.store.append(&frame)?;
@@ -293,6 +354,40 @@ impl TurnRunner {
             tracing::warn!(sweep = s.name, error = %format!("{e:#}"), "a sweep's notice was not written");
         }
         at
+    }
+}
+
+/// The notice at `stage`: the line's own at a multiple, `was` the highest told before it, and else the stop's.
+fn text(
+    s: &Sweep,
+    stage: Stage,
+    (line, stop): (Micros, Micros),
+    (spent, need): (Micros, Micros),
+    (was, multiple): (u64, u64),
+) -> String {
+    let more = beside(line, was, multiple);
+    if stage != Stage::Over {
+        return words(s, stage, stop, spent, need, &more);
+    }
+    let over = crate::rule_notice::Over {
+        what: &format!("Today's {}", s.does),
+        scope: "",
+        key: s.key,
+        line,
+        spent: spent.saturating_add(need),
+        stop,
+    };
+    crate::rule_notice::over_text(&over, was, multiple)
+}
+
+/// The multiple of its line that a warning of the stop is told with, when it is a new one: one notice says both.
+fn beside(line: Micros, was: u64, multiple: u64) -> String {
+    let usd = crate::owner_note::money(theseus_kernel::micros_to_usd(line));
+    let span = crate::rule_notice::span(was, multiple);
+    match multiple {
+        m if m <= was => String::new(),
+        1 => format!(" That is its {usd} line."),
+        n => format!(" That is {n} times its {usd} line.{span}"),
     }
 }
 

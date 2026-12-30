@@ -46,7 +46,7 @@ fn the_d7_notice_is_named_for_the_dreams_guidance() {
         ("dream guidance", "D7", "[memory] synth_limit_usd_per_day")
     );
     assert_eq!(super::mark_key(SweepId::Consolidation), "sweep.notice.d7");
-    let said = super::words(s, Stage::Stopped, 1_000, 1_000, 10);
+    let said = super::words(s, Stage::Stopped, 1_000, 1_000, 10, "");
     assert!(
         said.contains("Theseus has stopped tidying what it remembers for today"),
         "{said}"
@@ -184,4 +184,118 @@ async fn a_stop_is_told_once_by_the_sweep_or_else_by_its_rule() {
         stop();
         assert_eq!(told(), 1, "and no second time, fails: {fails}");
     }
+}
+
+/// The owner's posts of the card sweep, oldest first.
+fn posts(r: &crate::tests_judge::Rig) -> Vec<String> {
+    let mut open = r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    open.sort_by_key(|a| (a.planned_at_ms, a.correlation_id.clone()));
+    open.iter()
+        .map(|a| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .filter(|t| t.contains("[card] day_usd"))
+        .collect()
+}
+
+/// A rig at `times` the line, the owner's DM bound.
+fn at_multiple(times: u64) -> (FakeJev, crate::tests_judge::Rig) {
+    let jev = FakeJev::start().unwrap();
+    let r = rig_with(vec![], Some(&jev), |c| {
+        c.kernel.spend_limit_hard_multiple = times
+    });
+    crate::tests_day_ceiling::bind_dm(&r.core);
+    (jev, r)
+}
+
+const LINE: u64 = 1_000_000;
+
+/// What says the line's `n`th multiple.
+fn says(text: &str, n: u64) -> bool {
+    match n {
+        1 => text.contains("its $1.00 line") && !text.contains("times its $1.00 line"),
+        n => text.contains(&format!("{n} times its $1.00 line")),
+    }
+}
+
+/// Each multiple of the line is posted as it is reached, up to the stop itself
+/// and through the 80% warning, whatever the multiple is set to; then the stop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_multiple_is_delivered_up_to_the_stop() {
+    let _clock = crate::test_support::pin_mid_period();
+    for times in [10, 5, 1] {
+        let (_jev, r) = at_multiple(times);
+        let tell = |spent| {
+            r.core
+                .runner
+                .sweep_heads_up(SweepId::Card, LINE, spent, 10_000)
+        };
+        for n in 1..=times {
+            for _ in 0..2 {
+                tell(n * LINE - 10_000);
+            }
+            let told = posts(&r);
+            let of = told.iter().filter(|t| says(t, n)).count();
+            assert_eq!(of, 1, "{n} of {times}: {told:#?}");
+        }
+        assert_eq!(rows(&r, "stopped"), 0);
+        for _ in 0..2 {
+            tell(times * LINE);
+        }
+        assert_eq!(rows(&r, "stopped"), 1, "{times}");
+        let last = posts(&r).pop().unwrap();
+        assert!(last.contains("has stopped updating"), "{last}");
+        assert!(last.contains(&format!("${times}.00")), "{last}");
+    }
+}
+
+/// At one times the line the 80% warning does not stand for the line.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn at_one_times_the_line_is_told_after_the_warning() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (_jev, r) = at_multiple(1);
+    let tell = |spent| {
+        r.core
+            .runner
+            .sweep_heads_up(SweepId::Card, LINE, spent, 10_000)
+    };
+    tell(800_000);
+    assert_eq!(rows(&r, "near"), 1);
+    tell(LINE - 10_000);
+    assert_eq!((rows(&r, "near"), rows(&r, "over")), (1, 1));
+}
+
+/// A mark the build before this one wrote today counted 1 for near and 2 for
+/// stopped, both of the line itself. After the upgrade its stop is no word of
+/// this build's multiples; where the line is still the stop, it is.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_older_builds_mark_silences_only_what_it_said() {
+    let _clock = crate::test_support::pin_mid_period();
+    let today = crate::judge::spend::local_day(theseus_protocol::now_unix_ms());
+    let seeded = |times, stage: u8| {
+        let (jev, r) = at_multiple(times);
+        let old = serde_json::json!({"day": today, "stage": stage, "posted": true});
+        r.core
+            .store
+            .put_meta(&super::mark_key(SweepId::Card), &old)
+            .unwrap();
+        (jev, r)
+    };
+    let tell = |r: &crate::tests_judge::Rig, spent| {
+        r.core
+            .runner
+            .sweep_heads_up(SweepId::Card, LINE, spent, 10_000);
+        posts(r).len()
+    };
+    let (_jev, r) = seeded(10, 2);
+    assert_eq!(tell(&r, LINE), 1, "past the line, and going on");
+    assert_eq!(tell(&r, 8 * LINE), 2, "and near the new stop");
+    let (_jev, r) = seeded(1, 1);
+    assert_eq!(tell(&r, 850_000), 0, "near was said");
+    assert_eq!(tell(&r, LINE), 1, "stopped was not");
+    let (_jev, r) = seeded(1, 2);
+    assert_eq!(tell(&r, LINE), 0, "stopped was said");
 }

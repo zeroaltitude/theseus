@@ -343,3 +343,30 @@ async fn a_correction_the_judge_named_is_kept_above_the_first_level() {
     other.pack = "loop.v3".into();
     assert!(super::correction_record(&other, Some(&turn)).is_none());
 }
+
+/// A dry run weighs the build against what the day really leaves: past the
+/// line and under the stop, no leave to pass it is asked for.
+#[tokio::test]
+async fn a_dry_run_past_the_line_counts_to_the_stop() {
+    let (_d, core, _) = core(&[]);
+    let sid = session(&core);
+    for i in 0..10 {
+        exchange_at(&core.store, &sid, PLACE, 1_000 + i, false);
+    }
+    let spent = Day {
+        day: crate::judge::spend::local_day(theseus_protocol::now_unix_ms()),
+        spent_usd: super::DAY_USD,
+        reserved: Vec::new(),
+    };
+    core.store.put_meta(DAY_KEY, &spent).unwrap();
+    let w = Fake {
+        cost: 0.01,
+        ..Fake::default()
+    };
+    let dry = core
+        .ladder_build_with(&w, PLACE, true, money(None, false))
+        .await
+        .unwrap();
+    assert!(!dry.needs_over_day_line, "{dry:?}");
+    assert!((dry.day_left_usd - super::DAY_USD * 9.0).abs() < 1e-9);
+}

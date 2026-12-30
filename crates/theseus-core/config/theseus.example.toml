@@ -1738,7 +1738,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # pipeline_builds = 1                     # self builds at once: the pipeline starts another only while fewer
 #                                         # build and fewer self trees are open
 # min_free_gb = 40                        # free GB the build trees' filesystem keeps, or no build starts
-# [self.budget]                           # one spend account for all self-improvement (the owner's to raise)
+# [self.budget]                           # one spend account for all self-improvement (the owner's to raise): you are told at
+#                                         # each line and each multiple of it, and it stops at [kernel] spend_limit_hard_multiple times it
 # branch_usd = 10.0                       # one self branch, all its loops together
 # day_usd = 30.0                          # all self-improvement, per local day
 # [self.mint]                             # the pattern miner (nightly, no model): recurring tool-call work found in the ledger and the bench

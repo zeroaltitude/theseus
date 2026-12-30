@@ -9,11 +9,10 @@
 //!   pass moves it, in its own frame, to the newest node read; a session with
 //!   nothing after its mark costs no read of its text, and one whose new
 //!   nodes hold no human-facing line only has its mark moved.
-//! - **Under the sweep's cap, on the sweep's day.** `[people]
-//!   sweep_usd_per_day` is one budget a local day: the sweep's spend
-//!   (`people.sweep.last`) and this step's (`people.sync.day`) are added, and
-//!   each leaves the other what is left. A session whose worst case would
-//!   pass it is not begun, and stays in the sync's list for the next run.
+//! - **On the sweep's day.** `[people] sweep_usd_per_day` is one budget a
+//!   local day, and the two jobs spend on one account of it (`money.rs`), one
+//!   session at a time. A session whose worst case would pass the day's stop
+//!   is not begun, and stays in the sync's list for the next run.
 //! - **Off with the sweep**: a cap of 0, or `[people] live = false`, turns
 //!   it off, and the sessions are not kept for later.
 //! - **Under the run's deadline too** (theseus-ectzg): the nightly sync hands
@@ -21,37 +20,18 @@
 //!   with the rest kept for the next run. The sweep's own tender passes none.
 
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use theseus_kernel::usd_to_micros;
 use theseus_store::kinds;
 
 use super::live::MARK_PREFIX;
 use super::run::meta;
-use super::sweep::{Due, SweepMark, Swept, LAST_RUN};
+use super::sweep::{Due, Swept};
 use super::{lines, PACK};
 use crate::judge::exchange_end::Mark;
-use crate::judge::spend;
 use crate::node::Node;
 use crate::rpc::Core;
 use crate::session::SessionRecord;
 
-/// The step's day spend, a META key.
-pub const DAY: &str = "people.sync.day";
-
-/// What the step spent on its local day.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct SyncDay {
-    pub day: String,
-    pub spent_usd: f64,
-}
-
 impl Core {
-    /// What the sync's people step spent on `day`.
-    pub(crate) fn people_sync_spent(&self, day: &str) -> Result<f64> {
-        let held: Option<SyncDay> = self.store.get_meta(DAY)?;
-        Ok(held.filter(|d| d.day == day).map_or(0.0, |d| d.spent_usd))
-    }
-
     /// The sessions of `todo` with nodes past their marks, each with its new
     /// lines and its mark moved; and the ones with nothing new (done).
     fn people_sync_plan(&self, todo: &[String], now: u64) -> Result<(Vec<Due>, Vec<String>)> {
@@ -140,14 +120,6 @@ impl Core {
             out.stopped = Some(format!("{PACK} is off"));
             return Ok(out);
         }
-        let today = spend::local_day(now);
-        let swept: Option<SweepMark> = theseus_store::blocking(|| self.store.get_meta(LAST_RUN))?;
-        let swept = swept
-            .filter(|m| m.day == today)
-            .map_or(0.0, |m| m.spent_usd);
-        let mine = self.people_sync_spent(&today)?;
-        let stop = self.runner.day_stop_usd(cfg.sweep_usd_per_day);
-        let cap = usd_to_micros((stop - swept - mine).max(0.0));
         let (mut plan, nothing) = theseus_store::blocking(|| self.people_sync_plan(&todo, now))?;
         plan.retain(|d| self.people_judged_in(&d.sid));
         out.done = nothing;
@@ -159,16 +131,7 @@ impl Core {
             self.people_write(&marks).await?;
             out.done.extend(bare.into_iter().map(|d| d.sid));
         }
-        self.pass_plan(read, "sync", (cap, deadline), &mut out)
-            .await?;
-        let spent = theseus_kernel::micros_to_usd(out.spent);
-        if out.spent > 0 {
-            let day = SyncDay {
-                day: today,
-                spent_usd: mine + spent,
-            };
-            self.people_write(&[meta(DAY, &day)?]).await?;
-        }
+        self.pass_plan(read, "sync", deadline, &mut out).await?;
         Ok(out)
     }
 }

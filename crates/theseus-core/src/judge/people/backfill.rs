@@ -276,9 +276,12 @@ impl Core {
                 run.passed += 1;
                 Ok(None)
             }
-            Err(why) => Ok(Some(format!(
-                "stopped: {why}; {left} sessions left, from the tag's mark"
-            ))),
+            Err(why) => {
+                run.spent += why.spent;
+                Ok(Some(format!(
+                    "stopped: {why}; {left} sessions left, from the tag's mark"
+                )))
+            }
         }
     }
 }

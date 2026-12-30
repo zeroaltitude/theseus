@@ -458,6 +458,8 @@ pub struct Outbox {
     homes: Mutex<HashMap<String, TaskHome>>,
     /// Rule notices already told (`rule_notice`): `<rule>:<scope>`, in memory.
     rule_told: Mutex<std::collections::HashSet<String>>,
+    /// Held while a money line's mark is read, and written with its post.
+    lines_told: Mutex<()>,
 }
 
 /// Where the tasks started from one place report, and how it is told to a
@@ -510,6 +512,7 @@ impl Outbox {
             prompted: crate::pacer::Prompted::default(),
             homes: Mutex::new(HashMap::new()),
             rule_told: Mutex::new(Default::default()),
+            lines_told: Mutex::new(()),
         }
     }
 
@@ -519,9 +522,31 @@ impl Outbox {
         self.rule_told.lock().unwrap().insert(key)
     }
 
-    /// True the first time a passed line is told under `key` in this run.
-    pub(crate) fn first_over(&self, key: &str) -> bool {
-        self.rule_told.lock().unwrap().insert(key.to_string())
+    /// A rule's staged notice was not written: it has not spoken for the scope.
+    pub fn rule_unsaid(&self, rule: crate::rule_notice::Rule, scope: &str) {
+        let key = format!("{}:{scope}", rule.spec().id);
+        self.rule_told.lock().unwrap().remove(&key);
+    }
+
+    /// One writer at a time of what was told of the money lines (`rule_notice`).
+    pub(crate) fn lines_told(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.lines_told
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A META record that says what was told.
+    pub(crate) fn told_record<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> Result<Option<T>> {
+        self.store.get_meta(key)
+    }
+
+    /// The frame of a staged post and its mark.
+    pub(crate) fn told_frame(&self, frame: &[NewRecord]) -> Result<()> {
+        self.store.append(frame)?;
+        Ok(())
     }
 
     /// Whether a rule has spoken for a scope in this run.

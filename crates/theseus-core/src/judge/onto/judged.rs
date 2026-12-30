@@ -470,11 +470,14 @@ impl Run<'_> {
         if let Err(e) = self.keep() {
             tracing::warn!(error = %format!("{e:#}"), "ontology: the sweep's day mark was not written");
         }
+        // Every paid question, a judgment's or a class's, comes through here.
+        self.heads_up(0);
     }
 
-    /// A question's worst case would pass the day's cap: the sweep's stop,
-    /// told to the owner once (`sweep_notice`).
-    pub(super) fn stopping(&self, need: Micros) {
+    /// The owner hears where the day stands (`sweep_notice`): after each paid
+    /// question (`need` 0), and when the next one's worst case, `need`, would
+    /// pass the stop.
+    pub(super) fn heads_up(&self, need: Micros) {
         let cap = usd_to_micros(self.core.runner.cfg.ontology.sweep_usd_per_day);
         let spent = usd_to_micros(self.before).saturating_add(self.spent);
         self.core
@@ -531,7 +534,7 @@ impl Run<'_> {
                     }
                 }
                 Asked::Over(need) => {
-                    self.stopping(need);
+                    self.heads_up(need);
                     tracing::info!(
                         need,
                         "ontology: the sweep's day cap would pass; no more pairs"
@@ -593,7 +596,7 @@ impl Run<'_> {
                     }
                 }
                 Asked::Over(need) => {
-                    self.stopping(need);
+                    self.heads_up(need);
                     tracing::info!(
                         need,
                         "ontology: the sweep's day cap would pass; no more splits"

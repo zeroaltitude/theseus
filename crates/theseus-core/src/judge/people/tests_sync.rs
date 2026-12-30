@@ -10,14 +10,14 @@ use serde_json::json;
 use theseus_judge::fake::FakeJev;
 use theseus_protocol::import::{ImportEpisodesParams, ImportLine};
 
-use super::sync::{SyncDay, DAY};
+use super::money::{MoneyDay, DAY};
 use super::tests::{answer, billed, people_on, script};
 use crate::import::session_id_of;
 use crate::import::tests_append::{sync, TAG};
 use crate::judge::exchange_end::Mark;
 use crate::tests_exchange_end::{rig, Rig};
 
-fn import(r: &Rig, episodes: &[serde_json::Value]) {
+pub(super) fn import(r: &Rig, episodes: &[serde_json::Value]) {
     let lines: Vec<ImportLine> = episodes
         .iter()
         .enumerate()
@@ -151,10 +151,10 @@ async fn the_people_step_holds_the_sweeps_cap_and_shares_its_day() {
     let s = r.core.people_sync(vec![sid.clone()]).await.unwrap();
     assert_eq!(s.swept, 1, "{s:?}");
     let today = crate::judge::spend::local_day(theseus_protocol::now_unix_ms());
-    let day: SyncDay = r.core.store.get_meta(DAY).unwrap().unwrap();
-    assert_eq!(day.day, today);
-    assert!(day.spent_usd > 0.0);
-    assert_eq!(r.core.people_sync_spent(&today).unwrap(), day.spent_usd);
+    let day: MoneyDay = r.core.store.get_meta(DAY).unwrap().unwrap();
+    assert_eq!((day.day.as_str(), day.held), (today.as_str(), 0));
+    assert!(day.spent > 0);
+    assert_eq!(r.core.people_day(&today).unwrap(), day);
     let sw = r.core.people_sweep("nightly").await.unwrap();
     assert!(sw.stopped.is_none(), "{sw:?}");
     let row = r
@@ -166,7 +166,10 @@ async fn the_people_step_holds_the_sweeps_cap_and_shares_its_day() {
         .map(|(_, x)| x)
         .find(|x| x.kind == "people.swept")
         .expect("the sweep's row");
-    assert_eq!(row.data["spent_before_usd"].as_f64(), Some(day.spent_usd));
+    assert_eq!(
+        row.data["spent_before_usd"].as_f64(),
+        Some(theseus_kernel::micros_to_usd(day.spent))
+    );
 }
 
 /// The step is off with the sweep: a cap of 0 reads nothing and keeps nothing.

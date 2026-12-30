@@ -26,6 +26,7 @@ use crate::rpc::Core;
 const RETRY_PAUSE_SECS: u64 = 2;
 const RETRY_CAP_SECS: u64 = 10;
 
+const RUN_TOO_SMALL: &str = "the people run cap cannot hold this extraction";
 pub(super) const RUN_CAP: &str = "the people run cap stopped candidate judging";
 
 pub(crate) type Extractor = (crate::turn::Target, Arc<dyn Provider>);
@@ -57,6 +58,32 @@ pub struct Pass {
     pub incomplete: bool,
     /// The names it asked Jev about, folded.
     pub asked: Vec<String>,
+}
+
+/// A pass that did not end: why, and what it had paid by then.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Unpassed {
+    pub why: String,
+    pub spent: Micros,
+}
+
+impl Unpassed {
+    fn paid(why: String, spent: Micros) -> Self {
+        Self { why, spent }
+    }
+}
+
+impl std::fmt::Display for Unpassed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+/// Nothing was paid yet.
+impl From<String> for Unpassed {
+    fn from(why: String) -> Self {
+        Self { why, spent: 0 }
+    }
 }
 
 /// What the extractor's answer held: the model that served it, its usage,
@@ -211,7 +238,7 @@ impl Core {
     /// One session's pass. `Err` says why nothing was asked (no extractor,
     /// no price, the day's ceiling); a failed call is a pass that failed,
     /// its row written.
-    pub(crate) async fn propose_people(&self, s: Session<'_>) -> Result<Pass, String> {
+    pub(crate) async fn propose_people(&self, s: Session<'_>) -> Result<Pass, Unpassed> {
         let extractor = self.people_extractor(s.lines.len() as u32).await?;
         self.propose_people_on(s, extractor, None).await
     }
@@ -230,13 +257,13 @@ impl Core {
         s: Session<'_>,
         (target, provider): Extractor,
         cap: Option<Micros>,
-    ) -> Result<Pass, String> {
+    ) -> Result<Pass, Unpassed> {
         let request = self.people_request(&target.model, s.title, &s.lines);
         let need = self
             .audit_reserve(&request)
             .ok_or_else(|| format!("no price for {}", target.model))?;
         if cap.is_some_and(|cap| need > cap) {
-            return Err("the people run cap cannot hold this extraction".into());
+            return Err(Unpassed::paid(RUN_TOO_SMALL.into(), 0));
         }
         let hold = self.runner.day_hold(need, "people")?;
         let started_ms = theseus_protocol::now_unix_ms();
@@ -259,14 +286,13 @@ impl Core {
         } = heard(&answered, &target.model, &s.lines);
         pass.failed = failed.is_some();
         pass.candidates = found.len() as u64;
-        let o = match self.runner.ontology.held() {
-            Some(o) => o,
-            None => self
-                .runner
-                .ontology
-                .snapshot(&self.store)
-                .map_err(|e| format!("the ontology was not read: {e:#}"))?,
-        };
+        let o =
+            match self.runner.ontology.held() {
+                Some(o) => o,
+                None => self.runner.ontology.snapshot(&self.store).map_err(|e| {
+                    Unpassed::paid(format!("the ontology was not read: {e:#}"), cost)
+                })?,
+            };
         let not = self.not_people(&s.lines, &o);
         let mut known = s.known.clone();
         known.extend(Self::people_held_by(&o, s.sid));
@@ -314,7 +340,9 @@ impl Core {
             failed: failed.as_deref(),
         };
         let mut records = Vec::new();
-        let mut row = crate::fact::row(&f, Some(s.sid), None).map_err(|e| e.to_string())?;
+        let spent = pass.spent;
+        let paid = |why| Unpassed::paid(why, spent);
+        let mut row = crate::fact::row(&f, Some(s.sid), None).map_err(|e| paid(e.to_string()))?;
         row.key = Some(id.clone());
         records.push(row.scoped(SCOPE));
         if !incomplete {
@@ -322,7 +350,7 @@ impl Core {
         }
         self.people_write(&records)
             .await
-            .map_err(|e| format!("the extraction's row was not written: {e:#}"))?;
+            .map_err(|e| paid(format!("the extraction's row was not written: {e:#}")))?;
         self.rec(Some(s.sid)).announce(&f);
         Ok(pass)
     }

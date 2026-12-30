@@ -18,8 +18,11 @@
 //! - **Under a daily cap**, `[people] sweep_usd_per_day` (2.0; 0 turns it
 //!   off, as `[people] live = false` does): a session whose worst case (the
 //!   extractor's at `extract::MAX_TOKENS`, and Jev's projection) would pass
-//!   what is left of the local day's cap is not begun, as the backfill's
-//!   cap does (`backfill.rs`); the day's ceiling holds each call too. Paced
+//!   what is left of the local day under its stop (`[kernel]
+//!   spend_limit_hard_multiple` times the cap) is not begun; at the cap itself,
+//!   and at each multiple of it, the owner is told and it goes on. The day's
+//!   account is the nightly sync's too (`money.rs`), written after each
+//!   session; the day's ceiling holds each call too. Paced
 //!   by the machine's quiet between sessions, and it stops when the daemon
 //!   does. A session the live point is deciding is left to it.
 //! - **Its row**, `people.swept` (due, swept, found, judged, spent, the cap,
@@ -56,7 +59,8 @@ pub const LAST_RUN: &str = "people.sweep.last";
 /// The window of a first run: a day.
 pub const FIRST_WINDOW_MS: u64 = 24 * 3_600_000;
 
-/// The last run: when, its local day, and what that day's runs spent.
+/// The last run: when, its local day, and what that day's runs of the sweep
+/// spent (the day's account, which the sync shares, is `money.rs`'s).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SweepMark {
     pub at_ms: u64,
@@ -144,11 +148,9 @@ impl Core {
         let from_ms = last
             .as_ref()
             .map_or(now.saturating_sub(FIRST_WINDOW_MS), |m| m.at_ms);
-        // The nightly sync's people step shares this day's cap (theseus-pjmj7).
         let swept_before = last.filter(|m| m.day == today).map_or(0.0, |m| m.spent_usd);
-        let before = swept_before + self.people_sync_spent(&today)?;
-        let cap_usd = self.runner.cfg.people.sweep_usd_per_day;
-        let cap = usd_to_micros((self.runner.day_stop_usd(cap_usd) - before).max(0.0));
+        // The nightly sync's people step shares this day's money (theseus-pjmj7).
+        let before = theseus_store::blocking(|| self.people_day(&today))?.used();
         // The merge of equal name keys needs no model, so it runs with the sweep
         // whatever the pack and the cap say (theseus-jrffh).
         if let Err(e) = theseus_store::blocking(|| self.people_same_merge()) {
@@ -161,7 +163,7 @@ impl Core {
             .judge
             .pack_on(&self.runner.judge.placed(PACK, ""))
         {
-            true => self.sweep_sessions(from_ms, now, cap, &mut out).await?,
+            true => self.sweep_sessions(from_ms, now, &mut out).await?,
             false => out.stopped = Some(format!("{PACK} is off")),
         }
         let spent_usd = micros_to_usd(out.spent);
@@ -173,8 +175,8 @@ impl Core {
             candidates: out.candidates,
             judged: out.judged,
             spent_usd,
-            cap_usd,
-            spent_before_usd: before,
+            cap_usd: self.runner.cfg.people.sweep_usd_per_day,
+            spent_before_usd: micros_to_usd(before),
             stopped: out.stopped.as_deref(),
         };
         let mark = SweepMark {
@@ -194,42 +196,38 @@ impl Core {
         Ok(out)
     }
 
-    /// The due sessions, each passed under the cap.
-    async fn sweep_sessions(
-        &self,
-        from_ms: u64,
-        now: u64,
-        cap: Micros,
-        out: &mut Swept,
-    ) -> anyhow::Result<()> {
+    /// The due sessions, each passed under the day's money.
+    async fn sweep_sessions(&self, from_ms: u64, now: u64, out: &mut Swept) -> anyhow::Result<()> {
         let mut plan = theseus_store::blocking(|| self.sweep_plan(from_ms, now))?;
         plan.retain(|d| self.people_judged_in(&d.sid));
         // The tender has its own cadence and no client waiting on it, so it
         // takes no wall-clock deadline: that is the nightly sync's alone.
-        self.pass_plan(plan, "sweep", (cap, None), out).await
+        self.pass_plan(plan, "sweep", None, out).await
     }
 
-    /// Before a session: the owner hears of the day's line. `left` is what
-    /// was left under the stop when the run began, `run` what it spent since.
-    fn people_heads_up(&self, left: Micros, run: Micros, worst: Micros) {
-        let line = usd_to_micros(self.runner.cfg.people.sweep_usd_per_day);
-        let spent = self.runner.day_stop(line).saturating_sub(left) + run;
-        self.runner
-            .sweep_heads_up(SweepId::People, line, spent, worst);
+    /// Why no further session is begun, `left` of them waiting: the daemon is
+    /// stopping, or `deadline` has passed.
+    fn pass_ends(&self, deadline: Option<std::time::Instant>, left: u64) -> Option<String> {
+        if self.outbox.stopping() {
+            return Some(format!("the daemon is stopping, {left} sessions left"));
+        }
+        // `std`'s instant, not `tokio`'s `Instant` above: this is real wall
+        // clock, which a test's paused timer must not move.
+        deadline
+            .is_some_and(|d| std::time::Instant::now() >= d)
+            .then(|| format!("the run passed its wall-clock deadline, {left} sessions left"))
     }
 
-    /// The due sessions, each passed under the cap, in order: the sweep's
-    /// (`purpose` `sweep`) and the nightly sync's. A session whose worst case
-    /// would pass what is left of `cap` is not begun, nor is any after it;
+    /// The due sessions, each passed under the day's money, in order: the
+    /// sweep's (`purpose` `sweep`) and the nightly sync's. A session whose
+    /// worst case would pass the day's stop is not begun, nor is any after it;
     /// nor is any once `deadline` has passed, which is how the nightly sync
     /// bounds this loop on wall time (theseus-ectzg).
     pub(super) async fn pass_plan(
         &self,
         plan: Vec<Due>,
         purpose: &str,
-        // `std`'s instant, not `tokio`'s `Instant` above: this is real wall
-        // clock, which a test's paused timer must not move.
-        (cap, deadline): (Micros, Option<std::time::Instant>),
+        deadline: Option<std::time::Instant>,
         out: &mut Swept,
     ) -> anyhow::Result<()> {
         out.due = plan.len() as u64;
@@ -238,97 +236,111 @@ impl Core {
             if i > 0 {
                 pace().await;
             }
-            if self.outbox.stopping() {
-                out.stopped = Some(format!("the daemon is stopping, {left} sessions left"));
-                break;
-            }
-            if deadline.is_some_and(|d| std::time::Instant::now() >= d) {
-                out.stopped = Some(format!(
-                    "the run passed its wall-clock deadline, {left} sessions left"
-                ));
-                break;
-            }
-            let (target, provider) = match self.people_extractor(d.lines.len() as u32).await {
-                Ok(t) => t,
-                Err(why) => {
-                    out.stopped = Some(why);
-                    break;
-                }
+            out.stopped = match self.pass_ends(deadline, left) {
+                None => self.pass_one(d, purpose, (deadline, left), out).await?,
+                why => why,
             };
-            let Some(price) = self.runner.catalog.get(&target.model).cloned() else {
-                out.stopped = Some(format!("no price for {}", target.model));
+            if out.stopped.is_some() {
                 break;
-            };
-            let request = self.people_request(&target.model, &d.title, &d.lines);
-            let est = crate::compiler::estimate(&request, price.bytes_per_token, None).tokens;
-            let worst = price.reserve_micros(super::extract::MAX_TOKENS, est) + jev_projected();
-            self.people_heads_up(cap, out.spent, worst);
-            if out.spent.saturating_add(worst) > cap {
-                // The owner is told once a day (theseus-3i6d1, D8): the figure
-                // is the day's spend before this run, this run's, and the
-                // worst case it would have added.
-                let limit_usd = self
-                    .runner
-                    .day_stop_usd(self.runner.cfg.people.sweep_usd_per_day);
-                self.outbox.notify_rule(
-                    None,
-                    crate::rule_notice::Notice {
-                        rule: crate::rule_notice::Rule::D8,
-                        limit_usd,
-                        spent_usd: limit_usd - micros_to_usd(cap) + micros_to_usd(out.spent),
-                        next_usd: micros_to_usd(worst),
-                        scope: &crate::rule_notice::today(),
-                        more: &waiting(left),
-                        ..crate::rule_notice::Notice::default()
-                    },
-                );
-                out.stopped = Some(format!(
-                    "at the day's cap: the next session's worst case ({}) would pass what is left \
-                     ({}), {left} sessions left for tomorrow's",
-                    crate::narrative::dollars(worst),
-                    crate::narrative::dollars(cap.saturating_sub(out.spent)),
-                ));
-                break;
-            }
-            let deciding = &self.runner.judge.people.deciding;
-            if !deciding.lock().unwrap().insert(d.sid.clone()) {
-                continue;
-            }
-            let sid = d.sid.clone();
-            let pass = self
-                .propose_people_on(
-                    Session {
-                        sid: &d.sid,
-                        title: &d.title,
-                        lines: d.lines,
-                        purpose,
-                        mark: d.mark,
-                        known: d.known,
-                    },
-                    (target, provider),
-                    Some(cap.saturating_sub(out.spent)),
-                )
-                .await;
-            deciding.lock().unwrap().remove(&sid);
-            match pass {
-                Ok(p) => {
-                    out.swept += 1;
-                    out.spent += p.spent;
-                    out.candidates += p.candidates;
-                    out.judged += p.judged;
-                    if p.incomplete {
-                        out.stopped = Some(super::run::RUN_CAP.to_string());
-                        break;
-                    }
-                    out.done.push(sid);
-                }
-                Err(why) => {
-                    out.stopped = Some(format!("{why}, {left} sessions left"));
-                    break;
-                }
             }
         }
         Ok(())
+    }
+
+    /// One session of the plan, alone on the day's account from the look at
+    /// what is left to the write of what it cost. `Some` says why the run
+    /// stops.
+    async fn pass_one(
+        &self,
+        d: Due,
+        purpose: &str,
+        (deadline, left): (Option<std::time::Instant>, u64),
+        out: &mut Swept,
+    ) -> anyhow::Result<Option<String>> {
+        let extractor = match self.people_extractor(d.lines.len() as u32).await {
+            Ok(t) => t,
+            Err(why) => return Ok(Some(why)),
+        };
+        let model = &extractor.0.model;
+        let Some(price) = self.runner.catalog.get(model).cloned() else {
+            return Ok(Some(format!("no price for {model}")));
+        };
+        let request = self.people_request(model, &d.title, &d.lines);
+        let est = crate::compiler::estimate(&request, price.bytes_per_token, None).tokens;
+        let worst = price.reserve_micros(super::extract::MAX_TOKENS, est) + jev_projected();
+        let line = usd_to_micros(self.runner.cfg.people.sweep_usd_per_day);
+        let mut money = self.people_money().await?;
+        // The other job's session may have taken a while.
+        if let Some(why) = self.pass_ends(deadline, left) {
+            return Ok(Some(why));
+        }
+        let cap = self.runner.day_stop(line).saturating_sub(money.spent());
+        if worst > cap {
+            self.people_stopped(line, money.spent(), worst, left);
+            return Ok(Some(format!(
+                "at the day's cap: the next session's worst case ({}) would pass what is left \
+                 ({}), {left} sessions left for tomorrow's",
+                crate::narrative::dollars(worst),
+                crate::narrative::dollars(cap),
+            )));
+        }
+        let deciding = &self.runner.judge.people.deciding;
+        if !deciding.lock().unwrap().insert(d.sid.clone()) {
+            return Ok(None);
+        }
+        let pass = match money.hold(worst).await {
+            Ok(()) => {
+                let session = Session {
+                    sid: &d.sid,
+                    title: &d.title,
+                    lines: d.lines,
+                    purpose,
+                    mark: d.mark,
+                    known: d.known,
+                };
+                let pass = self.propose_people_on(session, extractor, Some(cap)).await;
+                let spent = pass.as_ref().map_or_else(|e| e.spent, |p| p.spent);
+                money.settle(spent).await;
+                out.spent += spent;
+                self.runner
+                    .sweep_heads_up(SweepId::People, line, money.spent(), 0);
+                pass
+            }
+            Err(e) => Err(format!("the day's money was not written: {e:#}").into()),
+        };
+        deciding.lock().unwrap().remove(&d.sid);
+        let p = match pass {
+            Ok(p) => p,
+            Err(why) => return Ok(Some(format!("{why}, {left} sessions left"))),
+        };
+        out.swept += 1;
+        out.candidates += p.candidates;
+        out.judged += p.judged;
+        if p.incomplete {
+            return Ok(Some(super::run::RUN_CAP.to_string()));
+        }
+        out.done.push(d.sid);
+        Ok(None)
+    }
+
+    /// The owner is told once a day that the reading has stopped
+    /// (theseus-3i6d1, D8): `spent` today under `line`, the next session's
+    /// worst case, and how many wait.
+    fn people_stopped(&self, line: Micros, spent: Micros, worst: Micros, left: u64) {
+        self.runner
+            .sweep_heads_up(SweepId::People, line, spent, worst);
+        self.outbox.notify_rule(
+            None,
+            crate::rule_notice::Notice {
+                rule: crate::rule_notice::Rule::D8,
+                limit_usd: micros_to_usd(self.runner.day_stop(line)),
+                spent_usd: micros_to_usd(spent),
+                next_usd: micros_to_usd(worst),
+                scope: &crate::rule_notice::today(),
+                more: &waiting(left),
+                ..crate::rule_notice::Notice::default()
+            },
+        );
     }
 
     /// The conversations in every place with human text since `from_ms` that no

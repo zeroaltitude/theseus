@@ -297,6 +297,37 @@ impl Found {
     }
 }
 
+/// What self-improvement may cost, before he starts it: the lines of one fix and of one day, where he is told, and where each
+/// stops, which is where the budget itself stops it (`rule_notice::stops_at`).
+fn costs((fix, day): (f64, f64), times: u64) -> String {
+    use theseus_core::owner_note::money;
+    use theseus_core::rule_notice::stops_at;
+    let stop = |line: f64, of: &str| match stops_at(theseus_kernel::usd_to_micros(line), times) {
+        u64::MAX => None,
+        s => Some(format!("{} {of}", money(theseus_kernel::micros_to_usd(s)))),
+    };
+    let stops: Vec<String> = [stop(fix, "a fix"), stop(day, "a day")]
+        .into_iter()
+        .flatten()
+        .collect();
+    let lines = format!(
+        "You are told when one fix has cost {} and when a day of it has cost {} ([self.budget])",
+        money(fix),
+        money(day)
+    );
+    let key = "[kernel] spend_limit_hard_multiple";
+    match (stops.is_empty(), times) {
+        (true, _) => format!(
+            "{lines}, and at each further multiple. There is no hard stop on what it costs: {key} is 0."
+        ),
+        (_, 1) => format!("{lines}. It stops at {}: {key} is 1.", stops.join(" and ")),
+        _ => format!(
+            "{lines}, and at each further multiple; it goes on past them. It stops at {}: {times} times each line ({key}).",
+            stops.join(" and ")
+        ),
+    }
+}
+
 /// How an agent sees that a step of the person's own is done.
 const PLAN_AGAIN: &str =
     "`theseus self setup --plan --json` has this step as done, or no longer has it";
@@ -698,9 +729,11 @@ impl<'a> Setup<'a> {
             return;
         }
         let say = format!(
-            "Self-improvement is set up and off until you start it. A fix may cost up to ${}, and all of it up to ${} a \
-             day ([self.budget]). Start it with:",
-            b.branch_usd, b.day_usd
+            "Self-improvement is set up and off until you start it. {} Start it with:",
+            costs(
+                (b.branch_usd, b.day_usd),
+                self.cfg.kernel.spend_limit_hard_multiple
+            )
         );
         f.steps.push(
             yours(

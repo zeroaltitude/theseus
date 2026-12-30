@@ -222,6 +222,10 @@ impl Core {
                 );
                 break;
             }
+            let Ok(hold) = self.runner.day_hold(need, "initiative") else {
+                break;
+            };
+            // Only of a call that is made: one the day's ceiling refuses goes nowhere.
             self.outbox.notify_over(crate::rule_notice::Over {
                 what: "Today's writing of Theseus's own notes",
                 scope: &crate::rule_notice::today(),
@@ -230,9 +234,6 @@ impl Core {
                 spent: after,
                 stop,
             });
-            let Ok(hold) = self.runner.day_hold(need, "initiative") else {
-                break;
-            };
             let started_ms = theseus_protocol::now_unix_ms();
             let mut quiet = |_: crate::provider::Delta<'_>| {};
             let answered = provider.stream_message(&request, &mut quiet).await;

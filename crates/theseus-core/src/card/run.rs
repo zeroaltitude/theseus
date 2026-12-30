@@ -20,7 +20,6 @@
 //! offered (`settle_conflicts`, theseus-ly75u): the one with more support
 //! stays, and the run's result notes the other.
 
-use crate::sweep_notice::SweepId;
 use theseus_judge::builders::RerankNote;
 use theseus_kernel::micros_to_usd;
 use theseus_protocol::{
@@ -45,17 +44,15 @@ pub(super) const DAY_MS: u64 = 86_400_000;
 pub(super) static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// What one run holds while it goes: the evidence and its clusters, the
-/// model, the day's state, and the words already taken.
+/// model, and the words already taken.
 pub(super) struct Job<'a> {
     pub(super) run: String,
     pub(super) now: u64,
-    pub(super) today: String,
     pub(super) cfg: &'a crate::config::card::CardConfig,
     pub(super) scan: &'a Scan,
     pub(super) clusters: &'a [Cluster],
     pub(super) target: crate::turn::Target,
     pub(super) provider: std::sync::Arc<dyn crate::provider::Provider>,
-    pub(super) st: State,
     /// Texts a statement must not repeat: live standing records and every
     /// proposal's words, kept, open or declined.
     pub(super) texts: Vec<String>,
@@ -195,7 +192,7 @@ impl Core {
         if !dry_run {
             out.expired = self.card_expire(now).await? as u64;
         }
-        let mut st = theseus_store::blocking(|| State::read(&self.store))?;
+        let st = theseus_store::blocking(|| State::read(&self.store))?;
         out.spent_today_usd = st.spent_on(&today);
         if cfg.day_usd <= 0.0 {
             out.stopped = Some("off: [card] day_usd is 0".into());
@@ -207,8 +204,11 @@ impl Core {
         if full && !dry_run {
             // A full run is an attempt: it records itself and scans nothing.
             out.stopped = Some(format!("full: {open} proposals are waiting"));
-            st.last_run_ms = Some(now);
-            self.people_write(&[st.record()?]).await?;
+            self.card_state(|st| {
+                st.last_run_ms = Some(now);
+                Ok((Some(Vec::new()), ()))
+            })
+            .await?;
             return Ok(out);
         }
         let seen = theseus_store::blocking(|| state::lines(&self.store, state::SENT_PREFIX))?;
@@ -239,13 +239,11 @@ impl Core {
                 crate::new_id("crd")
             },
             now,
-            today,
             cfg,
             scan: &scan,
             clusters: &clusters,
             target,
             provider,
-            st,
             texts,
             room: cfg.max_open as usize - open,
             earlier: Vec::new(),
@@ -275,8 +273,11 @@ impl Core {
         // stop of any other kind that gets here (no price, a budget refusal, a
         // full board) is a run, and counts (theseus-kinfs; the tender's own mark
         // keeps a failed run from being due again before then).
-        job.st.last_run_ms = run_mark(&out, job.st.last_run_ms, now);
-        self.people_write(&[job.st.record()?]).await?;
+        self.card_state(|st| {
+            st.last_run_ms = run_mark(&out, st.last_run_ms, now);
+            Ok((Some(Vec::new()), ()))
+        })
+        .await?;
         Ok(out)
     }
 
@@ -380,7 +381,7 @@ impl Core {
             out.stopped = Some(format!("no price for {}", job.target.model));
             return Ok(false);
         };
-        let hold = match self.card_reserve(job, need) {
+        let hold = match self.card_hold(need).await? {
             Ok(h) => h,
             Err(why) => {
                 out.stopped = Some(why);
@@ -393,12 +394,10 @@ impl Core {
         let cost = answered.as_ref().map_or(need, |r| {
             self.runner.priced(r, &job.target.model, need, started_ms)
         });
-        hold.settle(cost);
-        let cost_usd = micros_to_usd(cost);
-        job.st.spend(&job.today, cost_usd);
+        let cost = hold.cost(cost);
+        let cost_usd = micros_to_usd(cost.micros);
         out.calls += 1;
         out.spent_usd += cost_usd;
-        out.spent_today_usd = job.st.spent_on(&job.today);
         let (model, usage, parsed, failed) =
             read_answer(&answered, &shown, earlier.len(), &job.target.model);
         let mut dropped = u64::from(parsed.dropped);
@@ -406,9 +405,7 @@ impl Core {
         out.dropped += dropped;
         out.one_task += u64::from(parsed.one_task);
         let ids: Vec<String> = made.iter().map(|p| p.id.clone()).collect();
-        if job.live.is_none() && failed.is_none() {
-            job.st.last_run_ms = Some(job.now);
-        }
+        let ran = (job.live.is_none() && failed.is_none()).then_some(job.now);
         let f = CardProposed {
             run: &job.run,
             profile: &job.target.profile,
@@ -434,13 +431,19 @@ impl Core {
             let call = format!("{}_{n}", job.run);
             frame.push(state::lines_record(state::SENT_PREFIX, &call, sent)?);
         }
-        frame.push(job.st.record()?);
         frame.push(crate::fact::row(&f, None, None)?);
         // Under the one card lock, as every proposal write is (theseus-kxb8d).
         // These proposals are new ids, so nothing here reverts another
         // writer's record; it takes the lock so that the rule has no exception
-        // to remember.
-        self.card_frame(|_| Ok((frame, ()))).await?;
+        // to remember. The job's state is another writer's too (an observation
+        // books its cost on it), so it is read again there.
+        out.spent_today_usd = self
+            .card_state(|st| {
+                cost.book(st);
+                st.last_run_ms = ran.or(st.last_run_ms);
+                Ok((Some(frame), st.day_usd))
+            })
+            .await?;
         self.rec(None).announce(&f);
         out.proposed.extend(made);
         if let Some(why) = failed {
@@ -448,46 +451,6 @@ impl Core {
             return Ok(false);
         }
         Ok(true)
-    }
-
-    /// A call's worst case, `need`, held on the card's day line and then on
-    /// the day ceiling: the hold, or the words `out.stopped` takes. The owner
-    /// is told first that the line is near, and again when it would be passed.
-    fn card_reserve(
-        &self,
-        job: &Job<'_>,
-        need: theseus_kernel::Micros,
-    ) -> Result<theseus_kernel::Hold, String> {
-        let stop = self.runner.day_stop_usd(job.cfg.day_usd);
-        let left = (stop - job.st.spent_on(&job.today)).max(0.0);
-        self.runner.sweep_heads_up(
-            SweepId::Card,
-            theseus_kernel::usd_to_micros(job.cfg.day_usd),
-            theseus_kernel::usd_to_micros(job.st.spent_on(&job.today)),
-            need,
-        );
-        if micros_to_usd(need) > left {
-            self.outbox.notify_rule(
-                None,
-                crate::rule_notice::Notice {
-                    rule: crate::rule_notice::Rule::D16,
-                    limit_usd: stop,
-                    spent_usd: stop - left,
-                    next_usd: micros_to_usd(need),
-                    scope: &job.today,
-                    ..crate::rule_notice::Notice::default()
-                },
-            );
-            return Err(format!(
-                "budget: ${:.2} of [card] day_usd ${:.2} is left, under a call's worst case (${:.2})",
-                left,
-                stop,
-                micros_to_usd(need)
-            ));
-        }
-        self.runner
-            .day_hold(need, "card")
-            .map_err(|why| format!("budget: {why}"))
     }
 
     /// The card's model and provider: `[card] profile` when it is set (a

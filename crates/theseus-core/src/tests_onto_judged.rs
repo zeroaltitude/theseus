@@ -261,6 +261,48 @@ async fn the_judged_sweep_stops_at_its_day_cap() {
     assert!(kept.spent_usd > 0.0, "{kept:?}");
 }
 
+/// The day has spent all but a millionth of its line.
+pub(crate) fn at_the_line(core: &Core) {
+    let mark = Mark {
+        day: crate::judge::spend::local_day(fresh()),
+        spent_usd: core.runner.cfg.ontology.sweep_usd_per_day - 1e-6,
+        ..Mark::default()
+    };
+    core.store.put_meta(MARK, &mark).unwrap();
+}
+
+/// The stages the ontology sweep was told at, and how many of them were
+/// posted.
+pub(crate) fn told(core: &Core) -> (Vec<String>, usize) {
+    let rows = crate::tests_judge::kinds(&core.store, "sweep.stopping");
+    let posts = core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    let of_it = |a: &&theseus_kernel::Action| {
+        let text = crate::outbox::body_of(a)["text"].to_string();
+        text.contains("[ontology] sweep_usd_per_day")
+    };
+    let stages = rows
+        .iter()
+        .map(|x| x.data["stage"].as_str().unwrap().to_string());
+    (stages.collect(), posts.iter().filter(of_it).count())
+}
+
+/// A paid question that passes the line is asked, and the owner hears that
+/// the line is passed: the sweep does not wait for its stop to speak.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_paid_question_past_the_line_goes_on_and_is_told() {
+    let _clock = crate::test_support::pin_mid_period();
+    let jev = FakeJev::start().unwrap();
+    jev.script("same_thing", Scripted::Noul(0.9));
+    let r = rig(jev, |_| {});
+    crate::tests_day_ceiling::bind_dm(&r.core);
+    plant_pair(&r.core);
+    at_the_line(&r.core);
+    let mut swept = r.core.onto_sweep(fresh()).unwrap();
+    r.core.onto_sweep_judged(fresh(), &mut swept).await.unwrap();
+    assert_eq!(r.jev.seen().len(), 1, "past the line it is asked");
+    assert_eq!(told(&r.core), (vec!["over".to_string()], 1));
+}
+
 /// `sweep_usd_per_day = 0` leaves the deterministic sweep as it was: the same
 /// writes, the same ontology, and no question asked.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
