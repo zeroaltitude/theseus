@@ -14,17 +14,21 @@ test('Chrome ends when the test that holds it is killed', { skip, timeout: 60_00
   const at = new URL('./stand-in/browser.ts', import.meta.url).href
   const run = `const { Browser } = await import(${JSON.stringify(at)}); const b = await Browser.open(); console.log(JSON.stringify([b.child.pid, b.dir])); setInterval(() => {}, 1000)`
   const holder = spawn(process.execPath, ['--experimental-strip-types', '--disable-warning=ExperimentalWarning', '--input-type=module', '-e', run], { stdio: ['ignore', 'pipe', 'inherit'] })
-  const [pid, dir] = await new Promise<[number, string]>((ok, no) => {
-    holder.stdout.once('data', (d: Buffer) => ok(JSON.parse(String(d))))
-    holder.once('exit', () => no(new Error('it ended before Chrome was up')))
-  })
+  let pid = 0
+  let dir = ''
   try {
+    [pid, dir] = await new Promise<[number, string]>((ok, no) => {
+      holder.stdout.once('data', (d: Buffer) => ok(JSON.parse(String(d))))
+      holder.once('exit', () => no(new Error('it ended before Chrome was up')))
+      setTimeout(() => no(new Error('Chrome was not up in time')), 45_000).unref()
+    })
     assert.ok(alive(pid, dir))
     holder.kill('SIGKILL')
     for (let i = 0; i < 200 && alive(pid, dir); i++) await new Promise((ok) => setTimeout(ok, 50))
     assert.ok(!alive(pid, dir), 'Chrome outlived its test')
   } finally {
-    if (alive(pid, dir)) process.kill(pid, 'SIGKILL')
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    holder.kill('SIGKILL')
+    if (dir && alive(pid, dir)) process.kill(pid, 'SIGKILL')
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 })

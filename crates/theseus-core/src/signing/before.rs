@@ -8,9 +8,10 @@
 //! 2026-12-29 a forgotten headless browser kept its wrapper, and so the key locked, for hours. So a wrapper of
 //! before is asked to stop what is left of its job when, and only when, all of this holds:
 //!
-//! - **its command has ended**, by the daemon's own record: the job's report was taken in, and from this very
-//!   wrapper (its producer names the pid). The spool must say the same: its lingering marker names the wrapper,
-//!   and its pid file is gone. The spool alone is no proof: a job with an older view could write there;
+//! - **its command has ended**, by the job's report as the daemon took it into its record: made by this very wrapper
+//!   (its producer names the pid), and naming how the command it waited for exited, which a wrapper writes of no
+//!   other end. The spool must say the same: its lingering marker names the wrapper, and its pid file is gone.
+//!   (Whoever can forge both runs as the daemon's user, and could signal the wrapper himself);
 //! - **its limit has passed**, counted from the wrapper's own start;
 //! - **the job's runtime directory was its own** (`theseus_kernel::job::own_runtime`): a job in the operator's
 //!   view may hold the key agent all of it uses, which the stop would take along;
@@ -41,7 +42,7 @@ pub(super) enum Stage {
     Left,
     /// The limit has passed too: what is left is to be asked to end.
     Over,
-    /// The limit has passed, and it is not for the daemon to end, or did not end when asked.
+    /// The limit has passed, and it is not for the daemon to end, or not proven over, or did not end when asked.
     Stays,
 }
 
@@ -88,7 +89,16 @@ fn proc_file(pid: u32, file: &str) -> Result<Option<Vec<u8>>, String> {
                 Some(libc::ENOENT | libc::ESRCH | libc::EACCES | libc::EPERM)
             ) =>
         {
-            Ok(None)
+            use std::os::unix::fs::MetadataExt;
+            // SAFETY: geteuid cannot fail.
+            let me = unsafe { libc::geteuid() };
+            let mine = std::fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == me);
+            match e.kind() == std::io::ErrorKind::PermissionDenied && mine {
+                false => Ok(None),
+                true => Err(format!(
+                    "process {pid} of this user's could not be read: {e}"
+                )),
+            }
         }
         Err(e) => Err(format!(
             "the jobs of before the last restart could not be looked for (process {pid}: {e})"
@@ -104,13 +114,15 @@ pub(super) fn found(
     since: Option<u64>,
     asked: &Asked,
 ) -> Result<Vec<Before>, String> {
-    let (Some(spool), Some(since)) = (core.tools.spool.as_ref(), since) else {
+    let Some(spool) = core.tools.spool.as_ref() else {
         return Ok(Vec::new());
     };
+    let since = since
+        .ok_or("when this daemon started could not be read, so no job of before can be told")?;
     // A clock that cannot be read ends nobody's time, and hides nobody.
     let now = super::now_ticks().unwrap_or(since);
     let failed = |e| format!("the jobs of before the last restart could not be looked for: {e}");
-    let mut out = Vec::new();
+    let mut out: Vec<Before> = Vec::new();
     for e in std::fs::read_dir("/proc").map_err(failed)? {
         let name = e.map_err(failed)?.file_name();
         let Some(pid) = name.to_str().and_then(|n| n.parse::<u32>().ok()) else {
@@ -133,6 +145,23 @@ pub(super) fn found(
         })?;
         let proc = tree::Proc { pid, start };
         out.push(wrapper(core, spool, proc, &cmdline, now, asked));
+    }
+    // One the spool names whose command line said nothing yet (its exec, or a read cut short).
+    for (job, pid) in spool.running() {
+        let start = super::started(pid).filter(|s| *s < since);
+        let Some(start) = start.filter(|_| out.iter().all(|b| b.proc.pid != pid)) else {
+            continue;
+        };
+        if job::wrapper_alive(pid, &job) {
+            let line = [
+                b"theseusd\0job-wrapper\0--correlation-id\0",
+                job.as_bytes(),
+                b"\0--\0",
+            ]
+            .concat();
+            let proc = tree::Proc { pid, start };
+            out.push(wrapper(core, spool, proc, &line, now, asked));
+        }
     }
     Ok(out)
 }
@@ -164,13 +193,15 @@ fn wrapper(
     let ran_ms = now.saturating_sub(proc.start).saturating_mul(1000) / hz;
     let at_ms = theseus_protocol::now_unix_ms().saturating_sub(ran_ms);
     let limit = own_arg(cmdline, "--deadline-ms").and_then(|v| v.parse::<u64>().ok());
-    let ended = job
-        .as_deref()
-        .is_some_and(|j| reported(core, j, proc.pid) && lingers(spool, j, proc.pid));
+    let lingers = job.as_deref().is_some_and(|j| lingers(spool, j, proc.pid));
     let past = limit.is_some_and(|l| ran_ms > l);
-    let stage = match (ended, past) {
+    let stage = match (lingers, past) {
         (false, _) => Stage::Runs,
         (true, false) => Stage::Left,
+        // It says its command ended, and the record does not: somebody must look.
+        (true, true) if !job.as_deref().is_some_and(|j| reported(core, j, proc.pid)) => {
+            Stage::Stays
+        }
         (true, true) => {
             let mask = own_arg(cmdline, "--mask").and_then(|m| serde_json::from_str(&m).ok());
             let ours = !asked.lock().unwrap().contains(&proc)
@@ -191,7 +222,8 @@ fn wrapper(
     }
 }
 
-/// Whether the record holds job `job`'s own report, made by the wrapper `pid`: its command has ended.
+/// Whether the record holds job `job`'s own report, made by the wrapper `pid`, of a command that exited. A
+/// report of any other end (its limit, a stop, a spawn that failed) names no exit.
 fn reported(core: &crate::Core, job: &str, pid: u32) -> bool {
     let kind = theseus_store::kinds::COMPLETION;
     let record = core.store.inner().latest_by_key(kind, job);
@@ -199,10 +231,12 @@ fn reported(core: &crate::Core, job: &str, pid: u32) -> bool {
         .ok()
         .flatten()
         .and_then(|r| r.decode::<Completion>().ok())
-        .is_some_and(|c| c.outcome != Outcome::Unknown && c.producer == format!("wrapper:{pid}"))
+        .filter(|c| c.outcome != Outcome::Unknown && c.producer == format!("wrapper:{pid}"))
+        .and_then(|c| c.detail)
+        .is_some_and(|d| d["exit_code"].is_i64() || d["signal"].is_i64())
 }
 
-/// Whether the spool says the same: the wrapper `pid` lingers, and has no pid file.
+/// Whether the spool says its command has ended: the wrapper `pid` lingers, and has no pid file.
 fn lingers(spool: &Spool, job: &str, pid: u32) -> bool {
     let gone = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
     spool.read_lingering(job) == Some(pid)

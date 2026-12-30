@@ -109,20 +109,20 @@ impl Why {
             Stage::Runs => (
                 Kind::Fyi,
                 format!("{safe}, and a job started at {since} is still running."),
-                "Nothing to do: the first commit after that job ends unlocks it. Stop the job to have it sooner.".to_string(),
+                "Nothing to do: the first commit after that job ends tries again. Stop the job to have it sooner.".to_string(),
             ),
             Stage::Left => (
                 Kind::Fyi,
                 format!("{safe}, and a program that a job of {since} left behind is still running."),
                 format!(
-                    "Nothing to do: its time is up at {}, and the first commit after that unlocks the key.",
+                    "Nothing to do: its time is up at {}, and the first commit after that tries the key again.",
                     first.limit_ms.map_or("the job's limit".into(), at)
                 ),
             ),
             Stage::Over | Stage::Stays => (
                 Kind::Action,
                 format!("{safe}, and a program that a job of {since} left behind is still running past its time."),
-                "Ask Theseus what that program is, and to end it if nothing needs it: the next commit then unlocks the key.".to_string(),
+                "Ask Theseus what that program is, and to end it if nothing needs it: the next commit then tries the key again.".to_string(),
             ),
         };
         let said = note(kind, title, &what, &then);
@@ -133,6 +133,10 @@ impl Why {
 
 /// A signature found the key locked and it stays so: the owner is told, once while it lasts.
 pub(super) fn tell(core: &crate::Core, why: &Why) {
+    theseus_store::blocking(|| tell_now(core, why));
+}
+
+fn tell_now(core: &crate::Core, why: &Why) {
     let needs = why.needs_somebody();
     let said = core.store.get_meta::<bool>(TOLD).ok().flatten();
     if said.is_some_and(|t| t || !needs) {
@@ -159,14 +163,16 @@ pub(super) fn tell(core: &crate::Core, why: &Why) {
 
 /// Whether the owner was told of a lock that is not known to be over.
 pub(super) fn told(core: &crate::Core) -> bool {
-    core.store.get_meta::<bool>(TOLD).ok().flatten().is_some()
+    theseus_store::blocking(|| core.store.get_meta::<bool>(TOLD).ok().flatten().is_some())
 }
 
 /// Every part of the key is unlocked: a lock that comes later is told afresh. Called with the preset's lock
 /// held, as [`tell`] is, so neither undoes the other.
 pub(super) fn over(core: &crate::Core) {
     if told(core) {
-        if let Some(Err(e)) = core.unless_closed(|| core.store.delete_meta(TOLD)) {
+        if let Some(Err(e)) =
+            theseus_store::blocking(|| core.unless_closed(|| core.store.delete_meta(TOLD)))
+        {
             tracing::warn!(error = %format!("{e:#}"), "signing: the mark of what was told stays");
         }
     }

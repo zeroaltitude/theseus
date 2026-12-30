@@ -324,12 +324,13 @@ pub fn run_wrapper_process(args: &WrapperArgs) -> Result<()> {
         .into_iter()
         .flatten()
         .collect();
+    // Asked now, as the command's view is about to be made: what is there later may have come since.
+    let own = own_runtime(args.mask.as_ref());
     let (spool, mut copier, marked) = run(
         args,
         Reap::Descendants,
         (!errors.is_empty()).then(|| errors.join("; ")),
     )?;
-    let own = own_runtime(args.mask.as_ref());
     linger(&spool, &args.correlation_id, marked, own, end);
     // What a descendant printed after the report goes through the copy too,
     // to the pipe's end, which comes once the last descendant has gone.
@@ -999,7 +1000,7 @@ fn reap_children(command: u32) -> std::io::Result<Option<std::process::ExitStatu
 ///
 /// **It ends.** The job's limit is its whole tree's: at `end`, the limit
 /// counted from the wrapper's start (at once when the command itself ran past
-/// it, printing), what is left is stopped as a stop does it, once
+/// it, printing), what is left is stopped as a stop does it
 /// (`stop_at_the_limit`). With no such end one forgotten browser kept its
 /// wrapper for as long as it lived, and a daemon started since, which takes the
 /// wrapper for a job of before, would not unlock the signing key.
@@ -1038,8 +1039,10 @@ fn linger(
                 }
             }
             if end.is_some_and(|e| Instant::now() >= e) {
-                end = None;
-                stop_at_the_limit(own_runtime);
+                end = match stop_at_the_limit(own_runtime) {
+                    true => None,
+                    false => Instant::now().checked_add(STOP_GRACE),
+                };
             }
             let mut status = 0;
             match unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } {
@@ -1073,13 +1076,19 @@ fn linger(
 /// Stop what a job left running, its limit past: the whole tree, as a stop
 /// does. In the operator's own view (not `own_runtime`) all but the key agents
 /// and what they started: an agent there may serve programs that are no part of
-/// the job, and the wrapper stays for it, as it does before the limit.
-fn stop_at_the_limit(own_runtime: bool) {
+/// the job, and the wrapper stays for it, as it does before the limit. False when the
+/// looks could not say that nothing else is left: it is stopped again.
+fn stop_at_the_limit(own_runtime: bool) -> bool {
     if own_runtime {
         stop_tree(STOP_GRACE, &mut serde_json::json!({}));
-        return;
+        return true;
     }
-    let mut scan = |_: u32| all_but_agents();
+    let mut sure = true;
+    let mut scan = |_: u32| {
+        let left = all_but_agents();
+        sure = left.is_some();
+        left.unwrap_or_default()
+    };
     // An agent left is a child left, so the reap cannot say the rest is gone:
     // a scan that finds nothing does.
     let mut reap = || match reap_all() {
@@ -1087,6 +1096,7 @@ fn stop_at_the_limit(own_runtime: bool) {
         left => left,
     };
     crate::tree::stop_with(std::process::id(), STOP_GRACE, &mut reap, &mut scan);
+    sure
 }
 
 /// The daemons GnuPG starts by itself and leaves running, by process name.
@@ -1136,9 +1146,9 @@ const LOOKS: u32 = 100;
 
 /// What is below this wrapper but the key agents and what they started. One look
 /// is enough while it finds something, which the stop then sees to; that nothing
-/// is left is said only of a look that missed nothing (`agents_left_alone`),
-/// or after `LOOKS` of them, so a tree that never rests holds up no stop.
-fn all_but_agents() -> Vec<crate::tree::Proc> {
+/// is left is said only of a look that missed nothing (`agents_left_alone`).
+/// None when `LOOKS` of them did: a tree that never rests holds up no stop.
+fn all_but_agents() -> Option<Vec<crate::tree::Proc>> {
     for _ in 0..LOOKS {
         reap_all();
         let mut left = crate::tree::descendants(std::process::id());
@@ -1151,10 +1161,10 @@ fn all_but_agents() -> Vec<crate::tree::Proc> {
         // SAFETY: waitpid writes the status alone.
         let missed = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) } > 0;
         if !left.is_empty() || !missed {
-            return left;
+            return Some(left);
         }
     }
-    Vec::new()
+    None
 }
 
 /// What a command line says of the job wrapper it may be (theseus-6qy). The

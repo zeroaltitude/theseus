@@ -804,7 +804,7 @@ impl LeftRunning {
     fn reported(&self, r: &Rig, id: &str, other: bool) {
         let c = json!({"correlation_id": id, "outcome": "succeeded", "result_ref": null, "external_op_id": null,
             "started_at_ms": 1, "finished_at_ms": 2, "producer": format!("wrapper:{}", self.0.id() + u32::from(other)),
-            "signature": null, "cost_micros": null, "detail": null});
+            "signature": null, "cost_micros": null, "detail": {"exit_code": 0}});
         let kind = theseus_store::kinds::COMPLETION;
         let rec = theseus_store::NewRecord::json(kind, Some(id), &c).unwrap();
         r.core.store.append(&[rec]).unwrap();
@@ -913,7 +913,7 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
     let notes = told(&r.core);
     assert_eq!(notes.len(), 1, "once: {notes:?}");
     assert!(
-        notes[0].contains("Nothing to do") && notes[0].contains("c-runs"),
+        notes[0].contains("still running past its time") && notes[0].contains("c-runs"),
         "{notes:?}"
     );
 
