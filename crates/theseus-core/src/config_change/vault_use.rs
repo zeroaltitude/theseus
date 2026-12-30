@@ -55,6 +55,8 @@ mod tests_once_handover;
 #[cfg(test)]
 mod tests_once_owner;
 #[cfg(test)]
+mod tests_once_read;
+#[cfg(test)]
 mod tests_once_service;
 #[cfg(test)]
 mod tests_request;

@@ -369,3 +369,50 @@ async fn the_reader_gets_an_item_by_its_id_and_a_failure_is_a_class() {
         Some(Failed::NoVault)
     );
 }
+
+/// The owner's own vault is never written, whatever names it and whoever asks: refused in Theseus's
+/// own code, with not one command run. Another vault is written as before.
+#[tokio::test]
+async fn the_owners_vault_is_never_written() {
+    use crate::secrets::write::{clear, store, KeepStop};
+    use crate::secrets::Secret;
+    let v = || Secret::new("made-up-value-1".into());
+    for vault in [
+        "Own-Vault",
+        "own-vault",
+        " Own-Vault ",
+        "ownvaultid0000000000000000",
+        "OWNVAULTID0000000000000000",
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let op = stub(d.path(), "ok");
+        let r = format!("op://{vault}/Lantern key/credential");
+        let said = [
+            store(&op, &r, &v()).await.err(),
+            clear(&op, &r).await.err(),
+            op.make_item((vault, "A new one", "credential"), &v())
+                .await
+                .err(),
+        ];
+        for s in said {
+            let s = s.expect("refused");
+            assert!(s.contains("never written"), "{vault}: {s}");
+        }
+        for exists in [true, false] {
+            let kept = op
+                .keep_field(
+                    (vault, "Lantern key", exists),
+                    ("credential", "credential"),
+                    &r,
+                    &v(),
+                )
+                .await;
+            assert!(matches!(kept, Err(KeepStop::NotWritten(_))), "{kept:?}");
+        }
+        assert!(logged(d.path()).is_empty(), "{vault}: {:?}", logged(d.path()));
+    }
+    let d = tempfile::tempdir().unwrap();
+    let op = stub(d.path(), "ok");
+    let _ = store(&op, "op://Harbor/Lantern key/credential", &v()).await;
+    assert!(logged(d.path()).iter().any(|l| l.starts_with("item edit")));
+}

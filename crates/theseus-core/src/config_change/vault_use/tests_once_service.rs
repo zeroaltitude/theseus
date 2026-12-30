@@ -363,7 +363,7 @@ async fn after_outside_text_a_listed_key_is_asked_for_first() {
 }
 
 /// A session whose execution is a job's.
-fn job(r: &Rig) -> String {
+pub(super) fn job(r: &Rig) -> String {
     let sid = r.session();
     let rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
     let authority = theseus_kernel::Authority {
