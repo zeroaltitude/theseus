@@ -705,10 +705,13 @@ impl App {
         if let Some(d) = self.detail.as_mut() {
             d.event(&event);
             if let Event::NodeWritten(n) = &event {
-                if n.kind == "user_message"
-                    && n.session_id == d.session_id
-                    && d.others_message(&n.node_id)
-                {
+                let unseen = match n.kind.as_str() {
+                    "user_message" => d.others_message(&n.node_id),
+                    // No stream carries an answer given beside the turn.
+                    theseus_protocol::NodeWritten::ANSWER => true,
+                    _ => false,
+                };
+                if unseen && n.session_id == d.session_id {
                     out.push(Effect::Call(Call {
                         method: method::SESSION_HISTORY,
                         params: json!({ "session_id": n.session_id, "n": 5 }),

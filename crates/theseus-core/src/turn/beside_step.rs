@@ -23,6 +23,7 @@ use std::time::Duration;
 use tokio::time::Instant as At;
 
 use super::*;
+use crate::answered::Answered;
 use crate::at_once::Outcome;
 use crate::owed_call::Owed;
 use crate::provider::ProviderRequest;
@@ -39,8 +40,9 @@ const MAX_CHARS: usize = 1_500;
 /// The most that is said of what the turn is doing, a call's input and its last words, in characters.
 const DOING_CHARS: usize = 240;
 
-/// What a stand-in model knows such a call by.
+/// What a stand-in model knows such a call by, and a turn's check at its stop.
 pub const MARK: &str = "This one reply is for that message alone.";
+pub const CHECK_MARK: &str = super::midturn_step::CHECK_TEXT;
 /// What the model is told, before his message.
 const RULES: &str = "[The harness: The person you work for has just written to you while you work. This one reply is for \
 that message alone. It goes out at once, beside your work, and your work goes on by itself: it reads the message too, at \
@@ -55,8 +57,14 @@ run. Never say that something is done, looked up or changed when it is not. Wher
 changed, stopped or looked up, say in one sentence what will happen; the work does it. A report or a result that came in \
 beside the message is not what was asked.]";
 
-/// The word for "no words are wanted", here and from a turn that has nothing to add to an answer (`midturn_step`).
-pub(super) const NONE: &str = "NONE";
+/// The word for "no words are wanted".
+const NONE: &str = "NONE";
+/// What a turn writes that has nothing to add to words he has read. No reader of its answer has these words, in any place
+/// or in history: its node has none, and says why ([`SILENT`]).
+pub const NOTHING_TO_ADD: &str = "Nothing to add.";
+/// The stop reason on that node. The model alone reads the words back (`compiler/render.rs`), so the question before them
+/// does not stand unanswered.
+pub(crate) const SILENT: &str = "nothing_to_add";
 
 /// What an answer says.
 #[derive(Debug, PartialEq)]
@@ -74,9 +82,15 @@ fn alone(word: &str) -> &str {
     word.trim().trim_matches(|c: char| !c.is_alphanumeric())
 }
 
-/// Whether `text` is [`NONE`] and nothing else.
-pub(super) fn is_none(text: &str) -> bool {
-    alone(text) == NONE
+/// Whether `text` is [`NOTHING_TO_ADD`] and nothing else.
+pub(super) fn adds_nothing(text: &str) -> bool {
+    alone(text).eq_ignore_ascii_case(alone(NOTHING_TO_ADD))
+}
+
+/// Whether `text`, so far, may yet come to [`NOTHING_TO_ADD`]: a turn that may say so has its words held until it cannot.
+pub(super) fn may_add_nothing(text: &str) -> bool {
+    let so_far = alone(text).to_lowercase();
+    alone(NOTHING_TO_ADD).to_lowercase().starts_with(&so_far)
 }
 
 /// Words with no first line of the three are taken as they are, the work still owing.
@@ -163,8 +177,10 @@ impl TurnRunner {
             Read::Empty => (None, true),
         };
         let node = (words.as_ref()).map(|(w, _)| self.words_node(sid, &prefix, &made, w));
+        let its = node.as_ref().map(|n| n.id.clone());
         let fact = fact::steer::AnsweredBeside {
-            node: node.as_ref().map(|n| n.id.as_str()),
+            session_id: sid,
+            node: its.as_deref(),
             model: &made.resp.model,
             more: words.as_ref().is_some_and(|(_, more)| *more),
             waited_ms: arrived.elapsed().as_millis() as u64,
@@ -174,17 +190,18 @@ impl TurnRunner {
         };
         let rec = self.session_rec(sid, To::Sink(&req.sink));
         let row = rec.row(&fact)?;
-        let (Some(node), Some((text, more))) = (&node, words) else {
+        let (Some(node), Some((text, more))) = (node, words) else {
             made.settle(None, vec![row])?;
             rec.announce(&fact);
             anyhow::ensure!(!empty, "the answer had no words");
             req.sink.at_once.end(Outcome::Nothing);
             return Ok(());
         };
-        // Posted, booked and handed to the turn in one step, or not posted at all.
+        let said = self.on_record(req, node.clone(), more)?;
+        // Posted, booked, on record and handed to the turn in one step, or none of it.
         let mut post = None;
         let held = req.sink.at_once.say(|| {
-            let mut records = vec![row];
+            let mut records = vec![row, said.record()?];
             if let Some(target) = self.outbox.target(sid) {
                 let body = json!({"kind": "answer", "text": text, "turn_id": prefix.turn_id, "node": node.id,
                     "reply_to": req.reply_to});
@@ -194,7 +211,12 @@ impl TurnRunner {
                 records.extend(staged);
                 post = Some(a);
             }
-            made.settle(Some(&node.id), records)?;
+            let held = &self.tools.job_waits.steers.answered;
+            if let Some(hold) = held.hold(&said) {
+                req.sink.at_once.keep(hold);
+            }
+            let wrote = made.settle(Some(&node.id), records)?;
+            anyhow::ensure!(wrote, "the call was cancelled");
             steer.told(&node.id, req.input.as_deref().unwrap_or_default(), &text);
             anyhow::Ok(Outcome::Said {
                 node: Box::new(node.clone()),
@@ -203,18 +225,106 @@ impl TurnRunner {
         })?;
         if !held {
             // The turn took the message while this was written: it answers, and the call is only paid for.
-            return made.settle(None, Vec::new());
+            return made.settle(None, Vec::new()).map(|_| ());
         }
         if let Some(a) = &post {
             self.outbox.posted(a);
         }
+        // The surfaces have it from here on; a turn writes it with his message.
         rec.announce(&fact);
-        // The surfaces that show nodes have it now; the turn writes it with his message.
-        rec.announce(&fact::turn::NodeWritten {
-            session_id: sid,
-            node,
-        });
         Ok(())
+    }
+
+    /// The message and its answer, as they stand until a turn writes them.
+    fn on_record(&self, req: &TurnRequest, answer: Node, more: bool) -> Result<Answered> {
+        let sid = req.session.session_id.as_str();
+        let files = match req.attachments.is_empty() {
+            true => vec![],
+            false => {
+                let (blobs, wire) = (self.store.blobs(), req.attachments.clone());
+                let caps = self.attach_caps();
+                theseus_store::blocking(|| crate::attach::from_wire(wire, caps, blobs)).0
+            }
+        };
+        let text = req.input.as_deref().unwrap_or_default();
+        let mut message = Node::user_with(sid, None, &req.author, text, files);
+        message.surface.clone_from(&req.sink.surface);
+        Ok(Answered {
+            message,
+            answer,
+            more,
+            messages: req.sink.messages.clone(),
+            mark: req.sink.arrival.as_deref().cloned(),
+        })
+    }
+
+    /// A message brought again that was answered before (`crate::answered`): it has that answer, and gets no second one.
+    pub(super) fn answered_before(&self, req: &TurnRequest) {
+        if req.input.is_none() || req.sink.messages.is_empty() {
+            return;
+        }
+        let held = &self.tools.job_waits.steers.answered;
+        let sid = &req.session.session_id;
+        match crate::answered::find(&self.store, held, sid, &req.sink.messages) {
+            Ok(Some((a, hold))) => req.sink.at_once.found(
+                Outcome::Said {
+                    node: Box::new(a.answer),
+                    more: a.more,
+                },
+                hold,
+            ),
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!(session_id = %sid, error = %format!("{e:#}"), "whether a message was answered before could not be read");
+            }
+        }
+    }
+
+    /// The messages answered beside a turn that no turn wrote and no request holds (a restart came between): this turn
+    /// writes them, each with its answer and the line that says so. How many.
+    pub(super) fn read_answered(&self, t: &mut Turn<'_>) -> Result<u32> {
+        let sid = t.tc.session_id;
+        let held = self.tools.job_waits.steers.answered.clone();
+        let mut n = 0;
+        for (_, a) in crate::answered::of(t.tc.store, sid)? {
+            let Some(_hold) = held.hold(&a) else {
+                continue;
+            };
+            let turn = Some(t.tc.turn_id.to_string());
+            let message = Node {
+                turn_id: turn.clone(),
+                ..a.message.clone()
+            };
+            let answer = Node {
+                turn_id: turn,
+                ..a.answer.clone()
+            };
+            let text = message_text(&message);
+            let owing = super::midturn_step::Owing {
+                answered: 1,
+                more: if a.more { vec![text] } else { vec![] },
+                open: vec![],
+            };
+            let note = owing
+                .text(t, false)
+                .map(|s| super::midturn_step::note(t, &s));
+            let mut records = vec![message.record()?, answer.record()?];
+            records.extend(Self::mark_with(&message, a.mark.as_ref(), sid));
+            records.extend(crate::taken::records(&a.messages, &message.id));
+            if let Some(x) = &note {
+                records.push(x.record()?);
+            }
+            records.push(crate::answered::end(sid, &answer.id));
+            t.tc.store.append(&records)?;
+            if a.more {
+                t.heard.owe(text, false);
+            }
+            for x in [&message, &answer].into_iter().chain(&note) {
+                t.tc.node_written(x);
+            }
+            n += 1;
+        }
+        Ok(n)
     }
 
     /// The call, booked as the kernel's own and made: its answer, which its reader settles.
@@ -411,7 +521,11 @@ impl TurnRunner {
                     ..*node
                 };
                 records.push(node.record()?);
+                records.push(crate::answered::end(t.tc.session_id, &node.id));
                 t.heard.may_be_silent = true;
+                if more {
+                    t.heard.owe(text, false);
+                }
                 super::midturn_step::Owing {
                     answered: 1,
                     more: if more { vec![text] } else { vec![] },
@@ -420,6 +534,7 @@ impl TurnRunner {
                 .text(t, true)
             }
             _ if t.heard.came_with_others && t.tc.sink.owner => {
+                t.heard.owe(text, true);
                 Some(super::midturn_step::beside_text(t, text))
             }
             _ => None,
@@ -450,16 +565,26 @@ impl TurnRunner {
         Some((steer, Arc::new(prefix)))
     }
 
-    /// The turn stops, and has written the owner nothing since it was told that it owes him something: asked once more.
+    /// The turn stops: whether every message of his that it took in has had what it is owed (`midturn_step::Heard`). What
+    /// has not is asked for, and where only the turn can tell, it is asked that, and may say that it has nothing to add.
     pub(super) fn owes_him(t: &mut Turn<'_>) -> Result<bool> {
-        let Some(what) = t.heard.unpaid(&t.said) else {
-            return Ok(false);
+        let (unsaid, unsure) = t.heard.unpaid(&t.said);
+        let text = match (unsaid.is_empty(), unsure.is_empty()) {
+            (true, true) => return Ok(false),
+            (false, _) => {
+                let open = unsaid.iter().chain(&unsure).map(String::as_str).collect();
+                let owing = super::midturn_step::Owing {
+                    open,
+                    ..Default::default()
+                };
+                owing.text(t, false)
+            }
+            (true, false) => {
+                t.heard.may_be_silent = true;
+                Some(super::midturn_step::check_text(t, &unsure))
+            }
         };
-        let owing = super::midturn_step::Owing {
-            open: vec![&what],
-            ..Default::default()
-        };
-        let Some(text) = owing.text(t, false) else {
+        let Some(text) = text else {
             return Ok(false);
         };
         let note = super::midturn_step::note(t, &text);
@@ -498,7 +623,8 @@ struct Made {
 
 impl Made {
     /// Settle it at its price, once (`Owed`), with `records` in its frame; `node`: its words, where they were posted.
-    fn settle(&self, node: Option<&str>, records: Vec<theseus_store::NewRecord>) -> Result<()> {
+    /// Whether `records` were written: a stop that cancelled the call has settled it already.
+    fn settle(&self, node: Option<&str>, records: Vec<theseus_store::NewRecord>) -> Result<bool> {
         let detail = json!({"purpose": PURPOSE, "served_model": self.resp.model, "message_id": self.resp.message_id});
         let done = completion(
             &self.action,
@@ -511,8 +637,15 @@ impl Made {
             cost_micros: Some(self.cost),
             ..done
         };
-        self.owed.settle(&done, records)?;
-        Ok(())
+        self.owed.settle(&done, records)
+    }
+}
+
+/// What a person's message says.
+fn message_text(n: &Node) -> &str {
+    match &n.body {
+        Body::UserMessage { text, .. } => text,
+        _ => "",
     }
 }
 
@@ -551,6 +684,26 @@ mod tests {
         // Without the word they stand as they are, and the work is still asked.
         let plain = "Pier four.\nIt is the last.";
         assert_eq!(read(plain), words(plain, true));
+    }
+
+    /// Words are held only while they may yet come to the one line nobody reads.
+    #[test]
+    fn a_turns_words_are_held_until_they_are_more_than_nothing() {
+        for so_far in [
+            "",
+            "N",
+            "Nothing",
+            "nothing to ad",
+            "Nothing to add.",
+            "\"Nothing",
+        ] {
+            assert!(may_add_nothing(so_far), "{so_far:?}");
+        }
+        for words in ["Now", "Nothing is left", "Nothing to add but one thing"] {
+            assert!(!may_add_nothing(words), "{words:?}");
+        }
+        assert!(adds_nothing("nothing to add") && adds_nothing(" *Nothing to add.*\n"));
+        assert!(!adds_nothing("Nothing") && !adds_nothing("Nothing to add to it."));
     }
 
     fn prefix(last: Value) -> Prefix {

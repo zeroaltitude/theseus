@@ -276,8 +276,7 @@ fn answer(mut stream: TcpStream, calls: &Calls, seen: &Seen) -> std::io::Result<
         return stream.flush();
     }
     let last = last_text(&req);
-    if last.contains(theseus_core::turn::beside_step::MARK) {
-        let (out, think) = answered_beside(req, &last, seen);
+    if let Some((out, think)) = apart(&req, &last, seen) {
         return send(&mut stream, &out, think);
     }
     let port = stream.peer_addr().map_or(0, |a| a.port());
@@ -365,21 +364,30 @@ fn send(stream: &mut TcpStream, out: &str, think: Option<u64>) -> std::io::Resul
     stream.flush()
 }
 
-/// The answer to a call made beside a turn, whose last message is `last`: by a phrase of its message, or no words; and how
-/// long it is thought about.
-fn answered_beside(req: Value, last: &str, seen: &Seen) -> (String, Option<u64>) {
-    let model = req["model"].as_str().unwrap_or(MODEL).to_string();
-    seen.besides.lock().unwrap().push((Instant::now(), req));
+/// The answer to a call that is none of the turns' own, whose last message is `last`, and how long it is thought about. One
+/// made beside a turn: by a phrase of its message, or no words. A turn's check at its stop whether a message has had its
+/// answer: that there is nothing to add.
+fn apart(req: &Value, last: &str, seen: &Seen) -> Option<(String, Option<u64>)> {
+    use theseus_core::turn::beside_step;
+    let model = req["model"].as_str().unwrap_or(MODEL);
+    if last.contains(beside_step::CHECK_MARK) {
+        return Some((sse(text_turn(model, beside_step::NOTHING_TO_ADD)), None));
+    }
+    if !last.contains(beside_step::MARK) {
+        return None;
+    }
+    let at = Instant::now();
+    seen.besides.lock().unwrap().push((at, req.clone()));
     let b = seen.beside.lock().unwrap();
     let message = last.rsplit('\n').next().unwrap_or_default();
     let found = b.iter().find(|(p, _)| message.contains(p.as_str()));
-    let out = sse(text_turn(&model, found.map_or("", |(_, t)| t)));
+    let out = sse(text_turn(model, found.map_or("", |(_, t)| t)));
     let t = seen.thinks.lock().unwrap();
     let of = t.iter().find(|(p, _)| {
         p.strip_prefix("beside ")
             .is_some_and(|p| message.contains(p))
     });
-    (out, of.map(|(_, ms)| *ms))
+    Some((out, of.map(|(_, ms)| *ms)))
 }
 
 /// What a request asks: its prompt, or, with the harness's words alone at its end, those (`last`).

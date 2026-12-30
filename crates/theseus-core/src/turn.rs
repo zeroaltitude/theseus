@@ -1149,6 +1149,7 @@ impl TurnRunner {
             // so that this turn's recall finds it (issue 21 of 1.0.7).
             self.memory.warm_on_message();
         }
+        self.answered_before(&req);
         // Running until this returns, after the turn's last frame: the memory
         // pass writes only between turns (theseus-ms5m).
         let _running = self.pass.turns().begin().await;

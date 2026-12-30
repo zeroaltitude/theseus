@@ -2,8 +2,8 @@
 //! (`turn.steered`, theseus-qu1lc; `turn/steer_step.rs`).
 
 use serde_json::{json, Value};
-use theseus_protocol::LedgerKind;
 use theseus_protocol::NarrativePart::Model;
+use theseus_protocol::{notify, Event, LedgerKind};
 
 use super::{Fact, Say};
 use crate::trace::Trace;
@@ -51,6 +51,7 @@ impl Fact for TurnSteered<'_> {
 /// A message sent into a running turn, answered beside it (build 314; `turn/beside_step.rs`). Its row rides in the frame
 /// that settles the call, with the post.
 pub struct AnsweredBeside<'a> {
+    pub session_id: &'a str,
     /// The words' node; none when the message wanted none.
     pub node: Option<&'a str>,
     pub model: &'a str,
@@ -65,6 +66,17 @@ pub struct AnsweredBeside<'a> {
 
 impl Fact for AnsweredBeside<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::TurnAnsweredBeside);
+    const METHOD: Option<&'static str> = Some(notify::NODE_WRITTEN);
+
+    /// The surfaces read the words from the session's history, which has them from now (`crate::answered`).
+    fn event(&self) -> Option<Event> {
+        let node = self.node?;
+        Some(Event::NodeWritten(theseus_protocol::NodeWritten {
+            session_id: self.session_id.into(),
+            node_id: node.into(),
+            kind: theseus_protocol::NodeWritten::ANSWER.into(),
+        }))
+    }
 
     fn row(&self) -> Value {
         json!({"node": self.node, "model": self.model, "more": self.more, "waited_ms": self.waited_ms,

@@ -13,16 +13,18 @@
 //! - **Once per arrival.** The queue gives each message up once, so a message
 //!   is noted at the boundary that takes it and never again; a boundary that
 //!   takes several owner messages writes one note for them.
-//! - **Not when the turn already wrote text.** A message that arrived while a
-//!   model call ran, whose words were written after it came, has had text
-//!   since: the turn does not ask for another.
+//! - **Whatever the turn wrote meanwhile.** Words of a model call that was running when the message came were
+//!   written by a model that had not read it: they do not answer it (build 314).
 //! - **Not for anyone else.** A collaborator's message joins the turn as it
 //!   did and is no one the turn owes a line to in the owner's name.
 //! - **Not when it was answered beside the turn** (`beside_step.rs`, build 314): then the line says that instead, and
 //!   what is still owed.
 //! - **For his words.** It quotes them: words about a report that came in beside them do not answer him. A turn he opens
-//!   together with reports gets the same line ([`beside_text`]), and a turn that would stop with nothing written to him
-//!   since is asked once more ([`Heard::unpaid`]).
+//!   together with reports gets the same line ([`beside_text`]).
+//! - **Each message is a debt of its own until the turn stops** ([`Heard::unpaid`]). With nothing written to him since, he
+//!   is owed words, and the turn is asked for them once more. With words since, nobody but the turn can tell whether they
+//!   answer him: a message that no call beside the turn answered is put to it once more ([`CHECK_TEXT`]), and a turn that
+//!   has nothing to add says so, which is not posted.
 //! - **It ends nothing.** The note is the one node and nothing more: it does not
 //!   stop the turn, cancel a job (a build in the background runs on), or move
 //!   the route. The reply to it is an ordinary loop's words, posted to the
@@ -56,6 +58,10 @@ pub const ANSWERED_TEXT: &str =
 pub const BESIDE_TEXT: &str =
     "[The harness: The person's message came in together with what stands before it. Answer the \
      message itself";
+
+/// What a turn is asked at its stop about a message it may have answered: how it begins.
+pub const CHECK_TEXT: &str =
+    "[The harness: Before you end, see whether the person has had an answer to what they wrote";
 
 /// The most of a message a note quotes, in characters.
 const QUOTE_CHARS: usize = 200;
@@ -97,7 +103,7 @@ impl Owing<'_> {
                 ));
             }
             out.push_str(match (own, self.more.is_empty()) {
-                (true, _) => " When nothing is left to do or to tell for it, write only NONE.]",
+                (true, _) => " When nothing is left to do or to tell for it, write only: Nothing to add.]",
                 (false, true) => " Nothing more is owed for it, unless it changes what you do. Go on with your work.]",
                 (false, false) => " Then go on with your work.]",
             });
@@ -125,6 +131,25 @@ pub(super) fn beside_text(t: &Turn<'_>, message: &str) -> String {
     )
 }
 
+/// At the stop: whether `messages` have had their answers.
+pub(super) fn check_text(t: &Turn<'_>, messages: &[String]) -> String {
+    let messages: Vec<&str> = messages.iter().map(String::as_str).collect();
+    format!(
+        "{CHECK_TEXT}: {}. Words about anything else, a report or a result, do not answer it. If one of them has had \
+         none, answer it now, in one or two lines. If each has, write only: {}]",
+        quoted(t, &messages),
+        super::beside_step::NOTHING_TO_ADD
+    )
+}
+
+/// A message of the owner's that the turn took in and owes something.
+struct Debt {
+    message: String,
+    since: Instant,
+    /// It has had no answer; else it has, and the work still owes it something.
+    open: bool,
+}
+
 /// When the turn wrote text to the person, loop by loop.
 #[derive(Default)]
 pub(super) struct Heard {
@@ -132,11 +157,8 @@ pub(super) struct Heard {
     /// The note went in at this boundary: the next model call answers the
     /// owner, and is posted whatever harness nudge rides in it.
     owed: bool,
-    /// The owner's words that the turn owes something, and since when: asked for once more at its stop, if it wrote him
-    /// nothing after them.
-    debt: Option<(Instant, String)>,
-    /// The turn's message was answered before the turn began: it may end with [`super::beside_step::NONE`], which is not
-    /// posted.
+    debts: Vec<Debt>,
+    /// He has read an answer: the turn may write only [`super::beside_step::NOTHING_TO_ADD`], which is not posted.
     pub(super) may_be_silent: bool,
     /// Reports, wakes or late results came into the turn before the message that opened it.
     pub(super) came_with_others: bool,
@@ -177,26 +199,38 @@ impl Heard {
         nudged && !owed
     }
 
-    /// Whether a message that arrived at `arrived` came after the turn's last
-    /// text that still stands: `said` is the turn's own list of loops whose
-    /// words were kept, so a reply a refusal retry or a guard re-ask cut does
-    /// not count as having answered anyone.
-    pub(super) fn unheard(&self, arrived: Instant, said: &[(u32, String)]) -> bool {
-        self.last_said(said).is_none_or(|at| arrived > at)
+    /// The next model call answers the owner.
+    pub(super) fn answers_next(&mut self) {
+        self.owed = true;
     }
 
-    /// The turn owes the owner words, for `messages`.
-    pub(super) fn owe(&mut self, messages: &str, now: bool) {
-        self.owed = now;
-        self.debt = Some((Instant::now(), messages.to_string()));
+    /// The turn owes the owner words for `message`; `open`: it has had no answer at all.
+    pub(super) fn owe(&mut self, message: &str, open: bool) {
+        self.debts.push(Debt {
+            message: message.to_string(),
+            since: Instant::now(),
+            open,
+        });
     }
 
-    /// What the turn still owes at its stop, once: nothing it wrote since stands.
-    pub(super) fn unpaid(&mut self, said: &[(u32, String)]) -> Option<String> {
-        let (since, what) = self.debt.take()?;
-        self.last_said(said)
-            .is_none_or(|at| at < since)
-            .then_some(what)
+    /// The turn says that it has nothing to add: what it still owed a message with an answer, it has done.
+    pub(super) fn adds_nothing(&mut self) {
+        self.debts.retain(|d| d.open);
+    }
+
+    /// What the turn still owes at its stop, once: the messages nothing it wrote stands after, and the ones without an
+    /// answer that something does.
+    pub(super) fn unpaid(&mut self, said: &[(u32, String)]) -> (Vec<String>, Vec<String>) {
+        let last = self.last_said(said);
+        let (mut unsaid, mut unsure) = (Vec::new(), Vec::new());
+        for d in std::mem::take(&mut self.debts) {
+            match (last.is_some_and(|at| at >= d.since), d.open) {
+                (false, _) => unsaid.push(d.message),
+                (true, true) => unsure.push(d.message),
+                (true, false) => {}
+            }
+        }
+        (unsaid, unsure)
     }
 }
 
@@ -220,7 +254,7 @@ mod tests {
     /// reads the note instead and the turn goes off script (the acceptance journey's join, train 5).
     #[test]
     fn the_note_is_the_harness_words_to_a_stand_in() {
-        for text in [NOTE_TEXT, ANSWERED_TEXT, BESIDE_TEXT] {
+        for text in [NOTE_TEXT, ANSWERED_TEXT, BESIDE_TEXT, CHECK_TEXT] {
             assert!(crate::task_graph::view::is_head(text));
         }
         assert!(!crate::task_graph::view::is_head("Skip berth nine."));
@@ -242,6 +276,30 @@ mod tests {
         h.owed = true;
         assert!(!h.quiet(false));
         assert!(h.quiet(true), "an ordinary answer settled the debt");
+    }
+
+    /// Each message is a debt of its own, and words written since settle only what has had an answer.
+    #[test]
+    fn words_after_two_questions_settle_neither_unasked() {
+        let owed = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut h = Heard::default();
+        h.owe("which pier", true);
+        h.owe("what hour", true);
+        h.owe("book it", false);
+        assert_eq!(
+            h.unpaid(&[]),
+            (owed(&["which pier", "what hour", "book it"]), vec![])
+        );
+        assert_eq!(h.unpaid(&[]), (vec![], vec![]), "asked once");
+        h.owe("which pier", true);
+        h.owe("what hour", true);
+        h.owe("book it", false);
+        h.said(3);
+        let said = [(3, "a".to_string())];
+        assert_eq!(
+            h.unpaid(&said),
+            (vec![], owed(&["which pier", "what hour"]))
+        );
     }
 
     #[test]

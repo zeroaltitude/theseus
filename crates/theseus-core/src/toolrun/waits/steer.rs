@@ -219,6 +219,8 @@ pub struct Steers {
     /// The messages each task took from the owner, until it ends
     /// (theseus-slmj1): its report says it was joined.
     joined: Mutex<std::collections::HashMap<String, u32>>,
+    /// The answers given beside a turn that a waiting message holds (`crate::answered`).
+    pub answered: Arc<crate::answered::Held>,
     /// The tasks the owner holds (`task.pause`).
     pub pauses: super::pause::Pauses,
     /// Another participant's input not in the record yet, by session: what the

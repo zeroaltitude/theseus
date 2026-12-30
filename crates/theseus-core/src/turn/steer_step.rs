@@ -197,14 +197,14 @@ impl TurnRunner {
                         ..*said
                     };
                     records.push(said.record()?);
+                    records.push(crate::answered::end(sid, &said.id));
                     owing.answered += 1;
                     read.push(said.id.clone());
                     owing.more.extend(more.then_some(m.text.as_str()));
                 }
                 Outcome::Nothing => {}
-                // The owner's message that came after the turn last wrote him text is
-                // owed an answer now, not at the turn's end (issue 84).
-                Outcome::Unanswered if m.owner && t.heard.unheard(m.arrived, &t.said) => {
+                // The owner's message is owed an answer now, not at the turn's end (issue 84).
+                Outcome::Unanswered if m.owner => {
                     owing.open.push(&m.text);
                 }
                 Outcome::Unanswered => {}
@@ -215,10 +215,6 @@ impl TurnRunner {
         let note = owing
             .text(t, false)
             .map(|text| super::midturn_step::note(t, &text));
-        let owed: Vec<&str> = owing.open.iter().chain(&owing.more).copied().collect();
-        if !owed.is_empty() {
-            t.heard.owe(&owed.join("\n"), !owing.open.is_empty());
-        }
         let ids: Vec<String> = nodes.iter().map(|(n, ..)| n.id.clone()).collect();
         if let Some(n) = &note {
             records.push(n.record()?);
@@ -233,6 +229,13 @@ impl TurnRunner {
         records.push(t.tc.rec().row(&fact)?);
         t.tc.store.append(&records)?;
         t.announce_fact(&fact);
+        for m in &owing.open {
+            t.heard.owe(m, true);
+            t.heard.answers_next();
+        }
+        for m in &owing.more {
+            t.heard.owe(m, false);
+        }
         taken.written(&steer);
         if let Some(n) = &note {
             t.tc.node_written(n);

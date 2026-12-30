@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use tokio::sync::Notify;
 use tokio::time::Instant;
 
+use crate::answered::Hold;
 use crate::node::Node;
 
 /// What the call made of the message.
@@ -39,6 +40,8 @@ enum State {
 pub struct AtOnce {
     state: Mutex<State>,
     changed: Notify,
+    /// The record of its answer (`crate::answered`), the message's own while anything holds the slot.
+    record: Mutex<Option<Hold>>,
 }
 
 impl AtOnce {
@@ -71,6 +74,17 @@ impl AtOnce {
         drop(s);
         self.changed.notify_waiters();
         done.map(|_| true)
+    }
+
+    /// The message's answer is on record, and the record is its own.
+    pub fn keep(&self, hold: Hold) {
+        *self.record.lock().unwrap_or_else(PoisonError::into_inner) = Some(hold);
+    }
+
+    /// The message, brought again, was answered before: `outcome`, on the record `hold`.
+    pub fn found(&self, outcome: Outcome, hold: Hold) {
+        self.keep(hold);
+        *self.state() = State::Done(outcome);
     }
 
     /// Nobody waits any longer for a call that did not come to words.

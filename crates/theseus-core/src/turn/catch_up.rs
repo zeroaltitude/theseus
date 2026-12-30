@@ -48,6 +48,8 @@ impl TurnRunner {
         let resumed = self.tools.resume(&t.tc, has_input).await?;
         // A hold's yes that no call of this turn's resume took is dropped (issue 28).
         self.tools.profile.drop_untaken(t.tc.session_id, t.arrived);
+        // What he was answered beside a turn that never wrote it.
+        let answered = self.read_answered(t)?;
         // The reports of this session's tasks that ended since its last turn
         // (DD7), after the calls above and before the new input.
         let reported = self.read_reports(t)?;
@@ -90,7 +92,13 @@ impl TurnRunner {
         });
         t.awaiting = resumed.awaiting;
         t.background = resumed.background;
-        Ok(absorbed + resumed.wrote + u32::from(reset || raised) + reported + woke + deferred)
+        Ok(absorbed
+            + resumed.wrote
+            + u32::from(reset || raised)
+            + reported
+            + woke
+            + deferred
+            + answered)
     }
 
     /// A `/stop` by `by` ended the turn's loops (W1): its stop reason says so,

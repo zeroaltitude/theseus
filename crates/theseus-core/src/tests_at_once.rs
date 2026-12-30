@@ -6,10 +6,11 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{json, Value};
 
-use crate::node::{Body, Origin};
+use crate::answered::Answered;
+use crate::node::{Body, Node, Origin};
 use crate::provider::{ProviderRequest, Scripted};
 use crate::tests_behind::{rig, Rig};
-use crate::turn::midturn_step::{ANSWERED_TEXT, NOTE_TEXT};
+use crate::turn::midturn_step::{ANSWERED_TEXT, BESIDE_TEXT, NOTE_TEXT};
 
 /// Who wrote each message of the session and what it says, in order: `he`, `it` (its words) or `harness`.
 fn talk(r: &Rig, sid: &str) -> Vec<(&'static str, String)> {
@@ -145,11 +146,11 @@ async fn thanks_are_not_answered_and_a_call_without_words_leaves_him_to_the_turn
         r.submit_as(&sid, "good, thanks", true).await.unwrap();
         turn.await.unwrap();
         let talk = talk(&r, &sid);
-        let notes: Vec<_> = talk.iter().filter(|(w, _)| *w == "harness").collect();
+        let is_note = |(w, t): &&(&str, String)| *w == "harness" && t.starts_with(NOTE_TEXT);
+        let notes: Vec<_> = talk.iter().filter(is_note).collect();
         assert_eq!(notes.len(), usize::from(noted), "{says:?}: {talk:?}");
         if noted {
             let note = &notes[0].1;
-            assert!(note.starts_with(NOTE_TEXT), "{note}");
             assert!(
                 note.contains("What the person wrote: \"good, thanks\""),
                 "{note}"
@@ -214,4 +215,245 @@ async fn a_turn_that_stops_without_a_word_to_him_is_asked_once_more() {
         .filter(|(w, t)| *w == "harness" && t.contains("which pier"));
     assert_eq!(notes.count(), 2, "{asked:?}");
     assert_eq!(asked.last().unwrap().1, "Pier four.");
+}
+
+/// The turns' checks at their stop, each as its last message has it.
+fn checks(r: &Rig) -> Vec<String> {
+    let of = |q: &ProviderRequest| q.messages.last().unwrap()["content"].to_string();
+    r.fake.checks.lock().unwrap().iter().map(of).collect()
+}
+
+/// Two questions that no call beside the turn answered, and words about one of them: the turn is asked at its stop
+/// whether each has had its answer, with the words of both, and answers the one it left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_about_one_of_two_questions_do_not_pay_for_the_other() {
+    let r = rig(slow_turn(vec![Scripted::text("Pier four.")]), 6_000, 60);
+    let sid = r.session(false);
+    (r.fake.checked.lock().unwrap()).push_back("It sails at six.".into());
+    let turn = r.at_work(&sid).await;
+    let one = r.submit_as(&sid, "which pier", true);
+    let two = r.submit_as(&sid, "and what hour", true);
+    one.await.unwrap();
+    two.await.unwrap();
+    let out = turn.await.unwrap().output;
+    let asked = checks(&r);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(
+        asked[0].contains("which pier") && asked[0].contains("and what hour"),
+        "{asked:?}"
+    );
+    assert!(out.ends_with("Pier four.\n\nIt sails at six."), "{out}");
+}
+
+/// The model wrote words while his question was on its way: they were written by a model that had not read it, so the turn
+/// is still asked to answer, and at its stop whether it did. With nothing to add it says so, and nobody reads that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn words_written_before_the_question_was_read_do_not_answer_it() {
+    let r = rig(
+        vec![
+            Scripted::tools("The report is in.", &[("t1", "slow_wait", json!({}))]),
+            Scripted::text("Pier four."),
+        ],
+        5_000,
+        60,
+    );
+    let sid = r.session(false);
+    let turn = r.at_work(&sid).await;
+    r.submit_as(&sid, "which pier", true).await.unwrap();
+    let out = turn.await.unwrap().output;
+    let notes: Vec<_> = (talk(&r, &sid).into_iter())
+        .filter(|(w, _)| *w == "harness")
+        .collect();
+    assert!(notes[0].1.starts_with(NOTE_TEXT), "{notes:?}");
+    assert_eq!(checks(&r).len(), 1);
+    assert_eq!(out, "The report is in.\n\nPier four.");
+}
+
+/// His question opens a turn together with a result that came in: the line keeps the two apart, and a turn that ends with
+/// nothing written is asked for his words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_question_that_opens_a_turn_with_a_result_is_owed_an_answer() {
+    let r = rig(
+        slow_turn(vec![
+            Scripted::text("Going on."),
+            Scripted::text(""),
+            Scripted::text("Pier four."),
+        ]),
+        5_000,
+        1,
+    );
+    let sid = r.session(false);
+    r.submit_as(&sid, "measure the tide", true).await.unwrap();
+    r.until("the end", || queued(&r, &sid)).await;
+    let out = r.submit_as(&sid, "which pier", true).await.unwrap().output;
+    assert_eq!(out, "Pier four.");
+    let talk = talk(&r, &sid);
+    let notes: Vec<_> = talk
+        .iter()
+        .filter(|(w, t)| *w == "harness" && t.contains("\"which pier\""))
+        .collect();
+    assert!(notes[0].1.starts_with(BESIDE_TEXT), "{talk:?}");
+    assert!(notes[1].1.starts_with(NOTE_TEXT), "{talk:?}");
+}
+
+/// Whether a call's result waits for the session's next turn.
+fn queued(r: &Rig, sid: &str) -> bool {
+    r.core.tools.behind.count() == 0 && r.execution(sid).queued_results.len() == 1
+}
+
+/// His message, made of the surface's message 42, answered beside a turn; the daemon ended before a turn wrote it.
+fn on_record(r: &Rig, sid: &str, more: bool) {
+    let mut answer = Node::user(sid, None, "it", "");
+    answer.body = Body::AssistantMessage {
+        blocks: vec![json!({"type": "text", "text": "Pier four."})],
+        model: "m".into(),
+        provider: "p".into(),
+        stop_reason: None,
+        usage: Default::default(),
+        cost_usd: None,
+        catalog_version: None,
+        request_id: None,
+        correlation_id: None,
+        compilation_id: None,
+        request_digest: None,
+        effort: None,
+    };
+    let answer = Node {
+        id: "msg_answer".into(),
+        origin: Origin::Agent,
+        ..answer
+    };
+    let a = Answered {
+        message: Node::user(sid, None, "test", "which pier"),
+        answer,
+        more,
+        messages: vec!["42".into()],
+        mark: None,
+    };
+    r.core.store.append(&[a.record().unwrap()]).unwrap();
+}
+
+fn history(r: &Rig, sid: &str) -> Vec<String> {
+    let p = theseus_protocol::SessionHistoryParams {
+        session_id: sid.into(),
+        n: Some(20),
+        ..Default::default()
+    };
+    let h = r.core.session_history(p).unwrap();
+    h.nodes.into_iter().map(|n| n.node_id).collect()
+}
+
+/// KEY. What he has read is never lost to the conversation: history shows it while no turn has written it, and the next turn
+/// writes both, whole and once, and marks his message as taken in.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answer_that_no_turn_wrote_is_written_by_the_next_one() {
+    let r = rig(
+        vec![Scripted::text("Done."), Scripted::text("At six.")],
+        10,
+        60,
+    );
+    let sid = r.session(false);
+    on_record(&r, &sid, true);
+    let shown = history(&r, &sid);
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert_eq!(shown[1], "msg_answer");
+
+    r.submit_as(&sid, "and what hour", true).await.unwrap();
+    let said = talk(&r, &sid);
+    let who: Vec<_> = said.iter().map(|(w, _)| *w).collect();
+    assert_eq!(&who[..4], ["he", "it", "harness", "he"], "{said:?}");
+    assert_eq!((&*said[0].1, &*said[1].1), ("which pier", "Pier four."));
+    assert!(said[2].1.starts_with(ANSWERED_TEXT), "{said:?}");
+    assert!(crate::answered::of(&r.core.store, &sid).unwrap().is_empty());
+    assert!(crate::taken::is(&r.core.store, 42).unwrap());
+    let shown = history(&r, &sid);
+    assert_eq!(shown.iter().filter(|n| *n == "msg_answer").count(), 1);
+}
+
+/// The same message brought again before that: it has its answer, and is not given a second one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_brought_again_is_not_answered_twice() {
+    let r = rig(vec![Scripted::text("Nothing to add.")], 10, 60);
+    let sid = r.session(false);
+    on_record(&r, &sid, false);
+    let made_of = vec!["42".to_string()];
+    let own = r
+        .submit_made_of(&sid, "which pier", true, made_of)
+        .await
+        .unwrap();
+    assert_eq!(own.output, "");
+    let said = talk(&r, &sid);
+    let count = |t: &str| said.iter().filter(|(_, x)| x == t).count();
+    assert_eq!((count("which pier"), count("Pier four.")), (1, 1));
+    assert!(crate::answered::of(&r.core.store, &sid).unwrap().is_empty());
+}
+
+/// His request goes away once his message was answered, before the turn took it in: the next turn has both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_that_went_away_leaves_its_answer_to_the_next_turn() {
+    let r = rig(
+        slow_turn(vec![Scripted::text("Done."), Scripted::text("At six.")]),
+        5_000,
+        60,
+    );
+    r.will_say(&["DONE\nPier four."]);
+    let sid = r.session(false);
+    let turn = r.at_work(&sid).await;
+    let his = r.submit_as(&sid, "which pier", true);
+    r.until("the answer", || rows(&r, "turn.answered_beside").len() == 1)
+        .await;
+    his.abort();
+    let _ = his.await;
+    turn.await.unwrap();
+    r.submit_as(&sid, "and what hour", true).await.unwrap();
+    let said = talk(&r, &sid);
+    let at = |t: &str| said.iter().position(|(_, x)| x == t);
+    assert_eq!(
+        at("Pier four."),
+        at("which pier").map(|i| i + 1),
+        "{said:?}"
+    );
+    assert!(at("which pier") < at("and what hour"), "{said:?}");
+}
+
+/// A turn that calls a tool and then has nothing to add: no surface is sent those words, streamed or whole, and what it
+/// says otherwise comes as ever.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_to_add_is_streamed_to_nobody() {
+    for (last, seen) in [
+        ("Nothing to add.", ""),
+        ("Nothing is left.", "Nothing is left."),
+    ] {
+        let script = vec![
+            Scripted::tools("", &[("t1", "slow_wait", json!({}))]),
+            Scripted::text(last),
+        ];
+        let r = rig(script, 10, 60);
+        let sid = r.session(false);
+        on_record(&r, &sid, true);
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        r.core.bus.watch(&sid, "watcher", tx);
+        let made_of = vec!["42".to_string()];
+        let own = r
+            .submit_made_of(&sid, "which pier", true, made_of)
+            .await
+            .unwrap();
+        assert_eq!(own.output, seen);
+        let (mut streamed, mut whole) = (String::new(), String::new());
+        while let Ok(m) = rx.try_recv() {
+            let theseus_protocol::Message::Notification(n) = m else {
+                continue;
+            };
+            let text = n.params["text"].as_str().unwrap_or_default();
+            match n.method.as_str() {
+                theseus_protocol::notify::MODEL_DELTA => streamed.push_str(text),
+                theseus_protocol::notify::MODEL_ANSWERED => whole.push_str(text),
+                _ => {}
+            }
+        }
+        assert_eq!((&*streamed, &*whole), (seen, seen));
+        let said = talk(&r, &sid);
+        let kept = said.iter().any(|(w, t)| *w == "it" && t == last);
+        assert_eq!(kept, !seen.is_empty(), "nor in history: {said:?}");
+    }
 }

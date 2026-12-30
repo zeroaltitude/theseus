@@ -159,6 +159,17 @@ impl Rig {
         input: &str,
         owner: bool,
     ) -> JoinHandle<TurnSubmitResult> {
+        self.submit_made_of(sid, input, owner, vec![])
+    }
+
+    /// `submit_as`, made of the surface's `messages`.
+    pub(crate) fn submit_made_of(
+        &self,
+        sid: &str,
+        input: &str,
+        owner: bool,
+        messages: Vec<String>,
+    ) -> JoinHandle<TurnSubmitResult> {
         let core = self.core.clone();
         let session = core
             .store
@@ -170,7 +181,9 @@ impl Rig {
         let req = TurnRequest {
             prompt: None,
             surface: None,
-            sink: EventSink::new(core.bus.clone(), sid, None).from_owner(owner),
+            sink: EventSink::new(core.bus.clone(), sid, None)
+                .from_owner(owner)
+                .with_messages(messages),
             session,
             input: Some(input.into()),
             target,
@@ -208,7 +221,7 @@ impl Rig {
             .collect()
     }
 
-    fn execution(&self, sid: &str) -> theseus_kernel::Execution {
+    pub(crate) fn execution(&self, sid: &str) -> theseus_kernel::Execution {
         let rec: SessionRecord = self.core.store.get_session(sid).unwrap().unwrap();
         let id = rec.execution_id.unwrap();
         self.core.kernel.execution(&id).unwrap().unwrap()

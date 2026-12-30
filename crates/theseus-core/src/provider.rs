@@ -1613,6 +1613,10 @@ pub struct FakeProvider {
     /// nothing scripted, no words, and the turn answers.
     pub besides: std::sync::Mutex<Vec<ProviderRequest>>,
     pub beside: std::sync::Mutex<std::collections::VecDeque<String>>,
+    /// The calls that ask a turn, at its stop, whether a message has had its answer; and what the next are answered with
+    /// (else, that there is nothing to add).
+    pub checks: std::sync::Mutex<Vec<ProviderRequest>>,
+    pub checked: std::sync::Mutex<std::collections::VecDeque<String>>,
     /// Artificial latency before the response, for concurrency tests.
     pub delay_ms: u64,
     /// Warm-ups asked of it (`Provider::warm`), none of them a request.
@@ -1624,10 +1628,10 @@ pub struct FakeProvider {
     pub binding: Option<Binding>,
 }
 
-/// Whether `req` is a call beside a turn.
-fn is_beside(req: &ProviderRequest) -> bool {
+/// Whether the last message of `req` holds `mark`: a call beside a turn, or a turn's check at its stop.
+fn ends_on(req: &ProviderRequest, mark: &str) -> bool {
     let last = req.messages.last().map(|m| m["content"].to_string());
-    last.is_some_and(|c| c.contains(crate::turn::beside_step::MARK))
+    last.is_some_and(|c| c.contains(mark))
 }
 
 /// The fake's held request: lateness by order, as `FakeJev`'s `Held` is. The
@@ -1672,6 +1676,8 @@ impl Default for FakeProvider {
             requests: Default::default(),
             besides: Default::default(),
             beside: Default::default(),
+            checks: Default::default(),
+            checked: Default::default(),
             delay_ms: 0,
             warms: Default::default(),
             gate: None,
@@ -1707,18 +1713,27 @@ impl FakeProvider {
     pub fn when_tool(&self, tool: &str, answer: Scripted) {
         self.shaped.lock().unwrap().push((tool.to_string(), answer));
     }
-    /// A call made beside a turn, kept apart from the turns': its scripted words, or none.
-    fn said_beside(&self, req: &ProviderRequest) -> ModelResponse {
-        self.besides.lock().unwrap().push(req.clone());
-        let text = self.beside.lock().unwrap().pop_front();
-        let text = text.unwrap_or_default();
-        ModelResponse {
+    /// A call that is none of a test's script, kept apart from it: one made beside a turn, answered as `beside` says or
+    /// with no words, and a turn's check at its stop, answered as `checked` says or with nothing to add.
+    fn apart(&self, req: &ProviderRequest) -> Option<ModelResponse> {
+        use crate::turn::{beside_step, midturn_step};
+        let (kept, texts, or) = if ends_on(req, beside_step::MARK) {
+            (&self.besides, &self.beside, "")
+        } else if ends_on(req, midturn_step::CHECK_TEXT) {
+            (&self.checks, &self.checked, beside_step::NOTHING_TO_ADD)
+        } else {
+            return None;
+        };
+        kept.lock().unwrap().push(req.clone());
+        let text = texts.lock().unwrap().pop_front();
+        let text = text.unwrap_or_else(|| or.into());
+        Some(ModelResponse {
             content: vec![serde_json::json!({"type": "text", "text": text})],
             text,
             model: req.model.clone(),
             stop_reason: Some("end_turn".into()),
             ..Default::default()
-        }
+        })
     }
 
     /// The answer for `req`: a shaped one when a rule matches, else the queue's next.
@@ -1766,8 +1781,8 @@ impl Provider for FakeProvider {
         on_delta: DeltaSink<'a>,
     ) -> ProviderFuture<'a> {
         Box::pin(async move {
-            if is_beside(req) {
-                return Ok(self.said_beside(req));
+            if let Some(resp) = self.apart(req) {
+                return Ok(resp);
             }
             let number = {
                 let mut seen = self.requests.lock().unwrap();

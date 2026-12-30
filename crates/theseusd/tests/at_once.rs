@@ -174,6 +174,14 @@ fn a_question_during_a_long_thought_is_answered_in_seconds() {
     let took = r.answered(&sid, "Which boat is it", "with the red keel");
     assert!(took < Duration::from_secs(10), "{took:?}");
     assert_eq!(r.model.requests().len(), 1, "while the turn still thinks");
+    // Every surface that reads history has it too, under his message.
+    let h = r
+        .call("session.history", json!({"session_id": sid, "n": 5}))
+        .unwrap();
+    let last = h["nodes"].as_array().unwrap();
+    let last: Vec<String> = last.iter().rev().take(2).map(Value::to_string).collect();
+    assert!(last[0].contains("with the red keel"), "{h}");
+    assert!(last[1].contains("Which boat is it"), "{h}");
     assert!(first.join().unwrap().is_ok());
     r.wait("the turn's own reply", || {
         (r.posted("The reef is charted.") > 0).then_some(())
@@ -195,7 +203,8 @@ fn a_turn_of_its_own_with_nothing_to_add_posts_nothing() {
     r.model.think("Chart the reef", 9_000);
     r.model
         .answer_beside("Which boat", "DONE\nThe small one, with the red keel.");
-    r.model.say("write only NONE", "NONE");
+    r.model
+        .say("write only: Nothing to add.", "Nothing to add.");
     r.model.say("Chart the reef", "It is charted.");
     let sid = r.session();
     let first = r.say(&sid, "Chart the reef");
@@ -211,7 +220,10 @@ fn a_turn_of_its_own_with_nothing_to_add_posts_nothing() {
         let h = r.call("health", Value::Null).ok()?;
         (h["bindings"][0]["outbox"]["pending"] == 0).then_some(())
     });
-    assert_eq!((r.posted("with the red keel"), r.posted("NONE")), (1, 0));
+    assert_eq!(
+        (r.posted("with the red keel"), r.posted("Nothing to add")),
+        (1, 0)
+    );
     assert_eq!(r.posted("It is charted."), 1);
     let last = r.fake.messages(DM).last().unwrap().content.clone();
     assert!(!last.starts_with("-#"), "no footer alone: {last}");
@@ -225,7 +237,8 @@ fn an_answer_on_its_way_outlives_the_turn() {
     r.model.think("beside Which boat", 4_000);
     r.model
         .answer_beside("Which boat", "DONE\nThe small one, with the red keel.");
-    r.model.say("write only NONE", "NONE");
+    r.model
+        .say("write only: Nothing to add.", "Nothing to add.");
     let sid = r.session();
     let first = r.say(&sid, "Chart the reef");
     r.asked(1);

@@ -68,12 +68,13 @@ impl Owed {
     }
 
     /// Settle the call by its own completion `c`, with `extra` records in its frame. Once: a
-    /// second call writes nothing, and the drop then does nothing.
-    pub fn settle(&self, c: &Completion, extra: Vec<NewRecord>) -> Result<()> {
+    /// second call writes nothing, and the drop then does nothing. Whether `extra` was written: it is
+    /// not where the call was settled before, or cancelled.
+    pub fn settle(&self, c: &Completion, extra: Vec<NewRecord>) -> Result<bool> {
         if self.settled.swap(true, Ordering::SeqCst) {
-            return Ok(());
+            return Ok(false);
         }
-        land(&self.kernel, &self.execution_id, c, extra, by_its_own).map(|_| ())
+        land(&self.kernel, &self.execution_id, c, extra, by_its_own)
     }
 
     /// The completion a drop settles with: at zero before the send, unknown after it.
@@ -122,7 +123,7 @@ impl Drop for Owed {
 }
 
 /// Settle the call by `c` in one step: in one frame on its execution, read the call, ask `lands`,
-/// and accept `c` through the frame's view. `Ok(false)`: it did not land, and nothing is written.
+/// and accept `c` through the frame's view. Whether `extra` was written with it.
 fn land(
     kernel: &Kernel,
     execution_id: &str,
@@ -131,7 +132,7 @@ fn land(
     lands: fn(&Action, &Completion) -> bool,
 ) -> Result<bool> {
     kernel.frame(&[execution_id], |k| match k.action(&c.correlation_id)? {
-        Some(a) if lands(&a, c) => k.accept_completion_with(c, extra).map(|_| true),
+        Some(a) if lands(&a, c) => k.accept_completion_with(c, extra).map(|a| a.wrote()),
         _ => Ok(false),
     })
 }
