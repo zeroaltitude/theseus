@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 
 use crate::kernel::*;
 use crate::repeat::{Every, Repeat};
-use crate::routines::{RoutineDue, RoutinePlan, RunPlan};
+use crate::routines::{Reschedule, RoutineDue, RoutinePlan, RunPlan};
 use crate::tests::*;
 use crate::types::*;
 use crate::wake_kinds::{NewWake, Purpose, TaskRun, WakeRun};
@@ -642,5 +642,50 @@ fn a_months_spend_never_passes_its_stop_through_its_last_run() {
         }
         let spent = exec(&w, &e.id).budget.spent_micros;
         assert!(spent + unknown > stop - RUN, "stopped early, at {spent}");
+    }
+}
+
+/// The last run of a series that a time ends spends as every run before it: it goes past its own figure where a limit
+/// notifies, to its stop, and is asked about only where a limit asks.
+#[test]
+fn the_last_run_of_a_series_goes_past_its_line_too() {
+    for (notify, times, past) in [(true, 5, true), (true, 0, true), (false, 5, false)] {
+        let w = world_with(KernelConfig {
+            spend_limit_notify: notify,
+            spend_hard_multiple: times,
+            ..cfg()
+        });
+        let (e, wake) = routine(&w);
+        // The core's record of it, which stays when the series ends.
+        let key = format!("{}{}", theseus_protocol::routines::KEY_PREFIX, e.session_id);
+        let spec = serde_json::json!({"session_id": e.session_id});
+        let kept =
+            theseus_store::NewRecord::json(theseus_store::kinds::META, Some(&key), &spec).unwrap();
+        w.kernel.store().append(&[kept]).unwrap();
+        let until_ms = Some(e.wakes[0].due_at_ms);
+        let mut repeat = e.wakes[0].repeat.clone().unwrap();
+        repeat.until_ms = until_ms;
+        let last = Reschedule {
+            schedule: Some((e.wakes[0].due_at_ms, repeat)),
+            ..Default::default()
+        };
+        (w.kernel
+            .reschedule_routine(&e.id, &wake, last, "the CLI", vec![]))
+        .unwrap();
+        w.clock.advance(MIN);
+        let fired = fire(&w, &e.id, |_| run(false));
+        assert!(exec(&w, &e.id).wakes.is_empty(), "the series has ended");
+        let task = w.kernel.admit(&fired[0].task.as_ref().unwrap().id).unwrap();
+        let call = |need| {
+            let p = proposal(PROVIDER_TOOL);
+            let keep = RetryClass::SafeToRepeat;
+            (w.kernel).plan_and_dispatch(&task, &p, keep, None, need, |_| Ok(vec![]))
+        };
+        assert_eq!(
+            call(RUN * 2).is_ok(),
+            past,
+            "notify {notify}, {times} times"
+        );
+        assert_eq!(call(RUN * 9).is_ok(), notify && times == 0, "{times} times");
     }
 }

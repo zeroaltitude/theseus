@@ -1216,7 +1216,7 @@ pub(crate) fn month_checked(
         top = above;
     }
     let spent = top.budget.spent_micros;
-    if !top.is_routine() || spent < top.budget.limit_micros {
+    if !kernel.is_routine(&top) || spent < top.budget.limit_micros {
         return Ok(());
     }
     if let Some(spec) = spec_of(store, &top.session_id) {

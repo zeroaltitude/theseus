@@ -26,6 +26,7 @@
 
 use crate::kernel::{Kernel, KernelError};
 use crate::types::*;
+use theseus_store::kinds;
 
 impl Kernel {
     /// Whether `e`'s spend limit notifies instead of asking: the config says
@@ -64,7 +65,19 @@ impl Kernel {
                 _ => return false,
             }
         }
-        !top.budget.pinned || top.is_routine()
+        !top.budget.pinned || self.is_routine(&top)
+    }
+
+    /// Whether `e` is a routine's execution. The run its series ends with has
+    /// no wake after it, so the routine's record says it then: that run spends
+    /// as the ones before it did. One keyed read, for a pinned limit alone.
+    pub fn is_routine(&self, e: &Execution) -> bool {
+        e.is_routine()
+            || (e.budget.pinned && {
+                let key = format!("{}{}", theseus_protocol::routines::KEY_PREFIX, e.session_id);
+                let kept = self.store().latest_by_key(kinds::META, &key);
+                kept.is_ok_and(|r| r.is_some())
+            })
     }
 
     /// Whether a reservation for `tool` may pass `e`'s limit: a provider
@@ -106,7 +119,7 @@ impl Kernel {
             let Some(above) = self.execution(&id).ok().flatten() else {
                 break;
             };
-            if self.config().spend_limit_notify && above.is_routine() {
+            if self.config().spend_limit_notify && self.is_routine(&above) {
                 let owed = self.month_owed(&above, &below);
                 self.past_multiple(&above, owed, need, multiple)?;
             } else if above.budget.limit_micros > 0 && self.overdraws(&above) {
