@@ -174,6 +174,7 @@ impl TurnRunner {
         let mut records = Vec::new();
         let mut nodes = Vec::new();
         let mut waited_ms = 0;
+        let mut brought = Vec::new();
         let mut owing = super::midturn_step::Owing::default();
         let mut read = Vec::new();
         for m in taken.messages() {
@@ -202,6 +203,12 @@ impl TurnRunner {
                     read.push(said.id.clone());
                     owing.more.extend(more.then_some(m.text.as_str()));
                 }
+                Outcome::Brought { parts, rest } => {
+                    for p in &parts {
+                        records.extend(p.written(sid, turn_id)?);
+                    }
+                    brought.push((parts, rest && m.owner, &m.text));
+                }
                 Outcome::Nothing => {}
                 // The owner's message is owed an answer now, not at the turn's end (issue 84).
                 Outcome::Unanswered if m.owner => {
@@ -210,6 +217,12 @@ impl TurnRunner {
                 Outcome::Unanswered => {}
             }
             nodes.push((node, m.author.clone(), m.owner, m.arrival.clone()));
+        }
+        for (parts, rest, text) in &brought {
+            for p in parts {
+                owing.brought(p, *rest || parts.len() > 1);
+            }
+            owing.open.extend(rest.then_some(text.as_str()));
         }
         steer.wrote(read);
         let note = owing
@@ -229,13 +242,7 @@ impl TurnRunner {
         records.push(t.tc.rec().row(&fact)?);
         t.tc.store.append(&records)?;
         t.announce_fact(&fact);
-        for m in &owing.open {
-            t.heard.owe(m, true);
-            t.heard.answers_next();
-        }
-        for m in &owing.more {
-            t.heard.owe(m, false);
-        }
+        t.heard.owes(&owing);
         taken.written(&steer);
         if let Some(n) = &note {
             t.tc.node_written(n);

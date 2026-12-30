@@ -279,39 +279,40 @@ fn talk(r: &Rig) -> Vec<String> {
     nodes.iter().filter_map(|(_, n)| said(n)).collect()
 }
 
-/// A message that had its answer before the kill is not one with the next: each is read by itself and in order, the first
-/// with the answer it had, and the second is answered, unless it was.
+/// Messages read together after a kill, the first of them or the second answered before it, or both: they are one message in
+/// his order, and what had its answer is not answered again.
 #[tokio::test]
-async fn an_answered_message_is_not_joined_to_the_next() {
-    for both in [false, true] {
+async fn an_answered_message_among_the_missed_keeps_its_answer() {
+    for (first_had, second_had) in [(true, false), (false, true), (true, true)] {
         let model = Model::new(vec![]);
         let r = first(&model).await;
         barrier(&r, "hello").await;
         let say = |t: &str| r.fake.say_unheard(&typed(ANA_, None, t), None, false, 0);
         let (pier, hour) = (say("which pier"), say("what hour"));
-        answered_beside(&r, &pier, "which pier", "Pier four.");
-        if both {
+        if first_had {
+            answered_beside(&r, &pier, "which pier", "Pier four.");
+        }
+        if second_had {
             answered_beside(&r, &hour, "what hour", "At six.");
         }
+        let both = first_had && second_had;
         let nothing = both.then(|| Scripted::text("Nothing to add."));
         let next = Model::new(nothing.into_iter().collect());
         let r = restarted(r, &next, |_| {}).await;
-        r.until("both read", || dm(&r).len() == 3).await;
-        assert_eq!(dm(&r), ["hello", "which pier", "what hour"]);
+        r.until("both read", || dm(&r).len() == 2).await;
         barrier(&r, "go on").await;
+        assert_eq!(dm(&r), ["hello", "which pier\n\nwhat hour", "go on"]);
         let talk = talk(&r);
-        let at = |t: &str| {
-            let all: Vec<usize> = (0..talk.len()).filter(|i| talk[*i] == t).collect();
-            assert_eq!(all.len(), 1, "{t}: {talk:?}");
-            all[0]
-        };
-        assert_eq!(at("Pier four."), at("which pier") + 1, "{talk:?}");
-        if both {
-            assert_eq!(at("At six."), at("what hour") + 1, "{talk:?}");
-        }
-        let answered = answers(&r, &hour) > 0;
-        assert_eq!(answered, !both, "{talk:?}");
-        assert_eq!(answers(&r, &pier), 0, "not again");
+        let mut answers_: Vec<&str> = vec![];
+        answers_.extend(first_had.then_some("Pier four."));
+        answers_.extend(second_had.then_some("At six."));
+        let from = talk.iter().position(|t| t.contains("which pier")).unwrap() + 1;
+        assert_eq!(talk[from..from + answers_.len()], answers_[..], "{talk:?}");
+        assert_eq!(
+            answers(&r, &hour) + answers(&r, &pier) > 0,
+            !both,
+            "{talk:?}"
+        );
     }
 }
 

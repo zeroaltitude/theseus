@@ -84,18 +84,33 @@ fn quoted(t: &Turn<'_>, messages: &[&str]) -> String {
 pub(super) struct Owing<'m> {
     /// Answered beside the turn.
     pub answered: usize,
+    /// Where only parts of what he wrote were, the parts.
+    pub parts: Vec<&'m str>,
     /// Of those, the ones the work still owes something.
     pub more: Vec<&'m str>,
     /// The owner's that have had no answer.
     pub open: Vec<&'m str>,
 }
 
-impl Owing<'_> {
+impl<'m> Owing<'m> {
+    /// A message brought again has had the answer `p`; `part`: it is not all he wrote there.
+    pub(super) fn brought(&mut self, p: &'m crate::at_once::Part, part: bool) {
+        self.answered += 1;
+        self.parts.extend(part.then_some(p.words.as_str()));
+        self.more.extend(p.more.then_some(p.words.as_str()));
+    }
+
     /// The note's text; none when nothing need be said. `own`: the message has a turn of its own, which may end silent.
     pub(super) fn text(&self, t: &Turn<'_>, own: bool) -> Option<String> {
         let mut out = String::new();
         if self.answered > 0 {
             out.push_str(ANSWERED_TEXT);
+            if !self.parts.is_empty() {
+                out.push_str(&format!(
+                    " It is to these words of the message, in their order: {}. Words besides them have had none.",
+                    quoted(t, &self.parts)
+                ));
+            }
             if !self.more.is_empty() {
                 out.push_str(&format!(
                     " Still owed for {}: do it or tell it in this turn.",
@@ -158,8 +173,8 @@ pub(super) struct Heard {
     /// owner, and is posted whatever harness nudge rides in it.
     owed: bool,
     debts: Vec<Debt>,
-    /// His message that opened the turn, alone. The turn's reply is to it; where another of his comes in without an answer,
-    /// words may be for that one only, and it is a debt like it.
+    /// His message that opened the turn, alone. The turn's reply is to it; where another of his comes in that the turn owes
+    /// something, words may be for that one only, and it is a debt like it.
     opener: Option<Debt>,
     /// He has read an answer: the turn may write only [`super::beside_step::NOTHING_TO_ADD`], which is not posted.
     pub(super) may_be_silent: bool,
@@ -202,13 +217,17 @@ impl Heard {
         nudged && !owed
     }
 
-    /// The next model call answers the owner.
-    pub(super) fn answers_next(&mut self) {
-        self.owed = true;
+    /// What the messages taken in at a boundary are owed; one with no answer, by the next model call.
+    pub(super) fn owes(&mut self, owing: &Owing<'_>) {
+        self.owed |= !owing.open.is_empty();
+        owing.open.iter().for_each(|m| self.owe(m, true));
+        owing.more.iter().for_each(|m| self.owe(m, false));
     }
 
     /// The turn owes the owner words for `message`; `open`: it has had no answer at all.
+    /// The message that opened the turn is one from here on too.
     pub(super) fn owe(&mut self, message: &str, open: bool) {
+        self.debts.extend(self.opener.take());
         self.debts.push(Debt {
             message: message.to_string(),
             since: Instant::now(),
@@ -235,11 +254,7 @@ impl Heard {
     pub(super) fn unpaid(&mut self, said: &[(u32, String)]) -> (Vec<String>, Vec<String>) {
         let last = self.last_said(said);
         let (mut unsaid, mut unsure) = (Vec::new(), Vec::new());
-        let mut debts = std::mem::take(&mut self.debts);
-        if debts.iter().any(|d| d.open) {
-            debts.splice(0..0, self.opener.take());
-        }
-        for d in debts {
+        for d in std::mem::take(&mut self.debts) {
             match (last.is_some_and(|at| at >= d.since), d.open) {
                 (false, _) => unsaid.push(d.message),
                 (true, true) => unsure.push(d.message),
@@ -318,23 +333,24 @@ mod tests {
         );
     }
 
-    /// The message that opened the turn is asked about with another that came in without an answer, and not by itself.
+    /// The message that opened the turn is asked about with another that the turn owes something, and not by itself.
     #[test]
     fn the_message_that_opened_the_turn_is_a_debt_beside_another() {
-        let one = |s: &str| vec![s.to_string()];
-        let mut h = Heard::default();
-        h.opened("which pier");
-        h.said(0);
-        let said = [(0, "a".to_string())];
-        h.owe("book it", false);
-        assert_eq!(h.unpaid(&said), (one("book it"), vec![]));
-        h.owe("what hour", true);
-        h.said(1);
-        let said = [(0, "a".to_string()), (1, "b".to_string())];
-        let both = vec!["which pier".to_string(), "what hour".to_string()];
-        assert_eq!(h.unpaid(&said), (vec![], both));
-        h.owe("and the fare", true);
-        assert_eq!(h.unpaid(&said), (one("and the fare"), vec![]), "once");
+        for open in [true, false] {
+            let mut h = Heard::default();
+            h.opened("which pier");
+            h.said(0);
+            let mut said = vec![(0, "a".to_string())];
+            assert_eq!(h.unpaid(&said), (vec![], vec![]), "by itself");
+            h.owe("what hour", open);
+            h.adds_nothing();
+            h.said(1);
+            said.push((1, "b".to_string()));
+            let mut asked = vec!["which pier".to_string()];
+            asked.extend(open.then(|| "what hour".to_string()));
+            assert_eq!(h.unpaid(&said), (vec![], asked));
+            assert_eq!(h.unpaid(&said), (vec![], vec![]), "once");
+        }
     }
 
     #[test]

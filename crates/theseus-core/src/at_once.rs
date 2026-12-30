@@ -21,8 +21,18 @@ pub enum Outcome {
     Said { node: Box<Node>, more: bool },
     /// The message wanted no words back.
     Nothing,
+    /// The message was brought again after a restart, and `parts` of it have had their answers; `rest`: not all of it has.
+    Brought { parts: Vec<Part>, rest: bool },
     /// No call, or one that failed: the turn answers it.
     Unanswered,
+}
+
+/// What he wrote in one message, and the answer he has read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    pub words: String,
+    pub node: Node,
+    pub more: bool,
 }
 
 #[derive(Debug, Default)]
@@ -40,8 +50,8 @@ enum State {
 pub struct AtOnce {
     state: Mutex<State>,
     changed: Notify,
-    /// The record of its answer (`crate::answered`), the message's own while anything holds the slot.
-    record: Mutex<Option<Hold>>,
+    /// The records of its answers (`crate::answered`), the message's own while anything holds the slot.
+    records: Mutex<Vec<Hold>>,
 }
 
 impl AtOnce {
@@ -78,12 +88,13 @@ impl AtOnce {
 
     /// The message's answer is on record, and the record is its own.
     pub fn keep(&self, hold: Hold) {
-        *self.record.lock().unwrap_or_else(PoisonError::into_inner) = Some(hold);
+        let mut r = self.records.lock().unwrap_or_else(PoisonError::into_inner);
+        r.push(hold);
     }
 
-    /// The message, brought again, was answered before: `outcome`, on the record `hold`.
-    pub fn found(&self, outcome: Outcome, hold: Hold) {
-        self.keep(hold);
+    /// The message, brought again, was answered before, on the records `holds`.
+    pub fn found(&self, outcome: Outcome, holds: Vec<Hold>) {
+        holds.into_iter().for_each(|h| self.keep(h));
         *self.state() = State::Done(outcome);
     }
 

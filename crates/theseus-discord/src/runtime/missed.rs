@@ -36,7 +36,6 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use theseus_core::answered;
 use theseus_core::store::Store;
 use theseus_core::taken;
 use theseus_protocol::LedgerKind;
@@ -970,8 +969,6 @@ struct Group {
     open: bool,
     /// When the first and the last of those that were missed were written.
     written: Option<(u64, u64)>,
-    /// The answer they have had already, beside a turn that ended before it wrote them (`theseus_core::answered`).
-    answered: Option<String>,
 }
 
 impl Group {
@@ -979,10 +976,6 @@ impl Group {
     /// one person wrote one after another belongs together; a control, a
     /// reply (its turn is the one it answers), a bot's message and a message
     /// to a task go alone, as they do live.
-    ///
-    /// What has had its answer needs no turn beside another's: that turn
-    /// writes it, before its own (`theseus_core::answered`), and it is left
-    /// out here. Alone, it has the turn that does what is still owed for it.
     fn add(
         groups: &mut Vec<Group>,
         s: &Shared,
@@ -994,21 +987,11 @@ impl Group {
         let reply = i.reply_turn.is_some() || i.reply_unheld.is_some() || i.task.is_some();
         let open = words && !i.bot && !reply;
         let written = written.filter(|_| words);
-        let id = i.message.to_string();
-        let answered = theseus_store::blocking(|| answered::of_message(&s.core.store, &id));
-        let answered = answered.unwrap_or_default();
         if let Some(g) = groups.last_mut() {
             let same = g.open
                 && g.to.same_channel(&to)
                 && g.messages[0].channel == i.channel
                 && g.messages[0].author_id == i.author_id;
-            if open && same && g.answered != answered {
-                if g.answered.is_some() {
-                    (g.messages, g.answered) = (vec![i], answered);
-                    g.written = written.map(|w| (w, w));
-                }
-                return;
-            }
             if open && same {
                 g.messages.push(i);
                 g.written = match (g.written, written) {
@@ -1023,7 +1006,6 @@ impl Group {
             messages: vec![i],
             open,
             written: written.map(|w| (w, w)),
-            answered,
         });
     }
 

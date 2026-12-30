@@ -44,8 +44,8 @@ never reads two answers of which the turn knows one.
 
 **What he has read is not lost.** The record (`crate::answered`) holds his message and its answer from the frame that posts it to the
 frame that writes both into the conversation. Where the daemon was killed between the two, or the message's request went away, the
-session's next turn writes them. The same message brought again finds its answer; brought
-again with others, it is left to their turn, which writes it first. History shows them meanwhile, so the terminal and
+session's next turn writes them. The same message brought again finds its answer. Brought
+again with others as one message, it stays among them in his order, and the turn is told which of his words had that answer. History shows them meanwhile, so the terminal and
 the web page have the answer as soon as Discord has.
 
 ## Who is answered so

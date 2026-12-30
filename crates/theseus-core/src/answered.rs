@@ -6,11 +6,11 @@
 //!
 //! - **A live message holds its own record** ([`Hold`]) for as long as its request waits, and whichever turn takes the
 //!   message in writes both.
-//! - **One no request holds** (the daemon was killed, or the request went away) is written by the session's next turn,
-//!   before anything else that turn reads (`turn/catch_up.rs`). The message is marked as taken in with it
-//!   (`crate::taken`), so the same message brought again opens no turn. One brought again before that finds its record
-//!   ([`find`]) and is not answered twice; the reader of missed messages
-//!   leaves it to the turn of another that comes with it ([`of_message`]).
+//! - **A message brought again** (a surface that reads what it missed while the daemon was down) finds its record
+//!   ([`find`]) and is not answered twice. Brought with others as one, it keeps its place among them, and its answer.
+//! - **One no request holds** is written by a turn of the session's, before anything else that turn reads
+//!   (`turn/catch_up.rs`), and the message is marked as taken in with it (`crate::taken`). Where the surface may bring the
+//!   message again, that turn is one a later message opens ([`Answered::is_due`]), so what he wrote stands in his order.
 //! - **History shows it meanwhile** (`session.history`, its newest page): the surfaces that read history have the answer
 //!   while the turn still works.
 
@@ -50,6 +50,17 @@ impl Answered {
         key(&self.answer.session_id, &self.answer.id)
     }
 
+    /// Whether a turn that `input` opens (none: no message does) writes it, where no request brings it: not before a message
+    /// that was written before it.
+    pub fn is_due(&self, input: Option<&[String]>) -> bool {
+        let last = |ids: &[String]| ids.iter().filter_map(|m| m.parse::<u64>().ok()).max();
+        match (last(&self.messages), input) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(at), Some(input)) => last(input).is_none_or(|now| at < now),
+        }
+    }
+
     pub fn record(&self) -> Result<NewRecord> {
         let r = NewRecord::json(kinds::META, Some(&self.key()), self)?;
         Ok(r.scoped(&self.answer.session_id))
@@ -74,14 +85,6 @@ pub fn of(store: &Store, session: &str) -> Result<Vec<(u64, Answered)>> {
     }
     out.sort_by_key(|(at, _)| *at);
     Ok(out)
-}
-
-/// The record, by its key, that holds the surface's message `message`: messages of one record are brought again together.
-pub fn of_message(store: &Store, message: &str) -> Result<Option<String>> {
-    let all = store.inner().latest_with_prefix(kinds::META, PREFIX)?;
-    let mut all = all.iter().filter_map(|r| r.decode::<Answered>().ok());
-    let its = all.find(|a| a.messages.iter().any(|m| m == message));
-    Ok(its.map(|a| a.key()))
 }
 
 /// The records that a waiting request, or the turn that writes one, holds.
@@ -114,22 +117,20 @@ impl Drop for Hold {
     }
 }
 
-/// The answer that the message made of just `messages`, brought again, has had, held. One that comes with others is not
-/// told by its answer: the next turn writes it by itself, before them.
+/// Those of the messages in `messages`, brought again, that have had an answer, held.
 pub fn find(
     store: &Store,
     held: &Arc<Held>,
     session: &str,
     messages: &[String],
-) -> Result<Option<(Answered, Hold)>> {
+) -> Result<Vec<(Answered, Hold)>> {
     if messages.is_empty() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let all = of(store, session)?.into_iter().map(|(_, a)| a);
-    let its = |a: &Answered| {
-        a.messages.len() == messages.len() && a.messages.iter().all(|m| messages.contains(m))
-    };
+    let its = |a: &Answered| a.messages.iter().any(|m| messages.contains(m));
     Ok(all
         .filter(its)
-        .find_map(|a| held.hold(&a).map(|hold| (a, hold))))
+        .filter_map(|a| held.hold(&a).map(|hold| (a, hold)))
+        .collect())
 }

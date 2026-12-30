@@ -24,7 +24,7 @@ use tokio::time::Instant as At;
 
 use super::*;
 use crate::answered::Answered;
-use crate::at_once::Outcome;
+use crate::at_once::{Outcome, Part};
 use crate::owed_call::Owed;
 use crate::provider::ProviderRequest;
 use crate::toolrun::waits::steer::{Prefix, Steer};
@@ -266,14 +266,24 @@ impl TurnRunner {
         let held = &self.tools.job_waits.steers.answered;
         let sid = &req.session.session_id;
         match crate::answered::find(&self.store, held, sid, &req.sink.messages) {
-            Ok(Some((a, hold))) => req.sink.at_once.found(
-                Outcome::Said {
-                    node: Box::new(a.answer),
-                    more: a.more,
-                },
-                hold,
-            ),
-            Ok(None) => {}
+            Ok(found) if found.is_empty() => {}
+            Ok(found) => {
+                let had = |m: &String| found.iter().any(|(a, _)| a.messages.contains(m));
+                let rest = !req.sink.messages.iter().all(had);
+                let (parts, holds) = (found.into_iter())
+                    .map(|(a, hold)| {
+                        let part = Part {
+                            words: message_text(&a.message).to_string(),
+                            node: a.answer,
+                            more: a.more,
+                        };
+                        (part, hold)
+                    })
+                    .unzip();
+                req.sink
+                    .at_once
+                    .found(Outcome::Brought { parts, rest }, holds);
+            }
             Err(e) => {
                 tracing::warn!(session_id = %sid, error = %format!("{e:#}"), "whether a message was answered before could not be read");
             }
@@ -281,13 +291,17 @@ impl TurnRunner {
     }
 
     /// The messages answered beside a turn that no turn wrote and no request holds (a restart came between): this turn
-    /// writes them, each with its answer and the line that says so. How many.
-    pub(super) fn read_answered(&self, t: &mut Turn<'_>) -> Result<u32> {
+    /// writes those that are due before it, each with its answer and the line that says so. How many.
+    pub(super) fn read_answered(&self, t: &mut Turn<'_>, has_input: bool) -> Result<u32> {
         let sid = t.tc.session_id;
         let held = self.tools.job_waits.steers.answered.clone();
         let mut n = 0;
         for (_, a) in crate::answered::of(t.tc.store, sid)? {
-            let Some(_hold) = held.hold(&a) else {
+            let input = has_input.then_some(&t.tc.sink.messages[..]);
+            let Some(_hold) = Some(&a)
+                .filter(|a| a.is_due(input))
+                .and_then(|a| held.hold(a))
+            else {
                 continue;
             };
             let turn = Some(t.tc.turn_id.to_string());
@@ -303,7 +317,7 @@ impl TurnRunner {
             let owing = super::midturn_step::Owing {
                 answered: 1,
                 more: if a.more { vec![text] } else { vec![] },
-                open: vec![],
+                ..Default::default()
             };
             let note = owing
                 .text(t, false)
@@ -529,9 +543,24 @@ impl TurnRunner {
                 super::midturn_step::Owing {
                     answered: 1,
                     more: if more { vec![text] } else { vec![] },
-                    open: vec![],
+                    ..Default::default()
                 }
                 .text(t, true)
+            }
+            Outcome::Brought { parts, rest } => {
+                let mut owing = super::midturn_step::Owing::default();
+                for p in &parts {
+                    records.extend(p.written(t.tc.session_id, t.tc.turn_id)?);
+                    owing.brought(p, rest || parts.len() > 1);
+                    if p.more {
+                        t.heard.owe(&p.words, false);
+                    }
+                }
+                t.heard.may_be_silent = !rest;
+                if rest {
+                    t.heard.owe(text, true);
+                }
+                owing.text(t, !rest)
             }
             _ if t.heard.came_with_others && t.tc.sink.owner => {
                 t.heard.owe(text, true);
@@ -642,6 +671,21 @@ impl Made {
             ..done
         };
         self.owed.settle(&done, records)
+    }
+}
+
+impl Part {
+    /// Its answer in the conversation, in turn `turn`, and the end of its record.
+    pub(super) fn written(
+        &self,
+        session: &str,
+        turn: &str,
+    ) -> Result<[theseus_store::NewRecord; 2]> {
+        let node = Node {
+            turn_id: Some(turn.into()),
+            ..self.node.clone()
+        };
+        Ok([node.record()?, crate::answered::end(session, &self.node.id)])
     }
 }
 

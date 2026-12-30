@@ -98,7 +98,8 @@ async fn his_message_is_answered_beside_the_turn_and_the_turn_knows() {
 
     let talk = talk(&r, &sid);
     let who: Vec<_> = talk.iter().map(|(w, _)| *w).collect();
-    assert_eq!(who, ["he", "it", "he", "it", "harness", "it"], "{talk:?}");
+    let order = ["he", "it", "he", "it", "harness", "it", "harness"];
+    assert_eq!(who, order, "the last is the look at the end: {talk:?}");
     assert_eq!(talk[3].1, "Pier four. I will look up the hour.");
     let note = &talk[4].1;
     assert!(
@@ -129,8 +130,8 @@ async fn his_message_is_answered_beside_the_turn_and_the_turn_knows() {
     });
     assert_eq!(
         providers.count(),
-        3,
-        "the turn's two calls and the one beside it"
+        4,
+        "the turn's two calls, the one beside it, and the look at the end"
     );
 }
 
@@ -303,9 +304,13 @@ fn queued(r: &Rig, sid: &str) -> bool {
 
 /// His message, made of the surface's message 42, answered beside a turn; the daemon ended before a turn wrote it.
 fn on_record(r: &Rig, sid: &str, more: bool) {
+    on_record_as(r, sid, more, ("42", "which pier", "Pier four."));
+}
+
+fn on_record_as(r: &Rig, sid: &str, more: bool, (id, text, words): (&str, &str, &str)) {
     let mut answer = Node::user(sid, None, "it", "");
     answer.body = Body::AssistantMessage {
-        blocks: vec![json!({"type": "text", "text": "Pier four."})],
+        blocks: vec![json!({"type": "text", "text": words})],
         model: "m".into(),
         provider: "p".into(),
         stop_reason: None,
@@ -319,15 +324,18 @@ fn on_record(r: &Rig, sid: &str, more: bool) {
         effort: None,
     };
     let answer = Node {
-        id: "msg_answer".into(),
+        id: match id {
+            "42" => "msg_answer".into(),
+            _ => format!("msg_answer_{id}"),
+        },
         origin: Origin::Agent,
         ..answer
     };
     let a = Answered {
-        message: Node::user(sid, None, "test", "which pier"),
+        message: Node::user(sid, None, "test", text),
         answer,
         more,
-        messages: vec!["42".into()],
+        messages: vec![id.into()],
         mark: None,
     };
     r.core.store.append(&[a.record().unwrap()]).unwrap();
@@ -489,4 +497,69 @@ async fn a_new_question_after_a_recovered_one_is_looked_at() {
     let asked = checks(&r);
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(asked[0].contains("and what hour"), "{asked:?}");
+}
+
+/// Two messages brought again as one, the first or the last of them answered before, or both: his words stay in his order,
+/// what was answered keeps its answer and is named, and the rest is looked at when the turn ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn messages_brought_again_together_keep_their_order_and_their_answers() {
+    let pier = ("42", "which pier", "Pier four.");
+    let hour = ("43", "what hour", "At six.");
+    for had in [vec![pier], vec![hour], vec![pier, hour]] {
+        let all = had.len() == 2;
+        let last = if all { "Nothing to add." } else { "So it is." };
+        let r = rig(vec![Scripted::text(last)], 10, 60);
+        let sid = r.session(false);
+        had.iter().for_each(|h| on_record_as(&r, &sid, false, *h));
+        let whole = "which pier\n\nwhat hour";
+        let made_of = vec!["42".to_string(), "43".to_string()];
+        let turn = r.submit_made_of(&sid, whole, true, made_of);
+        assert_eq!(turn.await.unwrap().output.is_empty(), all);
+        let said = talk(&r, &sid);
+        let texts: Vec<&str> = said.iter().map(|(_, t)| t.as_str()).collect();
+        let answers: Vec<&str> = had.iter().map(|h| h.2).collect();
+        assert_eq!(texts[0], whole);
+        assert_eq!(texts[1..=had.len()], answers[..], "{said:?}");
+        let note = texts[had.len() + 1];
+        for h in [pier, hour] {
+            let named = note.contains(&format!("\"{}\"", h.1));
+            assert_eq!(named, had.contains(&h), "{note}");
+        }
+        assert_eq!(checks(&r).len(), usize::from(!all));
+        assert!(crate::answered::of(&r.core.store, &sid).unwrap().is_empty());
+    }
+}
+
+/// The surface brings its messages again in their order: a message written before an answered one is written before it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_answered_message_waits_for_the_ones_before_it() {
+    let script = vec![Scripted::text("Done."), Scripted::text("Nothing to add.")];
+    let r = rig(script, 10, 60);
+    let sid = r.session(false);
+    on_record(&r, &sid, false);
+    let made_of = |id: &str| vec![id.to_string()];
+    let first = r.submit_made_of(&sid, "book the boat", true, made_of("41"));
+    first.await.unwrap();
+    assert_eq!(crate::answered::of(&r.core.store, &sid).unwrap().len(), 1);
+    let own = r.submit_made_of(&sid, "which pier", true, made_of("42"));
+    own.await.unwrap();
+    let said = talk(&r, &sid);
+    let at = |t: &str| said.iter().position(|(_, x)| x == t).unwrap();
+    assert!(at("book the boat") < at("which pier"), "{said:?}");
+    assert_eq!(at("Pier four."), at("which pier") + 1, "{said:?}");
+}
+
+/// The question that opened the turn is looked at too when the other had an answer and still wants work: words about that
+/// work do not pay for the first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_question_that_opened_the_turn_is_looked_at_with_work_for_the_other() {
+    let r = rig(slow_turn(vec![Scripted::text("It is booked.")]), 5_000, 60);
+    r.will_say(&["MORE\nI will book it."]);
+    let sid = r.session(false);
+    let turn = r.at_work(&sid).await;
+    r.submit_as(&sid, "book the boat", true).await.unwrap();
+    turn.await.unwrap();
+    let asked = checks(&r);
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert!(asked[0].contains("measure the tide"), "{asked:?}");
 }
