@@ -369,6 +369,7 @@ fn routine_and_due(
         manual: false,
         now_ms: now,
         limit_micros: spec.month_micros,
+        stop_micros: spec.month_micros,
         spent_micros: 0,
         available_micros: spec.month_micros,
         available_after_reset_micros: spec.month_micros,
@@ -500,6 +501,31 @@ fn rule_posts(r: &Rig) -> Vec<String> {
                 .to_string()
         })
         .collect()
+}
+
+/// Past the month's own money a run goes on, and the owner is told at the month and at each multiple of it, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_past_its_month_goes_on_and_he_is_told() {
+    let r = rig();
+    made(&r.core, json!({"month_usd": 1.0, "budget_usd": 0.5})).await;
+    let now = r.core.kernel.now_ms();
+    let this_month = theseus_kernel::cron::month_key(&r.core.kernel.config().zone, now);
+    let (spec, mut due) = routine_and_due(&r, &this_month);
+    due.stop_micros = 5 * spec.month_micros;
+    let mut told = Vec::new();
+    for spent in [0, 500_000, 1_000_000, 1_500_000, 4_500_000] {
+        due.spent_micros = spent;
+        due.available_micros = due.stop_micros - spent;
+        for _ in 0..2 {
+            let (p, _) = plan(&env(&r), &spec, &due).unwrap();
+            assert!(matches!(p, RoutinePlan::Run(_)), "{spent}");
+        }
+        told.push(rule_posts(&r).len());
+    }
+    assert_eq!(told, [0, 1, 1, 2, 3], "{:#?}", rule_posts(&r));
+    (due.spent_micros, due.available_micros) = (4_600_000, 400_000);
+    let (p, _) = plan(&env(&r), &spec, &due).unwrap();
+    assert!(matches!(p, RoutinePlan::Skip { why: "budget", .. }));
 }
 
 /// Rule D14 (theseus-3i6d1): a spent month tells the owner which rule skipped the run, once: where it reports to his own
@@ -1009,12 +1035,17 @@ fn the_example_config_documents_both_routine_ceilings_with_their_defaults() {
 /// The words a spent month says: whose figure it is, not "the" limit (theseus-tclcj).
 #[test]
 fn a_spent_month_says_the_figure_is_the_routines_own() {
-    let text = crate::routine::month_spent_text("Digest", 1.0, 0.2, 0.5, "ab12");
+    let text = crate::routine::month_spent_text("Digest", (1.0, 1.0), 0.2, 0.5, "ab12");
     assert!(
         text.contains("$0.20 of its own $1.00 a month is left, and a run may cost up to $0.50"),
         "{text}"
     );
     assert!(!text.contains("this month's $1.00 is spent"), "{text}");
+    let text = crate::routine::month_spent_text("Digest", (1.0, 10.0), 0.2, 0.5, "ab12");
+    assert!(
+        text.contains("$0.20 of the $10.00 where its own $1.00 a month stops is left"),
+        "{text}"
+    );
     let rule = crate::rule_notice::Rule::D14.spec();
     assert!(!rule.key.contains("default_"), "{}", rule.key);
     assert!(rule.key.contains("routine update"), "{}", rule.key);

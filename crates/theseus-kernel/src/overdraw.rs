@@ -32,7 +32,7 @@ impl Kernel {
     /// so, and its limit is the config's, or it is a task and what it hangs
     /// from at the top has such a limit or is a routine (theseus-pvm5c): a run
     /// nobody is awake for never waits on a question. The routine's month is
-    /// held where the run is carved from it (`routines.rs`), and a run still
+    /// held, at its stop, where the run is carved from it (`routines.rs`), and a run still
     /// stops at the hard multiple.
     pub fn overdraws(&self, e: &Execution) -> bool {
         if !self.config().spend_limit_notify {

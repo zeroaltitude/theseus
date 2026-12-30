@@ -215,3 +215,17 @@ fn with_the_self_mode_off_no_arm_runs() {
     assert_eq!(model.calls(), 0);
     assert!(r.stopped.is_some_and(|s| s.contains("off")));
 }
+
+/// The mint's line tells, and its stop is the configured multiple of it; with 0 it never stops, and an arm still sets
+/// aside no more than one replay may cost.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mint_stops_at_the_multiple_of_its_line() {
+    for (times, stop) in [(5, 10.0), (1, 2.0), (0, f64::INFINITY)] {
+        let r = crate::tests_day_ceiling::rig(vec![], |c| {
+            c.self_improve.mint.usd = 2.0;
+            c.kernel.spend_limit_hard_multiple = times;
+        });
+        let caps = r.core.mint_caps();
+        assert_eq!((caps.mint_usd, caps.arm_usd), (stop, 0.5), "{times}");
+    }
+}

@@ -3,7 +3,8 @@
 //! tool set the turn had and **arm B** with the minted tool loaded beside it.
 //! Each arm is a whole-turn replay under the existing caps (`whole_loops`,
 //! `whole_seconds`, `whole_usd`), and **each is reserved on `[self.budget]`
-//! before it is run**, and held to `[self.mint] usd` for the one mint: a
+//! before it is run**, and held to `[kernel] spend_limit_hard_multiple` times
+//! `[self.mint] usd` for the one mint (the owner is told at that line and at each multiple): a
 //! refusal stops the replay where it stands, and what ran is judged.
 //!
 //! **Pass:** B's facts match the recording as often as A's (no loss of
@@ -56,6 +57,10 @@ pub trait Arms {
         arm: Arm,
         left_usd: f64,
     ) -> impl std::future::Future<Output = Result<ArmFacts>>;
+
+    /// An arm is about to run, and `held_usd` is the mint's with it: spent, or
+    /// set aside for this arm.
+    fn held(&self, _held_usd: f64) {}
 }
 
 /// The A/B replay's result.
@@ -160,7 +165,8 @@ pub fn judge(turns: &[(ArmFacts, ArmFacts)]) -> AbReport {
 
 /// What one mint may spend on arms, and the arm's own cap.
 pub struct Caps {
-    /// `[self.mint] usd`: this mint's whole replay.
+    /// Where this mint's whole replay stops: `[kernel]
+    /// spend_limit_hard_multiple` times `[self.mint] usd`.
     pub mint_usd: f64,
     /// `[route_bench] whole_usd`: one arm of one turn.
     pub arm_usd: f64,
@@ -184,7 +190,10 @@ pub async fn ab_replay<A: Arms>(
         for arm in [Arm::A, Arm::B] {
             let left = caps.mint_usd - spent;
             if left <= 0.0 {
-                stopped = Some(format!("[self.mint] usd (${:.2}) is spent", caps.mint_usd));
+                stopped = Some(format!(
+                    "[self.mint] usd stops this at ${:.2}, which is spent",
+                    caps.mint_usd
+                ));
                 break 'turns;
             }
             let ask = caps.arm_usd.min(left);
@@ -195,6 +204,7 @@ pub async fn ab_replay<A: Arms>(
                     break 'turns;
                 }
             };
+            arms.held(spent + ask);
             let ran = arms.run(turn, arm, ask).await;
             let usd = ran.as_ref().map_or(ask, |f| f.usd);
             budget.settle(held, usd)?;

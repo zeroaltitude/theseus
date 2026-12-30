@@ -427,11 +427,7 @@ impl Core {
     /// One frame, written between turns (the memory pass's writer handshake):
     /// `frame`, and the call's cost on the card's state (read again under the
     /// card lock, as every writer of it does).
-    async fn observe_frame(
-        &self,
-        mut frame: Vec<NewRecord>,
-        cost: &Cost,
-    ) -> Result<()> {
+    async fn observe_frame(&self, mut frame: Vec<NewRecord>, cost: &Cost) -> Result<()> {
         let w = self.runner.pass.writing().await;
         let written = blocking(|| -> Result<()> {
             let _g = self

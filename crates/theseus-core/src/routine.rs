@@ -1101,20 +1101,22 @@ fn held_back(
         }
         return skipped("overlap", None, spec.clone()).map(Some);
     }
-    // The month's money: a run is carved whole from what the month has left.
+    // The month's money: a run is carved whole from what is left before the month stops.
     let want = wanted(spec, due);
     let avail = match reset {
         true => due.available_after_reset_micros,
         false => due.available_micros,
     };
     if avail >= want {
+        month_over(env, spec, due, avail - want);
         return Ok(None);
     }
     if due.manual {
         bail!(
-            "{}'s month has ${:.2} left and a run is carved at ${:.2}: raise the month with \
+            "{}'s month stops at ${:.2}, with ${:.2} left, and a run is carved at ${:.2}: raise the month with \
              `routine update`",
             spec.title,
+            micros_to_usd(due.stop_micros),
             micros_to_usd(avail),
             micros_to_usd(want)
         );
@@ -1123,7 +1125,7 @@ fn held_back(
     let tell = !std::mem::replace(&mut next.month_told, true);
     // The owner hears of a skipped run with the rule and the figure
     // (theseus-3i6d1), D14; the figure is what the month holds spent plus this run's carve.
-    let month_usd = micros_to_usd(spec.month_micros);
+    let stop_usd = micros_to_usd(due.stop_micros);
     // Said once (issue 163): a routine that reports to his direct messages says it there itself, below.
     let at_home = (env.target.as_deref()).is_some_and(|t| t.starts_with("discord:dm:"));
     let rule_tells = |n: crate::rule_notice::Notice<'_>| {
@@ -1133,8 +1135,8 @@ fn held_back(
     };
     rule_tells(crate::rule_notice::Notice {
         rule: crate::rule_notice::Rule::D14,
-        limit_usd: month_usd,
-        spent_usd: month_usd - micros_to_usd(avail),
+        limit_usd: stop_usd,
+        spent_usd: stop_usd - micros_to_usd(avail),
         next_usd: micros_to_usd(want),
         scope: &format!("{}:{}", spec.session_id, spec.month),
         name: &spec.title,
@@ -1146,7 +1148,7 @@ fn held_back(
         execution_id: spec.execution_id.clone(),
         target,
         body: json!({"kind": "notice", "text": month_spent_text(
-            &spec.title, micros_to_usd(spec.month_micros), micros_to_usd(avail), micros_to_usd(want), &short(&spec.session_id))}),
+            &spec.title, (micros_to_usd(spec.month_micros), stop_usd), micros_to_usd(avail), micros_to_usd(want), &short(&spec.session_id))}),
         retry_class: RetryClass::IdempotentWithKey {
             key: NONCE_KEY.into(),
         },
@@ -1154,22 +1156,54 @@ fn held_back(
     skipped("budget", post, next).map(Some)
 }
 
+/// A run goes on past the month's own money: the owner is told once at the month and once at each multiple of it. `left` is
+/// what is left before the stop once this run is carved.
+fn month_over(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, left: u64) {
+    let now = month_key(&env.kernel.config().zone, due.now_ms);
+    let held = match due.stop_micros {
+        // Never stops: what is left says nothing of what is held.
+        u64::MAX => match spec.month == now {
+            true => due.spent_micros.saturating_add(wanted(spec, due)),
+            false => wanted(spec, due),
+        },
+        stop => stop.saturating_sub(left),
+    };
+    env.outbox.notify_over(crate::rule_notice::Over {
+        what: &format!("{}'s month", spec.title),
+        scope: &format!("{}:{now}", spec.session_id),
+        key: &format!(
+            "theseus routine update {} --month <usd>",
+            short(&spec.session_id)
+        ),
+        line: spec.month_micros,
+        spent: held,
+        stop: due.stop_micros,
+    });
+}
+
 /// A routine's month spent (theseus-x8b9k).
 pub(crate) fn month_spent_text(
     title: &str,
-    month_usd: f64,
+    (month_usd, stop_usd): (f64, f64),
     left_usd: f64,
     run_usd: f64,
     id: &str,
 ) -> String {
     use crate::owner_note::money;
+    let of = match stop_usd > month_usd {
+        true => format!(
+            "the {} where its own {} a month stops",
+            money(stop_usd),
+            money(month_usd)
+        ),
+        false => format!("its own {} a month", money(month_usd)),
+    };
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
         &format!("{title} does not run again until the 1st"),
         &format!(
-            "{} of its own {} a month is left, and a run may cost up to {}. To have it run sooner, give it more a month.",
+            "{} of {of} is left, and a run may cost up to {}. To have it run sooner, give it more a month.",
             money(left_usd),
-            money(month_usd),
             money(run_usd)
         ),
         "",

@@ -539,3 +539,28 @@ fn a_skip_is_refused_for_a_held_series_a_one_shot_and_the_last_occurrence() {
     assert!(format!("{err:#}").contains("last"), "{err:#}");
     assert_eq!(w.kernel.store().last_position(), at);
 }
+
+/// A routine's month stops its runs at the hard multiple of it where a limit notifies, and at the month where it asks.
+#[test]
+fn a_months_runs_are_carved_to_the_stop_and_not_to_the_month() {
+    for (notify, times, most) in [(true, 3, 30), (true, 0, 40), (false, 3, 10)] {
+        let w = world_with(KernelConfig {
+            spend_limit_notify: notify,
+            spend_hard_multiple: times,
+            ..cfg()
+        });
+        let (e, wake) = routine(&w);
+        let mut ran = 0;
+        while ran < 40 {
+            let carved = w.kernel.run_routine_now(&e.id, &wake, |_, due| {
+                assert!(due.available_micros <= due.available_after_reset_micros);
+                Ok(run(false))
+            });
+            if carved.is_err() {
+                break;
+            }
+            ran += 1;
+        }
+        assert_eq!(ran, most, "notify {notify}, {times} times");
+    }
+}

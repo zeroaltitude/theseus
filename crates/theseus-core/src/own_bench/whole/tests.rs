@@ -596,3 +596,42 @@ async fn command_exit_evidence_uses_original_paths() {
     assert_eq!(hands.ran[0].argv, argv);
     assert_eq!(hands.ran[0].exit, Some(7));
 }
+
+/// Past its line a replay goes on, and the owner is told; what ends it is a cap that is no line, or its stop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replay_past_its_line_goes_on_and_he_is_told() {
+    let _g = SERIAL.lock().await;
+    let w = world(|c| {
+        c.route_bench.whole_loops = 6;
+        c.route_bench.whole_usd = 0.01;
+        c.kernel.spend_limit_hard_multiple = 100;
+        c.profiles.get_mut("haiku").unwrap().max_output_tokens = Some(1000);
+    });
+    let t = original(&w).await;
+    for i in 0..6 {
+        push(
+            &w.rig,
+            Scripted::BilledBy {
+                usage: |req| theseus_protocol::Usage {
+                    input_tokens: req.estimate_tokens(),
+                    output_tokens: u64::from(req.max_tokens),
+                    ..Default::default()
+                },
+                then: Box::new(Scripted::tools(
+                    "",
+                    &[(&format!("over{i}"), "fs_list", json!({"path": w.work}))],
+                )),
+            },
+        );
+    }
+    let r = replay(&w, &t).await.unwrap();
+    let whole = r.whole.unwrap();
+    assert_eq!((whole.loops, whole.capped.as_deref()), (6, Some("loops")));
+    assert!(r.cost_usd > 0.01, "{}", r.cost_usd);
+    let told = crate::tests_day_ceiling::posts(&w.rig.core, "spend_ceiling");
+    let text = told[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("[route_bench] whole_usd") && text.contains("goes on"),
+        "{text}"
+    );
+}

@@ -5,7 +5,7 @@
 //! writes.
 //!
 //! Caps, each a ceiling on one replay (`[route_bench] whole_loops`, `whole_seconds`,
-//! `whole_usd`): the loop that would pass one is not made, and the row says
+//! and `[kernel] spend_limit_hard_multiple` times `whole_usd`, which itself only tells): the loop that would pass one is not made, and the row says
 //! which stopped it. Every call is reserved before it is sent (the caller's
 //! own cap and the day ceiling too, as a first-loop replay's call is), so the
 //! cap is checked before the spend, never after.
@@ -283,7 +283,9 @@ impl Core {
         )
         .with_minted(minted.clone());
         let deadline = t0 + Duration::from_secs(route.whole_seconds);
-        let usd_cap = theseus_kernel::usd_to_micros(route.whole_usd);
+        // The line tells, and its stop ends it; a caller's own cap (`left`) ends it before.
+        let usd_line = theseus_kernel::usd_to_micros(route.whole_usd);
+        let usd_cap = self.runner.day_stop(usd_line);
         let mut request = armed(request, minted.as_ref());
         let mut total = 0u64;
         let mut replay = Said::default();
@@ -326,6 +328,16 @@ impl Core {
             };
             loops += 1;
             total += cost;
+            if left.is_none() {
+                self.outbox.notify_over(crate::rule_notice::Over {
+                    what: "The replay of a past turn",
+                    scope: &format!("{}:{}", p.session, p.turn),
+                    key: "[route_bench] whole_usd",
+                    line: usd_line,
+                    spent: total,
+                    stop: usd_cap,
+                });
+            }
             let said = said_of_response(&resp, cost);
             final_text = said.text.clone();
             add(&mut replay, said);

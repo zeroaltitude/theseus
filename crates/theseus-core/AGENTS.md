@@ -1478,7 +1478,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `fixtures.rs` (one fixture per arm, `GitFixtures`: a temp repository with an upstream, clean, known and unknown
   conflicts, red tests; an arm no fixture builds fails by name), `dry.rs` (the dry replay: 3 instances, 90% reproduce,
   0 deviations; remote steps stubbed with recorded results), `ab.rs` (arm A the recorded tool set, arm B plus the flow,
-  each arm reserved on `[self.budget]` and held to `[self.mint] usd`; 15% of tokens or time, 2 decisions removed, no loss of
+  each arm reserved on `[self.budget]` and held to the hard multiple of `[self.mint] usd`; 15% of tokens or time, 2 decisions removed, no loss of
   success; a tool never called goes back to the backlog with that evidence). `run.rs` and `source.rs` are the daemon's
   side: the writer's turn (its reply ends `MINT {json}`), the instances read from sessions (`own_bench/whole`'s
   `scratch` and `undo`), `Hands` as the runner (`Steps for Hands`; arm B's `Minted` flow is listed in the replay's
@@ -2100,8 +2100,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     over a report's frozen holdout, its train split, the incumbent's errors, or ids; stored states when builder,
     version and cap match, else `learning/rebuild.rs` (only `loop.v1`'s input: the turn's `turn.ended` row and its
     nodes through `loop_end::input`; `unrebuildable` says why for the rest); thresholds-only re-bands, no call. Its
-    calls and run are scoped `judge.replay:<pack id>`, which the report never reads; `[judge] replay_limit_usd`.
-    `learning/audit.rs`: a profile's answers as audit labels (weight 0.5), capped by `audit_limit_usd`.
+    calls and run are scoped `judge.replay:<pack id>`, which the report never reads; past `[judge] replay_limit_usd` the owner is told, past the
+    hard multiple of it the run is refused (`Core::replay_fits`, every replay's and the backfill's).
+    `learning/audit.rs`: a profile's answers as audit labels (weight 0.5), its line `audit_limit_usd`, stopped at the same multiple.
     `learning/backfill.rs`: the owner's own press each run (issue 125; `Core::history_press`: his terminal or the web
     UI, never an agent's process; `judge.replay --onto` the same), or the `judge_backfill` tool's card
     (`learning/backfill_tool.rs`: what goes to Jev, how much and the estimate, frozen; his press runs exactly its
@@ -2637,8 +2638,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   at the end of `Core::fire_notices`, the harness's 500 ms tick: no new timer). `plan` decides in order: after downtime
   `catch_up` (`one`: a run saying "N missed while the daemon was down"; `none`: skipped as `catch_up`; `auto`: by the schedule's
   period, an hour or more runs once); a run still going (`overlap`: skipped, or a refusal for run now); the month's money (a
-  run is carved whole from what the month has left; short of it the occurrence is skipped as `budget` and the owner told once a
-  month, `RoutineSpec.month_told`); else the run: a task session whose first node is headed `Run 22 of Morning digest, due
+  run is carved whole from what is left before the month stops, `Kernel::month_stop`: under a notify limit the hard multiple
+  of the month, and past the month itself the owner is told at each multiple, `month_over`; short of it the occurrence is
+  skipped as `budget` and the owner told once a month, `RoutineSpec.month_told`); else the run: a task session whose first node is headed `Run 22 of Morning digest, due
   08:00, started 08:00:00.3 (2 missed while the daemon was down); the last run reported: <first line>`, and the usual task
   brief after it, its report posted to `deliver_to` (`dm` by default, `none`, or a place) like any task's. The month turns at
   the first run of the local month (`budget.reset { why: "month" }`). `speak: when_notable`: the brief asks for a report ending
@@ -2991,7 +2993,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     root, writes discarded with L1's scratch, egress `[sandbox] egress`, environment `PATH` and `HOME`; a root daemon's
     L1 refusal fails the call, never L0); every other tool returns a stub: the original turn's own recorded result for
     that tool, else a sentence. `runloop.rs` is the loop (`Core::replay_whole`) under `[route_bench] whole_loops|whole_seconds|
-    whole_usd`, each call reserved first as a first-loop replay's is (`call_model`, shared with `call_replay`), the cap
+    whole_usd` (the last only tells, and ends it at the hard multiple of itself), each call reserved first as a first-loop replay's is (`call_model`, shared with `call_replay`), the cap
     named in the row. `compare.rs` is the deterministic half (the last test run's pass/fail by the argv's words, the
     set of paths changed, the set of exit codes). The owner's `turn.replay` runs it, and the mint's A/B (`rsi/mint`,
     `replay_turn_with`). The learning loop still drops the `replay` labels older builds wrote from every holdout
@@ -3132,8 +3134,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   ($2,000; 0 never): the refusal and its sticky rule below are then the runaway line's (`Reached.runaway`, its own words
   and class `daily_runaway`). **`stop`** is the money row's: the ceiling refuses. A turn's refused call fails it, class
   `daily_ceiling` (or `daily_runaway`), and leaves a harness note the next context reads (`turn/ceiling_step.rs`); the
-  judge's day budget holds on it (`DayBudget::set_ceiling`), and consolidation, the audit, replay, backfill and the
-  learning writer hold through `TurnRunner::day_hold`; speech asks before its call. The stop is sticky (theseus-l9on): after a refusal every call that day is refused,
+  judge's day budget holds on it (`DayBudget::set_ceiling`), and consolidation holds through `TurnRunner::day_hold`; the audit, replay, backfill
+  and the learning writer through `day_charge` (`day_unbooked.rs`: a META record a run, `day_ceiling.unbooked.<run>`, has its calls
+  from before each is sent until the frame of the run's row deletes it, so a restart counts a run whose row was never written); speech asks before its call. The stop is sticky (theseus-l9on): after a refusal every call that day is refused,
   however small, until local midnight or a higher bar at the next start; the words say a refused turn or task ends (it
   does not wait). **The burn-rate brake** (`[kernel] runaway_usd_per_10min`, $200; 0 never): a settled provider call
   fills a small in-memory ring per execution and per ancestor (`DayCeiling::burn_record`, at the settle); a call planned while the last

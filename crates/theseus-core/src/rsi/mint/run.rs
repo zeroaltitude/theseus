@@ -450,6 +450,22 @@ impl Core {
         Ok(())
     }
 
+    /// What one mint may spend on its arms: `[self.mint] usd` tells, and its
+    /// stop ends the mint. An arm keeps to `[route_bench] whole_usd`, which is
+    /// what it sets aside on the self budget before it runs.
+    pub(crate) fn mint_caps(&self) -> Caps {
+        let cfg = &self.cfg.self_improve.mint;
+        let stop = self.runner.day_stop(theseus_kernel::usd_to_micros(cfg.usd));
+        Caps {
+            mint_usd: match stop {
+                u64::MAX => f64::INFINITY,
+                stop => theseus_kernel::micros_to_usd(stop),
+            },
+            arm_usd: self.cfg.route_bench.whole_usd,
+            turns: cfg.replay_turns as usize,
+        }
+    }
+
     /// The A/B replay over the check half's turns, each arm reserved on the
     /// self budget first.
     pub(crate) async fn mint_ab(
@@ -458,7 +474,6 @@ impl Core {
         spec: &crate::flow::spec::Spec,
         check: &[Occurrence],
     ) -> Result<super::validate::ab::AbReport> {
-        let cfg = &self.cfg.self_improve.mint;
         let (profile, _) = self.live_profile();
         let arms = CoreArms {
             core: self,
@@ -469,13 +484,10 @@ impl Core {
                 .collect(),
             minted: Minted::new(spec.clone()),
             profile,
+            mint: &pending.placeholder,
         };
         let ids: Vec<String> = arms.occurrences.keys().cloned().collect();
-        let caps = Caps {
-            mint_usd: cfg.usd,
-            arm_usd: self.cfg.route_bench.whole_usd,
-            turns: cfg.replay_turns as usize,
-        };
+        let caps = self.mint_caps();
         let report = ab_replay(
             &arms,
             &self.runner.self_budget,
@@ -535,9 +547,23 @@ struct CoreArms<'a> {
     occurrences: BTreeMap<String, Occurrence>,
     minted: Minted,
     profile: String,
+    /// The mint's own name, which its line is told once for.
+    mint: &'a str,
 }
 
 impl Arms for CoreArms<'_> {
+    fn held(&self, held_usd: f64) {
+        let line = theseus_kernel::usd_to_micros(self.core.cfg.self_improve.mint.usd);
+        self.core.outbox.notify_over(crate::rule_notice::Over {
+            what: &format!("Making the tool {}", self.mint),
+            scope: self.mint,
+            key: "[self.mint] usd",
+            line,
+            spent: theseus_kernel::usd_to_micros(held_usd),
+            stop: self.core.runner.day_stop(line),
+        });
+    }
+
     async fn run(&self, turn: &str, arm: Arm, left_usd: f64) -> Result<ArmFacts> {
         let o = self.occurrences.get(turn).context("no such occurrence")?;
         let p = TurnReplayParams {
