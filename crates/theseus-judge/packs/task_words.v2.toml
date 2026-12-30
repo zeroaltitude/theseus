@@ -1,0 +1,41 @@
+# task_words.v2 (issue 44, and the owner's word of 2026-12-28: adding his own words to a task tells him, instead of asking
+# him): what does one message of the operator's, read alone, ask of the one task it addresses?
+#
+# WHAT CHANGED FROM v1. v1 had one answer that let a change apply with no card, `restricts`, and put everything else in
+# `other`: a message that adds to the task or redirects it stood beside one about something else, and each put up a card.
+# The card then asked him to approve what he had just typed. v2 gives an addition and a redirection answers of their own,
+# so that `other` says only that the message is no change to THIS task that he is asking for now.
+#
+# WHAT IT DECIDES. `restricts`, `adds` and `redirects` at the act band, inside every other check of `words.rs`: his whole
+# message, word for word, goes after the objective as it stands, he is told, and it has Undo. `pauses`, `resumes`, `other`
+# and any answer under the band keep the card. It is never the acting model's word, and nothing of the model's proposal is
+# in its state: only the operator's message and the task as it stands.
+#
+# WHEN IT IS ASKED. As v1: only when the classify pack's `addressed_task` names exactly one task for the message AND the
+# message carries the operator's mark, in person (`theseus-core`'s `task_graph/judged.rs`). One message is asked about once,
+# but where the conversation holds text from outside: then also of each other live run of it, which must surely be `other`.
+id = "task_words"
+version = 2
+point = "gate"
+state = "task_words"
+state_cap_tokens = 1500
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "TASK WORDS: whether one of the operator's messages, read alone, restricts, adds to, redirects, pauses or resumes the one task it addresses, or is no change to that task."
+
+[questions.change]
+type = "choice"
+decides = true
+instructions = "`message` is one message of the operator's, whole, and nothing else he or anyone said. `task_title`, `task_objective`, `task_acceptance` and `task_state` are one task, as it stands now. Read the message alone. Is it an instruction he is giving now, in his own words, about this very task, and if so which one thing does it ask of the task?"
+act = 0.85
+confirm = 0.60
+no_match = "other"
+options = [
+  { id = "restricts", means = "It narrows this task's scope and adds nothing: the task is to do less of what its objective already asks, such as only one of the places, files or parts the objective covers, or with a limit the objective already allows. Nothing new is asked, nothing is redirected, and the objective's aim stays the same." },
+  { id = "adds", means = "It extends this task: it asks for more within the same piece of work, or gives a detail, a requirement or a condition the work is to meet, even beside a narrowing. The task's aim stays." },
+  { id = "redirects", means = "It corrects or changes what this task is to do, or how or where: do this and not that, another way, another place, another aim, in place of something the task says." },
+  { id = "pauses", means = "It tells the task to stop or hold for now, as an instruction he is giving now: \"pause it\", \"stop the deploy task for now\", \"hold off on that\". Not a question about pausing, not a stop he is quoting or forwarding from someone else, and not a request to keep going." },
+  { id = "resumes", means = "It tells a held or paused task to carry on again, as an instruction he is giving now." },
+  { id = "other", means = "No change to this task: it is about another task or another piece of work, or nothing in it shows that it is about this one; it asks a question, thanks, agrees or says to keep going; it quotes, pastes or forwards what someone else wrote, or a page's text, as the instruction; or it is too short or unclear to tell." },
+]
