@@ -173,8 +173,8 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   routine's own `reports` are cleared each fire, since nobody reads them there. `run_routine_now` opens one run from the wake
   without touching the series, paused or not. `reschedule_routine` changes the schedule, brief, per-run limit and month in one
   frame. `Kernel::overdraws` treats a task of a routine like a task of an unpinned parent: a run never waits on a budget
-  question (nobody is awake for it), it notifies at its limit and stops at the hard multiple; the month is held where a run is
-  carved. Tests: `tests_routines.rs` (a minute series opens three tasks, one frame each; a skip re-arms; paused is never due and
+  question (nobody is awake for it), it notifies at its limit and stops at the hard multiple; the month is held at its own stop where a run is
+  carved and at each provider call of the run and its tasks (`hard_stop`, `month_owed`). Tests: `tests_routines.rs` (a minute series opens three tasks, one frame each; a skip re-arms; paused is never due and
   run now runs once; the month's reset row; a restart across occurrences counts two missed), `tests_cron.rs`.
 
 ## Invariants

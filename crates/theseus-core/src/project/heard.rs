@@ -553,11 +553,25 @@ impl Core {
         let need = (self.audit_reserve(&request)).ok_or(Not::Now("no_price"))?;
         let limit = usd_to_micros(self.cfg.tasks.notes_usd_per_day);
         let spent = self.notes_spent_today().map_err(unread)?;
-        if spent.saturating_add(need) > limit {
+        let after = spent.saturating_add(need);
+        let stop = self.runner.day_stop(limit);
+        let today = crate::rule_notice::today();
+        let line = |spent| crate::rule_notice::Over {
+            what: "Today's reading of your messages for tasks",
+            scope: &today,
+            key: "[tasks] notes_usd_per_day",
+            line: limit,
+            spent,
+            stop,
+        };
+        if after > stop {
+            self.outbox.notify_line_stopped(line(spent), need);
             return Err(Not::Now("no_money"));
         }
         let hold = self.runner.day_hold(need, "todo");
         let hold = hold.map_err(|_| Not::Now("no_money"))?;
+        // Only of a call that is made.
+        self.outbox.notify_over(line(after));
         let started_ms = theseus_protocol::now_unix_ms();
         let mut quiet = |_: crate::provider::Delta<'_>| {};
         let answered = provider.stream_message(&request, &mut quiet).await;

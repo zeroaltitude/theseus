@@ -309,6 +309,7 @@ ledger_kinds! {
     SelfBudgetReserved = "self.budget.reserved",
     SelfBudgetSettled = "self.budget.settled",
     SelfBudgetStopped = "self.budget.stopped",
+    SelfBudgetOver = "self.budget.over",
     SelfExamCounted = "self.exam.counted",
     SelfBacklogDropped = "self.backlog.dropped",
     SelfBacklogFiled = "self.backlog.filed",

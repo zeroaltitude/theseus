@@ -415,7 +415,7 @@ fn the_judge_skips_its_call_at_the_ceiling() {
         theseus_kernel::TimeZone::UTC,
         clock,
     ));
-    let b = DayBudget::new(1.0);
+    let b = DayBudget::new(1.0, 10);
     let told = Arc::new(AtomicU32::new(0));
     let t = told.clone();
     b.set_ceiling(
@@ -706,4 +706,12 @@ fn fact_impls(file: &str, text: &str) -> Vec<String> {
         "{file}: a ` Fact for ` that is not an `impl` item this walk reads"
     );
     items
+}
+
+/// What the daemon on `core` counts of today, and what one that starts now on its store would.
+pub(crate) fn live_and_restarted(core: &Core) -> (u64, u64) {
+    let c = core.kernel.day_ceiling();
+    let (day, since, _) = c.day_of(c.now());
+    let read = crate::day_ceiling::read_today(&core.store, since, &day, c.limit());
+    (c.today(c.now()).spent, read.unwrap().unwrap().seed.spent)
 }

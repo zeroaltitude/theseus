@@ -112,6 +112,14 @@ fn leftovers() -> Vec<String> {
 }
 
 pub(super) fn world(tweak: impl FnOnce(&mut crate::Config)) -> World {
+    world_with(tweak, None)
+}
+
+/// The same, whose model holds the request `gate` names.
+pub(super) fn world_with(
+    tweak: impl FnOnce(&mut crate::Config),
+    gate: Option<Arc<crate::provider::RequestGate>>,
+) -> World {
     let dir = tempfile::tempdir().unwrap();
     let work = dir.path().join("proj").canonicalize().unwrap_or_else(|_| {
         std::fs::create_dir_all(dir.path().join("proj")).unwrap();
@@ -120,7 +128,11 @@ pub(super) fn world(tweak: impl FnOnce(&mut crate::Config)) -> World {
     std::fs::write(work.join("lib.txt"), "greeting: alpha\n").unwrap();
     std::fs::write(work.join("check.sh"), "grep -q beta lib.txt\n").unwrap();
     let roots = vec![work.to_string_lossy().into_owned()];
-    let rig = crate::tests_recall::rig_with(MemoryMode::Off, |c| {
+    let model = crate::provider::FakeProvider {
+        gate,
+        ..Default::default()
+    };
+    let rig = crate::tests_recall::rig_on(model, MemoryMode::Off, |c| {
         c.tools.roots = roots;
         tweak(c);
     });
@@ -595,4 +607,116 @@ async fn command_exit_evidence_uses_original_paths() {
     assert_eq!(hands.ran.len(), 1);
     assert_eq!(hands.ran[0].argv, argv);
     assert_eq!(hands.ran[0].exit, Some(7));
+}
+
+/// Past its line a replay goes on, and the owner is told; what ends it is a cap that is no line, or its stop.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replay_past_its_line_goes_on_and_he_is_told() {
+    let _g = SERIAL.lock().await;
+    let w = world(|c| {
+        c.route_bench.whole_loops = 6;
+        c.route_bench.whole_usd = 0.01;
+        c.kernel.spend_limit_hard_multiple = 100;
+        c.profiles.get_mut("haiku").unwrap().max_output_tokens = Some(1000);
+    });
+    let t = original(&w).await;
+    for i in 0..6 {
+        push(
+            &w.rig,
+            Scripted::BilledBy {
+                usage: |req| theseus_protocol::Usage {
+                    input_tokens: req.estimate_tokens(),
+                    output_tokens: u64::from(req.max_tokens),
+                    ..Default::default()
+                },
+                then: Box::new(Scripted::tools(
+                    "",
+                    &[(&format!("over{i}"), "fs_list", json!({"path": w.work}))],
+                )),
+            },
+        );
+    }
+    let r = replay(&w, &t).await.unwrap();
+    let whole = r.whole.unwrap();
+    assert_eq!((whole.loops, whole.capped.as_deref()), (6, Some("loops")));
+    assert!(r.cost_usd > 0.01, "{}", r.cost_usd);
+    let told = crate::tests_day_ceiling::posts(&w.rig.core, "spend_ceiling");
+    let text = told[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("[route_bench] whole_usd") && text.contains("goes on"),
+        "{text}"
+    );
+}
+
+/// What replays cost is in the day's total once a restart reads it back, and once: a whole turn's, a first request's,
+/// and one whose model did not answer, which writes no row.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_counts_what_the_replays_cost() {
+    let _clock = crate::test_support::pin_mid_period();
+    let _g = SERIAL.lock().await;
+    let w = world(|_| {});
+    let t = original(&w).await;
+    let both = || crate::tests_day_ceiling::live_and_restarted(&w.rig.core);
+    let mut last = both().0;
+    for (whole, fails) in [(true, false), (false, false), (false, true), (true, true)] {
+        push(
+            &w.rig,
+            match fails {
+                false => Scripted::text(DONE),
+                true => Scripted::Fail(crate::provider::ProviderError::Network {
+                    message: "the line dropped".into(),
+                }),
+            },
+        );
+        let mut p = params(&w, &t);
+        if !whole {
+            p.scope = None;
+        }
+        let ran = w.rig.core.turn_replay(p, "cli").await;
+        assert_eq!(ran.is_err(), fails, "{ran:?}");
+        let (live, restarted) = both();
+        assert!(live > last, "whole {whole}, fails {fails}");
+        assert_eq!(restarted, live, "whole {whole}, fails {fails}");
+        last = live;
+    }
+}
+
+/// A call the replay's time ran out on may have been billed: it is in the replay's cost, and in the day's total, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_call_the_time_ran_out_on_is_in_the_replays_cost() {
+    let _clock = crate::test_support::pin_mid_period();
+    let _g = SERIAL.lock().await;
+    let gate = crate::provider::RequestGate::at(2);
+    let w = world_with(|c| c.route_bench.whole_seconds = 2, Some(gate.clone()));
+    let t = original(&w).await;
+    let before = crate::tests_day_ceiling::live_and_restarted(&w.rig.core).0;
+    let mut spent = 0;
+    let r = w
+        .rig
+        .core
+        .replay_turn_with(&params(&w, &t), "mint", Some(1_000_000), &mut spent, None)
+        .await
+        .unwrap();
+    assert_eq!(r.whole.unwrap().capped.as_deref(), Some("seconds"));
+    assert!(spent > 0, "the call in flight costs its worst case");
+    assert_eq!(theseus_kernel::usd_to_micros(r.cost_usd), spent);
+    let (live, restarted) = crate::tests_day_ceiling::live_and_restarted(&w.rig.core);
+    assert_eq!((live - before, restarted), (spent, live));
+}
+
+/// Each replay has a line of its own: a second one of the same turn that passes it is told as the first was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_replay_of_one_turn_past_its_line_is_told_too() {
+    let _g = SERIAL.lock().await;
+    let w = world(|c| {
+        c.route_bench.whole_usd = 0.000_1;
+        c.kernel.spend_limit_hard_multiple = 0;
+    });
+    let t = original(&w).await;
+    let told = || crate::tests_day_ceiling::posts(&w.rig.core, "spend_ceiling").len();
+    for n in 1..=2 {
+        push(&w.rig, Scripted::text(DONE));
+        assert!(replay(&w, &t).await.unwrap().cost_usd > 0.000_1);
+        assert_eq!(told(), n);
+    }
 }

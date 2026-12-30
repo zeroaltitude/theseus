@@ -2136,6 +2136,7 @@ pub fn build_runtime(
             cfg: cfg.routines.clone(),
             floor_ms: cfg.kernel.min_repeat_minutes.max(1) * 60_000,
             max_ahead_ms: cfg.kernel.to_kernel_config().wakes.max_ahead_ms,
+            stop_times: crate::routine::stop_times(&cfg.kernel.to_kernel_config()),
         }));
         r.register(Arc::new(crate::watch_tool::WatchTool));
         r.register(Arc::new(crate::ask::OwnerAsk));

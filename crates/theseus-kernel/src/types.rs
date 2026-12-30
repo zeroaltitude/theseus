@@ -168,7 +168,9 @@ pub struct PendingWake {
 }
 
 impl Execution {
-    /// A routine's execution (theseus-pvm5c): it holds a routine's wake.
+    /// A routine's execution (theseus-pvm5c) whose series goes on: it holds a
+    /// routine's wake. One whose last run was fired holds none
+    /// ([`crate::Kernel::is_routine`]).
     pub fn is_routine(&self) -> bool {
         self.wakes.iter().any(|w| w.purpose == Purpose::Routine)
     }

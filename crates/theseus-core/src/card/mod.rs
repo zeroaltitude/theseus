@@ -69,6 +69,7 @@ pub mod cluster;
 pub mod dm;
 pub mod evidence;
 pub mod live;
+pub mod money;
 pub mod noted;
 pub mod observe;
 pub mod run;

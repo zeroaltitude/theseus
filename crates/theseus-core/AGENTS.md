@@ -356,7 +356,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   in a call, `card.sent.<call>`). `card::ask` is the request (`[card] profile`, Haiku; one tool, `state_cards`; scrubbed)
   and the parse (a statement must cite an episode its cluster showed, one a cluster). `card::run`
   (`Core::card_run`, behind `card.propose` and the nightly tender): at most `MAX_CALLS` calls of `BATCH` clusters, each
-  reserved on `[card] day_usd` and the day ceiling first, one frame a call (proposals, the sent episodes, the job's
+  held on `[card] day_usd` (`card/money.rs`: one account in `card.state` with the observer's calls, a hold's frame before
+  the call, and that record is changed only under the card lock, `card_state`) and the day ceiling first, one frame a call (proposals, the sent episodes, the job's
   state, the `card.proposed` spend row); a statement repeating a line of the owner's own instruction file (`Core::own_lines`) or any proposal's words
   (`cluster::similar`) is dropped; `[card] max_open` waiting at most (a real run that finds it full is an attempt: it
   records `last_run_ms`, scans nothing, and the next comes on the normal schedule; the tender also keeps a `ran` mark like
@@ -1260,8 +1261,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `rpc_prefixed`. Tests: `rpc/tests_self.rs`.
   **The self budget** (theseus-pw1q.3; `rsi/budget.rs`): one account for all self-improvement, `[self.budget] branch_usd`
   ($10) and `day_usd` ($30, the local day), the owner's hard keel. `Budget::reserve(kind, branch, worst_usd)` before
-  spending, `settle(reservation, actual)` after; a refusal (`Stopped`: line, spent, left) writes `self.budget.stopped`
-  once per branch and line. The account is one META record (`self.budget`) written with each row's frame; the first use
+  spending, `settle(reservation, actual)` after. A line only tells (`self.budget.over` and a notice, at the line and each
+  further multiple); a refusal (`Stopped`) comes only past `[kernel] spend_limit_hard_multiple` times it, and writes
+  `self.budget.stopped` once per branch and line. The other day lines (sweeps, card, initiative, notes, ladder) work the
+  same way (`rule_notice::stops_at`, `Outbox::notify_over`, `sweep_heads_up`): derive every figure and word from the
+  configured multiple, tell only of a call that is made or paid, and write the mark of a notice in its post's frame. A call is held on its day's stored account before it is sent and
+  settled as it comes back, whatever its work comes to; it is the day's it began (`card/money.rs`, `learning/money.rs`). The account is one META record (`self.budget`) written with each row's frame; the first use
   after a start settles a hold the old process left open at its worst case. A task session whose record has
   `origin.principal == rsi::SELF_PRINCIPAL` reserves each model call in `turn/self_budget_step.rs` (its branch is the
   root task's id; a failure of class `self_budget` ends the turn with the budget's words); other sessions pay one
@@ -1473,7 +1478,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `fixtures.rs` (one fixture per arm, `GitFixtures`: a temp repository with an upstream, clean, known and unknown
   conflicts, red tests; an arm no fixture builds fails by name), `dry.rs` (the dry replay: 3 instances, 90% reproduce,
   0 deviations; remote steps stubbed with recorded results), `ab.rs` (arm A the recorded tool set, arm B plus the flow,
-  each arm reserved on `[self.budget]` and held to `[self.mint] usd`; 15% of tokens or time, 2 decisions removed, no loss of
+  each arm reserved on `[self.budget]` and held to the hard multiple of `[self.mint] usd`; 15% of tokens or time, 2 decisions removed, no loss of
   success; a tool never called goes back to the backlog with that evidence). `run.rs` and `source.rs` are the daemon's
   side: the writer's turn (its reply ends `MINT {json}`), the instances read from sessions (`own_bench/whole`'s
   `scratch` and `undo`), `Hands` as the runner (`Steps for Hands`; arm B's `Minted` flow is listed in the replay's
@@ -1670,7 +1675,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     purpose `sweep` for each private session, never a task's, with human text since the last sweep (a day, the
     first time) after its newest extraction; the live mark moves to what it read, never back. Under `[people]
     sweep_usd_per_day` (2.0 a local day; 0, or `live = false`, turns it off), the backfill's worst-case rule; a
-    `people.swept` row and META `people.sweep.last` (when, the day, its spend) in one frame. Tests:
+    `people.swept` row and META `people.sweep.last` (when, the day, its spend) in one frame; the
+    day's account, which the nightly sync shares one session at a time, is `people/money.rs` (`people.money.day`). Tests:
     `judge/people/tests_sweep.rs`.
     **One row per person** (theseus-fvyx, `rpc/proposal_groups.rs`): `ontology.proposals` with `by_person` groups
     the people's proposals by the held person (an exact handle or the folded name finds) or the folded name, a
@@ -2094,8 +2100,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     over a report's frozen holdout, its train split, the incumbent's errors, or ids; stored states when builder,
     version and cap match, else `learning/rebuild.rs` (only `loop.v1`'s input: the turn's `turn.ended` row and its
     nodes through `loop_end::input`; `unrebuildable` says why for the rest); thresholds-only re-bands, no call. Its
-    calls and run are scoped `judge.replay:<pack id>`, which the report never reads; `[judge] replay_limit_usd`.
-    `learning/audit.rs`: a profile's answers as audit labels (weight 0.5), capped by `audit_limit_usd`.
+    calls and run are scoped `judge.replay:<pack id>`, which the report never reads; past `[judge] replay_limit_usd` the owner is told, past the
+    hard multiple of it the run is refused (`Core::replay_fits`, every replay's and the backfill's).
+    `learning/audit.rs`: a profile's answers as audit labels (weight 0.5), its line `audit_limit_usd`, stopped at the same multiple.
     `learning/backfill.rs`: the owner's own press each run (issue 125; `Core::history_press`: his terminal or the web
     UI, never an agent's process; `judge.replay --onto` the same), or the `judge_backfill` tool's card
     (`learning/backfill_tool.rs`: what goes to Jev, how much and the estimate, frozen; his press runs exactly its
@@ -2427,7 +2434,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   sessions) and `import.sync.record`, which writes META `import.sync.state` (the exporter's cursor, the run's counts,
   the people list) with the `import.synced` row in one frame, then makes the touched tags' people (`import::people`),
   reads each touched session's nodes after its mark (META `judge.people.<session>`, the live point's key; a WAL position)
-  for people under the sweep's cap, shared with the sweep (`people.sync.day` beside `people.sweep.last`), and writes the
+  for people under the sweep's cap, shared with the sweep (`people.money.day`), and writes the
   state again with the spend and the sessions left. Health's `imported.sync` (`HealthSync`) and its `warn` for a failed
   or a missed night (`SyncState::health`). Tests: `import/tests_sync.rs`, `judge/people/tests_sync.rs`, theseusd's
   `tests/import_sync.rs`.
@@ -2631,8 +2638,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   at the end of `Core::fire_notices`, the harness's 500 ms tick: no new timer). `plan` decides in order: after downtime
   `catch_up` (`one`: a run saying "N missed while the daemon was down"; `none`: skipped as `catch_up`; `auto`: by the schedule's
   period, an hour or more runs once); a run still going (`overlap`: skipped, or a refusal for run now); the month's money (a
-  run is carved whole from what the month has left; short of it the occurrence is skipped as `budget` and the owner told once a
-  month, `RoutineSpec.month_told`); else the run: a task session whose first node is headed `Run 22 of Morning digest, due
+  run is carved whole from what is left before the month stops, `Kernel::month_stop`: under a notify limit the hard multiple
+  of the month, and past the month itself the owner is told at each multiple, `month_over`; short of it the occurrence is
+  skipped as `budget` and the owner told once a month, `RoutineSpec.month_told`); else the run: a task session whose first node is headed `Run 22 of Morning digest, due
   08:00, started 08:00:00.3 (2 missed while the daemon was down); the last run reported: <first line>`, and the usual task
   brief after it, its report posted to `deliver_to` (`dm` by default, `none`, or a place) like any task's. The month turns at
   the first run of the local month (`budget.reset { why: "month" }`). `speak: when_notable`: the brief asks for a report ending
@@ -2640,7 +2648,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `routine.run:<task session>`). A run of a routine notifies at its limit instead of asking (`Kernel::overdraws`); A routine's **grant** (theseus-52tut, below) is its wake's `TaskRun.tools`. The model's `routine.create` (`routine_tool.rs`) is private-place only
   and always waits for the owner's yes: its plan names an authority, which `task_graph::tools::authority_for` keeps for it, and
   its card reads `Create routine "Morning digest": weekdays at 08:00 (next: Fri 08:00, Mon 08:00, Tue 08:00) · its own budget, not a
-  system cap: up to $0.50 a run, $10 a month · posts to your DM`. A conversation's commitments block lists the routines it made (`🔁 a41d04 weekdays 08:00
+  system cap: you are told past $0.50 a run or $10 a month, and it stops at $5 and $100 · posts to your DM` (the stop is the
+  hard multiple's; under `spend_limit_mode = "ask"` it reads `up to $0.50 a run, $10 a month`). A conversation's commitments block lists the routines it made (`🔁 a41d04 weekdays 08:00
   Morning digest (next Fri)`, from `Book::made_in`, memory only). `[kernel] max_routines` moved to `[routines] max_routines`.
   **A start, an optional stop, and what a run carries** (theseus-97b8c; the owner 2026-10-28, "start, optional stop, interval,
   etc ... a super smart cron but internally treats it as a long term task", and "further bringing task stuff under deterministic
@@ -2985,7 +2994,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     root, writes discarded with L1's scratch, egress `[sandbox] egress`, environment `PATH` and `HOME`; a root daemon's
     L1 refusal fails the call, never L0); every other tool returns a stub: the original turn's own recorded result for
     that tool, else a sentence. `runloop.rs` is the loop (`Core::replay_whole`) under `[route_bench] whole_loops|whole_seconds|
-    whole_usd`, each call reserved first as a first-loop replay's is (`call_model`, shared with `call_replay`), the cap
+    whole_usd` (the last only tells, and ends it at the hard multiple of itself), each call reserved first as a first-loop replay's is (`call_model`, shared with `call_replay`), the cap
     named in the row. `compare.rs` is the deterministic half (the last test run's pass/fail by the argv's words, the
     set of paths changed, the set of exit codes). The owner's `turn.replay` runs it, and the mint's A/B (`rsi/mint`,
     `replay_turn_with`). The learning loop still drops the `replay` labels older builds wrote from every holdout
@@ -3126,8 +3135,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   ($2,000; 0 never): the refusal and its sticky rule below are then the runaway line's (`Reached.runaway`, its own words
   and class `daily_runaway`). **`stop`** is the money row's: the ceiling refuses. A turn's refused call fails it, class
   `daily_ceiling` (or `daily_runaway`), and leaves a harness note the next context reads (`turn/ceiling_step.rs`); the
-  judge's day budget holds on it (`DayBudget::set_ceiling`), and consolidation, the audit, replay, backfill and the
-  learning writer hold through `TurnRunner::day_hold`; speech asks before its call. The stop is sticky (theseus-l9on): after a refusal every call that day is refused,
+  judge's day budget holds on it (`DayBudget::set_ceiling`), and consolidation holds through `TurnRunner::day_hold`; the audit, replay, backfill,
+  the learning writer, people's extraction, the card's calls, a past turn's replay and a self-exam's review through `day_charge`
+  (`day_unbooked.rs`: a META record a run, `day_ceiling.unbooked.<run>`, has its calls by local day from before each is sent until the
+  frame of the run's counted row deletes it, and to the day's end where there is none); speech asks before its call. The stop is sticky (theseus-l9on): after a refusal every call that day is refused,
   however small, until local midnight or a higher bar at the next start; the words say a refused turn or task ends (it
   does not wait). **The burn-rate brake** (`[kernel] runaway_usd_per_10min`, $200; 0 never): a settled provider call
   fills a small in-memory ring per execution and per ancestor (`DayCeiling::burn_record`, at the settle); a call planned while the last

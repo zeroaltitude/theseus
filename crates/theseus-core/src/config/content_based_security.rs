@@ -30,8 +30,8 @@
 //!   pack verbatim. **Parsed and exposed only**: the pack is fed it by a later row (R9).
 //! - `judge_replies`: whether Theseus's own replies are asked the four questions too, each kept on its own
 //!   item and never on the session (issue 44). **On by default; the owner may turn it off.** A reply's ask is
-//!   paid from the same judge day as an input's, and replies stop at `REPLY_SHARE_PERCENT` of the day's settled
-//!   spend (`judge::content`): past it a reply is recorded `refused` on its item, and the inputs keep the rest.
+//!   paid from the same judge day as an input's, and stops where that does (`[kernel] spend_limit_hard_multiple`
+//!   times `[judge] limit_usd_per_day`): past it a reply is recorded `refused` on its item.
 
 use serde::{Deserialize, Serialize};
 

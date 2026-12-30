@@ -969,6 +969,7 @@ impl Core {
         // Builds nothing until its first judgment (FAST).
         let judge = crate::judge::JudgeService::new(
             cfg.judge.clone(),
+            cfg.kernel.spend_limit_hard_multiple,
             store.clone(),
             secrets.clone(),
             tools.scrubber.clone(),
@@ -1017,7 +1018,8 @@ impl Core {
                 &cfg.self_improve.budget,
                 store.clone(),
             )
-            .told_to(outbox.clone()),
+            .told_to(outbox.clone())
+            .stops_at(cfg.kernel.spend_limit_hard_multiple),
             effort_refusals: Default::default(),
             yes_facts: Default::default(),
             exchanges: Default::default(),

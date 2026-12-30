@@ -161,6 +161,31 @@ impl Core {
         Ok(serde_json::from_slice(&bytes)?)
     }
 
+    /// Why a mint's paid work may not go on: the kill switch, or the mode.
+    fn mint_halted(&self) -> Option<String> {
+        use crate::rsi::{gate, Gate};
+        match gate(&self.self_ctx()) {
+            Gate::Allowed => None,
+            Gate::Halted { why, .. } => Some(format!("self-improvement is halted ({why})")),
+            Gate::Off => Some("self-improvement is off".into()),
+        }
+    }
+
+    /// Ends once a mint's paid work may not go on, with why. Every poll reads
+    /// the switch (a cached one), so work polled after it in one `select!`
+    /// goes no step further once he halts; the interval wakes a waiting one.
+    async fn mint_until_halted(&self) -> String {
+        let mut look = tokio::time::interval(std::time::Duration::from_millis(500));
+        std::future::poll_fn(|cx| {
+            while look.poll_tick(cx).is_ready() {}
+            match self.mint_halted() {
+                Some(why) => std::task::Poll::Ready(why),
+                None => std::task::Poll::Pending,
+            }
+        })
+        .await
+    }
+
     /// The writer's turn and then the validation: what a started mint item
     /// does. Stops short, quietly, if the gate no longer allows it.
     pub(crate) async fn mint_run(
@@ -182,6 +207,10 @@ impl Core {
             }
             let named = writer_reply(&reply)
                 .ok_or_else(|| anyhow!("the writer's reply ended with no MINT line"))?;
+            // His halt may have come while the writer worked: nothing is validated or loaded.
+            if let Some(why) = self.mint_halted() {
+                bail!(why);
+            }
             Ok(Some(match pending.kind {
                 Kind::Mcp => self.mint_mcp_settle(&s, &placeholder, &named),
                 _ => self.mint_flow_settle(&pending, &named).await?,
@@ -309,22 +338,55 @@ impl Core {
             .get_session::<crate::session::SessionRecord>(&s.session_id)?
             .ok_or_else(|| anyhow!("session {} is gone", s.session_id))?;
         let target = self.mint_writer_target(&session, pending).await?;
+        // Choosing the model took its time.
+        if let Some(why) = self.mint_halted() {
+            bail!(why);
+        }
+        self.mint_writer_drive(session, target, s.objective.clone())
+            .await
+    }
+
+    /// The writer's turn, driven to its end or to his halt.
+    pub(crate) async fn mint_writer_drive(
+        &self,
+        session: crate::session::SessionRecord,
+        target: crate::turn::Target,
+        objective: String,
+    ) -> Result<String> {
         let sink = crate::bus::EventSink::new(self.bus.clone(), &session.session_id, None);
-        let done = self
-            .runner
-            .run(crate::turn::TurnRequest {
-                session,
-                input: Some(s.objective.clone()),
-                target,
-                sink,
-                author: "self:mint".into(),
-                attachments: vec![],
-                arrived: None,
-                reply_to: None,
-                prompt: None,
-                answer_at: None,
-            })
-            .await?;
+        let execution = session.execution_id.clone();
+        // Before the switch is read below: the stop of a halt found there is
+        // later than this, so it reaches a turn that has not begun.
+        let arrived = Some(std::time::Instant::now());
+        let turn = self.runner.run(crate::turn::TurnRequest {
+            session,
+            input: Some(objective),
+            target,
+            sink,
+            author: "self:mint".into(),
+            attachments: vec![],
+            arrived,
+            reply_to: None,
+            prompt: None,
+            answer_at: None,
+        });
+        tokio::pin!(turn);
+        let done = tokio::select! {
+            biased;
+            why = self.mint_until_halted() => {
+                // Both are driven: the turn ends on the stop, and books what it spent.
+                let stop = async {
+                    match &execution {
+                        Some(e) => self.stop_execution(e, "self-mint: halted").await.map(drop),
+                        None => Ok(()),
+                    }
+                };
+                let (stopped, _) = tokio::join!(stop, &mut turn);
+                stopped?;
+                bail!(why)
+            }
+            done = &mut turn => done,
+        }?;
         Ok(done.output)
     }
 
@@ -450,6 +512,22 @@ impl Core {
         Ok(())
     }
 
+    /// What one mint may spend on its arms: `[self.mint] usd` tells, and its
+    /// stop ends the mint. An arm keeps to `[route_bench] whole_usd`, which is
+    /// what it sets aside on the self budget before it runs.
+    pub(crate) fn mint_caps(&self) -> Caps {
+        let cfg = &self.cfg.self_improve.mint;
+        let stop = self.runner.day_stop(theseus_kernel::usd_to_micros(cfg.usd));
+        Caps {
+            mint_usd: match stop {
+                u64::MAX => f64::INFINITY,
+                stop => theseus_kernel::micros_to_usd(stop),
+            },
+            arm_usd: self.cfg.route_bench.whole_usd,
+            turns: cfg.replay_turns as usize,
+        }
+    }
+
     /// The A/B replay over the check half's turns, each arm reserved on the
     /// self budget first.
     pub(crate) async fn mint_ab(
@@ -458,7 +536,6 @@ impl Core {
         spec: &crate::flow::spec::Spec,
         check: &[Occurrence],
     ) -> Result<super::validate::ab::AbReport> {
-        let cfg = &self.cfg.self_improve.mint;
         let (profile, _) = self.live_profile();
         let arms = CoreArms {
             core: self,
@@ -469,13 +546,10 @@ impl Core {
                 .collect(),
             minted: Minted::new(spec.clone()),
             profile,
+            mint: &pending.placeholder,
         };
         let ids: Vec<String> = arms.occurrences.keys().cloned().collect();
-        let caps = Caps {
-            mint_usd: cfg.usd,
-            arm_usd: self.cfg.route_bench.whole_usd,
-            turns: cfg.replay_turns as usize,
-        };
+        let caps = self.mint_caps();
         let report = ab_replay(
             &arms,
             &self.runner.self_budget,
@@ -535,9 +609,27 @@ struct CoreArms<'a> {
     occurrences: BTreeMap<String, Occurrence>,
     minted: Minted,
     profile: String,
+    /// The mint's own name, which its line is told once for.
+    mint: &'a str,
 }
 
 impl Arms for CoreArms<'_> {
+    fn held(&self, held_usd: f64) {
+        let line = theseus_kernel::usd_to_micros(self.core.cfg.self_improve.mint.usd);
+        self.core.outbox.notify_over(crate::rule_notice::Over {
+            what: &format!("Making the tool {}", self.mint),
+            scope: self.mint,
+            key: "[self.mint] usd",
+            line,
+            spent: theseus_kernel::usd_to_micros(held_usd),
+            stop: self.core.runner.day_stop(line),
+        });
+    }
+
+    fn halted(&self) -> Option<String> {
+        self.core.mint_halted()
+    }
+
     async fn run(&self, turn: &str, arm: Arm, left_usd: f64) -> Result<ArmFacts> {
         let o = self.occurrences.get(turn).context("no such occurrence")?;
         let p = TurnReplayParams {
@@ -550,10 +642,12 @@ impl Arms for CoreArms<'_> {
         let mut spent = 0;
         let left = theseus_kernel::usd_to_micros(left_usd);
         let minted = (arm == Arm::B).then(|| self.minted.clone());
-        let r = self
-            .core
-            .replay_turn_with(&p, "mint", Some(left), &mut spent, minted)
-            .await?;
+        // A halt ends the arm in the middle, and it counts at all it set aside.
+        let r = tokio::select! {
+            biased;
+            why = self.core.mint_until_halted() => bail!(why),
+            r = self.core.replay_turn_with(&p, "mint", Some(left), &mut spent, minted) => r?,
+        };
         let whole = r.whole.context("a whole-turn replay carries its facts")?;
         Ok(ArmFacts {
             matched: whole.same.files && whole.same.exits && whole.same.tests != Some(false),

@@ -17,7 +17,7 @@ use crate::tests_replay::{call_row, judgment, loop_state, rig, rows};
 
 /// What the audit model answers: two of loop.v3's questions rightly, one
 /// outside its options, and one the pack does not ask.
-fn audit_answer() -> Scripted {
+pub(crate) fn audit_answer() -> Scripted {
     Scripted::text(
         r#"Here: {"work_state": "progressing", "announced_unfinished": false,
         "stopping_point_defined": "maybe", "invented": true}"#,
@@ -25,7 +25,7 @@ fn audit_answer() -> Scripted {
 }
 
 /// Five answered `loop.v3` judgments, each with its state's blob.
-fn five(c: &Core) {
+pub(crate) fn five(c: &Core) {
     let mut records = Vec::new();
     for (i, name) in ["heron", "wren", "gull", "tern", "kite"].iter().enumerate() {
         let (state, blob) = loop_state(c, &format!("Count the {name}s at dusk."));
@@ -41,7 +41,7 @@ fn five(c: &Core) {
     c.store.append(&records).unwrap();
 }
 
-fn audit(c: &Core, sample: u32) -> JudgeAuditParams {
+pub(crate) fn audit(c: &Core, sample: u32) -> JudgeAuditParams {
     JudgeAuditParams {
         pack: "loop".into(),
         sample,
@@ -239,14 +239,15 @@ async fn an_audit_stops_at_its_per_run_cap() {
     // spent anything, would pass it.
     let limit = micros_to_usd(need) + 0.000_000_5;
     let r = rig(vec![audit_answer(); 8], &jev, |c| {
-        c.judge.audit_limit_usd = limit
+        c.judge.audit_limit_usd = limit;
+        c.kernel.spend_limit_hard_multiple = 1;
     });
     let c = &r.core;
     five(c);
     let out = c.judge_audit(audit(c, 5), "cli").await.unwrap();
     assert_eq!(out.asked, 1, "{out:?}");
     let why = out.stopped.as_deref().unwrap();
-    assert!(why.contains("past [judge] audit_limit_usd"), "{why}");
+    assert!(why.contains("[judge] audit_limit_usd stops"), "{why}");
     assert!(out.cost_usd <= limit, "{} > {limit}", out.cost_usd);
     assert_eq!(r.fake.requests().len(), 1);
     assert_eq!(rows(c, "judge:loop", LedgerKind::JudgeLabel).len(), 2);
@@ -361,4 +362,27 @@ async fn an_audits_requests_are_polled_off_its_low_thread() {
             assert_eq!(*nice, base, "each request polled on a worker");
         }
     }
+}
+
+/// Past its line an audit goes on, and the owner is told at the line; it stops at the configured multiple of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_audit_past_its_line_goes_on_and_he_is_told() {
+    let jev = FakeJev::start().unwrap();
+    let r = rig(vec![audit_answer(); 8], &jev, |c| {
+        // Under any request's worst case, and its stop over five of them.
+        c.judge.audit_limit_usd = 0.001;
+        c.kernel.spend_limit_hard_multiple = 1_000;
+    });
+    let c = &r.core;
+    five(c);
+    let out = c.judge_audit(audit(c, 5), "cli").await.unwrap();
+    assert_eq!((out.asked, &out.stopped), (5, &None), "{out:?}");
+    assert_eq!(out.limit_usd, 0.001, "the line, as it is set");
+    let told = crate::tests_day_ceiling::posts(c, "spend_ceiling");
+    assert!(!told.is_empty());
+    let first = told[0]["text"].as_str().unwrap();
+    assert!(
+        first.contains("[judge] audit_limit_usd") && first.contains("goes on"),
+        "{first}"
+    );
 }
