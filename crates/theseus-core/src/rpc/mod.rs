@@ -238,8 +238,6 @@ mod tests_session_states;
 #[cfg(test)]
 mod tests_spend;
 #[cfg(test)]
-mod tests_standing_proposals;
-#[cfg(test)]
 mod tests_stop_all;
 #[cfg(test)]
 mod tests_store_status;

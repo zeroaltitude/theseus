@@ -1,6 +1,6 @@
 //! `standing.list`, `standing.add` and `standing.revoke` (theseus-a7vi): the
 //! owner's standing orders, preferences and facts. The writes are the owner's
-//! acts, judged as the ontology's are (`judge_act(Act::Standing)`: the owner,
+//! acts, judged as the ontology's are (`judge_act(Act::Owners)`: the owner,
 //! from a private place) before anything is read, and refused by the CLI
 //! inside a job. A write is one frame: its record and its ledger row. The
 //! list reads memory, and tallies the manifests: of the compilations in each
@@ -221,7 +221,7 @@ impl Core {
         let what = format!("a standing {}", p.kind.name());
         self.judge_act(
             &who,
-            Act::Standing {
+            Act::Owners {
                 method: method::STANDING_ADD,
                 what: &what,
             },
@@ -377,7 +377,7 @@ impl Core {
         let what = format!("the revoke of {}", p.id);
         self.judge_act(
             &who,
-            Act::Standing {
+            Act::Owners {
                 method: method::STANDING_REVOKE,
                 what: &what,
             },

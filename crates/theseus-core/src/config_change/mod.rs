@@ -835,7 +835,7 @@ fn too_big(settings: &[diff::Setting]) -> Result<usize, String> {
 /// The question, its card, and the record that answers a call run again, in
 /// one frame on the proposing execution.
 pub(crate) fn ask(
-    rt: &ToolRuntime,
+    _rt: &ToolRuntime,
     tc: &TurnCtx<'_>,
     proposal: Proposal,
     correlation_id: &str,
@@ -870,9 +870,6 @@ pub(crate) fn ask(
         .map_err(|e| format!("the question was not asked: {e:#}"))?;
     if let Some(post) = card {
         tc.outbox.posted(&post);
-    }
-    if let Some(core) = rt.config_change.core() {
-        core.asked_on_a_card(tc);
     }
     if let Ok(Some(session)) = tc
         .store
@@ -1010,8 +1007,6 @@ mod tests_source;
 mod tests_undo;
 #[cfg(test)]
 pub(crate) mod tests_wall;
-#[cfg(test)]
-mod tests_withdrawn;
 #[cfg(test)]
 mod tests_work;
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! A message Theseus starts itself, in its persona's voice (theseus-slvl.9).
 //!
 //! The request is the persona's file (the built-in default when it has none
-//! of its own) and the standing block as its system, one factual sentence
+//! of its own) and the owner's own instruction file as its system, one factual sentence
 //! about the task, and the facts as the user's message: the same text a turn
 //! of that persona would be written under, with no tools and no history. It
 //! runs on `[initiative] profile` (the live profile unset), as a task of the
@@ -33,10 +33,9 @@ use super::lines::{say, Line};
 use crate::config::PersonaView;
 use crate::context_files::{ContextPath, ContextReaders, Level};
 use crate::fact::initiative::InitiativeSpoke;
-use crate::places::PlaceClass;
+use crate::project_context::own_file::Look;
 use crate::provider::{ModelResponse, ProviderRequest};
 use crate::rpc::Core;
-use crate::standing::{Block, Scope};
 
 /// What the model is told to do, as one factual sentence.
 pub const TASK: &str = "Write the one short message below to the owner, in your own voice, in \
@@ -101,8 +100,8 @@ impl Core {
             .join("\n\n")
     }
 
-    /// The request that writes `facts` as `persona`: persona and standing in
-    /// the system, the task's sentence after them, thinking off where the
+    /// The request that writes `facts` as `persona`: the persona and the owner's
+    /// own instruction file, as he accepted it, in the system, the task's sentence after them, thinking off where the
     /// model lets it, at `max_tokens`.
     pub(crate) fn initiative_request(
         &self,
@@ -112,17 +111,10 @@ impl Core {
         max_tokens: u32,
     ) -> ProviderRequest {
         let mut system = self.persona_system(persona);
-        if let Ok(all) = self.runner.standing.all(&self.store) {
-            let scope = Scope {
-                session: "",
-                place: None,
-                surface: None,
-                persona: persona.key.as_deref(),
-            };
-            let now = theseus_protocol::now_unix_ms();
-            if let Some(b) = Block::of(&all, scope, PlaceClass::Private, now) {
-                system = format!("{system}\n\n{}", b.text);
-            }
+        let now = theseus_protocol::now_unix_ms();
+        let own = Look::of(&self.cfg, &self.store, &self.runner.context_files);
+        if let Some(rules) = own.carry(&self.store, now).section {
+            system = format!("{system}\n\n{rules}");
         }
         system = format!("{system}\n\n{TASK}");
         ProviderRequest {

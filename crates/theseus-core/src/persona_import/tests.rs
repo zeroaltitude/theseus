@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use theseus_protocol::{PersonaImportParams, StandingKind};
+use theseus_protocol::PersonaImportParams;
 
 use super::run::{check_name, digest, import, look};
 use super::{card, feedback, split, Manifest};
@@ -26,15 +26,7 @@ fn params(agent: &str, name: &str, dry: bool) -> PersonaImportParams {
 
 fn run(state: &Path, agent: &str, name: &str, dry: bool) -> theseus_protocol::PersonaImportResult {
     let p = params(agent, name, dry);
-    import(
-        state,
-        &p,
-        look(&p, &names(), 64 * 1024).unwrap(),
-        &Default::default(),
-        1_000,
-    )
-    .unwrap()
-    .0
+    import(state, &p, look(&p, &names(), 64 * 1024).unwrap(), 1_000).unwrap()
 }
 
 /// The carried files are the workspace's bytes: CRLF, curly quotes, a missing
@@ -89,37 +81,13 @@ fn a_later_import_is_a_new_version_and_the_old_bytes_are_kept() {
         name: "wren".into(),
         ..Default::default()
     };
-    let one = import(
-        state.path(),
-        &p,
-        look(&p, &names(), 64 * 1024).unwrap(),
-        &Default::default(),
-        1,
-    )
-    .unwrap()
-    .0;
+    let one = import(state.path(), &p, look(&p, &names(), 64 * 1024).unwrap(), 1).unwrap();
     assert_eq!(one.version, 1);
-    let again = import(
-        state.path(),
-        &p,
-        look(&p, &names(), 64 * 1024).unwrap(),
-        &Default::default(),
-        2,
-    )
-    .unwrap()
-    .0;
+    let again = import(state.path(), &p, look(&p, &names(), 64 * 1024).unwrap(), 2).unwrap();
     assert!(again.unchanged && again.version == 1);
     let old = std::fs::read(Path::new(&one.dir).join("SOUL.md")).unwrap();
     std::fs::write(ws.path().join("SOUL.md"), b"# Soul\n\nA new line.\n").unwrap();
-    let two = import(
-        state.path(),
-        &p,
-        look(&p, &names(), 64 * 1024).unwrap(),
-        &Default::default(),
-        3,
-    )
-    .unwrap()
-    .0;
+    let two = import(state.path(), &p, look(&p, &names(), 64 * 1024).unwrap(), 3).unwrap();
     assert_eq!(two.version, 2);
     assert!(two.files.iter().any(|f| f.rel == "SOUL.md" && f.changed));
     assert_eq!(
@@ -183,15 +151,7 @@ fn the_importer_splits_a_big_file_and_reports_it() {
         name: "big".into(),
         ..Default::default()
     };
-    let r = import(
-        state.path(),
-        &p,
-        look(&p, &names(), 64 * 1024).unwrap(),
-        &Default::default(),
-        1,
-    )
-    .unwrap()
-    .0;
+    let r = import(state.path(), &p, look(&p, &names(), 64 * 1024).unwrap(), 1).unwrap();
     assert_eq!(r.over_limit.len(), 1);
     assert_eq!(r.over_limit[0].rel, "AGENTS.md");
     let parts: Vec<_> = r.files.iter().filter(|f| f.part_of.is_some()).collect();
@@ -221,7 +181,7 @@ fn an_import_that_would_split_a_known_value_is_refused_before_anything_is_writte
         ..Default::default()
     };
     let err = look(&p, &names(), 32)
-        .and_then(|plan| import(state.path(), &p, plan, &Default::default(), 1))
+        .and_then(|plan| import(state.path(), &p, plan, 1))
         .unwrap_err();
     let said = format!("{err:#}");
     assert_eq!(
@@ -263,60 +223,27 @@ fn the_card_draft_is_deterministic_and_marked_a_draft() {
     assert!(!m.card_is_draft(Some("Edited by the owner.")));
 }
 
-/// Feedback becomes proposals; the importer makes no live record (it has no
-/// way to: it returns the proposals and the daemon files them).
+/// Feedback is listed, by shape, each once and with its note; the importer makes no rule of it.
 #[test]
-fn feedback_items_become_proposals_by_shape() {
+fn feedback_is_listed_by_shape() {
     let state = tempfile::tempdir().unwrap();
-    // The judge's word on which are rules; the rest are wishes.
-    let rules = ["Never pad an answer with a recap of the question.".to_string()].into();
-    let (r, props) = import(
-        state.path(),
-        &params("wren", "wren", false),
-        look(&params("wren", "wren", false), &names(), 64 * 1024).unwrap(),
-        &rules,
-        1,
-    )
-    .unwrap();
-    let texts: Vec<_> = props.iter().map(|p| (p.kind, p.text.as_str())).collect();
-    assert!(
-        texts.contains(&(
-            StandingKind::Order,
-            "Never pad an answer with a recap of the question."
-        )),
-        "{texts:?}"
-    );
-    assert!(texts.contains(&(
-        StandingKind::Preference,
-        "Always give tide heights in metres, not feet."
-    )));
-    assert!(texts.contains(&(
-        StandingKind::Preference,
-        "Prefer one clear table over three paragraphs of prose when comparing sites."
-    )));
-    assert_eq!(props.len(), 3, "{texts:?}");
-    assert!(!texts.iter().any(|(_, t)| t.contains("not feedback")));
-    assert_eq!(r.proposals.len(), 3);
-    // The ids are stable.
-    let again = import(
-        state.path(),
-        &params("wren", "wren", true),
-        look(&params("wren", "wren", true), &names(), 64 * 1024).unwrap(),
-        &rules,
-        2,
-    )
-    .unwrap()
-    .1;
-    assert_eq!(again, props);
-    // Another persona's proposal of the same words is its own.
-    assert_ne!(
-        feedback::id_of("wren", StandingKind::Order, "x"),
-        feedback::id_of("finch", StandingKind::Order, "x")
-    );
+    let r = run(state.path(), "wren", "wren", false);
+    let texts: Vec<&str> = r.feedback.iter().map(|f| f.text.as_str()).collect();
+    for want in [
+        "Never pad an answer with a recap of the question.",
+        "Always give tide heights in metres, not feet.",
+        "Prefer one clear table over three paragraphs of prose when comparing sites.",
+    ] {
+        assert!(texts.contains(&want), "{want}: {texts:?}");
+    }
+    assert_eq!(texts.len(), 3, "{texts:?}");
+    assert!(!texts.iter().any(|t| t.contains("not feedback")));
+    // The same every time, a dry run's too.
+    assert_eq!(run(state.path(), "wren", "wren", true).feedback, r.feedback);
 }
 
 #[test]
-fn feedback_too_long_to_be_a_record_is_counted_not_cut() {
+fn feedback_too_long_for_an_item_is_counted_not_cut() {
     let text = format!("---\ntype: feedback\n---\n\n{}\n", "word ".repeat(300));
     let f = feedback::of_note(&text);
     assert!(f.items.is_empty() && f.too_long == 1);
@@ -334,7 +261,7 @@ fn a_bad_name_or_an_empty_workspace_is_refused() {
         ..Default::default()
     };
     let e = look(&p, &names(), 64 * 1024)
-        .and_then(|plan| import(state.path(), &p, plan, &Default::default(), 1))
+        .and_then(|plan| import(state.path(), &p, plan, 1))
         .unwrap_err();
     assert!(format!("{e:#}").contains("none of the persona files"));
     assert_eq!(digest(b"a").len(), 16);

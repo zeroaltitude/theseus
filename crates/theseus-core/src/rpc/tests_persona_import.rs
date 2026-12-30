@@ -46,11 +46,9 @@ fn the_drafted_card_is_offered_to_jev_only_once_kept() {
             state.path(),
             &p,
             run::look(&p, &names, 64 * 1024).unwrap(),
-            &Default::default(),
             1,
         )
         .unwrap()
-        .0
         .card
         .unwrap()
     };
@@ -86,10 +84,7 @@ fn the_drafted_card_is_offered_to_jev_only_once_kept() {
         dry_run: true,
         ..Default::default()
     };
-    let rules = Default::default();
-    let dry = c
-        .persona_import(&p, c.persona_look(&p).unwrap(), &rules)
-        .unwrap();
+    let dry = c.persona_import(&p, c.persona_look(&p).unwrap()).unwrap();
     assert!(dry.dry_run && dry.version == 1);
     assert!(!run::dir_of(&c.runner.state_root(), "wren").exists());
     // Before any import there is no record: a card is a card.
@@ -102,7 +97,6 @@ fn the_drafted_card_is_offered_to_jev_only_once_kept() {
                 ..p.clone()
             },
             c.persona_look(&p).unwrap(),
-            &rules,
         )
         .unwrap();
     assert_eq!(done.card.as_deref(), Some(draft.as_str()));

@@ -1,5 +1,4 @@
-//! `task.not_this` through whole cores: the task ends, one rolling
-//! preference is left however many times the owner says it (the last one's),
+//! `task.not_this` through whole cores: the task ends, nothing else is kept,
 //! a task that has ended is answered, and only the owner says it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -7,14 +6,13 @@ use std::sync::Arc;
 
 use serde_json::json;
 use theseus_kernel::ExecState;
-use theseus_protocol::task_not_this::{TaskNotThisParams, SOURCE};
+use theseus_protocol::task_not_this::TaskNotThisParams;
 
 use crate::approval::{Answerer, Surface};
 use crate::provider::Scripted;
 use crate::tests_tasks::{
     answers_a_call, arranged, exec, first_user, only_task, parent_session, rig, turn, Rig, ASK,
 };
-use crate::Core;
 
 fn cli() -> Answerer {
     Answerer {
@@ -87,18 +85,8 @@ fn params(task: &str, reason: Option<&str>) -> TaskNotThisParams {
     }
 }
 
-/// The live preferences `task.not_this` wrote.
-fn rolling(core: &Core) -> Vec<theseus_protocol::StandingRecord> {
-    let all = core.runner.standing.all(&core.store).unwrap();
-    crate::standing::live(&all, None, theseus_protocol::now_unix_ms())
-        .into_iter()
-        .filter(|r| r.source == SOURCE)
-        .cloned()
-        .collect()
-}
-
 #[tokio::test]
-async fn not_this_cancels_the_task_and_writes_a_preference() {
+async fn not_this_cancels_the_task_and_keeps_no_rule() {
     let mut r = rig_with_tasks();
     let task = a_running_task(&mut r).await;
     let said = r
@@ -108,40 +96,14 @@ async fn not_this_cancels_the_task_and_writes_a_preference() {
         .unwrap();
     assert_eq!(said.task.state, "cancelled", "{said:?}");
     assert_eq!(exec(&r.core, &task.id).state, ExecState::Cancelled);
-    let live = rolling(&r.core);
-    assert_eq!(live.len(), 1, "{live:?}");
-    assert_eq!(live[0].id, said.preference.id);
-    assert!(
-        live[0].text.contains("alpha") && live[0].text.contains("too noisy"),
-        "{}",
-        live[0].text
-    );
-    assert_eq!(said.replaced, None);
-}
-
-/// Rolling is one: the second call ends the first's preference and is the
-/// one that survives.
-#[tokio::test]
-async fn two_calls_leave_one_preference_and_it_is_the_seconds() {
-    let mut r = rig_with_tasks();
-    let first = a_running_task(&mut r).await;
-    let one = r
+    assert_eq!(said.labeled, None, "no offer produced it");
+    assert!(r
         .core
-        .task_not_this(&params(&first.id, None), cli())
-        .await
-        .unwrap();
-    let second = a_running_task(&mut r).await;
-    let two = r
-        .core
-        .task_not_this(&params(&second.id, Some("not again")), cli())
-        .await
-        .unwrap();
-    let live = rolling(&r.core);
-    assert_eq!(live.len(), 1, "one rolling preference, not two: {live:?}");
-    assert_eq!(live[0].id, two.preference.id);
-    assert!(live[0].text.contains("beta"), "{}", live[0].text);
-    assert!(!live[0].text.contains("alpha"), "{}", live[0].text);
-    assert_eq!(two.replaced.as_deref(), Some(one.preference.id.as_str()));
+        .store
+        .ledger_tail::<crate::ledger::LedgerRow>(200)
+        .unwrap()
+        .iter()
+        .all(|(_, r)| !r.kind.starts_with("standing.")));
 }
 
 #[tokio::test]
@@ -155,19 +117,17 @@ async fn not_this_on_an_ended_task_is_answered_not_refused() {
         .await
         .unwrap();
     assert_eq!(said.task.state, "cancelled");
-    assert_eq!(rolling(&r.core).len(), 1);
-    // And once more: the same words, the same one record.
+    // And once more: the same answer.
     let again = r
         .core
         .task_not_this(&params(&task.id, None), cli())
         .await
         .unwrap();
-    assert_eq!(again.preference.id, said.preference.id);
-    assert_eq!(rolling(&r.core).len(), 1);
+    assert_eq!(again.task.state, "cancelled");
 }
 
 #[tokio::test]
-async fn a_stranger_cancels_nothing_and_writes_nothing() {
+async fn a_stranger_cancels_nothing() {
     let mut r = rig_with_tasks();
     let task = a_running_task(&mut r).await;
     let refused = r
@@ -176,11 +136,10 @@ async fn a_stranger_cancels_nothing_and_writes_nothing() {
         .await;
     assert!(refused.is_err());
     assert_ne!(exec(&r.core, &task.id).state, ExecState::Cancelled);
-    assert!(rolling(&r.core).is_empty());
 }
 
 #[tokio::test]
-async fn an_unknown_task_is_not_found_and_writes_nothing() {
+async fn an_unknown_task_is_not_found() {
     let r = rig_with_tasks();
     let e = r
         .core
@@ -188,21 +147,4 @@ async fn an_unknown_task_is_not_found_and_writes_nothing() {
         .await
         .unwrap_err();
     assert_eq!(e.code, theseus_protocol::error_code::NOT_FOUND, "{e:?}");
-    assert!(rolling(&r.core).is_empty());
-}
-
-#[test]
-fn the_text_is_one_line_with_the_shape_and_the_reason() {
-    let t = super::preference_text("sweep\nthe   logs", Some("  no\nmore "));
-    assert!(!t.contains('\n'), "{t}");
-    assert!(
-        t.contains("\"sweep the logs\"") && t.ends_with("Their reason: no more"),
-        "{t}"
-    );
-    let long = super::preference_text(&"x".repeat(5000), Some(&"y".repeat(5000)));
-    assert!(
-        long.chars().count() < crate::standing::MAX_TEXT,
-        "{}",
-        long.len()
-    );
 }

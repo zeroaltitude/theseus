@@ -96,7 +96,7 @@ export function useOpsKeys(p: KeyPage) {
         stop: () => twice('stop', () => { if (f.exe) void run('stop', `${f.exe}:stop`, 'execution.stop', { execution_id: f.exe }) }, 'Press s again to stop the running turn.'),
         stop_all: () => { if (f.exe) void run('stop_all', `${f.exe}:all`, 'execution.stop', { execution_id: f.exe, tasks: true }, 'Stop its turn, and cancel every task under it?') },
         cancel: () => twice('cancel', () => { if (row?.kind === 'task') void run('cancel', `${row.id}:stop`, 'task.cancel', { task: row.id }) }, 'Press c again to cancel the task.'),
-        not_this: () => twice('not_this', () => { if (row?.kind === 'task') void run('not_this', `${row.id}:not_this`, 'task.not_this', { task: row.id }) }, 'Press u again to say not this: it cancels the task and keeps work like it from starting.'),
+        not_this: () => twice('not_this', () => { if (row?.kind === 'task') void run('not_this', `${row.id}:not_this`, 'task.not_this', { task: row.id }) }, 'Press u again to say not this: it cancels the task and marks the offer that made it wrong.'),
         cancel_wake: () => { if (row?.kind === 'wake') void run('cancel_wake', `${row.id}:x`, 'wake.cancel', { wake: row.id }, `Cancel the wake “${row.title}”?`) },
         reviewed: () => {
           const c = row && reviewOf(row, q.work.groups)

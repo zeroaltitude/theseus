@@ -81,7 +81,7 @@ impl Core {
         method: &'static str,
         what: &str,
     ) -> Result<(), RpcFailure> {
-        self.judge_act(who, Act::Standing { method, what })
+        self.judge_act(who, Act::Owners { method, what })
             .map_err(failure)
     }
 
@@ -221,7 +221,7 @@ impl Core {
                      one came from an agent's process ({agent})"
                 ),
             };
-            let act = Act::Standing {
+            let act = Act::Owners {
                 method: method::CARD_ANSWER,
                 what: "an answer to a card proposal",
             };

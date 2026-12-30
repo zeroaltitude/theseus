@@ -1425,10 +1425,9 @@ pub(crate) enum Act<'a> {
     /// refusal is the session's row. `what` names it:
     /// `Removing injection from session ses_…`.
     Unlabel { session: &'a str, what: &'a str },
-    /// A standing record's addition or revoke (theseus-a7vi): the owner's
-    /// orders ride every prompt of their scope, so a job's process that wrote
-    /// one would steer every session. `what` names it: `the revoke of std_…`.
-    Standing { method: &'static str, what: &'a str },
+    /// An act of the owner's own from a private place, with no rule beside that one: the owner card's (a kept answer
+    /// writes a line every conversation carries), and "not this" on a task. `what` names it: `not this, of the task …`.
+    Owners { method: &'static str, what: &'a str },
     /// A repository's instruction files granted or revoked (theseus-me9fc,
     /// `project.trust`, `project.untrust`): a grant lets that repository's
     /// own `AGENTS.md` and `CLAUDE.md` into the system block with an
@@ -1528,7 +1527,7 @@ impl Act<'_> {
             Act::Import { method, .. } => method,
             Act::Session { method, .. } => method,
             Act::Unlabel { .. } => theseus_protocol::method::CONTENT_UNLABEL,
-            Act::Standing { method, .. } | Act::Trust { method, .. } => method,
+            Act::Owners { method, .. } | Act::Trust { method, .. } => method,
             Act::Routine { method, .. } => method,
             Act::Watch { method, .. } => method,
             Act::SelfResume { .. } => theseus_protocol::method::SELF_RESUME,

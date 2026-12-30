@@ -43,7 +43,7 @@ impl Core {
         let what = format!("the answer {} to {}", p.answer, p.id);
         self.judge_act(
             &who,
-            Act::Standing {
+            Act::Owners {
                 method: method::STANDING_ANSWER,
                 what: &what,
             },

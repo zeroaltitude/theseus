@@ -11,6 +11,8 @@
 //! code makes). A capture that lands after the question is dropped at its
 //! door (`Expected::acted_on`), so the order of the two does not matter.
 
+#![allow(dead_code)]
+
 use anyhow::Result;
 use theseus_protocol::StandingRecord;
 

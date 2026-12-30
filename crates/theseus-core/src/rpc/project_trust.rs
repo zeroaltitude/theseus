@@ -12,7 +12,7 @@
 //! asks `places::owner_in_person` rather than `places::owner_in_private`:
 //! **no agent's process may grant**, whatever its surface, and on a
 //! transport only a DM with an owner counts. Until theseus-me9fc both were
-//! judged `Act::Standing`, which reads the place and not the process, so an
+//! judged `Act::Owners`, which reads the place and not the process, so an
 //! agent's `theseus project trust` was *recorded* as the grantor
 //! (`by: agent:no terminal`) and allowed; the name that was evidence is now
 //! the refusal. A refusal is one `approval.refused` row and the error, and

@@ -92,7 +92,7 @@ impl Core {
         let what = format!("the dismissal of {}", proposal.id);
         self.judge_act(
             &who,
-            Act::Standing {
+            Act::Owners {
                 method: method::STANDING_DISMISS,
                 what: &what,
             },

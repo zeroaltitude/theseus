@@ -238,9 +238,6 @@ impl Table {
 pub struct Whole;
 
 impl Admits for Whole {
-    fn fact(&self, _: &theseus_protocol::StandingRecord) -> bool {
-        true
-    }
     fn exchange(&self, _: &crate::exchange::Exchange) -> bool {
         true
     }

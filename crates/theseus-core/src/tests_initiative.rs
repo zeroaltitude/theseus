@@ -2,7 +2,7 @@
 //! promise to follow up is kept by a wake in its turn or counted unkept; a
 //! wake's turn and a task's speak as the session's persona and are said
 //! first; a note the daemon writes itself carries the persona's file and the
-//! standing block, stays inside the day's line, and falls to its template
+//! owner's own instruction file, stays inside the day's line, and falls to its template
 //! (which names the persona) past it; the morning note obeys the level; and
 //! a verdict is recorded and counted.
 
@@ -12,8 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use theseus_protocol::initiative::{InitiativeRateParams, InitiativeWeekParams};
-use theseus_protocol::standing::StandingAddParams;
-use theseus_protocol::{Initiative, SessionKind, StandingKind, StandingScope};
+use theseus_protocol::{Initiative, SessionKind};
 
 use crate::bus::EventSink;
 use crate::config::PersonaConfig;
@@ -366,22 +365,15 @@ async fn a_tasks_request_carries_its_parents_persona() {
 }
 
 /// A note said first is written by a short call whose system holds the
-/// persona's file and the owner's standing orders, and posted to the owner's
+/// persona's file and the owner's own instruction file, and posted to the owner's
 /// DM with its row.
 #[tokio::test]
-async fn a_note_said_first_carries_the_persona_and_the_standing_block() {
+async fn a_note_said_first_carries_the_persona_and_the_owners_own_file() {
     let chatty = rig(Initiative::Chatty, |_| {});
+    let rule = "- Never use a table for a quick answer.";
     chatty
         .core
-        .standing_add(
-            &StandingAddParams {
-                kind: StandingKind::Order,
-                text: "Never use a table for a quick answer.".into(),
-                scope: StandingScope::Everywhere,
-                ..Default::default()
-            },
-            "the CLI",
-        )
+        .add_own_line(rule, "a test", "the owner", "cli")
         .unwrap();
     say_a_note(&chatty.core).await;
     until("a note's row", || {

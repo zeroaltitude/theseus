@@ -231,7 +231,7 @@ impl ActRefused<'_> {
             | Act::Retract { .. }
             | Act::Task { .. }
             | Act::Stop { .. }
-            | Act::Standing { .. }
+            | Act::Owners { .. }
             | Act::Trust { .. }
             | Act::Routine { .. }
             | Act::Watch { .. }
@@ -275,7 +275,7 @@ impl Fact for ActRefused<'_> {
             | Act::Ladder { what, .. }
             | Act::Import { what, .. }
             | Act::Session { what, .. }
-            | Act::Standing { what, .. }
+            | Act::Owners { what, .. }
             | Act::Trust { what, .. }
             | Act::Routine { what, .. }
             | Act::Watch { what, .. }
@@ -367,9 +367,9 @@ impl Fact for ActRefused<'_> {
             Act::Watch { what, .. } => format!(
                 "{what}, from {who} through {via}, did not count: {why}. No watch was made."
             ),
-            Act::Standing { what, .. } => format!(
-                "{what}, from {who} through {via}, did not count: {why}. The owner's standing \
-                 records are as they were."
+            Act::Owners { what, .. } => format!(
+                "{what}, from {who} through {via}, did not count: {why}. Nothing was \
+                 changed."
             ),
             Act::UndoAllow { what } => format!(
                 "{what}, from {who} through {via}, did not count: {why}. The call stays held, \

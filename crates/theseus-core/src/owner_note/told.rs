@@ -39,9 +39,6 @@ pub const KIND: &str = "told";
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "id")]
 pub enum Undo {
-    /// `standing.revoke`: a standing order or record stops holding.
-    #[serde(rename = "standing.revoke")]
-    StandingRevoke(String),
     /// `self.drop`: a self backlog item is dropped.
     #[serde(rename = "self.drop")]
     SelfDrop(String),
@@ -61,7 +58,6 @@ impl Undo {
     pub fn method(&self) -> &'static str {
         use theseus_protocol::method;
         match self {
-            Undo::StandingRevoke(_) => method::STANDING_REVOKE,
             Undo::SelfDrop(_) => method::SELF_DROP,
             Undo::SelfPause(_) => method::SELF_PAUSE,
             #[cfg(test)]
@@ -73,9 +69,6 @@ impl Undo {
     /// pressed wherever the method takes it.
     pub fn params(&self, author: &str, discord: Option<DiscordOrigin>) -> Value {
         match self {
-            Undo::StandingRevoke(id) => {
-                json!({"id": id, "author": author, "discord": discord})
-            }
             Undo::SelfDrop(id) => json!({"item": id, "author": author, "discord": discord}),
             Undo::SelfPause(why) => {
                 json!({"clear": false, "why": why, "author": author, "discord": discord})
@@ -89,7 +82,6 @@ impl Undo {
     /// of its own answers [`by_door`]: the note's own `theseus told undo`.
     pub fn command(&self) -> String {
         match self {
-            Undo::StandingRevoke(id) => format!("theseus standing revoke {id}"),
             Undo::SelfDrop(id) => format!("theseus self drop {id}"),
             Undo::SelfPause(why) => format!("theseus self pause {why}"),
             #[cfg(test)]
@@ -255,12 +247,6 @@ mod tests {
         let id = "rtn_1".to_string();
         let cases = [
             (
-                Undo::StandingRevoke(id.clone()),
-                method::STANDING_REVOKE,
-                "id",
-                "theseus standing revoke rtn_1",
-            ),
-            (
                 Undo::SelfDrop(id.clone()),
                 method::SELF_DROP,
                 "item",
@@ -293,11 +279,11 @@ mod tests {
     async fn the_note_and_its_undone_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let core = crate::tests_unlabel::core_in(dir.path());
-        let undo = Undo::StandingRevoke("std_1".into());
+        let undo = Undo::SelfPause("the tides".into());
         let (a, frame) = stage(
             &core.outbox,
             None,
-            "Kept a standing order",
+            "Let new self builds start again",
             "In “Tides”, without asking you",
             "",
             &undo,
@@ -311,8 +297,8 @@ mod tests {
         assert_eq!(got, undo);
         assert_eq!(
             text,
-            "ℹ️ FYI · Kept a standing order\nIn “Tides”, without asking you\n\
-             Undo: `theseus standing revoke std_1`"
+            "ℹ️ FYI · Let new self builds start again\nIn “Tides”, without asking you\n\
+             Undo: `theseus self pause the tides`"
         );
         assert!(undone(&core.store, &post).unwrap().is_none());
         mark_undone(&core.store, &post, "ana", &found_line("it is gone")).unwrap();

@@ -36,7 +36,7 @@ pub struct HisLine {
     pub node: String,
     /// The judge's answer called it a correction.
     pub correction: bool,
-    /// A standing record was made from it.
+    /// A standing record was made from it: false since build 315, true in an older node.
     pub standing: bool,
 }
 
@@ -77,11 +77,10 @@ pub struct FoldNode {
     pub at_ms: u64,
 }
 
-/// Whether a line of the person's is a correction or made a standing record.
+/// Whether a line of the person's is a correction.
 pub trait Flags: Sync {
     /// Whether the message `node`, which opened exchange `turn`, is a correction.
     fn correction(&self, turn: &str, node: &str) -> bool;
-    fn standing(&self, node: &str) -> bool;
 }
 
 /// No line flagged.
@@ -89,9 +88,6 @@ pub struct NoFlags;
 
 impl Flags for NoFlags {
     fn correction(&self, _: &str, _: &str) -> bool {
-        false
-    }
-    fn standing(&self, _: &str) -> bool {
         false
     }
 }
@@ -261,7 +257,7 @@ fn his_lines(reads: &[(Read, did::Said)], flags: &dyn Flags) -> Vec<HisLine> {
         .map(|(ex, n)| HisLine {
             node: n.clone(),
             correction: flags.correction(&ex.turn_id, n),
-            standing: flags.standing(n),
+            standing: false,
         })
         .collect()
 }

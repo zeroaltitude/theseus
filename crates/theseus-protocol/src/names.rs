@@ -112,7 +112,7 @@ pub mod method {
         TASK_LIST = "task.list",
         /// Stop a task and its jobs; the place hears it once.
         TASK_CANCEL = "task.cancel", TASK_PAUSE = "task.pause", TASK_RESUME = "task.resume", // the owner holds a task at its next loop, and lets it go on
-        TASK_REHOME = "task.rehome", TASK_NOT_THIS = "task.not_this", // the owner says "not this" to a task: cancel it, one rolling preference, label its offer
+        TASK_REHOME = "task.rehome", TASK_NOT_THIS = "task.not_this", // the owner says "not this" to a task: cancel it, label its offer
         TASK_RESCHEDULE = "task.reschedule", TASK_BUDGET = "task.budget", // the owner changes a running task's budget (issue 40)
         /// One panel whole, from its own record: every role, what each waits for, every review (issue 156, `work::panel_show`). A read.
         PANEL_SHOW = "panel.show",

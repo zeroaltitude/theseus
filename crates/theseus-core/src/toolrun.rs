@@ -1733,7 +1733,6 @@ impl ToolRuntime {
             req.plain = core.plain_of(&core.display_question(&req), &nodes);
         }
         tc.record(&fact::tool::CallAsked { request: &req });
-        crate::task_graph::budget::card_raised(self.self_pr.core(), tc, tool, &call.input);
         // It expires at its plan's time and the TTL, as `confirm.list` says
         // (theseus-830): the driver reads the questions by then.
         self.question_due.fetch_min(
