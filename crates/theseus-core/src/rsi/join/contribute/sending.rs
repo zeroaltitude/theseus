@@ -360,7 +360,8 @@ pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
 fn added(diff: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
     let mut left = (0usize, 0usize);
-    for l in diff.lines() {
+    // By the line feed alone: a carriage return before it is sent too, and may stand inside a secret.
+    for l in diff.split('\n') {
         if left == (0, 0) {
             if let Some(h) = l.strip_prefix("@@ -") {
                 let count = |s: &str| s.split_once(',').map_or(Some(1), |(_, n)| n.parse().ok());
@@ -451,6 +452,11 @@ mod tests {
                 "what is added to x".to_string(),
                 "new\n++ a line that looks like a header\n@@ -9 +9 @@\nlast\n".to_string()
             )]
+        );
+        assert_eq!(
+            added("+++ b/x\n@@ -0,0 +1,2 @@\n+one\r\n+two\r\n")[0].1,
+            "one\r\ntwo\r\n",
+            "to the byte, however its lines end"
         );
         let two = format!(
             "{d}diff --git \"a/a b\" b/y\n--- /dev/null\n+++ \"b/a b\"\n@@ -0,0 +1 @@\n+y\n"

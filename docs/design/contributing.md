@@ -101,7 +101,8 @@ and no setting brings it back.
 - **All of it is judged**: the title, the text, the pull request's text with what the review adds, the files' names, what each file gains,
   who it is by, every commit's message of a branch that was handed in, an answer, a report, words for another's pull request. Not asked
   about, because it is public already: what a change takes away, what an undo puts back, and what is taken in from somebody else's
-  pull request. The merges' own words are fixed ones round a title that was judged. Long text is asked about in pieces that overlap
+  pull request. Nor what code itself writes round it, since nothing of anybody's can stand in it: the merges' own words round a title that
+  was judged, who signs them, the counts in `STATS.md`, and the line a pull request ends with. Long text is asked about in pieces that overlap
   (`private::pieces`, 6 kB each); one that is not clear, or was not judged, keeps all of it here.
 - **Names are background.** The names this install knows (`contribute_known`) that stand in a piece are told Jev beside it, each with
   whose it is and whether the project's own tree says it already. Which are told is chosen by looking for them; what is decided
@@ -111,16 +112,24 @@ and no setting brings it back.
 - **A verdict is for the exact text**, what Jev was told beside it, the question's own text and his version (`private::verdict_of`). A piece
   that was cleared is not asked about again, so a long text that was cut off goes on where it was; anything else is asked about, and
   before a push, a comment or an issue it is looked up once more.
-- **A yes** (0.80 and above) is a refusal: the kind and the place, never the words. A file is named only once Jev cleared its name by itself. It is
+- **A yes** (0.70 and above) is a refusal: the kind and the place, in a long file its lines among those the change adds, never the words. A file is named only once Jev cleared its name by itself. It is
   told as Jev's, not as the review's: the verdict's row has him as its reviewer, and the owner is told.
-- **Between** (above 0.20 and under 0.80) it is held, and the owner is told. Asking again gives the same answer, so nothing asks again
-  by itself.
+- **Between** (above 0.30 and under 0.70) nothing is sent either, and it is said as "not sure". Asked again he says the same of the same
+  words, in smaller pieces too (measured), so on one's own root the change goes back to its builder to be written again, as with a yes. A
+  branch that was handed in is refused with the reason, and what would go to somebody else's root stays.
 - **No answer** (Jev off, out of reach, late, over his day's budget, or an answer that cannot be read) is no verdict. A failure that may pass is tried twice, then the text
   waits, the owner is told once, and each pass asks again. Nothing decides in his place, so with Jev off nothing is published. An answer,
-  a report or a word to a writer may be on a card meanwhile; his yes sends it once Jev has cleared it.
+  a report or a word to a writer may be on a card meanwhile; his yes sends it once Jev has cleared it. A branch that is handed in meanwhile is
+  taken in, and its card is asked once he has.
 - **What it cannot do.** It is a judgment and can be wrong either way. A matter that shows only from two pieces together may be
-  missed. How often it is wrong is measured on `fixtures/eval/private.v1.json` (invented people and facts):
-  `jev-probe --eval private.v1`. **Not measured yet.**
+  missed. Without a name it cannot tell a quoted sentence of a test that is real from one that is made up (`p_price` is let through).
+- **How often it is wrong**, measured with Jev 1.16 on 2026-12-29 (`jev-probe --eval private.v1`; everybody in the set is invented):
+  - of 52 private cases, 44 of them with no name that an install knows, 49 are refused, 2 are not sure and 1 is let through; of 54 harmless
+    ones 50 go and 4 are not sure, and none is refused;
+  - 52 private lines, each put into the middle of three real pieces of this repository's code (6 kB): 5 of 156 are let through, 3 of them `p_price`;
+  - 137 changes that were public already, cut as this code cuts them (1,187 pieces): 7 would not have gone, and two of those quote what
+    was somebody's own affair. A change is as good as its worst piece, so the figure to watch is that of whole changes.
+  - A piece takes about 0.1 s and a hundredth of a cent; the largest of those changes had 156 pieces.
 - **What is still a pattern, beside it.** `tree::cleared` also runs `scripts/scrub.sh` when main has one (it has none). The gate's own scrub
   phase (`scripts/scrub-added.sh`) runs a script from outside the repository where the machine has it, which stops a branch on a list
   of names. Neither was changed with this question.

@@ -90,7 +90,12 @@ impl Core {
     ) -> Result<bool> {
         for h in Book::read(&self.store)?.handed {
             match &h.step {
-                Step::Open => self.handed_ask(&h)?,
+                Step::Open => {
+                    // One that cannot be looked at holds no other back.
+                    if let Err(e) = self.handed_cleared(&h, place).await {
+                        tracing::warn!(error = %format!("{e:#}"), name = %h.offered.name, "self-handed: not asked about yet");
+                    }
+                }
                 Step::Asked(q) => match self.contribute_stands(q)? {
                     Stands::Waiting => {}
                     Stands::No => self.handed_moves(&h, Step::No)?,
@@ -120,6 +125,19 @@ impl Core {
             }
         }
         Ok(false)
+    }
+
+    /// Ask him about `h` once Jev has cleared it. One that was handed in while Jev could not be asked waits here.
+    async fn handed_cleared(self: &Arc<Self>, h: &Handed, place: &Place) -> Result<()> {
+        let (p, r) = (place.clone(), remote_of(&self.cfg));
+        let main = blocking(move || git::main_of(&p, &r)).await?;
+        match self.handed_still_public(place, &main, &h.offered).await? {
+            Ok(()) => self.handed_ask(h),
+            Err(Kept::Waits(_)) => Ok(()),
+            Err(kept) => {
+                self.handed_refused(h, &format!("the project is public, and {}", kept.why()))
+            }
+        }
     }
 
     /// `h` goes to `to`, if it still stands where it was read: another hand-in may have taken its place meanwhile.

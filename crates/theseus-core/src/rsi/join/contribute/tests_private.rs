@@ -166,24 +166,33 @@ async fn a_private_matter_with_no_name_in_it_is_refused_as_jevs() {
     }
 }
 
-/// Between a yes and a no nothing is sent and nothing decides in his place: it is held, and the owner is told.
+/// Between a yes and a no nothing is sent and nothing decides in his place. Asked again he would say the same of the same words, so it
+/// goes back to its builder to be written again, and the owner is told.
 #[tokio::test]
-async fn an_unsure_answer_holds_the_change_for_the_owner() {
-    for noul in [0.25, 0.5, 0.75] {
+async fn an_unsure_answer_sends_nothing_and_goes_back_to_its_builder() {
+    for noul in [0.35, 0.5, 0.65] {
         let jev = jev();
-        jev.script_when("notes.txt", None, REVEALS, Scripted::Noul(noul));
+        jev.script_when("an odd word", None, REVEALS, Scripted::Noul(noul));
         let p = asks(&jev, |_| {}).await;
         let id = item(&p.r);
-        p.r.seed(&id, &with("notes.txt", "# a word\n"), SONNET);
+        p.r.seed(&id, &with("notes.txt", "# an odd word\n"), SONNET);
         let pass = p.pass().await;
-        assert!(pass.reviewed.is_empty(), "{noul}: {pass:?}");
+        assert_eq!(
+            pass.reviewed.last().unwrap().1,
+            "reject",
+            "{noul}: {pass:?}"
+        );
         sent_nothing(&p);
         let told = p.told();
-        assert!(
-            told.contains("Jev is not sure whether it reveals something private")
-                && told.contains("Nothing was sent"),
-            "{told}"
-        );
+        let v = p.r.rows("self.review.verdict").pop().unwrap();
+        assert_eq!(v["reviewer"], "Jev, on what may be public");
+        for said in [v["reasons"][0].as_str().unwrap(), told.as_str()] {
+            assert!(
+                said.contains("Jev is not sure whether it reveals something private, in what is added to notes.txt"),
+                "{said}"
+            );
+        }
+        assert!(told.contains("Nothing was sent"), "{told}");
     }
 }
 
@@ -261,7 +270,11 @@ async fn one_private_line_deep_in_a_long_change_refuses_all_of_it() {
     p.pass().await;
     sent_nothing(&p);
     let told = p.told();
-    assert!(told.contains("in what is added to rows.txt"), "{told}");
+    // Which of its many lines, so that its builder finds it.
+    let at = told.split("in what is added to rows.txt, lines ").nth(1);
+    let mut at = at.expect(&told).split(' ').filter_map(|w| w.parse().ok());
+    let (first, last): (usize, usize) = (at.next().unwrap(), at.next().unwrap());
+    assert!(first <= 701 && 701 <= last && last < 1_500, "{told}");
     assert!(!told.contains("antibody"), "{told}");
 }
 

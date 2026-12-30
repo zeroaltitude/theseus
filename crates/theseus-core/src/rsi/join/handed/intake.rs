@@ -79,14 +79,11 @@ impl Core {
         let (core, by, pl) = (self.clone(), who.who(), place.clone());
         let looked = blocking(move || core.handed_looked(&pl, &p).map(|read| (p, read)));
         let (p, read) = looked.await?;
-        if let Err(kept) = self
-            .handed_public(&place, &read.main, (&p.commit, None), read.public)
-            .await?
-        {
-            let ends = match kept {
-                Kept::Waits(_) => ". Hand it in again once he can be asked",
-                _ => "",
-            };
+        let judged = self.handed_public(&place, &read.main, &p.commit, read.public);
+        let judged = judged.await?;
+        // While Jev cannot be asked it is taken in and waits: his card comes once Jev has cleared it (`handed_cleared`).
+        let waits = matches!(judged, Err(Kept::Waits(_)));
+        if let (Err(kept), false) = (judged, waits) {
             let gone = ["update-ref", "-d", &kept_ref(&p.commit)].map(str::to_string);
             let at = place.clone();
             blocking(move || {
@@ -94,15 +91,13 @@ impl Core {
                     .map(drop)
             })
             .await?;
-            if !matches!(kept, Kept::Waits(_)) {
-                self.contribute_tell(
-                    crate::owner_note::Kind::Fyi,
-                    "A builder's branch was not taken in",
-                    kept.why(),
-                    "Nothing was sent. Whoever handed it in was told the same.",
-                );
-            }
-            return no(format!("the project is public, and {}{ends}", kept.why()));
+            self.contribute_tell(
+                crate::owner_note::Kind::Fyi,
+                "A builder's branch was not taken in",
+                kept.why(),
+                "Nothing was sent. Whoever handed it in was told the same.",
+            );
+            return no(format!("the project is public, and {}", kept.why()));
         }
         let installs = Installs::of(
             self.cfg.self_improve.install,
@@ -124,13 +119,17 @@ impl Core {
             signed: read.signed,
         };
         let code = !read.protected.is_empty() && !offered.signed;
-        let offered = self.handed_admitted(&place, offered, read.protected, &p.report)?;
+        let offered = self.handed_admitted(&place, offered, (read.protected, waits), &p.report)?;
         let halted = crate::rsi::join::refused(self)
             .map(|why| format!(" It is merged once this clears: {why}."))
             .unwrap_or_default();
+        let card = match waits {
+            true => "Jev has not judged yet whether it may be public and is asked again by itself: the owner gets one card, once he has cleared it, about",
+            false => "the owner has one card about",
+        };
         Ok(SelfHandInResult {
             words: format!(
-                "Handed in: the owner has one card about {} at {}. {}{halted}\n`theseus self handed` says how it stands.",
+                "Handed in: {card} {} at {}. {}{halted}\n`theseus self handed` says how it stands.",
                 offered.name,
                 short(&offered.commit),
                 match code {
@@ -228,7 +227,7 @@ impl Core {
         self: &Arc<Self>,
         p: &Place,
         main: &str,
-        (commit, called): (&str, Option<&str>),
+        commit: &str,
         parts: private::Parts,
     ) -> Result<Result<(), Kept>> {
         self.contribute_private(private::Leaving {
@@ -236,13 +235,14 @@ impl Core {
             goes_as: private::CHANGE,
             at: Some((p.clone(), main.to_string())),
             of: commit.to_string(),
-            called: called.map(str::to_string),
+            called: Some("a builder's branch".into()),
             ..private::Leaving::default()
         })
         .await
     }
 
-    /// The same, asked again right before its merge is made: main may have moved, and a card may be older than the question.
+    /// The same, asked again before his card and right before its merge is made: main may have moved, and a card may be older than the
+    /// question.
     pub(super) async fn handed_still_public(
         self: &Arc<Self>,
         p: &Place,
@@ -253,21 +253,18 @@ impl Core {
         let (at, m, c) = (p.clone(), main.to_string(), o.commit.clone());
         let message = super::land::message(&o.name, &o.title);
         match blocking(move || parts(&at, &m, &c, &message)).await? {
-            Ok(all) => {
-                let of = (o.commit.as_str(), Some("a builder's branch"));
-                self.handed_public(&p, main, of, all).await
-            }
+            Ok(all) => self.handed_public(&p, main, &o.commit, all).await,
             Err(why) => Ok(Err(Kept::Holds(why))),
         }
     }
 
-    /// `o` taken in: what waits by its name is taken back, its report is kept, it stands in the book, and he is asked. One
-    /// hand-in at a time.
+    /// `o` taken in: what waits by its name is taken back, its report is kept, it stands in the book, and he is asked, unless it
+    /// `waits` for Jev. One hand-in at a time.
     fn handed_admitted(
         &self,
         p: &Place,
         mut o: Offered,
-        protected: String,
+        (protected, waits): (String, bool),
         report: &str,
     ) -> Result<Offered> {
         let _one = one();
@@ -287,7 +284,9 @@ impl Core {
             installs: false,
         };
         Book::update(&self.store, vec![], |b| b.handed.push(h.clone()))?;
-        self.handed_ask_held(&h)?;
+        if !waits {
+            self.handed_ask_held(&h)?;
+        }
         Ok(o)
     }
 
@@ -634,7 +633,8 @@ fn gained(diff: &str) -> Option<Vec<(String, String)>> {
     let mut all: Vec<(String, String)> = vec![];
     // Within a file's heading, and how many parents a line's marks are for.
     let (mut heading, mut parents) = (true, 1);
-    for l in diff.lines() {
+    // By the line feed alone, as in `sending::added`.
+    for l in diff.split('\n') {
         if l.starts_with("diff --") {
             heading = true;
             all.push((private::PATH.into(), format!("{l}\n")));

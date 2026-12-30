@@ -377,8 +377,9 @@ impl Run<'_> {
     /// It may not be public as it is, or nobody has said yet that it may: back to its builder, held for him, or it waits for Jev.
     pub(in crate::rsi::join) fn kept_back(&mut self, c: &mut Change, kept: &Kept) -> Result<()> {
         match kept {
-            Kept::Holds(_) | Kept::Private(_) => return self.private(kept),
-            Kept::Unread(why) | Kept::Unsure(why) => {
+            // Asked again Jev says the same of the same words, so one he is not sure of is written again too.
+            Kept::Holds(_) | Kept::Private(_) | Kept::Unsure(_) => return self.private(kept),
+            Kept::Unread(why) => {
                 self.keep(c)?;
                 self.held_for_him(why);
             }
@@ -697,12 +698,13 @@ impl Run<'_> {
     }
 
     /// What it holds that must not be public: it goes back to its builder as a review's rejection does, with the kind and
-    /// the place and never the words. Where Jev refused it, that is said, so that nobody takes it for the review of the code; and the
+    /// the place and never the words. Where Jev refused it or was not sure, that is said, so that nobody takes it for the review of the code; and the
     /// owner is told, without its title, which can be what is private.
     pub(in crate::rsi::join) fn private(&mut self, kept: &Kept) -> Result<()> {
         let why = kept.why();
-        let jev = matches!(kept, Kept::Private(_));
-        let again = "Write it again in words of your own, about the fault and nothing else";
+        let jev = matches!(kept, Kept::Private(_) | Kept::Unsure(_));
+        let again = "Write it again in words of your own, about the program and nothing else: nobody's affairs, no word on how it came up. \
+                     People and matters that a test makes up may stay";
         let reason = match jev {
             _ if why == Unfit::Empty.to_string() => why.to_string(),
             true => format!(
@@ -718,7 +720,7 @@ impl Run<'_> {
                 "Jev kept a fix back",
                 why,
                 &crate::owner_note::detailed(
-                    "Nothing was sent. It is not the review of the code that refused it. It goes back to be written again without that.",
+                    "Nothing was sent. It is not the review of the code that kept it back. It goes to its builder again, to be written without that.",
                     &[&format!("the item: {}", self.b.item)],
                 ),
             );

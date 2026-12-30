@@ -43,6 +43,8 @@ pub const ADDED: &str = "what is added to ";
 const OVERLAP: usize = 600;
 /// The most of a part's label, in characters.
 const LABEL: usize = 300;
+/// The room for the lines that a piece of a long part holds ([`pieces`]).
+const LINES: usize = 60;
 /// How many pieces are asked about at once.
 const AT_ONCE: usize = 4;
 /// The most parts of a piece that are asked about alone, to say where it is.
@@ -134,7 +136,8 @@ fn holds(text: &str, word: &str) -> bool {
     })
 }
 
-/// `parts` in pieces that Jev is asked about one by one: all of it, in order, small parts together and a long one in several.
+/// `parts` in pieces that Jev is asked about one by one: all of it, in order, small parts together and a long one in several, each
+/// with its lines, so that a refusal says where in a long file it is.
 pub fn pieces(parts: &[(String, String)]) -> Vec<Vec<PrivatePart>> {
     let mut all: Vec<Vec<PrivatePart>> = vec![];
     let mut room = 0;
@@ -145,16 +148,25 @@ pub fn pieces(parts: &[(String, String)]) -> Vec<Vec<PrivatePart>> {
             continue;
         }
         let of = crate::scrub::safe::head(of, LABEL).0.to_string();
-        let label = PrivatePart {
-            of: of.clone(),
-            text: String::new(),
-        }
-        .json_len();
-        for text in cuts(text, PRIVATE_PIECE.saturating_sub(label)) {
-            let p = PrivatePart {
-                of: of.clone(),
-                text: text.to_string(),
-            };
+        let part = |of: String, text: &str| PrivatePart {
+            of,
+            text: text.to_string(),
+        };
+        let label = part(of.clone(), "").json_len();
+        let whole = part(of.clone(), text);
+        let some = match whole.json_len() <= PRIVATE_PIECE {
+            true => vec![whole],
+            false => cuts(text, PRIVATE_PIECE.saturating_sub(label + LINES))
+                .into_iter()
+                .map(|(from, t)| {
+                    // plain cut: `cuts` begins each at a character's edge
+                    let first = 1 + text[..from].matches('\n').count();
+                    let last = first + t.trim_end_matches('\n').matches('\n').count();
+                    part(format!("{of}, lines {first} to {last} of it"), t)
+                })
+                .collect(),
+        };
+        for p in some {
             let len = p.json_len();
             match all.last_mut() {
                 Some(last) if len <= room => last.push(p),
@@ -178,9 +190,9 @@ fn json_len(c: char) -> usize {
     }
 }
 
-/// `text` in stretches of at most `room` bytes as JSON writes them, none left out: each begins before the one before it ends, at a line's
-/// start where there is one.
-fn cuts(text: &str, room: usize) -> Vec<&str> {
+/// `text` in stretches of at most `room` bytes as JSON writes them, each with the byte it begins at, none left out: each begins before the
+/// one before it ends, at a line's start where there is one.
+fn cuts(text: &str, room: usize) -> Vec<(usize, &str)> {
     let mut all = vec![];
     let mut from = 0;
     while let Some(rest) = text.get(from..) {
@@ -190,7 +202,7 @@ fn cuts(text: &str, room: usize) -> Vec<&str> {
             used > room
         });
         let Some((end, _)) = full else {
-            all.push(rest);
+            all.push((from, rest));
             break;
         };
         // One character at least, or it would never end.
@@ -201,7 +213,7 @@ fn cuts(text: &str, room: usize) -> Vec<&str> {
             Some(n) if n > end / 2 => &head[..=n],
             _ => head,
         };
-        all.push(head);
+        all.push((from, head));
         let mut next = head.len() - OVERLAP.min(head.len() / 2);
         // plain cut: on to a character's edge; nothing is lost, for the stretch before holds it
         while !head.is_char_boundary(next) {
@@ -310,6 +322,15 @@ impl Judged {
     }
 
     fn update<T>(store: &Store, change: impl FnOnce(&mut Self) -> T) -> Result<T> {
+        Self::update_with(store, vec![], change)
+    }
+
+    /// The same, in one frame with `more`.
+    fn update_with<T>(
+        store: &Store,
+        mut more: Vec<NewRecord>,
+        change: impl FnOnce(&mut Self) -> T,
+    ) -> Result<T> {
         let _one = (WRITES.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut j = Self::read(store)?;
         let out = change(&mut j);
@@ -317,7 +338,8 @@ impl Judged {
             let old = list.len().saturating_sub(REMEMBERED);
             list.drain(..old);
         }
-        store.append(&[NewRecord::json(kinds::META, Some(JUDGED), &j)?])?;
+        more.push(NewRecord::json(kinds::META, Some(JUDGED), &j)?);
+        store.append(&more)?;
         Ok(out)
     }
 }
@@ -514,21 +536,31 @@ impl Core {
         // A start passes in seconds, and is no news.
         let tells = why != Silent::Starting && !now.told.contains(&text);
         let told = l.called.as_ref().filter(|_| tells);
-        if !now.waits.contains(&text) || told.is_some() {
-            Judged::update(&self.store, |j| {
+        let why = why.words();
+        let new = !now.waits.contains(&text);
+        let mark = |frame: Vec<NewRecord>| {
+            Judged::update_with(&self.store, frame, |j| {
                 j.waits.retain(|w| *w != text);
                 j.waits.push(text.clone());
-                j.told.extend(told.map(|_| text));
-            })?;
-        }
-        let why = why.words();
-        if let Some(called) = told {
-            self.contribute_tell(
-                crate::owner_note::Kind::Fyi,
-                &format!("It waits for Jev: {called}"),
-                why,
-                "Nothing is sent before Jev has judged whether it may be public. Theseus asks him again by itself.",
-            );
+                j.told.extend(told.map(|_| text.clone()));
+            })
+        };
+        // That he was told, and the telling, are one frame: a stop between the two would leave him without a word for good.
+        let marked = match told {
+            Some(called) => {
+                let note = crate::owner_note::note(
+                    crate::owner_note::Kind::Fyi,
+                    &format!("It waits for Jev: {called}"),
+                    why,
+                    "Nothing is sent before Jev has judged whether it may be public. Theseus asks him again by itself.",
+                );
+                self.contribute_told(&note, mark)
+            }
+            None if new => mark(vec![]),
+            None => Ok(()),
+        };
+        if let Err(e) = marked {
+            tracing::warn!(error = %format!("{e:#}"), "self-contribute: that a text waits for Jev was not written; the next look does it");
         }
         Ok(Err(Kept::Waits(format!(
             "Jev has not judged whether it may be public: {why}"
@@ -626,12 +658,28 @@ mod tests {
             }
             assert_eq!(at, long.len(), "to its end");
         }
-        let cut = cuts(&lines, 1_000);
+        let cut: Vec<&str> = (cuts(&lines, 1_000).into_iter()).map(|(_, t)| t).collect();
         for w in cut.windows(2) {
             let first = w[1].lines().next().unwrap();
             assert!(w[0].contains(first), "the next begins inside this one");
             assert!(w[0].ends_with('\n') && first.starts_with("let row_"));
         }
+    }
+
+    /// A piece of a long part says which of its lines it holds; a part that is whole says nothing of lines.
+    #[test]
+    fn a_piece_of_a_long_part_says_which_lines_it_holds() {
+        let lines: String = (1..=900).map(|n| format!("row {n}\n")).collect();
+        let all = pieces(&parts(&[("the text", "short\n"), ("a", &lines)]));
+        assert_eq!(all[0][0].of, "the text");
+        let said: Vec<&PrivatePart> = all.iter().flatten().skip(1).collect();
+        assert!(said.len() > 1);
+        for p in &said {
+            let row = |l: Option<&str>| l.unwrap().trim_start_matches("row ").to_string();
+            let (first, last) = (row(p.text.lines().next()), row(p.text.lines().last()));
+            assert_eq!(p.of, format!("a, lines {first} to {last} of it"));
+        }
+        assert!(said.last().unwrap().of.ends_with(" to 900 of it"));
     }
 
     #[test]

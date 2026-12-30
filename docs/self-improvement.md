@@ -27,7 +27,7 @@ what was wrong and what changed, how it was checked, and which model read it, an
 - a change that Jev, the judge, says reveals something private about you, another person or an organization: somebody's health, family,
   money or work, where somebody is, what a company has not published. He is asked about all of it, in whatever words it stands. A
   name, an address or words you once wrote are no reason by themselves. You are told what kind of thing it is and where, and that
-  it was Jev who refused it. When he is not sure, it is held and you are told. When he cannot be asked, it waits: nothing is sent
+  it was Jev who refused it. When he is not sure, it is not sent either: Theseus writes it again, and you are told. When he cannot be asked, it waits: nothing is sent
   without his answer. He can be wrong, so read the card;
 - a change that the project says it does not take: its list is in [CONTRIBUTING.md](../CONTRIBUTING.md), and your Theseus reads it there
   before it sends (the guarded parts, its approvals, budgets and checks among them, and new packages). You may still use
