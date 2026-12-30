@@ -97,6 +97,7 @@ pub fn params(a: &PromptArgs) -> Result<TurnSubmitParams> {
         route_at_ms: None,
         deadline_secs: None,
         via: None,
+        messages: vec![],
     })
 }
 

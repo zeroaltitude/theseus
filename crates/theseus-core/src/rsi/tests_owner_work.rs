@@ -11,8 +11,8 @@ use super::*;
 use crate::approval::Answerer;
 use crate::exchange::{mark_record, OwnerMark, Peer};
 use crate::node::Node;
-use crate::rsi::tests_pr::{rig, Rig};
-use crate::rsi::tests_tree::git;
+use crate::rsi::tests_pr::{rig, rig_on, Rig};
+use crate::rsi::tests_tree::{fixture_with, git};
 use crate::session::{SessionRecord, TaskOf};
 
 const WIRE: &str = "self_propose_change";
@@ -456,4 +456,73 @@ async fn a_change_that_conflicts_with_main_begins_nothing() {
     assert!(tree::find(&r.f.place, "tsk_hum").is_none());
     let left = git(&r.f.place.repo, &["branch", "--list", "self/*"]);
     assert_eq!(left, "", "no branch stays");
+}
+
+/// KEY (build 314): his change is at its gate, which runs until it is let go, and he writes. The turn answers him within
+/// seconds; the gate is not cut; asked again meanwhile it does not start twice; and its verdict comes later, once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn his_message_is_answered_while_his_change_is_at_its_gate() {
+    let marks = tempfile::tempdir().unwrap();
+    let (runs, go) = (marks.path().join("runs"), marks.path().join("go"));
+    let gate = format!(
+        "#!/bin/bash\necho run >> {}\nfor i in $(seq 600); do [ -e {} ] && break; sleep 0.1; done\necho 'gate: ok'\n",
+        runs.display(),
+        go.display()
+    );
+    let r = rig_on(fixture_with(&gate), SelfMode::Act, Some("origin"), |_| {});
+    let sid = his(&r);
+    task(&r, "tsk_hum", None);
+    built(&r, "hum", "hum.txt", "hum\n");
+    let at_the_gate = async {
+        for _ in 0..600 {
+            if runs.exists() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("no gate ran");
+    };
+    let ask = call("tsk_hum", "hum", Some(HIS));
+    let (_, took) = tokio::join!(r.turn(&sid, WIRE, ask), async {
+        at_the_gate.await;
+        let sent = std::time::Instant::now();
+        r.message(&sid, "and how is the weather").await;
+        sent.elapsed()
+    });
+    assert!(took < Duration::from_secs(8), "{took:?}");
+    assert_eq!(r.core.tools.behind.count(), 1, "the gate goes on");
+    assert!(attempting("tsk_hum"), "and nothing else starts on it");
+    // Asked again, in other words: the item is the same.
+    let mut again = call("tsk_hum", "hum", Some(HIS));
+    again["why"] = json!("The rigging hums louder.");
+    let said = r.turn(&sid, WIRE, again).await;
+    assert!(said.contains("the same call still runs"), "{said}");
+    // The gate ends by itself.
+    std::fs::write(&go, "").unwrap();
+    for _ in 0..600 {
+        if r.core.tools.behind.count() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
+    let exec = rec.execution_id.unwrap();
+    let e = r.core.kernel.execution(&exec).unwrap().unwrap();
+    assert_eq!(e.queued_results.len(), 1, "{e:?}");
+    r.core.continue_execution(&exec).await.unwrap();
+    let late: Vec<String> = (r.core.store.session_nodes(&sid).unwrap().into_iter())
+        .filter_map(|(_, n)| match n.body {
+            crate::node::Body::ToolResult {
+                late: true,
+                content,
+                ..
+            } => Some(content),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(late.len(), 1, "{late:?}");
+    assert!(late[0].contains("the gate is green"), "{late:?}");
+    let ran = std::fs::read_to_string(&runs).unwrap();
+    assert_eq!((ran.lines().count(), r.rows().len()), (1, 1), "one gate");
+    assert!(!attempting("tsk_hum"));
 }

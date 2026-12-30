@@ -90,6 +90,8 @@ pub(super) struct Tally {
     tasks: u32,
     scheduled: u32,
     needs: u32,
+    /// The board has been read: before it, none of these is a count.
+    read: bool,
 }
 
 /// The counts the status holds.
@@ -177,7 +179,10 @@ impl Tally {
 
     /// Replace everything: the snapshot after a watch begins.
     fn seed(&mut self, views: &[WorkView]) {
-        *self = Self::default();
+        *self = Self {
+            read: true,
+            ..Self::default()
+        };
         for v in views {
             self.apply(v);
         }
@@ -188,6 +193,9 @@ impl Tally {
     /// Fri 09:00`, not working): `3 tasks working; 1 needs you: Beta summary
     /// asks fs.write create projects/beta-summary.txt (40 B)`.
     pub(super) fn spoken_leaving(&self, exits: &theseus_core::exits::Exits) -> String {
+        if !self.read {
+            return "not read yet, so do not say that nothing is going".into();
+        }
         self.spoken_display(|s| exits.text(s).0.into_owned())
     }
 
@@ -834,6 +842,7 @@ mod exit_tests_r4 {
         let (_dir, core, _fake, _shared) = rig();
         let mut tally = Tally {
             needs: 1,
+            read: true,
             ..Default::default()
         };
         tally.open.insert(

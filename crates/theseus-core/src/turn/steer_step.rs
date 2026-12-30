@@ -9,7 +9,8 @@
 //!   running turn. If the turn takes it, this request is answered with that
 //!   turn's result, its input written once, by the turn, and never run
 //!   again; if the turn ends without it, the message queues as it always
-//!   did.
+//!   did, and is offered again to a turn that another message begins before
+//!   its own (`joined_or_admitted`, build 314).
 //! - The running turn (`steer_in`), after a loop's tool results are written
 //!   and before the next model call: it takes the messages offered, in
 //!   arrival order, and writes each as the node its own turn would have
@@ -20,6 +21,8 @@
 //!   that comes during a model call waits for that call's boundary (the
 //!   call is never cut), and one that comes during the turn's last call
 //!   (no tool calls) runs as the next turn, as before.
+//! - Meanwhile the owner's message is answered beside the turn (build 314, `beside_step.rs`): the turn writes the answer
+//!   after it, and the line that says so.
 //!
 //! Only a person's typed input is offered: a wake, a continuation and a job's
 //! completion queue as they did, and so does a task's turn, unless its input is
@@ -32,9 +35,58 @@
 
 use super::admission::Class;
 use super::*;
+use crate::at_once::Outcome;
 use crate::toolrun::waits::steer::{Settled, Steered};
 
+/// How a request that had to wait begins.
+pub(crate) enum Began {
+    /// It joined a running turn: that turn's result.
+    Joined(Box<Result<TurnSubmitResult>>),
+    /// It holds its session's turn.
+    Held(TurnGuard, super::admission::Slot),
+}
+
 impl TurnRunner {
+    /// A request that found no turn free: it joins the turn that runs, or waits for its own. Where another message's turn
+    /// begins before its own does, it is offered to that one too, so no message waits a whole turn unheard.
+    pub(crate) async fn joined_or_admitted(
+        &self,
+        req: &TurnRequest,
+        (exec_id, wait): (&str, bool),
+        class: Class,
+        arrived: Instant,
+        frames: &mut u64,
+    ) -> Result<Began> {
+        let steers = &self.tools.job_waits.steers;
+        loop {
+            if let Some(joined) = self.steered(req, class, arrived).await {
+                return Ok(Began::Joined(Box::new(joined)));
+            }
+            let another = async {
+                match Self::joins(req, class) {
+                    true => steers.runs(&req.session.session_id).await,
+                    false => std::future::pending().await,
+                }
+            };
+            let owner = wait && req.sink.owner;
+            tokio::select! {
+                biased;
+                held = self.admit(exec_id, arrived, wait, class, owner, frames) => {
+                    let (guard, slot) = held?.ok_or_else(|| {
+                        anyhow::anyhow!("execution {exec_id} is not ready for a continuation turn")
+                    })?;
+                    return Ok(Began::Held(guard, slot));
+                }
+                () = another => {}
+            }
+        }
+    }
+
+    /// Whether `req` is a person's typed input, or the owner's into a task (theseus-slmj1): anyone else's queues as it did.
+    fn joins(req: &TurnRequest, class: Class) -> bool {
+        class.is_typed(req.sink.owner) && req.prompt.is_none() && req.input.is_some()
+    }
+
     /// A person's input that found its session's turn held: offered to that
     /// turn. `Some` is the request's answer (the running turn's result, or
     /// why it has none); `None`, it queues as before.
@@ -44,15 +96,14 @@ impl TurnRunner {
         class: Class,
         arrived: Instant,
     ) -> Option<Result<TurnSubmitResult>> {
-        // A person's typed input, or the owner's into a task (theseus-slmj1):
-        // anyone else's queues as it did.
-        let steerable = class.is_typed(req.sink.owner);
-        let text = req.input.as_ref().filter(|_| steerable)?;
-        if req.prompt.is_some() {
-            return None;
-        }
+        let text = (req.input.as_ref()).filter(|_| Self::joins(req, class))?;
         let sid = &req.session.session_id;
-        let offer = self.tools.job_waits.steers.offer(
+        let steers = &self.tools.job_waits.steers;
+        // Marked before the turn can see it: it waits for an answer that is on its way.
+        let beside = (steers.get(sid))
+            .filter(|_| self.answers_beside(req))
+            .filter(|_| req.sink.at_once.begin());
+        let offer = steers.offer(
             sid,
             Steered {
                 text: text.clone(),
@@ -63,22 +114,46 @@ impl TurnRunner {
                 reply_to: req.reply_to.clone(),
                 arrived,
                 arrival: req.sink.arrival.clone(),
+                messages: req.sink.messages.clone(),
+                at_once: req.sink.at_once.clone(),
             },
         )?;
-        let Settled::Taken(answer) = offer.settle().await else {
-            return None;
+        let joined = async {
+            let Settled::Taken(answer) = offer.settle().await else {
+                return None;
+            };
+            // Stored: the next request on its client's lane may run (theseus-klo2).
+            crate::rpc::ordered::applied();
+            Some(answer.answer().await.map_err(|why| {
+                turn_error(
+                    "steered",
+                    sid,
+                    "",
+                    arrived.elapsed().as_millis() as u64,
+                    anyhow::anyhow!(why),
+                )
+            }))
         };
-        // Stored: the next request on its client's lane may run (theseus-klo2).
-        crate::rpc::ordered::applied();
-        Some(answer.answer().await.map_err(|why| {
-            turn_error(
-                "steered",
-                sid,
-                "",
-                arrived.elapsed().as_millis() as u64,
-                anyhow::anyhow!(why),
-            )
-        }))
+        // Answered beside the turn, while it waits for it (build 314). A turn that ends without it leaves the call to
+        // come to its end: his own turn may think for long.
+        let answered = async {
+            if let Some(steer) = &beside {
+                self.answer_beside(req, steer, arrived).await;
+            }
+        };
+        tokio::pin!(joined, answered);
+        let mut settled = false;
+        let r = loop {
+            tokio::select! {
+                biased;
+                r = &mut joined => break r,
+                () = &mut answered, if !settled => settled = true,
+            }
+        };
+        if r.is_none() && !settled {
+            let _ = tokio::time::timeout(super::beside_step::LIMIT, answered).await;
+        }
+        r
     }
 
     /// The loop boundary: the messages offered to this turn become its
@@ -96,14 +171,12 @@ impl TurnRunner {
             return Ok(());
         }
         let (sid, turn_id) = (t.tc.session_id, t.tc.turn_id);
-        // The owner's message that came after the turn last wrote him text is
-        // owed an answer now, not at the turn's end (issue 84).
-        let owes = t.heard.owes(&taken, &t.said);
-        let note = owes.then(|| super::midturn_step::note(t));
-
         let mut records = Vec::new();
         let mut nodes = Vec::new();
         let mut waited_ms = 0;
+        let mut brought = Vec::new();
+        let mut owing = super::midturn_step::Owing::default();
+        let mut read = Vec::new();
         for m in taken.messages() {
             let files = self.accept_files(t, m.attachments.clone());
             let mut node = Node::user_with(sid, Some(turn_id), &m.author, &m.text, files);
@@ -111,13 +184,50 @@ impl TurnRunner {
             records.push(node.record()?);
             records.extend(Self::mark_with(&node, m.arrival.as_deref(), sid));
             records.extend(Self::person_with(t, m.arrival.as_deref()));
+            records.extend(crate::taken::records(&m.messages, &node.id));
             if let Some(id) = &m.reply_to {
                 records.extend(crate::recall::cite::origin_record(&node.id, "discord", id));
                 t.reply_to = Some(id.clone());
             }
             waited_ms = waited_ms.max(m.arrived.elapsed().as_millis() as u64);
+            match m.at_once.take() {
+                // What he has read, right after what he wrote.
+                Outcome::Said { node: said, more } => {
+                    let said = Node {
+                        turn_id: Some(turn_id.into()),
+                        ..*said
+                    };
+                    records.push(said.record()?);
+                    records.push(crate::answered::end(sid, &said.id));
+                    owing.answered += 1;
+                    read.push(said.id.clone());
+                    owing.more.extend(more.then_some(m.text.as_str()));
+                }
+                Outcome::Brought { parts, rest } => {
+                    for p in &parts {
+                        records.extend(p.written(sid, turn_id)?);
+                    }
+                    brought.push((parts, rest && m.owner, &m.text));
+                }
+                Outcome::Nothing => {}
+                // The owner's message is owed an answer now, not at the turn's end (issue 84).
+                Outcome::Unanswered if m.owner => {
+                    owing.open.push(&m.text);
+                }
+                Outcome::Unanswered => {}
+            }
             nodes.push((node, m.author.clone(), m.owner, m.arrival.clone()));
         }
+        for (parts, rest, text) in &brought {
+            for p in parts {
+                owing.brought(p, *rest || parts.len() > 1);
+            }
+            owing.open.extend(rest.then_some(text.as_str()));
+        }
+        steer.wrote(read);
+        let note = owing
+            .text(t, false)
+            .map(|text| super::midturn_step::note(t, &text));
         let ids: Vec<String> = nodes.iter().map(|(n, ..)| n.id.clone()).collect();
         if let Some(n) = &note {
             records.push(n.record()?);
@@ -132,6 +242,7 @@ impl TurnRunner {
         records.push(t.tc.rec().row(&fact)?);
         t.tc.store.append(&records)?;
         t.announce_fact(&fact);
+        t.heard.owes(&owing);
         taken.written(&steer);
         if let Some(n) = &note {
             t.tc.node_written(n);

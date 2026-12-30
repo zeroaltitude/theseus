@@ -24,7 +24,6 @@ mod one_turn;
 mod panels;
 mod run;
 mod selfview;
-mod standing;
 mod styled;
 mod task_return;
 mod term;
@@ -81,8 +80,6 @@ mod tests_progress;
 mod tests_questions;
 #[cfg(test)]
 mod tests_self;
-#[cfg(test)]
-mod tests_standing;
 #[cfg(test)]
 mod tests_stop_all;
 #[cfg(test)]

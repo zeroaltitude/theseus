@@ -1,36 +1,29 @@
 //! A thing's card, as one read: its title, and at most [`LINES`] lines under
-//! it of what it is, its current facts, its open tasks, the owner's guidance
+//! it of what it is, its open tasks, the owner's guidance
 //! for it and the newest exchanges of its timeline. A turn in a place set to
 //! `view` lays it beside the message (`crate::view::sources_names`).
 //!
-//! - **Facts** are the owner's standing records whose scope is the thing's
-//!   own session: a task's session. A record that ended (revoked, replaced, lapsed) is
-//!   dropped, as `standing::live` drops it, and none is read that the
-//!   caller's [`Admits`] refuses. A category has no facts of its own yet: no
-//!   stored record names a fact's subject.
 //! - **Open tasks**: a task's children, and a topic's (tasks whose session is filed under it).
 //! - **Guidance**: a category's, as the ontology holds it.
 //! - **Exchanges**: the newest [`EXCHANGES`] the caller admits, from the
 //!   touch index, each with the words that opened it, cut by code.
 //!
-//! A cut says what it left out: past [`FACTS`] facts or [`TASKS`] tasks the
+//! A cut says what it left out: past [`TASKS`] tasks the
 //! last line counts the rest, of what the gate admitted only.
 //!
 //! The caller's gate ([`Admits`]) is asked first of the thing's own record (a
-//! refused thing has no card at all), then of every task, guidance, standing
-//! record and exchange before it is read.
+//! refused thing has no card at all), then of every task, guidance
+//! and exchange before it is read.
 
 use theseus_ontology::{Category, CategoryId, Guidance, Ontology};
 use theseus_protocol::tasks::TaskRecord;
-use theseus_protocol::{StandingRecord, StandingScope};
 
 use super::table::{Entry, Kind, Table};
 use crate::exchange::{self, Exchange, Root};
 
 /// The lines under the title, at most.
 pub const LINES: usize = 12;
-/// Facts, open tasks and exchanges a card shows, at most.
-pub const FACTS: usize = 5;
+/// Open tasks and exchanges a card shows, at most.
 pub const TASKS: usize = 2;
 pub const EXCHANGES: usize = 3;
 /// A page of a thing's timeline, read until [`EXCHANGES`] are admitted.
@@ -43,7 +36,6 @@ const ASK_CHARS: usize = 120;
 /// or the name table would read, before it is read. A record it is not
 /// asked about is never shown; the methods a gate does not give deny.
 pub trait Admits {
-    fn fact(&self, r: &StandingRecord) -> bool;
     fn exchange(&self, e: &Exchange) -> bool;
     /// The thing itself, by the record that holds it: refused, the thing has
     /// no card and is no name (a sealed thread's exception is the gate's).
@@ -94,9 +86,7 @@ pub struct Card {
     pub title: String,
     /// At most [`LINES`].
     pub lines: Vec<String>,
-    /// What the lines came from, by id: standing records, tasks, exchanges'
-    /// turns.
-    pub facts: Vec<String>,
+    /// What the lines came from, by id: tasks, exchanges' turns.
     pub tasks: Vec<String>,
     pub exchanges: Vec<String>,
 }
@@ -115,8 +105,6 @@ pub struct Sources<'a> {
     /// What it is about: a thread's goal, a task's objective, a category's
     /// description.
     pub about: &'a str,
-    /// The live standing records of the thing's scope, oldest first.
-    pub facts: Vec<&'a StandingRecord>,
     /// Its open tasks.
     pub tasks: Vec<&'a TaskRecord>,
     pub guidance: Option<&'a str>,
@@ -152,12 +140,6 @@ pub fn compose(src: Sources<'_>) -> Card {
     if !src.about.trim().is_empty() {
         lines.push(cut(src.about, LINE_CHARS));
     }
-    lines.extend(some(
-        &src.facts,
-        FACTS,
-        |r| format!("Fact: {}", cut(&r.text, LINE_CHARS)),
-        "facts",
-    ));
     lines.extend(some(
         &src.tasks,
         TASKS,
@@ -199,7 +181,6 @@ pub fn compose(src: Sources<'_>) -> Card {
             e.thing
         ),
         lines,
-        facts: src.facts.iter().map(|r| r.id.clone()).collect(),
         tasks: src.tasks.iter().map(|t| t.id.clone()).collect(),
         exchanges: src
             .said
@@ -263,8 +244,7 @@ fn said(store: &crate::store::Store, thing: &str, gate: &dyn Admits) -> anyhow::
 /// The card of `thing` (a key of `table`), as the stores hold it now and as
 /// `gate` admits it; none for a thing the table does not hold, or whose own
 /// record the gate refuses. Every part is admitted before it is read: its
-/// open tasks, its guidance, its facts (what is current is decided inside
-/// the admitted history), and its exchanges.
+/// open tasks, its guidance and its exchanges.
 pub fn card(
     core: &crate::rpc::Core,
     table: &Table,
@@ -281,7 +261,7 @@ pub fn card(
         Some(src) if gate.thing(src) => {}
         _ => return Ok(None),
     }
-    let (about, scope, mut mine) = what(entry, &tasks, &o);
+    let (about, mut mine) = what(entry, &tasks, &o);
     mine.retain(|t| gate.task(t));
     let guidance = CategoryId::parse(thing)
         .ok()
@@ -291,19 +271,9 @@ pub fn card(
                 .filter(|g| gate.guidance(g))
                 .map(|g| g.text.clone())
         });
-    // What is current is decided inside the history the gate admits: a
-    // record it refuses ends nothing the card shows.
-    let all = core.runner.standing.all(&core.store)?;
-    let admitted: Vec<StandingRecord> = all.iter().filter(|r| gate.fact(r)).cloned().collect();
-    let live = crate::standing::live(&admitted, None, theseus_protocol::now_unix_ms());
-    let facts = live
-        .into_iter()
-        .filter(|r| scope.contains(&r.scope))
-        .collect();
     Ok(Some(compose(Sources {
         entry,
         about: &about,
-        facts,
         tasks: mine,
         guidance: guidance.as_deref(),
         said: said(&core.store, thing, gate)?,
@@ -335,7 +305,6 @@ pub fn item_card(
     let c = compose(Sources {
         entry: &entry,
         about: "",
-        facts: Vec::new(),
         tasks: Vec::new(),
         guidance: None,
         said,
@@ -343,26 +312,17 @@ pub fn item_card(
     Ok(Some((c, newest)))
 }
 
-/// What `entry` is about, the scopes its facts are in, and its open tasks.
-fn what<'a>(
-    entry: &Entry,
-    tasks: &'a [TaskRecord],
-    o: &Ontology,
-) -> (String, Vec<StandingScope>, Vec<&'a TaskRecord>) {
+/// What `entry` is about, and its open tasks.
+fn what<'a>(entry: &Entry, tasks: &'a [TaskRecord], o: &Ontology) -> (String, Vec<&'a TaskRecord>) {
     let thing = entry.thing.as_str();
     let open = tasks.iter().filter(|t| !t.state.is_closed());
     match entry.kind {
         Kind::Task => {
             let id = thing.strip_prefix("task:").unwrap_or(thing);
             let task = tasks.iter().find(|t| t.id == id);
-            let scope = task
-                .and_then(|t| t.session.clone())
-                .map(StandingScope::Session)
-                .into_iter()
-                .collect();
             let mine = open.filter(|t| t.parent.as_deref() == Some(id)).collect();
             let about = task.map(|t| t.objective.clone()).unwrap_or_default();
-            (about, scope, mine)
+            (about, mine)
         }
         Kind::Topic => {
             let id = CategoryId::parse(thing).ok();
@@ -374,9 +334,9 @@ fn what<'a>(
                 .and_then(|id| o.category(id))
                 .map(|c| c.description.clone())
                 .unwrap_or_default();
-            (about, Vec::new(), mine)
+            (about, mine)
         }
-        Kind::Item => (String::new(), Vec::new(), Vec::new()),
+        Kind::Item => (String::new(), Vec::new()),
     }
 }
 
@@ -399,19 +359,6 @@ mod tests {
             kind: Kind::Topic,
             title: "Ledger".into(),
             live: true,
-        }
-    }
-
-    fn fact(n: u32) -> StandingRecord {
-        StandingRecord {
-            id: format!("std_{n}"),
-            kind: theseus_protocol::StandingKind::Fact,
-            text: format!("fact number {n}"),
-            scope: StandingScope::Everywhere,
-            since_ms: u64::from(n),
-            until_ms: None,
-            source: "cli".into(),
-            ends: None,
         }
     }
 
@@ -446,17 +393,15 @@ mod tests {
     }
 
     /// KEY: a card holds its title, and under it at most 12 lines: what it
-    /// is, facts and tasks cut with a count of the rest, the guidance, and
+    /// is, tasks cut with a count of the rest, the guidance, and
     /// the newest three exchanges, newest first.
     #[test]
     fn a_card_is_its_title_and_at_most_twelve_lines_and_says_what_it_cut() {
         let e = entry();
-        let facts: Vec<StandingRecord> = (1..=7).map(fact).collect();
         let tasks: Vec<TaskRecord> = (1..=3).map(task).collect();
         let c = compose(Sources {
             entry: &e,
             about: "the books of the lantern shop",
-            facts: facts.iter().collect(),
             tasks: tasks.iter().collect(),
             guidance: Some("Prefer the ledger's own words."),
             said: (1..=5).rev().map(said).collect(),
@@ -464,17 +409,15 @@ mod tests {
         assert_eq!(c.title, "Topic: Ledger (topic:ledger)");
         assert!(c.lines.len() <= LINES, "{:#?}", c.lines);
         assert_eq!(c.lines[0], "the books of the lantern shop");
-        assert_eq!(c.lines[4], "Fact: fact number 4");
-        assert_eq!(c.lines[5], "… and 3 more facts");
-        assert_eq!(c.lines[7], "… and 2 more open tasks");
-        assert_eq!(c.lines[8], "Guidance: Prefer the ledger's own words.");
+        assert_eq!(c.lines[2], "… and 2 more open tasks");
+        assert_eq!(c.lines[3], "Guidance: Prefer the ledger's own words.");
         assert!(
-            c.lines[9].ends_with(": \"words of exchange 5\""),
+            c.lines[4].ends_with(": \"words of exchange 5\""),
             "{}",
-            c.lines[9]
+            c.lines[4]
         );
         assert_eq!(c.exchanges, ["turn_5", "turn_4", "turn_3"]);
-        assert_eq!(c.lines.len(), 12);
+        assert_eq!(c.lines.len(), 7);
     }
 
     /// A card of a thing with nothing yet is its title alone, and a closed
@@ -486,7 +429,6 @@ mod tests {
         let c = compose(Sources {
             entry: &e,
             about: " ",
-            facts: Vec::new(),
             tasks: Vec::new(),
             guidance: None,
             said: Vec::new(),

@@ -138,7 +138,6 @@ pub(super) async fn run_on(
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

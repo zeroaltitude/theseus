@@ -65,6 +65,34 @@ fn another_starts_beside_it_only_with_memory_for_all_of_them() {
     assert_eq!(t.line_up("a", None).start(), Ok(()));
 }
 
+/// Jobs that are no compiles can hold the memory all jobs may have (build 313): the first compile waits for room among
+/// them and says for what, but not for ever, and a bound too small for a heavy compile asks for half of itself. Beside
+/// another compile the room for all of them is asked for, as ever.
+#[tokio::test(start_paused = true)]
+async fn the_first_waits_for_room_among_the_other_jobs_and_not_for_ever() {
+    let t = small();
+    t.set_group(HEAVY_GB - 1, 98);
+    let a = t.line_up("a", None);
+    assert_eq!(a.start(), Err(HELD.into()));
+    t.set_group(HEAVY_GB, 98);
+    assert_eq!(a.start(), Ok(()));
+    drop(a);
+
+    t.set_group(0, 98);
+    let b = t.line_up("b", None);
+    assert_eq!(b.start(), Err(HELD.into()));
+    tokio::time::advance(FOR_ROOM).await;
+    assert_eq!(b.start(), Ok(()), "the memory may be held for good");
+    drop(b);
+
+    t.set_group(5, 10);
+    assert_eq!(
+        t.line_up("c", None).start(),
+        Ok(()),
+        "half of a small bound"
+    );
+}
+
 #[test]
 fn the_owners_build_waits_for_nobody_and_the_loops_waits_for_it() {
     let t = small();

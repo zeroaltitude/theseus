@@ -23,17 +23,6 @@ export function projectParams(title: string, objective: string, acceptance: stri
 export const projectWords = (title: string, acceptance: number): string =>
   `Theseus records a project called “${title.trim()}” with ${plural(acceptance, 'line')} saying what done looks like. It also sets up the project’s weekly review: once a week Theseus writes from its records what moved, what did not and what comes next, and posts it to you. No model is asked, so it costs nothing. The review can be paused or deleted on the Operations timeline.`
 
-/** The standing rule's kind and scope, in words a person chooses between. */
-export const KINDS = [['order', 'An order: always do, or never do'], ['preference', 'A preference: how I like things'], ['fact', 'A fact: something true that matters']] as const
-
-export const standingWords = (kind: string, text: string, everywhere: boolean): string =>
-  `Theseus will carry this ${kind} into ${everywhere ? 'every conversation' : 'every conversation on this page’s surface'} until you revoke it:\n\n“${text.trim()}”\n\nIt changes how Theseus behaves from the next turn.`
-
-export const keepWords = (text: string): string => `Keep this as a standing rule, so Theseus carries it into every turn of its persona until you revoke it?\n\n“${text}”`
-
-/** The three answers `standing.answer` takes, in words. */
-export const ANSWERS = [['keep', 'Keep it where it applies'], ['everywhere', 'Keep it everywhere'], ['not', 'Do not keep it']] as const
-
 export const restartWords = (s: Pick<McpServerStatus, 'name' | 'state' | 'calls'>): string =>
   `Theseus stops the tool server “${s.name}” (it is ${s.state}) and starts it again. A call to it that is running right now is cut off; its tools come back when it is up.`
 

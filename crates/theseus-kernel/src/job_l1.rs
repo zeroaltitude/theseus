@@ -79,6 +79,22 @@ pub fn self_test(l1: &L1) -> Value {
     detail
 }
 
+/// Where the unit keeps all jobs in a group, a cgroup of the job's own there,
+/// which its init enters before it runs a thing; one that cannot be made is said.
+fn own_group<'a>(
+    args: &'a WrapperArgs,
+    detail: &mut Value,
+) -> Option<(crate::cgroup::Job, &'a crate::cgroup::Jobs)> {
+    let jobs = args.cgroup.as_ref()?;
+    match crate::cgroup::Job::of_sandbox(jobs, &args.correlation_id)? {
+        Ok(job) => Some((job, jobs)),
+        Err(e) => {
+            detail["group_error"] = json!(e.to_string());
+            None
+        }
+    }
+}
+
 /// Runs `args`' command in L1, with its output on `stdout` and `stderr`,
 /// until it exits or its deadline kills the whole job. Its outcome and the
 /// completion's note; `detail` gets `sandbox` (how it started), and
@@ -116,8 +132,10 @@ pub(crate) fn run(
         (Reap::Descendants, Some(u)) => Some(unsafe { libc::umask(u) }),
         _ => None,
     };
+    let group = own_group(args, detail);
+    let mut outside = None;
     let start = || {
-        theseus_sandbox::spawn(
+        theseus_sandbox::spawn_placed(
             &spec,
             &Init::default(),
             Stdio {
@@ -125,6 +143,7 @@ pub(crate) fn run(
                 stdout,
                 stderr,
             },
+            |init| outside = group.as_ref().and_then(|(job, _)| job.take(init).err()),
         )
     };
     // A thread that waits for the init itself (the daemon's own probe, not a
@@ -135,6 +154,9 @@ pub(crate) fn run(
         Reap::Command => children::spawn(Kind::Owned, start, |c| Some(c.id())),
         Reap::Descendants => start(),
     };
+    if let Some(e) = outside {
+        detail["group_error"] = json!(e.to_string());
+    }
     if let Some(u) = old {
         unsafe { libc::umask(u) };
     }
@@ -142,6 +164,10 @@ pub(crate) fn run(
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {
+            if let Some((job, jobs)) = &group {
+                crate::job::note_oom(job, jobs, detail);
+                job.remove();
+            }
             sandbox["error"] = json!({"stage": e.stage, "error": e.error});
             detail["sandbox"] = sandbox;
             return (
@@ -174,6 +200,10 @@ pub(crate) fn run(
     let (exit, end) = wait(&mut child, reap, patience);
     // The job has ended, its whole tree with it (a stop included).
     egress::stop(proxy, &allow, detail);
+    if let Some((job, jobs)) = &group {
+        crate::job::note_oom(job, jobs, detail);
+        job.remove();
+    }
     // An init a stop could not reap (a process of its namespace in `D`):
     // its handle would wait for it, and the verdict would never be written.
     // It is reparented to the daemon, which reaps it once it ends.

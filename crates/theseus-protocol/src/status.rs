@@ -786,6 +786,9 @@ pub struct KernelStatus {
     pub admission_ceiling: u32,
     /// Executions holding a turn right now.
     pub turns_held: u32,
+    /// Tool calls that go on behind their turn, in the daemon's own process: a restart cuts each of them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub calls_behind: u64,
     /// Counts by state: queued, running, waiting, blocked, cancelled, failed, budget_exhausted, complete.
     #[serde(default)]
     pub executions_by_state: std::collections::BTreeMap<String, u64>,

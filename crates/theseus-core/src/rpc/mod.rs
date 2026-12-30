@@ -64,6 +64,7 @@ mod memory;
 mod methods;
 mod modes;
 pub(crate) mod own_file;
+mod own_words;
 mod owner_input;
 mod owner_press;
 mod owner_proof;
@@ -75,9 +76,7 @@ pub(crate) use methods::ledger_tags;
 pub(crate) use spend::AXES as SPEND_AXES;
 mod agenda;
 mod call_groups;
-mod capture;
 mod card;
-mod card_stale;
 mod defcon;
 mod digest;
 #[cfg(test)]
@@ -137,7 +136,6 @@ mod session_find;
 mod session_profile;
 mod sessions;
 mod standing;
-mod standing_proposals;
 mod stop_all;
 mod task_budget;
 mod task_history;
@@ -237,8 +235,6 @@ mod tests_session_find;
 mod tests_session_states;
 #[cfg(test)]
 mod tests_spend;
-#[cfg(test)]
-mod tests_standing_proposals;
 #[cfg(test)]
 mod tests_stop_all;
 #[cfg(test)]
@@ -341,8 +337,7 @@ pub struct Core {
     pub conns: Arc<crate::conns::Connections>,
     /// The spool's last sweep since the daemon started (theseus-2ij).
     last_sweep: std::sync::Mutex<Option<theseus_protocol::SpoolSweep>>,
-    /// Every owner-card proposal write is serialised here (theseus-kxb8d), as
-    /// `standing::Board` serialises the records' board with its own `writes`.
+    /// Every owner-card proposal write is serialised here (theseus-kxb8d).
     /// Taken by `Core::card_frame` and nowhere else.
     pub(crate) card_writes: std::sync::Mutex<()>,
     /// Serializes the complete persona read/check/file/metadata transaction.
@@ -846,9 +841,13 @@ impl Core {
         let startup = kernel
             .startup(
                 Some(&spool),
-                &crate::aws::hands::overdue::Evidence(&WrapperEvidence {
-                    spool: spool.clone(),
-                }),
+                &crate::toolrun::behind::Evidence {
+                    of: &crate::aws::hands::overdue::Evidence(&WrapperEvidence {
+                        spool: spool.clone(),
+                    }),
+                    store: &store,
+                    board: None,
+                },
             )
             .context("kernel startup")?;
         startup_log.record(
@@ -1000,7 +999,7 @@ impl Core {
             place_rule: Default::default(),
             // Built after serving, by one META scan (theseus-8kk.1).
             ontology: Default::default(),
-            standing: Default::default(),
+            own_words: Default::default(),
             persona: Default::default(),
             threads: Default::default(),
             run_compiles: Default::default(),

@@ -3,8 +3,8 @@
 //!
 //! Knowing the owner today is similarity recall over the imported archive:
 //! nothing about him is sure to be in context, and nothing curates what is
-//! still true. The card is standing's `fact` and `preference` records
-//! (theseus-a7vi); this fills it from evidence, one question at a time.
+//! still true. What he keeps is a line of his own instruction file
+//! (`rpc/card.rs`); this proposes it from evidence, one question at a time.
 //!
 //! - **The job** (`run.rs`; `theseus card propose`, and nightly at most every
 //!   `[card] every_days` until the owner says done, `tender.rs`) reads the
@@ -14,27 +14,25 @@
 //!   were mostly seen already, and asks `[card] profile` (Haiku) to state
 //!   each as one short fact or preference through one tool (`ask.rs`), citing
 //!   the episodes it rests on. A statement citing none of its cluster's
-//!   episodes, copying a line, or repeating a live standing record or an
+//!   episodes, copying a line, or repeating a line of that file or an
 //!   answered proposal is dropped.
 //! - **The live pass** (`live.rs`, theseus-6f8t0): nightly, for as long as
 //!   `[card] observe` is on and whether or not the card is done, the open
 //!   observations (`card.obs.<id>`, kept by the exchange-end observer) become
-//!   at most `live_per_night` questions: Stale (a record they contradict: keep,
-//!   edit or end it, `rpc/card_stale.rs`), Add, and Pattern (the same
+//!   at most `live_per_night` questions: Add, and Pattern (the same
 //!   preference or decision in `pattern_sessions` conversations). Only the
-//!   owner's answer keeps, edits or ends a record.
+//!   owner's answer keeps or edits a line.
 //! - **Whatever its label.** A `partner-confidential` episode is read as any other (anything goes, 2026-11-22), and only
-//!   the judge is not asked about it (`run.rs`). Outside text is never evidence. The card is private
-//!   (standing's privacy rule shows a shared place that its preferences and facts are withheld, never their text).
+//!   the judge is not asked about it (`run.rs`). Outside text is never evidence. The card is private.
 //! - **Budgeted.** Every call reserves its worst case first, on the day's
 //!   `[card] day_usd` and the daemon's day ceiling; a call that would pass
 //!   either is not made (`stopped: budget`), and the cost is a `card.proposed`
 //!   row, a spend kind.
 //! - **Each proposal is a question** (`theseus_protocol::card`): "Add to
-//!   your card: '…' (from 14 sources)? [Keep] [Edit] [Not this]", a META
+//!   your own instruction file: '…' (from 14 sources)? [Keep] [Edit] [Not this]", a META
 //!   record `card.proposal.<id>`, answered by `card.answer`. Keep (or Edit,
-//!   the owner's words) writes the standing record through `standing.add`
-//!   with `source` `card:<id>`; Not this is remembered, so the sources are
+//!   the owner's words) writes that line there and accepts the file, once
+//!   the question has shown him the line; Not this is remembered, so the sources are
 //!   never proposed again; a question nobody answers in `[card] ask_days`
 //!   expires to Not this (`answer.rs`, applied when the card is read or the
 //!   job runs: no timer). At most `[card] max_open` wait at once.
@@ -62,8 +60,8 @@
 //!   the guarantee; the tool is the reach.
 //!
 //! Nothing here is added to the card without the owner's answer, and nothing
-//! enters a turn's cached prefix: the job is off every turn, and the standing
-//! block's cached prefix changes only when the owner keeps one.
+//! enters a turn's cached prefix: the job is off every turn, and the
+//! instruction file's part of it changes only when the owner keeps a line.
 
 pub mod answer;
 pub mod ask;
@@ -77,6 +75,7 @@ pub mod run;
 pub mod state;
 pub mod tender;
 pub mod tool;
+pub mod words;
 pub mod write;
 
 #[cfg(test)]

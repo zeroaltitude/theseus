@@ -151,7 +151,6 @@ pub(crate) async fn turn(core: &Arc<Core>, sid: &str, input: &str) {
             arrived: None,
             reply_to: None,
             answer_at: None,
-            surface: None,
         })
         .await
         .unwrap();

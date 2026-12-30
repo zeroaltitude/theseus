@@ -69,6 +69,17 @@ pub struct Cut {
     pub stderr: bool,
 }
 
+/// Why a run that did not succeed is no answer of the command's when the kernel
+/// killed processes of it for memory (`cgroup::out_of_memory`).
+fn cut_for_memory(detail: &serde_json::Value, code: Option<i32>) -> Option<String> {
+    if let Some(why) = detail["group_error"].as_str() {
+        tracing::warn!(why, "a check of the daemon's own ran outside the group of all jobs: its memory had no bound");
+    }
+    let killed = detail["oom_kills"].as_u64().filter(|_| code != Some(0))?;
+    let max = detail["jobs_memory_max"].as_u64();
+    Some(crate::cgroup::out_of_memory(killed, max))
+}
+
 /// `run_in` with `env` as the command's whole environment (a self build's, whose view names its own `PATH` and
 /// `HOME`: issue 45's count, bounded by the clock where a build is bounded by its silence), and which of its streams
 /// were cut at `max_bytes`.
@@ -92,7 +103,7 @@ pub fn run_with(
         redact: vec![],
         output_max_bytes: 0,
         sandbox: None,
-        cgroup: None,
+        cgroup: crate::cgroup::ready_jobs().cloned(),
         mask: None,
     };
     let (out, err) = match (pipe(), pipe()) {
@@ -122,13 +133,13 @@ pub fn run_with(
     );
     let [(stdout, out_cut), (stderr, err_cut)] = readers.map(|h| h.join().unwrap_or_default());
     let code = detail["exit_code"].as_i64().map(|c| c as i32);
-    let failed = match (&outcome, code) {
+    let failed = cut_for_memory(&detail, code).or_else(|| match (&outcome, code) {
         // A non-zero exit is the command's answer, not a failure to run it.
         (Outcome::Succeeded, _) | (_, Some(_)) if detail.pointer("/sandbox/error").is_none() => {
             None
         }
         _ => Some(note),
-    };
+    });
     let run = ProbeRun {
         code,
         stdout,
@@ -219,7 +230,7 @@ pub fn run_logged(
         redact: vec![],
         output_max_bytes: 0,
         sandbox: None,
-        cgroup: None,
+        cgroup: crate::cgroup::ready_jobs().cloned(),
         mask: None,
     };
     let err = match log.try_clone() {
@@ -264,11 +275,11 @@ pub fn run_logged(
     patience.note(&mut detail);
     let code = detail["exit_code"].as_i64().map(|c| c as i32);
     let timed_out = detail["timed_out"].as_bool().unwrap_or(false);
-    let failed = match (&outcome, code) {
+    let failed = cut_for_memory(&detail, code).or_else(|| match (&outcome, code) {
         (Outcome::Succeeded, _) => None,
         (_, Some(_)) if !timed_out && detail.pointer("/sandbox/error").is_none() => None,
         _ => Some(note),
-    };
+    });
     Logged {
         code,
         timed_out,

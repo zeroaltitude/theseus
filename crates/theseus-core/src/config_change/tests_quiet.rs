@@ -109,7 +109,6 @@ async fn continue_turn(r: &Rig, sid: &str) {
         .runner
         .run(crate::turn::TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: None,
             target,

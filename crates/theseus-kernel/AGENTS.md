@@ -51,6 +51,9 @@ Key modules: `kernel.rs`, `tx.rs`, `locks.rs`, `job.rs`, `cgroup.rs`, `children.
   refusals go in the completion. A stop: SIGTERM to each process in it, the grace, then `pids.max` 0 and SIGKILL to
   each until `cgroup.events` says `populated 0` (a threaded cgroup has no `cgroup.kill`), then what is left of the
   tree. The wrapper removes it at its end; the next daemon's `ready` removes one left empty.
+  In a unit with `DelegateSubgroup=` (build 313) all jobs, L1's too, are below `<unit>/jobs` (`ready_group`) with one
+  `memory.max` for all of them; a job's cgroup there is not threaded. The kernel kills within it alone: `oom_kills`,
+  whose words are `out_of_memory`, and a self build cut so has no answer (`machine_run`), never a red one.
 - `cancels.rs`: a cancel's steps on one action (`cancel_acknowledged`, then `cancel_verified`, `_unsupported`, or
   `_uncertain`), each settle with its `Verdict` (ACTION schema 3).
   `job_l1.rs` (M4 17b): the wrapper's L1 path, when `WrapperArgs.sandbox` is set: the command below

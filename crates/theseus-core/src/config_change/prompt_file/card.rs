@@ -34,32 +34,52 @@ pub struct Facts<'a> {
     pub preface: Option<&'a str>,
     /// An undo's number; none for a change.
     pub undoing: Option<u32>,
+    /// It is the owner's own instruction file.
+    pub own: bool,
 }
 
 /// The card, and whether the changed lines are on it whole.
 pub fn question(f: &Facts<'_>) -> (String, bool) {
     let (path, _) = shown::escape_line(f.path);
+    let which = match f.own {
+        true => "your own instruction file",
+        false => "the prompt file",
+    };
     let mut head = match f.undoing {
-        Some(n) => format!("Undo change #{n}: put back the prompt file {path}?\n"),
-        None => format!("Change the prompt file {path}?\n"),
+        Some(n) => format!("Undo change #{n}: put back {which} {path}?\n"),
+        None => format!("Change {which} {path}?\n"),
     };
     if let Some(p) = f.preface {
         head.push_str(p);
     }
-    head.push_str(&format!("It is Theseus's {}.", f.who));
+    match f.own {
+        true => head.push_str(
+            "It holds your rules for every place: it goes into every conversation, task and \
+             persona.",
+        ),
+        false => head.push_str(&format!("It is Theseus's {}.", f.who)),
+    }
     if f.public {
         head.push_str(" A shared place carries it too (it is marked public).");
     }
+    let before = match f.own && f.before.bytes == 0 {
+        true => "nothing in it".to_string(),
+        false => f.before.words(),
+    };
     head.push_str(&format!(
-        "\nBefore: {}\nAfter: {}\n{}, {}.\n",
-        f.before.words(),
+        "\nBefore: {before}\nAfter: {}\n{}, {}.\n",
         f.after.words(),
         crate::narrative::count(f.diff.added as u64, "line added", "lines added"),
         crate::narrative::count(f.diff.removed as u64, "line removed", "lines removed"),
     ));
     let tail = tail(f);
     let room = CARD_CHARS.saturating_sub(head.chars().count() + tail.chars().count() + 100);
-    match f.diff.block(room) {
+    // An instruction file often has code blocks of its own.
+    let block = match f.own {
+        true => f.diff.fenced(room),
+        false => f.diff.block(room),
+    };
+    match block {
         Some(block) => (
             format!(
                 "{head}The changed lines, whole (unseen characters are written \\u{{..}}; a \
@@ -70,7 +90,8 @@ pub fn question(f: &Facts<'_>) -> (String, bool) {
         None => (
             format!(
                 "{head}These changes are too long to show on a card whole, so this is a summary \
-                 and not the text. They are in {}.\n{tail}",
+                 and not the text. They are in {}. Details on this card in Discord has the whole \
+                 text.\n{tail}",
                 f.diff.places()
             ),
             false,

@@ -93,8 +93,8 @@ in_reply_to?: string,
 via?: string, 
 /**
  * A finer name for the surface than the connection's (theseus-slvl.4):
- * the Discord binding says `voice` for a spoken turn, which the records
- * scoped to the `voice` surface hold on. The core reads it from a Discord
+ * the Discord binding says `voice` for a spoken turn, and
+ * the mark of the owner's own message names it. The core reads it from a Discord
  * connection alone; any other value, or any other connection, is the
  * connection's own surface.
  */
@@ -112,4 +112,11 @@ route_at_ms?: number,
  * check reads the share used (theseus-2uy56). Kept in memory for the
  * session until it passes. Absent: no deadline, as before.
  */
-deadline_secs?: number, };
+deadline_secs?: number, 
+/**
+ * The surface's own ids of the messages this input is made of, oldest
+ * first (a Discord message's id): each is marked as taken in with the
+ * input's node, so a message read again from the surface after a restart
+ * never runs twice. Read from the Discord binding alone.
+ */
+messages?: Array<string>, };

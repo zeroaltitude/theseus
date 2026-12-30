@@ -229,6 +229,17 @@ fn observer(
     })
 }
 
+/// A test's plant, in a debug build: a store whose pages are cold. The seed
+/// takes as long as the file `THESEUS_TEST_HOLD_SEED` names is there.
+fn planted_slow_seed() {
+    #[cfg(debug_assertions)]
+    if let Some(held) = std::env::var_os("THESEUS_TEST_HOLD_SEED") {
+        while std::path::Path::new(&held).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+}
+
 /// The push (design `stage2` §2.7): the board, the seed, and the feed that
 /// `session.wait` parks on.
 pub struct Push {
@@ -326,21 +337,14 @@ impl Push {
         self.seed
             .get_or_try_init(|| async {
                 let t = Instant::now();
-                if self.applier.lock().unwrap().is_none() {
-                    let (tx, rx) = mpsc::unbounded_channel::<Option<Frame>>();
-                    let o = observer(tx.clone(), core.runner.defcon.wake.clone());
-                    if !core.kernel.observe(o.clone()) || !core.store.observe(o) {
-                        anyhow::bail!("the kernel's observer is installed already");
-                    }
-                    *self.applier.lock().unwrap() = Some(tx);
-                    *self.seed_rx.lock().unwrap() = Some(rx);
-                }
+                self.observe(core)?;
                 #[cfg(test)]
                 if self.fail_seed.swap(false, Ordering::SeqCst) {
                     anyhow::bail!("seed read failed (test)");
                 }
                 let c = core.clone();
                 let (board, work) = tokio::task::spawn_blocking(move || {
+                    planted_slow_seed();
                     let _ran = c
                         .resident
                         .activity()
@@ -394,6 +398,39 @@ impl Push {
             })
             .await
             .map(|_| ())
+    }
+
+    /// The observer, installed once: every frame from now on is in the seed,
+    /// or queues for it and is applied when the board stands.
+    fn observe(&self, core: &Arc<Core>) -> anyhow::Result<()> {
+        let mut applier = self.applier.lock().unwrap();
+        if applier.is_none() {
+            let (tx, rx) = mpsc::unbounded_channel::<Option<Frame>>();
+            let o = observer(tx.clone(), core.runner.defcon.wake.clone());
+            if !core.kernel.observe(o.clone()) || !core.store.observe(o) {
+                anyhow::bail!("the kernel's observer is installed already");
+            }
+            *self.seed_rx.lock().unwrap() = Some(rx);
+            *applier = Some(tx);
+        }
+        Ok(())
+    }
+
+    /// Seed the board behind the caller, who does not wait: what is committed
+    /// from now on is on the board when it stands. On a store whose
+    /// pages are not in memory a seed reads for many seconds, and hearing a
+    /// person must not wait for that (build 313). The handle says how it
+    /// ended, for one who would wait a moment after all.
+    pub fn ensure_behind(&self, core: &Arc<Core>) -> anyhow::Result<tokio::task::JoinHandle<bool>> {
+        self.observe(core)?;
+        let core = core.clone();
+        Ok(tokio::spawn(async move {
+            let r = core.push.ensure(&core).await;
+            if let Err(e) = &r {
+                tracing::warn!(error = %format!("{e:#}"), "push: the board was not seeded");
+            }
+            r.is_ok()
+        }))
     }
 
     /// The forecast of each task open on the work board, once the finished

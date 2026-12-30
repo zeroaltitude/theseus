@@ -125,7 +125,8 @@ impl Place {
         // What the running turn says from here on answers this message.
         let _ = self.lane.send(LaneMsg::Anchor(m.message.get()));
         let mut params = steer_params(&self.session_id, &m);
-        let pending: Vec<Pending> = m.files.into_iter().collect();
+        let (mut receipt, pending) = (m.receipt, m.files.into_iter().collect::<Vec<Pending>>());
+        params.messages = receipt.send().into_iter().collect();
         self.steering.out += 1;
         let stops = self.steering.stops;
         let (rpc, tx) = (self.shared.rpc.clone(), self.tx.clone());
@@ -137,6 +138,7 @@ impl Place {
                 .call::<_, TurnSubmitResult>(theseus_protocol::method::TURN_SUBMIT, params)
                 .await
                 .map(|_| ());
+            drop(receipt);
             let _ = tx.send(PlaceMsg::Steered(r, stops));
         });
     }

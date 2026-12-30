@@ -152,6 +152,27 @@ impl Shared {
             .map_err(|e| e.message)
     }
 
+    /// An interaction of `/project` or `/extensions`,
+    /// or a Revoke button of the second: true when it was one, and answered. One
+    /// call from `on_interaction`, which clippy holds to its complexity.
+    pub(super) async fn revokable_interaction(
+        self: &std::sync::Arc<Self>,
+        i: &Interaction,
+        tx: &mpsc::UnboundedSender<PlaceMsg>,
+        who: &str,
+        discord: Option<DiscordOrigin>,
+    ) -> bool {
+        // `/project trust|untrust|trusted` (theseus-me9fc).
+        self.project_trust_interaction(i, who, discord.clone()).await
+            || self.extensions_interaction(i, tx, who, discord).await
+            // The future's commands, buttons and modals (theseus-j90w2).
+            || self.horizon_interaction(i, who).await
+            // The keep card's form, in the owner's direct messages (issue 29).
+            || self.keep_form_interaction(i, who).await
+            // The edit of a task or a project, submitted (issue 157).
+            || self.plan_submitted(i, who).await
+    }
+
     /// An interaction of `/extensions` or its Revoke button, or of `/why`:
     /// true when it was one, and answered.
     pub(super) async fn extensions_interaction(

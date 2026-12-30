@@ -13,16 +13,16 @@ use crate::scrub::Cuts;
 
 // ------------------------------------------------------------------ what is asked
 
-/// The three parts are askable, in the look's order, and none is part of "everything".
+/// The two parts are askable, in the look's order, and none is part of "everything".
 #[test]
-fn person_standing_and_sessions_are_askable_and_not_in_the_default() {
-    for part in ["person", "standing", "sessions"] {
+fn person_and_sessions_are_askable_and_not_in_the_default() {
+    for part in ["person", "sessions"] {
         assert!(!PARTS.contains(&part), "{part}");
         assert_eq!(parts_of(&json!({"what": [part]})).unwrap(), [part]);
     }
     assert_eq!(
-        parts_of(&json!({"what": ["sessions", "log", "person", "build", "standing"]})).unwrap(),
-        ["build", "person", "standing", "sessions", "log"]
+        parts_of(&json!({"what": ["sessions", "log", "person", "build"]})).unwrap(),
+        ["build", "person", "sessions", "log"]
     );
     assert_eq!(parts_of(&json!({})).unwrap(), PARTS.to_vec());
 }
@@ -61,7 +61,7 @@ fn the_persons_ask_is_checked() {
     assert!(ask_of(&json!({"what": ["sessions"], "before": 5})).is_ok());
     for bad in [
         json!({"before": 5}),
-        json!({"what": ["standing"], "before": 5}),
+        json!({"what": ["health"], "before": 5}),
     ] {
         assert!(ask_of(&bad).is_err(), "{bad}");
     }

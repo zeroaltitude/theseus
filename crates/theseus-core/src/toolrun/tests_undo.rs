@@ -212,7 +212,6 @@ impl Rig {
             .runner
             .run(TurnRequest {
                 prompt: None,
-                surface: None,
                 session: rec,
                 input: Some("Replace the notes.".into()),
                 target,

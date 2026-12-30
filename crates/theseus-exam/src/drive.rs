@@ -539,8 +539,7 @@ pub fn run_cell(plan: &Plan, exam: &Exam, m: &Manifest, item: &Item, arm: Arm, r
         // A cell opens a fresh session, unless the item names a past session
         // of its own to continue (`Item::resume`): this daemon has never
         // compiled that one, so its first turn rebuilds the context from the
-        // transcript, which is the cold resume the standing-acknowledgement
-        // needs in order to show itself at all (theseus-ectzg).
+        // transcript, which is a cold resume.
         let s = match item.resume.as_deref() {
             None => {
                 let info = c.call(

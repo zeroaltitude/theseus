@@ -883,15 +883,10 @@ enum Cmd {
         #[command(subcommand)]
         cmd: vault_keep_cmd::VaultCmd,
     },
-    /// The owner's standing orders, preferences and facts: kept in every prompt of
-    /// their scope until you revoke them. `standing` lists them; `standing add [--kind order|
-    /// preference|fact] [--scope everywhere|place:T|session:ID | --surface NAME] TEXT` and `standing revoke ID` are
-    /// yours alone (refused inside a job).
+    /// The history of your standing records: what each said, where it held and how it ended. They are retired: a rule for
+    /// every conversation is a line of your own instruction file (`theseus own-file`).
     #[command(hide = true)]
-    Standing {
-        #[command(subcommand)]
-        cmd: Option<standing_cmd::StandingCmd>,
-    },
+    Standing,
     /// DEFCON, the Theseus-wide alert (4 normal to 1 Locked; a notice only): the level, why, the open
     /// signals and the history; `defcon ack [SIGNAL]` and `defcon lock` are your presses, refused inside a job.
     #[command(hide = true)]
@@ -916,8 +911,8 @@ enum Cmd {
     /// The owner card, proposed from your imported history: `card` lists what
     /// waits as questions (Keep, Edit, Not this), what you kept and declined, and the spend;
     /// `card propose [--dry-run]` runs the job (under `[card] day_usd`); `card keep|edit|decline ID`
-    /// answers one (`--scope` says where a kept one holds); `card scope ID SCOPE` moves a kept
-    /// one's record; `card done` stops the nightly run. Nothing is added without your answer; the
+    /// answers one (a kept one is a line of your own instruction file; `--scope` says where it holds);
+    /// `card done` stops the nightly run. Nothing is added without your answer; the
     /// writes are yours alone (refused inside a job).
     #[command(hide = true)]
     Card {
@@ -1785,7 +1780,7 @@ async fn run(cli: Cli) -> Result<()> {
         Cmd::Extend { cmd } => extend::run(c, json, cmd).await,
         Cmd::SelfImprove { cmd } => self_cmd::run(c, json, cmd).await,
         Cmd::Persona { cmd } => persona_cmd::run(c, json, cmd.unwrap_or_default()).await,
-        Cmd::Standing { cmd } => standing_cmd::run(c, json, cmd.unwrap_or_default()).await,
+        Cmd::Standing => standing_cmd::run(c, json).await,
         Cmd::Grants { cmd } => grants_cmd::run(c, json, cmd).await,
         cmd @ (Cmd::Told { .. } | Cmd::Defcon { .. }) => owner_cmd(c, json, cmd).await,
         Cmd::WatchFor { cmd } => watch_cmd::go(c, json, cmd).await,

@@ -84,8 +84,20 @@ pub fn refused_here() -> Option<&'static str> {
 
 /// Starts `spec` in L1, with `init` as its pid 1. Returns once the command
 /// has been exec'd, or with the reason it could not be.
-#[expect(clippy::too_many_lines, reason = "shape budget: split it")]
 pub fn spawn(spec: &Spec, init: &Init, stdio: Stdio) -> Result<SandboxChild, SpawnError> {
+    spawn_placed(spec, init, stdio, |_| {})
+}
+
+/// `spawn`, with `place` given the init's pid while it waits for its release,
+/// before it runs a thing or has a child: a cgroup it is put in then holds the
+/// whole job, and nothing else of this process (theseus-kernel's jobs group).
+#[expect(clippy::too_many_lines, reason = "shape budget: split it")]
+pub fn spawn_placed(
+    spec: &Spec,
+    init: &Init,
+    stdio: Stdio,
+    place: impl FnOnce(libc::pid_t),
+) -> Result<SandboxChild, SpawnError> {
     if let Some(why) = spec.invalid() {
         return Err(fail("checking the job", why));
     }
@@ -189,6 +201,7 @@ pub fn spawn(spec: &Spec, init: &Init, stdio: Stdio) -> Result<SandboxChild, Spa
     // The child's ends.
     drop((sync_r, err_w, high));
 
+    place(pid);
     write_maps(pid).map_err(|e| fail("writing user namespace 1's maps", e))?;
     File::from(sync_w)
         .write_all(b"r")

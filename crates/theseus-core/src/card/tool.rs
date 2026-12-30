@@ -23,7 +23,7 @@
 //!   either; a turn that does not ask reads none.
 //! - **Private places only, by the gate, not by this tool.** It is no public tool, so a shared place is not
 //!   offered it (`places::offered`); the tool itself checks no place (the owner's rule of 2026-11-22, kept by D2 on
-//!   2026-12-08: nothing is refused by place, `capture::owner_alone` no longer gates this read). Where it is
+//!   2026-12-08: nothing is refused by place, `owner_words::owner_alone` no longer gates this read). Where it is
 //!   offered it reads, whoever else writes there; only a task's session reads none (below).
 //! - **His own conversation only, never a task's session.** A task's place is
 //!   its parent's, so the place checks pass one through; the day's block is

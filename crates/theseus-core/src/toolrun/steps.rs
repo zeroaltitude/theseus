@@ -29,6 +29,7 @@ use serde_json::{json, Value};
 use theseus_kernel::{ActionState, Completion, Outcome, Spool};
 use theseus_tools::JobSpec;
 
+use super::behind::NOT_STARTED;
 use super::job::{read_result_file, Job, Launched, Look};
 use super::{CallOutcome, ResultNode, ToolRuntime, TurnCtx};
 use crate::node::ResultStatus;
@@ -142,7 +143,12 @@ impl ToolRuntime {
                 Ok(start) => start,
                 Err(answered) => return Ok(answered),
             };
-            let mut launched = match self.launch(tc, job, spec, &waiting, bound).await? {
+            // What its program needs first (a secret, a key of AWS) gives way to a message.
+            let launch = Box::pin(self.launch(tc, job, spec, &waiting, bound));
+            let Some(launched) = self.before_a_message(tc, launch).await else {
+                return self.step_refused(tc, job, specs, i, (&before, &passed), NOT_STARTED);
+            };
+            let mut launched = match launched? {
                 Ok(l) => l,
                 Err(answered) => return Ok(answered),
             };
@@ -245,28 +251,9 @@ impl ToolRuntime {
         let held = self.hold(tc, id, &spec.argv).await?;
         Ok(Ok(match held {
             super::job::Held::Go(start) => start,
-            super::job::Held::Refused(why) if i == 0 => {
-                return self
-                    .settle_job_failure(tc, id, job.tool.name(), job.call, &why)
-                    .map(Err);
-            }
             super::job::Held::Refused(why) => {
-                let msg = format!(
-                    "{before}[{}]\n{why}\n[This step did not run.]{}",
-                    named(i, n, spec),
-                    not_run(specs, i + 1)
-                );
-                let mut rows = rows(specs, passed, i);
-                rows[i]["ran"] = json!(false);
                 return self
-                    .settle_failure_meta(
-                        tc,
-                        id,
-                        job.tool.name(),
-                        job.call,
-                        &msg,
-                        (json!({"error": msg, "steps": rows}), json!({"steps": rows})),
-                    )
+                    .step_refused(tc, job, specs, i, (before, passed), &why)
                     .map(Err);
             }
             super::job::Held::Stopped(a) if i == 0 => {
@@ -282,6 +269,31 @@ impl ToolRuntime {
                     .map(Err);
             }
         }))
+    }
+
+    /// The call's answer when step `i` is not to start: what the steps before it said, why, and the rest as not run.
+    fn step_refused(
+        &self,
+        tc: &TurnCtx<'_>,
+        job: &Job<'_>,
+        specs: &[JobSpec],
+        i: usize,
+        (before, passed): (&str, &[Value]),
+        why: &str,
+    ) -> Result<CallOutcome> {
+        let (n, id, tool) = (specs.len(), job.correlation_id, job.tool.name());
+        if i == 0 {
+            return self.settle_job_failure(tc, id, tool, job.call, why);
+        }
+        let msg = format!(
+            "{before}[{}]\n{why}\n[This step did not run.]{}",
+            named(i, n, &specs[i]),
+            not_run(specs, i + 1)
+        );
+        let mut rows = rows(specs, passed, i);
+        rows[i]["ran"] = json!(false);
+        let detail = (json!({"error": msg, "steps": rows}), json!({"steps": rows}));
+        self.settle_failure_meta(tc, id, tool, job.call, &msg, detail)
     }
 
     /// A look at a step that is not the last (7.1): one that exited 0 is

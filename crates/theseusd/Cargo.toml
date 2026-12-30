@@ -23,6 +23,8 @@ theseus-store.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 libc = "0.2"
+# A flag SIGINT and SIGTERM set, read once the runtime is gone (`ending::signalled`); tokio's signals are of the same registry.
+signal-hook = { version = "0.3", default-features = false }
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true

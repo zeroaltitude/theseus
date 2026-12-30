@@ -1,6 +1,6 @@
 //! The daemon's side of the ladder: the job at an exchange's end (its `did`
 //! line, then its place's fold step) in a place assembled as a view, where a
-//! place's latest `/new` is, the person's lines that made a standing record,
+//! place's latest `/new` is,
 //! and the build of a place's history ([`Core::ladder_build`]), with a dry
 //! run that counts and prices, and a cap.
 
@@ -20,15 +20,13 @@ use crate::judge::JudgeService;
 use crate::rpc::Core;
 use crate::view::Pos;
 
-/// The person's lines a standing record was made from (by the record's
-/// source), and those the judge's `classify` called a correction (the flag
+/// The person's lines the judge's `classify` called a correction (the flag
 /// its sink writes, [`super::corrected`]).
-pub struct Standing<'a> {
-    pub sources: Vec<String>,
+pub struct Corrections<'a> {
     pub store: &'a crate::store::Store,
 }
 
-impl Flags for Standing<'_> {
+impl Flags for Corrections<'_> {
     /// The message that opened `turn`, when the judge called it a correction.
     /// A flag that does not read is not a correction: the line is counted,
     /// never shown as more than it is.
@@ -38,9 +36,6 @@ impl Flags for Standing<'_> {
             .flatten()
             .and_then(|e| e.ask);
         ask.as_deref() == Some(node) && super::corrected(self.store, turn).unwrap_or(false)
-    }
-    fn standing(&self, node: &str) -> bool {
-        self.sources.iter().any(|s| s == node)
     }
 }
 
@@ -124,12 +119,8 @@ impl Core {
         Ok(())
     }
 
-    fn ladder_flags(&self) -> Standing<'_> {
-        let all = self.runner.standing.all(&self.store).unwrap_or_default();
-        Standing {
-            sources: all.iter().map(|r| r.source.clone()).collect(),
-            store: &self.store,
-        }
+    fn ladder_flags(&self) -> Corrections<'_> {
+        Corrections { store: &self.store }
     }
 
     /// The job at the end of exchange `turn`: only in a place whose requests

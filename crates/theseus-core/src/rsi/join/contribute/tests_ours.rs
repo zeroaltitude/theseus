@@ -191,7 +191,7 @@ async fn nothing_is_on_github_before_the_yes_and_exactly_the_card_after_it() {
         body.as_str(),
         at.as_str(),
         "Theseus <theseus@localhost>",
-        "Checked first: it holds no secret of yours",
+        "judged that it reveals nothing private about you, another person or an organization",
         "- Not merged: the gate was red on the merge with main. Main is as it was.",
         "(pull request #(its number)): Trim the sails before the wind.",
     ] {
@@ -939,6 +939,48 @@ async fn main_moved_in_the_last_moment_refuses_the_push() {
     assert!(p.r.rows("self.joined").is_empty());
 }
 
+/// One that was put up before Jev was asked, and whose branch is gone since, is not put up again before he has cleared it.
+#[tokio::test]
+async fn what_an_older_theseus_put_up_is_judged_before_it_goes_up_again() {
+    use crate::judge::private::{Said, Silent};
+    let p = own(|_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.agreed().await;
+    p.halted_at("lock").await;
+    let at = p.pull()["from"]
+        .as_str()
+        .unwrap()
+        .split_once(':')
+        .unwrap()
+        .1
+        .to_string();
+    git(
+        &p.r.f.upstream,
+        &["update-ref", "-d", &format!("refs/heads/{at}")],
+    );
+    p.hub.st().pulls.clear();
+    let core = &p.r.core;
+    super::book::Book::update(&core.store, |b| {
+        b.changes[0].pull = None;
+        assert_eq!(b.changes[0].send, Step::Done);
+    })
+    .unwrap();
+    core.store
+        .put_meta("self.contribute.judged", &json!({}))
+        .unwrap();
+    core.runner
+        .judge
+        .private_with(Some(Arc::new(|_| Err(Silent::Unreached))));
+    p.pass().await;
+    assert!(p.heads() == "main" && p.hub.st().pulls.is_empty());
+    assert!(p.r.rows("self.joined").is_empty());
+    core.runner
+        .judge
+        .private_with(Some(Arc::new(|_| Ok(Said::Clear))));
+    p.pass().await;
+    assert!(!p.hub.st().pulls.is_empty(), "it goes on once he has");
+}
+
 /// What holds the owner's own goes back to its builder before a review is paid for, with the kind and never the words;
 /// nothing is asked and nothing is sent.
 #[tokio::test]
@@ -959,7 +1001,7 @@ async fn a_private_word_goes_back_to_the_builder_before_the_review() {
     );
     let why = v[0]["reasons"][0].as_str().unwrap();
     assert!(
-        why.contains("your id, in the change's added lines"),
+        why.contains("in what is added to notes.txt") && why.contains("not the review of the code"),
         "{why}"
     );
     assert!(!why.contains(&OWNER.to_string()));

@@ -7,9 +7,11 @@
 //! spool, admission, budgets, the harness loop (`theseus-kernel` + `harness`).
 
 pub mod advancer;
+pub mod answered;
 pub mod approval;
 pub mod arrangement;
 pub mod ask;
+pub mod at_once;
 pub mod attach;
 pub mod aws;
 pub mod bench;
@@ -20,7 +22,6 @@ pub mod broker;
 pub mod bus;
 pub mod call_groups;
 pub mod cancel;
-pub mod capture;
 pub mod card;
 pub mod catalog;
 pub mod category_recall;
@@ -110,6 +111,7 @@ pub mod own_bench;
 pub mod owner_acts;
 pub mod owner_note;
 pub mod owner_proof;
+pub mod owner_words;
 mod pace;
 pub mod pacer;
 pub mod pack_names;
@@ -160,7 +162,6 @@ pub mod session;
 pub(crate) mod shelves;
 pub mod signing;
 pub mod standing;
-pub mod standing_proposals;
 mod started;
 pub mod startup;
 pub mod store;
@@ -170,6 +171,7 @@ pub mod sudo;
 pub mod surface;
 pub mod sweep;
 pub mod sweep_notice;
+pub mod taken;
 pub mod task;
 mod task_card;
 pub mod task_fan_out;
@@ -281,9 +283,13 @@ mod tests_arrangement_quote;
 #[cfg(test)]
 mod tests_ask;
 #[cfg(test)]
+mod tests_at_once;
+#[cfg(test)]
 mod tests_audit;
 #[cfg(test)]
 mod tests_backfill;
+#[cfg(test)]
+mod tests_behind;
 #[cfg(test)]
 mod tests_binding;
 #[cfg(test)]
@@ -297,11 +303,11 @@ mod tests_budget_loop;
 #[cfg(test)]
 mod tests_budgets;
 #[cfg(test)]
+mod tests_call;
+#[cfg(test)]
 mod tests_call_ids;
 #[cfg(test)]
 mod tests_cancel;
-#[cfg(test)]
-mod tests_capture;
 #[cfg(test)]
 mod tests_ceilings;
 #[cfg(test)]
@@ -609,6 +615,8 @@ mod tests_own_file_accept;
 #[cfg(test)]
 mod tests_own_file_start;
 #[cfg(test)]
+mod tests_own_words;
+#[cfg(test)]
 mod tests_owner_acts;
 #[cfg(test)]
 mod tests_owner_note;
@@ -791,7 +799,7 @@ mod tests_split;
 #[cfg(test)]
 mod tests_stack;
 #[cfg(test)]
-mod tests_standing;
+mod tests_standing_history;
 #[cfg(test)]
 mod tests_status_cache;
 #[cfg(test)]

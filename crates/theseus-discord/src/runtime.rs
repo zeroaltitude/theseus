@@ -52,13 +52,12 @@ use asked::asked_menu;
 use asked::parse_asked_pick;
 mod command_reply;
 pub(crate) mod keep_form;
-pub(crate) use ask::{again_buttons, buttons as ask_buttons, card_buttons};
+pub(crate) use ask::{again_buttons, buttons as ask_buttons, card_buttons, details_id};
 pub(crate) use asked::{asked_button, asked_controls};
 mod audience;
 mod board;
 pub(crate) use board::accept_buttons;
 pub(crate) mod aws_alerts;
-mod capture_card;
 pub(crate) mod card_question;
 pub(crate) mod consent;
 pub(crate) mod content;
@@ -74,7 +73,6 @@ mod plans;
 mod remind;
 pub(crate) mod sched;
 mod told;
-pub(crate) use capture_card::{buttons as capture_buttons, card_of as capture_card};
 pub(crate) use horizon::{answers_of as horizon_answers, buttons as horizon_buttons};
 pub(crate) use onto_card::{buttons as onto_buttons, write_of as onto_write};
 pub(crate) use plans::{told as plan_told, told_buttons as plan_buttons};
@@ -96,8 +94,8 @@ mod jev;
 mod live;
 mod live_board;
 mod made_places;
+mod missed;
 pub(crate) mod notify_channel;
-mod orders;
 mod place_in;
 pub(crate) mod presence;
 pub(crate) mod proposal_press;
@@ -135,6 +133,8 @@ mod steer;
 mod succession;
 pub(crate) mod task_channels;
 mod task_cmds;
+#[cfg(test)]
+pub(crate) use task_cmds::STILL_READING;
 mod task_react;
 mod tasks;
 pub(crate) mod threads;
@@ -436,6 +436,7 @@ async fn connect(
         task_posts: Default::default(),
         consents: Default::default(),
         bots: Default::default(),
+        missed: Default::default(),
     });
     // The lanes first: what the outbox holds for these places needs only
     // REST, so it goes out while the rest connects, or while the gateway is
@@ -580,9 +581,12 @@ async fn event_loop(
                 emoji::on_ready(shared, r.application.id);
                 default_forum::ready(shared);
                 calendar::ready(&mut calendar, shared, cfg, bindings, r.application.id.get());
+                // A new connection tells nothing of before it: that is read.
+                missed::ready(shared);
                 // Back: whatever waited goes now (the lanes back off alone).
                 shared.wake_lanes();
             }
+            // Discord has sent what this connection missed, as it came.
             Event::Resumed => {
                 board.state("ready", None);
                 shared.wake_lanes();
@@ -668,6 +672,8 @@ pub(crate) struct Shared {
     pub(crate) consents: consent::Records,
     /// The other bots each place hears, and their runs (issue 76).
     bots: bots::Bots,
+    /// Each channel's messages dealt with, and those written while away.
+    missed: missed::Missed,
 }
 
 #[derive(Default)]
@@ -764,6 +770,8 @@ impl Routes {
 
 enum PlaceMsg {
     Inbound(Inbound),
+    /// One person's messages from while Theseus was away: one turn (`missed.rs`).
+    Missed(Vec<Inbound>),
     Event(Box<CoreEvent>),
     SubmitDone(Result<(), CallError>),
     Steered(Result<(), CallError>, u32),
@@ -838,8 +846,6 @@ enum Control {
     /// What the last turn was shown, and why (theseus-ighf, `runtime/why.rs`).
     Why,
     Digest, // theseus-qkoi3, `runtime/digest.rs`
-    /// Revoke a standing record, as the presser (theseus-a7vi, `runtime/orders.rs`).
-    Unorder(String, Option<DiscordOrigin>),
     /// "halt self" (theseus-pw1q.2, `runtime/halt.rs`): why, and its author's ids.
     HaltSelf(Option<String>, Option<DiscordOrigin>),
     /// "resume self": its author's ids; the core counts only the owner's.
@@ -1146,6 +1152,7 @@ impl Shared {
             let _ = lane.send(LaneMsg::Channel(c.get()));
         }
         let renderer = self.renderer();
+        let began = channel.map(Id::get);
         let place = Place {
             shared: self.clone(),
             key,
@@ -1182,6 +1189,9 @@ impl Shared {
             place.say(&succession::bind_notice(mention_only), None);
         }
         tokio::spawn(place.run(rx));
+        if let Some(c) = began {
+            self.place_began(c, None);
+        }
         Ok(())
     }
 
@@ -1210,101 +1220,6 @@ impl Shared {
             .await
             .ok()?;
         list.sessions.into_iter().find(|s| s.session_id == sid)
-    }
-
-    fn on_message(self: Arc<Self>, m: &twilight_model::channel::Message) {
-        // A bot answers no question by a reply, and a webhook's message is never
-        // heard: the binding's own persona posts are webhooks' (issue 76).
-        let bot = m.author.bot;
-        if m.author.id.get() == self.bot_id() || (bot && m.webhook_id.is_some()) {
-            return;
-        }
-        if made_places::message(&self, m) {
-            return; // from a place a task has left (build 306)
-        }
-        if !bot {
-            // A person wrote, an answer to a card too: the bots' run starts again.
-            self.bots.person_wrote(m.channel_id.get());
-            if self.heard(m) {
-                return; // an answer to a needs-you question is no turn (theseus-suvpe)
-            }
-        }
-        let (found, bot_roles) = {
-            let r = self.routes.lock().unwrap();
-            let found = r.resolve(
-                Some(m.channel_id.get()),
-                m.guild_id.is_some(),
-                Some(m.author.id.get()),
-            );
-            (found, r.bot_roles.clone())
-        };
-        let Some(Resolved {
-            place: tx,
-            allowed,
-            mention_only,
-        }) = found
-        else {
-            return; // not a place of ours
-        };
-        // A bot must address Theseus wherever it is (issue 76).
-        if (mention_only || bot) && !self.addressed_to_us(m, &bot_roles) {
-            return; // talk in a shared channel that is not for Theseus
-        }
-        if bot {
-            if !self.bot_heard(m) {
-                return; // unlisted, an owner's id, or past the bots' limit (issue 76)
-            }
-        } else if !allowed {
-            self.board.update(|s| s.ignored += 1);
-            self.core.binding_ledger(
-                LedgerKind::DiscordIgnored,
-                None,
-                json!({"channel": m.channel_id.to_string(), "author": m.author.name, "author_id": m.author.id.to_string(), "reason": "not in this place's users"}),
-            );
-            return;
-        }
-        if m.guild_id.is_none() {
-            let _ = tx.send(PlaceMsg::DmChannel(m.channel_id));
-        }
-        let text = match (bot, mention_only) {
-            (true, _) => bots::words(
-                &m.author.name,
-                &strip_mentions(&m.content, self.bot_id(), &bot_roles),
-                !m.attachments.is_empty(),
-            ),
-            (false, true) => strip_mentions(&m.content, self.bot_id(), &bot_roles),
-            (false, false) => m.content.clone(),
-        };
-        if text.trim().is_empty() && m.attachments.is_empty() {
-            return;
-        }
-        // The downloads run beside the gateway loop; the place's submit
-        // waits for them, so the message keeps its place in line.
-        let files = (!m.attachments.is_empty()).then(|| {
-            let metas: Vec<files::FileMeta> =
-                m.attachments.iter().map(files::FileMeta::of).collect();
-            let task = tokio::spawn(files::fetch_all(
-                self.files_http.clone(),
-                metas.clone(),
-                self.caps,
-            ));
-            Pending { metas, task }
-        });
-        self.board.update(|s| s.messages_in += 1);
-        let _ = tx.send(PlaceMsg::Inbound(Inbound {
-            author: m.author.name.clone(),
-            author_id: m.author.id.get(),
-            text,
-            files,
-            message: m.id,
-            channel: m.channel_id,
-            guild: m.guild_id,
-            reply_turn: self.reply_turn_of(m),
-            reply_unheld: self.reply_unheld_of(m),
-            // A bot speaks to no task through its Follow mirror (issue 76).
-            task: self.reply_task_of(m).filter(|_| !bot),
-            bot,
-        }));
     }
 
     #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
@@ -1346,7 +1261,7 @@ impl Shared {
         // modal, and the modal's submit, which answer in their own ways
         // (`runtime/prompt.rs`).
         if fold::pressed(&self, &i, &tx)
-            || self.prompt_interaction(&i, &tx, &who).await
+            || self.not_read_or_prompt(&i, &tx, &who).await
             || self.remind_interaction(&i, &who).await
             || live_board::work_interaction(&i, &tx, &who)
         {
@@ -1355,8 +1270,8 @@ impl Shared {
         // Who pressed, and where: the ids the core judges an answer by, which
         // only this binding may name (theseus-sgh).
         let discord = origin_of(user.as_ref().map(|(u, _)| *u), channel, i.guild_id);
-        // `/orders` and `/extensions`, each with its Revoke buttons, then a "Show source" press and
-        // `/why` (`runtime/orders.rs`, `runtime/extensions.rs`): one chain, since `on_interaction` is at
+        // `/project` and `/extensions`, with its Revoke buttons, then a "Show source" press and
+        // `/why` (`runtime/extensions.rs`): one chain, since `on_interaction` is at
         // clippy's complexity limit.
         if self
             .revokable_interaction(&i, &tx, &who, discord.clone())
@@ -1993,17 +1908,7 @@ impl Place {
     async fn handle(&mut self, m: PlaceMsg) {
         match m {
             PlaceMsg::Inbound(m) => {
-                self.last_activity_ms = theseus_protocol::now_unix_ms();
-                let _ = self.lane.send(LaneMsg::Author(m.author_id));
-                let mut row = json!({"place": self.label, "author": m.author, "chars": m.text.chars().count(), "message_id": m.message.to_string()});
-                if let Some(p) = &m.files {
-                    row["attachments"] = json!(p.metas.len());
-                }
-                self.shared.core.binding_ledger(
-                    LedgerKind::DiscordMessageIn,
-                    Some(&self.session_id),
-                    row,
-                );
+                self.came_in(&m, None);
                 // A bot's words run no control (issue 76): they are a turn's.
                 if let Some(cmd) = parse_control(&m.text).filter(|_| !m.bot) {
                     let cmd = match cmd {
@@ -2014,6 +1919,10 @@ impl Place {
                     };
                     let reply = self.control(cmd, &format!("discord:{}", m.author)).await;
                     self.say(&reply, Some(m.message));
+                    // Written down before the place hears another word: no
+                    // restart does it again over what came after it.
+                    drop(m);
+                    self.shared.write_heard();
                     return;
                 }
                 if self.turning() {
@@ -2096,6 +2005,7 @@ impl Place {
             }
             PlaceMsg::Rebound(r) => self.rebound(*r),
             PlaceMsg::Unbind
+            | PlaceMsg::Missed(_)
             | PlaceMsg::Fold(_)
             | PlaceMsg::FoldShow(_)
             | PlaceMsg::Planning(_)
@@ -2145,7 +2055,12 @@ impl Place {
         }
         self.inflight = true;
         self.saw_failure = false;
-        let pending: Vec<Pending> = batch.into_iter().filter_map(|m| m.files).collect();
+        let (mut receipts, files): (Vec<_>, Vec<_>) =
+            batch.into_iter().map(|m| (m.receipt, m.files)).unzip();
+        let messages = (receipts.iter_mut())
+            .filter_map(missed::Receipt::send)
+            .collect();
+        let pending: Vec<Pending> = files.into_iter().flatten().collect();
         let (rpc, tx, sid) = (
             self.shared.rpc.clone(),
             self.tx.clone(),
@@ -2163,18 +2078,22 @@ impl Place {
             let r = rpc
                 .call::<_, TurnSubmitResult>(
                     theseus_protocol::method::TURN_SUBMIT,
-                    steer::submit_params(
-                        sid,
-                        author,
-                        input,
-                        attachments,
-                        anchor,
-                        reply_turn,
-                        speaker,
-                    ),
+                    theseus_protocol::TurnSubmitParams {
+                        messages,
+                        ..steer::submit_params(
+                            sid,
+                            author,
+                            input,
+                            attachments,
+                            anchor,
+                            reply_turn,
+                            speaker,
+                        )
+                    },
                 )
                 .await
                 .map(|_| ());
+            drop(receipts);
             let _ = tx.send(PlaceMsg::SubmitDone(r));
         });
     }
@@ -2313,7 +2232,6 @@ impl Place {
             Control::Extensions => self.extensions().await,
             c @ (Control::Why | Control::Digest) => self.read_only(c).await,
             Control::Revoke(name, origin) => self.revoke(name, origin, by).await,
-            Control::Unorder(id, origin) => self.unorder(id, origin, by).await,
             Control::HaltSelf(..) | Control::ResumeSelf(_) | Control::SelfWord(_) => {
                 self.self_control(cmd, by).await
             }
@@ -2468,6 +2386,7 @@ pub(crate) fn shared_for_tests(core: &Arc<Core>) -> Arc<Shared> {
         task_posts: Default::default(),
         consents: Default::default(),
         bots: Default::default(),
+        missed: Default::default(),
     })
 }
 

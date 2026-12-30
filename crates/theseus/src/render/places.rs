@@ -163,7 +163,7 @@ pub fn places_lines(h: &PlacesHealth) -> Vec<String> {
     lines.push("private: everything, as the CLI has it.".into());
     lines.push(format!(
         "shared: {}; no proc.run and no AWS. No memory is withheld by place: a shared place's turns \
-         draw on the same memory, context files and standing records as a private one's, so bind \
+         draw on the same memory and context files as a private one's, so bind \
          only places you trust. Publish something there yourself: `theseus publish NODE|FILE \
          --to PLACE`.",
         shared_gets(h)
@@ -179,7 +179,7 @@ mod tests {
     fn shared_places_do_not_promise_context_privacy() {
         let lines = places_lines(&PlacesHealth::default()).join("\n");
         assert!(
-            lines.contains("memory, context files and standing records"),
+            lines.contains("the same memory and context files as a private one's"),
             "{lines}"
         );
         assert!(lines.contains("no proc.run and no AWS"), "{lines}");

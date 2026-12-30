@@ -20,8 +20,6 @@
 //!   nightly live pass turns them into questions (on). Off also when
 //!   `day_usd` is 0.
 //! - `live_per_night`: the most live questions one nightly pass proposes (5).
-//! - `stale_per_night`: of those, the most Stale questions, an observation that
-//!   contradicts a live card record (2; at most `live_per_night`).
 //! - `pattern_sessions`: the distinct conversations a Pattern question needs
 //!   to have seen the same preference or decision in (3).
 //! - `dm_per_day`: the most live questions posted to the owner's DM a day (3;
@@ -47,8 +45,6 @@ pub struct CardConfig {
     pub observe: bool,
     #[serde(default = "default_live_per_night")]
     pub live_per_night: u32,
-    #[serde(default = "default_stale_per_night")]
-    pub stale_per_night: u32,
     #[serde(default = "default_pattern_sessions")]
     pub pattern_sessions: u32,
     #[serde(default = "default_dm_per_day")]
@@ -73,9 +69,6 @@ fn yes() -> bool {
 fn default_live_per_night() -> u32 {
     5
 }
-fn default_stale_per_night() -> u32 {
-    2
-}
 fn default_pattern_sessions() -> u32 {
     3
 }
@@ -93,7 +86,6 @@ impl Default for CardConfig {
             every_days: default_every_days(),
             observe: yes(),
             live_per_night: default_live_per_night(),
-            stale_per_night: default_stale_per_night(),
             pattern_sessions: default_pattern_sessions(),
             dm_per_day: default_dm_per_day(),
         }
@@ -125,13 +117,6 @@ impl CardConfig {
             bail!(
                 "[card] live_per_night is 0 to 50, not {}",
                 self.live_per_night
-            );
-        }
-        if self.stale_per_night > self.live_per_night {
-            bail!(
-                "[card] stale_per_night is 0 to live_per_night ({}), not {}",
-                self.live_per_night,
-                self.stale_per_night
             );
         }
         if !(2..=20).contains(&self.pattern_sessions) {

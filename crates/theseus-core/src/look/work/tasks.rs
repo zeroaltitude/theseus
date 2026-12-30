@@ -229,7 +229,7 @@ pub(super) fn needs_you(r: &Reader<'_>, here: bool) -> String {
             true => "Waiting on the owner: nothing waits here.\n",
             false => "Waiting on the owner: nothing waits anywhere.\n",
         };
-        return format!("{none}{}", owed::standing_words(more.standing, r.cuts));
+        return none.to_string();
     }
     let mut out =
         format!("Waiting on the owner ({waiting}); only they answer, this tool answers nothing:\n");
@@ -266,6 +266,5 @@ pub(super) fn needs_you(r: &Reader<'_>, here: bool) -> String {
         }
         left_out(&mut out, more.cards_more, "cards and questions");
     }
-    out.push_str(&owed::standing_words(more.standing, r.cuts));
     out
 }

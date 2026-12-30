@@ -258,8 +258,8 @@ impl Ladder {
     /// An adoption still waiting for its quiet moment (the warm read defers it)
     /// is written before an event is kept or a rule counts: a version's count
     /// starts at its own row, never at the events its family had that day
-    /// before it went live (issue 101: directive.v3 lands on a day
-    /// directive.v2's "wrong capture" labels already rolled v2 back), and the
+    /// before it went live (issue 101: a version landed on a day
+    /// its family's labels already rolled the one before back), and the
     /// event that arrives counts after it. Only on a ladder actually read: the
     /// empty stand-in `with` hands over when the store cannot be read knows no
     /// row, and adopting there would write live rows over the owner's.

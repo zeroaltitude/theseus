@@ -269,10 +269,10 @@ impl Core {
     }
 
     /// The daemon stops (roadmap row 51): the index tender gets SIGTERM and
-    /// is never waited for, unless the daemon restarts in place onto the
-    /// vault's changed note, whose next image takes the tender over.
-    pub fn stop_index_tender(&self) {
-        self.index.stop(self.restart_requested().is_some());
+    /// is never waited for, unless the daemon is `restarting` in place, whose
+    /// next image takes the tender over.
+    pub fn stop_index_tender(&self, restarting: bool) {
+        self.index.stop(restarting);
     }
 
     /// The daemon stops: each language server's connection ends, and the
@@ -1255,7 +1255,7 @@ impl Core {
         // The turn's time, when the client gave one (theseus-yct32).
         crate::turn::clock_step::set_deadline(&session.session_id, conn.arrived, p.deadline_secs)
             .map_err(RpcFailure::invalid)?;
-        self.expect_capture(&p, conn, &session.session_id);
+        self.note_own_words(&p, conn, &session.session_id);
         let arrival = self.arrival_of(&p, conn, (&place_home, arrived), &session.session_id);
         // A one-run daemon's client follows the session's later turns, so
         // its connection hears them from the start (theseus-mqxk).
@@ -1333,9 +1333,13 @@ impl Core {
             ),
         ))
         .from_agent(conn.answerer(None, None).agent)
-        .with_arrival(arrival);
+        .with_arrival(arrival)
+        // A message id is Discord's own, which only the binding sends.
+        .with_messages(match conn.surface {
+            Surface::Discord => p.messages.clone(),
+            _ => Vec::new(),
+        });
         self.note_agent_input(&session.session_id, sink.agent.as_deref());
-        let voice = p.surface.as_deref() == Some("voice");
         // What this message is, for the chat acts (chat-acts-are-tools, S43-1).
         // **Nothing is read out of its WORDS here.** What is staged is who
         // spoke, what they said and whether it is the owner's own typed input;
@@ -1365,7 +1369,6 @@ impl Core {
                 reply_to: p.reply_to,
                 prompt,
                 answer_at: None,
-                surface: crate::standing::surface_name(conn.surface, voice),
             })
             .await;
         match result {
@@ -1610,6 +1613,7 @@ impl Core {
         // what was asked for, else its tool calls back to the call's.
         let page = self.history_page(&p.session_id, p.n, p.after, p.before)?;
         let whole = p.n.is_none() && p.after.is_none() && p.before.is_none();
+        let newest = p.after.is_none() && p.before.is_none();
         let cards = if whole || mine.is_empty() {
             None
         } else {
@@ -1619,6 +1623,12 @@ impl Core {
         // page's cursors were taken from the page as read (history-pages, theseus-xo0m).
         let mut page = page;
         page.nodes = crate::import::shown(&self.store, std::mem::take(&mut page.nodes))?;
+        // What he was answered beside a turn that has not written it yet (build 314).
+        if newest {
+            for (at, a) in crate::answered::of(&self.store, &p.session_id)? {
+                page.nodes.extend([(at, a.message), (at, a.answer)]);
+            }
+        }
         let known = cards.as_deref().unwrap_or(&page.nodes);
         let asks = self.pending_by_execution(&mine, Some((&p.session_id, known)));
         let cites = self.page_cites(&p.session_id, &page.nodes)?;
@@ -1675,13 +1685,19 @@ impl Core {
     /// turn's events, so the first watch of any kind seeds the push, as
     /// `executions.watch` and `session.wait` do (theseus-tq04): before, a
     /// daemon nothing else watched sent a session's watcher no push at all.
-    /// Seeded first, so a failed seed leaves no subscription behind.
+    /// Seeded first, so a failed seed leaves no subscription behind. The
+    /// Discord binding alone does not wait for it: it watches each place's
+    /// session before it connects, a turn's events need no board, and what
+    /// does (`work.watch`) waits for the seed, and asks again if it failed.
     pub(super) async fn session_watch(
         self: &std::sync::Arc<Self>,
         p: theseus_protocol::sessions::SessionWatchParams,
         conn: Conn<'_>,
     ) -> Result<Value, RpcFailure> {
-        self.push.ensure(self).await?;
+        match conn.surface == Surface::Discord && !self.push.seeded() {
+            true => drop(self.push.ensure_behind(self)?),
+            false => self.push.ensure(self).await?,
+        }
         self.bus.watch(&p.session_id, conn.client, conn.tx.clone());
         // A person's terminal or page that has it open puts it with Humans (issue 165): judged by the process behind the
         // connection, whose first ask walks `/proc`.

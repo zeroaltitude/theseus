@@ -10,7 +10,7 @@ use twilight_model::application::interaction::Interaction;
 use twilight_model::channel::message::component::{ActionRow, Button, ButtonStyle, Component};
 use twilight_model::http::interaction::InteractionResponseType;
 
-use super::task_react::{unchanged, NOT_LISTED};
+use super::task_react::{unchanged, NOT_LISTED, NOT_READ, READ_WITHIN};
 use super::Shared;
 
 /// `pursuit:<control>:<execution>`.
@@ -126,6 +126,9 @@ impl Shared {
 
     /// Stop: the board's own question, under the line; its Yes stops the task.
     async fn stop_pressed(&self, i: &Interaction, task: &str) -> String {
+        if !self.tasks_known_within(READ_WITHIN).await {
+            return NOT_READ.into();
+        }
         let Some(v) = self.tasks.view(task) else {
             return NOT_LISTED.into();
         };

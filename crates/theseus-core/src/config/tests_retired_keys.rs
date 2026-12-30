@@ -119,7 +119,11 @@ const EVERY: &str = "[model]\n\
                      not_topics = [\"lunch\"]\n\
                      [route_bench]\n\
                      replay_day_usd = 5.0\n\
-                     whole_label_bar = 0.9\n";
+                     whole_label_bar = 0.9\n\
+                     [standing]\n\
+                     capture = false\n\
+                     [card]\n\
+                     stale_per_night = 2\n";
 
 fn parse(text: &str) -> anyhow::Result<(Config, Vec<String>)> {
     Config::parse(&format!("{BASE}{text}"))
@@ -432,5 +436,24 @@ fn the_steer_switch_is_retired_whatever_it_says() {
             1,
             "{v}: {warnings:?}"
         );
+    }
+}
+
+/// `[standing] capture`, retired, is in settings files that stand today: the file loads, the start says it once,
+/// and the section's other key still reads.
+#[test]
+fn a_settings_file_that_names_capture_still_loads() {
+    for (doc, yes) in [
+        ("[standing]\ncapture = false\n", false),
+        ("[standing]\ncapture = false\nyes_fact = true\n", true),
+    ] {
+        let (cfg, warnings) = parse(doc).unwrap();
+        assert_eq!(cfg.standing.yes_fact, yes);
+        let said: Vec<_> = warnings
+            .iter()
+            .filter(|w| w.starts_with("standing.capture is retired: "))
+            .collect();
+        assert_eq!(said.len(), 1, "{warnings:?}");
+        assert!(said[0].contains("your own instruction file"), "{}", said[0]);
     }
 }

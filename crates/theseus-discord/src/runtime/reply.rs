@@ -7,6 +7,7 @@
 
 use theseus_core::watch::reply::Heard;
 
+use super::missed::Receipt;
 use super::Shared;
 
 pub(crate) mod answer;
@@ -16,13 +17,20 @@ impl Shared {
     /// watches, then, when it replies to a needs-you card or header and says
     /// an answer, taken as that answer. Whether it was taken (so it is no
     /// turn).
-    pub(super) fn heard(self: &std::sync::Arc<Self>, m: &twilight_model::channel::Message) -> bool {
-        self.tell_replies(m);
-        self.answers_question(m)
+    pub(super) fn heard(
+        self: &std::sync::Arc<Self>,
+        m: &twilight_model::channel::Message,
+        missed: bool,
+        receipt: &mut Receipt,
+    ) -> bool {
+        self.tell_replies(m, missed);
+        self.answers_question(m, receipt)
     }
 
-    /// Tell the core of a message (a bot's own never reaches here).
-    pub(super) fn tell_replies(&self, m: &twilight_model::channel::Message) {
+    /// Tell the core of a message (a bot's own never reaches here). One that
+    /// was missed says when it was written: a watch set since does not wait
+    /// for it.
+    pub(super) fn tell_replies(&self, m: &twilight_model::channel::Message, missed: bool) {
         let author_id = m.author.id.to_string();
         let place = match m.guild_id {
             Some(_) => format!("discord:channel:{}", m.channel_id),
@@ -42,6 +50,7 @@ impl Shared {
             author: &m.author.name,
             message_id: &message_id,
             text: &m.content,
+            written_ms: missed.then(|| super::missed::written_ms(m)),
             link: Some(link),
         });
     }

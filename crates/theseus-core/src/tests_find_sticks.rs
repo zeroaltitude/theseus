@@ -86,7 +86,6 @@ async fn say(core: &Arc<Core>, sid: &str, input: &str) {
             attachments: vec![],
             arrived: None,
             reply_to: None,
-            surface: None,
         })
         .await
         .unwrap();

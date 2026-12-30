@@ -8,10 +8,8 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use theseus_core::approval::Answerer;
 use theseus_core::owner_note::told::{self, Undo};
 use theseus_core::provider::{FakeProvider, Provider};
-use theseus_protocol::{StandingAddParams, StandingKind, StandingScope};
 use theseus_sim::fake_discord::{Guild, Msg, DEFAULT_GUILD};
 
 use super::{bindings, guild, Rig, ANA, ANA_DM, BEN, LAB};
@@ -35,50 +33,28 @@ async fn rig() -> Rig {
     .await
 }
 
-/// A standing order, as an act done unasked made it, and its note staged
-/// through the helper: the order's id and the note's post id.
-fn ordered(r: &Rig) -> (String, String) {
-    let id = order(r);
+const WHY: &str = "the tide table is wrong";
+
+/// New self builds let start again, as an act done unasked, and its note staged
+/// through the helper, whose undo pauses them: the note's post id.
+fn unpaused(r: &Rig) -> String {
     let (a, frame) = told::stage(
         &r.core.outbox,
         None,
-        "Theseus kept a standing order",
+        "Theseus let new self builds start",
         "In “Tides”, without asking you",
         "Read the tide table in metres.",
-        &Undo::StandingRevoke(id.clone()),
+        &Undo::SelfPause(WHY.into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();
     r.core.outbox.posted(&a);
-    (id, a.correlation_id)
+    a.correlation_id
 }
 
-/// A standing order the owner's terminal keeps; its id.
-fn order(r: &Rig) -> String {
-    r.core
-        .standing_add(
-            &StandingAddParams {
-                kind: StandingKind::Order,
-                text: "read the tide table in metres".into(),
-                scope: StandingScope::Surface("terminal".into()),
-                ..Default::default()
-            },
-            Answerer {
-                label: "the CLI".into(),
-                surface: theseus_core::approval::Surface::Cli,
-                discord: None,
-                agent: None,
-            },
-        )
-        .unwrap()
-        .record
-        .id
-}
-
-/// How many revokes ended the order.
-fn ends(r: &Rig, id: &str) -> usize {
-    let all = r.core.runner.standing.all(&r.core.store).unwrap();
-    all.iter().filter(|x| x.ends.as_deref() == Some(id)).count()
+/// When the pause in force was set: none while there is none, and another time for another pause.
+fn paused(r: &Rig) -> Option<u64> {
+    r.core.self_paused().map(|p| p.at_ms)
 }
 
 async fn note(r: &Rig, post: &str) -> Msg {
@@ -121,16 +97,17 @@ async fn forge(r: &Rig, channel: u64, custom_id: &str) -> String {
 #[tokio::test]
 async fn a_told_note_shows_its_words_its_command_and_one_undo() {
     let r = rig().await;
-    let (id, post) = ordered(&r);
+    let post = unpaused(&r);
     let m = note(&r, &post).await;
     let (text, undo) = told::of(&r.core.kernel, &post).unwrap().unwrap();
-    assert_eq!(undo, Undo::StandingRevoke(id.clone()));
+    assert_eq!(undo, Undo::SelfPause(WHY.into()));
     assert_eq!(m.content, text, "the words are the core's");
     assert!(theseus_core::owner_note::is_headed(&text), "{text}");
-    assert!(text
-        .starts_with("ℹ️ FYI · Theseus kept a standing order\nIn “Tides”, without asking you\n"));
+    assert!(text.starts_with(
+        "ℹ️ FYI · Theseus let new self builds start\nIn “Tides”, without asking you\n"
+    ));
     assert!(
-        text.ends_with(&format!("\nUndo: `theseus standing revoke {id}`")),
+        text.ends_with(&format!("\nUndo: `theseus self pause {WHY}`")),
         "{text}"
     );
     let got: Vec<(&str, &str)> = m
@@ -151,7 +128,7 @@ async fn a_told_note_shows_its_words_its_command_and_one_undo() {
 #[tokio::test]
 async fn the_owners_press_in_private_undoes_once_and_no_other_press_counts() {
     let r = rig().await;
-    let (id, post) = ordered(&r);
+    let post = unpaused(&r);
     let m = note(&r, &post).await;
     let custom = format!("told:undo:{post}");
 
@@ -160,12 +137,13 @@ async fn the_owners_press_in_private_undoes_once_and_no_other_press_counts() {
     told_to(&r, &p, "🔐 Your undo did not count").await;
     let p = r.press(&copy, "Undo", (ANA, "ana"));
     told_to(&r, &p, "🔐 Your undo did not count").await;
-    assert_eq!(ends(&r, &id), 0, "nothing was revoked");
+    assert_eq!(paused(&r), None, "nothing was undone");
     assert!(told::undone(&r.core.store, &post).unwrap().is_none());
 
     let p = r.press(&m.id, "Undo", (ANA, "ana"));
     told_to(&r, &p, "↩️ Undone.").await;
-    assert_eq!(ends(&r, &id), 1, "revoked once");
+    let was = paused(&r);
+    assert!(was.is_some(), "paused");
     r.until("the note says it was undone", || {
         r.fake.messages(ANA_DM).iter().any(|x| {
             x.id == m.id && x.content.ends_with("↩️ Undone by discord:ana.") && x.buttons.is_empty()
@@ -177,7 +155,7 @@ async fn the_owners_press_in_private_undoes_once_and_no_other_press_counts() {
     let again = forge(&r, ANA_DM, &custom).await;
     let p = r.press(&again, "Undo", (ANA, "ana"));
     told_to(&r, &p, "↩️ Already undone by discord:ana").await;
-    assert_eq!(ends(&r, &id), 1, "not revoked again");
+    assert_eq!(paused(&r), was, "not paused again");
 }
 
 /// The notices channel, an invented id.
@@ -209,7 +187,7 @@ async fn noticed_rig(notify: bool) -> Rig {
 async fn a_told_note_stays_in_the_dm_whether_or_not_a_notices_place_is_bound() {
     for notify in [true, false] {
         let r = noticed_rig(notify).await;
-        let (id, post) = ordered(&r);
+        let post = unpaused(&r);
         let custom = format!("told:undo:{post}");
         let has = |m: &Msg| m.buttons.iter().any(|b| b.custom_id == custom);
         let (to, not) = (ANA_DM, NOTICES);
@@ -222,7 +200,7 @@ async fn a_told_note_stays_in_the_dm_whether_or_not_a_notices_place_is_bound() {
         let m = r.posted(to).into_iter().find(has).unwrap();
         let p = r.press(&m.id, "Undo", (ANA, "ana"));
         told_to(&r, &p, "↩️ Undone.").await;
-        assert_eq!(ends(&r, &id), 1, "notify={notify}");
+        assert!(paused(&r).is_some(), "notify={notify}");
         r.stop();
     }
 }
@@ -268,7 +246,6 @@ async fn each_undo_runs_through_told_undo_and_a_second_is_refused_by_the_core() 
         .await
         .unwrap();
     let item = item.item;
-    let (order, _) = ordered(&r);
     let open = |id: &str| {
         let all = r
             .core
@@ -283,12 +260,9 @@ async fn each_undo_runs_through_told_undo_and_a_second_is_refused_by_the_core() 
                 )
         })
     };
-    assert!(open(&item) && ends(&r, &order) == 0);
+    assert!(open(&item) && paused(&r).is_none());
 
-    for undo in [
-        Undo::StandingRevoke(order.clone()),
-        Undo::SelfDrop(item.clone()),
-    ] {
+    for undo in [Undo::SelfPause(WHY.into()), Undo::SelfDrop(item.clone())] {
         let post = note_of(&r, undo.clone());
         let p = ToldUndoParams {
             post,
@@ -310,7 +284,7 @@ async fn each_undo_runs_through_told_undo_and_a_second_is_refused_by_the_core() 
             .unwrap_err();
         assert!(again.data.get("undone_by").is_some(), "{undo:?}: {again:?}");
     }
-    assert_eq!(ends(&r, &order), 1, "the order was revoked once");
+    assert!(paused(&r).is_some(), "new self builds are paused");
     assert!(!open(&item), "the item was dropped");
 }
 
@@ -323,14 +297,13 @@ async fn a_told_notes_send_its_undo_edit_and_its_replies_are_masked() {
     const SECRET: &str = "fake-token-not-a-secret";
     let r = rig().await;
     assert!(r.core.exits.on());
-    let id = order(&r);
     let (a, frame) = told::stage(
         &r.core.outbox,
         None,
-        &format!("Kept an order about {SECRET}"),
+        &format!("Let builds start about {SECRET}"),
         &format!("In “{SECRET}”, without asking you"),
         &format!("It mentions {SECRET}."),
-        &Undo::StandingRevoke(id.clone()),
+        &Undo::SelfPause(WHY.into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();
@@ -343,7 +316,7 @@ async fn a_told_notes_send_its_undo_edit_and_its_replies_are_masked() {
     told_to(&r, &p, "🔐 Your undo did not count").await;
     let p = r.press(&m.id, "Undo", (ANA, "ana"));
     told_to(&r, &p, "↩️ Undone.").await;
-    assert_eq!(ends(&r, &id), 1, "revoked once");
+    assert!(paused(&r).is_some(), "paused");
     // A repeat press, on a copy still showing the button: the core's answer
     // edits the copy too, and that edit is masked as well.
     let again = forge(&r, ANA_DM, &format!("told:undo:{post}")).await;
@@ -378,14 +351,13 @@ async fn a_told_notes_send_its_undo_edit_and_its_replies_are_masked() {
 #[tokio::test]
 async fn a_note_naming_itself_reaches_discord_with_its_own_post_id() {
     let r = rig().await;
-    let id = order(&r);
     let (a, frame) = told::stage(
         &r.core.outbox,
         None,
         "Theseus took something back",
         "In “Tides”, without asking you",
         &format!("Or from a terminal: `{}`", told::by_door()),
-        &Undo::StandingRevoke(id),
+        &Undo::SelfPause(WHY.into()),
     )
     .unwrap();
     r.core.store.append(&frame).unwrap();

@@ -10,6 +10,7 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::super::git;
+use super::private::{ADDED, PATHS};
 use crate::rsi::tree::Place;
 
 /// The most of a title.
@@ -33,9 +34,6 @@ pub struct Sending {
     pub files: usize,
     pub size: String,
 }
-
-/// The name of the part that lists the files.
-pub const PATHS: &str = "the files' names";
 
 /// Who a commit is by: a name and an address.
 pub type By<'a> = (&'a str, &'a str);
@@ -102,15 +100,6 @@ pub fn with_review(s: &Sending, review: &str) -> String {
     format!("{text}{review}\n\n{BY}")
 }
 
-/// The texts' own words, with nothing of a change in them.
-pub fn template() -> String {
-    format!(
-        "{} {} {READ}",
-        text_of("", 0, "", "", true),
-        text_of("", 0, "", "", false)
-    )
-}
-
 /// The ref the root's main is kept in, fetched from the root's own address and from nowhere else.
 const ROOT_REF: &str = "refs/theseus/root-main";
 
@@ -143,7 +132,7 @@ impl std::fmt::Display for Unfit {
 impl std::error::Error for Unfit {}
 
 /// What git prints, byte for byte: nothing trimmed, and nothing that is not text passed off as text.
-fn exact(p: &Place, args: &[&str]) -> Result<String> {
+pub(in crate::rsi::join) fn exact(p: &Place, args: &[&str]) -> Result<String> {
     let o = p.git(&p.repo, args)?;
     if !o.status.success() {
         bail!("git {} failed", args.first().unwrap_or(&""));
@@ -324,8 +313,8 @@ pub fn diff(p: &Place, s: &Sending, how: &[&str]) -> Result<String> {
     exact(p, &a)
 }
 
-/// Everything that leaves with `s`, in named parts, for the private check: the title, the text, the paths, and every
-/// added line. The author is the account's public name, which is no secret of its own. A file that is not text cannot
+/// Everything that leaves with `s`, in named parts, for Jev and the check for secrets: the title, the text, the paths, and what
+/// each file gains. What it takes away is public on main. Who it is by leaves with it too. A file that is not text cannot
 /// be read, so it is an error.
 pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
     let range = [s.base.as_str(), s.commit.as_str()];
@@ -356,19 +345,23 @@ pub fn parts(p: &Place, s: &Sending) -> Result<Vec<(String, String)>> {
         ],
     )?;
     let diff = diff(p, s, &["-U0"])?;
-    Ok(vec![
+    Ok([
         ("the title".into(), s.title.clone()),
         ("the text".into(), s.text.clone()),
         (PATHS.into(), paths),
-        ("the change's added lines".into(), added(&diff)),
-    ])
+        ("who it is by".into(), by_of(p, s)?),
+    ]
+    .into_iter()
+    .chain(added(&diff))
+    .collect())
 }
 
-/// The added lines of a `-U0` diff, read by its hunks' counts: a line that itself begins `++` is one too.
-fn added(diff: &str) -> String {
-    let mut out = String::new();
+/// What each file gains in a `-U0` diff, read by its hunks' counts: a line that itself begins `++` is one too.
+fn added(diff: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
     let mut left = (0usize, 0usize);
-    for l in diff.lines() {
+    // By the line feed alone: a carriage return before it is sent too, and may stand inside a secret.
+    for l in diff.split('\n') {
         if left == (0, 0) {
             if let Some(h) = l.strip_prefix("@@ -") {
                 let count = |s: &str| s.split_once(',').map_or(Some(1), |(_, n)| n.parse().ok());
@@ -378,12 +371,22 @@ fn added(diff: &str) -> String {
                     count(old).unwrap_or(0),
                     count(new.trim_start_matches('+')).unwrap_or(0),
                 );
+            } else if let Some(f) = l.strip_prefix("+++ ") {
+                let f = f.trim_end_matches('\t').trim_matches('"');
+                let f = f.strip_prefix("b/").unwrap_or(f);
+                out.push((format!("{ADDED}{f}"), String::new()));
             }
             continue;
         }
         if let Some(t) = l.strip_prefix('+') {
-            out.push_str(t);
-            out.push('\n');
+            // A hunk with no file before it is no diff of git's, and is read all the same.
+            if out.is_empty() {
+                out.push((format!("{ADDED}a file"), String::new()));
+            }
+            if let Some((_, text)) = out.last_mut() {
+                text.push_str(t);
+                text.push('\n');
+            }
             left.1 = left.1.saturating_sub(1);
         } else if l.starts_with('-') {
             left.0 = left.0.saturating_sub(1);
@@ -445,7 +448,22 @@ mod tests {
                  @@ -9,0 +12 @@ fn f()\n+last\n";
         assert_eq!(
             added(d),
-            "new\n++ a line that looks like a header\n@@ -9 +9 @@\nlast\n"
+            [(
+                "what is added to x".to_string(),
+                "new\n++ a line that looks like a header\n@@ -9 +9 @@\nlast\n".to_string()
+            )]
+        );
+        assert_eq!(
+            added("+++ b/x\n@@ -0,0 +1,2 @@\n+one\r\n+two\r\n")[0].1,
+            "one\r\ntwo\r\n",
+            "to the byte, however its lines end"
+        );
+        let two = format!(
+            "{d}diff --git \"a/a b\" b/y\n--- /dev/null\n+++ \"b/a b\"\n@@ -0,0 +1 @@\n+y\n"
+        );
+        assert_eq!(
+            added(&two)[1],
+            ("what is added to a b".into(), "y\n".into())
         );
     }
 }

@@ -117,7 +117,6 @@ async fn self_turn(c: &Arc<Core>, session: &str, input: &str) {
     c.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,

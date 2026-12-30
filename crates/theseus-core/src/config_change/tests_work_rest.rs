@@ -1,5 +1,5 @@
 //! `look.work`'s second pass, played through the whole core (issue 28): the conversations that are running,
-//! everything that waits on the owner (cards, the standing count), the limited read of
+//! everything that waits on the owner (cards), the limited read of
 //! the task view, and the walls of a routine's run, the self loop and an MCP session.
 
 use serde_json::json;
@@ -40,8 +40,7 @@ fn card(n: u64, posted: bool) -> CardProposal {
 }
 
 /// Everything that waits on the owner: a card's proposal beside the questions on calls, each with where
-/// it waits; a standing record proposed is not a wait and is only counted, said so.
-/// `scope: here` leaves out what is tied to no conversation.
+/// it waits. `scope: here` leaves out what is tied to no conversation.
 #[tokio::test]
 async fn needs_you_is_everything_that_waits_on_the_owner() {
     let r = rig();
@@ -61,7 +60,6 @@ async fn needs_you_is_everything_that_waits_on_the_owner() {
         text.contains("card proposal · waits in the card, not posted yet"),
         "{text}"
     );
-    assert!(!text.contains("standing record"), "none proposed: {text}");
     let alone = said(&r, &here, json!({"what": ["needs_you"], "scope": "here"})).await;
     assert!(
         alone.contains("nothing waits here") && !alone.contains("card proposal"),
@@ -76,37 +74,6 @@ async fn needs_you_is_everything_that_waits_on_the_owner() {
         .unwrap();
     let again = said(&r, &here, json!({"what": ["needs_you"]})).await;
     assert!(again.contains("Waiting on the owner (2);"), "{again}");
-}
-
-/// A standing record proposed for review is counted and named as not asked of the owner.
-#[tokio::test]
-async fn a_proposed_standing_record_is_counted_and_not_called_a_wait() {
-    let r = rig();
-    let here = conversation(&r).await;
-    let p = theseus_protocol::StandingProposal {
-        id: "stp_000000000001".into(),
-        persona: "harbour".into(),
-        kind: StandingKind::Fact,
-        text: "The moors are tarred in March".into(),
-        from: "notes/moors.md".into(),
-        proposed_ms: 1,
-        state: "open".into(),
-        record: None,
-    };
-    let rec = theseus_store::NewRecord::json(
-        theseus_store::kinds::META,
-        Some(&crate::standing_proposals::key(&p.id)),
-        &p,
-    )
-    .unwrap();
-    r.core.store.append(&[rec]).unwrap();
-    let text = said(&r, &here, json!({"what": ["needs_you"]})).await;
-    assert!(text.contains("nothing waits anywhere."), "{text}");
-    assert!(
-        text.contains("Not asked of the owner, open for review: 1 proposed standing record"),
-        "{text}"
-    );
-    assert!(!text.contains("tarred"), "its words are not given: {text}");
 }
 
 /// The conversations that are working now, where each is and since when: the asking conversation is

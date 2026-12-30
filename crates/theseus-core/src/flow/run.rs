@@ -13,7 +13,8 @@
 //! - an engine hand-back: `step-failed` (an `err` result no `on` maps),
 //!   `needs-approval` (a step whose posture asks: the exact call is in the
 //!   state, and the model makes it itself, so it waits as any call waits),
-//!   `step-running` (a step went on as a background job), `loop-bound` and
+//!   `step-running` (a step went on as a background job, or behind its turn), `message-first` (a person's message
+//!   waits, and the steps so far have had their time), `loop-bound` and
 //!   `timeout`;
 //! - a **refusal** (a step policy or the place rule refused, or a stop
 //!   cancelled): the flow stops and the result is an error naming the step
@@ -271,10 +272,16 @@ impl State<'_> {
             Stepped::Ran(CallOutcome::Background { correlation_id }, _) => {
                 self.rows
                     .push(json!({"step": step.id, "tool": step.tool, "status": "background"}));
-                let why = format!(
-                    "step {} went on as a background job ({correlation_id}): read it with job_read or job_wait, then carry on by hand",
-                    step.id
-                );
+                let why = match rt.behind.runs(&correlation_id) {
+                    true => format!(
+                        "step {} still runs and goes on by itself: its result arrives in a later message, then carry on by hand",
+                        step.id
+                    ),
+                    false => format!(
+                        "step {} went on as a background job ({correlation_id}): read it with job_read or job_wait, then carry on by hand",
+                        step.id
+                    ),
+                };
                 return Err(self.engine("step-running", &step.id, why, ""));
             }
             Stepped::Ran(CallOutcome::AwaitingConfirm { .. }, _) => {
@@ -424,9 +431,18 @@ pub async fn drive(
         return stop;
     }
     let (t0, mut at) = (Instant::now(), 0usize);
+    let began = tokio::time::Instant::now();
     loop {
         if let Some(stop) = st.may_run(at, t0) {
             return stop;
+        }
+        // A step gives way to a message by itself; between two of them the flow does (build 314).
+        if rt.message_first(tc, began) {
+            let step = &entry.spec.steps[at].id;
+            let why = format!(
+                "a message arrived, so the flow stopped before step {step}: read it first, then carry on by hand"
+            );
+            return st.engine("message-first", step, why, "");
         }
         let ran = match st.call_step((rt, tc), (call, assistant), at).await {
             Ok(r) => r,

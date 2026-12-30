@@ -11,7 +11,7 @@
 //!   turn whose speaker is the bot's own ids (`Inbound::origin`), which the
 //!   core's place rule judges as anyone's who is not an owner: the walls that
 //!   need the owner's own turn refuse it, and its words are never the owner's
-//!   standing records. In this binding a bot's message never runs a typed
+//!   own. In this binding a bot's message never runs a typed
 //!   control (`/new`, `/stop`, `/trust`, the halt words), never answers a card
 //!   by a reply (`Shared::heard` is a person's), never speaks to a task through
 //!   a Follow mirror, and never joins a turn this place is running: it waits
@@ -38,7 +38,7 @@
 //! a running turn any way (one started from the CLI, say) ends that turn's
 //! chat-act claim (`chat_acts::Board::others_joined`). The settings wall passes
 //! the owner's own turn in a channel bound private and refuses a bot's or a
-//! guest's there (issue 91); the capture paths still read `capture::owner_alone`
+//! guest's there (issue 91); the capture paths still read `owner_words::owner_alone`
 //! (the terminal and an owner's DM) and refuse every guild channel.
 
 use std::collections::{HashMap, VecDeque};
@@ -318,6 +318,8 @@ mod tests {
             reply_unheld: None,
             task: None,
             bot,
+            missed: false,
+            receipt: Default::default(),
         }
     }
 
@@ -419,7 +421,7 @@ mod tests {
             choices: vec![],
         }];
         shared.replies.asked().plan("k", card);
-        shared.replies.asked().landed(777, "k");
+        shared.replies.asked().landed(&core.store, 777, "k");
         let author = json!({"id": "42", "username": "ana", "discriminator": "0",
             "global_name": null, "avatar": null, "bot": false, "public_flags": 0});
         let m: Message = serde_json::from_value(json!({
@@ -430,7 +432,8 @@ mod tests {
             "components": [],
             "message_reference": {"type": 0, "message_id": "777", "channel_id": "50"}}))
         .unwrap();
-        assert!(shared.answers_question(&m), "the reply is an answer");
+        let taken = shared.answers_question(&m, &mut Default::default());
+        assert!(taken, "the reply is an answer");
         shared.clone().on_message(&m);
         assert_eq!(
             shared.bots.count(50, 1),

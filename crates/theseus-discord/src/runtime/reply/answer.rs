@@ -6,48 +6,91 @@
 //! (`yes`, `no`, `approve 2`, `no all`, an ask's number or its choice's text),
 //! is `work.answer` as the replier, with their `DiscordOrigin`, so the core
 //! judges it as it judges a press. Any other text is an ordinary message, a
-//! turn as ever: `yes, but wait` is no answer. The map is in memory, so after
-//! a restart a reply to an older card is an ordinary message.
+//! turn as ever: `yes, but wait` is no answer. What a message holds is kept in
+//! META `discord.asked.<message>` too, for the last [`KEPT`] of them, so a
+//! reply counts after a restart, and one written while Theseus was away does.
 //!
 //! A counted answer is acknowledged by the card's settle and a ✅ on the
 //! reply; a refused one tells the replier, in a reply to their message.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use theseus_core::store::Store;
 use theseus_protocol::answer::{ConfirmListParams, WorkAnswerParams};
 use theseus_protocol::{method, ConfirmListResult, DiscordOrigin};
+use theseus_store::{kinds, NewRecord};
+use tokio::sync::oneshot;
 use twilight_http::request::channel::reaction::RequestReactionType;
 use twilight_model::channel::message::AllowedMentions;
 use twilight_model::channel::Message;
 
-use super::super::Shared;
+use super::super::missed::Receipt;
+use super::super::{parse_confirm_id, Shared};
 
 /// How many messages a reply can find.
 const KEPT: usize = 256;
 
+/// What each of several answers is told that speak against one another.
+const CROSSED: &str = "You answered this in more than one way while I was away, so I counted \
+                       none of these answers. Please answer it once more.";
+
+/// How long an answer waits for Discord to take the words about the one
+/// before it.
+const TOLD_WITHIN: Duration = Duration::from_secs(10);
+
+/// The messages kept, oldest first; each one's entries stand beside it.
+const ALL_KEY: &str = "discord.asked";
+
+fn key_of(message: u64) -> String {
+    format!("{ALL_KEY}.{message}")
+}
+
 /// One question a message holds: its id, and its choices when it is an ask.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Entry {
     pub question: String,
     pub choices: Vec<String>,
+}
+
+/// What a card with an Approve and a Decline holds: its one question.
+pub(crate) fn one(question: &str) -> Vec<Entry> {
+    vec![Entry {
+        question: question.to_string(),
+        choices: Vec::new(),
+    }]
 }
 
 #[derive(Default)]
 struct State {
     /// What a write holds, by its key, until it lands.
     planned: HashMap<String, Vec<Entry>>,
-    /// What a landed message holds, oldest first.
-    landed: VecDeque<(u64, Vec<Entry>)>,
+    /// The landed messages, oldest first, once read from the store.
+    landed: Option<VecDeque<u64>>,
+    /// What those of this process hold.
+    held: HashMap<u64, Vec<Entry>>,
+    /// The answers written while Theseus was away that another one of the same
+    /// person speaks against: none of them counts.
+    crossed: HashSet<u64>,
+    /// Ends when the answer before has been made: they are made in the order
+    /// they were heard.
+    last: Option<oneshot::Receiver<()>>,
 }
 
 /// The needs-you messages a reply can answer.
 #[derive(Default)]
-pub(crate) struct Asked(Mutex<State>);
+pub(crate) struct Asked {
+    state: Mutex<State>,
+    /// Held while a record is written, so that they stand in their order.
+    writing: Mutex<()>,
+}
 
 impl Asked {
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// The write under `key` holds `entries`: one for a card, the cards' in
@@ -56,26 +99,97 @@ impl Asked {
         self.state().planned.insert(key.to_string(), entries);
     }
 
-    /// A write landed as `message`.
-    pub(crate) fn landed(&self, message: u64, key: &str) {
+    /// A write landed as `message`: written down before its post settles, or a
+    /// restart between the two would leave a card that no reply answers. One
+    /// frame has the entries, the list and what falls off it.
+    pub(crate) fn landed(&self, store: &Store, message: u64, key: &str) {
+        theseus_store::blocking(|| self.write_down(store, message, key));
+    }
+
+    fn write_down(&self, store: &Store, message: u64, key: &str) {
+        let _writing = self.writing.lock().unwrap_or_else(|e| e.into_inner());
         let mut s = self.state();
         let Some(entries) = s.planned.remove(key) else {
             return;
         };
-        s.landed.retain(|(m, _)| *m != message);
-        s.landed.push_back((message, entries));
-        while s.landed.len() > KEPT {
-            s.landed.pop_front();
+        let all = s
+            .landed
+            .get_or_insert_with(|| store.get_meta(ALL_KEY).ok().flatten().unwrap_or_default());
+        all.retain(|m| *m != message);
+        all.push_back(message);
+        let gone: Vec<u64> = all.drain(..all.len().saturating_sub(KEPT)).collect();
+        let records = [
+            NewRecord::json(kinds::META, Some(&key_of(message)), &entries),
+            NewRecord::json(kinds::META, Some(ALL_KEY), &*all),
+        ];
+        s.held.insert(message, entries);
+        for m in &gone {
+            s.held.remove(m);
+        }
+        drop(s);
+        let written =
+            (records.into_iter().collect::<anyhow::Result<Vec<_>>>()).and_then(|mut frame| {
+                frame.extend(gone.iter().map(|m| NewRecord::delete_meta(&key_of(*m))));
+                store.append(&frame)
+            });
+        if let Err(e) = written {
+            tracing::warn!(error = %format!("{e:#}"), "what a card asks was not written down");
         }
     }
 
-    fn of(&self, message: u64) -> Option<Vec<Entry>> {
-        let s = self.state();
-        s.landed
-            .iter()
-            .find(|(m, _)| *m == message)
-            .map(|(_, e)| e.clone())
+    fn of(&self, store: &Store, message: u64) -> Option<Vec<Entry>> {
+        let held = self.state().held.get(&message).cloned();
+        held.or_else(|| store.get_meta(&key_of(message)).ok().flatten())
     }
+}
+
+/// The one approval the message `m` replies to asks for, as its own buttons
+/// name it: for a card whose record is not there (a kill just after Discord
+/// took it, a card older than the last [`KEPT`]).
+fn by_its_buttons(m: &Message, bot: u64) -> Option<Vec<Entry>> {
+    fn walk(v: &Value, out: &mut HashSet<String>) {
+        match v {
+            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
+            Value::Object(o) => {
+                let id = o.get("custom_id").and_then(Value::as_str);
+                out.extend(id.and_then(parse_confirm_id).map(|p| p.corr));
+                // A V2 card's Approve or Decline names its question's end.
+                let v2 = id.and_then(crate::render::card_v2::parse);
+                let of = v2.filter(|(_, o)| matches!(*o, "approve" | "decline"));
+                out.extend(of.map(|(q, _)| q.to_string()));
+                o.values().for_each(|v| walk(v, out));
+            }
+            _ => {}
+        }
+    }
+    let card = m.referenced_message.as_ref()?;
+    if card.author.id.get() != bot {
+        return None;
+    }
+    let mut asked = HashSet::new();
+    walk(&serde_json::to_value(&card.components).ok()?, &mut asked);
+    if asked.len() != 1 {
+        return None;
+    }
+    asked.into_iter().next().map(|q| one(&q))
+}
+
+/// The questions `said` may be about.
+fn about(entries: &[Entry], said: &Said) -> HashSet<String> {
+    let of = |i: usize| match said {
+        Said::Ordinary => false,
+        Said::Answer(_, at) => at.contains(&i),
+        Said::All(_) => entries[i].choices.is_empty(),
+        Said::Bare(_) => true,
+    };
+    let at = (0..entries.len()).filter(|i| of(*i));
+    at.map(|i| entries[i].question.clone()).collect()
+}
+
+/// Whether two answers of one person may be about the same question, and are
+/// not the same answer.
+fn crosses(a: &(Vec<Entry>, Said), b: &(Vec<Entry>, Said)) -> bool {
+    a != b && !about(&a.0, &a.1).is_disjoint(&about(&b.0, &b.1))
 }
 
 /// What a reply to a needs-you message says.
@@ -136,23 +250,88 @@ pub(crate) fn read(text: &str, entries: &[Entry]) -> Said {
 }
 
 impl Shared {
-    /// Whether `m` answers a question it replies to; the answer is made off
-    /// the gateway's path.
-    pub(in super::super) fn answers_question(self: &Arc<Self>, m: &Message) -> bool {
+    /// What `m` says to the questions of the message it replies to.
+    fn said_to(&self, m: &Message) -> Option<(Vec<Entry>, Said)> {
         let to = m
             .reference
             .as_ref()
             .and_then(|r| r.message_id)
-            .or(m.referenced_message.as_ref().map(|r| r.id));
-        let Some(entries) = to.and_then(|id| self.replies.asked().of(id.get())) else {
+            .or(m.referenced_message.as_ref().map(|r| r.id))?;
+        let kept = self.replies.asked().of(&self.core.store, to.get());
+        let entries = kept.or_else(|| by_its_buttons(m, self.bot_id()))?;
+        let said = read(&m.content, &entries);
+        (said != Said::Ordinary).then_some((entries, said))
+    }
+
+    /// `messages` were written while Theseus was away, and are run at once:
+    /// where one person answered a question in two ways, no answer counts and
+    /// each is told so. A `yes` that was taken back runs nothing, and nobody
+    /// guesses which one was meant. Returns them, for `uncross`.
+    pub(in super::super) fn cross<'a>(
+        &self,
+        messages: impl Iterator<Item = &'a Message>,
+    ) -> Vec<u64> {
+        let all: Vec<_> = messages
+            .filter(|m| !m.author.bot)
+            .filter_map(|m| Some((m.id.get(), m.author.id, self.said_to(m)?)))
+            .collect();
+        let against = |(id, by, said): &&(u64, _, _)| {
+            all.iter()
+                .any(|(i, b, s)| i != id && b == by && crosses(said, s))
+        };
+        let ids: Vec<u64> = all.iter().filter(against).map(|(id, ..)| *id).collect();
+        self.replies.asked().state().crossed.extend(&ids);
+        ids
+    }
+
+    /// The messages of `cross` were run.
+    pub(in super::super) fn uncross(&self, ids: &[u64]) {
+        let mut s = self.replies.asked().state();
+        s.crossed.retain(|id| !ids.contains(id));
+    }
+
+    /// Whether `m` answers a question it replies to; the answer is made off
+    /// the gateway's path, after those heard before it.
+    pub(in super::super) fn answers_question(
+        self: &Arc<Self>,
+        m: &Message,
+        receipt: &mut Receipt,
+    ) -> bool {
+        let Some((entries, said)) = self.said_to(m) else {
             return false;
         };
-        let said = read(&m.content, &entries);
-        if said == Said::Ordinary {
-            return false;
-        }
         let (shared, m) = (self.clone(), m.clone());
-        tokio::spawn(async move { shared.answer_by_reply(&m, &entries, said).await });
+        let Some(receipt) = self.accept(std::mem::take(receipt)) else {
+            return true;
+        };
+        let (made, next) = oneshot::channel::<()>();
+        let (before, crossed) = {
+            let mut s = self.replies.asked().state();
+            (s.last.replace(next), s.crossed.contains(&m.id.get()))
+        };
+        tokio::spawn(async move {
+            if let Some(before) = before {
+                let _ = before.await;
+            }
+            let r = match crossed {
+                true => Err(CROSSED.to_string()),
+                false => shared.answer_by_reply(&m, &entries, said).await,
+            };
+            // An answer that stands is written down before Discord is told; one
+            // that does not is told first. The next is made after that: read
+            // once more after a kill, this one must not come behind it.
+            if let Err(why) = &r {
+                let told = shared.tell_replier(&m, why);
+                let _ = tokio::time::timeout(TOLD_WITHIN, told).await;
+            }
+            drop(receipt);
+            shared.write_heard();
+            drop(made);
+            if r.is_ok() {
+                let ok = RequestReactionType::Unicode { name: "\u{2705}" };
+                let _ = shared.http.create_reaction(m.channel_id, m.id, &ok).await;
+            }
+        });
         true
     }
 
@@ -176,7 +355,13 @@ impl Shared {
             .collect()
     }
 
-    async fn answer_by_reply(&self, m: &Message, entries: &[Entry], said: Said) {
+    /// Make the answer; else what the replier is told.
+    async fn answer_by_reply(
+        &self,
+        m: &Message,
+        entries: &[Entry],
+        said: Said,
+    ) -> Result<(), String> {
         let origin = DiscordOrigin {
             user_id: m.author.id.to_string(),
             channel_id: m.channel_id.to_string(),
@@ -195,27 +380,22 @@ impl Shared {
             }
             Said::Bare(o) => match self.open_among(entries, &origin).await.as_slice() {
                 [one] => (o, vec![*one]),
+                [] => return Err("None of these questions is open now.".into()),
                 open => {
                     let list: Vec<String> = open.iter().map(|i| (i + 1).to_string()).collect();
-                    let text = match list.is_empty() {
-                        true => "None of these questions is open now.".to_string(),
-                        false => format!(
-                            "More than one is open ({}): reply `approve 2` or `no 1`, or \
-                             `yes all`.",
-                            list.join(", ")
-                        ),
-                    };
-                    self.tell_replier(m, &text).await;
-                    return;
+                    return Err(format!(
+                        "More than one is open ({}): reply `approve 2` or `no 1`, or `yes all`.",
+                        list.join(", ")
+                    ));
                 }
             },
-            Said::Ordinary => return,
+            Said::Ordinary => return Ok(()),
         };
         let mut refused = Vec::new();
         for i in &targets {
             let r = self
                 .rpc
-                .call::<_, serde_json::Value>(
+                .call::<_, Value>(
                     method::WORK_ANSWER,
                     WorkAnswerParams {
                         question_id: entries[*i].question.clone(),
@@ -223,28 +403,21 @@ impl Shared {
                         author: Some(author.clone()),
                         discord: Some(origin.clone()),
                         typed: true,
+                        // A header holds several, and shows none whole.
+                        on_card: entries.len() == 1,
                         ..Default::default()
                     },
                 )
                 .await;
             if let Err(e) = r {
-                let why = e.data.get("why").and_then(serde_json::Value::as_str);
+                let why = e.data.get("why").and_then(Value::as_str);
                 refused.push(why.unwrap_or(&e.message).to_string());
             }
         }
-        match (refused.first(), targets.len() > refused.len()) {
-            (Some(why), _) => {
-                self.tell_replier(m, &format!("🔐 Your answer did not count: {why}"))
-                    .await;
-            }
-            (None, true) => {
-                let ok = RequestReactionType::Unicode { name: "\u{2705}" };
-                let _ = self.http.create_reaction(m.channel_id, m.id, &ok).await;
-            }
-            (None, false) => {
-                self.tell_replier(m, "Nothing there is open to answer.")
-                    .await
-            }
+        match refused.first() {
+            Some(why) => Err(format!("🔐 Your answer did not count: {why}")),
+            None if targets.is_empty() => Err("Nothing there is open to answer.".into()),
+            None => Ok(()),
         }
     }
 
@@ -283,6 +456,86 @@ mod tests {
                 choices: vec![],
             })
             .collect()
+    }
+
+    /// The last ones are kept, over a restart too, and no more of them.
+    #[test]
+    fn the_last_cards_are_kept_and_the_others_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_unsynced(dir.path()).unwrap();
+        let (n, half) = (KEPT as u64 + 3, 100);
+        let land = |ids: std::ops::Range<u64>| {
+            let asked = Asked::default();
+            for m in ids {
+                asked.plan("k", card());
+                asked.landed(&store, m, "k");
+            }
+        };
+        land(0..half);
+        land(half..n);
+        let next = Asked::default();
+        let kept: Vec<u64> = (0..n).filter(|m| next.of(&store, *m).is_some()).collect();
+        assert_eq!(kept, (3..n).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn two_answers_to_one_question_cross_and_others_do_not() {
+        let to = |entries: Vec<Entry>, text: &str| {
+            let said = read(text, &entries);
+            (entries, said)
+        };
+        let h = |text| to(header(), text);
+        for (a, b) in [
+            ("yes 1", "no 1"),
+            ("yes all", "no 2"),
+            ("yes 1", "no"),
+            ("yes", "no"),
+            ("no all", "yes all"),
+        ] {
+            assert!(crosses(&h(a), &h(b)), "{a}, {b}");
+        }
+        assert!(!crosses(&h("yes 1"), &h("no 2")));
+        assert!(!crosses(&h("yes 1"), &h("yes 1")), "the same answer twice");
+        let one = vec![header().remove(0)];
+        assert!(crosses(&h("yes 1"), &to(one.clone(), "no")), "by its card");
+        assert!(!crosses(&h("yes 2"), &to(one, "no")));
+    }
+
+    /// A card without a record is known by its buttons, if it is Theseus's
+    /// own and asks for one approval.
+    #[test]
+    fn a_card_is_known_by_its_buttons() {
+        let user = |id: &str| {
+            serde_json::json!({"id": id, "username": "u", "discriminator": "0",
+                "global_name": null, "avatar": null, "bot": false, "public_flags": 0})
+        };
+        let message = |author: &str, rows: Value, to: Value| {
+            serde_json::json!({"id": "9", "channel_id": "5", "author": user(author),
+                "content": "yes", "timestamp": "2026-01-01T00:00:00+00:00",
+                "edited_timestamp": null, "tts": false, "mention_everyone": false,
+                "mentions": [], "mention_roles": [], "attachments": [], "embeds": [],
+                "pinned": false, "type": 0, "components": rows, "referenced_message": to})
+        };
+        let found = |author: &str, ids: &[&str]| {
+            let button = |id: &&str| serde_json::json!({"type": 2, "style": 1, "label": "x", "custom_id": id});
+            let row = serde_json::json!([{"type": 1,
+                "components": ids.iter().map(button).collect::<Vec<_>>()}]);
+            let to = message(author, row, Value::Null);
+            let m = message("42", serde_json::json!([]), to);
+            by_its_buttons(&serde_json::from_value(m).unwrap(), 7)
+        };
+        let both = ["confirm:approve:act_a", "confirm:decline:act_a"];
+        assert_eq!(found("7", &both), Some(card()));
+        assert_eq!(found("8", &both), None, "not Theseus's own message");
+        assert_eq!(
+            found("7", &["confirm:approve:a", "confirm:approve:b"]),
+            None
+        );
+        assert_eq!(found("7", &["other"]), None);
+        // A V2 card's buttons carry the question's end.
+        let v2 = ["wa:00feed:approve", "wa:00feed:decline"];
+        assert_eq!(found("7", &v2), Some(one("00feed")));
+        assert_eq!(found("7", &["wa:00feed:choice:0"]), None);
     }
 
     #[test]

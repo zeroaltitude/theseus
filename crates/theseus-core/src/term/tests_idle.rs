@@ -455,6 +455,8 @@ async fn a_message_queued_behind_the_turn_ends_a_terminals_wait() {
                 reply_to: None,
                 arrived: Instant::now(),
                 arrival: None,
+                messages: vec![],
+                at_once: Default::default(),
             },
         )
         .unwrap();

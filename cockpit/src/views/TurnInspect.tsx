@@ -57,6 +57,12 @@ export default function TurnInspect() {
         {data.loops.map((l, k) => (
           <LoopCard key={l.loop} l={l} prev={data.loops[k - 1]} r={data} open={loopOpen(l.loop)} onToggle={() => toggle(l.loop)} />
         ))}
+        {(data.beside ?? []).map((a) => (
+          <div key={a.node_id} className="rounded border border-line p-3">
+            <Kv k="beside the turn">{a.model} answered a message sent into it{a.cost_usd != null ? ` · ${usd(a.cost_usd)}` : ''} · {stamp(a.at_ms)}</Kv>
+            {a.blocks.map((b, i) => <Block key={i} b={b as Record<string, unknown>} />)}
+          </div>
+        ))}
       </div>
       <Rows r={data} />
     </div>

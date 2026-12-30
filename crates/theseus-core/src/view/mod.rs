@@ -105,7 +105,7 @@ pub trait Snapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Slot {
-    /// A: tools, header, standing orders, persona, layers, the session block, the memory page.
+    /// A: tools, header, persona, layers, the session block, the memory page.
     Frame,
     /// B: who am I talking to: the people present, by the owner's records (in the front), and each one's
     /// newest exchanges elsewhere but the owner's (beside the message).

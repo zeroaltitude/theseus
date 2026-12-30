@@ -5,8 +5,8 @@
 //!   words reach no model.
 //! - **What reads them** is one turn with no tool but its form ([`ReadTurn`]), given what is public of the change and the words,
 //!   marked as outside text: they can ask for something, they order nothing.
-//! - **An answer** goes out on his yes to its card, or on his standing yes for answers, after the check a change goes
-//!   through (`contribute_private`), and only while it is still about the words he saw.
+//! - **An answer** goes out on his yes to its card, or on his standing yes for answers, once Jev has judged that it reveals nothing
+//!   private (`contribute_private`), and only while it is still about the words he saw.
 //! - **A change** that is asked for goes back to its builder ([`Core::contribute_back`]) and comes the whole road again; it
 //!   goes on the same branch (`Sending::after`), on his yes. What asks for it is told every model that sees it for what it
 //!   is ([`wish`]).
@@ -27,7 +27,7 @@ use super::book::{Always, Book, Change, Opened, Step};
 use super::card::{Ask, Card, Stands};
 use super::github::{Failed, GitHub, Pull, Word, COMMENT};
 use super::road::{NoWay, Road};
-use super::{private, sending, Root, FOLLOW_EVERY_MS, PHASE};
+use super::{private, sending, Kept, FOLLOW_EVERY_MS, PHASE};
 use crate::fact::rsi_join::SelfJoinStopped;
 use crate::owner_note::Kind;
 use crate::rpc::Core;
@@ -425,26 +425,39 @@ impl Core {
             }
             "answer" => {
                 let text = format!("{}\n\n{}", said.text, sending::BY);
-                match self.contribute_sayable(place, c, ask, &text).await? {
-                    Ok(()) => {
+                match self.contribute_sayable(place, c, &ask.words, &text).await? {
+                    // One that waits for Jev may be read and agreed to: it is not sent before he has cleared it.
+                    Ok(()) | Err(Kept::Waits(_)) => {
                         let ask = answer_of(&to.login, (c, p), said.said.clone(), of, text);
                         let all = Always::all(&self.store)?;
                         if !c.joins() && all.iter().any(|a| a.answers_on(&to.login, &p.root)) {
                             self.contribute_talked(&c.head, |t| {
                                 t.answer = Some((Step::Agreed, ask.clone()));
                             })?;
-                            return self.contribute_post(to, (c, p), &ask, false).await;
+                            return self.contribute_post((to, place), (c, p), &ask, false).await;
                         }
                         return self.contribute_ask_to(c, ask);
                     }
-                    Err(why) => {
-                        left = format!("An answer was made ready and is not sent: {why}. {left}");
+                    Err(kept) => {
+                        left = not_sayable(&kept, &left);
                     }
                 }
             }
             _ => {}
         }
-        let text = format!("{}\n{left}\n{}", said.said, p.url);
+        self.contribute_is_his((c, p), &said.said, &left, of)
+    }
+
+    /// What was `said` on the pull request `p` of `c` is his to answer, and what is `left` to say of it.
+    fn contribute_is_his(
+        &self,
+        (c, p): (&Change, &Opened),
+        said: &str,
+        left: &str,
+        of: Vec<String>,
+    ) -> Result<()> {
+        let title = format!("On your pull request: {}", c.title);
+        let text = format!("{said}\n{left}\n{}", p.url);
         // Theseus would merge it: whether it goes on is his to say, whatever else is said meanwhile.
         if c.joins() {
             return self.contribute_holds(&c.head, text, of);
@@ -505,53 +518,39 @@ impl Core {
         })
     }
 
-    /// Whether `text` may be said in public: the check a change goes through, where what the pull request says is public too.
+    /// Whether `text` may be said on the pull request of `c`, beside the `words` that stand there.
     async fn contribute_sayable(
         self: &Arc<Self>,
         place: &Place,
         c: &Change,
-        ask: &ReadAsk,
+        words: &[Word],
         text: &str,
-    ) -> Result<Result<(), String>> {
-        let there: String = (ask.words.iter())
+    ) -> Result<Result<(), Kept>> {
+        let sent = c.sent().cloned().unwrap_or_default();
+        let there: String = (words.iter())
             .map(|w| format!("{}\n", w.text))
-            .chain([ask.change.clone()])
+            .chain([sent.title, sent.text])
             .collect();
-        let base = c.sent().map(|s| s.base.clone()).unwrap_or_default();
-        self.contribute_may_say(place, &base, &there, text, Some(&c.item))
+        self.contribute_may_say((place, &sent.base), there, text, &c.item)
             .await
     }
 
-    /// Whether `text` may be said where `there` stands already, on the root whose main is `base`: nothing of it is the person's
-    /// own, or of what `item` was made from.
+    /// Whether `text` may be said where `there` stands already, on the root whose main is `base`: it holds no secret, and Jev judged
+    /// that it reveals nothing private.
     pub(in crate::rsi::join) async fn contribute_may_say(
         self: &Arc<Self>,
-        place: &Place,
-        base: &str,
-        there: &str,
+        (place, base): (&Place, &str),
+        there: String,
         text: &str,
-        item: Option<&str>,
-    ) -> Result<Result<(), String>> {
-        let there = there.to_lowercase();
-        let plain = format!(" {} ", private::plain_words(&there).join(" "));
-        let (core, p, base, item) = (
-            self.clone(),
-            sending::as_sent(place),
-            base.to_string(),
-            item.map(str::to_string),
-        );
-        let parts = [("the answer".to_string(), text.to_string())];
-        blocking(move || {
-            let root = Root::new(&p, &base);
-            let public = |t: &str, words: bool| {
-                let said = match words {
-                    true => plain.contains(&format!(" {t} ")),
-                    false => private::holds(&there, &t.to_lowercase()),
-                };
-                said || root.holds(t, words)
-            };
-            let kept = core.contribute_private(&parts, item.as_deref(), &public)?;
-            Ok(kept.map_err(|k| k.why().to_string()))
+        of: &str,
+    ) -> Result<Result<(), Kept>> {
+        self.contribute_private(private::Leaving {
+            parts: answered(text),
+            goes_as: private::ANSWER,
+            at: Some((sending::as_sent(place), base.to_string())),
+            there,
+            of: of.to_string(),
+            called: Some("an answer for GitHub".into()),
         })
         .await
     }
@@ -569,6 +568,10 @@ impl Core {
         else {
             return Ok(());
         };
+        let jev = match !text.is_empty() && self.contribute_waits(&answered(text))? {
+            false => "",
+            true => " Jev has not judged yet whether it may be public: it goes there only once he has cleared it.",
+        };
         let (question, yes, no) = match text.is_empty() {
             true => (
                 format!(
@@ -581,7 +584,7 @@ impl Core {
             false => (
                 format!(
                     "Answer on your pull request to {root}?\n\n{said}\n{url}\n\nYes: the comment below goes there under your \
-                     name ({login}), where anyone can read it. No: nothing is said.\n\n---\n\n{text}"
+                     name ({login}), where anyone can read it. No: nothing is said.{jev}\n\n---\n\n{text}"
                 ),
                 "writes the comment there.",
                 "says nothing.",
@@ -606,7 +609,7 @@ impl Core {
     }
 
     /// Carry out what he said to the cards about his pull requests.
-    pub(super) async fn contribute_answers(&self, place: &Place) -> Result<()> {
+    pub(super) async fn contribute_answers(self: &Arc<Self>, place: &Place) -> Result<()> {
         for c in Book::read(&self.store)?.changes {
             let Some((step, ask)) = c.talk.answer.clone() else {
                 self.contribute_goes_on(&c.head)?;
@@ -664,7 +667,8 @@ impl Core {
             match self.contribute_hub(&l, place).await {
                 Ok(Some(to)) => {
                     let again = step == Step::Agreed;
-                    self.contribute_post(&to, (&c, p), &ask, again).await?;
+                    self.contribute_post((&to, place), (&c, p), &ask, again)
+                        .await?;
                 }
                 Ok(None) => {}
                 Err(no) => {
@@ -678,8 +682,8 @@ impl Core {
     /// Write the comment of `ask`, which he agreed to: once, only while it is about all that was said, and only under the change
     /// that was sent. What GitHub does not answer to is tried `again` at the next pass; what it refuses is his.
     async fn contribute_post(
-        &self,
-        to: &Hub,
+        self: &Arc<Self>,
+        (to, place): (&Hub, &Place),
         (c, p): (&Change, &Opened),
         ask: &Ask,
         again: bool,
@@ -732,6 +736,15 @@ impl Core {
                 }
                 if refused(self).is_some() {
                     return Ok(());
+                }
+                // One he agreed to before Jev had judged it, or that was made ready by an older check.
+                match self.contribute_sayable(place, c, &all, text).await? {
+                    Ok(()) => {}
+                    Err(Kept::Waits(_)) => return Ok(()),
+                    Err(kept) => {
+                        let left = not_sayable(&kept, "It is yours to answer, there.");
+                        return self.contribute_is_his((c, p), said, &left, of.clone());
+                    }
                 }
                 // Agreed to by his standing yes, which he ended since: he is asked.
                 if !self.contribute_yes_holds(&c.branch, ask, false)? {
@@ -951,6 +964,19 @@ fn done_with(b: &mut Book, head: &str, of: Vec<String>) {
             c.talk.answer = None;
         }
     }
+}
+
+/// An answer, as what is about to be public.
+fn answered(text: &str) -> private::Parts {
+    vec![("the answer".to_string(), text.to_string())]
+}
+
+/// An answer that may not be public, and what is `left` to him.
+fn not_sayable(kept: &Kept, left: &str) -> String {
+    format!(
+        "An answer was made ready and is not sent: {}. {left}",
+        kept.why()
+    )
 }
 
 /// The question whether `text` goes under the pull request `p` of `c`, for the words `of`, of which one has `said` this.

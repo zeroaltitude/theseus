@@ -56,6 +56,9 @@ pub struct Made {
     /// Words for its writer: a question, and a friendly no.
     pub question: String,
     pub decline: String,
+    /// What Jev said of those, where he did not clear them. The reader's form has no such field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<String>,
 }
 
 pub const VERDICTS: &[&str] = &["take", "ask", "decline"];
@@ -94,6 +97,7 @@ pub fn schema() -> Value {
 /// The form in `input`, on one line each and to its bounds; or why it is not taken.
 pub fn read(input: &Value) -> Result<Made, String> {
     let mut m: Made = theseus_tools::parse(input)?;
+    m.kept = None;
     let line = |s: &str, n: usize| {
         let one: Vec<&str> = s.split_whitespace().collect();
         safe::head(&one.join(" "), n).0.to_string()

@@ -93,6 +93,7 @@ export function summarize(r: LedgerEntry): string {
       return `Discord press: ${d.approve === false ? 'decline' : 'approve'}${d.by ? ` by ${d.by}` : ''}${d.ok === false ? ` (failed${d.error ? `: ${String(d.error).slice(0, 60)}` : ''})` : ''}`
     case 'discord.tighten': return `should have asked: ${s('tool')} by ${s('by')}${d.ok ? '' : ` · failed: ${s('error')}`}`
     case 'discord.command': return `/${s('command')} by ${s('by')}`
+    case 'discord.missed': return `${d.taken ?? 0} read, ${d.left ?? 0} left out, written while away`
     case 'discord.ignored': return `${s('author')} (${s('author_id')}) · ${s('reason')}`
     case 'discord.bound': return `${s('label')} → this session`
     case 'discord.ready': return `${s('bot')} · ${s('guilds')} guild(s) · bindings ${s('revision')}`

@@ -841,6 +841,7 @@ impl Place {
                         deadline_secs: None,
                         via: Some(theseus_core::surface::VOICE.into()),
                         surface: Some("voice".into()),
+                        messages: vec![],
                     },
                 )
                 .await;
@@ -2286,14 +2287,14 @@ mod tests {
         let cmds = commands();
         let names: Vec<&str> = cmds.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names, ["join", "leave", "mute", "unmute"]);
-        // The binding registers them after its own nineteen (`/project` the ninth, theseus-me9fc; `/why` the twelfth, `/digest` the thirteenth, `/orders` the fourteenth, `/remind` the fifteenth; the future's `/agenda`, `/routine`, `/snooze` and `/watch` follow, theseus-j90w2).
+        // The binding registers them after its own eighteen (`/project` the ninth, theseus-me9fc; `/why` the twelfth, `/digest` the thirteenth, `/remind` the fourteenth; the future's `/agenda`, `/routine`, `/snooze` and `/watch` follow, theseus-j90w2).
         let all = super::super::commands();
         // The task commands (`/task`, `/answer`, `/quiet`, "Make this a task") come after them (theseus-a5uds); horizon's four before them (theseus-j90w2).
-        let last: Vec<&str> = all[19..].iter().map(|c| c.name.as_str()).collect();
+        let last: Vec<&str> = all[18..].iter().map(|c| c.name.as_str()).collect();
         assert_eq!(
             (all.len(), last),
             (
-                27,
+                26,
                 vec![
                     "join",
                     "leave",

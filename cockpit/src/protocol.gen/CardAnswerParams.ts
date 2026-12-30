@@ -10,10 +10,7 @@ export type CardAnswerParams = {
  */
 id: string, 
 /**
- * `keep`, `edit` or `decline` (the question's options, any case); or
- * `scope`, on a kept proposal, with `scope`; or `end` (End it), on a
- * Stale question, which revokes its record (theseus-6f8t0; the live
- * pass reads it).
+ * `keep`, `edit` or `decline` (the question's options, any case).
  */
 option: string, 
 /**
@@ -21,8 +18,7 @@ option: string,
  */
 text?: string | null, 
 /**
- * Where the record holds, in `StandingScope::words()`'s forms, for
- * `keep` and `edit` (else the proposal's), and for `scope`, which moves
- * a kept proposal's record to it (theseus-ly75u).
+ * Where the line holds, in `StandingScope::words()`'s forms, for
+ * `keep` and `edit` (else the proposal's): the line says it in words.
  */
 scope?: string | null, author?: string | null, discord?: DiscordOrigin | null, };

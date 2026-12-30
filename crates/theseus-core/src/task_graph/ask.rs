@@ -192,13 +192,14 @@ impl Board {
                 "task.ask is not ready: the core is not built",
             ));
         };
-        let (task, question) =
-            match input_of(input).and_then(|(id, q)| Ok((found(&core, tc, &id)?, q))) {
-                Ok(found) => found,
-                Err(why) => return fail(ToolFailure::new(why)),
-            };
+        let (task, question) = match (input_of(input).map_err(ToolFailure::refusal))
+            .and_then(|(id, q)| Ok((found(&core, tc, &id)?, q)))
+        {
+            Ok(found) => found,
+            Err(f) => return fail(f),
+        };
         match begin(self, &core, tc, task.clone(), &question) {
-            Err(why) => fail(not_asked(&task, &why)),
+            Err(why) => fail(not_asked(&task, why)),
             Ok(p) => Box::pin(async move {
                 let external = theseus_tools::External {
                     url: source(&p.task),
@@ -229,13 +230,14 @@ fn outside_failure(t: &TaskRecord, message: String, mut meta: Value) -> ToolFail
     ToolFailure { message, meta }
 }
 
-/// The task found, and nothing sent: why not, in the harness's words.
-fn not_asked(t: &TaskRecord, why: &str) -> ToolFailure {
+/// The task found, and nothing sent: why not, in the harness's words. `why`'s own meta (a refusal's mark) is kept.
+fn not_asked(t: &TaskRecord, why: ToolFailure) -> ToolFailure {
     let message = format!(
-        "{}: not asked; {why}]\n\n[Nothing was sent, and nothing was spent.]",
-        head(t)
+        "{}: not asked; {}]\n\n[Nothing was sent, and nothing was spent.]",
+        head(t),
+        why.message
     );
-    outside_failure(t, message, json!({}))
+    outside_failure(t, message, why.meta)
 }
 
 /// What a planned call carries to its making.
@@ -255,41 +257,44 @@ struct Planned {
     owed: Owed,
 }
 
-/// The task `id` names, for a turn that may ask one; or the words of why not.
-fn found(core: &Core, tc: &TurnCtx<'_>, id: &str) -> Result<TaskRecord, String> {
+/// The task `id` names, for a turn that may ask one; or why not. A "no" to the caller is a refusal, which the ledger
+/// keeps apart from a fault; tasks that cannot be read are a fault.
+fn found(core: &Core, tc: &TurnCtx<'_>, id: &str) -> Result<TaskRecord, ToolFailure> {
     if tc.task.is_some() {
-        return Err(
-            "task.ask is not for a task's session: a task does not ask a task; report what is needed".into(),
-        );
+        return Err(ToolFailure::refusal(
+            "task.ask is not for a task's session: a task does not ask a task; report what is needed",
+        ));
     }
     let tasks =
         super::all(&core.store).map_err(|e| format!("the tasks could not be read: {e:#}"))?;
-    Ok(super::resolve(&tasks, id)?.clone())
+    let task = super::resolve(&tasks, id).map_err(ToolFailure::refusal)?;
+    Ok(task.clone())
 }
 
-/// Build the task's next request for the question, and plan the call; or the words of why not.
+/// Build the task's next request for the question, and plan the call; or why not: a task with no session yet and a
+/// used allowance are refusals, as in [`found`].
 fn begin(
     board: &Board,
     core: &Core,
     tc: &TurnCtx<'_>,
     task: TaskRecord,
     question: &str,
-) -> Result<Planned, String> {
+) -> Result<Planned, ToolFailure> {
     let Some(sid) = task.session.clone() else {
-        return Err(format!(
+        return Err(ToolFailure::refusal(format!(
             "{} has not started: it has no session to ask, and its card says all its records hold",
             task.id
-        ));
+        )));
     };
     let rec: SessionRecord = (core.store.get_session(&sid).ok().flatten())
         .filter(|r: &SessionRecord| r.task.is_some())
         .ok_or_else(|| format!("the session of {} could not be read", task.id))?;
     let asked = board.count(core, tc.turn_id) + 1;
     if asked > ASKS_PER_TURN {
-        return Err(format!(
+        return Err(ToolFailure::refusal(format!(
             "This turn's allowance of asks is used: {ASKS_PER_TURN} questions put to tasks. Do not ask \
              more this turn: tell the person what the answers said, and offer to ask again."
-        ));
+        )));
     }
     let live = core.live_profile().0;
     let next = (core.runner)

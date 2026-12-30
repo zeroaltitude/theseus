@@ -216,10 +216,6 @@ async fn a_numbered_item_is_touched_scoped_by_the_places_project_or_unscoped() {
 struct Admit(bool);
 
 impl crate::names::card::Admits for Admit {
-    fn fact(&self, _: &theseus_protocol::StandingRecord) -> bool {
-        true
-    }
-
     fn exchange(&self, _: &crate::exchange::Exchange) -> bool {
         self.0
     }
@@ -297,78 +293,25 @@ async fn a_named_topics_card_holds_its_guidance_and_the_exchanges_its_gate_admit
     );
 }
 
-/// A gate that refuses one standing record.
-struct Hides(&'static str);
-
-impl crate::names::card::Admits for Hides {
-    fn fact(&self, r: &theseus_protocol::StandingRecord) -> bool {
-        r.id != self.0
-    }
-
-    fn exchange(&self, _: &crate::exchange::Exchange) -> bool {
-        true
-    }
-
-    fn thing(&self, _: Source<'_>) -> bool {
-        true
-    }
-}
-
-fn fact(id: &str, text: &str, ends: Option<&str>) -> theseus_protocol::StandingRecord {
-    theseus_protocol::StandingRecord {
-        id: id.into(),
-        kind: theseus_protocol::StandingKind::Fact,
-        text: text.into(),
-        scope: theseus_protocol::StandingScope::Session("ses_kiln".into()),
-        since_ms: 1_000,
-        until_ms: None,
-        source: "cli".into(),
-        ends: ends.map(str::to_string),
-    }
-}
-
-/// A task is found by its title, and its card's facts are its
-/// session's standing records as they stand now: a replaced one is dropped,
-/// and one the caller's gate refuses is never read.
+/// A task is found by its title, and has a card.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_tasks_card_holds_its_current_facts_as_its_gate_admits_them() {
+async fn a_task_is_found_by_its_title_and_has_a_card() {
     let r = rig(FakeJev::start().unwrap());
     put_task(&r, "tsk_kiln", "Kiln Fire", "ses_kiln");
-    let facts = vec![
-        fact("std_a", "The kiln runs at night.", None),
-        fact("std_b", "The kiln runs at dawn.", Some("std_a")),
-        fact("std_hidden", "Not for this view.", None),
-    ];
-    r.core
-        .runner
-        .standing
-        .write(&r.core.store, |_| Ok(facts), |_, _| Ok(vec![]))
-        .unwrap();
     let table = crate::names::table::build(&r.core).unwrap();
     let found = table.find("back to the kiln fire");
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].things, ["task:tsk_kiln"]);
-    let card = crate::names::card::card(&r.core, &table, "task:tsk_kiln", &Hides("std_hidden"))
+    let card = crate::names::card::card(&r.core, &table, "task:tsk_kiln", &Admit(true))
         .unwrap()
         .expect("a card");
     assert_eq!(card.title, "Task: Kiln Fire (task:tsk_kiln)");
-    assert_eq!(card.facts, ["std_b"]);
-    assert!(
-        card.lines
-            .contains(&"Fact: The kiln runs at dawn.".to_string()),
-        "{:#?}",
-        card.lines
-    );
 }
 
 /// A gate that refuses everything.
 struct Deny;
 
 impl Admits for Deny {
-    fn fact(&self, _: &theseus_protocol::StandingRecord) -> bool {
-        false
-    }
-
     fn exchange(&self, _: &crate::exchange::Exchange) -> bool {
         false
     }
@@ -381,10 +324,6 @@ struct Channel {
 }
 
 impl Admits for Channel {
-    fn fact(&self, _: &theseus_protocol::StandingRecord) -> bool {
-        true
-    }
-
     fn exchange(&self, e: &crate::exchange::Exchange) -> bool {
         e.session_id != self.private
     }
@@ -561,33 +500,6 @@ async fn refused_exchanges_crowd_out_none_the_gate_admits() {
 fn kiln(r: &Rig) {
     let none = serde_json::json!({});
     crate::tests_old_threads::thread(&r.core, "kiln-fire", "Kiln Fire", none);
-}
-
-/// The review's P2: a correction the gate refuses ends nothing the card
-/// shows: the card is the one the store would give without it.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_refused_correction_ends_no_fact_the_card_shows() {
-    let mut cards = Vec::new();
-    for with_correction in [true, false] {
-        let r = rig(FakeJev::start().unwrap());
-        put_task(&r, "tsk_kiln", "Kiln Fire", "ses_kiln");
-        let mut facts = vec![fact("std_a", "The kiln runs at night.", None)];
-        if with_correction {
-            facts.push(fact("std_hidden", "The kiln runs at dawn.", Some("std_a")));
-        }
-        r.core
-            .runner
-            .standing
-            .write(&r.core.store, |_| Ok(facts), |_, _| Ok(vec![]))
-            .unwrap();
-        let table = crate::names::table::build(&r.core).unwrap();
-        let c = crate::names::card::card(&r.core, &table, "task:tsk_kiln", &Hides("std_hidden"))
-            .unwrap()
-            .unwrap();
-        cards.push((c.lines, c.facts));
-    }
-    assert_eq!(cards[0].1, ["std_a"]);
-    assert_eq!(cards[0], cards[1]);
 }
 
 /// An index whose entities are ready at once and whose items are late, or

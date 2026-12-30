@@ -58,12 +58,12 @@ pub struct Stops {
 }
 
 /// An async tool's task, reachable by a cancel while this lives.
-pub struct Tracked<'a> {
-    stops: &'a Stops,
+pub struct Tracked {
+    stops: std::sync::Arc<Stops>,
     correlation_id: String,
 }
 
-impl Drop for Tracked<'_> {
+impl Drop for Tracked {
     fn drop(&mut self) {
         self.stops
             .tasks
@@ -76,13 +76,17 @@ impl Drop for Tracked<'_> {
 impl Stops {
     /// Make call `correlation_id`'s task reachable by a cancel, until the
     /// guard drops.
-    pub fn track(&self, correlation_id: &str, task: tokio::task::AbortHandle) -> Tracked<'_> {
+    pub fn track(
+        self: &std::sync::Arc<Self>,
+        correlation_id: &str,
+        task: tokio::task::AbortHandle,
+    ) -> Tracked {
         self.tasks
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(correlation_id.to_string(), task);
         Tracked {
-            stops: self,
+            stops: self.clone(),
             correlation_id: correlation_id.to_string(),
         }
     }

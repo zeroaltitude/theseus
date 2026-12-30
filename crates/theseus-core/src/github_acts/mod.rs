@@ -244,7 +244,7 @@ fn wall(tc: &TurnCtx<'_>) -> Option<&'static str> {
 /// Outside a task: the owner's own conversation, in a place only he writes in.
 fn owner_session(tc: &TurnCtx<'_>) -> Option<&'static str> {
     let place = tc.outbox.try_target(tc.session_id).ok().flatten();
-    if !crate::capture::owner_alone(tc.class, place.as_deref()) {
+    if !crate::owner_words::owner_alone(tc.class, place.as_deref()) {
         return Some("this place is shared with others");
     }
     let principal = tc

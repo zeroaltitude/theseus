@@ -484,3 +484,110 @@ async fn a_refused_press_on_a_guarded_change_names_no_command() {
     // A press through a task board or `/answer` in another private place is refused too: the DM is named, not "here".
     assert!(other.contains("on its card in your DM"), "{other}");
 }
+
+/// His words in a task's thread just after a start, before its place runs again: he is not told that no task works there. The
+/// place reads them when it is back, once. In a thread whose task is over he is told, as ever.
+#[tokio::test]
+async fn words_in_a_thread_whose_place_is_coming_back_are_kept_for_it() {
+    let r = rig();
+    let s = &r.shared;
+    r.fake.serve_gateway("127.0.0.1:0").unwrap();
+    s.task_threads.load(&r.core.store);
+    // One task goes on by its own record; of the other there is none.
+    let (authority, kind) = (Default::default(), SessionKind::Conversation);
+    let works = (r.core.kernel).open_execution("ses_reef", kind, authority, None, None);
+    let (works, over) = (works.unwrap().id, "exe_over".to_string());
+    for (task, thread) in [(works, OLD), (over, OLD + 1)] {
+        let m = Made {
+            task,
+            created_ms: 1,
+            ..row(thread, PlaceKind::Thread, LAB, true)
+        };
+        s.remember_place(&m, &target_of(LAB), LAB);
+        s.task_threads.add(m);
+    }
+    let say = |channel: u64| {
+        let typed = theseus_sim::fake_discord::Typed {
+            user: OWNER,
+            name: "ana",
+            channel: Some(channel),
+            content: "faster",
+            file: None,
+        };
+        let id = r.fake.say_unheard(&typed, None, false, 0).parse().unwrap();
+        let at = theseus_sim::fake_gateway::Where {
+            channel,
+            guild: Some(DEFAULT_GUILD),
+        };
+        let m = theseus_sim::fake_gateway::message_create(id, at, (OWNER, "ana"), "faster", &[]);
+        s.clone().on_message(&serde_json::from_value(m).unwrap());
+    };
+    let told = |channel: u64| {
+        let all = r.fake.messages(channel);
+        all.iter().filter(|m| m.content.starts_with("-# ")).count()
+    };
+    let until = |channel: u64, n: usize| {
+        let told = &told;
+        async move {
+            for _ in 0..1000 {
+                if told(channel) == n {
+                    return;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            panic!("{channel}: told {} times, not {n}", told(channel));
+        }
+    };
+    say(OLD);
+    // Asked and answered after it: the first would have been too.
+    say(OLD + 1);
+    until(OLD + 1, 1).await;
+    assert_eq!(told(OLD), 0);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    {
+        let mut routes = s.routes.lock().unwrap();
+        routes.by_channel.insert(OLD, tx);
+        routes.users.insert(OLD, vec![OWNER]);
+    }
+    s.gateway_is_up_for_tests();
+    s.place_began(OLD, Some(1));
+    let read = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await;
+    let Ok(Some(super::super::PlaceMsg::Inbound(m))) = read else {
+        panic!("its place reads it");
+    };
+    assert_eq!((m.text.as_str(), m.missed), ("faster", true));
+    say(OLD + 1);
+    until(OLD + 1, 2).await;
+    assert_eq!(told(OLD), 0, "nor when its place is back");
+    assert!(rx.try_recv().is_err(), "and once");
+}
+
+/// Whose task goes on and whose place does not come back, he is told so, and where he is heard: never a place that is not bound.
+#[tokio::test]
+async fn a_place_that_does_not_come_back_points_only_to_where_he_is_heard() {
+    let r = rig();
+    let s = &r.shared;
+    s.remember_place(
+        &row(OLD, PlaceKind::Thread, LAB, true),
+        &target_of(LAB),
+        LAB,
+    );
+    const KEPT: &str = "-# This task goes on, but it does not hear you here at the moment. I have kept your message for it.";
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let last = || r.fake.messages(OLD).pop().unwrap().content;
+    s.point_from_silent(OLD).await;
+    assert_eq!(last(), KEPT, "nothing is bound");
+    s.routes
+        .lock()
+        .unwrap()
+        .by_dm_user
+        .insert(OWNER, tx.clone());
+    s.point_from_silent(OLD).await;
+    assert_eq!(last(), format!("{KEPT} To be heard now, write in our DM."));
+    s.routes.lock().unwrap().by_channel.insert(LAB, tx);
+    s.point_from_silent(OLD).await;
+    assert_eq!(
+        last(),
+        format!("{KEPT} To be heard now, write in <#{LAB}>.")
+    );
+}

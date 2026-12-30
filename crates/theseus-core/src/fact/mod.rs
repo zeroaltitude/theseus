@@ -44,7 +44,6 @@ pub mod answer;
 pub mod arrangement;
 pub mod call_groups;
 pub mod cancel;
-pub mod capture;
 pub mod card;
 pub mod check;
 pub mod content;
@@ -111,7 +110,6 @@ pub mod rsi_run;
 pub mod sandbox;
 pub mod signing;
 pub mod situation;
-pub mod standing;
 pub mod start;
 pub mod steer;
 pub mod synthesis;
@@ -365,6 +363,7 @@ facts![
     turn::TurnEndNoted<'static>,
     progress::TurnProgress<'static>,
     steer::TurnSteered<'static>,
+    steer::AnsweredBeside<'static>,
     fan_out::FanOutCue<'static>,
     fan_out::TaskWaitStarted<'static>,
     fan_out::TaskWaitEnded<'static>,
@@ -655,17 +654,8 @@ facts![
     card::CardObserved<'static>,
     todo::TodoNoted<'static>,
     persona_import::PersonaImported<'static>,
-    persona_import::StandingProposalAnswered<'static>,
-    standing::StandingAdded<'static>,
     modes::ModeChanged<'static>,
     modes::PlanMoved<'static>,
-    standing::StandingRevoked<'static>,
-    standing::StandingRepeated<'static>,
-    capture::StandingCaptured<'static>,
-    capture::StandingAsked<'static>,
-    capture::StandingAnswered<'static>,
-    capture::StandingCandidate<'static>,
-    capture::StandingRepeated<'static>,
     thread::ThreadCreated<'static>,
     thread::ThreadEdited<'static>,
     thread::ThreadPaused<'static>,

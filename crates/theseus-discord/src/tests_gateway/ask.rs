@@ -61,6 +61,7 @@ async fn asked_from_the_cli(r: &Rig) -> (String, u64) {
                 deadline_secs: None,
                 surface: None,
                 via: None,
+                messages: vec![],
             },
         )
         .await

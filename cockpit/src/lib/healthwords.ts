@@ -37,7 +37,8 @@ export function kernelLamp(h: Health | undefined): Lamp {
   if (!h) return { id: 'kernel', name: 'kernel', tone: 'idle', word: '—', detail: 'kernel: not read yet' }
   const k = h.kernel
   const running = k.executions_by_state.running ?? 0
-  const more = ` · ${running} running of ${k.admission_ceiling} at once · ${plural(k.turns_held, 'turn')} held`
+  const behind = k.calls_behind ? ` · ${plural(k.calls_behind, 'call')} behind their turn` : ''
+  const more = ` · ${running} running of ${k.admission_ceiling} at once · ${plural(k.turns_held, 'turn')} held${behind}`
   return k.accepting
     ? { id: 'kernel', name: 'kernel', tone: 'ok', word: 'open', detail: `kernel accepting${more}` }
     : { id: 'kernel', name: 'kernel', tone: 'wait', word: 'holding', detail: `kernel holding new turns${more}` }

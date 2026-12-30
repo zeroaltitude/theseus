@@ -264,7 +264,6 @@ async fn a_pending_confirms_card_is_on_every_page() {
         .runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("write a.txt".into()),
             target,
@@ -335,7 +334,6 @@ async fn a_list_with_a_question_waiting_reads_the_call_and_not_the_conversation(
         .runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: core.session(&sid).unwrap(),
             input: Some("write a.txt".into()),
             target,
@@ -424,7 +422,6 @@ async fn turn_in(core: &Arc<Core>, sid: &str) -> String {
     let target = core.runner.resolve_target(&live, None, None, None).unwrap();
     let r = core.runner.run(TurnRequest {
         prompt: None,
-        surface: None,
         session: rec.unwrap(),
         input: Some("when is high tide?".into()),
         target,

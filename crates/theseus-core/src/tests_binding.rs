@@ -93,7 +93,6 @@ async fn say(core: &Arc<Core>, sid: &str, input: &str) -> anyhow::Result<TurnSub
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some(input.into()),
             target,
@@ -586,33 +585,6 @@ async fn the_harness_block_is_the_same_at_every_call_of_its_turn() {
     );
 }
 
-/// A turn in `sid` whose input came through `surface`.
-async fn say_on(
-    core: &Arc<Core>,
-    sid: &str,
-    input: &str,
-    surface: Option<&'static str>,
-) -> anyhow::Result<TurnSubmitResult> {
-    let rec: SessionRecord = core.store.get_session(sid).unwrap().unwrap();
-    let (live, _) = core.live_profile();
-    let target = core.runner.resolve_target(&live, None, None, None).unwrap();
-    core.runner
-        .run(TurnRequest {
-            prompt: None,
-            surface,
-            session: rec,
-            input: Some(input.into()),
-            target,
-            sink: EventSink::new(core.bus.clone(), sid, None),
-            author: "test".into(),
-            attachments: vec![],
-            arrived: None,
-            reply_to: None,
-            answer_at: None,
-        })
-        .await
-}
-
 /// The compilations a turn's calls were compiled into, in order (its `context.compiled` rows).
 fn chains(r: &Rig, turn: &str) -> Vec<String> {
     (r.core
@@ -676,58 +648,6 @@ async fn an_observation_dropped_between_two_calls_is_not_sent_again() {
     let said = |q: &ProviderRequest| serde_json::to_string(&q.messages).unwrap();
     assert!(said(&reqs[0]).contains(SAID), "the first call carries it");
     assert!(!said(&reqs[1]).contains(SAID), "{}", said(&reqs[1]));
-    let chains = chains(&r, &res.turn_id);
-    assert_ne!(chains.first(), chains.last(), "a new chain: {chains:?}");
-}
-
-/// A standing record of the turn's surface revoked between two calls of one turn is not sent again, and
-/// the turn's check holds the block to the records live now (issue 46, round 2).
-#[tokio::test]
-async fn a_standing_record_revoked_between_two_calls_is_not_sent_again() {
-    const ORDER: &str = "read the tide table in metres";
-    let r = rig(
-        Binding::Refuse,
-        vec![thinks_then_reads("toolu_a"), Scripted::text("Four.")],
-    );
-    let sid = private_session(&r.core);
-    let id = r
-        .core
-        .standing_add(
-            &theseus_protocol::StandingAddParams {
-                kind: theseus_protocol::StandingKind::Order,
-                text: ORDER.into(),
-                scope: theseus_protocol::StandingScope::Surface("terminal".into()),
-                ..Default::default()
-            },
-            "the CLI",
-        )
-        .unwrap()
-        .record
-        .id;
-    let core = r.core.clone();
-    between_calls(&sid, move || {
-        core.standing_revoke(
-            &theseus_protocol::StandingRevokeParams {
-                id,
-                ..Default::default()
-            },
-            "the CLI",
-        )
-        .unwrap();
-    });
-    let res = say_on(
-        &r.core,
-        &sid,
-        "what does the tide table say?",
-        Some("terminal"),
-    )
-    .await
-    .unwrap();
-    let reqs = r.fake.requests();
-    assert_eq!(reqs.len(), 2, "two calls");
-    let said = |q: &ProviderRequest| serde_json::to_string(&q.messages).unwrap();
-    assert!(said(&reqs[0]).contains(ORDER), "the first call carries it");
-    assert!(!said(&reqs[1]).contains(ORDER), "{}", said(&reqs[1]));
     let chains = chains(&r, &res.turn_id);
     assert_ne!(chains.first(), chains.last(), "a new chain: {chains:?}");
 }

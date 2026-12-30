@@ -189,11 +189,6 @@ fn card_families() -> Vec<(&'static str, String)> {
         &[],
         &crate::scrub::Cuts::none(),
     );
-    let kept = crate::capture::kept_card(
-        theseus_protocol::StandingKind::Preference,
-        "📌 Kept as a standing preference everywhere: x",
-    );
-    let asked = crate::capture::ask_card("📌 Keep as a standing order everywhere?");
     let new_persona = crate::personas::note::text("pilot", "Pilot", "the CLI", 2000);
     let moved =
         crate::personas::migrate::note_text(&["alder", "brook"], &["cinder: /p/runbook.md".into()]);
@@ -209,8 +204,6 @@ fn card_families() -> Vec<(&'static str, String)> {
         ("routine month spent", routine_month),
         ("watch notice", watch),
         ("retraction card", retraction),
-        ("standing kept card", kept),
-        ("standing ask card", asked),
     ]
 }
 

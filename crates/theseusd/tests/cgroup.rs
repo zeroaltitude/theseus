@@ -3,7 +3,10 @@
 //! there. A stop of a fork loop that ignores SIGTERM ends every process in
 //! it, none left (`verified_by: cgroup`); a job past its cap is refused new
 //! processes, and its completion says so; and a unit restarts while a job
-//! lives in its cgroup, the case the cut design failed (219/CGROUP). Each
+//! lives in its cgroup, the case the cut design failed (219/CGROUP). And all
+//! jobs in a group with a memory bound (build 313): the kernel kills there and
+//! nowhere else, each kind of job says so, and a unit with `DelegateSubgroup=`
+//! restarts while a job lives in it. Each
 //! needs systemd's user manager (`systemd-run --user`), and says on stderr
 //! when it skips.
 
@@ -86,6 +89,23 @@ impl Scope {
         }
     }
 
+    /// Its cgroup as `DelegateSubgroup=` leaves a unit's: the holder, the
+    /// daemon's stand-in, in a leaf, and beside it the group of all jobs, with
+    /// `memory_max` bytes. Its swap is off: a job at the bound is to meet it.
+    fn group(&self, memory_max: u64) -> Jobs {
+        let leaf = self.dir.join("daemon");
+        std::fs::create_dir(&leaf).unwrap();
+        // `ready_group` moves what the unit's own cgroup holds.
+        let jobs = cgroup::ready_group(&self.dir, &leaf, 512, memory_max).unwrap();
+        let _ = std::fs::write(jobs.dir.join("memory.swap.max"), "0");
+        assert_eq!(tasks(&leaf), 1, "the holder is in the leaf");
+        jobs
+    }
+
+    fn holds(&mut self) -> bool {
+        matches!(self.holder.try_wait(), Ok(None))
+    }
+
     /// Its cgroup, readied for jobs as a delegated daemon readies its own.
     fn jobs(&self, pids_max: u64) -> Jobs {
         let jobs = Jobs {
@@ -106,6 +126,9 @@ impl Drop for Scope {
         let _ = self.holder.wait();
         // Systemd leaves its cgroup when a job's was still there as it
         // stopped: empty now, it goes.
+        for d in ["jobs", "daemon"] {
+            let _ = std::fs::remove_dir(self.dir.join(d));
+        }
         let _ = std::fs::remove_dir(&self.dir);
     }
 }
@@ -129,10 +152,16 @@ impl Rig {
     }
 
     fn start(&self, jobs: &Jobs, id: &str, script: &str) -> u32 {
+        self.start_in(jobs, id, script, None)
+    }
+
+    fn start_in(&self, jobs: &Jobs, id: &str, script: &str, sandbox: Option<job::L1>) -> u32 {
         let args = WrapperArgs {
             spool_dir: self.spool.dir().to_path_buf(),
             correlation_id: id.into(),
-            deadline_ms: 60_000,
+            // Past every wait of a test, each up to a minute: a job that is to
+            // live on lives until the test stops it.
+            deadline_ms: 900_000,
             notify_socket: None,
             argv: vec![
                 "sh".into(),
@@ -146,7 +175,7 @@ impl Rig {
             umask: Some(0o022),
             redact: vec![],
             output_max_bytes: job::DEFAULT_OUTPUT_MAX_BYTES,
-            sandbox: None,
+            sandbox,
             cgroup: Some(jobs.clone()),
             mask: None,
         };
@@ -310,7 +339,7 @@ fn a_unit_restarts_while_a_job_lives_in_its_cgroup() {
     let path = |p: &str| dir.path().join(p);
     let unit = format!("theseus-test-restart-{}.service", std::process::id());
     let sock = path("sock");
-    if !daemon_unit(dir.path(), &unit) {
+    if !daemon_unit(dir.path(), &unit, &[]) {
         return skip("a_unit_restarts_while_a_job_lives_in_its_cgroup");
     }
     let stop = Stop(unit.clone());
@@ -376,11 +405,309 @@ fn a_unit_restarts_while_a_job_lives_in_its_cgroup() {
     drop(stop);
 }
 
+/// This program is the init of the sandboxes it starts itself, as the daemon is
+/// of its own (`/proc/self/exe job-sandbox`): taken before the tests' own main.
+/// Its arguments are read from the kernel: std has none this early on musl.
+#[used]
+#[link_section = ".init_array"]
+static ROLE: extern "C" fn() = {
+    extern "C" fn role() {
+        let line = std::fs::read("/proc/self/cmdline").unwrap_or_default();
+        if line.split(|b| *b == 0).nth(1) == Some(theseus_sandbox::INIT_ROLE.as_bytes()) {
+            theseus_sandbox::init_main();
+        }
+    }
+    role
+};
+
+/// Takes some 600 MB and keeps them: `tail` holds the one line it is given.
+const EATER: &str = "head -c 600000000 /dev/zero | tail -n 1 > /dev/null";
+
+/// The bound the group's tests set, with room for a small job.
+const BOUND: u64 = 200 << 20;
+
+/// The bound holds and is nobody else's (build 313): of two jobs in the group
+/// the kernel kills the one that takes more than there is, and its completion
+/// says how many processes and what the bound was. The other job runs on, and so
+/// does the holder, the daemon's stand-in. A job that reads and writes more than
+/// the bound in files is no such job: the page cache is given back.
+#[test]
+fn a_job_past_the_groups_memory_is_killed_and_says_so_and_no_other() {
+    let Some(mut scope) = Scope::start("oom") else {
+        return skip("a_job_past_the_groups_memory_is_killed_and_says_so_and_no_other");
+    };
+    let jobs = scope.group(BOUND);
+    let rig = Rig::new();
+    let done = |id: &str| {
+        let c = wait_for("the completion", Duration::from_secs(60), || {
+            rig.spool.read_completion(id).unwrap()
+        });
+        c.detail.unwrap_or_default()
+    };
+    let small = rig.start(&jobs, "act_small", "echo up > small; exec sleep 900");
+    wait_for("the small job", Duration::from_secs(20), || {
+        rig.dir.path().join("small").exists().then_some(())
+    });
+    // On a disk, not in a /tmp that is memory itself.
+    let files = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let f = files.path().join("big").display().to_string();
+    rig.start(
+        &jobs,
+        "act_files",
+        &format!("head -c 600000000 /dev/zero > {f} && cat {f} > /dev/null"),
+    );
+    let d = done("act_files");
+    assert_eq!(
+        (&d["exit_code"], d.get("oom_kills")),
+        (&0.into(), None),
+        "{d}"
+    );
+
+    rig.start(&jobs, "act_eater", EATER);
+    let d = done("act_eater");
+    assert!(d["oom_kills"].as_u64() >= Some(1), "{d}");
+    assert_eq!(d["jobs_memory_max"], BOUND, "{d}");
+    assert_eq!(tasks(&jobs.dir.join("job-act_small")), 1, "the other lives");
+    assert!(scope.holds(), "the daemon's stand-in lives");
+    let v = job::terminate(&rig.spool, small, "act_small", Duration::from_millis(300));
+    assert!(v.verified(), "{v:?}");
+    assert_eq!(v.verified_by, theseus_kernel::VerifiedBy::Cgroup, "{v:?}");
+    for id in ["act_small", "act_files", "act_eater"] {
+        let job = jobs.dir.join(format!("job-{id}"));
+        wait_for("its cgroup to go", Duration::from_secs(20), || {
+            (!job.exists()).then_some(())
+        });
+    }
+}
+
+/// A job in L1 is in the group too, which it never was in a cgroup before (build
+/// 313): a sandboxed build is the largest there is. While it runs its processes
+/// are in its cgroup and its wrapper is not; past the bound it says so; and its
+/// cgroup goes with it.
+#[test]
+fn a_sandboxed_job_is_under_the_groups_bound() {
+    // SAFETY: geteuid cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        return skip("a_sandboxed_job_is_under_the_groups_bound (L1 refuses root)");
+    }
+    let Some(scope) = Scope::start("l1") else {
+        return skip("a_sandboxed_job_is_under_the_groups_bound");
+    };
+    let jobs = scope.group(BOUND);
+    let rig = Rig::new();
+    let l1 = || {
+        Some(job::L1 {
+            workspace: vec![rig.dir.path().to_path_buf()],
+            limits: job::SandboxLimits::default(),
+            ..Default::default()
+        })
+    };
+    let cg = |id: &str| jobs.dir.join(format!("job-{id}"));
+    let wrapper = rig.start_in(&jobs, "act_quiet", "exec sleep 60", l1());
+    wait_for("the sandboxed job", Duration::from_secs(20), || {
+        (tasks(&cg("act_quiet")) >= 2).then_some(())
+    });
+    let inside = std::fs::read_to_string(cg("act_quiet").join("cgroup.procs")).unwrap();
+    wait_for("its wrapper out of it", Duration::from_secs(5), || {
+        let now = std::fs::read_to_string(cg("act_quiet").join("cgroup.procs")).unwrap();
+        (!now.lines().any(|p| p == wrapper.to_string())).then_some(())
+    });
+    let v = job::terminate(&rig.spool, wrapper, "act_quiet", Duration::from_millis(300));
+    assert!(v.verified(), "{v:?}; {inside}");
+
+    rig.start_in(&jobs, "act_eater", EATER, l1());
+    let c = wait_for("the completion", Duration::from_secs(60), || {
+        rig.spool.read_completion("act_eater").unwrap()
+    });
+    let d = c.detail.unwrap_or_default();
+    assert_eq!(d.get("group_error"), None, "{d}");
+    assert!(d["oom_kills"].as_u64() >= Some(1), "{d}");
+    assert_eq!(d["jobs_memory_max"], BOUND, "{d}");
+    for id in ["act_quiet", "act_eater"] {
+        wait_for("its cgroup to go", Duration::from_secs(20), || {
+            (!cg(id).exists()).then_some(())
+        });
+    }
+}
+
+/// A check of the daemon's own in L1, which it starts itself and not through a
+/// wrapper (build 313): its processes are under the bound, this process, the
+/// daemon's stand-in, is where it was, and one cut for memory has no answer. Two
+/// of one name run at once, each in a cgroup of its own.
+#[test]
+fn the_daemons_own_sandboxed_check_is_under_the_groups_bound() {
+    // SAFETY: geteuid cannot fail.
+    if unsafe { libc::geteuid() } == 0 {
+        return skip("the_daemons_own_sandboxed_check_is_under_the_groups_bound (L1 refuses root)");
+    }
+    let Some(scope) = Scope::start("check") else {
+        return skip("the_daemons_own_sandboxed_check_is_under_the_groups_bound");
+    };
+    let jobs = scope.group(BOUND);
+    let dir = tempfile::tempdir().unwrap();
+    let l1 = job::L1 {
+        workspace: vec![dir.path().to_path_buf()],
+        limits: job::SandboxLimits::default(),
+        ..Default::default()
+    };
+    let run = |script: &str| {
+        let argv = ["sh", "-c", script].map(String::from);
+        theseus_kernel::probe_run::run_in(&l1, &argv, (dir.path(), &[]), "check", 120_000, 4096)
+    };
+    let home = cgroup::own().unwrap();
+    std::thread::scope(|t| {
+        // Each runs until its cgroup is killed below: nothing here is a race with a sleep.
+        let two = [t.spawn(|| run("sleep 900")), t.spawn(|| run("sleep 900"))];
+        let own = ["job-check", "job-check-1"].map(|d| jobs.dir.join(d));
+        wait_for("both, each in its own", Duration::from_secs(40), || {
+            own.iter().all(|d| tasks(d) >= 2).then_some(())
+        });
+        assert_eq!(cgroup::own().unwrap(), home, "this process did not move");
+        for d in &own {
+            std::fs::write(d.join("cgroup.kill"), "1").unwrap();
+        }
+        for r in two.map(|h| h.join().unwrap()) {
+            assert_eq!(r.code, None, "killed, not ended: {:?}", r.failed);
+        }
+    });
+    let r = run("echo a");
+    assert_eq!((r.code, r.failed, r.stdout.trim()), (Some(0), None, "a"));
+    let r = run(EATER);
+    let why = r.failed.unwrap_or_default();
+    assert!(why.starts_with("memory ran out"), "{:?}: {why}", r.code);
+    for d in ["job-check", "job-check-1"] {
+        assert!(!jobs.dir.join(d).exists(), "{d} was left");
+    }
+}
+
+/// The loop's own build on the machine, past the bound (build 313): it has no
+/// answer, with words for why, so a gate the machine's memory cut is never taken
+/// for a red one. One that fits answers as ever.
+#[test]
+fn a_self_build_past_the_groups_memory_has_no_answer() {
+    let Some(scope) = Scope::start("self") else {
+        return skip("a_self_build_past_the_groups_memory_has_no_answer");
+    };
+    let jobs = scope.group(BOUND);
+    let dir = tempfile::tempdir().unwrap();
+    let run = |script: &str| {
+        let log = std::fs::File::create(dir.path().join("log")).unwrap();
+        let argv = ["bash", "-c", script].map(String::from);
+        let env = vec![("PATH".into(), std::env::var("PATH").unwrap_or_default())];
+        theseus_kernel::machine_run::run_logged(&argv, dir.path(), env, log, 60_000)
+    };
+    let l = run(&format!("set -o pipefail; {EATER}"));
+    let why = l.failed.unwrap_or_default();
+    assert!(
+        why.starts_with("memory ran out (all jobs together get at most 0.2 GB"),
+        "{:?}: {why}",
+        l.code
+    );
+    let l = run("exit 3");
+    assert_eq!((l.code, l.failed), (Some(3), None));
+    assert!(
+        cgroup::memory_room(&jobs).unwrap() > BOUND / 2,
+        "what the builds held is given back"
+    );
+}
+
+/// The unit as docs/user-service.md has it for the group (build 313): the real
+/// daemon in the leaf `DelegateSubgroup=` names, its jobs beside it under the
+/// configured part of the memory. Killed while a job lives there, it starts
+/// again, which it could not in a leaf of its own making (219/CGROUP), and the
+/// job lives on under the bound. Before systemd 254 there is no such line.
+#[test]
+fn a_unit_with_a_jobs_group_restarts_while_a_job_lives_in_it() {
+    let version = Command::new("systemctl").arg("--version").output();
+    let version: u32 = version
+        .ok()
+        .and_then(|o| {
+            let text = String::from_utf8_lossy(&o.stdout).into_owned();
+            text.split_whitespace().nth(1)?.parse().ok()
+        })
+        .unwrap_or(0);
+    if version < 254 {
+        return skip("a_unit_with_a_jobs_group_restarts_while_a_job_lives_in_it (systemd < 254)");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = |p: &str| dir.path().join(p);
+    let unit = format!("theseus-test-group-{}.service", std::process::id());
+    if !daemon_unit(dir.path(), &unit, &["DelegateSubgroup=daemon"]) {
+        return skip("a_unit_with_a_jobs_group_restarts_while_a_job_lives_in_it");
+    }
+    let stop = Stop(unit.clone());
+    let log = || std::fs::read_to_string(path("theseusd.log")).unwrap_or_default();
+    let phase = || -> Option<serde_json::Value> {
+        let h = call(&path("sock"), "health").ok()?;
+        let p = h["startup"]
+            .as_array()?
+            .iter()
+            .find(|p| p["name"] == "cgroup")?
+            .clone();
+        p["end_us"].as_u64().map(|_| p["detail"].clone())
+    };
+    let main = || show(&unit, "MainPID").parse::<i32>().unwrap_or(0);
+    let limit = Duration::from_secs(20);
+    let d = wait_for("the daemon's cgroup phase", limit, &phase);
+    assert_eq!(d["state"], "delegated", "{d}\n{}", log());
+    let jobs = Jobs {
+        dir: PathBuf::from(d["dir"].as_str().unwrap()),
+        pids_max: 64,
+    };
+    assert_eq!(jobs.dir, unit_dir(&unit).unwrap().join("jobs"));
+    let total = std::fs::read_to_string("/proc/meminfo").unwrap();
+    let total: u64 = total
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("MemTotal:")?
+                .split_whitespace()
+                .next()?
+                .parse()
+                .ok()
+        })
+        .unwrap();
+    let share = d["memory_max"].as_u64().unwrap() as f64 / (total * 1024) as f64;
+    assert!((0.79..0.81).contains(&share), "{share} of the memory: {d}");
+    let own = std::fs::read_to_string(format!("/proc/{}/cgroup", main())).unwrap();
+    assert!(
+        own.trim_end().ends_with(&format!("/{unit}/daemon")),
+        "{own}"
+    );
+
+    let rig = Rig::new();
+    let wrapper = rig.start(&jobs, "act_alive", "echo up > up; exec sleep 60");
+    wait_for("the job", limit, || {
+        rig.dir.path().join("up").exists().then_some(())
+    });
+    let first = main();
+    // SAFETY: a signal to the unit's main process, this test's daemon.
+    unsafe { libc::kill(first, libc::SIGKILL) };
+    wait_for("the restart", limit, || {
+        (show(&unit, "NRestarts") == "1"
+            && show(&unit, "SubState") == "running"
+            && ![0, first].contains(&main()))
+        .then_some(())
+    });
+    let again = wait_for("the next daemon's cgroup phase", limit, &phase);
+    assert_eq!(again, d, "the same group, the same bound\n{}", log());
+    assert_eq!(
+        tasks(&jobs.dir.join("job-act_alive")),
+        1,
+        "the job lives on"
+    );
+    let v = job::terminate(&rig.spool, wrapper, "act_alive", Duration::from_millis(300));
+    assert!(v.verified(), "{v:?}");
+    drop(stop);
+    for d in ["jobs/job-act_alive", "jobs", "daemon", ""] {
+        let _ = std::fs::remove_dir(jobs.dir.parent().unwrap().join(d));
+    }
+}
+
 /// `theseusd` on `common::safe_note` in `dir`, as a transient user service
 /// named `unit` with the lines `theseusd install` writes that matter here:
-/// `Delegate=yes`, `KillMode=process`, `Restart=on-failure` (its socket
+/// `Delegate=yes`, `KillMode=process`, `Restart=on-failure`, and `more` (its socket
 /// `sock`, its log `theseusd.log`). Whether systemd started it.
-fn daemon_unit(dir: &Path, unit: &str) -> bool {
+fn daemon_unit(dir: &Path, unit: &str, more: &[&str]) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let theseusd = PathBuf::from(env!("CARGO_BIN_EXE_theseusd"));
     let path = |p: &str| dir.join(p);
@@ -398,7 +725,7 @@ fn daemon_unit(dir: &Path, unit: &str) -> bool {
     ];
     Command::new("systemd-run")
         .args(["--user", "-q", "--unit", unit])
-        .args(props.iter().map(|p| format!("--property={p}")))
+        .args(props.iter().chain(more).map(|p| format!("--property={p}")))
         .arg(format!(
             "--property=StandardError=file:{}",
             path("theseusd.log").display()

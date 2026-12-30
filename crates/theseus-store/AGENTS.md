@@ -126,6 +126,11 @@ Key modules: `wal.rs`, `index.rs`, `record.rs`, `store.rs` (`MANIFEST_FORMAT`). 
   serving. A store only read keeps its format. A build older than the store refuses it, before anything is written
   ("install the newer theseusd"). There is no rolling back: keep the newer binary, or restore a copy taken before
   the upgrade.
+- **An open after a kill does not walk the index** once a checkpoint was taken (build 313): each durable commit goes
+  through `index::kept`, which keeps the allocator's state with it (redb's quick repair). A durable commit without it
+  (redb's `compact` is one) brings back a walk of the whole file, before serving, at the next kill; `index_repaired` in
+  health's `store` phase says it was walked. A bench on a small store does not show it;
+  `an_open_after_a_kill_does_not_walk_the_index` does. No open checks the index's pages against rot.
 - **The open reads only the WAL's tail**, from the frame after the index's checkpoint. The rest is checked after
   serving by core's `store-verify` thread, and a corrupt frame there is refused and loud.
 - **The open makes nothing durable** (theseus-ptx1): the tables' creation is a non-durable commit, and a replay

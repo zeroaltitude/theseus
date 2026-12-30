@@ -15,7 +15,7 @@ mod common;
 use common::Fixture;
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -821,6 +821,118 @@ fn a_restart_in_place_releases_the_join_lock_a_stop_cut() {
     r.stop(d);
 }
 
+/// systemd's end of `NOTIFY_SOCKET`, for a daemon of `r`: what it is told, message by message.
+struct Notified(UnixDatagram);
+
+impl Notified {
+    fn at(r: &Rig) -> (Self, String) {
+        let path = r.path("n");
+        let s = UnixDatagram::bind(&path).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(40))).unwrap();
+        (Self(s), path.display().to_string())
+    }
+
+    /// The next message's state, its status left out.
+    fn next(&self, r: &Rig) -> String {
+        let mut buf = [0u8; 1024];
+        let n = self
+            .0
+            .recv(&mut buf)
+            .unwrap_or_else(|e| panic!("systemd was told nothing more ({e}):\n{}", r.log()));
+        let said = String::from_utf8_lossy(&buf[..n]).into_owned();
+        said.lines().next().unwrap_or_default().to_string()
+    }
+
+    /// Nothing more was said.
+    fn silent(&self) -> bool {
+        self.0.set_nonblocking(true).unwrap();
+        self.0.recv(&mut [0u8; 1024]).is_err()
+    }
+}
+
+/// A restart in place is not a stop, and systemd never hears that it is (build 313). `STOPPING=1` cannot be taken
+/// back: the unit kept its 90 s for a stop, and the daemon was killed at their end, serving, its jobs and turns with
+/// it. A restart wakes the loop's arm for a restart and its arm for a `shutdown` at once, and `select!` takes either;
+/// the plant leaves only the second, so the order is no luck. On the socket and on `--stdio`, both ways: `READY=1`
+/// from each image and nothing between them, and `STOPPING=1` at the stop that is one.
+#[test]
+fn a_restart_in_place_is_never_told_to_systemd_as_a_stop() {
+    const LAST: (&str, &str) = ("THESEUS_TEST_RESTART_ARM_LAST", "1");
+    for (stdio, planted) in [(false, true), (false, false), (true, true), (true, false)] {
+        let what = format!("stdio: {stdio}, planted: {planted}");
+        let r = Rig::new();
+        r.restart_ahead(stdio);
+        std::fs::write(r.path("hold-read"), "").unwrap();
+        let (notified, address) = Notified::at(&r);
+        let mut env = vec![("NOTIFY_SOCKET", address.as_str())];
+        env.extend(planted.then_some(LAST));
+        let t0 = Instant::now();
+        let (mut d, mut client) = if stdio {
+            let (d, c) = r.spawn_stdio(&env);
+            (d, Some(c))
+        } else {
+            (r.spawn_with(&env), None)
+        };
+        let pid = d.id();
+        let mut ask = |m: &str, p: Value| match &mut client {
+            Some(c) => c.call(m, p).map_err(|e| e.to_string()),
+            None => r.call(m, p),
+        };
+        assert_eq!(notified.next(&r), "READY=1", "{what}");
+        r.release_once_settled(&mut d, t0, &mut |m, p| ask(m, p).ok());
+        assert_eq!(
+            notified.next(&r),
+            "READY=1",
+            "{what}: the next image's, and nothing before it\n{}",
+            r.log()
+        );
+        let h = ask("health", Value::Null).unwrap();
+        assert!(!h["config"]["restarted"].is_null(), "{what}: {h}");
+        assert_eq!((d.id(), d.try_wait()), (pid, None), "{what}");
+
+        assert_eq!(ask("shutdown", Value::Null), Ok(json!({"ok": true})));
+        assert_eq!(notified.next(&r), "STOPPING=1", "{what}\n{}", r.log());
+        r.ends_well(d);
+    }
+}
+
+/// SIGTERM, or the unit's `KillSignal=SIGINT`, during a restart in place is a stop (build 313): systemd waits for
+/// the process to end, and kills it at its timeout if it has only become the next image. The old image is held at a
+/// FIFO right before its exec, the serving loop and the runtime long over, until the signal has been sent. The start
+/// after it is onto the note the restart was for.
+#[test]
+fn a_signal_during_a_restart_in_place_stops_the_daemon() {
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let r = Rig::new();
+        r.restart_ahead(false);
+        std::fs::write(r.path("hold-read"), "").unwrap();
+        let t0 = Instant::now();
+        let (notified, address) = Notified::at(&r);
+        let hold = r.path("exec-hold");
+        let c = std::ffi::CString::new(hold.to_str().unwrap()).unwrap();
+        // SAFETY: a valid path, a mode.
+        assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0, "mkfifo");
+        let mut d = r.spawn_with(&[
+            ("NOTIFY_SOCKET", &address),
+            ("THESEUS_TEST_EXEC_HOLD", hold.to_str().unwrap()),
+        ]);
+        assert_eq!(notified.next(&r), "READY=1");
+        r.release_once_settled(&mut d, t0, &mut |m, p| r.call(m, p).ok());
+        r.held_before_the_exec(&mut d);
+        let pid = i32::try_from(d.id()).unwrap();
+        // SAFETY: a signal to the daemon this test started and has not reaped.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0);
+        // Its end of the FIFO opens, and the old image goes on.
+        drop(std::fs::OpenOptions::new().write(true).open(&hold).unwrap());
+        r.ends_well(d);
+        assert!(notified.silent(), "a second image served:\n{}", r.log());
+
+        let (d, h, _) = r.start();
+        assert_eq!(h["kernel"]["spend_limit_usd"], 42.5, "{}", h["config"]);
+        r.stop(d);
+    }
+}
+
 impl Rig {
     /// A daemon ahead of a restart onto the vault's note, with the plant's hour-long self build running (`env`
     /// beside it), the vault's read held: the daemon, and the build's `sleep` pids.
@@ -842,6 +954,54 @@ impl Rig {
         );
         let job = sleeps_below(&mut d, self, &[]);
         (d, job)
+    }
+
+    /// A socket daemon with `env`, not yet asked anything.
+    fn spawn_with(&self, env: &[(&str, &str)]) -> Daemon {
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.path("theseusd.log"))
+            .unwrap();
+        Daemon::spawn(
+            self.command()
+                .envs(env.iter().copied())
+                .stdout(Stdio::null())
+                .stderr(log),
+        )
+    }
+
+    /// Until the old image stands at the FIFO before its exec, at most 40 s.
+    fn held_before_the_exec(&self, d: &mut Daemon) {
+        let t0 = Instant::now();
+        while !self.path("exec-hold.in").exists() {
+            if let Some(status) = d.try_wait() {
+                panic!("theseusd exited ({status}):\n{}", self.log());
+            }
+            assert!(
+                t0.elapsed() < Duration::from_secs(40),
+                "it never came to the exec:\n{}",
+                self.log()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The daemon ends by itself within 20 s, and well.
+    fn ends_well(&self, mut d: Daemon) {
+        let t0 = Instant::now();
+        let status = loop {
+            if let Some(status) = d.try_wait() {
+                break status;
+            }
+            assert!(
+                t0.elapsed() < Duration::from_secs(20),
+                "theseusd is still there:\n{}",
+                self.log()
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert!(status.success(), "{status}\n{}", self.log());
     }
 
     /// The vault answers: the daemon restarts onto its note. Its health once restarted.

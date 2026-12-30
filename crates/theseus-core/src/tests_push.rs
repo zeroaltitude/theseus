@@ -101,7 +101,6 @@ async fn turn_result(core: &Arc<Core>, session: Option<&str>) -> TurnSubmitResul
     core.runner
         .run(TurnRequest {
             prompt: None,
-            surface: None,
             session: rec,
             input: Some("go".into()),
             target,
@@ -330,7 +329,7 @@ struct Raw {
 
 impl Raw {
     /// A connection whose pipe holds `buffer` bytes.
-    fn connect(core: &Arc<Core>, name: &str, buffer: usize) -> Raw {
+    fn connect(core: &Arc<Core>, name: impl Into<crate::approval::Client>, buffer: usize) -> Raw {
         let (client, server) = tokio::io::duplex(buffer);
         let (sr, sw) = tokio::io::split(server);
         tokio::spawn(core.clone().serve_connection(sr, sw, name.into()));
@@ -1286,6 +1285,40 @@ async fn a_session_watch_alone_seeds_the_push_and_gets_its_executions_changes() 
         .result
         .unwrap();
     assert_eq!(r.core.bus.watchers(&other), 1);
+}
+
+/// The Discord binding's watch does not wait for the seed (build 313): it
+/// connects only once its places are watched, and after a cold start a seed
+/// takes many seconds. What happens before the board stands is on it when it
+/// does, and what happens after is told.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_discord_bindings_watch_does_not_wait_for_the_seed() {
+    let held = tempfile::NamedTempFile::new().unwrap();
+    std::env::set_var("THESEUS_TEST_HOLD_SEED", held.path());
+    let r = rig();
+    let mine = turn(&r.core, None).await;
+    let binding = crate::approval::Client::new("discord", crate::approval::Surface::Discord);
+    let mut c = Raw::connect(&r.core, binding, 1 << 20);
+    c.call(1, method::SESSION_WATCH, json!({"session_id": mine}))
+        .await
+        .result
+        .unwrap();
+    assert!(!r.core.push.seeded(), "it did not wait");
+    assert!(r.core.kernel.observed(), "and what is committed now counts");
+    assert_eq!(r.core.bus.watchers(&mine), 1);
+    turn(&r.core, Some(&mine)).await;
+    assert!(!r.core.push.seeded(), "nor did a turn");
+    drop(held);
+    r.core.push.ensure(&r.core).await.unwrap();
+    let on_it = r.core.push.view_of_session(&mine).unwrap();
+    assert_eq!(on_it.turns, 2, "the turn from before it stood");
+    turn(&r.core, Some(&mine)).await;
+    let last = last_kernel_position(&r.core);
+    let told = c
+        .until_view(|v| v.session_id == mine && v.position >= last)
+        .await
+        .expect("a change after it stood is told");
+    assert_eq!(told.turns, 3);
 }
 
 mod short;

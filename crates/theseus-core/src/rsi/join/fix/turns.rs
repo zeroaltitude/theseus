@@ -239,7 +239,6 @@ pub(in crate::rsi::join) async fn turn(
         attachments: vec![],
         arrived: None,
         reply_to: None,
-        surface: None,
         answer_at: None,
         prompt: None,
     });

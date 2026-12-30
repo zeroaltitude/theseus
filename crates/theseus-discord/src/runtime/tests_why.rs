@@ -108,6 +108,7 @@ async fn turn_that_asks(core: &Arc<Core>) -> String {
                 route_at_ms: None,
                 deadline_secs: None,
                 via: None,
+                messages: vec![],
             },
         )
         .await

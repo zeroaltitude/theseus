@@ -37,8 +37,8 @@ day one.
   the day and the conversation you said it in, and says plainly that none is on your card until you answer. What
   it kept today it carries with it, so it can answer the moment you ask; anything older it reads only when you
   ask for it. Those card controls are not a boundary around memory: source messages can still be recalled in shared places.
-- **Discord:** up to three question cards a day in your DM (Add, Pattern, Stale) from the nightly pass, answered
-  Keep, Edit, Not this or End it. Nothing becomes a record without your answer.
+- **Discord:** up to three question cards a day in your DM (Add, Pattern) from the nightly pass, answered
+  Keep, Edit or Not this. A kept one is a line of your own instruction file; nothing is without your answer.
 
 ## The proof
 

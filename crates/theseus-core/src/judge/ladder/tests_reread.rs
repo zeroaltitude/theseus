@@ -259,31 +259,31 @@ fn a_ladder_is_loaded_to_whoever_asks_while_it_is_read_again() {
 /// knows no row. Nothing is adopted from it (issue 101's review): adopting
 /// there would write a live row over a version adopted and since rolled
 /// back, and once the store reads again that newer row would win. Here
-/// `directive.v3` is adopted, then rolled back by its own rule; a fresh
+/// `security.v6` is adopted, then rolled back by its own rule; a fresh
 /// ladder on the same store lands an event while every scope read fails; and
 /// when reads come back the rollback stands and no row was added.
 #[test]
 fn a_failed_first_read_adopts_nothing_over_a_rollback() {
-    const DIRECTIVE: &str = "directive.v3";
+    const PACK: &str = "security.v6";
     let (_dir, l) = loaded();
     let label = |l: &Ladder| CanaryEvent::Label {
         day: crate::judge::spend::local_day(l.now()),
-        label: "wrong capture".into(),
+        label: "noise".into(),
     };
     for _ in 0..3 {
-        l.land(DIRECTIVE, label(&l));
+        l.land(PACK, label(&l));
     }
-    assert_eq!(stored(&l, DIRECTIVE), ["live", "rolled_back"]);
+    assert_eq!(stored(&l, PACK), ["live", "rolled_back"]);
     let fresh = Ladder::new(l.store().clone());
     fresh.set_clock(Arc::new(|| 1_790_000_000_000));
     fresh.store().fail_scope_reads(true);
-    fresh.land(DIRECTIVE, label(&fresh));
+    fresh.land(PACK, label(&fresh));
     fresh.store().fail_scope_reads(false);
     assert_eq!(
-        stored(&l, DIRECTIVE),
+        stored(&l, PACK),
         ["live", "rolled_back"],
         "no adoption written from the stand-in"
     );
     fresh.reload();
-    assert_eq!(fresh.standing(DIRECTIVE).rung, Rung::RolledBack);
+    assert_eq!(fresh.standing(PACK).rung, Rung::RolledBack);
 }

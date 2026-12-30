@@ -73,6 +73,8 @@ impl Core {
     /// started the turn. A floor hold's yes is refused to an agent's process on
     /// the CLI or the web socket too, and a transcript that cannot be read
     /// counts as a floor hold. A no from words changes nothing and is allowed.
+    /// One card takes a yes in words that are a reply to the card itself
+    /// (`on_card`): the accept of an instruction file (`accept::takes_reply`).
     /// Held here, in the one place an answer becomes a decision, so it holds for
     /// any future caller.
     pub(super) fn judge_typed_settings(
@@ -80,7 +82,7 @@ impl Core {
         who: &Answerer,
         a: &Action,
         approve: bool,
-        typed: bool,
+        (typed, on_card): (bool, bool),
     ) -> Result<()> {
         if !approve {
             return Ok(());
@@ -101,6 +103,9 @@ impl Core {
             crate::owner_acts::BY_PRESS
         } else if typed && a.tool == crate::defcon::ack_tool::TOOL {
             crate::defcon::ack_tool::BY_PRESS
+        } else if typed && on_card && crate::config_change::prompt_file::accept::takes_reply(a) {
+            // The owner's reply to the one card that shows what he accepts.
+            return Ok(());
         } else if typed && crate::config_change::words::is_settings_action(a) {
             crate::config_change::words::BY_PRESS
         } else if (typed || who.agent.is_some()) && a.tool == crate::profile_tool::HOLD {

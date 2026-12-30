@@ -98,12 +98,12 @@ pub mod method {
         /// The people Jev proposed that wait for an answer, and the operator's answers to one, judged as the ontology's writes are.
         ONTOLOGY_PROPOSALS = "ontology.proposals",
         ONTOLOGY_PROPOSAL_ACCEPT = "ontology.proposal.accept",
-        /// The owner's standing orders, preferences and facts (theseus-a7vi, `standing::StandingListParams`): a read, and the owner's two writes.
+        /// The history of the owner's standing records (theseus-a7vi, `standing::StandingListParams`): a read.
         THREAD_NEW = "thread.new", THREAD_EDIT = "thread.edit", THREAD_PAUSE = "thread.pause", THREAD_RESUME = "thread.resume", THREAD_DONE = "thread.done", THREAD_REOPEN = "thread.reopen", CARD_PROPOSE = "card.propose", CARD_LIST = "card.list", CARD_ANSWER = "card.answer", CARD_DONE = "card.done", CARD_OBSERVED = "card.observed", THREAD_SEAL = "thread.seal", THREAD_UNSEAL = "thread.unseal", THREAD_SEAL_DISMISS = "thread.seal_dismiss", THREAD_MOVE = "thread.move", THREAD_MERGE = "thread.merge", THREAD_UNMERGE = "thread.unmerge", THREAD_SPLIT = "thread.split", THREAD_SPLIT_PLAN = "thread.split_plan", THREAD_UNSPLIT = "thread.unsplit", THREAD_LINK = "thread.link", THREAD_UNLINK = "thread.unlink", THREAD_UNCLAIM = "thread.unclaim",
         /// The personas and the built-in default (theseus-slvl.2): a read.
         PERSONA_LIST = "persona.list", PERSONA_IMPORT = "persona.import", PERSONA_CARD_CONFIRM = "persona.card_confirm", PERSONA_ADD = "persona.add", PERSONA_SOUL = "persona.soul", PERSONA_SOUL_READ = "persona.soul_read", PERSONA_SET = "persona.set", PERSONA_RETIRE = "persona.retire", PERSONA_DEFAULT = "persona.default", // an agent's workspace carried over as a persona, and its card kept (theseus-a8n7)
         INITIATIVE_RATE = "initiative.rate", INITIATIVE_WEEK = "initiative.week", // a thumbs up or down on what Theseus said first; the week (theseus-slvl.9)
-        VOICE_SHOW = "voice.show", VOICE_AUDITION = "voice.audition", STANDING_LIST = "standing.list", STANDING_ADD = "standing.add", STANDING_REVOKE = "standing.revoke", STANDING_PROPOSALS = "standing.proposals", STANDING_KEEP = "standing.keep", STANDING_DISMISS = "standing.dismiss", STANDING_ANSWER = "standing.answer",
+        VOICE_SHOW = "voice.show", VOICE_AUDITION = "voice.audition", STANDING_LIST = "standing.list",
         ONTOLOGY_UNDO = "ontology.undo", ONTOLOGY_KIND_ADD = "ontology.kind.add", ONTOLOGY_KIND_RETIRE = "ontology.kind.retire", JUDGE_LATENCY = "judge.latency", // Jev's writes taken back, the kinds table's two writes (theseus-xzxqv), and a point's latency by day
         ONTOLOGY_PROPOSAL_REJECT = "ontology.proposal.reject", ONTOLOGY_PROPOSAL_ACCEPT_ALL = "ontology.proposal.accept_all", ONTOLOGY_PERSON_MERGE = "ontology.person.merge", ONTOLOGY_PROPOSAL_REJECT_ALL = "ontology.proposal.reject_all", ONTOLOGY_PROPOSAL_NEVER = "ontology.proposal.never", ONTOLOGY_NEVER_LIST = "ontology.never.list", ONTOLOGY_NEVER_UNDO = "ontology.never.undo", ONTOLOGY_PERSON_NOT_SAME = "ontology.person.not_same", ONTOLOGY_PERSON_NOT_SAME_LIST = "ontology.person.not_same_list", ONTOLOGY_PERSON_CANDIDATES = "ontology.person.candidates",
         /// How often a task's forecast held (theseus-zz752, `forecast::ForecastCalibrationParams`). A read.
@@ -112,7 +112,7 @@ pub mod method {
         TASK_LIST = "task.list",
         /// Stop a task and its jobs; the place hears it once.
         TASK_CANCEL = "task.cancel", TASK_PAUSE = "task.pause", TASK_RESUME = "task.resume", // the owner holds a task at its next loop, and lets it go on
-        TASK_REHOME = "task.rehome", TASK_NOT_THIS = "task.not_this", // the owner says "not this" to a task: cancel it, one rolling preference, label its offer
+        TASK_REHOME = "task.rehome", TASK_NOT_THIS = "task.not_this", // the owner says "not this" to a task: cancel it, label its offer
         TASK_RESCHEDULE = "task.reschedule", TASK_BUDGET = "task.budget", // the owner changes a running task's budget (issue 40)
         /// One panel whole, from its own record: every role, what each waits for, every review (issue 156, `work::panel_show`). A read.
         PANEL_SHOW = "panel.show",
@@ -378,8 +378,6 @@ pub mod notify {
         /// Self-improvement's switch moved (theseus-pw1q.19): `rsi::SelfChanged`, to every connection that watches
         /// every session.
         SELF_CHANGED = "self.changed",
-        /// What capture did with the owner's words (theseus-slvl.5): a record kept, or a question.
-        STANDING_NOTICED = "standing.noticed",
         CALENDAR_CHANGED = "calendar.changed",
     }
 }

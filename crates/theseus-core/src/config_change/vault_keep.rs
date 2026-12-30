@@ -289,7 +289,7 @@ pub async fn run(
         policy_context: json!({}),
     };
     let said = told_the_model(&q);
-    super::ask(rt, tc, proposal, correlation_id, &said, needs)?;
+    super::ask(tc, proposal, correlation_id, &said, needs)?;
     Ok((said, json!({"keep": t.state.as_str()})))
 }
 

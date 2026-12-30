@@ -114,7 +114,6 @@ const INBOUND_ALONE: [&str; 35] = [
     "effort.v3: live",
     "work.v1: live",
     "focus.v1: live",
-    "directive.v3: live (owner: decision of 2026-12-11 (issue 101): a question is never a standing record, and a record is kept only at 0.75 and up, asked below; a new compiled version goes live on landing (docs/development.md))",
     "onto.v2: off",
     "same_thing.v1: live",
     "two_things.v1: live",
@@ -144,6 +143,7 @@ const INBOUND_ALONE: [&str; 35] = [
     // Whether the root has a fix already (issue 160): asked before a self build alone.
     "same_fault.v1: live",
     "same_report.v1: live",
+    "private.v1: live",
     "todo.v1: live",
     "help.v1: live",
     "keep.v1: live",

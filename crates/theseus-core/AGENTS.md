@@ -192,7 +192,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     precedence line (`compiler::situation::PRECEDENCE`, 35a), the tools note, and the profile's text, all static.
     Harness facts every request needs go there, never into a session's messages.
   - **The layered request** (theseus-h4a7; `compiler/layers.rs`): the system is three layers with a breakpoint each, then the messages'
-    automatic one, the provider's four: `header` (the header text and the standing block), `persona` (the persona in
+    automatic one, the provider's four: `header` (the header text), `persona` (the persona in
     play's files), `project` (the system-level files, then the guidance of the session's categories, a thread's
     `topics` among them: `Walk::with_topics`), and an unmarked `session` block (its directory). Nothing per request
     goes inside the three, so two sessions on a profile and a place class send them byte for byte; `layers.rs` is the
@@ -259,7 +259,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     execution lock, never while a turn holds it. Only the owner, from a private place: `judge_act(Act::Publish)`
     which asks `places::owner_in_private`. `theseus publish`, Discord's `/publish`.
 - **The request census** (theseus-7m7w.1; `census.rs`, `provider/count.rs`): `context.census` compiles the *next* request of
-  a session (`TurnRunner::census_request`: the spec a turn builds, its standing block, `compiler::compile` over the
+  a session (`TurnRunner::census_request`: the spec a turn builds, `compiler::compile` over the
   transcript, as `keep_warm_request` does), or a fresh session's first request for a kind of place (`cli`, `dm`, `task`,
   `harness`), and sends nothing. `census_parts` apportions the compile's own estimate to the parts with `Ledger` (a part's
   tokens are the rounded-up running total through it less the one before it), so the system's sections, each tool
@@ -334,47 +334,20 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   so a night post would wake the owner; the morning note is the one place they are told. Tests: `tests_ontology.rs`,
   `tests_ontology_bind.rs`, `tests_onto_sweep.rs`, `tests_onto_other.rs`, `tests_onto_mint.rs`, `tests_onto_judged.rs`,
   `tests_onto_names.rs`, `consolidate/tests_guidance.rs`, `tests_onto_digest.rs`.
-- **Standing** (theseus-a7vi; `standing.rs`, `rpc/standing.rs`, `turn/standing_step.rs`, `fact/standing.rs`): the owner's
-  standing orders, preferences and facts, one `protocol::StandingRecord` each as a META key `standing:<id>` (store
-  format 29), append-only (a revoke, with empty text, or an edit is a new record whose `ends` names the one it ends).
-  `standing::Board` holds them in memory (one META scan after serving, `Core::warm_standing`, or by the first turn),
-  so a compile reads memory and a plain turn writes no frame for them. `TurnRunner::stand` renders the turn's scope
-  as `standing::Block`: the records for everywhere at the end of the header layer, and this session's and this
-  place's at the head of the session's block (theseus-rr15; no block of its own, so no new cache breakpoint), beside
-  the walk in `turn.rs` and `route_step.rs`. A change of the records starts the view's next chain; otherwise the prefix is
-  byte-identical. It is system, so the view lays it on every turn. A shared place gets the orders' text and
-  one line (`standing::WITHHELD`) for preferences and facts, never their text; `standing.list` gives their text to
-  the owner in a private place alone. The compile's manifest lists each record (`Manifest.standing`: id, shown), and
-  `standing::missing`, run by the situation step after `situation::check`, fails a compile whose system lacks one it
-  should show as `context_unadmitted` (`standing <id> missing`, why `standing_missing`).
-  **Every head ends with `standing::FRAMING`** (theseus-ectzg): the records are the owner's, carried on every request, never
-  to be acknowledged, thanked or restated, so a model that reads the block as a message just received does not answer it.
-  The thread card, the task arrangement, the fan-out cue and the place digest (`compiler/place_digest.rs`) compose
+- **Standing records are retired** (theseus-a7vi; build 315; `docs/design/standing-records-retired.md`): a rule for every
+  conversation is a line of the owner's own instruction file (`project_context/own_file.rs`, `config_change/prompt_file/`). No
+  request carries a record and nothing writes one. `standing.rs` reads the stored ones (`read_all`, META `standing:<id>`,
+  append-only: a revoke or an edit is a record whose `ends` names the one it ends) for `standing.list` (`rpc/standing.rs`, all of
+  them with how each ended; a preference's or a fact's text to the owner in a private place alone). Those in force at the first
+  start of build 315 are offered once, on one card, as lines of that file (`config_change/prompt_file/offer.rs`). Tests:
+  `tests_standing_history.rs`, `prompt_file/tests_offer.rs`, the layouts samples.
+- **A block the harness writes into a request says whose it is**: the task arrangement and the fan-out cue compose
   `content::CONTEXT_NOT_THE_OWNERS` (`context_not_the_owners!()` inside a `concat!`), and each nudge text ends with
-  `content::NOT_FOR_THE_PERSON`: never retype either. A new block the harness writes into a request says it too, and
+  `content::NOT_FOR_THE_PERSON`: never retype either. A new block says it too, and
   `content::tests::every_block_the_harness_writes_says_whose_it_is` fails until the file is classed. The engaged persona's tail
   line (`engage::Engaged::line`) states a fact, not an instruction, and was judged not to need it.
-  **A surface scope** (theseus-slvl.4, store format 34; `StandingScope::Surface(name)`, `terminal` for the CLI and the TUI,
-  `cockpit`, `discord`, `voice`, `mcp`): the record is in no system block, so the system and tools stay byte-identical
-  across surfaces. `Block::here` renders the turn's surface's records as a "Standing here:" block with the same kinds
-  and the same privacy rule, and `standing_step::standing_here` attaches it to the request's last message
-  (`task_graph::view::attach_text`, after the cached prefix, beside the task view and the commitments), counted in the
-  estimate; `standing::missing_here` refuses a request that dropped it, and the compile's `context.compiled` row names
-  them in `standing_here`. The surface is `TurnRequest.surface` (`standing::surface_name` of the connection; a
-  continuation and a caller that names none have none, so no surface record holds), kept in the turn's `Held`
-  beside the blocks. `standing.list` takes the asker's `surface` with a `session_id`; its tally counts only the
-  system's records (no manifest lists the tail). `standing.repeated {record, node}` is a row of ids
-  (`Core::standing_repeated`, for the capture row to call), counted per record without a format change.
-  (Compaction and its summary instructions, which kept a style request in the operator's words, were removed
-  2026-11-22: the view lays the standing records in the system part every turn.) `standing.add` and `.revoke`
-  are `judge_act(Act::Standing)`: the owner, from a private place; the CLI refuses them inside a job
-  (`client::OPERATORS`). `standing.list` tallies the manifests (compilations of each live record's scope since it
-  began, and those lacking it), a scan of the sessions' compilations: a read for a person, never a turn's path. Tests:
-  `tests_standing.rs`, `standing::tests`, and the layouts sample and
-  format-27 store test in `tests_layouts.rs`. Not yet: the context explorer's totals (`context.explain`) do not count
-  the block.
 - **The owner card** (theseus-slvl.6; no store format change then: META keys and two ledger kinds; live learning, theseus-6f8t0, is store format 51; `card/`, `rpc/card.rs`,
-  `fact/card.rs`, `config/card.rs`, wire `theseus_protocol::card`): standing's facts and preferences, filled from the
+  `fact/card.rs`, `config/card.rs`, wire `theseus_protocol::card`): facts and preferences about the owner, filled from the
   imported history one question at a time. `card::evidence` reads the archive's evidence by labels (a USER-style file, a
   feedback note, a `sop` book hint, a `decision_or_preference` triage), whatever its sensitivity; only operator text in a
   conversation, operator and agent text in a note, never outside text. `card::cluster` (pure) splits lines, joins
@@ -384,13 +357,15 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   and the parse (a statement must cite an episode its cluster showed, one a cluster). `card::run`
   (`Core::card_run`, behind `card.propose` and the nightly tender): at most `MAX_CALLS` calls of `BATCH` clusters, each
   reserved on `[card] day_usd` and the day ceiling first, one frame a call (proposals, the sent episodes, the job's
-  state, the `card.proposed` spend row); a statement repeating a live standing record or any proposal's words
+  state, the `card.proposed` spend row); a statement repeating a line of the owner's own instruction file (`Core::own_lines`) or any proposal's words
   (`cluster::similar`) is dropped; `[card] max_open` waiting at most (a real run that finds it full is an attempt: it
   records `last_run_ms`, scans nothing, and the next comes on the normal schedule; the tender also keeps a `ran` mark like
   its twins, set by each real attempt but not by the daily done look, theseus-15kn3). A proposal is the META record
   `card.proposal.<id>`
-  (`CardProposal`: the question, `Keep/Edit/Not this`, its sources, expiry); `card.answer` keeps or edits it through
-  `standing_add` (`source` `card:<id>`) then settles the proposal and writes `card.answered` with the episodes; Not this
+  (`CardProposal`: the question, `Keep/Edit/Not this`, its sources, expiry); `card.answer` keeps or edits it as
+  one line of the owner's own instruction file, written and accepted by that one answer (`prompt_file/direct.rs::add_own_line`: held to what
+  a yes to `config.propose_file` is, its refusal while another text lies on disk included, which leaves the question open), then settles
+  the proposal and writes `card.answered` with the episodes; an agent's process keeps nothing; Not this
   and expiry (`card_expire`, applied when the card is read or the job runs, no timer) make its sources seen for good.
   The proposals are queue rows with owner-ask's words and options, not parked executions: thirty of those would hold
   thirty executions for a fortnight. The nightly tender (`card/tender.rs`) is the learning tender's `due` held to
@@ -401,19 +376,17 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`not_about_him`) and never asked about again. No answer: they go on to the draft. The tool's `scope` takes `one_task`, which `parse`
   drops and counts (no scope is that narrow). The tool's `conflicts` names a call's clusters a statement contradicts, and
   `run::settle_conflicts` keeps the better supported of each pair and notes the other (`CardProposeResult.conflicts`). A later call of one run lists the run's earlier proposals after its clusters as `P1`, `P2`, … (`Job.earlier`, in the user message only: the system text and the tool stay the same bytes); a statement the model says conflicts with one is not offered and is noted the same way, and the call's privacy routing covers those proposals' clusters' sessions. `card.answer` refuses a decline that carries a `scope`.
-  **Scope**: `card.answer {scope}` (`StandingScope::from_words`, the one parser of `words()`'s forms) sets a keep's or
-  an edit's scope; option `scope` on a kept proposal writes its record again there (`standing.add` with `replaces`,
-  same kind, words and source). No coding scope: the route mode is decided after the standing block is fixed.
+  **Scope**: `card.answer {scope}` (`StandingScope::from_words`, the one parser of `words()`'s forms) says where a keep
+  or an edit holds, in words at the line's end (`direct::only_in`); one file holds for every place.
   Tests: `card/tests_pure.rs`, `card/tests_job.rs` (the invented archive in `card/fixture.rs`, and its `setup_export`),
   `config/tests_card.rs`.
   **The observer** (theseus-6f8t0; `card/observe.rs`, `card/observe/extract.rs`, hooked in `judge/exchange_end.rs`'s
-  `at_exchange_end` beside people.v1's): in a Private session the owner is alone in (`capture::owner_alone`; never a
+  `at_exchange_end` beside people.v1's): in a Private session the owner is alone in (`owner_words::owner_alone`; never a
   task), at `exchange_end::due` on its own META mark `card.observe.<session>`, one forced-tool call on `[card] profile`
   (scrubbed; `audit_reserve`, `[card] day_usd` and `day_hold`)
-  reads the owner's own lines since the mark: only the nodes `turn.submit` noted as the owner's (`capture::expect`'s
-  owner mark, in memory, so lost at a restart: earlier lines are then not read). Code keeps an item only if it cites a
-  line, is lasting, is not one task's or a paste, and is not a restatement (that counts as said again, as capture's
-  `standing.repeated`). The observations, the moved mark and the `card.observed` row are one frame; a due point with none
+  reads the owner's own lines since the mark: only the nodes `turn.submit` noted as the owner's (`owner_words::OwnWords`'s
+  mark, in memory, so lost at a restart: earlier lines are then not read). Code keeps an item only if it cites a
+  line, is lasting, is not one task's or a paste, and is not a restatement of a line of his own instruction file (counted, and nothing written). The observations, the moved mark and the `card.observed` row are one frame; a due point with none
   of the owner's lines moves only the in-memory mark and writes no frame. Spawned after the turn, so the census and the
   turn path are unchanged. `observe::sweep` (called first by the live pass) reads each owner-alone session active in the
   last 48 h past its mark. Read with `theseus card observed`. Tests: `card/observe/tests.rs`.
@@ -434,15 +407,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   parent's, so the place checks pass one through). It is no `places::public_tool`, and it is not registered at
   all with `[card] observe` off. Tests: `card/tool.rs`'s own, `card/tests_pure.rs`'s block test, and the four end-to-end
   ones in `card/observe/tests.rs`.
-  **The live pass** (theseus-6f8t0; `card/live.rs`, `rpc/card_stale.rs`): the observer's `card.obs.<id>` notes (META, never a node:
+  **The live pass** (theseus-6f8t0; `card/live.rs`): the observer's `card.obs.<id>` notes (META, never a node:
   not indexed, recalled or compiled; `CardObservation`, read through `state::observations` alone) become questions, nightly and after
-  the archive's run in `card.propose`: the observer's sweep first, then expiry, then **Stale** (an observation that contradicts a live
-  record: "still true?", Keep, Edit, End it; at most `[card] stale_per_night`, one open per record), **Add** (a fact or a correction
+  the archive's run in `card.propose`: the observer's sweep first, then expiry, then **Add** (a fact or a correction
   alone, at support 1, no call; or two or more clustered preferences and decisions, stated by the card's call) and **Pattern**
   (preferences and decisions of at least `[card] pattern_sessions` distinct conversations), at most `[card] live_per_night` made since
   this night's learning hour (`live::night_of`) and `max_open` open. An observation a question rests on is `used` in its frame; Not
-  this and expiry move it to `dropped`. `end` (`theseus card end`) revokes through `standing_revoke`; Edit on a Stale question is one
-  `standing.add` with `replaces`. Nothing keeps, ends or edits a record but the owner's answer. Tests: `card/tests_live.rs`.
+  this and expiry move it to `dropped`. An old question about a standing record (`CardAsk::Stale`) closes when the card is read. Nothing is kept but by the owner's answer. Tests: `card/tests_live.rs`.
   **The DM poster** (theseus-6f8t0; `card/dm.rs`, started with the card tender by `card_tenders_after_serving`): every 10 minutes, `due` picks
   the open proposals with `observations` and no `posted_ms`, oldest first, at most `[card] dm_per_day` a local day, from `[initiative]
   morning_hour` on, with `[card] observe` on, a DM bound and the pacer's window open (a closed window waits; never silent); each is one
@@ -477,7 +448,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   presser). Nothing binds a persona to a place but the bindings file's `persona =`. Tests: `tests_personas.rs`,
   `tests_persona_write.rs` (under `tests_ontology`), `engage::tests`, the ontology's `tests_persona.rs`.
 - **The owner's agents as personas** (theseus-a8n7, T10b; store format 41; `persona_import/`, `persona_recall.rs`,
-  `standing_proposals.rs`, `rpc/persona_import.rs`, `rpc/standing_proposals.rs`, `config/persona_settings.rs`, `[persona_import]`
+  `rpc/persona_import.rs`, `config/persona_settings.rs`, `[persona_import]`
   because `[personas]` is a map of personas). `persona.import {from, name, agent?, dry_run}` (the import's act:
   `judge_act(Act::Import)`, refused in a job by the CLI; `theseus persona import`) reads an agent's workspace on the
   daemon's machine and carries `[persona_import] import_files` (`SOUL.md`, `IDENTITY.md`, `USER.md`, `AGENTS.md`, `MEMORY.md`,
@@ -492,12 +463,8 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   *draft* while the config's card equals the manifest's draft and the owner has not kept it (`persona edit --confirm-card`
   = `persona.card_confirm`, or edited the text): `persona.list` says `card_draft`, and `offered` (a card and no draft) is
   what route.v5's persona question will read. **Feedback** (`feedback.rs`: a note whose frontmatter says `type:
-  feedback` gives its first paragraph, a `## Feedback` heading gives its bullets; `order` when the words command, else
-  `preference`) becomes *proposals* (`StandingProposal`, META `standing.proposal:<id>`, ids stable per persona, kind
-  and words), filed with the import's `persona.imported` row in one frame and never as a record. `standing.proposals`
-  lists them, `standing.keep` is `standing.add` of the words scoped `StandingScope::Persona(name)` and then closes the
-  proposal (`standing.proposal_answered`), `standing.dismiss` closes it for good; a closed proposal is never proposed
-  again. A persona scope holds for turns whose `Target.persona` is that persona (`standing::Scope.persona`).
+  feedback` gives its first paragraph, a `## Feedback` heading gives its bullets) is listed in the import's answer, each once with
+  its note (`PersonaImportResult.feedback`), and becomes no rule: the owner adds what he wants to the persona's file or to his own.
   **Recall** (`persona_recall.rs`): while a persona is engaged (the turn's `Target.persona`; route.v5's verdict will
   engage one the same way) `[persona_import] own_boost` (1.2; 1.0 off) multiplies the rank score of an imported episode of its
   own agent (`ImportedFrom.agent`, matched lower case against `Manifest.agent`, else the persona's key) in the pure
@@ -505,7 +472,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   item's frozen header begins `[from Wren, 2026-09-14, @4210]` (`render::persona_mark`). A model's own lookups and
   `memory.search` do not boost. **Threads**: `thread.new { place }` takes the place's persona (the bindings file's, when
   the config has it) as the thread's `persona`; the router's new-thread tap and Discord's `/thread new` pass their
-  place. Tests: `persona_import/tests.rs`, `rpc/tests_persona_import.rs`, `rpc/tests_standing_proposals.rs`,
+  place. Tests: `persona_import/tests.rs`, `rpc/tests_persona_import.rs`,
   `rpc/tests_persona_threads.rs`, `tests_persona_recall.rs`, theseus-memory's `tests_persona.rs`, `tests_layouts.rs`
   (a format-40 standing record, the persona scope), and the fixtures `tests/fixtures/agents/{wren,finch}` (invented
   workspaces; `.gitattributes` keeps their bytes).
@@ -527,7 +494,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   and a task's report are turns of a session and speak as its persona already (`persona_of`; a task takes its parent's); a
   turn that took a wake or a report writes an `initiative.spoke` row (kind `wake` or `report`, its id the turn's) so a verdict can
   name it. A message the daemon starts itself in words is one short call (`initiative::speak`): the persona's file (the built-in
-  default when it has none) and the standing block as its system, one sentence of task, the facts as the message, no tools, on
+  default when it has none) and the owner's own instruction file as he accepted it as its system, one sentence of task, the facts as the message, no tools, on
   `[initiative] profile`, reserved on the day ceiling like any background call and held to `[initiative] day_usd` (0.50, read back
   from today's `initiative.spoke` rows, which `day_ceiling::SPEND_KINDS` counts); past it, or with the model off or unreachable,
   it is its template. **A cut-off answer is never posted** (theseus-050g2: at 200 tokens Sonnet 5.5's default thinking spent the
@@ -559,28 +526,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the latest slot today that has come and is later than the last claimed). Tests: `tests_work_digest.rs`, `digest::tests`.
   Tests: `tests_initiative.rs`,
   `initiative::lines::tests`, the protocol's `tests_notices.rs`.
-- **Capture** (theseus-slvl.5; `capture/`, `rpc/capture.rs`, `fact/capture.rs`, `config/standing.rs`; pack `directive.v3`; no store
-  format: new META key `standing.capture` and new ledger kinds): the owner's words become standing records without a
-  command. `directive.v3` (live, at `inbound`) rides the batch with `classify.v1` and `role.v1` (no call of its own) and is
-  asked only for a message `turn.submit` noted as the owner's own (`capture::expect::Expected`, taken at the inbound point;
-  never a job's `opened_from`, an MCP client's, a prompt's, or one with files) in a place only the owner writes in
-  (`capture::owner_alone`: no place, or an owner's DM) and never a task's; whether those words could answer an
-  outstanding card is open (`docs/design/abandon-said-in-words.md`). `judge_inbound` hands its judgment to
-  `Core::capture_directive` once the batch settles, off the turn's path. The bands are the pack's own (`act` 0.75, `confirm`
-  0.50): `capture::decide` (pure) keeps at the act band only (told with its undo, `standing.revoke`); the confirm
-  band is asked (issue 101), and an order at either, and below them only notes a correction (`standing.candidate`) to
-  propose it when its words overlap one noted in the last week (`capture::words::same`); a message of the same kind as a
-  live record of its scope and sharing its words is `standing.repeated` and no record. A turn an agent's process sent on
-  the CLI or the web (`Conn::answerer`'s reading of the peer) is never noted, marker or none. The words kept are the message's own on
-  one line (Jev answers choices, not text; over 240 characters
-  nothing is captured). A kept record's source is `capture:<node>`, its scope Jev's when its `scope` answer reached the act
-  band, else where it was said (a Discord place, else the session). One frame each (`capture/act.rs`): the record, its
-  `standing.added` and `standing.captured` rows, the state (`capture/state.rs`: candidates, open asks, repeats, which
-  judgment kept which record), and, for Discord-origin words, the `standing_card` post to the owner's DM. The CLI and web
-  UI hear the fact's narrative line. `standing.answer` (`rpc/capture.rs`) keeps an ask (`keep`, `everywhere`) or drops it
-  (`not`); an undo is `standing.revoke`, which labels the judgment `wrong capture` (`capture_undone`; three in a day roll
-  the pack back, and a label finds its pack in the `standing.captured` row while the sink has not written the judgment).
-  `[standing] capture = false` stops all of it. Tests: `tests_capture.rs`, `capture::tests`.
+- **Whose words are the owner's own** (`owner_words.rs`, `rpc/own_words.rs`): `turn.submit` notes a message a person sent from the
+  CLI, the web UI or a binding, never a job's `opened_from`, an MCP client's, a prompt's, or one with files; the inbound point
+  takes the note. The card's observer reads the noted ones (`note_owner`), and `todo.v1` is asked about what he typed himself,
+  wherever he is known to be himself (`note_his`; never an agent's process, marker or none). `owner_alone` is the rule for a place
+  only he writes in: no place, or his DM. In memory, a minute long. Tests: `tests_own_words.rs`.
 - **What the owner says in chat is acted on by a TOOL** (chat-acts-are-tools, S43-1; `chat_acts.rs`, whose header
   carries the depth; was theseus-3i6d1's `rpc/answer_in_words.rs` and theseus-p5kln's `rpc/allow_in_words.rs`,
   both gone; the owner, 2026-11-13 23:32, Discord message `1571050236367995101`). **No chat ACT -- answering,
@@ -592,7 +542,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`chat_acts::conditional`); `defer_step`'s `chat_acts_offered` adds only those whose fact is true, kept as
   `Offered`. `chat_acts::Said` is staged at `turn.submit`, BOUND to the turn it started, so a continuation is
   offered nothing. **The answer tool's surface CHANGED, not lost**: `answer_in_words` took
-  `capture::owner_alone`'s, **not** a guild channel bound private (loose words do not name their question); the
+  `owner_words::owner_alone`'s, **not** a guild channel bound private (loose words do not name their question); the
   tool takes `PlaceClass::Private`, which DOES include it: the model names the question and
   `confirm_action_with` re-judges `judge_act(Act::Answer)`, so peer and place rules bite as for the button. The
   allow tool alone has `allow_said.v1` (`chat_acts/judged.rs`): guidance first, then one Noul, and **it FAILS
@@ -607,7 +557,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   now"), which decides nothing and rides the one inbound request. When it answers yes at the act bar in a judgment that acts
   (`inbound::offer_answer`), the batch notes the turn and the first 1,000 characters of the message (`JudgeService::note_offer`,
   64 kept in memory); the reply's post takes them (`turn/reply_step.rs::offer_for`) as `"offer": {"brief"}` when the turn was no
-  trivial or quick detour, no task's, in the owner's DM (`capture::owner_alone`), and made no `task_create`. It never waits for
+  trivial or quick detour, no task's, in the owner's DM (`owner_words::owner_alone`), and made no `task_create`. It never waits for
   the judge: a batch that has not landed by the reply costs the reply nothing, and the turn is left waiting
   (`judge/offer.rs`, theseus-ypnxt.5): when the batch lands within two minutes of the reply, the core posts an `offer`
   (`{turn_id, brief}`, one frame, only then) to the reply's place, and the Discord binding adds the button by one edit of
@@ -1967,7 +1917,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     owner's cli from 10,588 to 7,555 tokens), **every persona's files are in the persona layer and the header is the
     built-in default** whoever answers (`context_paths(persona, engaging)` loads all, `owned` is false), so a persona is not in the cached prefix at all: the engaged one is
     **one tail line**, `<Name> answers this turn`, attached after the cached blocks of the request's last message
-    (`persona_line`, like the surface's standing records), so a switch changes no prefix byte. The decision
+    (`persona_line`), so a switch changes no prefix byte. The decision
     (`engage::decide`, pure) is, in order: an explicit address (`engage::address`: a name then a comma or colon at the
     message's start, `@name`, `/as name`; confidence 1; Jev is not asked), the owner's persona correction (`Steer::Persona`,
     how `corrected`), Jev's `persona` answer when
@@ -2045,8 +1995,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     sticks. There is no mark any more: no META record, no task-locals, no lineage walk, no recall follow, no `data_mark.rs`. A task,
     a retry, a routine's run, a draft and its first pass start with the parent's cn-disqualifying labels
     (`ContentFlags::inherited`, not `injection`). Recalled notes and the place digest carry no mark; a request to a
-    restricted model carries no `Recall` node, lists and does not show every standing record kept from a message of another
-    session (`standing_step.rs`) and leaves out every milestone's reminder (`commitments.rs`), whatever the labels, and a draft's
+    restricted model carries no `Recall` node and leaves out every milestone's reminder (`commitments.rs`), whatever the labels, and a draft's
     view carries neither the task view nor the project slice. **A model of EU origin is refused
     nothing**: the old floor was the US allowlist, and a label keeps off only `cn` and `unknown`. A calendar the config marks
     `sensitive` still never reaches a shared place or the ledger (`rpc/publish.rs` reads the labels: any `personal` label stops a
@@ -2875,39 +2824,23 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `judge_act(Act::Task)`: the owner, from a private place; a shared place and an MCP client (`mcp_server::JUDGED`) are refused with
   where to start it instead, a job's shell by the CLI (`client::OPERATORS`). Tests: `tests_task_start.rs`, theseusd's
   `tests/task_start.rs`, the CLI's `tests/task_start.rs`.
-- **`task.not_this`: the owner's "not this" on a task** (theseus-o1h3f.2, the feedback leg of notify-work-feedback; no store
-  format change: a standing record and a judgment label that exist, no new kind; `rpc/task_not_this.rs`,
+- **`task.not_this`: the owner's "not this" on a task** (theseus-o1h3f.2; `rpc/task_not_this.rs`,
   `theseus_protocol::task_not_this`; routed with `task.cancel` by `task_stop`, `rpc/server.rs`). It is **not** the card proposal's
-  `Keep/Edit/Not this` (`card.answer`, above) nor the capture ask's `standing.answer` `not`: it is a call about a *task*.
-  `task.not_this { task, reason?, author?, discord? }` answers `{ task, preference, replaced?, labeled? }`: `task` is an id, an
-  execution's id or the end of either, as `task.cancel` takes it; `reason` is the owner's words and rides the preference; `author`
-  and `discord` are the surface's, as `task.pause`'s. Three things, in this order:
-  (1) **it is judged first**, `judge_act(Act::Standing { method: "task.not_this", .. })`, which takes the verdict every act
-  without an arm of its own takes: the owner, from a private place (`places::owner_in_private`), as `task.rehome` and
-  `task.reschedule` (`Act::Task`) do; a refusal is ledgered `approval.refused` and leaves the task running and nothing written;
-  the CLI refuses it inside a job (`client::OPERATORS`). (2) **It cancels the task with `task_cancel_by`**, the function `task.cancel`
-  itself calls, so it ends and releases exactly what `task.cancel` does (Discord's Stop and the other `task.cancel` callers), with nothing of
-  its own added; a task that has ended is left as it was and the rest goes on (the answer is not a refusal), and an unknown task is
-  `NOT_FOUND` with nothing written. (3) **It writes the one rolling preference**: a `StandingKind::Preference` for
-  `StandingScope::Everywhere` whose `source` is `task.not_this` (`theseus_protocol::task_not_this::SOURCE`), made with
-  `standing.add`'s `replaces` naming the live record of that source, so there is one and never a pile (the answer's `replaced` is
-  the id it ended). Its text is one line of prose: the task's shape, which is what the model said it started the task for
-  (`TaskOrigin.because`), else the task's title, cut to 300 characters, and the owner's reason, cut to 400: `Not this: the owner
-  turned down a task you started on your own for "<shape>". Do not start another like it. Their reason: <reason>`. **It is a
-  preference, and only that**: words in the standing block that every turn's header layer carries (`standing::Block`, the records
-  for everywhere), which the model reads and can follow or not. Nothing gates, counts, caps or refuses a start by it: the
-  helper slots and the spend gates are as they were. The same words again leave the one record (`replaced` is none); two writers
-  that race for the live one retry up to three times. (4) **It labels the offer**, best
+  `Keep/Edit/Not this` (`card.answer`, above): it is a call about a *task*.
+  `task.not_this { task, reason?, author?, discord? }` answers `{ task, labeled? }`: `task` is an id, an
+  execution's id or the end of either, as `task.cancel` takes it; `reason` is the owner's words, for the label's note.
+  (1) **It is judged first**, `judge_act(Act::Owners { method: "task.not_this", .. })`: the owner, from a private place
+  (`places::owner_in_private`); a refusal is ledgered `approval.refused` and leaves the task running;
+  the CLI refuses it inside a job (`client::OPERATORS`). (2) **It cancels the task with `task_cancel_by`**, as `task.cancel`
+  does; a task that has ended is left as it was and answered, and an unknown task is
+  `NOT_FOUND`. (3) **It labels the offer**, best
   effort, because a task carries no link to the offer that produced it: the newest acting `offer_task` judgment in the task's
   origin session, found in the last `OFFER_SCAN` (2,000) ledger rows, is labelled false (`judge.label`, the note `not this` or
-  `not this: <reason>`) and its id is the answer's `labeled`; none found, or a label that fails (warned), leaves `labeled` empty
-  and the cancel and the preference stand. The core does not ask whether the task started itself: any task may be told "not
-  this", and the Discord reaction alone is limited to the ones that did. Readers, one tap each: `theseus task not-this ID [REASON]`
-  (the CLI's `task_start.rs`), the cockpit's Ops page (`u` pressed twice on a task, `cockpit/src/ops/keys.ts` and `verbs.ts`,
-  the `not_this` verb), and a 👎 reaction on a task that started itself (theseus-discord's `runtime/task_react.rs`). Tests:
-  `rpc/tests_task_not_this.rs` (the cancel and the preference; two calls leave one, the second's, naming the first as `replaced`;
-  an ended task answered, and the same words again leave the one record; a stranger cancels and writes nothing; an unknown task is
-  not found; the text is one line), `cockpit/test/ops-verbs.test.ts`'s verb row, the Discord crate's `tests_task_react.rs`.
+  `not this: <reason>`) and its id is the answer's `labeled`. **It promises nothing about later work** (build 315): a rule for that
+  is a line of his own instruction file. Any task may be told "not this"; the Discord reaction alone is limited to the ones
+  that started themselves. Readers, one tap each: `theseus task not-this ID [REASON]`, the cockpit's Ops page (`u` pressed twice
+  on a task), and a 👎 reaction (theseus-discord's `runtime/task_react.rs`). Tests: `rpc/tests_task_not_this.rs`,
+  `cockpit/test/ops-verbs.test.ts`'s verb row, the Discord crate's `tests_task_react.rs`.
 - **Forks** (theseus-2qzx, the killer-features plan's R19; store format 32): `session.fork { session, at, title?,
   profile?, budget_usd? }` (`rpc/fork.rs`; the stored parts and reads are `fork.rs`) makes a conversation from any
   moment of another, by reference, in one frame: the new execution (the source's authority, a pinned limit of

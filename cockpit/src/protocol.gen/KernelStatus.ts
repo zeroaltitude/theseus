@@ -11,6 +11,10 @@ accepting: boolean, admission_ceiling: number,
  */
 turns_held: number, 
 /**
+ * Tool calls that go on behind their turn, in the daemon's own process: a restart cuts each of them.
+ */
+calls_behind?: number, 
+/**
  * Counts by state: queued, running, waiting, blocked, cancelled, failed, budget_exhausted, complete.
  */
 executions_by_state: { [key in string]: number }, 

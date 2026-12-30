@@ -33,6 +33,33 @@ cgroup (`Delegate=yes`, theseus-a5nv): the daemon stays in it, and each L0 job's
 their own inside it, so a stop ends every one of them and a job gets a process cap (`[tools] job_pids_max`). Health's
 `cgroup:` line says so, or, for a daemon started from a shell, that its jobs stop by their process tree.
 
+### All jobs in a group with a memory bound (systemd 254 or newer)
+
+Builds can take all of a machine's memory, and push the daemon's own store out of the page cache. With one more line in
+the unit, all jobs together get at most a part of the memory (`[tools] jobs_memory_percent`, 80), and a quarter of the
+daemon's weight when both want the CPU:
+
+```
+[Service]
+DelegateSubgroup=daemon
+```
+
+systemd then starts the daemon in `<unit>/daemon`, and the daemon keeps its jobs beside it, in `<unit>/jobs`, L1's too.
+Jobs at the bound give back their own page cache first. When that is not enough the kernel kills a process among
+them, as a rule the largest, never the daemon, and the job's result says that the memory ran out and what the bound is; a self build cut
+so counts as not run, not as red. Heavy compiles wait for room under the bound as they wait for free memory. Where the
+disk's scheduler weighs groups (`bfq`, or `io.cost` turned on by root), jobs weigh a quarter there too; elsewhere the
+line has no effect on the disk. No unit the installer writes has it yet: put it in as a drop-in
+(`systemctl --user edit theseusd`).
+
+**Put it in, or take it out, only with the unit stopped and empty.** A single process an earlier daemon left in the
+unit's cgroup, a job or an agent, keeps systemd from starting the daemon after the change (`status=219/CGROUP`, again and
+again). So: `systemctl --user stop theseusd`; end what `systemd-cgls --user-unit theseusd` still shows; the drop-in;
+`systemctl --user daemon-reload`; `systemctl --user start theseusd`. From then on the daemon restarts as ever while jobs
+run. A build older than 313 runs under the line too, but gives its jobs no cgroup.
+
+What is typed into a terminal, and the MCP servers, are no jobs: they stay with the daemon, under no bound.
+
 ## Before the first run
 
 The unit has no shell, so two things it needs are named for it, in the shell you run the script from: your config

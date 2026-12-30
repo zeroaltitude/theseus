@@ -124,6 +124,9 @@ pub struct Heard<'a> {
     pub text: &'a str,
     /// A link to the message, when the binding can make one.
     pub link: Option<String>,
+    /// When it was written, for one the binding read afterwards (it was away);
+    /// none for one that has just come.
+    pub written_ms: Option<u64>,
 }
 
 impl Entry {
@@ -179,6 +182,11 @@ impl Core {
             .watches
             .reply_matches(m.place, m.author_id, m.author, m.text)
         {
+            // Written before the watch was set: not what it waits for.
+            let set = self.watches.get(&wake_id).map_or(0, |e| e.set_ms);
+            if m.written_ms.is_some_and(|at| at < set) {
+                continue;
+            }
             let weak = Arc::downgrade(self);
             let (author, id, link) = (
                 m.author.to_string(),

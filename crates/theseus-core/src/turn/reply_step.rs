@@ -206,7 +206,7 @@ impl TurnRunner {
     /// `classify.v3`'s act bar. The class match went with the class walk (row 6); the test is
     /// `tests_offer::under_route_v10_a_turn_is_never_exempt_by_a_class_name`.
     fn offer_for(&self, t: &Turn<'_>, target: &str) -> Option<String> {
-        if t.tc.task.is_some() || !crate::capture::owner_alone(t.tc.class, Some(target)) {
+        if t.tc.task.is_some() || !crate::owner_words::owner_alone(t.tc.class, Some(target)) {
             return None;
         }
         let brief = self.judge.take_offer(crate::judge::offer::Waiting {

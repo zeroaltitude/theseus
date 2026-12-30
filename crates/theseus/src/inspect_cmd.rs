@@ -39,7 +39,8 @@ pub async fn inspect(
         println!(
             "{}",
             json!({"session_id": r.session_id, "turn_id": r.turn_id,
-            "loops": r.loops.iter().map(|l| loop_json(l, &r)).collect::<Vec<_>>()})
+            "loops": r.loops.iter().map(|l| loop_json(l, &r)).collect::<Vec<_>>(),
+            "beside": r.beside})
         );
         return Ok(());
     }
@@ -129,6 +130,13 @@ pub(crate) fn lines(r: &TurnInspectResult) -> Vec<String> {
             shown += 1;
             out.push(format!("  carried {}{}: {}", secrets(d), went(d), sent(d)));
         }
+    }
+    for a in &r.beside {
+        out.push(format!(
+            "beside the turn: {} answered a message sent into it, request {}",
+            a.model,
+            a.request_id.as_deref().unwrap_or("-")
+        ));
     }
     // A request whose loop wrote no answer (the call failed): still named.
     for (i, d) in &all {

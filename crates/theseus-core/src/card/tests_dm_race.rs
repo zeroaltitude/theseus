@@ -6,7 +6,7 @@
 //! between a writer's read and its append, and the two tests that stage it
 //! deterministically hold the caller's read still — which is exactly what the
 //! real answer path does, since `card_open` reads the proposal and
-//! `card_settle` writes it back after `standing_add` has run in between.
+//! `card_settle` writes it back after the line was written in between.
 //!
 //! A third test runs the two writers on real threads against each other, as
 //! `kernel-sim --p-race` races a thread against turns. kernel-sim itself
@@ -46,7 +46,7 @@ async fn an_answer_built_before_a_post_keeps_the_post_time() {
         .await
         .unwrap();
 
-    assert_eq!(settled.state, ProposalState::Declined, "the answer holds");
+    assert_eq!(settled.0.state, ProposalState::Declined, "the answer holds");
     let after = read(&r);
     assert_eq!(
         after[0].posted_ms,
@@ -57,7 +57,7 @@ async fn an_answer_built_before_a_post_keeps_the_post_time() {
 }
 
 /// Two answers built from the same read. Before the lock the second silently
-/// wrote over the first, so a Keep became a Decline and the standing record
+/// wrote over the first, so a Keep became a Decline and the line
 /// the Keep had made was left with nothing pointing at it. Now the second is
 /// refused by name and nothing is written.
 #[tokio::test]
@@ -75,7 +75,7 @@ async fn a_second_answer_from_the_same_read_does_not_revert_the_first() {
         .card_settle(&held, "decline", None, "owner", "cli")
         .await
         .unwrap();
-    assert_eq!(first.state, ProposalState::Declined);
+    assert_eq!(first.0.state, ProposalState::Declined);
     let answered_ms = read(&r)[0].answered_ms;
     assert!(answered_ms.is_some());
 
@@ -104,6 +104,33 @@ async fn a_second_answer_from_the_same_read_does_not_revert_the_first() {
         after[0].answered_ms, answered_ms,
         "and its frame is the one that was written"
     );
+}
+
+/// A Keep made from a read that another answer has overtaken writes no line of
+/// the owner's file: the proposal is seen to be open, under the lock the
+/// answer holds to its end, before the file is touched.
+#[tokio::test]
+async fn a_keep_that_was_overtaken_writes_no_line() {
+    let r = rig(|_| {});
+    put(&r, &live(1..=1));
+    let held = r.core.card_open("cdp_00000001").await.unwrap();
+    r.core
+        .card_settle(&held, "decline", None, "owner", "cli")
+        .await
+        .unwrap();
+    let line = "- About the owner: moors at the north jetty";
+    let keep = super::answer::Keep {
+        text: held.text.clone(),
+        scope: held.scope.clone(),
+        line: line.into(),
+    };
+    let again = r
+        .core
+        .card_settle(&held, "keep", Some(keep), "owner", "cli")
+        .await;
+    assert!(format!("{:#}", again.unwrap_err()).contains("already declined"));
+    let file = crate::config_change::prompt_file::own_path(&r.core.cfg);
+    assert!(!file.exists(), "nothing was written");
 }
 
 /// Expiry and an answer from the same read: the same class the review named
@@ -195,6 +222,6 @@ async fn a_settle_that_moves_an_observation_writes_one_frame() {
         .card_settle(&held, "decline", None, "owner", "cli")
         .await
         .unwrap();
-    assert_eq!(settled.state, ProposalState::Declined);
+    assert_eq!(settled.0.state, ProposalState::Declined);
     assert!(state::proposals(&r.core.store).is_ok());
 }

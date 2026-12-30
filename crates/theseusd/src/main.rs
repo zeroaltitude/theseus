@@ -35,7 +35,10 @@ use theseus_core::store::Store;
 use theseus_core::{Config, Core};
 use tokio::net::UnixListener;
 
+use ending::Ended;
+
 mod change_back;
+mod ending;
 mod init;
 mod install;
 mod logq;
@@ -765,6 +768,11 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     // takes it at once. Not before the copy's check: an exec of this image
     // would lose a signal already taken.
     let signals = Signals::register()?;
+    // Before any job can start: one born outside its group stays outside.
+    theseus_core::cgroup::ready_group_at_start(
+        cfg.tools.job_pids_max,
+        cfg.tools.jobs_memory_percent,
+    );
     // Records `providers`, `kernel`, and `core`, one after another.
     let core = Core::new(cfg, secrets, store, startup.clone(), gate)?;
     let _ = CORE.set(Arc::downgrade(&core));
@@ -828,7 +836,7 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         // as `serve_socket`'s is: `notify_waiters` wakes only the waiters
         // registered when it is called, and with no branch for it the daemon
         // answered `shutdown` and went on serving (theseus-yg1y). A restart
-        // notifies it too, after asking: `exit` execs whichever branch wins.
+        // notifies it too, after asking: `Ended` tells the two apart.
         let stop = core.shutdown.notified();
         tokio::pin!(stop);
         stop.as_mut().enable();
@@ -850,38 +858,27 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
         // unit of `Type=notify` that ran one would otherwise wait out its
         // start timeout.
         sd.notify.ready("serving on stdio");
-        let served = tokio::select! {
+        let (ended, served) = tokio::select! {
             r = conn => {
                 // Its client went away: the same stop as a signal's, its row
                 // written and the outbox's sending stopped (issues 46, 51).
+                let ended = Ended::of(&core, &sd.notify);
                 core.stopping_as_the_client_left();
-                r
+                (ended, r)
             }
-            () = &mut stop => {
-                tracing::info!("shutdown requested over protocol");
-                Ok(())
-            }
-            _ = core.restart_asked() => Ok(()),
-            _ = sigint.recv() => {
-                tracing::info!(signal = "SIGINT", "stopping on a signal");
-                core.stopping_on("SIGINT");
-                Ok(())
-            }
-            _ = sigterm.recv() => {
-                tracing::info!(signal = "SIGTERM", "stopping on a signal");
-                core.stopping_on("SIGTERM");
-                Ok(())
-            }
+            () = &mut stop => (Ended::asked(&core, &sd.notify), Ok(())),
+            () = ending::restart_asked(&core) => (Ended::asked(&core, &sd.notify), Ok(())),
+            _ = sigint.recv() => (Ended::on_signal(&core, &sd.notify, "SIGINT"), Ok(())),
+            _ = sigterm.recv() => (Ended::on_signal(&core, &sd.notify, "SIGTERM"), Ok(())),
         };
         // The same end as the socket daemon's: the language servers'
         // connections end, the posts in flight settle (none, with no channel
         // bound), and the index is checkpointed.
         core.disconnect_lsp();
-        sd.notify.stopping();
         core.finish_stop().await;
         flush_telemetry(&core).await;
         served?;
-        return Ok(exit(&core));
+        return Ok(exit(ended));
     }
 
     // Only the socket daemon binds Discord, never `--stdio`: one gateway
@@ -890,11 +887,11 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     let after_bind = after_serving(core.clone(), keep, Some(bindings_path), state_dir, mode);
     stdio::planted_hold(&core);
     stdio::planted_thread_hold(&core);
-    let served = serve_socket(core.clone(), socket_path, signals, after_bind, sd).await;
+    let ended = serve_socket(core.clone(), socket_path, signals, after_bind, sd).await;
     stop_phase("serving loop ended");
     // The index tender gets SIGTERM and is never waited for (§9), unless this
     // is a restart in place, whose next image takes it over (roadmap row 51).
-    core.stop_index_tender();
+    core.stop_index_tender(ended.as_ref().is_ok_and(Ended::restarts));
     // The language servers' connections end; the servers, services of the machine's, run on (issue 143).
     core.disconnect_lsp();
     // The posts already sent settle within the stop's grace, and the index is
@@ -902,8 +899,7 @@ async fn daemon(cli: Cli, lookup: Lookup, origin: Instant, sd: systemd::Systemd)
     core.finish_stop().await;
     flush_telemetry(&core).await;
     stop_phase("telemetry flushed");
-    served?;
-    Ok(exit(&core))
+    Ok(exit(ended?))
 }
 
 /// How long a stopping daemon waits, after its runtime is dropped, for a thread
@@ -959,20 +955,20 @@ fn restart_words(asked: Option<&theseus_protocol::ConfigRestart>) -> &'static st
 
 /// How the daemon ends: a restart onto the vault's changed note execs the
 /// same image, marked so it never restarts again.
-fn exit(core: &Core) -> Exit {
-    match core.restart_requested() {
+fn exit(ended: Ended) -> Exit {
+    match ended {
         // A restart onto a change to the settings carries its marker's path.
-        Some(r) if r.reference.starts_with(restart::REF_PREFIX) => Exit::Exec(
+        Ended::Restart(r) if r.reference.starts_with(restart::REF_PREFIX) => Exit::Exec(
             restart::CHANGE_ENV,
             r.reference
                 .trim_start_matches(restart::REF_PREFIX)
                 .to_string(),
         ),
-        Some(r) => Exit::Exec(
+        Ended::Restart(r) => Exit::Exec(
             config_gate::RESTARTED_ENV,
             serde_json::to_string(&r).unwrap_or_default(),
         ),
-        None => Exit::Done,
+        Ended::Stop => Exit::Done,
     }
 }
 
@@ -1075,10 +1071,6 @@ fn state_dir_in_use(flag: Option<&Path>, cfg: &mut Config) -> PathBuf {
     cfg.state_dir()
 }
 
-/// Become the same binary image with the same arguments, and `var` set
-/// (theseus-2fo): the pid, the terminal, and any supervisor stay the same.
-/// `/proc/self/exe` is this image even after an install renamed a newer
-/// binary over its path. Returns only if the exec failed.
 /// `dir`, the operator's alone (theseus-wz2): made 0700, with any parent it
 /// lacks, or tightened when it is open to anyone else, as an older build
 /// left the state dir (0775), the store, and the spool (0755). Only the group
@@ -1116,8 +1108,18 @@ fn private_dir(dir: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+/// Become the same binary image with the same arguments, and `var` set
+/// (theseus-2fo): the pid, the terminal, and any supervisor stay the same.
+/// `/proc/self/exe` is this image even after an install renamed a newer
+/// binary over its path. Returns only if the exec failed, or if a signal came
+/// while the restart was under way: that is a stop, and the next start takes
+/// up the change this restart was onto.
 fn exec_self(var: &str, value: &str, restart: &systemd::Restart) -> Result<()> {
     use std::os::unix::process::CommandExt;
+    if ending::signalled() {
+        tracing::info!("a signal came during the restart in place: stopping, not restarting");
+        return Ok(());
+    }
     let mut args = std::env::args_os();
     let arg0 = args.next().unwrap_or_else(|| "theseusd".into());
     tracing::info!(var, "exec /proc/self/exe with the same arguments");
@@ -1431,7 +1433,6 @@ fn warm_after_serving(core: &Arc<Core>) {
     // DEFCON (issue 87): its cache, by one META read, so the footer says its level from the first reply; then its
     // tender (the window's signal rows, the floor, the judge, decay and the ledger walk), two seconds on.
     core.defcon_after_serving();
-    core.warm_standing();
     core.warm_forecasts();
     core.warm_persona();
     core.warm_threads();
@@ -1482,11 +1483,13 @@ fn warm_after_serving(core: &Arc<Core>) {
 /// When not even the record that the first start happened is written, the
 /// daemon says so in one line and serves on: nothing of the file is carried,
 /// and nothing in this run accepts it by itself.
-fn own_file_first_start(core: &Core) {
+fn own_file_first_start(core: &Arc<Core>) {
     if let Err(e) = core.own_file_after_serving() {
         tracing::error!(error = %e,
             "your own instruction file: this first start could not be recorded, so none of it is carried and this run accepts nothing by itself; `theseus own-file accept` accepts a version");
     }
+    // The standing records that were in force when they were retired, offered to him once as lines of that file.
+    core.standing_offer_after_serving();
 }
 
 /// The first of what runs once the socket answers: the ladder's warm read
@@ -1605,7 +1608,12 @@ async fn after_serving(
     core.mcp.start();
     // The daemon's own cgroup, readied for its jobs if systemd delegated it
     // (theseus-a5nv): asked once, as late after serving as the tender starts.
-    theseus_core::cgroup::find_after_serving(core.startup_log.clone(), core.cfg.tools.job_pids_max);
+    let tools = &core.cfg.tools;
+    theseus_core::cgroup::find_after_serving(
+        core.startup_log.clone(),
+        tools.job_pids_max,
+        tools.jobs_memory_percent,
+    );
     // The harness loop (heartbeat reconciler, wrapper notify socket) and the
     // driver (continuation turns: job results, confirms, restarts). Both
     // write to the disk at once, and a write beside the socket's `bind` can
@@ -1694,10 +1702,12 @@ struct Signals {
 impl Signals {
     fn register() -> Result<Self> {
         use tokio::signal::unix::{signal, SignalKind};
-        Ok(Self {
+        let heard = Self {
             sigint: signal(SignalKind::interrupt())?,
             sigterm: signal(SignalKind::terminate())?,
-        })
+        };
+        ending::remember_signals()?;
+        Ok(heard)
     }
 }
 
@@ -1763,7 +1773,7 @@ async fn serve_socket(
     signals: Signals,
     after_bind: impl std::future::Future<Output = ()> + Send + 'static,
     sd: systemd::Systemd,
-) -> Result<()> {
+) -> Result<Ended> {
     let t = Instant::now();
     // The socket systemd passed, or one bound here (theseus-r8yj). A passed
     // socket is systemd's: its path is not ours to unlink at the stop.
@@ -1823,7 +1833,7 @@ async fn serve_socket(
         mut sigint,
         mut sigterm,
     } = signals;
-    loop {
+    let ended = loop {
         tokio::select! {
             (stream, _) = theseus_core::conns::accept_until_ok(&accept_errors, || async {
                 // A debug build's plant: its first N accepts fail as a full table does.
@@ -1844,37 +1854,20 @@ async fn serve_socket(
                 conn_id += 1;
                 serve_client(&core, stream, held, conn_id);
             }
-            _ = &mut stop => {
-                tracing::info!("shutdown requested over protocol");
-                sd.notify.stopping();
-                break;
-            }
-            // No STOPPING for a restart in place: the pid lives on through
-            // the exec and serves again, so the init system is told nothing.
-            _ = core.restart_asked() => {
-                tracing::info!("{}", restart_words(core.restart_requested().as_ref()));
-                break;
-            }
-            _ = sigint.recv() => {
-                tracing::info!(signal = "SIGINT", "stopping on a signal");
-                sd.notify.stopping();
-                core.stopping_on("SIGINT");
-                break;
-            }
-            _ = sigterm.recv() => {
-                tracing::info!(signal = "SIGTERM", "stopping on a signal");
-                sd.notify.stopping();
-                core.stopping_on("SIGTERM");
-                break;
-            }
+            // A restart in place rings both of these: `Ended` tells it from a
+            // stop, and tells the init system of a stop alone.
+            () = &mut stop => break Ended::asked(&core, &sd.notify),
+            () = ending::restart_asked(&core) => break Ended::asked(&core, &sd.notify),
+            _ = sigint.recv() => break Ended::on_signal(&core, &sd.notify, "SIGINT"),
+            _ = sigterm.recv() => break Ended::on_signal(&core, &sd.notify, "SIGTERM"),
         }
-    }
+    };
     // A socket this daemon bound is this daemon's to remove; one systemd made
     // belongs to its socket unit, which keeps it across the daemon's restart.
     if !passed {
         let _ = std::fs::remove_file(&path);
     }
-    Ok(())
+    Ok(ended)
 }
 
 /// The socket this daemon binds for itself, when systemd passed none: the

@@ -51,7 +51,6 @@ async fn run(core: &Arc<Core>, sid: &str, input: Option<&str>, author: &str) -> 
             attachments: vec![],
             arrived: None,
             reply_to: None,
-            surface: None,
         })
         .await
         .unwrap()

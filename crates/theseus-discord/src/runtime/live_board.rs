@@ -158,7 +158,10 @@ impl Place {
 
     /// Draw this place's tasks as the live board (`PlaceMsg::Tasks`).
     pub(super) fn live_board(&mut self) {
-        if !self.shared.v2_cards() {
+        // Drawn before the tasks are known it would say there are none, and before the routines and reminders are it
+        // would take them off: the pinned one stands until both have been read, and is drawn then.
+        let s = &self.shared;
+        if !(s.v2_cards() && s.tasks_known() && s.tasks.future.read()) {
             return;
         }
         let Some(lane) = self.board_lane() else {

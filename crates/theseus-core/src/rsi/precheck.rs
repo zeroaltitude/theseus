@@ -399,6 +399,10 @@ async fn on_machine(
     let out = tokio::spawn(head(child.stdout.take()));
     let err = tokio::spawn(head(child.stderr.take()));
     let status = tokio::time::timeout(within, child.wait()).await;
+    let oom = group
+        .job
+        .as_ref()
+        .map(theseus_kernel::cgroup::Job::oom_kills);
     let ended = tokio::task::spawn_blocking(move || group.end()).await;
     if status.is_err() {
         // Reaped: the kill above reached it, unreaped, with its group.
@@ -416,6 +420,14 @@ async fn on_machine(
     let status = status
         .map_err(|_| format!("no answer within {} s", within.as_secs()))?
         .map_err(|e| e.to_string())?;
+    // Red for the machine's memory is no red of the change's.
+    if let Some(n) = oom.filter(|n| *n > 0 && !status.success()) {
+        let max = c
+            .cgroup
+            .as_ref()
+            .and_then(theseus_kernel::cgroup::memory_max);
+        return Err(theseus_kernel::cgroup::out_of_memory(n, max));
+    }
     Ok((status.success(), text))
 }
 

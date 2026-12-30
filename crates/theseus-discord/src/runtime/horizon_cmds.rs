@@ -783,7 +783,7 @@ impl Shared {
         match (c.name.as_str(), sub.as_str()) {
             ("agenda", _) => {
                 let span = Span::parse(&opt(&opts, "when").unwrap_or_default());
-                if self.read_future().await {
+                if self.read_future_soon().await {
                     self.redraw_private_boards();
                 }
                 let s = self.tasks.future.snapshot();
@@ -818,7 +818,7 @@ impl Shared {
                     .await;
             }
             ("routine", "list") => {
-                if self.read_future().await {
+                if self.read_future_soon().await {
                     self.redraw_private_boards();
                 }
                 let s = self.tasks.future.snapshot();
@@ -884,7 +884,7 @@ impl Shared {
                     .await;
             }
             "list" => {
-                if self.read_future().await {
+                if self.read_future_soon().await {
                     self.redraw_private_boards();
                 }
                 let s = self.tasks.future.snapshot();
@@ -997,8 +997,9 @@ impl Shared {
             .message
             .as_ref()
             .is_some_and(|m| m.flags.is_some_and(|f| f.contains(MessageFlags::EPHEMERAL)));
-        if in_list && !said.starts_with('⚠') {
-            if self.read_future().await {
+        // The list is drawn again when it is known, else the act is told alone.
+        if in_list && !said.starts_with('⚠') && self.tasks.future.read() {
+            if self.read_future_soon().await {
                 self.redraw_private_boards();
             }
             let s = self.tasks.future.snapshot();

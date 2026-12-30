@@ -304,10 +304,28 @@ pub fn checkpoint_of(path: &Path) -> Option<u64> {
     t.get("checkpoint").ok()?.map(|v| v.value())
 }
 
+/// How a transaction is kept: with no sync, or, `durable`, on the disk and with what an open after a kill needs to
+/// start at once (redb's quick repair, build 313). After a durable commit without it, that open walks the whole index
+/// before the daemon serves, one page after another: 111 s for 2.3 GB on a cold disk. With it the commit writes the
+/// allocator's state too and syncs twice: 6.9 ms for a checkpoint of 1.9 million records' index, 4.9 before.
+///
+/// The walk also checked every page's checksum. No open does now, as none did after a clean stop: a page gone bad on
+/// the disk is not looked for. The index is rebuilt from the WAL, which is checked, by a restore.
+fn kept(txn: &mut redb::WriteTransaction, durable: bool) -> Result<()> {
+    if durable {
+        txn.set_durability(Durability::Immediate)?;
+        txn.set_quick_repair(true);
+    } else {
+        txn.set_durability(Durability::None)?;
+    }
+    Ok(())
+}
+
 impl RedbIndex {
     pub fn open(path: &Path) -> Result<Self> {
-        // redb repairs a file its last process did not close, which costs
-        // this start several syncs: say so (theseus-8ni).
+        // redb repairs a file its last process did not close and whose last
+        // durable commit kept no allocator state (`kept`), by walking all of
+        // it: say so (theseus-8ni).
         let repair = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let seen = repair.clone();
         let db = Database::builder()
@@ -357,7 +375,8 @@ impl RedbIndex {
         })
     }
 
-    /// Whether the open repaired the file: its last process did not close it.
+    /// Whether the open walked the whole file to repair it: its last process did not close it, and the last durable
+    /// commit left no allocator state to take (`kept`): an older build's, or redb's own after such a walk.
     pub fn repaired(&self) -> bool {
         self.repaired
     }
@@ -439,11 +458,7 @@ impl RedbIndex {
     /// them (theseus-1kw2v). Nothing projects META, so it has no terms or sums.
     fn remove_meta_keys(&self, keys: &[&str], durable: bool) -> Result<()> {
         let mut txn = self.db.begin_write()?;
-        txn.set_durability(if durable {
-            Durability::Immediate
-        } else {
-            Durability::None
-        })?;
+        kept(&mut txn, durable)?;
         {
             let mut byk = txn.open_table(BYKEY)?;
             let mut born = txn.open_table(BORN)?;
@@ -470,11 +485,7 @@ impl RedbIndex {
     /// `apply`'s one transaction, for entries that end no key.
     fn apply_run(&self, entries: &[IndexEntry], durable: bool) -> Result<()> {
         let mut txn = self.db.begin_write()?;
-        txn.set_durability(if durable {
-            Durability::Immediate
-        } else {
-            Durability::None
-        })?;
+        kept(&mut txn, durable)?;
         {
             let mut loc = txn.open_table(LOC)?;
             let mut byk = txn.open_table(BYKEY)?;
@@ -1099,11 +1110,7 @@ impl RedbIndex {
         durable: bool,
     ) -> Result<()> {
         let mut txn = self.db.begin_write()?;
-        txn.set_durability(if durable {
-            Durability::Immediate
-        } else {
-            Durability::None
-        })?;
+        kept(&mut txn, durable)?;
         {
             let mut t = txn.open_table(META)?;
             t.insert("checkpoint", position)?;

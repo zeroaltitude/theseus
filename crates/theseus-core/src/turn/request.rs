@@ -26,8 +26,4 @@ pub struct TurnRequest {
     /// message in the owner's DM answered there, in a thread's turn;
     /// theseus-sjzm).
     pub answer_at: Option<String>,
-    /// The surface the input came through (`standing::surface_name`), which
-    /// the records scoped to a surface read (theseus-slvl.4); none for a
-    /// continuation and for a caller that names none.
-    pub surface: Option<&'static str>,
 }
