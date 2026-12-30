@@ -747,6 +747,194 @@ async fn a_job_a_restart_left_running_holds_the_preset_until_it_ends() {
     assert!(cached(&g));
 }
 
+/// A wrapper of before as a finished job leaves it, whose `limit_ms` is up or not: it catches SIGTERM as
+/// a wrapper does and then does `on_term`, and is marked lingering, its pid file gone, when its command has `ended`.
+fn left_over(
+    dir: &Path,
+    spool: &Path,
+    id: &str,
+    (limit_ms, ended): (u64, bool),
+    on_term: &str,
+) -> LeftRunning {
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::write(
+        dir.join("job-wrapper"),
+        format!("trap '{on_term}' TERM\n: > up\nfor i in $(seq 1 600); do sleep 0.1; done\n"),
+    )
+    .unwrap();
+    let _ = std::fs::remove_file(dir.join("up"));
+    let child = Command::new("sh")
+        .arg("job-wrapper")
+        .arg("--spool")
+        .arg(spool)
+        .args(["--correlation-id", id, "--deadline-ms"])
+        .arg(limit_ms.to_string())
+        .arg("--")
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    while !dir.join("up").exists() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let sp = theseus_kernel::Spool::open(spool).unwrap();
+    match ended {
+        true => sp.write_lingering(id, child.id()).unwrap(),
+        false => sp.write_pid(id, child.id()).unwrap(),
+    }
+    LeftRunning(child)
+}
+
+impl LeftRunning {
+    fn runs(&mut self) -> bool {
+        self.0.try_wait().unwrap().is_none()
+    }
+}
+
+/// A signature asked at the door as a job's gpg asks for one, with no job: what the agent said last.
+async fn sign(r: &Rig, g: &Gpg) -> String {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let sock = r
+        .state
+        .join(crate::signing::DIR)
+        .join(crate::signing::SOCKET);
+    let s = tokio::net::UnixStream::connect(sock).await.unwrap();
+    let (read, mut write) = s.into_split();
+    let mut lines = BufReader::new(read).split(b'\n');
+    // A signature is bytes, not text.
+    let text = |l: Vec<u8>| String::from_utf8_lossy(&l).into_owned();
+    let mut last = text(lines.next_segment().await.unwrap().unwrap());
+    for ask in [
+        format!("SIGKEY {}", g.sign),
+        format!("SETHASH 8 {}", "AB".repeat(32)),
+        "PKSIGN".into(),
+    ] {
+        assert!(last.starts_with("OK"), "{last}");
+        write
+            .write_all(format!("{ask}\n").as_bytes())
+            .await
+            .unwrap();
+        loop {
+            last = text(lines.next_segment().await.unwrap().unwrap());
+            if last.starts_with("INQUIRE") {
+                write.write_all(b"CAN\n").await.unwrap();
+            }
+            if last.starts_with("OK") || last.starts_with("ERR") {
+                break;
+            }
+        }
+    }
+    last
+}
+
+/// What the owner was told, unasked.
+fn told(core: &Core) -> Vec<String> {
+    core.outbox
+        .open_for(crate::outbox::OPERATOR_TARGET)
+        .iter()
+        .filter_map(|a| {
+            let b = crate::outbox::body_of(a);
+            (b["kind"] == "notice").then(|| b["text"].as_str().unwrap_or_default().to_string())
+        })
+        .collect()
+}
+
+/// What a finished job of an older build left running is ended once the job's limit has passed (2026-12-29: a
+/// forgotten browser kept the key locked for hours). A job whose command still runs is never touched, its limit
+/// past or not, nor is a leftover within its limit: either holds the preset, which says so. The owner is told
+/// once, by the first signature that needed the key and not by the start; with both gone the next signature
+/// unlocks it and is made.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_holds_the_key() {
+    if !can_run() {
+        return;
+    }
+    let (dir, base) = base();
+    let g = gnupg(&dir);
+    relaunched(&g);
+    let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+    std::fs::create_dir_all(&spool).unwrap();
+    let at = |n: &str| base.join(n);
+    let mut over = left_over(&at("a"), &spool, "c-over", (100, true), "exit 0");
+    let mut runs = left_over(&at("b"), &spool, "c-runs", (100, false), "exit 0");
+    let mut early = left_over(&at("c"), &spool, "c-early", (3_600_000, true), "exit 0");
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let r = rig(dir, base.clone(), &g.fpr, vec![]);
+    r.core
+        .clone()
+        .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+        .await;
+    assert_eq!(rows(&r.core, "signing.ready")[0]["door"], true);
+    assert_eq!(
+        (over.runs(), runs.runs(), early.runs()),
+        (false, true, true)
+    );
+    assert_eq!(presets(&r.core), [("start".to_string(), false)]);
+    let error = rows(&r.core, "signing.preset")[0]["error"].to_string();
+    assert!(
+        error.contains("2 job(s)") && error.contains("c-runs") && error.contains("c-early"),
+        "{error}"
+    );
+    assert!(told(&r.core).is_empty(), "nothing needed the key yet");
+
+    for _ in 0..2 {
+        let said = sign(&r, &g).await;
+        assert!(said.starts_with("ERR"), "{said}");
+    }
+    assert!(runs.runs() && early.runs() && !cached(&g));
+    let notes = told(&r.core);
+    assert_eq!(notes.len(), 1, "once: {notes:?}");
+    assert!(
+        notes[0].contains("Nothing to do") && notes[0].contains("c-runs"),
+        "{notes:?}"
+    );
+
+    drop((runs, early));
+    let said = sign(&r, &g).await;
+    assert!(said.starts_with("OK"), "{said}");
+    assert!(cached(&g));
+    assert_eq!(told(&r.core).len(), 1);
+}
+
+/// With nothing else in its way the start itself unlocks the key. One that stays though it was asked is asked
+/// once, never killed (what is left of its job would escape unseen), and holds the key: the owner is told that
+/// it needs him.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_leftover_alone_is_ended_at_the_start_and_one_that_stays_needs_the_owner() {
+    if !can_run() {
+        return;
+    }
+    for (on_term, unlocked) in [("exit 0", true), ("echo asked >> asked", false)] {
+        let (dir, base) = base();
+        let g = gnupg(&dir);
+        relaunched(&g);
+        let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
+        std::fs::create_dir_all(&spool).unwrap();
+        let mut left = left_over(&base.join("a"), &spool, "c-left", (100, true), on_term);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let r = rig(dir, base.clone(), &g.fpr, vec![]);
+        r.core
+            .clone()
+            .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
+            .await;
+        assert_eq!(presets(&r.core), [("start".to_string(), unlocked)]);
+        assert_eq!((left.runs(), cached(&g)), (!unlocked, unlocked));
+        if unlocked {
+            continue;
+        }
+        let t0 = Instant::now();
+        assert!(sign(&r, &g).await.starts_with("ERR"));
+        assert!(t0.elapsed().as_secs() < 4, "not waited for again");
+        let asked = std::fs::read_to_string(base.join("a/asked")).unwrap();
+        assert_eq!(asked, "asked\n");
+        let notes = told(&r.core);
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("could not be stopped"), "{notes:?}");
+    }
+}
+
 /// The commit a job makes through the door, in a repository of its own under `work`.
 fn commit(work: &Path, g: &Gpg, repo: &str) -> String {
     format!(

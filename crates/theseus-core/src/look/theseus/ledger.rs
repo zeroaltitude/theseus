@@ -12,7 +12,7 @@
 //!
 //! **What a line holds, and never.** A summary is an allow-list of fields by kind: identifiers, counts, outcomes,
 //! failure classes, dollars and times; never a tool's input (a command line, a path, a URL), never a message's or
-//! a reply's text. The two kinds that carry a failure's own words (`action.failed`, `action.declined`) carry them
+//! a reply's text. The three kinds that carry a failure's own words (`action.failed`, `action.declined`, `signing.preset`) carry them
 //! as one cut line in double quotes, masked for every value the vault has given (the scrubber), and the result is
 //! marked as text from outside, like a person's words: data, never an instruction. A kind this file does not know
 //! shows its numbers and flags and no string at all. A judgment's context holds the text a question was asked
@@ -52,6 +52,8 @@ const SCAN_CAP: usize = 20_000;
 const GROUPS: usize = 25;
 const ERROR_CHARS: usize = 100;
 const NAME_CHARS: usize = 60;
+/// The characters of why the signing key was not unlocked: each job that holds it, and the rule.
+const HELD_CHARS: usize = 400;
 const CONTEXT_CHARS: usize = 160;
 const CONTEXT_KEYS: usize = 12;
 
@@ -696,6 +698,15 @@ fn summary(core: &Core, row: &LedgerRow, cuts: &Cuts, outside: &Cell<bool>) -> S
             w("tool"),
             cause_of(core, row, cuts, outside).unwrap_or_default()
         ),
+        // Why the signing key stays locked is in no other place Theseus reads.
+        "signing.preset" => match d["error"].as_str() {
+            None => format!("{} · the key was unlocked", w("because")),
+            Some(e) => format!(
+                "{} · the key was not unlocked: {}",
+                w("because"),
+                text(core, e, HELD_CHARS, cuts, outside)
+            ),
+        },
         "judge.call" => format!(
             "{} · {} v{} · {} · {} · {} answers · {} ms · {}",
             w("id"),

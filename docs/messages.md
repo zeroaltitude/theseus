@@ -77,6 +77,7 @@ Core paths are under `crates/theseus-core/src/`, Discord's under `crates/theseus
 | Home size | `turn/home_size_step.rs` `warning_text` | a place's home passed `[threads] home_warn_percent` | DM, `home_size` | FYI |
 | Day ceiling / runaway line | `day_ceiling.rs` `notice_text`, `runaway_text` | a model call refused at the day's line | DM, `spend_ceiling` | Alert |
 | Day warning | `day_ceiling.rs` `warning_text` | today's spend passed the ceiling under notify | DM, `spend_ceiling` | Alert |
+| Signing key locked | `signing/held.rs` `Why::words` | a signature found the key locked and the daemon could not unlock it; once until it is unlocked, and again only when it comes to need somebody | DM, `notice` | FYI while it passes by itself, Action when somebody is needed |
 | AWS month warning | `aws/month_warn.rs` `warning_text` | the month's AWS spend passed `monthly_warn_usd` | DM, `spend_ceiling` | Alert |
 | AWS hands hour alert | `aws/hands/watch.rs` `words` | hands spent past `hourly_alert_usd` | DM, `hands_alert` | Alert |
 | AWS runaway mode | `aws/hands/runaway.rs` `entered` | spend reached `runaway_factor` × a line | DM, `hands_alert` | Alert |

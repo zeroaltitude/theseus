@@ -2,7 +2,8 @@
 //! it: `theseusd job-wrapper`, detached. It is a child subreaper, so a
 //! double-forked descendant is reparented to it instead of to init; it reaps
 //! the orphans that exit while the command runs; after the command exits it
-//! reports as before, then lingers until the last descendant has exited; and
+//! reports as before, then lingers until the last descendant has exited, or
+//! the job's limit has come and it stops what is left; and
 //! a cancel stops its whole tree (M4 18a): the wrapper is asked alone, and
 //! stops every descendant, one in its own session too.
 

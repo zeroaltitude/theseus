@@ -42,7 +42,9 @@
 //! child started would be outside a cover of its name). When the agent's socket is not inside a
 //! directory a job gets of its own, there is no door and the daemon presets nothing (review r1's
 //! B2); nor does it preset while a job a restart left running still runs, under the view the build
-//! that started it gave it (review r2's B1): it never unlocks an agent a job could reach.
+//! that started it gave it (review r2's B1): it never unlocks an agent a job could reach. What such a
+//! job left running once its command has ended and its limit has passed is ended first ([`before`]);
+//! what else keeps the key locked is told to the owner once ([`held`]).
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -56,8 +58,10 @@ use zeroize::Zeroizing;
 use crate::fact::signing::{SigningPreset, SigningReady, SigningRefused, SigningSigned};
 use crate::secrets::{SecretBoard, Waited};
 
+mod before;
 pub mod door;
 pub mod filter;
+mod held;
 
 #[cfg(test)]
 mod tests;
@@ -91,10 +95,12 @@ pub struct Signing {
     secrets: Option<Arc<SecretBoard>>,
     presetting: tokio::sync::Mutex<()>,
     /// When the runtime was built, in clock ticks since boot: a job wrapper of this daemon's spool
-    /// started before it is a job a restart left running ([`jobs_from_before`]).
+    /// started before it is a job a restart left running ([`before::found`]).
     since: Option<u64>,
     /// The agent the setup vetted, when it gave a door: the only one the daemon presets into.
     vetted: std::sync::Mutex<Option<Vetted>>,
+    /// The jobs of before asked to end what they left running ([`before::clear`]): once each.
+    asked: before::Asked,
 }
 
 impl Signing {
@@ -106,6 +112,7 @@ impl Signing {
             presetting: tokio::sync::Mutex::default(),
             since: now_ticks(),
             vetted: std::sync::Mutex::default(),
+            asked: before::Asked::default(),
         }
     }
 
@@ -119,29 +126,34 @@ impl Signing {
 
     /// Preset the passphrase into the agent at `agent` for each part of `parts` that may sign, and
     /// record it (`because`: `start` or `locked`). One at a time, and never while a job of this
-    /// daemon's spool that started before it still runs ([`jobs_from_before`]). True when it was
+    /// daemon's spool that started before it still runs ([`before::found`]); what such a job left
+    /// running past its limit is ended first ([`before::clear`]). A signature that finds the key
+    /// locked and cannot have it unlocked is told to the owner ([`held::tell`]). True when it was
     /// set.
     async fn preset(&self, core: &crate::Core, agent: &Path, parts: &Parts, because: &str) -> bool {
         let Some(name) = &self.passphrase else {
             return false;
         };
         let _one = self.presetting.lock().await;
-        let spool = core.tools.spool.as_ref().map(|s| s.dir().to_path_buf());
-        let since = self.since;
-        let before = theseus_store::blocking(|| jobs_from_before(spool.as_deref(), since));
-        let outcome = match before {
-            0 => self.preset_now(name, agent, parts).await,
-            n => Err(format!(
-                "{n} job(s) a restart left running are still running, each with the view of the \
-                 agent the build that started it gave it: the daemon presets nothing until they end"
-            )),
+        let outcome = match before::clear(core, self.since, &self.asked).await {
+            jobs if jobs.is_empty() => self
+                .preset_now(name, agent, parts)
+                .await
+                .map_err(held::Why::Refused),
+            jobs => Err(held::Why::Jobs(jobs)),
         };
+        let error = outcome.as_ref().err().map(held::Why::row);
         core.signing_row(&SigningPreset {
             key: &self.key_id(),
             parts: parts.sign.len(),
             because,
-            error: outcome.as_ref().err().map(String::as_str),
+            error: error.as_deref(),
         });
+        match &outcome {
+            Ok(()) => held::over(core),
+            Err(why) if because == "locked" => held::tell(core, why),
+            Err(_) => {}
+        }
         outcome.is_ok()
     }
 
@@ -1243,26 +1255,6 @@ fn runtime_dir_usable() -> bool {
         .is_ok_and(|m| m.is_dir() && m.uid() == uid && m.permissions().mode() & 0o077 == 0)
 }
 
-/// How many job wrappers of this daemon's spool run that started before `since`, when the runtime
-/// was built: jobs a restart left running (an exec onto a new image included, which keeps the pid),
-/// each with the view of the agent the build that started it gave it, or none (review r2's B1).
-/// The daemon presets nothing while one runs.
-fn jobs_from_before(spool: Option<&Path>, since: Option<u64>) -> usize {
-    let (Some(spool), Some(since)) = (spool, since) else {
-        return 0;
-    };
-    let Ok(rd) = std::fs::read_dir("/proc") else {
-        return 0;
-    };
-    rd.flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
-        .filter(|&pid| started(pid).is_some_and(|s| s < since))
-        .filter(|&pid| {
-            std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|c| wrapper_of(&c, spool))
-        })
-        .count()
-}
-
 /// Whether `cmdline` (NUL-separated, as `/proc` gives it) is a job wrapper's whose `--spool`, among
 /// the wrapper's own arguments (those before `--`), is `spool`.
 pub fn wrapper_of(cmdline: &[u8], spool: &Path) -> bool {
@@ -1406,6 +1398,8 @@ impl door::Desk for Desk {
                 signing
                     .preset(&self.core, &self.agent, &self.parts, "locked")
                     .await;
+            } else {
+                held::over(&self.core);
             }
         })
     }

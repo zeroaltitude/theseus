@@ -112,7 +112,11 @@ a job's gpg is then of no use there, and there is no door). Where the agent's so
 of its own, there is no door and the daemon presets nothing; nor does it preset while a job a restart left running still
 runs with the view the build that started it gave it: it never unlocks an agent a job could reach (reviews r1 and r2,
 B2 and B1). What the mask cannot do is change the view of a job that is already running: a job started before an install
-keeps the view its own build gave it until it ends.
+keeps the view its own build gave it until it ends. What such a job left
+running does not hold the key past the job's limit: the wrapper stops it then, and for a wrapper of a build from before that
+rule the daemon asks, once, before it presets (`signing/before.rs`: its command ended, its limit passed, never killed). The
+rule itself has no exception: while any wrapper of before is there, nothing is preset, and the owner is told what holds it
+the first time a signature needed the key (`signing/held.rs`).
 
 A cover holds only for a path there when a child starts (review r3's B2): a directory made later shows in the child.
 So the daemon makes what it covers of a GnuPG home that is a directory and not there yet, this user's alone (0700, as

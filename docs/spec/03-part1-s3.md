@@ -324,7 +324,8 @@ still falls back to the label (`turn.submit`): that change is a step of its own,
     connection, and only when a judged act arrives. A process that cannot be traced counts as a job's: one
     that has exited, a pid reused since, or another account's.
   - *A double fork stays under its job.* The job wrapper is a child subreaper. After its command exits, it
-    lingers until the last descendant has, and health counts the wrappers that linger.
+    lingers until the last descendant has, and health counts the wrappers that linger. What is left at the job's
+    limit it stops, as a stop does, but for a key agent in the operator's own view.
   - *A job that kills its own wrapper* (theseus-z4b). Its processes then go to the daemon, which is a child
     subreaper. Nothing that answers an approval descends from the daemon: the operator's CLI, the browser,
     and Discord never do. So an answer from a process under `theseusd` itself, with no live wrapper
