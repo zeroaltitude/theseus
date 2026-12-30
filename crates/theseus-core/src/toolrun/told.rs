@@ -77,11 +77,12 @@ pub(crate) fn words(rt: &ToolRuntime, session: &str, g: &Gated) -> Option<String
     ))
 }
 
-/// The note's post. One born of his turn is the conversation's, in his DM (issue 100); a task's, by its work, goes beside it.
-fn body(text: &str, task: Option<&str>) -> serde_json::Value {
+/// Where the note says it belongs. One born of his turn is the conversation's, in his DM (issue 100); a task's, by its
+/// work, goes beside it.
+fn whose(task: Option<&str>) -> (&'static str, serde_json::Value) {
     match task {
-        None => json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
-        Some(work) => json!({"kind": "notice", "text": text, crate::outbox::BESIDE_KEY: work}),
+        None => (crate::outbox::ANNOUNCE_KEY, json!(false)),
+        Some(work) => (crate::outbox::BESIDE_KEY, json!(work)),
     }
 }
 
@@ -92,9 +93,10 @@ impl ToolRuntime {
         let Some(text) = words(self, tc.session_id, g) else {
             return;
         };
+        let (key, whose) = whose(tc.task.map(|_| tc.execution_id));
         let posted = tc.outbox.to_operator(
             Some(tc.session_id),
-            body(&text, tc.task.map(|_| tc.execution_id)),
+            json!({"kind": "notice", "text": text, (key): whose}),
         );
         if let Err(e) = posted {
             tracing::warn!(tool = tool.name(), error = %format!("{e:#}"), "the owner's note of a told call was not written");
@@ -108,9 +110,12 @@ mod tests {
 
     #[test]
     fn a_tasks_note_goes_beside_and_a_conversations_stays() {
-        let task = super::body("read", Some("exe_reef"));
+        let post = |task| {
+            let (key, whose) = super::whose(task);
+            serde_json::json!({"kind": "notice", (key): whose})
+        };
+        let (task, his) = (post(Some("exe_reef")), post(None));
         assert_eq!(beside(&task), Some("exe_reef"));
-        let his = super::body("read", None);
         assert!(beside(&his).is_none() && conversational(&his));
     }
 }
