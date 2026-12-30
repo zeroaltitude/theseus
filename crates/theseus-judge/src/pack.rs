@@ -47,6 +47,8 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("loop.v3", include_str!("../packs/loop.v3.toml")),
     // Issue 174: whether a turn that keeps failing is getting anywhere.
     ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
+    // Whether what is about to be public reveals something private.
+    ("private.v1", include_str!("../packs/private.v1.toml")),
     // Issue 160: whether the root mended a fault already, asked before a fix of it is built here.
     ("same_fault.v1", include_str!("../packs/same_fault.v1.toml")),
     (
@@ -548,6 +550,8 @@ pub enum Builder {
     Filing,
     /// `stuck.v1`'s: a turn's last rounds with no check passed (issue 174).
     Stuck,
+    /// `private.v1`'s: a piece of what is about to be public, and the names known in it.
+    Private,
     /// `help.v1`'s: one thing the owner mentioned, and what may be done about it (issue 167).
     Help,
     /// `delay.v1`'s: one delayed piece of work, its elapsed and cost, and
