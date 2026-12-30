@@ -21,12 +21,11 @@ use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use theseus_kernel::{ActionState, RetryClass, TurnEnd, Wake};
-use theseus_protocol::own_file::OwnFileState;
 use theseus_protocol::SessionOpenParams;
 use theseus_store::{kinds, NewRecord};
 
 use super::put::{self, Ask, By};
-use super::{direct, own_path, resolve, text_of, tools};
+use super::{direct, own_path, resolve, text_of, tools, Named};
 use crate::rpc::Core;
 use crate::standing;
 
@@ -52,9 +51,21 @@ pub enum Offer {
     Open,
     /// Asked now: the question's id.
     Asked(String),
-    /// Not yet: another text lies on disk than the one he accepted, or the file has no room for the lines.
+    /// Not yet: another text lies on disk than the one he accepted, or the file cannot be read or has no room for the
+    /// lines ([`Core::standing_offer_health`] says which).
     Waits,
 }
+
+/// What waits to be offered.
+struct Ready {
+    lines: Vec<String>,
+    /// The file, its text and the text with the lines; or why not now.
+    change: Result<(Named, String, String), String>,
+}
+
+/// Why not now, when his accept of what is on disk is what it waits for.
+const ACCEPT: &str =
+    "the text on disk is not the one you accepted, so accept it first (`theseus own-file accept`)";
 
 /// How the last question stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -137,6 +148,48 @@ impl Core {
         })
     }
 
+    /// The lines to offer and the change that adds them, or why they cannot be offered now, in words that say what
+    /// would help: what the offer does and what health says of it are both read from here. None with nothing to offer.
+    fn standing_ready(&self) -> Result<Option<Ready>> {
+        let all = self.standing_lines("")?;
+        if all.is_empty() {
+            return Ok(None);
+        }
+        let not_yet = |lines, why| {
+            Ok(Some(Ready {
+                lines,
+                change: Err(why),
+            }))
+        };
+        let path = own_path(&self.cfg).display().to_string();
+        let named = match resolve(self, &path) {
+            Ok(named) => named,
+            Err(why) => return not_yet(all, why),
+        };
+        let before = match text_of(&named) {
+            Ok(text) => text,
+            Err(why) => return not_yet(all, format!("{path}: {why}")),
+        };
+        // Before what the file says counts: a text he has not accepted says nothing for him.
+        if let Some(why) = put::held_base(self, &self.carried_as(&named.path), &before) {
+            let why = self.held_past_an_accept(&before, why);
+            return not_yet(all, why.unwrap_or_else(|| ACCEPT.into()));
+        }
+        let lines = self.standing_lines(&before)?;
+        if lines.is_empty() {
+            return Ok(None);
+        }
+        let after = match tools::added(&before, &lines.join("\n")) {
+            Ok(after) => after,
+            Err(why) => return not_yet(lines, why),
+        };
+        if let Some(why) = direct::no_room(&after) {
+            return not_yet(lines, why);
+        }
+        let change = Ok((named, before, after));
+        Ok(Some(Ready { lines, change }))
+    }
+
     /// Offer the lines, once. `start`: the daemon's start, when a question nobody heard is asked again.
     pub fn offer_standing_lines(&self, start: bool) -> Result<Offer> {
         match self.offer_stands()? {
@@ -145,24 +198,13 @@ impl Core {
             Stands::Expired if !start => return Ok(Offer::Nothing),
             Stands::Never | Stands::Unwritten | Stands::Expired => {}
         }
-        let named =
-            resolve(self, &own_path(&self.cfg).display().to_string()).map_err(|e| anyhow!(e))?;
-        let before = text_of(&named).map_err(|e| anyhow!(e))?;
-        if self.standing_lines("")?.is_empty() {
+        let Some(ready) = self.standing_ready()? else {
             return Ok(Offer::Nothing);
-        }
-        // Before what the file says counts: a text he has not accepted says nothing for him.
-        if put::held_base(self, &self.carried_as(&named.path), &before).is_some() {
+        };
+        let lines = ready.lines;
+        let Ok((named, before, after)) = ready.change else {
             return Ok(Offer::Waits);
-        }
-        let lines = self.standing_lines(&before)?;
-        if lines.is_empty() {
-            return Ok(Offer::Nothing);
-        }
-        let after = tools::added(&before, &lines.join("\n")).map_err(|e| anyhow!(e))?;
-        if direct::no_room(&after).is_some() {
-            return Ok(Offer::Waits);
-        }
+        };
         let rec = self.open_session(SessionOpenParams {
             dir: None,
             kind: None,
@@ -226,37 +268,14 @@ impl Core {
         if stands == Stands::Settled {
             return None;
         }
-        let read = resolve(self, &own_path(&self.cfg).display().to_string())
-            .and_then(|named| text_of(&named).map(|text| (named, text)));
-        // As the offer reads it: a text he has not accepted says nothing for him.
-        let (on_disk, refused) = match read {
-            Ok((named, text)) => {
-                let why = put::held_base(self, &self.carried_as(&named.path), &text);
-                (text, why)
-            }
-            Err(why) => (String::new(), Some(why)),
-        };
-        let accepted = refused.is_none();
-        let lines = (self.standing_lines(if accepted { &on_disk } else { "" })).ok()?;
-        if lines.is_empty() {
-            return None;
-        }
-        let full = (tools::added(&on_disk, &lines.join("\n")).ok())
-            .and_then(|after| direct::no_room(&after));
-        let what = match (stands, full) {
+        let ready = self.standing_ready().ok()??;
+        let what = match (stands, ready.change) {
             (Stands::Open, _) => {
                 "wait for your yes on a card (`theseus status` names it)".to_string()
             }
-            // Accepted as it is, and longer than is carried: another accept would change nothing.
-            _ if self.own_file_show().state == OwnFileState::Same && !accepted => format!(
-                "cannot be offered yet: {} (`theseus standing` lists them)",
-                refused.unwrap_or_default()
-            ),
-            _ if !accepted => {
-                "are to be offered to you, once the text on disk is the one you accepted (`theseus own-file accept`)"
-                    .into()
+            (_, Err(why)) => {
+                format!("cannot be offered yet: {why} (`theseus standing` lists them)")
             }
-            (_, Some(why)) => format!("cannot be offered yet: {why} (`theseus standing` lists them)"),
             (Stands::Unwritten, _) => {
                 "were not written, since the file had changed under the card: they are offered again in a few minutes"
                     .into()
@@ -266,7 +285,7 @@ impl Core {
             }
             _ => "are offered to you in a few minutes".into(),
         };
-        let n = crate::narrative::count(lines.len() as u64, "line", "lines");
+        let n = crate::narrative::count(ready.lines.len() as u64, "line", "lines");
         Some(format!(
             "your own instruction file: {n} from the standing records you had in force {what}"
         ))

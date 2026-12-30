@@ -260,3 +260,63 @@ async fn a_text_not_accepted_and_a_full_file_both_wait() {
         "{health}"
     );
 }
+
+/// Health names what would help: an accept only where one would. A file that cannot be read, a link in its place, and an
+/// accepted version the store cannot say are none of those, and the offer waits in each.
+#[tokio::test]
+async fn health_says_accept_only_where_an_accept_helps() {
+    use crate::project_context::own_file::{now_key, pid, Missed};
+    let at = |f: &dyn Fn(&Core)| {
+        let dir = tempfile::tempdir().unwrap();
+        let core = crate::tests_unlabel::core_in(dir.path());
+        core.own_file_accept("", super::tests_own::owner()).unwrap();
+        held(&core);
+        f(&core);
+        assert_eq!(core.offer_standing_lines(true).unwrap(), Offer::Waits);
+        let health = core.standing_offer_health().unwrap();
+        assert!(
+            health.contains("3 lines") && health.contains("cannot be offered yet"),
+            "{health}"
+        );
+        health
+    };
+    let write = |core: &Core, bytes: &[u8]| std::fs::write(own_path(&core.cfg), bytes).unwrap();
+    let helps = at(&|core| write(core, b"- by hand\n"));
+    assert!(helps.contains("own-file accept"), "{helps}");
+    for (health, says) in [
+        (at(&|core| write(core, b"- \xff\xfe\n")), "it is not text"),
+        (
+            at(&|core| {
+                let other = own_path(&core.cfg).with_file_name("OTHER.md");
+                std::fs::write(&other, "- x\n").unwrap();
+                std::os::unix::fs::symlink(other, own_path(&core.cfg)).unwrap();
+            }),
+            "is a link",
+        ),
+        (
+            at(&|core| {
+                write(
+                    core,
+                    "w".repeat(crate::context_files::MAX_BYTES + 9).as_bytes(),
+                )
+            }),
+            "is longer than",
+        ),
+        (
+            at(&|core| {
+                let key = now_key(&pid(&own_path(&core.cfg)));
+                core.store.put_meta(&key, &"not a pointer").unwrap();
+            }),
+            "cannot be read from the store",
+        ),
+        (
+            at(&|core| core.runner.context_files.set_own_missed(Missed::Unknown)),
+            "restart it first",
+        ),
+    ] {
+        assert!(
+            health.contains(says) && !health.contains("own-file accept"),
+            "{says}: {health}"
+        );
+    }
+}

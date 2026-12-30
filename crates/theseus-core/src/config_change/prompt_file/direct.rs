@@ -82,6 +82,32 @@ impl Core {
             .collect()
     }
 
+    /// Why his own instruction file, whose text on disk is `before`, takes no line, when his accept of what is on disk
+    /// would not change that: `why` is what `put::held_base` refused with. None when his accept is what it waits for.
+    pub(super) fn held_past_an_accept(&self, before: &str, why: String) -> Option<String> {
+        if before.len() > crate::context_files::MAX_BYTES {
+            return Some(why);
+        }
+        match self.own_file_show().state {
+            OwnFileState::Differs
+            | OwnFileState::Gone
+            | OwnFileState::New
+            | OwnFileState::NotAccepted
+            | OwnFileState::Damaged => None,
+            OwnFileState::Same => Some(why),
+            OwnFileState::Unreadable => Some(
+                "the record of which version of your own instruction file you accepted cannot be read from the store, \
+                 and no accept can be written over it"
+                    .into(),
+            ),
+            OwnFileState::Unconfirmed => Some(
+                "an accept of your own instruction file may already be written that this daemon cannot read back: \
+                 restart it first"
+                    .into(),
+            ),
+        }
+    }
+
     /// Put `line` at the end of the owner's own instruction file, on his press through `via` that `asked` names, and
     /// accept the text written. A file that already holds the line is left as it is, so an answer made again after a
     /// crash settles. Why not, else, in words for him.
@@ -97,12 +123,9 @@ impl Core {
         let named = resolve(self, &own_path(&self.cfg).display().to_string())?;
         let before = text_of(&named)?;
         if let Some(why) = put::held_base(self, &self.carried_as(&named.path), &before) {
-            return Err(match self.own_file_show().state {
-                OwnFileState::Differs
-                | OwnFileState::Gone
-                | OwnFileState::New
-                | OwnFileState::NotAccepted => ACCEPT_FIRST.into(),
-                _ => why,
+            return Err(match self.held_past_an_accept(&before, why) {
+                None => ACCEPT_FIRST.into(),
+                Some(why) => format!("{why}. Nothing was written, and this question stays open"),
             });
         }
         if before.lines().any(|l| l.trim_end() == line) {
