@@ -288,10 +288,9 @@ impl Core {
         let usd_line = theseus_kernel::usd_to_micros(route.whole_usd);
         let usd_cap = self.runner.day_stop(usd_line);
         let mut request = armed(request, minted.as_ref());
-        let mut total = 0u64;
+        let (mut total, mut loops) = (0u64, 0u32);
         let mut replay = Said::default();
         let mut capped: Option<String> = None;
-        let mut loops = 0u32;
         let mut final_text = String::new();
         loop {
             if loops >= route.whole_loops {
@@ -314,8 +313,7 @@ impl Core {
             self.replay_stopped(run, cap_of(&called), (usd_cap, total, left));
             let (resp, cost) = match called {
                 Err(_) => {
-                    // The call in flight counts at its worst case, as the day has it.
-                    total += one;
+                    total += one; // Its worst case, as the day has it.
                     self.replay_over(run, left, (usd_line, usd_cap), total);
                     capped = Some("seconds".into());
                     break;
