@@ -36,10 +36,11 @@ use base64::Engine as _;
 
 use crate::secrets::{SecretBoard, SecretState};
 
-pub use cut::Cuts;
+pub use cut::{holds_unmaskable, leave_unmaskable_out, Cuts};
 
 mod cut;
 mod escaped;
+pub(crate) mod lent;
 #[cfg(test)]
 pub(crate) mod oracle;
 mod replay;

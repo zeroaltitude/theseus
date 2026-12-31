@@ -8,10 +8,15 @@
 //! **Reserve before spending.** A self loop calls [`Budget::reserve`] with its
 //! worst case before it spends, and [`Budget::settle`] with what it spent
 //! after, so a loop never overruns a line by the cost of its last call. A
-//! reservation that would take either line past its limit is refused before
-//! any spend ([`Reserved::Stopped`]: which line, where it stands, what is
+//! reservation that passes a line is granted, and the owner is told at the
+//! line and at each further multiple of it (`self.budget.over`), in one notice
+//! when one step passes several; so is a settlement that passes one. The post
+//! and the mark that it was told are in the account's own frame.
+//! One that would take it past `[kernel] spend_limit_hard_multiple` times the
+//! line (10 by default, 0 never) is refused before any spend ([`Reserved::Stopped`]: which line, where it stands, what is
 //! left) and writes a `self.budget.stopped` row, once for each branch and
-//! line. The branch is kept as it is. A turn of a `"self"`-principal session
+//! line; the owner is told once for the branch's stop, and once for the day's
+//! however many branches run into it. The branch is kept as it is. A turn of a `"self"`-principal session
 //! reserves its every model call this way (`turn/self_budget_step.rs`); the
 //! per-loop caps (the pack writer's, consolidation's, the replay's) are
 //! unchanged and their spend is not counted here twice: a loop that has its
@@ -23,7 +28,9 @@
 //! day back from the store. A reservation left open by a process that ended
 //! is settled at its worst case, by the first use after the start (a frame
 //! that writes a `self.budget.settled` row for each), never released: money
-//! that may have been spent counts as spent.
+//! that may have been spent counts as spent. A settlement whose frame was not
+//! written stays open at its worst case and is written by the next use, so it
+//! takes room from no later day.
 //!
 //! **Off writes nothing.** With `[self] mode = "off"` every call returns
 //! [`Reserved::Stopped`] with [`Line::Off`] and reads and writes nothing.
@@ -40,7 +47,7 @@ use theseus_protocol::rsi::{SelfBranchSpend, SelfBudgetView, SelfMode};
 use theseus_store::{kinds, NewRecord};
 
 use crate::config::self_improve::SelfBudgetConfig;
-use crate::fact::rsi_budget::{BudgetReserved, BudgetSettled, BudgetStopped};
+use crate::fact::rsi_budget::{BudgetOver, BudgetReserved, BudgetSettled, BudgetStopped};
 use crate::store::Store;
 
 /// The account's META record.
@@ -72,8 +79,10 @@ impl Line {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stopped {
     pub line: Line,
-    /// The line itself, in dollars.
+    /// Where it stopped, in dollars: `times` the line.
     pub line_usd: f64,
+    /// `[kernel] spend_limit_hard_multiple`.
+    pub times: u64,
     /// What the line's account holds, settled and reserved together.
     pub spent_usd: f64,
     /// What is left under the line (never negative).
@@ -88,17 +97,29 @@ impl std::fmt::Display for Stopped {
             Line::Off => f.write_str(
                 "self-improvement is off ([self] mode = \"off\"), so nothing self-directed spends",
             ),
-            l => write!(
-                f,
-                "the self budget's {} line, ${:.2}, stops this: ${:.2} is spent or reserved, \
-                 ${:.2} is left, and the call asked for ${:.2}. The work is kept as it is; \
-                 raising the line is the owner's.",
-                l.name(),
-                self.line_usd,
-                self.spent_usd,
-                self.left_usd,
-                self.asked_usd
-            ),
+            l => {
+                // Past one time the line, the figure is the stop, not the line.
+                match self.times {
+                    1 => write!(
+                        f,
+                        "the self budget's {} line, ${:.2}, stops this",
+                        l.name(),
+                        self.line_usd
+                    )?,
+                    n => write!(
+                        f,
+                        "the self budget stops this at ${:.2}, {n} times its {} line",
+                        self.line_usd,
+                        l.name()
+                    )?,
+                }
+                write!(
+                    f,
+                    ": ${:.2} is spent or reserved, ${:.2} is left, and the call asked for ${:.2}. \
+                     The work is kept as it is; raising the line is the owner's.",
+                    self.spent_usd, self.left_usd, self.asked_usd
+                )
+            }
         }
     }
 }
@@ -139,6 +160,9 @@ struct BranchAcct {
     /// Settled spend.
     spent: Micros,
     last_ms: u64,
+    /// The highest multiple of the line the owner was told of.
+    #[serde(default)]
+    told: u64,
     /// The line this branch last stopped at (the row is written once for it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped: Option<String>,
@@ -151,9 +175,13 @@ pub(super) struct State {
     pub(super) day: String,
     /// The day's settled spend, every branch and every loop together.
     day_spent: Micros,
+    /// The highest multiple of the day's line told today.
+    #[serde(default)]
+    day_told: u64,
     branches: BTreeMap<String, BranchAcct>,
     open: BTreeMap<String, Open>,
-    /// The line a reservation with no branch last stopped at.
+    /// The line a reservation with no branch last stopped at, and the day whose
+    /// stop the owner was told of, whichever branch ran into it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stopped: Option<String>,
 }
@@ -163,6 +191,7 @@ impl State {
         if self.day != day {
             self.day = day.to_string();
             self.day_spent = 0;
+            self.day_told = 0;
         }
     }
 
@@ -180,6 +209,14 @@ impl State {
 
     fn branch_total(&self, branch: &str) -> Micros {
         self.branches.get(branch).map_or(0, |b| b.spent) + self.branch_open(branch)
+    }
+
+    /// The line `branch`, or a reservation with none, last stopped at.
+    fn stopped_at(&mut self, branch: Option<&str>) -> &mut Option<String> {
+        match branch {
+            Some(b) => &mut self.branches.entry(b.to_string()).or_default().stopped,
+            None => &mut self.stopped,
+        }
     }
 
     fn record(&self) -> Result<NewRecord> {
@@ -207,6 +244,44 @@ impl State {
     }
 }
 
+/// A line newly passed, and what was marked before it.
+struct Passed {
+    line: Line,
+    limit: Micros,
+    held: Micros,
+    multiple: u64,
+    was: u64,
+}
+
+/// What a change of the account says of its lines, for its frame: each line
+/// passed, the owner's posts of them, and the records of both.
+#[derive(Default)]
+struct Told {
+    over: Vec<Passed>,
+    posts: Vec<theseus_kernel::Action>,
+    rows: Vec<NewRecord>,
+}
+
+impl Told {
+    /// The account's frame: the change's own row, what is told, the account.
+    fn frame(&mut self, first: Result<NewRecord>, st: &State) -> Result<Vec<NewRecord>> {
+        let mut rows = vec![first?];
+        rows.append(&mut self.rows);
+        rows.push(st.record()?);
+        Ok(rows)
+    }
+}
+
+/// The frame was not written: nothing was told.
+fn unmark_over(st: &mut State, branch: Option<&str>, over: &[Passed]) {
+    for p in over {
+        match (p.line, branch.and_then(|b| st.branches.get_mut(b))) {
+            (Line::Branch, Some(acct)) => acct.told = p.was,
+            _ => st.day_told = p.was,
+        }
+    }
+}
+
 fn day_of(ms: u64) -> String {
     crate::judge::spend::local_day(ms)
 }
@@ -228,10 +303,22 @@ pub(super) fn root_in(store: &Store, mut rec: crate::task_graph::TaskRecord) -> 
     rec.id
 }
 
+/// A step that is over and whose settlement is to be written.
+#[derive(Debug)]
+struct Ended {
+    id: String,
+    branch: Option<String>,
+    spent: Micros,
+    /// The local day it ended on, which its spend is counted on.
+    day: String,
+}
+
 #[derive(Default)]
 struct Inner {
     loaded: bool,
     st: State,
+    /// Settlements whose frame was not written: the next use writes them.
+    unwritten: Vec<Ended>,
 }
 
 /// The self budget: its lines, and the account.
@@ -239,6 +326,9 @@ pub struct Budget {
     mode: SelfMode,
     branch_line: Micros,
     day_line: Micros,
+    /// A line stops at this many times itself (`[kernel]
+    /// spend_limit_hard_multiple`; 0 never); before that it only tells.
+    times: u64,
     store: Store,
     inner: Mutex<Inner>,
     /// Each session's branch (`None`: not a self session), found once.
@@ -263,6 +353,7 @@ impl Budget {
             mode,
             branch_line: usd_to_micros(cfg.branch_usd),
             day_line: usd_to_micros(cfg.day_usd),
+            times: theseus_kernel::default_hard_multiple(),
             store,
             inner: Mutex::new(Inner::default()),
             sessions: Mutex::new(HashMap::new()),
@@ -271,14 +362,109 @@ impl Budget {
         }
     }
 
-    /// The owner is told of a first stop (theseus-3i6d1, D2 and D3).
-    fn told_stopped(&self, line: Line, scope: String, stopped: &Stopped) {
-        let Some(o) = &self.outbox else { return };
-        let rule = match line {
+    /// Where a line stops: `times` it.
+    pub fn stops_at(mut self, times: u64) -> Self {
+        self.times = times;
+        self
+    }
+
+    /// The day's stop, in dollars.
+    pub fn day_stop_usd(&self) -> f64 {
+        micros_to_usd(crate::rule_notice::stops_at(self.day_line, self.times))
+    }
+
+    /// The lines `st` has newly passed a multiple of, marked as told, with the
+    /// row and the owner's post of each. One whose post cannot be made is not
+    /// marked: the next step tells it.
+    fn tell_over(&self, st: &mut State, branch: Option<&str>) -> Told {
+        let mut told = Told::default();
+        for p in self.mark_over(st, branch) {
+            match self.stage_over(&p, branch, &st.day) {
+                Ok((post, rows)) => {
+                    told.posts.extend(post);
+                    told.rows.extend(rows);
+                    told.over.push(p);
+                }
+                Err(e) => {
+                    tracing::warn!(line = p.line.name(), error = %format!("{e:#}"), "self budget: a line's notice was not made");
+                    unmark_over(st, branch, &[p]);
+                }
+            }
+        }
+        told
+    }
+
+    /// The frame is written: the owner's posts go out.
+    fn posted(&self, posts: &[theseus_kernel::Action]) {
+        if let Some(o) = &self.outbox {
+            posts.iter().for_each(|a| o.posted(a));
+        }
+    }
+
+    /// A line passed, for the account's frame: its row, and the post that says
+    /// the work goes on.
+    fn stage_over(
+        &self,
+        p: &Passed,
+        branch: Option<&str>,
+        day: &str,
+    ) -> Result<(Option<theseus_kernel::Action>, Vec<NewRecord>)> {
+        let f = BudgetOver {
+            branch: branch.filter(|_| p.line == Line::Branch),
+            line: p.line.name(),
+            line_usd: micros_to_usd(p.limit),
+            spent_usd: micros_to_usd(p.held),
+            multiple: p.multiple,
+        };
+        let mut rows = vec![crate::fact::row(&f, None, None)?];
+        let Some(o) = &self.outbox else {
+            return Ok((None, rows));
+        };
+        let (what, scope, key) = match (p.line, branch) {
+            (Line::Branch, Some(b)) => (
+                format!("Self-improvement build {b}"),
+                b,
+                "[self.budget] branch_usd",
+            ),
+            _ => (
+                "Today's self-improvement".to_string(),
+                day,
+                "[self.budget] day_usd",
+            ),
+        };
+        let over = crate::rule_notice::Over {
+            what: &what,
+            scope,
+            key,
+            line: p.limit,
+            spent: p.held,
+            stop: crate::rule_notice::stops_at(p.limit, self.times),
+        };
+        let text = crate::rule_notice::over_text(&over, p.was, p.multiple);
+        let (post, records) = o.stage_line(text)?;
+        rows.extend(records);
+        Ok((Some(post), rows))
+    }
+
+    /// A first stop (theseus-3i6d1, D2 and D3), in one frame: its `row`, the
+    /// owner's post, and the `account` that says it was told. A frame that was
+    /// not written told nothing, and the next refusal tells it.
+    fn stopped_frame(
+        &self,
+        scope: &str,
+        (row, account): (NewRecord, NewRecord),
+        stopped: &Stopped,
+    ) -> Result<()> {
+        let mut frame = vec![row, account];
+        let Some(o) = &self.outbox else {
+            self.store.append(&frame)?;
+            return Ok(());
+        };
+        let rule = match stopped.line {
             Line::Branch => crate::rule_notice::Rule::D2,
             _ => crate::rule_notice::Rule::D3,
         };
-        o.notify_rule(
+        let staged = o.stage_rule(
             None,
             crate::rule_notice::Notice {
                 rule,
@@ -286,11 +472,29 @@ impl Budget {
                 spent_usd: stopped.spent_usd,
                 or_held: true,
                 next_usd: stopped.asked_usd,
-                scope: &scope,
-                name: &scope,
+                scope,
+                name: scope,
                 ..crate::rule_notice::Notice::default()
             },
         );
+        let written = staged.and_then(|staged| {
+            let post = staged.map(|(a, records)| {
+                frame.extend(records);
+                a
+            });
+            self.store.append(&frame)?;
+            Ok(post)
+        });
+        match written {
+            Ok(post) => {
+                self.posted(post.as_slice());
+                Ok(())
+            }
+            Err(e) => {
+                o.rule_unsaid(rule, scope);
+                Err(e)
+            }
+        }
     }
 
     /// Whether self steps may spend at all (`[self] mode`).
@@ -347,35 +551,29 @@ impl Budget {
     ) -> Result<Reserved> {
         let asked = usd_to_micros(worst_case_usd);
         if !self.on() {
-            return Ok(Reserved::Stopped(Stopped {
-                line: Line::Off,
-                line_usd: 0.0,
-                spent_usd: 0.0,
-                left_usd: 0.0,
-                asked_usd: micros_to_usd(asked),
-            }));
+            return Ok(self.off(asked));
         }
         let now = theseus_protocol::now_unix_ms();
         let mut g = self.lock();
         self.load(&mut g, now)?;
+        g.st.roll(&day_of(now));
+        self.write_ended(&mut g, now);
         let st = &mut g.st;
-        st.roll(&day_of(now));
-        // The branch's line first, then the day's.
+        // The branch's line first, then the day's. Each stops at `times` it.
+        let branch_stop = crate::rule_notice::stops_at(self.branch_line, self.times);
+        let day_stop = crate::rule_notice::stops_at(self.day_line, self.times);
         let line = branch
-            .map(|b| (Line::Branch, self.branch_line, st.branch_total(b)))
-            .filter(|(_, line, held)| held.saturating_add(asked) > *line)
+            .map(|b| (Line::Branch, branch_stop, st.branch_total(b)))
+            .filter(|(_, stop, held)| held.saturating_add(asked) > *stop)
             .or_else(|| {
                 let held = st.day_spent + st.open_total();
-                (held.saturating_add(asked) > self.day_line).then_some((
-                    Line::Day,
-                    self.day_line,
-                    held,
-                ))
+                (held.saturating_add(asked) > day_stop).then_some((Line::Day, day_stop, held))
             });
         if let Some((line, limit, held)) = line {
             let stopped = Stopped {
                 line,
                 line_usd: micros_to_usd(limit),
+                times: self.times,
                 spent_usd: micros_to_usd(held),
                 left_usd: micros_to_usd(limit.saturating_sub(held)),
                 asked_usd: micros_to_usd(asked),
@@ -384,19 +582,14 @@ impl Budget {
                 Line::Day => format!("day:{}", st.day),
                 _ => line.name().to_string(),
             };
-            let seen = match branch {
-                Some(b) => st
-                    .branches
-                    .entry(b.to_string())
-                    .or_default()
-                    .stopped
-                    .as_ref(),
-                None => st.stopped.as_ref(),
-            };
-            if seen != Some(&key) {
-                match branch {
-                    Some(b) => st.branches.entry(b.to_string()).or_default().stopped = Some(key),
-                    None => st.stopped = Some(key),
+            let seen = st.stopped_at(branch).clone();
+            if seen.as_ref() != Some(&key) {
+                let day_seen = st.stopped.clone();
+                // The day has one stop, and every branch runs into the same one.
+                let told = line == Line::Day && day_seen.as_ref() == Some(&key);
+                *st.stopped_at(branch) = Some(key.clone());
+                if line == Line::Day {
+                    st.stopped = Some(key.clone());
                 }
                 let f = BudgetStopped {
                     branch,
@@ -406,14 +599,23 @@ impl Budget {
                     asked_usd: stopped.asked_usd,
                     kind,
                 };
-                self.store
-                    .append(&[crate::fact::row(&f, None, None)?, st.record()?])?;
-                // Told once with the row: the same first-stop moment.
-                self.told_stopped(
-                    line,
-                    branch.map_or_else(|| format!("day:{}", st.day), str::to_string),
-                    &stopped,
-                );
+                let scope = match (line, branch) {
+                    (Line::Branch, Some(b)) => b.to_string(),
+                    _ => key,
+                };
+                // Told once with the row, in its frame.
+                let row = crate::fact::row(&f, None, None);
+                let written = row
+                    .and_then(|r| Ok((r, st.record()?)))
+                    .and_then(|(r, account)| match told {
+                        true => self.store.append(&[r, account]).map(|_| ()),
+                        false => self.stopped_frame(&scope, (r, account), &stopped),
+                    });
+                if let Err(e) = written {
+                    *st.stopped_at(branch) = seen;
+                    st.stopped = day_seen;
+                    return Err(e);
+                }
             }
             return Ok(Reserved::Stopped(stopped));
         }
@@ -434,16 +636,65 @@ impl Budget {
             reserved_usd: micros_to_usd(asked),
             day_usd: micros_to_usd(st.day_spent + st.open_total()),
         };
-        let rows = crate::fact::row(&f, None, None).and_then(|r| Ok([r, st.record()?]));
+        // Each line passed, told at each multiple of it, in this frame.
+        let mut told = self.tell_over(st, branch);
+        let rows = told.frame(crate::fact::row(&f, None, None), st);
         if let Err(e) = rows.and_then(|r| self.store.append(&r)) {
             st.open.remove(&id);
+            unmark_over(st, branch, &told.over);
             return Err(e);
         }
+        self.posted(&told.posts);
         Ok(Reserved::Granted(Reservation {
             id,
             branch: branch.map(str::to_string),
             micros: asked,
         }))
+    }
+
+    /// The lines `st` has newly passed a multiple of, marked as told.
+    fn mark_over(&self, st: &mut State, branch: Option<&str>) -> Vec<Passed> {
+        let mut over = Vec::new();
+        if let Some(b) = branch {
+            let held = st.branch_total(b);
+            let multiple = held.checked_div(self.branch_line).unwrap_or(0);
+            let acct = st.branches.entry(b.to_string()).or_default();
+            if multiple > acct.told {
+                over.push(Passed {
+                    line: Line::Branch,
+                    limit: self.branch_line,
+                    held,
+                    multiple,
+                    was: acct.told,
+                });
+                acct.told = multiple;
+            }
+        }
+        let held = st.day_spent + st.open_total();
+        let multiple = held.checked_div(self.day_line).unwrap_or(0);
+        if multiple > st.day_told {
+            over.push(Passed {
+                line: Line::Day,
+                limit: self.day_line,
+                held,
+                multiple,
+                was: st.day_told,
+            });
+            st.day_told = multiple;
+        }
+        over
+    }
+
+    /// The mode off: nothing is granted, and nothing is written.
+    fn off(&self, asked: Micros) -> Reserved {
+        Reserved::Stopped(Stopped {
+            line: Line::Off,
+            line_usd: 0.0,
+            times: self.times,
+            spent_usd: 0.0,
+            left_usd: 0.0,
+            asked_usd: micros_to_usd(asked),
+        })
     }
 
     /// Settle a reservation at what the step spent: the spend joins the day
@@ -454,40 +705,73 @@ impl Budget {
         if !self.on() {
             return Ok(());
         }
-        let actual = usd_to_micros(actual_usd);
         let now = theseus_protocol::now_unix_ms();
         let mut g = self.lock();
         self.load(&mut g, now)?;
-        let st = &mut g.st;
-        let Some(open) = st.open.remove(&r.id) else {
+        g.st.roll(&day_of(now));
+        self.write_ended(&mut g, now);
+        let e = Ended {
+            id: r.id,
+            branch: r.branch,
+            spent: usd_to_micros(actual_usd),
+            day: day_of(now),
+        };
+        let written = self.settle_ended(&mut g.st, &e, now);
+        if written.is_err() {
+            g.unwritten.push(e);
+        }
+        written
+    }
+
+    /// Write the settlements whose own frame was not written. One that fails
+    /// again waits for the next use, its hold still open.
+    fn write_ended(&self, g: &mut Inner, now: u64) {
+        for e in std::mem::take(&mut g.unwritten) {
+            if let Err(why) = self.settle_ended(&mut g.st, &e, now) {
+                tracing::warn!(reservation = %e.id, error = %format!("{why:#}"), "self budget: a settlement is still not written");
+                g.unwritten.push(e);
+            }
+        }
+    }
+
+    /// Settle what a step spent, in one frame with its row. A frame that is not
+    /// written leaves the hold open, at its worst case, which is the safe side.
+    fn settle_ended(&self, st: &mut State, e: &Ended, now: u64) -> Result<()> {
+        let Some(open) = st.open.remove(&e.id) else {
             return Ok(());
         };
-        st.roll(&day_of(now));
-        st.day_spent += actual;
-        if let Some(b) = &r.branch {
+        // One of an earlier day counts to its branch and not to today.
+        let of_today = match e.day == st.day {
+            true => e.spent,
+            false => 0,
+        };
+        st.day_spent += of_today;
+        if let Some(b) = &e.branch {
             let acct = st.branches.entry(b.clone()).or_default();
-            acct.spent += actual;
+            acct.spent += e.spent;
             acct.last_ms = now;
         }
         let f = BudgetSettled {
-            reservation: &r.id,
-            branch: r.branch.as_deref(),
+            reservation: &e.id,
+            branch: e.branch.as_deref(),
             kind: &open.kind,
-            spent_usd: micros_to_usd(actual),
-            released_usd: micros_to_usd(open.micros.saturating_sub(actual)),
+            spent_usd: micros_to_usd(e.spent),
+            released_usd: micros_to_usd(open.micros.saturating_sub(e.spent)),
             recovered: false,
         };
-        let rows = crate::fact::row(&f, None, None).and_then(|r| Ok([r, st.record()?]));
-        if let Err(e) = rows.and_then(|r| self.store.append(&r)) {
-            // The settle's frame failed: the hold stays open, at its worst
-            // case, which is the safe side; a restart settles it.
-            st.open.insert(r.id, open);
-            st.day_spent -= actual;
-            if let Some(acct) = r.branch.as_ref().and_then(|b| st.branches.get_mut(b)) {
-                acct.spent -= actual;
+        // Spend past the hold, or a hold of yesterday's, may pass a line here.
+        let mut told = self.tell_over(st, e.branch.as_deref());
+        let rows = told.frame(crate::fact::row(&f, None, None), st);
+        if let Err(why) = rows.and_then(|r| self.store.append(&r)) {
+            unmark_over(st, e.branch.as_deref(), &told.over);
+            st.open.insert(e.id.clone(), open);
+            st.day_spent -= of_today;
+            if let Some(acct) = e.branch.as_ref().and_then(|b| st.branches.get_mut(b)) {
+                acct.spent -= e.spent;
             }
-            return Err(e);
+            return Err(why);
         }
+        self.posted(&told.posts);
         Ok(())
     }
 
@@ -579,6 +863,7 @@ impl Budget {
             let g = self.lock();
             g.loaded.then(|| g.st.clone())
         };
+        let unread = kept.is_none();
         let mut st = kept.unwrap_or_else(|| {
             self.store
                 .get_meta::<State>(BUDGET_KEY)
@@ -587,6 +872,10 @@ impl Budget {
                 .unwrap_or_default()
         });
         st.roll(&day);
+        if unread {
+            // As `load` will count them: another day's are not today's.
+            st.settle_all_open(now);
+        }
         let mut branches: Vec<(u64, SelfBranchSpend)> = st
             .branches
             .iter()

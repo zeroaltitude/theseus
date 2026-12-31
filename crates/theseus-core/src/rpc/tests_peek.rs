@@ -309,6 +309,38 @@ async fn a_follow_sends_the_output_in_order_then_the_end() {
     assert_eq!(r.core.bus.followers(), 0);
 }
 
+/// A job lent a key that this process does not hold (a daemon that restarted while it ran): neither a
+/// follow nor a peek sends any of its output, and the follow still ends with its outcome.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_job_lent_a_key_is_not_followed_and_says_so_once() {
+    let r = rig_with("while [ ! -f go ]; do sleep 0.02; done; echo 'k=INVENTED-LENT-9'; sleep 1");
+    let (job, _) = start_job(&r).await;
+    let loan = json!([{"variable": "K", "reference": "op://Harbor/Lamp/key", "check": [0, 0]}]);
+    let key = format!("vault.loan.{job}");
+    r.core.store.put_meta(&key, &loan).unwrap();
+    let mut cli = Wire::connect(&r.core, Surface::Cli, 1 << 20);
+    cli.call(method::ACTION_OUTPUT, json!({"id": job, "from": 0}))
+        .await;
+    std::fs::write(r.core.tools.ctx.cwd.join("go"), "").unwrap();
+    let p = peek_until(&mut cli, &job, |p| p.bytes > 0).await;
+    assert_eq!(p.lines.len(), 1, "{:?}", p.lines);
+    assert!(
+        p.lines[0].starts_with("[its output is not shown"),
+        "{:?}",
+        p.lines
+    );
+    let end = cli
+        .until("the end", |n| n.method == notify::ACTION_OUTPUT_END)
+        .await;
+    assert_eq!(end.params["outcome"], "succeeded");
+    let chunks: Vec<&str> = (cli.notes.iter())
+        .filter(|n| n.method == notify::ACTION_OUTPUT_CHUNK)
+        .filter_map(|n| n.params["text"].as_str())
+        .collect();
+    assert_eq!(chunks.len(), 1, "{chunks:?}");
+    assert!(chunks[0].contains("is not followed live"), "{chunks:?}");
+}
+
 /// `action.unfollow` ends a follow, and the connection's end does too.
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn an_unfollow_and_a_closed_connection_end_a_follower() {

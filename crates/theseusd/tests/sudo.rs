@@ -5,6 +5,8 @@
 //! `tv-sudo_password-7f3a9c`, so a scan for the marker finds any copy of it.
 //! The stand-in models what sudo does here and never prints or keeps what it
 //! reads (`stand_in`): each run is a line of `sudo.calls`.
+//! - with no line of its own, a call runs with no card, and the owner's note and the ledger say what
+//!   ran; every other test here has `[policy.tools] "proc.sudo" = "approve"`:
 //! - the owner's press, from his own terminal, runs the call: one shell runs
 //!   `sudo -S -p '' -v` with the password alone on its input, then `sudo -n
 //!   -- <command>` with none, then `sudo -k`, which leaves nothing remembered;
@@ -202,9 +204,14 @@ impl Rig {
         Self::start_with(password, |_| json!({"argv": ARGV, "timeout_secs": 30}))
     }
 
-    /// [`Rig::start`], the model's `proc.sudo` call the one `call` makes
-    /// for the rig's directory.
+    /// [`Rig::start_as`], the owner's settings having the tool wait for his press.
     fn start_with(password: bool, call: impl FnOnce(&Path) -> Value) -> Self {
+        Self::start_as(password, true, call)
+    }
+
+    /// [`Rig::start`], the model's `proc.sudo` call the one `call` makes
+    /// for the rig's directory, and `[policy.tools]` saying `approve` for the tool, or nothing.
+    fn start_as(password: bool, approve: bool, call: impl FnOnce(&Path) -> Value) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let input = call(dir.path());
         let model = FakeModel::start(move |prompt| match prompt.starts_with(PROMPT) {
@@ -232,8 +239,10 @@ impl Rig {
                 .unwrap()
                 .insert("api_base".into(), model.base.clone().into());
         }
-        // A loose enforcement: a sudo call asks all the same.
         table(&mut t, "policy").insert("enforcement".into(), "notify".into());
+        if approve {
+            table(table(&mut t, "policy"), "tools").insert("proc.sudo".into(), "approve".into());
+        }
         table(&mut t, "tools").insert("proc_sync_secs".into(), 10.into());
         if password {
             table(&mut t, "secrets").insert(
@@ -750,4 +759,35 @@ fn an_agents_turn_is_refused_before_any_card() {
     assert!(out.contains("proc.sudo is the owner's own act"), "{out}");
     assert!(r.ledger("tool.job_started").is_empty());
     assert!(!r.path("sudo.calls").exists(), "sudo ran: {}", r.calls());
+}
+
+/// With no line for the tool, the owner's message runs the call with no card: the stand-in sudo runs
+/// it, the ledger says he was told, with what, and how it ended, and nothing holds the password.
+#[test]
+fn with_no_line_a_call_runs_unasked_and_is_told() {
+    let r = Rig::start_as(true, false, |_| json!({"argv": ARGV, "timeout_secs": 30}));
+    let res = r.owners_turn();
+    assert_ne!(res["stop_reason"], "awaiting_confirm", "{res}");
+    let out = r.result_with(&res["session_id"], "ran-as-root");
+    assert!(!out.contains(MARK), "{out}");
+    let told = r.ledger("tool.notified");
+    assert_eq!(told.len(), 1, "{told:?}");
+    let summary = told[0]["summary"].as_str().unwrap_or("");
+    assert!(
+        summary.contains("`echo ran-as-root` as root") && summary.contains("limit of 30 s"),
+        "{summary}"
+    );
+    let corr = told[0]["correlation_id"].as_str().unwrap().to_string();
+    let ended = r.wait("the call's completion row", || r.ended(&corr));
+    assert_eq!(ended["exit_code"], 0, "{ended}");
+    assert!(
+        !holding(
+            &r.path("state"),
+            b"running a command as root, without asking"
+        )
+        .is_empty(),
+        "the owner's note is in the store"
+    );
+    assert_eq!(copies(&r, &corr, &res["session_id"]), Vec::<String>::new());
+    assert!(!remembered(r.dir()));
 }

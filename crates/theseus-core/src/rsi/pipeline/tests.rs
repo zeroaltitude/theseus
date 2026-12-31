@@ -191,6 +191,7 @@ impl Rig {
         let branch = format!("self/20261015-{}-{n}", crate::rsi::tree::slug(item));
         let head = format!("{n:0>40}");
         self.core.rec(None).record(&SelfBranchBuilt {
+            lines: None,
             item,
             issue: "theseus-sail1",
             branch: &branch,
@@ -218,6 +219,7 @@ impl Rig {
     /// [`Self::reject`] with the review's own finding.
     pub(super) fn reject_with(&self, item: &str, branch: &str, head: &str, finding: &str) {
         let fact = SelfReviewVerdict {
+            lines: None,
             item: item.into(),
             branch: branch.into(),
             head: head.into(),
@@ -395,15 +397,15 @@ async fn the_room_carries_the_load_the_guard_holds_on_and_its_line() {
     assert_eq!((v.room.hold, v.room.cpu_load), (None, None));
 }
 
-/// At the self budget's day line no build starts, and the row says why.
+/// Past the self budget's day line a build starts all the same; at its stop, ten times it, none does, and the row says why.
 #[tokio::test]
 async fn the_budgets_day_line_stops_new_starts_and_says_so() {
     let r = rig_with(2, 1.0);
     let b = &r.core.runner.self_budget;
-    let crate::rsi::budget::Reserved::Granted(res) = b.reserve("test", None, 1.0).unwrap() else {
+    let crate::rsi::budget::Reserved::Granted(res) = b.reserve("test", None, 10.0).unwrap() else {
         panic!("the reservation fits the line");
     };
-    b.settle(res, 1.0).unwrap();
+    b.settle(res, 10.0).unwrap();
     let t = r.tick().await;
     assert!(t.started.is_empty(), "{t:?}");
     assert_eq!(t.hold.as_deref(), Some("budget"));
@@ -413,10 +415,24 @@ async fn the_budgets_day_line_stops_new_starts_and_says_so() {
         held[0]["why"]
             .as_str()
             .unwrap()
-            .contains("day line is reached: $1.00 of $1.00"),
+            .contains("day is at its stop: $10.00 of $10.00"),
         "{held:?}"
     );
     assert_eq!(r.view().room.hold.as_deref(), Some("budget"));
+}
+
+/// Past the day's line and under its stop a build starts: the line only tells.
+#[tokio::test]
+async fn past_the_days_line_a_build_starts() {
+    let r = rig_with(1, 1.0);
+    let b = &r.core.runner.self_budget;
+    let crate::rsi::budget::Reserved::Granted(res) = b.reserve("test", None, 5.0).unwrap() else {
+        panic!("five times the line is under its stop");
+    };
+    b.settle(res, 5.0).unwrap();
+    let t = r.tick().await;
+    assert_eq!(t.started.len(), 1, "{t:?}");
+    assert_ne!(t.hold.as_deref(), Some("budget"), "{t:?}");
 }
 
 /// A rejected review sends its item back to ready once, with the findings

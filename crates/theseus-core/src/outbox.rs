@@ -183,6 +183,15 @@ pub fn beside(body: &Value) -> Option<&str> {
     body[BESIDE_KEY].as_str().filter(|s| !s.is_empty())
 }
 
+/// A notice's own closed line, one line without the FYI, where the Discord binding folds it: for a
+/// note that stands in a card's place, whose fact is seen without a press.
+pub const CLOSED_KEY: &str = "closed";
+
+/// Set true on an operator post that goes to the owner's DM and nowhere else: with no DM that takes
+/// approvals it is refused, saying why, and never falls back to its session's place, which others
+/// may read.
+pub const DM_ALONE_KEY: &str = "dm_alone";
+
 /// Set true on a post whose words are his plans or his calendar's: its receipt says where it went and not what it said.
 pub const PRIVATE_KEY: &str = "private";
 
@@ -471,6 +480,8 @@ pub struct Outbox {
     homes: Mutex<HashMap<String, TaskHome>>,
     /// Rule notices already told (`rule_notice`): `<rule>:<scope>`, in memory.
     rule_told: Mutex<std::collections::HashSet<String>>,
+    /// Held while a money line's mark is read, and written with its post.
+    lines_told: Mutex<()>,
 }
 
 /// Where the tasks started from one place report, and how it is told to a
@@ -523,6 +534,7 @@ impl Outbox {
             prompted: crate::pacer::Prompted::default(),
             homes: Mutex::new(HashMap::new()),
             rule_told: Mutex::new(Default::default()),
+            lines_told: Mutex::new(()),
         }
     }
 
@@ -530,6 +542,33 @@ impl Outbox {
     pub(crate) fn rule_first(&self, rule: crate::rule_notice::Rule, scope: &str) -> bool {
         let key = format!("{}:{scope}", rule.spec().id);
         self.rule_told.lock().unwrap().insert(key)
+    }
+
+    /// A rule's staged notice was not written: it has not spoken for the scope.
+    pub fn rule_unsaid(&self, rule: crate::rule_notice::Rule, scope: &str) {
+        let key = format!("{}:{scope}", rule.spec().id);
+        self.rule_told.lock().unwrap().remove(&key);
+    }
+
+    /// One writer at a time of what was told of the money lines (`rule_notice`).
+    pub(crate) fn lines_told(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.lines_told
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// A META record that says what was told.
+    pub(crate) fn told_record<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> Result<Option<T>> {
+        self.store.get_meta(key)
+    }
+
+    /// The frame of a staged post and its mark.
+    pub(crate) fn told_frame(&self, frame: &[NewRecord]) -> Result<()> {
+        self.store.append(frame)?;
+        Ok(())
     }
 
     /// Whether a rule has spoken for a scope in this run.

@@ -193,6 +193,10 @@ impl ToolRuntime {
         if argv.is_empty() {
             argv = argv_of(store, &a);
         }
+        // What the job tools say of it, never what runs: a lent key is in none of it (issue 64).
+        if let Some(lent) = self.broker.lent() {
+            argv = argv.iter().map(|a| lent.clean(a)).collect();
+        }
         Ok(Found {
             corr,
             name,
@@ -404,7 +408,10 @@ fn read_one(core: &Core, f: &Found, lines: u64) -> ToolOutput {
     let there = path.as_ref().is_some_and(|p| p.exists());
     let p = path
         .as_deref()
-        .map(|p| super::peek::peek(p, lines, rt.output_max_bytes))
+        .map(|p| {
+            rt.loaned(&core.store, &f.corr)
+                .peek(p, lines, rt.output_max_bytes)
+        })
         .unwrap_or_default();
     let so_far = match (ended(&a), p.lines) {
         (false, Some(n)) => format!("{} so far", narrative::count(n, "line", "lines")),
@@ -461,6 +468,10 @@ fn running_jobs(core: &Core, session: &str) -> Vec<(String, String)> {
         let argv = match e.argv.is_empty() {
             true => argv_of(&core.store, &a),
             false => e.argv,
+        };
+        let argv: Vec<String> = match core.tools.broker.lent() {
+            Some(lent) => argv.iter().map(|a| lent.clean(a)).collect(),
+            None => argv,
         };
         let row = format!(
             "{name} ({}) in {}, running {}",

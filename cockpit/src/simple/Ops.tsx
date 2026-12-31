@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ArrowLeft, CalendarClock, CircleCheck, CircleDollarSign, CircleHelp, CircleX, Columns2, Inbox, Keyboard, ListTodo, Loader, MessagesSquare, PencilLine, Plus, ShieldQuestion, X, type LucideIcon } from 'lucide-react'
-import type { ConfirmRequest, Health, SessionInfo, SessionListResult, Shelf, TaskListResult, TaskRecord } from '@protocol'
+import type { ConfirmRequest, Health, NeedsReason, SessionInfo, SessionListResult, Shelf, TaskListResult, TaskRecord } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
@@ -28,8 +28,9 @@ import { cardFacts, itemFacts, itemNames, ITEM_LOOK, lifeWords, waitingFacts, st
 import { plannedRecords } from '@/lib/taskboard'
 import { rowFor } from '@/ops/sections'
 import { endOf, kindOfRow } from '@/ops/kindof'
-import { Answers } from '@/ops/Queue'
-import { Inspector } from '@/ops/Inspector'
+import { Inspector, ItemAnswers } from '@/ops/Inspector'
+import { needOfItem, needOfRow, runOfRow } from '@/ops/needs'
+import { NeedsLines, NeedsWhyOf } from '@/ops/NeedsWhy'
 import { Families, PanelGroupView } from '@/ops/TaskGroup'
 import { othersRow } from '@/ops/board'
 import { reviewOf } from '@/ops/review'
@@ -92,7 +93,7 @@ export default function SimpleOps() {
   }, { replace: useFrame.getState().arr !== 'phone' }), [setParams])
   const now = useTick(15_000)
   const { board, ready, error } = useWorkBoard()
-  const { data: tlNow } = useRpc<TaskListResult>('task.list', {}, 3000)
+  const { data: tlNow } = useRpc<TaskListResult>('task.list', { needs: true }, 3000)
   // The lists stand still while he holds a task.
   const tl = useStill(tlNow)
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 1500)
@@ -111,7 +112,7 @@ export default function SimpleOps() {
   const confirms = cl?.confirms ?? NONE
 
   // The one work set (`./ops/workset.ts`): the Operations page's steps, so a number here is the number there.
-  const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, next: tl?.next, confirms, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.next, confirms, history.rows, now])
+  const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, history.rows, now])
   const { queue, rows, waiting, next, resting } = work
   const spend = { usd: work.spendUsd }
 
@@ -254,8 +255,8 @@ export default function SimpleOps() {
           <div id="ops-needs" className="shrink-0 scroll-mt-2">
             <Panel help="simple.ops.needs" icon={<Inbox size={14} />} bodyClassName="p-1.5" title={counted('Needs you', lines.needs, lines.needs > 0)}>
               <Rows empty={ready ? 'Nothing waits for you.' : 'Reading the board…'}>
-                {queue.map((i) => <ItemRow key={i.key} i={i} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} />)}
-                {waiting.map((r) => { const w = waitingFacts(r, now); return <RowButton key={r.id} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
+                {queue.map((i) => <ItemRow key={i.key} i={i} kind={kindOfRow(rowFor(rows, i.sessionId ?? ''), rows)} now={now} current={lit === i.key} onPick={pick} need={needOfItem(tl?.needs ?? {}, i)} />)}
+                {waiting.map((r) => { const need = needOfRow(tl?.needs ?? {}, r); const w = waitingFacts(r, now, need); return <RowButton key={r.id} need={need} age={w.age} r={r.record} current={lit === r.id} onPick={() => pick(r.id)} kind={kindOfRow(r, rows)} state={<State stand="needs" word={tl?.stages?.[r.recordId ?? '']?.line} />} title={w.title} sub={tl?.stages?.[r.recordId ?? ''] ? w.age : `${w.why} · ${w.age}`} /> })}
                 {work.needsGroups.map((g) => <div key={g.id} data-context=""><PanelGroupView g={g} sel={lit} onPick={pick} /></div>)}
               </Rows>
             </Panel>
@@ -278,12 +279,12 @@ export default function SimpleOps() {
         </div></Col>
         {apart && <Col id="later" name="Conversations, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
         <Col id="open" name="What is open" grip={splits}>
-          <Detail stages={tl?.stages} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
+          <Detail stages={tl?.stages} needs={tl?.needs} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
             note={noteOf(item?.key)} onNote={(n) => { if (item) putNote(item.key, n) }} onMenu={onMenu} onPick={pick} onBack={() => pick(null)} onHere={() => setAt('open')} marked={!!second && !beside} onKeep={arr === 'extra' && sel && sel !== besideId ? () => set({ beside: sel }) : undefined} />
         </Col>
-        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details stages={tl?.stages} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
+        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details stages={tl?.stages} needs={tl?.needs} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
         {second && <Col id="beside" name="Kept beside it">
-          <Detail stages={tl?.stages} {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
+          <Detail stages={tl?.stages} needs={tl?.needs} {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
         </Col>}
       </Columns>
       </DragPlan>
@@ -399,15 +400,15 @@ function Planned({ stages, all, next, scheduled, paused, pausedPanels, rows, now
   )
 }
 
-function RowButton({ r, current, onPick, kind, state, title, sub, badge }: { /** its task, where it is one: it can be taken, and dropped on */ r?: TaskRecord; current: boolean; onPick: () => void; kind: Kind; /** how it stands, or what it asks: a circle and a word */ state: ReactNode; title: string; sub: string; badge?: ReactNode }) {
+function RowButton({ r, current, onPick, kind, state, title, sub, badge, need, age = '' }: { /** why it waits for him: its three parts in place of its state */ need?: NeedsReason; age?: string; /** its task, where it is one: it can be taken, and dropped on */ r?: TaskRecord; current: boolean; onPick: () => void; kind: Kind; /** how it stands, or what it asks: a circle and a word */ state: ReactNode; title: string; sub: string; badge?: ReactNode }) {
   const line = useLine(r)
   const body = (
     <button type="button" onClick={onPick} aria-current={current ? 'true' : undefined} className="simple-row op-row" {...kindOf(kind)}>
       <KindTile kind={kind} />
-      <span className="min-w-0 flex-1">
+      {need ? <span className="min-w-0 flex-1"><NeedsLines need={need} title={title} age={age} /></span> : <span className="min-w-0 flex-1">
         <span className="simple-row-title op-title">{title}</span>
         <span className="simple-row-sub op-sub">{state}<span>{sub}</span></span>
-      </span>
+      </span>}
       {badge}
     </button>
   )
@@ -431,15 +432,15 @@ function WorkRow({ r, all, now, current, onPick, aged }: { r: OpsRow; /** every 
 }
 
 /** Something that waits on the owner: what is asked, who asks, and for how long. */
-function ItemRow({ i, kind, now, current, onPick }: { i: QueueItem; /** the kind of what asks */ kind: Kind; now: number; current: boolean; onPick: (key: string) => void }) {
+function ItemRow({ i, kind, now, current, onPick, need }: { need?: NeedsReason; i: QueueItem; /** the kind of what asks */ kind: Kind; now: number; current: boolean; onPick: (key: string) => void }) {
   const f = itemFacts(i, now)
   const sub = i.kind === 'failure' ? `${f.age} · ${f.owner}` : `${f.owner} · waiting ${f.age}`
-  return <RowButton current={current} onPick={() => onPick(i.key)} kind={kind} state={<Asks i={i} word={i.kind === 'failure' ? 'failed' : f.kind} />} title={f.title} sub={sub} />
+  return <RowButton need={need} age={f.age} current={current} onPick={() => onPick(i.key)} kind={kind} state={<Asks i={i} word={i.kind === 'failure' ? 'failed' : f.kind} />} title={f.title} sub={sub} />
 }
 
 /** The selected piece of work, whole: an ask with its answers, or a session to talk to and its details. */
-function Detail({ stages, item, row, session, rows, records, confirms, now, tab, onTab, note, onNote, onMenu, onPick, onBack, onKeep, onClose, onHere, marked }: {
-  stages: TaskListResult['stages']; item?: QueueItem; row?: OpsRow; session?: SessionInfo; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number
+function Detail({ stages, needs, item, row, session, rows, records, confirms, now, tab, onTab, note, onNote, onMenu, onPick, onBack, onKeep, onClose, onHere, marked }: {
+  stages: TaskListResult['stages']; needs: TaskListResult['needs']; item?: QueueItem; row?: OpsRow; session?: SessionInfo; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number
   tab: PaneTab; /** absent where its details stand beside it, and there is nothing to choose */ onTab?: (t: PaneTab) => void; /** the words of its own ask's note */ note: string | null; onNote: (n: { key: string; text: string } | null) => void
   /** the pointer or the focus came into it: the keys are its own now */ onHere?: () => void; /** of two open things, the one the keys act on */ marked?: boolean
   onMenu: (kind: 'model' | 'mode', sid: string) => void; onPick: (id: string | null) => void; onBack?: () => void
@@ -450,6 +451,7 @@ function Detail({ stages, item, row, session, rows, records, confirms, now, tab,
   // An ask shows its answers over its conversation; a session shows the conversation or its details.
   const shown: PaneTab = item || session ? 'talk' : talks && tab === 'talk' ? 'talk' : 'details'
   const title = item ? itemNames(item).title : row ? fullName(row) : session ? session.title || session.label || short(session.session_id) : 'Nothing is selected'
+  const rowNeed = !item && row ? needOfRow(needs ?? {}, row) : undefined
   const mine = sid ? confirms.filter((c) => c.session_id === sid) : NONE
   const kind: Kind | undefined = item ? kindOfRow(rowFor(rows, item.sessionId ?? ''), rows) : row ? kindOfRow(row, rows) : session ? 'conversation' : undefined
   const tabs = row && talks && onTab && (
@@ -467,18 +469,19 @@ function Detail({ stages, item, row, session, rows, records, confirms, now, tab,
       {item && (
         <div className="shrink-0 border-b border-line p-3">
           <div className="simple-eyebrow mb-1">Needs you · {itemNames(item).owner}</div>
-          <Answers i={item} whole note={note} onNote={onNote} past={null} />
+          <ItemAnswers i={item} cx={{ records, stages, needs }} note={note} onNote={onNote} past={null} />
         </div>
       )}
       {(item || row || session) && shown === 'talk' && sid && (
         <>
+          {rowNeed && row && <div className="shrink-0 border-b border-line p-3"><NeedsWhyOf need={rowNeed} of={{ run: runOfRow(row), record: row.record?.id, version: row.record?.version, name: `“${title}”` }} /></div>}
           {!item && mine.length > 0 && <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">{mine.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</div>}
           <div className="min-h-0 flex-1"><JoinPane key={sid} sessionId={sid} session={row?.session ?? session} onMenu={onMenu} /></div>
         </>
       )}
       {row && shown === 'details' && (
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <Details stages={stages} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={onPick} onTalk={() => onTab?.('talk')} />
+          <Details stages={stages} needs={needs} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={onPick} onTalk={() => onTab?.('talk')} />
         </div>
       )}
       {item && !sid && <div className="p-3 text-[12.5px] text-ink-faint">It belongs to no session: answering it is all there is to do.</div>}
@@ -488,6 +491,6 @@ function Detail({ stages, item, row, session, rows, records, confirms, now, tab,
 }
 
 /** A row's facts, its controls and its record: the Operations page's own inspector. */
-function Details({ stages, row, rows, records, confirms, now, onMenu, onPick, onTalk, beside }: { stages: TaskListResult['stages']; row: OpsRow; /** its conversation stands beside this, so it is not drawn a second time */ beside?: boolean; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number; onMenu: (kind: 'model' | 'mode', sid: string) => void; onPick: (id: string | null) => void; onTalk: () => void }) {
-  return <Inspector sel={{ kind: 'row', row }} confirms={confirms} past={null} now={now} cx={{ records, stages, rows, onMenu, onParent: (id) => onPick(id), onJoin: onTalk, joined: beside ? row.sessionId ?? null : null }} />
+function Details({ stages, needs, row, rows, records, confirms, now, onMenu, onPick, onTalk, beside }: { stages: TaskListResult['stages']; needs: TaskListResult['needs']; row: OpsRow; /** its conversation stands beside this, so it is not drawn a second time */ beside?: boolean; rows: readonly OpsRow[]; records: TaskListResult['records']; confirms: readonly ConfirmRequest[]; now: number; onMenu: (kind: 'model' | 'mode', sid: string) => void; onPick: (id: string | null) => void; onTalk: () => void }) {
+  return <Inspector sel={{ kind: 'row', row }} confirms={confirms} past={null} now={now} cx={{ records, stages, needs, rows, onMenu, onParent: (id) => onPick(id), onJoin: onTalk, joined: beside ? row.sessionId ?? null : null }} />
 }

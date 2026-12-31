@@ -42,9 +42,11 @@ pub(super) struct Theirs {
 /// What the root has, read once a tick, and when that began.
 pub(super) type AtRoot = Option<(Instant, Vec<Theirs>)>;
 
-const ON_MAIN: &str = "it is on main already, in a version you do not run yet";
-const OPEN: &str = "a pull request for it is open";
-const DECLINED: &str = "a pull request for it was closed without being merged";
+// What the item's note says of it: "Needs you" reads the same words.
+// None says more than was seen: a judge compared words, and nobody checked that it is a fix.
+use theseus_protocol::needs_reason::{
+    ROOT_DECLINED as DECLINED, ROOT_ON_MAIN as ON_MAIN, ROOT_OPEN as OPEN,
+};
 
 impl Core {
     /// Whether the root has what `item` is about, and it was set aside for that. `read` keeps what the root has for the next

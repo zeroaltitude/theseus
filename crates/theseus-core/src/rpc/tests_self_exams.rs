@@ -547,3 +547,15 @@ async fn a_review_cut_at_its_cap_says_so() {
         "{why}"
     );
 }
+
+/// What a review cost is in the day's total once a restart reads it back: no row the day counts says it.
+#[tokio::test]
+async fn a_restart_counts_what_a_review_cost() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (c, _) = acting_scripted(vec![crate::provider::Scripted::text("Fair, I think.")]);
+    let item = one_item(&c);
+    CoreReviewer::new(&c).review(&item).await.unwrap_err();
+    let (live, restarted) = crate::tests_day_ceiling::live_and_restarted(&c);
+    assert!(live > 0);
+    assert_eq!(restarted, live);
+}

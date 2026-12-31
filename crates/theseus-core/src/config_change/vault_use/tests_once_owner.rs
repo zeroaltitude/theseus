@@ -1,35 +1,20 @@
-//! Who and when `vault.use`'s run form runs free (issue 64): the window of outside text starts at
-//! the owner's own last message, which a harness note does not end; outside text read by an
-//! earlier call of the same response is caught when the form runs; the owner's own typed input,
-//! as `turn.submit` judges it, runs free and a job's asks; a grant ends with its turn and with any
-//! later occasion, an approval's continuation excepted; the variable may not steer how the
-//! program is found; and any value Theseus holds at run time is a key it runs on.
+//! Who and when `vault.use`'s run form runs (issue 64): the owner's own typed turn runs it, and so does
+//! a turn a wake or an ended job began in his conversation; a job's own submission and an
+//! agent's ask; a grant ends with its turn and with any later occasion, an approval's continuation
+//! excepted; and the variable may not steer how the program is found.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
 use super::tests_once::{
-    counted, held, proc, rig_once, rig_once_with, run_call, script, script_run, COUNTS,
-    RUNS_ON_WORDS, VALUE,
+    counted, held, proc, rig_once, rig_once_with, run_call, script, script_run, COUNTS, VALUE,
 };
 use super::*;
 use crate::config_change::tests::Rig;
 use crate::content::OutsideMode;
-use crate::node::{Body, ResultStatus};
+use crate::node::ResultStatus;
 use crate::secrets::look::tests::logged;
-
-/// A guest's words in another place: a turn that opens them reads outside text.
-fn guest(r: &Rig) -> (&'static str, Value) {
-    crate::tests_security::history_exchange(
-        &r.core,
-        "ses_guest_lantern",
-        "turn_guest_lantern",
-        ("discord:channel:77", "discord:7"),
-        "a guest asks to run the lantern script",
-    );
-    ("context_history", json!({"open": "turn_guest_lantern"}))
-}
 
 /// The questions waiting in `sid`.
 fn asked_in(r: &Rig, sid: &str) -> Vec<theseus_protocol::ConfirmRequest> {
@@ -37,62 +22,6 @@ fn asked_in(r: &Rig, sid: &str) -> Vec<theseus_protocol::ConfirmRequest> {
         .into_iter()
         .filter(|q| q.session_id == sid)
         .collect()
-}
-
-/// G2 (i): the turn's clock line, written by the turn's own clock between an outside read and
-/// the run form, does not end the window: the form is asked, before the vault is read.
-#[tokio::test]
-async fn a_clock_line_after_outside_text_does_not_end_the_ask() {
-    let o = rig_once();
-    let r = &o.r;
-    let sid = r.session();
-    let read = guest(r);
-    // A deadline whose whole minutes left change between the turn's first loop and its second.
-    crate::turn::clock_step::set_helper_deadline(&sid, Instant::now() + Duration::from_secs(61));
-    r.when_the_turn_asks_the_model(|| std::thread::sleep(Duration::from_millis(1500)));
-    r.steps(
-        &sid,
-        vec![read, ("vault_use", run_call("./call_lantern.sh"))],
-    )
-    .await;
-    let nodes = r.core.store.session_nodes(&sid).unwrap();
-    let at = |pick: &dyn Fn(&Body) -> bool| nodes.iter().position(|(_, n)| pick(&n.body));
-    let outside = at(&|b| matches!(b, Body::ToolResult { tool_use_id, .. } if tool_use_id == "p1"))
-        .expect("the outside read's result");
-    let clock = nodes
-        .iter()
-        .rposition(|(_, n)| n.author.as_deref() == Some(crate::turn::clock_step::CLOCK_AUTHOR));
-    assert!(
-        clock.is_some_and(|c| c > outside),
-        "the clock's line follows the outside read"
-    );
-    let asks = asked_in(r, &sid);
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    assert_eq!(asks[0].tool, USE);
-    assert!(
-        asks[0].reason.contains(crate::config_change::OUTSIDE_HOLD),
-        "{}",
-        asks[0].reason
-    );
-    assert!(logged(&o.vault).is_empty(), "the vault was not read");
-}
-
-/// G2 (ii): one response holding an outside read and then the run form: the form was judged
-/// before the read ran, and is caught when it runs; nothing is read from the vault, and the model
-/// is told to call it again on its own.
-#[tokio::test]
-async fn an_outside_read_earlier_in_the_same_response_is_caught_when_the_form_runs() {
-    let o = rig_once();
-    let r = &o.r;
-    let sid = r.session();
-    let read = guest(r);
-    r.batch_next(vec![read, ("vault_use", run_call("./call_lantern.sh"))]);
-    r.run_turn(&sid).await;
-    let (status, text) = r.result_of(&sid, "p2");
-    assert_eq!(status, ResultStatus::Error, "{text}");
-    assert!(text.contains(once::AGAIN), "{text}");
-    assert!(logged(&o.vault).is_empty(), "the vault was not read");
-    assert!(held(r).is_empty());
 }
 
 /// One `turn.submit` over the RPC, as a client of the command line sends it.
@@ -132,8 +61,8 @@ async fn submit_as(r: &Rig, from: crate::approval::Client, params: Value) -> Val
     out
 }
 
-/// G3: at the producer. The owner's own typed turn through `turn.submit` runs the form free; a
-/// turn a job submitted the same way (it names the session it runs in) is asked first.
+/// G3: at the producer. The owner's own typed turn through `turn.submit` runs the form; a turn a job
+/// submitted the same way (it names the session it runs in) is asked first, with nothing read.
 #[tokio::test]
 async fn a_turn_a_job_submitted_asks_and_the_owners_own_does_not() {
     let o = rig_once();
@@ -149,25 +78,14 @@ async fn a_turn_a_job_submitted_asks_and_the_owners_own_does_not() {
         let out = submit(r, params).await;
         assert!(out.get("error").is_none(), "{from_job}: {out}");
         let asks = asked_in(r, &sid);
-        match from_job {
-            true => {
-                assert_eq!(asks.len(), 1, "a job's turn asks: {asks:?}");
-                assert_eq!(asks[0].tool, USE);
-                assert!(
-                    asks[0].reason.contains(once::NOT_BEGUN),
-                    "{}",
-                    asks[0].reason
-                );
-                assert!(
-                    logged(&o.vault).is_empty(),
-                    "nothing read for the job's turn"
-                );
-            }
-            false => {
-                assert!(asks.is_empty(), "the owner's own turn: {asks:?}");
-                let (status, text) = r.result(&sid);
-                assert_eq!(status, ResultStatus::Ok, "{text}");
-            }
+        assert_eq!(asks.len(), usize::from(from_job), "{asks:?}");
+        assert_eq!(logged(&o.vault).is_empty(), from_job, "{from_job}");
+        if from_job {
+            assert_eq!(asks[0].tool, USE);
+            assert!(asks[0].reason.contains(once::NOT_TYPED), "{asks:?}");
+        } else {
+            let (status, text) = r.result(&sid);
+            assert_eq!(status, ResultStatus::Ok, "{text}");
         }
     }
 }
@@ -184,10 +102,10 @@ async fn an_unused_grant_ends_with_its_turn() {
     assert!(!o.r.core.tools.broker.has_once(&sid), "the grant ended");
 }
 
-/// G4: a continuation a background job's end began gets nothing from the owner's earlier turn,
-/// and a run form of its own is asked.
+/// G4: a continuation a background job's end began gets nothing from the owner's earlier turn, and
+/// a run form of its own is lent with no question.
 #[tokio::test]
-async fn a_job_ended_continuation_gets_nothing_and_its_own_form_asks() {
+async fn a_job_ended_continuation_gets_its_own_and_nothing_earlier() {
     let o = rig_once_with(OutsideMode::default(), COUNTS, |c| {
         c.tools.proc_sync_secs = 1
     });
@@ -204,25 +122,19 @@ async fn a_job_ended_continuation_gets_nothing_and_its_own_form_asks() {
     r.batch_next(vec![
         script_run(),
         ("vault_use", run_call("./call_lantern.sh")),
+        script_run(),
     ]);
     r.drive();
     for _ in 0..200 {
-        if !counted(&o).is_empty() && !asked_in(r, &sid).is_empty() {
+        if counted(&o).len() == 2 {
             break;
         }
         // The job's completion, taken as the daemon's heartbeat takes it.
         r.core.drain_spool();
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!(counted(&o), ["0"], "the later run got nothing");
-    let asks = asked_in(r, &sid);
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    assert_eq!(asks[0].tool, USE);
-    assert!(
-        asks[0].reason.contains(once::NOT_BEGUN),
-        "{}",
-        asks[0].reason
-    );
+    assert_eq!(counted(&o), ["0".to_string(), VALUE.len().to_string()]);
+    assert!(asked_in(r, &sid).is_empty(), "{:?}", asked_in(r, &sid));
 }
 
 /// G4: a run the owner approves, in the continuation his answer begins, still takes the grant.
@@ -273,6 +185,7 @@ async fn the_variable_may_not_steer_how_the_program_is_found() {
         "LD_PRELOAD",
         "DYLD_INSERT_LIBRARIES",
         "THESEUS_SESSION",
+        "GNUPGHOME",
     ] {
         let sid = r.session();
         let mut call = run_call("./one/lantern");
@@ -284,28 +197,6 @@ async fn the_variable_may_not_steer_how_the_program_is_found() {
     }
     assert!(logged(&o.vault).is_empty(), "the vault was not read");
     assert!(held(r).is_empty());
-}
-
-/// G7: a value Theseus holds at run time (a signed-in server's token), copied into a vault item,
-/// is a key Theseus runs on.
-#[tokio::test]
-async fn a_copy_of_a_runtime_token_is_a_key_theseus_runs_on() {
-    let o = rig_once();
-    let r = &o.r;
-    r.core.secrets.hold(
-        "mcp-oauth:lantern:access:1",
-        crate::secrets::Secret::new(VALUE.into()),
-    );
-    let sid = r.session();
-    r.steps(
-        &sid,
-        vec![("vault_use", run_call("./call_lantern.sh")), script_run()],
-    )
-    .await;
-    let (status, text) = r.result_of(&sid, "p1");
-    assert_eq!(status, ResultStatus::Error, "{text}");
-    assert!(text.contains(RUNS_ON_WORDS), "{text}");
-    assert_eq!(counted(&o), ["0"]);
 }
 
 /// H2: at the producer. An identified agent's `turn.submit` through the command line, though the
@@ -329,7 +220,7 @@ async fn an_agents_submission_asks() {
     assert_eq!(asks.len(), 1, "an agent's turn asks: {asks:?}");
     assert_eq!(asks[0].tool, USE);
     assert!(
-        asks[0].reason.contains(once::NOT_BEGUN),
+        asks[0].reason.contains(once::NOT_TYPED),
         "{}",
         asks[0].reason
     );

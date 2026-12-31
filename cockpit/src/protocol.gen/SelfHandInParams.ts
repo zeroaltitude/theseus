@@ -31,6 +31,11 @@ title: string,
  */
 what: string, 
 /**
+ * What the card opens with: what changes for the owner, and why it matters to him. One or two plain sentences each, with no
+ * path, id or name from the code. Both or neither.
+ */
+what_changes?: string, why_it_matters?: string, 
+/**
  * Each guarded file it changes, in plain words.
  */
 guarded: Array<GuardedWords>, 

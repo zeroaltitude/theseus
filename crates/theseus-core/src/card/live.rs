@@ -316,13 +316,11 @@ impl Core {
             let mut job = Job {
                 run: run.to_string(),
                 now,
-                today: spend::local_day(now),
                 cfg,
                 scan: &scan,
                 clusters: &clusters,
                 target,
                 provider,
-                st: theseus_store::blocking(|| State::read(&self.store))?,
                 texts,
                 room,
                 earlier: Vec::new(),
@@ -331,7 +329,8 @@ impl Core {
                     asks,
                 }),
             };
-            out.spent_today_usd = job.st.spent_on(&job.today);
+            let st = theseus_store::blocking(|| State::read(&self.store))?;
+            out.spent_today_usd = st.spent_on(&spend::local_day(now));
             let batches: Vec<Vec<usize>> = picked
                 .chunks(super::ask::BATCH)
                 .take(MAX_CALLS)

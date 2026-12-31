@@ -175,6 +175,7 @@ fn own_work() -> Vec<(&'static str, String)> {
                 5_000_000,
                 4_100_000,
                 200_000,
+                "",
             )
         }),
         ("the end of a sweep", {
@@ -185,7 +186,19 @@ fn own_work() -> Vec<(&'static str, String)> {
                 5_000_000,
                 4_900_000,
                 200_000,
+                "",
             )
+        }),
+        ("a line passed in one step, several times over", {
+            let o = crate::rule_notice::Over {
+                what: "Today's self-improvement",
+                scope: "2026-11-03",
+                key: "[self.budget] day_usd",
+                line: 30_000_000,
+                spent: 95_000_000,
+                stop: 150_000_000,
+            };
+            crate::rule_notice::over_text(&o, 0, 3)
         }),
     ]
 }

@@ -216,7 +216,7 @@ fn planned_lines(
 }
 
 /// How many tasks ended since this machine's midnight, for the bare `tasks` that finds nothing open.
-async fn ended_today(conn: &mut Conn, now: u64) -> usize {
+async fn ended_today(conn: &mut Conn, now: u64, early: &mut Early) -> usize {
     let p = TaskListParams {
         ended: Some(true),
         since_ms: local_day_at(now, 0, 0, 0),
@@ -227,7 +227,7 @@ async fn ended_today(conn: &mut Conn, now: u64) -> usize {
         .call(
             method::TASK_LIST,
             serde_json::to_value(p).unwrap_or_default(),
-            |_, _| {},
+            |m, p| early.push((m.to_string(), p.clone())),
         )
         .await
     else {
@@ -251,6 +251,9 @@ async fn params(conn: &mut Conn, a: &TasksArgs, interactive: bool) -> Result<Val
     })?)
 }
 
+/// The notifications that came while another answer was waited for, in their order.
+type Early = Vec<(String, Value)>;
+
 /// Run `theseus tasks`.
 pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
     if !a.keep.is_empty() {
@@ -262,7 +265,7 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
     if a.graph || (json && !a.watch) {
         return cmd::tasks(conn, json, a.session).await;
     }
-    let mut early: Vec<(String, Value)> = Vec::new();
+    let mut early = Early::new();
     let p = params(conn, &a, a.watch).await?;
     let v = conn
         .call(method::WORK_WATCH, p, |m, p| {
@@ -273,7 +276,7 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
     if json {
         println!("{}", serde_json::json!({"result": v}));
     } else {
-        print_board(conn, &snap, a.session.is_none()).await;
+        print_board(conn, &snap, a.session.is_none(), &mut early).await;
     }
     if !a.watch {
         let _ = conn
@@ -298,7 +301,7 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
         if n.method == notify::EVENTS_LOST {
             // Fell behind: the snapshot again, then on.
             let p = params(conn, &a, true).await?;
-            let mut early = Vec::new();
+            let mut early = Early::new();
             let v = conn
                 .call(method::WORK_WATCH, p, |m, p| {
                     early.push((m.to_string(), p.clone()));
@@ -316,7 +319,7 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
                     "-- events were lost; the board again at position {} --",
                     snap.position
                 );
-                print_board(conn, &snap, a.session.is_none()).await;
+                print_board(conn, &snap, a.session.is_none(), &mut early).await;
             }
             follow.reset(&snap);
             for (m, p) in early {
@@ -330,7 +333,8 @@ pub async fn run(conn: &mut Conn, json: bool, a: TasksArgs) -> Result<()> {
 }
 
 /// The snapshot, drawn at the terminal's width; with `whole`, a board of everything, the drawers he keeps open under it.
-async fn print_board(conn: &mut Conn, snap: &WorkWatchResult, whole: bool) {
+/// A change that comes while a drawer is read is kept in `early`, for the watch to tell once the board is drawn.
+async fn print_board(conn: &mut Conn, snap: &WorkWatchResult, whole: bool, early: &mut Early) {
     let now = theseus_protocol::now_unix_ms();
     // What is now, by the daemon's word on each view (issue 166); the rest is a drawer away.
     let mut now_only = snap.clone();
@@ -345,13 +349,20 @@ async fn print_board(conn: &mut Conn, snap: &WorkWatchResult, whole: bool) {
     // A board with nothing on it says what ended today, so a finished task is not lost, and what is in each drawer; one
     // with something on it asks nothing more.
     if lines == ["no tasks"] {
-        lines = vec![task_history::nothing_open(ended_today(conn, now).await)];
-        lines.extend(every_task(conn).await.as_ref().and_then(drawers_line));
+        lines = vec![task_history::nothing_open(
+            ended_today(conn, now, early).await,
+        )];
+        lines.extend(
+            every_task(conn, early)
+                .await
+                .as_ref()
+                .and_then(drawers_line),
+        );
     } else if away > 0 {
         lines.push(format!("{away} in Agents: theseus tasks --show agents"));
     }
     if whole {
-        lines.extend(kept_lines(conn, now, width).await);
+        lines.extend(kept_lines(conn, now, width, early).await);
     }
     for l in lines {
         println!("{l}");
@@ -390,11 +401,14 @@ async fn keep(conn: &mut Conn, json: bool, want: &[Option<Shelf>]) -> Result<()>
 }
 
 /// The drawers he keeps open, under what is now: of each the newest few that ran, and the newest few that did not.
-async fn kept_lines(conn: &mut Conn, now: u64, width: usize) -> Vec<String> {
+async fn kept_lines(conn: &mut Conn, now: u64, width: usize, early: &mut Early) -> Vec<String> {
     use theseus_protocol::list_clear::{ListKeptParams, ListKeptResult};
     const EACH: usize = 5;
+    let p = serde_json::to_value(ListKeptParams::default()).unwrap_or_default();
     let Ok(v) = conn
-        .request(method::LIST_KEPT, ListKeptParams::default())
+        .call(method::LIST_KEPT, p, |m, p| {
+            early.push((m.to_string(), p.clone()));
+        })
         .await
     else {
         return Vec::new();
@@ -404,7 +418,7 @@ async fn kept_lines(conn: &mut Conn, now: u64, width: usize) -> Vec<String> {
     if kept.is_empty() {
         return Vec::new();
     }
-    let Some(all) = every_task(conn).await else {
+    let Some(all) = every_task(conn, early).await else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -437,8 +451,11 @@ async fn kept_lines(conn: &mut Conn, now: u64, width: usize) -> Vec<String> {
 }
 
 /// Every task and planned record, each with where it is listed.
-async fn every_task(conn: &mut Conn) -> Option<TaskListResult> {
-    let v = conn.request(method::TASK_LIST, TaskListParams::default());
+async fn every_task(conn: &mut Conn, early: &mut Early) -> Option<TaskListResult> {
+    let p = serde_json::to_value(TaskListParams::default()).ok()?;
+    let v = conn.call(method::TASK_LIST, p, |m, p| {
+        early.push((m.to_string(), p.clone()));
+    });
     serde_json::from_value(v.await.ok()?).ok()
 }
 

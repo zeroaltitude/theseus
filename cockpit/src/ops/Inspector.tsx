@@ -6,7 +6,7 @@ import { KindWord } from '@/components/KindTile'
 import { kindOfRow } from './kindof'
 import { Link } from 'react-router'
 import { Box, CircleStop, ExternalLink, Lock, MousePointerClick, OctagonX, Pause, Play } from 'lucide-react'
-import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult, TaskListResult, TaskRecord } from '@protocol'
+import type { CalendarEvent, CalendarWindow, ConfirmRequest, JobStopResult, NeedsReason, ProjectAttachmentsResult, ProjectAttachResult, ProjectListResult, TaskListResult, TaskRecord } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { Fragment, useEffect, useState } from 'react'
 import { ConfirmCard } from '@/components/ConfirmCard'
@@ -39,6 +39,8 @@ import { useRunEntry } from './useRunEntry'
 import { Horizon } from '../simple/ops/Horizon'
 import { ProjectTasks } from '../simple/ops/ProjectTasks'
 import { TaskActs } from '../plan/Acts'
+import { needOfItem, needOfRow, runOfItem, runOfRow } from './needs'
+import { NeedsWhyOf } from './NeedsWhy'
 import { Order } from '@/plan/Order'
 
 const ALL = { all: true }
@@ -49,6 +51,8 @@ export interface InspectorCx {
   records: readonly TaskRecord[]
   /** How each task of his stands, by the daemon's one answer. */
   stages?: TaskListResult['stages']
+  /** Why each thing that waits for him does, and what is suggested. */
+  needs?: TaskListResult['needs']
   rows: readonly OpsRow[]
   /** Open the model or mode menu on that session. */
   onMenu: (m: 'model' | 'mode', sid: string) => void
@@ -70,8 +74,8 @@ export type Selection =
   | { kind: 'none'; counts?: ReadonlyArray<{ b: Bucket; label: string; n: number }>; onFilter?: (b: Bucket) => void }
 
 export function Inspector({ sel, confirms, past, now, cx }: { sel: Selection; confirms: readonly ConfirmRequest[]; past: number | null; now: number; cx: InspectorCx }) {
-  if (sel.kind === 'item') return <ItemWhole i={sel.item} past={past} />
-  if (sel.kind === 'row' && bodyOf(sel.row) === 'job') return <JobWhole r={sel.row} now={now} />
+  if (sel.kind === 'item') return <ItemWhole i={sel.item} past={past} cx={cx} />
+  if (sel.kind === 'row' && bodyOf(sel.row) === 'job') return <JobWhole r={sel.row} now={now} need={past === null ? needOfRow(cx.needs ?? {}, sel.row) : undefined} />
   if (sel.kind === 'row' && bodyOf(sel.row) === 'step') return <StepWhole r={sel.row} confirms={confirms.filter((c) => c.session_id === sel.row.sessionId)} past={past} now={now} cx={cx} />
   if (sel.kind === 'row') return <RowWhole r={sel.row} confirms={confirms.filter((c) => c.session_id === sel.row.sessionId)} past={past} now={now} cx={cx} />
   if (sel.kind === 'event') return <EventDetail ev={sel.ev} cal={sel.cal} redact={sel.redact} />
@@ -100,12 +104,27 @@ function Hint({ children }: { children: React.ReactNode }) {
   return <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-[12px] text-ink-faint">{children}</div>
 }
 
-function ItemWhole({ i, past }: { i: QueueItem; past: number | null }) {
+function ItemWhole({ i, past, cx }: { i: QueueItem; past: number | null; cx: InspectorCx }) {
   return (
     <div className="p-2.5">
       <div className="mb-1 font-display text-[10.5px] font-bold uppercase tracking-[0.08em] text-gold">Needs you · {i.owner}</div>
       <div className="mb-2 text-[13px] text-ink">{i.title}</div>
-      <Answers i={i} whole note={null} onNote={() => {}} past={past} />
+      <ItemAnswers i={i} cx={cx} past={past} note={null} onNote={() => {}} />
+    </div>
+  )
+}
+
+/** Why an item waits and what is suggested, over its answers. A change to a task whose question has gone has none to give:
+ *  the task's own buttons settle it. */
+export function ItemAnswers({ i, cx, past, note, onNote }: { i: QueueItem; cx: Pick<InspectorCx, 'needs' | 'stages' | 'records'>; past: number | null; note: string | null; onNote: Parameters<typeof Answers>[0]['onNote'] }) {
+  const need = past === null ? needOfItem(cx.needs ?? {}, i) : undefined
+  const gone = need && i.proposal && !i.confirm ? i.proposal.record : undefined
+  const projects = cx.records.filter((t) => t.kind === 'project' && !isEndedRecord(t.state))
+  if (gone && !gone.session) return <TaskActs r={gone} stage={cx.stages?.[gone.id]} projects={projects} records={cx.records} need={need} />
+  return (
+    <div className="flex flex-col gap-2">
+      {need && <NeedsWhyOf need={need} of={{ run: runOfItem(i), name: i.owner }} />}
+      {!gone && <Answers i={i} whole note={note} onNote={onNote} past={past} said={need?.press?.act} />}
     </div>
   )
 }
@@ -159,6 +178,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
   const projects = cx.records.filter((t) => t.kind === 'project' && !isEndedRecord(t.state))
   const { data: under } = useRpc<ProjectAttachmentsResult>('project.attachments', { session: r.sessionId }, 0, { enabled: r.kind === 'task' && !!r.sessionId && !ended && projects.length > 0 })
   const filed = under?.conversations[0]
+  const need = past === null ? needOfRow(cx.needs ?? {}, r) : undefined
   const exe = r.kind === 'conversation' ? r.view?.id ?? r.session?.execution_id : undefined
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-row">
@@ -175,6 +195,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         })}
       </div>
       <div className={r.kind === 'conversation' ? 'font-display text-[15px] font-bold tracking-[0.02em] text-ink' : 'text-[14px] font-semibold text-ink'}>{f.title}</div>
+      {need && <NeedsWhyOf need={need} of={{ run: runOfRow(r), record: r.record?.id, version: r.record?.version, name: `“${f.title}”` }} />}
       {f.told && <Told t={f.told} by={f.startedBy} />}
       {f.told && <WholeReport r={r} />}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
@@ -198,7 +219,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         {running && exe && <ActBtn verb="stop" on={on} tone="wait" busy={busy === `${exe}:stop`} onClick={() => act('stop', `${exe}:stop`, 'execution.stop', { execution_id: exe }, 'Stop its running turn?')}><CircleStop size={11} /> s s · Stop the turn</ActBtn>}
         {running && exe && <ActBtn verb="stop_all" on={on} tone="fault" busy={busy === `${exe}:all`} onClick={() => act('stop_all', `${exe}:all`, 'execution.stop', { execution_id: exe, tasks: true }, 'Stop its turn, and cancel every task under it?')}><OctagonX size={11} /> S · Stop all</ActBtn>}
         {f.stop && <ActBtn verb="cancel" on={on} tone="fault" busy={busy === `${r.id}:cancel`} onClick={() => act('cancel', `${r.id}:cancel`, 'task.cancel', { task: r.id }, `Stop task ${f.short} (${f.title})? Its jobs stop, and it reports that it was cancelled.`)}><OctagonX size={11} /> c c · Cancel</ActBtn>}
-        {dismissOf(r) && <ActBtn verb="dismiss" on={on} tone="fault" busy={busy === `${r.id}:dismiss`} onClick={() => act('dismiss', `${r.id}:dismiss`, dismissOf(r)!.method, dismissOf(r)!.params)} title="you have seen it: it stops asking for you here, and its record stays">d · Dismiss</ActBtn>}
+        {need?.press?.act !== 'dismiss' && dismissOf(r) && <ActBtn verb="dismiss" on={on} tone="fault" busy={busy === `${r.id}:dismiss`} onClick={() => act('dismiss', `${r.id}:dismiss`, dismissOf(r)!.method, dismissOf(r)!.params)} title="you have seen it: it stops asking for you here, and its record stays">d · Dismiss</ActBtn>}
         {done && <ActBtn verb="reviewed" on={on} tone="ok" busy={busy === `${r.id}:reviewed`} onClick={() => act('reviewed', `${r.id}:reviewed`, done.method, done.params)} title="it leaves every list, here, in the terminal and on Discord; its record stays">v · Reviewed</ActBtn>}
         {r.sessionId && <ActBtn verb="join" on={on} tone="live" onClick={() => cx.onJoin(r.sessionId!)} title={ended ? 'i: write to the conversation that started it, about it' : 'i: talk to it in the Join pane'}>{r.kind === 'task' ? (ended ? 'i · Follow up' : 'i · Message it') : 'i · Join'}</ActBtn>}
         {again && <ActBtn verb="run_again" on={on} tone="live" busy={busy === `${r.id}:again`} onClick={() => act('run_again', `${r.id}:again`, 'task.start', again, `Run “${f.title}” again? A new task starts from the same brief, with a budget of its own.`)} title="a new task from the same brief">Run again…</ActBtn>}
@@ -241,6 +262,8 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
   const listed = useRpc<ProjectListResult>('project.list', ALL, 0, { enabled: !!mine && past === null }).data?.projects
   const projects = listed ?? NONE
   const life = lifeWords(r, now)
+  const need = past === null ? needOfRow(cx.needs ?? {}, r) : undefined
+  const acts = mine && past === null && <TaskActs r={mine} stage={cx.stages?.[mine.id]} projects={projects} records={cx.records} need={need} />
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-step">
       <div className="flex items-center gap-1.5">
@@ -248,9 +271,10 @@ function StepWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readon
         <span className="num text-[10.5px] text-ink-faint">{v.noun} · {v.short}</span>
       </div>
       <div className="text-[14px] font-semibold text-ink">{r.title}</div>
+      {need && acts}
       {life && <div className="num text-[11px] text-ink-faint" data-testid="inspector-life">{life}</div>}
       {v.crumbs.length > 0 && <nav aria-label="where it hangs" className="flex flex-wrap items-center gap-1 text-[11.5px] text-ink-faint">{v.crumbs.map((c, i) => <Fragment key={`${c.id ?? c.title}${i}`}>{i > 0 && <span>›</span>}{c.id ? <button type="button" onClick={() => select(c.id!)} className="text-live hover:underline">{c.title}</button> : <span>{c.title}</span>}</Fragment>)}</nav>}
-      {mine && past === null && <TaskActs r={mine} stage={cx.stages?.[mine.id]} projects={projects} records={cx.records} />}
+      {!need && acts}
       {mine && past === null && <Order r={mine} records={cx.records} className="pl-row pl-rest pl-order" />}
       {v.progress && (
         <Section title={`${v.progress.n} of ${v.progress.m} closed`}>
@@ -285,7 +309,7 @@ function Sections({ r, cx, now }: { r: OpsRow; cx: InspectorCx; now: number }) {
 }
 
 /** A job: its command, its time against its usual, its output followed live, and Stop. */
-function JobWhole({ r, now }: { r: OpsRow; now: number }) {
+function JobWhole({ r, now, need }: { r: OpsRow; now: number; need?: NeedsReason }) {
   const { on, post, act, busy: acting } = useOpsAct()
   const dismiss = dismissOf(r)
   const say = useOpsUi((x) => x.say)
@@ -309,9 +333,10 @@ function JobWhole({ r, now }: { r: OpsRow; now: number }) {
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-job">
       <div className="flex items-center gap-1.5"><StatePill state={r.state ?? 'running'} /><span className="num text-[10.5px] text-ink-faint">job · {r.id.slice(-6)}</span></div>
+      {need && <NeedsWhyOf need={need} of={{ run: r.id, name: r.title }} />}
       <Facts lines={jobFacts(r, now)} />
       {jobStoppable(r) && <div className="flex flex-wrap gap-1.5"><ActBtn verb="job_stop" on={on} tone="wait" busy={busy} onClick={stop} title="press twice to stop the job and its tree"><CircleStop size={11} /> {armed ? 'Press again to stop' : 'Stop'}</ActBtn></div>}
-      {dismiss && <div className="flex flex-wrap gap-1.5"><ActBtn verb="dismiss" on={on} tone="fault" busy={acting === `${r.id}:dismiss`} onClick={() => act('dismiss', `${r.id}:dismiss`, dismiss.method, dismiss.params)} title="you have seen it: it stops asking for you here, and its record stays">d · Dismiss</ActBtn></div>}
+      {dismiss && need?.press?.act !== 'dismiss' && <div className="flex flex-wrap gap-1.5"><ActBtn verb="dismiss" on={on} tone="fault" busy={acting === `${r.id}:dismiss`} onClick={() => act('dismiss', `${r.id}:dismiss`, dismiss.method, dismiss.params)} title="you have seen it: it stops asking for you here, and its record stays">d · Dismiss</ActBtn></div>}
       <Section title="Output"><Live sessionId={r.sessionId} jobId={r.id} /></Section>
       {r.sessionId && <Link to={`/session/${r.sessionId}`} className="text-[11.5px] text-live hover:underline">its session’s deck</Link>}
     </div>

@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use theseus_kernel::{ExecState, Execution, Wake};
 use theseus_protocol::help::Help;
+use theseus_protocol::needs_reason::{NeedsAct, YOU_STOPPED};
 use theseus_protocol::stage::{RunAt, Stage, StageFacts, StageOffer, TaskStage, ToDo, Waits, Why};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
@@ -358,6 +359,20 @@ impl Reads<'_> {
         })
     }
 
+    /// Whether it is on record that the owner cancelled the run in `session`, at a surface that is his alone. A run whose
+    /// record is gone, and one that Theseus or a surface of others ended, was only stopped.
+    fn he_stopped(&self, session: Option<&str>, tree: &Tree<'_>) -> bool {
+        let run = session.and_then(|s| tree.by.get(graph::of_session(s).as_str()).copied());
+        let by = run.and_then(|r| self.exec_of(r)).and_then(|e| {
+            let cancelled = e.state == ExecState::Cancelled;
+            e.ended_reason.filter(|_| cancelled)
+        });
+        matches!(
+            by.as_deref().and_then(|r| r.strip_prefix("cancelled by ")),
+            Some("the CLI" | "the web UI")
+        )
+    }
+
     /// As a surface shows it: with the run it is about.
     pub fn view(&self, tree: &Tree<'_>, t: &TaskRecord) -> TaskStage {
         let doing = (self.doing)(&t.id);
@@ -393,6 +408,30 @@ impl Reads<'_> {
         if matches!(why, Why::DeadWait(..)) {
             let whose = (self.turn(tree, t)).map_or(ToDo::of(&t.owner), |_| ToDo::Theseus);
             v.without = self.waits(tree, t, whose).map(|(_, id)| id);
+        }
+        let cuts = crate::scrub::Cuts::live();
+        v.reason = (why.reason(&t.title, &|w| cuts.mask(w).text().to_string())).map(|r| {
+            // Only a button that is there is suggested, and one look at a time.
+            match r.press.as_ref().map(|p| p.act) {
+                Some(NeedsAct::Look) if help.looks.is_some() => r.suggesting(
+                    "Theseus is looking into it now. Wait for what it finds, then say whose it is.",
+                    None,
+                ),
+                Some(NeedsAct::Look) if help.found => r.suggesting(
+                    "Read what Theseus found. If the work is wanted, have Theseus do it.",
+                    v.offers
+                        .contains(&StageOffer::Start)
+                        .then_some(NeedsAct::Start),
+                ),
+                Some(_) if v.offers.is_empty() => r.suggesting(
+                    "Another run works on it now. Answer or stop that run where it is shown.",
+                    None,
+                ),
+                _ => r,
+            }
+        });
+        if why == Why::Stopped && self.he_stopped(v.run.as_deref(), tree) {
+            v.reason = v.reason.map(|r| r.because(YOU_STOPPED));
         }
         v
     }

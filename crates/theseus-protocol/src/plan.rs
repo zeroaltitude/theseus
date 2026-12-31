@@ -82,6 +82,16 @@ pub enum OpenGoes {
     Drop,
 }
 
+/// How an item of the self loop's own list is settled (`PlanAct::OwnSettle`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum OwnEnd {
+    Done,
+    /// Won't do.
+    Drop,
+}
+
 /// One act. A task or a project is named by its id or the end of it, and a project by its title too.
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -146,6 +156,18 @@ pub enum PlanAct {
         /// With whatever is open under them now. Without it an open part refuses the act and is named.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         with_parts: bool,
+    },
+    /// Done or Won't do on one item of the self loop's own list, which no other act of the plan touches. It has no Undo.
+    OwnSettle {
+        id: String,
+        how: OwnEnd,
+        /// The version that the page showed him; without it, it is refused.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(test, ts(optional))]
+        version: Option<u64>,
+        /// The page said, before the press, that there is no Undo; without that, it is refused.
+        #[serde(default)]
+        no_undo_shown: bool,
     },
     Reopen {
         ids: Vec<String>,

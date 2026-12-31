@@ -39,9 +39,10 @@ pub(crate) fn by(who: &Answerer, job: bool) -> Option<Started> {
             Some(crate::peer_proc::JOB.into()),
         ));
     }
+    let watch = (who.label == MAIL_WATCH).then(|| MAIL_WATCH.to_string());
     match (&who.agent, who.surface) {
         (Some(name), _) => Some(Started::new(StartedBy::Agent, Some(name.clone()))),
-        (None, Surface::Cli | Surface::Web) => Some(Started::new(StartedBy::Owner, None)),
+        (None, Surface::Cli | Surface::Web) => Some(Started::new(StartedBy::Owner, watch)),
         _ => None,
     }
 }
@@ -138,6 +139,17 @@ pub(crate) fn of<'a>(known: impl Into<Known<'a>>, e: &Execution) -> Option<Start
         at = (x.parent.as_deref()).and_then(|id| k.kernel.execution(id).ok().flatten());
     }
     Some(Started { others, ..mine })
+}
+
+/// Who a mail watch's task is started as, and the name its record keeps. The task is the owner's to see, by the watch; its
+/// brief is what the call that set the watch said, which a model may have worded.
+pub(crate) const MAIL_WATCH: &str = "mail watch";
+
+/// The record of `session`'s opening says the owner started it himself: never a conversation's model, nor an agent, nor a
+/// mail watch ([`MAIL_WATCH`]).
+pub(crate) fn by_owner(store: &Store, session: &str) -> bool {
+    matches!(store.get_meta::<Started>(&key(session)),
+        Ok(Some(s)) if s.by == StartedBy::Owner && s.name.is_none())
 }
 
 fn has_written(store: &Store, session: &str) -> bool {

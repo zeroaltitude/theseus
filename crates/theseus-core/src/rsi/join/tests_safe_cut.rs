@@ -39,6 +39,7 @@ fn a_judging_prompt_cut_at_its_diff_cap_holds_a_value_whole_or_not_at_all() {
     let between = DIFF_CHARS - 10 - first.chars().count();
     let diff = format!("{first}{}", straddling(between, 'y'));
     let ask = Ask {
+        lines: None,
         branch: "self/20261014-trim".into(),
         head: "abc".into(),
         item: "trim".into(),

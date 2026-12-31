@@ -324,6 +324,9 @@ pub fn rebuild_lines(r: &ExchangeRebuildResult) -> String {
     s
 }
 
+/// More left today than any stop leaves: `[kernel] spend_limit_hard_multiple` is 0.
+const NO_STOP_USD: f64 = 1e9;
+
 /// A ladder build in one line, and why it stopped when it did.
 pub fn ladder_lines(r: &ExchangeLadderResult) -> String {
     let (lines, folds) = match r.dry_run {
@@ -338,7 +341,14 @@ pub fn ladder_lines(r: &ExchangeLadderResult) -> String {
     if let Some(why) = &r.stopped {
         s.push_str(&format!("; stopped: {why}"));
     }
-    s.push_str(&format!("; ${:.2} left of today's line", r.day_left_usd));
+    // With no hard stop there is no figure to say.
+    match r.day_left_usd < NO_STOP_USD {
+        true => s.push_str(&format!(
+            "; ${:.2} left today before the summaries stop",
+            r.day_left_usd
+        )),
+        false => s.push_str("; nothing stops the summaries today"),
+    }
     if r.needs_over_day_line {
         s.push_str("; finishing would pass it: run again with --cap-usd N --over-day-line");
     }

@@ -36,6 +36,9 @@ impl std::fmt::Display for BadItem {
 
 impl std::error::Error for BadItem {}
 
+/// An item that is not as he saw it.
+const CHANGED: &str = "It changed since you looked. Nothing changed: look again.";
+
 /// `id`, just filed, ranked as the order now has it, so it shows ready at once, exactly as a retry does: its rank. Nothing is
 /// trimmed here: the night's own `Work::rank` is what holds the backlog to `backlog_max_open`.
 fn placed_now(w: &mut Work, id: &str, by: &str) -> u32 {
@@ -220,6 +223,37 @@ impl Core {
             changed: true,
             set_aside: false,
         })
+    }
+
+    /// His Done or Won't do on one item of the loop's list, as he saw it at `version`. A Won't do on what the loop mined
+    /// remembers the cause, so that it is not filed again; a Done closes this one alone. The caller has judged the act
+    /// (`PlanAct::OwnSettle`).
+    pub(crate) fn self_settle(
+        &self,
+        id: &str,
+        version: u64,
+        by: &str,
+        how: theseus_protocol::plan::OwnEnd,
+    ) -> Result<TaskRecord> {
+        use theseus_protocol::plan::OwnEnd;
+        let _one = (self.rsi.backlog.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut w = self.backlog_work()?;
+        let same = w.tasks.get(id).is_some_and(|t| t.version == version);
+        let mined = (w.st.items.get(id)).map(|m| !super::filed::is_person(&m.cause));
+        let Some(mined) = mined.filter(|_| same) else {
+            return Err(BadItem(CHANGED.into()).into());
+        };
+        if crate::rsi::owner_work::attempting(id) {
+            let busy = "Something works on it right now. Say it again when that has ended.";
+            return Err(BadItem(busy.into()).into());
+        }
+        match how {
+            OwnEnd::Drop => w.drop_item(id, by, "dropped by the owner's word", mined),
+            OwnEnd::Done => w.clear_item(id, by, "closed as done by the owner's word"),
+        }
+        self.backlog_write(&mut w)?;
+        self.rsi.pipeline.kick();
+        Ok(w.tasks[id].clone())
     }
 
     /// The owner's veto drops the item its change was built for, and the
@@ -412,6 +446,19 @@ impl Core {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut w = self.backlog_work()?;
         let id = Self::backlog_item(&w, &p.item)?;
+        // First of all: what is held at a join and what failed have a retry of their own, which he did not ask for.
+        if p.bring_back {
+            let t = &w.tasks[&id];
+            if !aside::is_set_aside(t) {
+                return Err(BadItem(
+                    "This is not set aside any more, so there is nothing to bring back. Nothing changed.".into(),
+                )
+                .into());
+            }
+            if p.version != Some(t.version) {
+                return Err(BadItem(CHANGED.into()).into());
+            }
+        }
         match queues::join_held(&self.store, &w.tasks[&id])? {
             queues::Held::Yes { branch, head } => {
                 return self.self_recheck(&w, &id, &branch, &head, who);

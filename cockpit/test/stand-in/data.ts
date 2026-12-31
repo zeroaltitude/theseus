@@ -1,6 +1,7 @@
 // A made-up Theseus to look at (GitHub issue 158): invented projects, tasks, a panel and conversations, in the wire
 // types' own shapes, all at times relative to `now`. Nothing here is from anyone's store. `server.ts` answers with it.
-import type { Habit, PanelPart, PlanChange, PlanMore, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
+import { readFileSync } from 'node:fs'
+import type { ConfirmRequest, Habit, NeedsReason, PanelPart, PlanChange, PlanMore, PlanLine, ProjectInfo, ProjectShowResult, SessionInfo, Shelf, StartedBy, TaskCard, Stage, TaskInfo, TaskStage, TaskKind, TaskRecord, TaskState, WorkView } from '../../src/protocol.gen/index.ts'
 import { stagesOf } from './plans.ts'
 import { shelved } from '../shelve.ts'
 
@@ -8,7 +9,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** the questions that wait */ confirms?: ConfirmRequest[]; /** why each thing that waits for him does (`task.list`'s `needs`) */ needs: Record<string, NeedsReason>; /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -28,6 +29,7 @@ export class World {
   more: Record<string, PlanMore> = {}
   takes: Record<string, ProjectInfo['takes']> = {}
   habits: Habit[] = []
+  needs: Record<string, NeedsReason> = {}
   changes: PlanChange[] = []
   /** What the daemon would say of a task that this world's own rule does not know. */
   says: Record<string, Pick<TaskStage, 'line'> & Partial<TaskStage>> = {}
@@ -92,7 +94,7 @@ export class World {
   changed(key: string, lines: PlanLine[], ago: number) { this.changes.push({ id: `und_${key}`, by: 'Theseus', lines, acts: lines.length, session: 'ses_talk1', at_ms: this.now - ago, told: false }) }
 
   done(): Made {
-    const out: Made = { ...this.read(), order: this.order, more: this.more, takes: this.takes, habits: this.habits, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next; out.late = r.late } }
+    const out: Made = { ...this.read(), needs: this.needs, order: this.order, more: this.more, takes: this.takes, habits: this.habits, changes: this.changes, again: () => { const r = this.read(); out.projects = r.projects; out.shows = r.shows; out.shelves = r.shelves; out.stages = r.stages; out.next = r.next; out.late = r.late } }
     return out
   }
 
@@ -106,7 +108,7 @@ export class World {
     return open.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : (rank(a) - rank(b) || 0) || (at(a) === 'tsk_inbox' ? b.created_at_ms - a.created_at_ms : 0))).map((r) => r.id)
   }
 
-  private read(): Omit<Made, 'changes' | 'again' | 'order' | 'more' | 'takes' | 'habits'> {
+  private read(): Omit<Made, 'changes' | 'needs' | 'again' | 'order' | 'more' | 'takes' | 'habits'> {
     const projects: ProjectInfo[] = []
     const next = this.next()
     const shows: Record<string, ProjectShowResult> = {}
@@ -165,6 +167,29 @@ export function oneOfEach(w: World): void {
   w.record('invoice', 'Pay the chandler', { parent: box, owner: 'owner', old: 2 * DAY, due: at(0, 15) })
   w.record('chandler', 'Ask three chandlers what they charge for rope', { parent: box, owner: 'theseus', old: 1 * DAY, due: at(0, 14) })
   w.more = { tsk_milk: { priority: 'later' }, tsk_invoice: { priority: 'first' }, tsk_paint: { start_at_ms: at(3, 9) } }
+}
+
+/** The rows of Dec 28, and one of each other kind that waits for him, with the words the daemon's own rules give them
+ *  (`fixtures/needs.json`, held to those rules by `needs_reason`'s tests). */
+export const NEEDS = JSON.parse(readFileSync(new URL('../fixtures/needs.json', import.meta.url), 'utf8')) as Record<string, NeedsReason>
+export function whyEach(w: World): void {
+  const flaky = 'Flaky test: theseusd::serve::tests::a_slow_reader_is_let_go'
+  const waits = (key: string, title: string, need: string, self: boolean) => {
+    const id = w.record(key, title, self ? { self: true, state: 'waiting_human', owner: 'agent', old: 6 * DAY, touched: 5 * DAY } : { parent: 'tsk_inbox', owner: 'agent', old: 3 * DAY, touched: 3 * DAY })
+    w.needs[id] = NEEDS[need]
+    if (need.startsWith('root_')) w.records.find((r) => r.id === id)!.evidence = [{ identity: 'at-root:https://example.com/harbour/pull/4', at_ms: w.now - 5 * DAY, by: 'self-backlog', note: 'made up' }]
+  }
+  waits('park1', flaky, 'root_has_it', true)
+  waits('park2', 'Flaky test: theseus_core::outbox::tests::it_sends_once', 'root_offered', true)
+  waits('park3', 'A wake is lost when the clock steps back', 'root_declined', true)
+  waits('park4', 'Mint a tool: read, then search', 'mint', true)
+  waits('todo1', 'Tar the moorings', 'unsaid', false)
+  waits('todo2', 'Book the slip for the spring', 'unsaid', false)
+  waits('todo3', flaky, 'unsaid_flaky', false)
+  w.task('fell', 'Redraw the harbour chart', { state: 'failed', cost: 0.4, ago: 2 * HOUR, by: 'theseus', ended: 'the drawings have no known size' })
+  const v = w.views.find((x) => x.id === 'exe_fell')!
+  v.attention = { ...v.attention, level: 'needs_you', label: 'failed' }
+  w.needs.exe_fell = NEEDS.failed
 }
 
 /** The world the pictures show; `more` adds to it before it is closed. */

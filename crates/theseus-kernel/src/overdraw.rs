@@ -26,14 +26,16 @@
 
 use crate::kernel::{Kernel, KernelError};
 use crate::types::*;
+use theseus_store::kinds;
 
 impl Kernel {
     /// Whether `e`'s spend limit notifies instead of asking: the config says
     /// so, and its limit is the config's, or it is a task and what it hangs
     /// from at the top has such a limit or is a routine (theseus-pvm5c): a run
-    /// nobody is awake for never waits on a question. The routine's month is
-    /// held where the run is carved from it (`routines.rs`), and a run still
-    /// stops at the hard multiple.
+    /// nobody is awake for never waits on a question. A run still stops at the
+    /// hard multiple of its own limit, and at the routine's month's stop, which
+    /// holds where a run is carved (`routines.rs`) and at each of its calls
+    /// ([`Self::hard_stop`]).
     pub fn overdraws(&self, e: &Execution) -> bool {
         if !self.config().spend_limit_notify {
             return false;
@@ -63,7 +65,19 @@ impl Kernel {
                 _ => return false,
             }
         }
-        !top.budget.pinned || top.is_routine()
+        !top.budget.pinned || self.is_routine(&top)
+    }
+
+    /// Whether `e` is a routine's execution. The run its series ends with has
+    /// no wake after it, so the routine's record says it then: that run spends
+    /// as the ones before it did. One keyed read, for a pinned limit alone.
+    pub fn is_routine(&self, e: &Execution) -> bool {
+        e.is_routine()
+            || (e.budget.pinned && {
+                let key = format!("{}{}", theseus_protocol::routines::KEY_PREFIX, e.session_id);
+                let kept = self.store().latest_by_key(kinds::META, &key);
+                kept.is_ok_and(|r| r.is_some())
+            })
     }
 
     /// Whether a reservation for `tool` may pass `e`'s limit: a provider
@@ -85,6 +99,11 @@ impl Kernel {
     /// execution counts: its own calls, and those of every task below it. What
     /// a task's carve holds is not a call in flight: it is spend as the task
     /// spends it, so a big carve does not stop the parent's own calls.
+    ///
+    /// **A routine's month is held the same way**, though its limit is pinned:
+    /// a run may spend past its carve, so the carve alone does not keep the
+    /// month under its stop. What may still be owed of the month counts too
+    /// ([`Self::month_owed`]), as it does where a run is carved.
     pub fn hard_stop(&self, e: &Execution, tool: &str, need: Micros) -> Result<(), KernelError> {
         let multiple = self.config().spend_hard_multiple;
         if multiple == 0 || tool != PROVIDER_TOOL {
@@ -95,12 +114,15 @@ impl Kernel {
             self.past_multiple(e, held, need, multiple)?;
         }
         let mut seen = std::collections::HashSet::from([e.id.clone()]);
-        let mut at = e.parent.clone();
-        while let Some(id) = at.filter(|id| seen.insert(id.clone())) {
+        let mut below = e.clone();
+        while let Some(id) = below.parent.clone().filter(|id| seen.insert(id.clone())) {
             let Some(above) = self.execution(&id).ok().flatten() else {
                 break;
             };
-            if above.budget.limit_micros > 0 && self.overdraws(&above) {
+            if self.config().spend_limit_notify && self.is_routine(&above) {
+                let owed = self.month_owed(&above, &below);
+                self.past_multiple(&above, owed, need, multiple)?;
+            } else if above.budget.limit_micros > 0 && self.overdraws(&above) {
                 let below = self.in_flight_below(&above, &e.id);
                 let own = calls_held(&above.budget);
                 self.past_multiple(
@@ -110,9 +132,23 @@ impl Kernel {
                     multiple,
                 )?;
             }
-            at = above.parent;
+            below = above;
         }
         Ok(())
+    }
+
+    /// What `routine`'s month may still owe beside what it has spent, while its
+    /// `run` goes: the calls the run and the tasks below it have out, those cut
+    /// short that may have cost, and what earlier runs left held. The run's
+    /// carve is no part of it: it is spent as the run spends it. Reads the
+    /// run's own tasks, never the runs before it.
+    fn month_owed(&self, routine: &Execution, run: &Execution) -> Micros {
+        let b = &routine.budget;
+        let carve = (b.reservations.get(&crate::tasks::carve_key(&run.id))).copied();
+        b.reserved_micros
+            .saturating_sub(carve.unwrap_or(0))
+            .saturating_add(b.held_unknown_micros)
+            .saturating_add(self.owed(run).total())
     }
 
     /// What calls in flight hold of `e` and of every task below it, and apart from that what calls cut short there may have

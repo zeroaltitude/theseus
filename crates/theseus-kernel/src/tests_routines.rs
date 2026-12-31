@@ -10,7 +10,7 @@ use jiff::tz::TimeZone;
 
 use crate::kernel::*;
 use crate::repeat::{Every, Repeat};
-use crate::routines::{RoutineDue, RoutinePlan, RunPlan};
+use crate::routines::{Reschedule, RoutineDue, RoutinePlan, RunPlan};
 use crate::tests::*;
 use crate::types::*;
 use crate::wake_kinds::{NewWake, Purpose, TaskRun, WakeRun};
@@ -538,4 +538,154 @@ fn a_skip_is_refused_for_a_held_series_a_one_shot_and_the_last_occurrence() {
         .unwrap_err();
     assert!(format!("{err:#}").contains("last"), "{err:#}");
     assert_eq!(w.kernel.store().last_position(), at);
+}
+
+/// A routine's month stops its runs at the hard multiple of it where a limit notifies, and at the month where it asks.
+#[test]
+fn a_months_runs_are_carved_to_the_stop_and_not_to_the_month() {
+    for (notify, times, most) in [(true, 3, 30), (true, 0, 40), (false, 3, 10)] {
+        let w = world_with(KernelConfig {
+            spend_limit_notify: notify,
+            spend_hard_multiple: times,
+            ..cfg()
+        });
+        let (e, wake) = routine(&w);
+        let mut ran = 0;
+        while ran < 40 {
+            let carved = w.kernel.run_routine_now(&e.id, &wake, |_, due| {
+                assert!(due.available_micros <= due.available_after_reset_micros);
+                Ok(run(false))
+            });
+            if carved.is_err() {
+                break;
+            }
+            ran += 1;
+        }
+        assert_eq!(ran, most, "notify {notify}, {times} times");
+    }
+}
+
+/// Runs spend all they may, past their carve, until the month stops them: the month ends at its stop and never past it,
+/// whichever run it was, a task of its own and a call cut short included.
+#[test]
+fn a_months_spend_never_passes_its_stop_through_its_last_run() {
+    let stop = 3 * MONTH;
+    for (cut_short, helped) in [(false, false), (true, false), (false, true)] {
+        let w = world_with(KernelConfig {
+            spend_limit_notify: true,
+            spend_hard_multiple: 3,
+            task_depth_limit: 3,
+            ..cfg()
+        });
+        let (e, wake) = routine(&w);
+        let call = |g: &TurnGuard, need: Micros| {
+            let p = proposal(PROVIDER_TOOL);
+            let keep = RetryClass::SafeToRepeat;
+            (w.kernel).plan_and_dispatch(g, &p, keep, None, need, |_| Ok(vec![]))
+        };
+        let settle = |a: Action, outcome: Outcome, cost: Option<Micros>| {
+            let c = completion(&a.correlation_id, outcome, cost);
+            w.kernel.accept_completion(&c).unwrap();
+        };
+        let done = |g: TurnGuard| {
+            let reason = "done".into();
+            w.kernel.end_turn(g, TurnEnd::Complete { reason }).unwrap();
+        };
+        let mut unknown = 0;
+        for n in 0.. {
+            assert!(n < 40, "the month never stopped");
+            // As the core opens one: whole, or not at all.
+            let fired = w.kernel.run_routine_now(&e.id, &wake, |_, due| {
+                anyhow::ensure!(due.available_micros >= RUN, "the month is spent");
+                Ok(run(false))
+            });
+            let Ok(fired) = fired else { break };
+            let run = w.kernel.admit(&fired.task.unwrap().id).unwrap();
+            if cut_short && n == 1 {
+                let a = call(&run, 40_000).unwrap();
+                w.kernel.mark_unknown(&a.correlation_id, "lost").unwrap();
+                unknown = 40_000;
+            }
+            let helper = helped.then(|| {
+                let id = new_id("act");
+                let t = w
+                    .kernel
+                    .open_task(&run, &id, RUN, None, false, |_| Ok(vec![]));
+                w.kernel.admit(&t.unwrap().task.id).unwrap()
+            });
+            let by = helper.as_ref().unwrap_or(&run);
+            // Off a run's round figure, so that the last one opens with just its carve left.
+            if n == 0 {
+                let a = call(by, 200_000).unwrap();
+                settle(a, Outcome::Succeeded, Some(200_000));
+                helper.into_iter().for_each(&done);
+                done(run);
+                continue;
+            }
+            while let Ok(a) = call(by, 70_000) {
+                settle(a, Outcome::Succeeded, Some(70_000));
+            }
+            // The smallest call is held to it too, and one that is out counts.
+            while let Ok(a) = call(by, 20_000) {
+                let other = call(by, 20_000);
+                settle(a, Outcome::Succeeded, Some(20_000));
+                if let Ok(b) = other {
+                    settle(b, Outcome::Succeeded, Some(20_000));
+                }
+            }
+            let spent = exec(&w, &e.id).budget.spent_micros;
+            assert!(spent + unknown <= stop, "run {n} took the month to {spent}");
+            if let Some(h) = helper {
+                done(h);
+            }
+            done(run);
+        }
+        let spent = exec(&w, &e.id).budget.spent_micros;
+        assert!(spent + unknown > stop - RUN, "stopped early, at {spent}");
+    }
+}
+
+/// The last run of a series that a time ends spends as every run before it: it goes past its own figure where a limit
+/// notifies, to its stop, and is asked about only where a limit asks.
+#[test]
+fn the_last_run_of_a_series_goes_past_its_line_too() {
+    for (notify, times, past) in [(true, 5, true), (true, 0, true), (false, 5, false)] {
+        let w = world_with(KernelConfig {
+            spend_limit_notify: notify,
+            spend_hard_multiple: times,
+            ..cfg()
+        });
+        let (e, wake) = routine(&w);
+        // The core's record of it, which stays when the series ends.
+        let key = format!("{}{}", theseus_protocol::routines::KEY_PREFIX, e.session_id);
+        let spec = serde_json::json!({"session_id": e.session_id});
+        let kept =
+            theseus_store::NewRecord::json(theseus_store::kinds::META, Some(&key), &spec).unwrap();
+        w.kernel.store().append(&[kept]).unwrap();
+        let until_ms = Some(e.wakes[0].due_at_ms);
+        let mut repeat = e.wakes[0].repeat.clone().unwrap();
+        repeat.until_ms = until_ms;
+        let last = Reschedule {
+            schedule: Some((e.wakes[0].due_at_ms, repeat)),
+            ..Default::default()
+        };
+        (w.kernel
+            .reschedule_routine(&e.id, &wake, last, "the CLI", vec![]))
+        .unwrap();
+        w.clock.advance(MIN);
+        let fired = fire(&w, &e.id, |_| run(false));
+        assert!(exec(&w, &e.id).wakes.is_empty(), "the series has ended");
+        let task = w.kernel.admit(&fired[0].task.as_ref().unwrap().id).unwrap();
+        let call = |need| {
+            let p = proposal(PROVIDER_TOOL);
+            let keep = RetryClass::SafeToRepeat;
+            (w.kernel).plan_and_dispatch(&task, &p, keep, None, need, |_| Ok(vec![]))
+        };
+        assert_eq!(
+            call(RUN * 2).is_ok(),
+            past,
+            "notify {notify}, {times} times"
+        );
+        assert_eq!(call(RUN * 9).is_ok(), notify && times == 0, "{times} times");
+    }
 }

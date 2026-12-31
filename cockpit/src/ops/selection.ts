@@ -66,7 +66,7 @@ export const bulkApprovable = (i: QueueItem): boolean => i.kind === 'approval' &
 /** Its floor approvals and its settings questions: the review sheet lists them as asking one by one. */
 export const floorApproval = (i: QueueItem): boolean => i.kind === 'approval' && (i.confirm?.floor === true || settingsQuestion(i.confirm))
 
-const declinable = (i: QueueItem): boolean => (i.kind === 'approval' || i.kind === 'budget' || i.kind === 'change') && !!i.confirm && i.confirm.may_answer !== false
+const declinable = (i: QueueItem): boolean => (i.kind === 'approval' || i.kind === 'budget' || i.kind === 'change') && !!i.confirm && i.confirm.may_answer !== false && answerOf(i, { verb: 'decline' }) !== null
 
 const living = (r: OpsRow) => alive(r) && !(r.view && isEndedState(r.view.state))
 

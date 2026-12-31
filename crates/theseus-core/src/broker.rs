@@ -109,6 +109,9 @@ pub struct ForJob {
     /// The program given a secret runs git, or is git: the job's git has its
     /// hooks and its fsmonitor pinned off (`GIT_PINS`, theseus-ur1t).
     pub git_pinned: bool,
+    /// The path a run that took a one-run grant by a bare name is launched as: the file the
+    /// grant was matched to, never a second search of the PATH ([`ForJob::lay`]).
+    pub launch: Option<PathBuf>,
 }
 
 impl ForJob {
@@ -832,11 +835,23 @@ impl theseus_tools::Secrets for Bound {
 /// entry is relative to `cwd`. With `absolute_only`, only `path`'s absolute
 /// entries count. Canonical, so a link is its target.
 fn resolve(program: &str, path: Option<&str>, cwd: &Path, absolute_only: bool) -> Option<PathBuf> {
-    fn exe(p: PathBuf) -> Option<PathBuf> {
+    resolved(program, path, cwd, absolute_only).map(|(_, file)| file)
+}
+
+/// [`resolve`], with the path the file was found at before it: the one that launches it under its
+/// own name, which a program that is several by its name goes by.
+fn resolved(
+    program: &str,
+    path: Option<&str>,
+    cwd: &Path,
+    absolute_only: bool,
+) -> Option<(PathBuf, PathBuf)> {
+    fn exe(p: PathBuf) -> Option<(PathBuf, PathBuf)> {
         use std::os::unix::fs::PermissionsExt;
         let m = std::fs::metadata(&p).ok()?;
         if m.is_file() && m.permissions().mode() & 0o111 != 0 {
-            p.canonicalize().ok()
+            let file = p.canonicalize().ok()?;
+            Some((p, file))
         } else {
             None
         }
@@ -857,7 +872,7 @@ fn resolve(program: &str, path: Option<&str>, cwd: &Path, absolute_only: bool) -
 }
 
 mod once;
-pub use once::{OnceGrant, OnceRun, HANDLE as ONCE_HANDLE};
+pub use once::{GivenValue, OnceAsk, OnceGrant, OnceRun, HANDLE as ONCE_HANDLE};
 
 #[cfg(test)]
 mod tests;

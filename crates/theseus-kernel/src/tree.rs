@@ -86,7 +86,11 @@ pub struct Stat {
 /// `/proc/<pid>/stat`, read. The comm may hold spaces and parentheses, so the
 /// fields start after its last `)`.
 pub fn stat(pid: u32) -> Option<Stat> {
-    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat_in(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// [`stat`], over the file's text.
+fn stat_in(s: &str) -> Option<Stat> {
     let f: Vec<&str> = s.get(s.rfind(')')? + 1..)?.split_whitespace().collect();
     Some(Stat {
         state: f.first()?.chars().next()?,
@@ -170,6 +174,61 @@ pub fn descendants(root: u32) -> Vec<Proc> {
     out
 }
 
+/// Every process below `root`, or why a look cannot say that it saw them all: for a caller that acts on
+/// what *none* of them is. [`descendants`] passes over what it cannot read, and all that hangs below it, which is
+/// right for a stop that looks again and wrong for a proof. One that ends while it is looked at is such a gap too,
+/// since its children go to another parent meanwhile; so is a kernel without the `children` files.
+pub fn all_below(root: u32) -> Result<Vec<Proc>, String> {
+    all_below_with(root, &crate::proc_read::read)
+}
+
+/// [`all_below`], with how a `/proc/<pid>/<file>` is read: a test's stand-in for what it cannot bring about.
+fn all_below_with(
+    root: u32,
+    look: &dyn Fn(u32, &str) -> crate::proc_read::Read,
+) -> Result<Vec<Proc>, String> {
+    let bytes = |pid: u32, file: &str| match look(pid, file) {
+        crate::proc_read::Read::Bytes(b) => Ok(String::from_utf8_lossy(&b).into_owned()),
+        told => Err(format!(
+            "{file} of process {pid} could not be read: {told:?}"
+        )),
+    };
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut queue = vec![root];
+    while let Some(p) = queue.pop() {
+        let failed =
+            |e: std::io::Error| format!("the threads of process {p} could not be read: {e}");
+        let mut threads = 0;
+        let mut kids = Vec::new();
+        for t in std::fs::read_dir(format!("/proc/{p}/task")).map_err(failed)? {
+            let t = t.map_err(failed)?.file_name();
+            threads += 1;
+            for k in bytes(p, &format!("task/{}/children", t.to_string_lossy()))?.split_whitespace()
+            {
+                kids.push(
+                    k.parse::<u32>()
+                        .map_err(|e| format!("a child of process {p}: {e}"))?,
+                );
+            }
+        }
+        if p != root {
+            let s = stat_in(&bytes(p, "stat")?)
+                .ok_or_else(|| format!("stat of process {p} was cut short"))?;
+            // A zombie whose other threads run on is a process that runs.
+            if !dead(s.state) || threads > 1 {
+                out.push(Proc {
+                    pid: p,
+                    start: s.start,
+                });
+            }
+        }
+        queue.extend(kids.into_iter().filter(|k| seen.insert(*k)));
+    }
+    out.sort_unstable();
+    Ok(out)
+}
+
 /// What the caller knows of the stop's root's children once it has reaped
 /// the ones that exited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +254,26 @@ pub fn signal(p: Proc, sig: libc::c_int) -> bool {
     !matches!(reach(p, sig), Reached::Not)
 }
 
+/// `sig` to `p` through a pidfd alone, checked against its start time once it is
+/// open, for a caller that would sooner send nothing than reach another process:
+/// where the host has no pidfds, nothing is sent. The pidfd, which tells `p`'s
+/// exit ([`exited`]); none when the signal was not sent.
+pub fn signal_through_pidfd(p: Proc, sig: libc::c_int) -> Option<OwnedFd> {
+    pidfd_of(p).filter(|fd| send(fd, sig).is_ok())
+}
+
+/// A pidfd that names `p` and no other process: opened, then its start checked. It tells `p`'s exit
+/// ([`exited`]) whatever has its pid later.
+pub fn pidfd_of(p: Proc) -> Option<OwnedFd> {
+    let fd = open_pidfd(p.pid)?;
+    (stat(p.pid)?.start == p.start).then_some(fd)
+}
+
+/// `sig` to the process `pid` holds, once `same` has said, its pidfd open, that it is the one meant ([`reach`]).
+pub(crate) fn signal_if(pid: u32, sig: libc::c_int, same: impl Fn() -> bool) {
+    reach_if(pid, sig, same);
+}
+
 /// How a signal reached `p`.
 enum Reached {
     /// Through its pidfd, kept for a wait on its exit.
@@ -211,18 +290,24 @@ enum Reached {
 /// pid reused in the instant between the two could still meet: the best this
 /// host allows, where the stop would otherwise end nothing (theseus-f7tz).
 fn reach(p: Proc, sig: libc::c_int) -> Reached {
-    let same = || stat(p.pid).is_some_and(|s| s.start == p.start);
-    match open_pidfd_or(p.pid) {
+    reach_if(p.pid, sig, || {
+        stat(p.pid).is_some_and(|s| s.start == p.start)
+    })
+}
+
+/// [`reach`], by any check that `pid` still holds the process meant.
+fn reach_if(pid: u32, sig: libc::c_int, same: impl Fn() -> bool) -> Reached {
+    match open_pidfd_or(pid) {
         // Opened before this check, the descriptor names the process the
         // check reads, or one that has since exited, which a signal cannot
         // reach.
         Ok(fd) if same() => match send(&fd, sig) {
             Ok(()) => Reached::Fd(fd),
-            Err(e) if refused(&e) => by_pid(p.pid, sig),
+            Err(e) if refused(&e) => by_pid(pid, sig),
             Err(_) => Reached::Not,
         },
         Ok(_) => Reached::Not,
-        Err(e) if refused(&e) && same() => by_pid(p.pid, sig),
+        Err(e) if refused(&e) && same() => by_pid(pid, sig),
         Err(_) => Reached::Not,
     }
 }
@@ -468,7 +553,7 @@ fn stop_with(
 }
 
 /// Whether the process behind a pidfd has exited: its pidfd polls readable.
-pub(crate) fn exited(fd: &OwnedFd) -> bool {
+pub fn exited(fd: &OwnedFd) -> bool {
     use std::os::fd::AsRawFd;
     let mut p = libc::pollfd {
         fd: fd.as_raw_fd(),
@@ -560,6 +645,57 @@ mod tests {
         child.wait().unwrap();
         assert!(!descendants(std::process::id()).iter().any(|p| p.pid == pid));
         assert!(!alive(p));
+    }
+
+    /// A look for a proof says when it did not see all: a process it cannot read may have more below it, so the
+    /// whole look fails, where [`descendants`] passes over it and what hangs there. Two of those agreed, and the
+    /// signing key's look took that for proof.
+    #[test]
+    fn a_look_for_a_proof_fails_where_a_stops_look_passes_over() {
+        use crate::proc_read::{read, Read};
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "sleep 30 & wait"])
+            .spawn()
+            .unwrap();
+        let sh = child.id();
+        let until = Instant::now() + Duration::from_secs(20);
+        // `sh` reads as itself from its fork on; its `sleep` comes a moment later.
+        let below = loop {
+            match all_below(sh) {
+                Ok(b) if !b.is_empty() => break b,
+                _ => assert!(Instant::now() < until, "no sleep"),
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let kid = below[0].pid;
+        let look = |at: u32, file: &'static str, gives: fn() -> Read| {
+            all_below_with(sh, &move |p, f| match p == at && f.ends_with(file) {
+                true => gives(),
+                false => read(p, f),
+            })
+        };
+        let failed = || Read::Failed(std::io::Error::from_raw_os_error(libc::EIO));
+        let told = [
+            look(kid, "none", failed),
+            look(kid, "stat", failed),
+            look(kid, "stat", || Read::Gone),
+            look(kid, "stat", || Read::Bytes(b"1 (cut".to_vec())),
+            look(kid, "children", failed),
+            look(sh, "children", failed),
+        ];
+        for p in descendants(sh) {
+            signal(p, libc::SIGKILL);
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(told[0].as_ref().unwrap(), &below);
+        for (n, t) in told.iter().enumerate().skip(1) {
+            assert!(t.is_err(), "{n}: {t:?}");
+        }
+        assert!(
+            all_below(sh).is_err(),
+            "nothing is known of one that is gone"
+        );
     }
 
     /// theseus-g11i, reading (b): a scan can miss a live child (a `children`

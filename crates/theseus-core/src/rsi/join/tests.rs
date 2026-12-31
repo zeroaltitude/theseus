@@ -120,6 +120,7 @@ impl Reviewer for Stand {
         let (profile, model) = (ask.target.profile.clone(), ask.target.model.clone());
         Box::pin(async {
             Ok(Review {
+                lines: None,
                 accept: true,
                 fix: false,
                 reasons: vec!["the stand-in accepts".into()],
@@ -189,6 +190,7 @@ impl Reviewer for Slow {
             tokio::time::sleep(Duration::from_millis(300)).await;
             self.now.fetch_sub(1, SeqCst);
             Ok(Review {
+                lines: None,
                 accept: true,
                 fix: false,
                 reasons: vec!["the slow stand-in accepts".into()],
@@ -298,6 +300,17 @@ impl Rig {
         files: &[(&str, &str)],
         builder: &str,
     ) -> (String, String) {
+        self.seed_saying(name, files, builder, None)
+    }
+
+    /// [`Self::seed`], whose builder wrote `lines` for the owner's card.
+    pub(crate) fn seed_saying(
+        &self,
+        name: &str,
+        files: &[(&str, &str)],
+        builder: &str,
+        lines: Option<&crate::rsi::what_why::Lines>,
+    ) -> (String, String) {
         let branch = format!("self/20261014-{name}");
         let wt = self
             .f
@@ -354,6 +367,7 @@ impl Rig {
         )
         .unwrap();
         self.core.rec(Some(&s.session_id)).record(&SelfBranchBuilt {
+            lines,
             item: name,
             issue: "theseus-sail1",
             branch: &branch,
@@ -1336,6 +1350,7 @@ impl Reviewer for Strays {
         self.asks.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async {
             Ok(Review {
+                lines: None,
                 accept: true,
                 fix: false,
                 reasons: vec!["the stray accepts".into()],
@@ -1468,6 +1483,7 @@ fn legacy_row(r: &Rig, branch: &str, head: &str, verdict: &str) {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim-the-sails".into(),
             branch: branch.into(),
             head: head.into(),
@@ -1566,6 +1582,7 @@ async fn an_accept_that_says_what_was_asked_is_trusted() {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: "trim-the-sails".into(),
             branch,
             head,

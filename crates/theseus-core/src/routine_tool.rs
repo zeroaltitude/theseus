@@ -5,7 +5,7 @@
 //! every posture as a floor call does, and its card reads
 //!
 //! `Create routine "Morning digest": weekdays at 08:00 (next: Fri 08:00,
-//! Mon 08:00, Tue 08:00) · its own budget, not a system cap: up to $0.50 a run, $10 a month ·
+//! Mon 08:00, Tue 08:00) · its own budget, not a system cap: you are told past $0.50 a run or $10 a month, and it stops at $2.50 and $50 ·
 //! posts to your DM`
 //!
 //! Approved, the harness makes the routine (`routine::create`, the same
@@ -82,6 +82,8 @@ pub struct RoutineCreate {
     pub floor_ms: u64,
     /// How far ahead a start or a stop may be, as a wake's bound.
     pub max_ahead_ms: u64,
+    /// How many times its figures stop a routine (`routine::stop_times`).
+    pub stop_times: u64,
 }
 
 impl Tool for RoutineCreate {
@@ -97,8 +99,9 @@ impl Tool for RoutineCreate {
          this conversation, reporting to the owner's DM. `start` moves the first run; `stop` \
          (`after 3 runs`, or a time) ends the series, and with none it runs until paused. Each \
          run is given the whole of the last run's report, so it reports the change. It waits for \
-         the owner's yes on one card. A run may spend `budget_usd` (default $0.50), the routine \
-         `month_usd` a month (default $10); a spent month skips runs. For a condition a command \
+         the owner's yes on one card. `budget_usd` a run (default $0.50) and `month_usd` a \
+         month (default $10) are its own lines: the card says whether they stop it or tell the \
+         owner, and where it stops. For a condition a command \
          can check, with no model, use `watch`."
     }
 
@@ -171,8 +174,11 @@ impl Tool for RoutineCreate {
             &new,
             &parsed.repeat,
             &next,
-            run,
-            month,
+            crate::routine::Money {
+                run_usd: run,
+                month_usd: month,
+                times: self.stop_times,
+            },
             &self.zone,
             &bounds,
         );

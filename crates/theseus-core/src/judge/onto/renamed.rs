@@ -134,7 +134,7 @@ impl Run<'_> {
                     }
                 }
                 Asked::Over(need) => {
-                    self.stopping(need);
+                    self.heads_up(need);
                     tracing::info!(
                         need,
                         "ontology: the sweep's day cap would pass; no more renames"
@@ -218,7 +218,7 @@ impl Run<'_> {
                     self.paid(key, cost);
                 }
                 Classed::Over(need) => {
-                    self.stopping(need);
+                    self.heads_up(need);
                     tracing::info!(
                         need,
                         "ontology: the sweep's day cap would pass; no more kind classes"
@@ -269,7 +269,7 @@ impl Run<'_> {
                     }
                 }
                 Asked::Over(need) => {
-                    self.stopping(need);
+                    self.heads_up(need);
                     tracing::info!(
                         need,
                         "ontology: the sweep's day cap would pass; no more name pairs"

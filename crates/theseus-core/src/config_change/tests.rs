@@ -592,6 +592,16 @@ impl Rig {
         self.run_turn(sid).await;
     }
 
+    /// [`steps`](Self::steps), in a task's first turn: its input is the brief, as `task.create` writes it.
+    pub(super) async fn steps_of_a_task(&self, sid: &str, steps: Vec<(&str, Value)>) {
+        let says = "Light the lamp.";
+        let brief = crate::node::Node::relayed(sid, None, crate::node::Origin::Agent, "task", says);
+        self.core.store.append(&[brief.record().unwrap()]).unwrap();
+        *self.model.made.lock().unwrap() = 0;
+        *self.model.steps.lock().unwrap() = steps.into_iter().map(|(t, v)| (t.into(), v)).collect();
+        self.try_continue(sid).await.unwrap();
+    }
+
     /// The turn's own model call fails once it has read a tool's result.
     pub(super) fn the_turn_fails_after_a_result(&self) {
         self.model

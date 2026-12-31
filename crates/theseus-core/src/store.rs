@@ -190,6 +190,9 @@ pub struct Store {
     /// Whether a scope read fails (`fail_scope_reads`).
     #[cfg(test)]
     scope_fault: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether nothing written is said to be on disk (`fail_durable`).
+    #[cfg(test)]
+    durable_fault: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// One writer at a time per session record (theseus-xeo): the ids being
@@ -732,6 +735,8 @@ impl Store {
             page_omit: Default::default(),
             #[cfg(test)]
             scope_fault: Default::default(),
+            #[cfg(test)]
+            durable_fault: Default::default(),
         })
     }
 
@@ -835,6 +840,14 @@ impl Store {
     pub fn fail_scope_reads(&self, on: bool) {
         self.scope_fault
             .store(on, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Say of every record from now on that it did not reach the disk ([`Store::durable`]), as a
+    /// disk whose sync fails would.
+    #[cfg(test)]
+    pub fn fail_durable(&self) {
+        self.durable_fault
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// A turn's session write, which rides in the turn's next frame
@@ -1355,6 +1368,20 @@ impl Store {
     /// durability tender ships (theseus-mgw.12).
     pub fn synced_to(&self) -> u64 {
         self.inner.synced_to()
+    }
+
+    /// Wait until the record at `position`, which [`Store::append`] gave, is on disk, with every one
+    /// before it (`WalStore::durable`): for what may not happen while a crash could still lose the
+    /// record that tells of it. An error is that it may not be.
+    pub fn durable(&self, position: u64) -> Result<()> {
+        #[cfg(test)]
+        if self
+            .durable_fault
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            anyhow::bail!("an injected fault: the disk did not take this record");
+        }
+        self.inner.durable(position)
     }
 
     /// Append records as one atomic frame.
@@ -2092,6 +2119,7 @@ pub(crate) mod tests {
             page_window: Default::default(),
             page_omit: Default::default(),
             scope_fault: Default::default(),
+            durable_fault: Default::default(),
         }
         .for_turn("ses_t");
         small.put_meta("a", &1).unwrap();

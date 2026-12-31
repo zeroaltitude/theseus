@@ -88,7 +88,9 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
     ("heard.v1", include_str!("../packs/heard.v1.toml")),
+    // v1 stays for its stored judgments; v2 tells an addition and a redirection apart from a message about something else.
     ("task_words.v1", include_str!("../packs/task_words.v1.toml")),
+    ("task_words.v2", include_str!("../packs/task_words.v2.toml")),
     ("filing.v1", include_str!("../packs/filing.v1.toml")),
     // v2 since issue 117: `real` also says a place, a role word and a tool's printed code are not people.
     ("people.v2", include_str!("../packs/people.v2.toml")),

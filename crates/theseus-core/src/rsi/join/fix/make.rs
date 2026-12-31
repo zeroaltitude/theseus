@@ -482,6 +482,7 @@ impl Job<'_> {
                     verdict
                 ),
             )
+            .with("from", m.before.clone())
             .with("fixer", m.fixer.clone())
             .with("approver", approver.clone())
             .with("verdict", verdict)

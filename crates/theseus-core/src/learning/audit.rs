@@ -13,8 +13,10 @@
 //! - **Priced from the catalog, reserved and settled**: each request
 //!   reserves its output cap and its input estimate at the model's prices
 //!   before it is sent, and settles at what its usage cost (its reservation,
-//!   when it failed). The run stops before a request would pass `[judge]
-//!   audit_limit_usd`.
+//!   when it failed). Past `[judge] audit_limit_usd`, and at each multiple of
+//!   it, the owner is told; the run stops before a request would pass `[kernel]
+//!   spend_limit_hard_multiple` times it. Each request is kept for the day
+//!   until the run's row says it (`day_unbooked.rs`).
 //! - **Off the low thread**: the run reads and writes on its `learning`
 //!   thread at nice 19; each request is sent on the runtime and waited for
 //!   there, so no pool thread it starts takes that thread's priority
@@ -221,7 +223,7 @@ fn send_on_runtime(
 /// Why the run stops before a request that would pass the audit's limit.
 fn limit_words(need: Micros, limit: Micros, spent: Micros) -> String {
     format!(
-        "the next request would reserve {}, past [judge] audit_limit_usd ({}) with {} spent",
+        "the next request would reserve {}, past where [judge] audit_limit_usd stops ({}) with {} spent",
         crate::narrative::dollars(need),
         crate::narrative::dollars(limit),
         crate::narrative::dollars(spent)
@@ -317,6 +319,18 @@ impl Core {
         );
     }
 
+    /// An audit is past its line, and goes on: the owner is told, once a multiple.
+    fn told_audit_over(&self, id: &str, (line, stop): (Micros, Micros), held: Micros) {
+        self.outbox.notify_over(crate::rule_notice::Over {
+            what: "The check of past judgments",
+            scope: id,
+            key: "[judge] audit_limit_usd",
+            line,
+            spent: held,
+            stop,
+        });
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn audit_run(
         &self,
@@ -349,7 +363,8 @@ impl Core {
             .collect();
         let seed = p.seed.unwrap_or_else(|| seed_of(&id));
         let picked = sample(&eligible, seed, p.sample as usize);
-        let limit = usd_to_micros(self.cfg.judge.audit_limit_usd);
+        let line = usd_to_micros(self.cfg.judge.audit_limit_usd);
+        let limit = self.runner.day_stop(line);
         let mut r = JudgeAuditResult {
             id: id.clone(),
             pack: pack.name(),
@@ -358,7 +373,7 @@ impl Core {
             seed,
             eligible: eligible.len() as u32,
             sampled: picked.len() as u32,
-            limit_usd: micros_to_usd(limit),
+            limit_usd: micros_to_usd(line),
             ..Default::default()
         };
         let (mut spent, mut labels): (Micros, Vec<Labeled>) = (0, Vec::new());
@@ -373,7 +388,8 @@ impl Core {
                 self.audit_reserve(&request).unwrap_or(u64::MAX),
                 request.max_tokens,
             );
-            if spent.saturating_add(need) > limit {
+            // A request with no price fits under no stop, "never" included.
+            if need == u64::MAX || spent.saturating_add(need) > limit {
                 // A model with no price reserves everything there is: no figure to tell.
                 let could = Some(need).filter(|n| *n != u64::MAX).unwrap_or(0);
                 self.told_audit_stopped(&id, limit, spent, could);
@@ -381,10 +397,11 @@ impl Core {
                 break;
             }
             // The daemon's day ceiling (theseus-kp20) holds the call too.
-            let hold = self.runner.day_hold(need, "audit");
-            let Ok(hold) = hold.map_err(|why| r.stopped = Some(why)) else {
+            let charge = self.runner.day_charge(&id, need, "audit");
+            let Ok(charge) = charge.map_err(|why| r.stopped = Some(why)) else {
                 break;
             };
+            self.told_audit_over(&id, (line, limit), spent.saturating_add(need));
             r.asked += 1;
             // The request is one judgment's state.
             let started_ms = theseus_protocol::now_unix_ms();
@@ -392,7 +409,7 @@ impl Core {
             let cost = sent.as_ref().map_or(need, |resp| {
                 self.runner.priced(resp, &target.model, need, started_ms)
             });
-            hold.settle(cost);
+            self.runner.day_settle(charge, cost);
             // A failed request may have been billed: booked at its reservation.
             spent += cost;
             match sent {
@@ -475,7 +492,7 @@ impl Core {
         let mut rec = fact::row(&f, None, None)?;
         rec.key = Some(r.id.clone());
         records.push(rec.scoped(&scope));
-        self.store.append(&records)?;
+        self.runner.day_booked(&r.id, records)?;
         self.rec(None).announce(&f);
         Ok(())
     }

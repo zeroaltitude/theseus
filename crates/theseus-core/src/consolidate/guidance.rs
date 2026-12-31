@@ -473,14 +473,18 @@ impl Core {
                     continue;
                 }
             };
-            self.runner
-                .sweep_heads_up(SweepId::Consolidation, limit, spent, need);
-            if spent.saturating_add(need) > limit {
+            let heads_up = || {
+                let id = SweepId::Consolidation;
+                self.runner.sweep_heads_up(id, limit, spent, need);
+            };
+            let stop = self.runner.day_stop(limit);
+            if spent.saturating_add(need) > stop {
+                heads_up();
                 self.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D7,
-                        limit_usd: theseus_kernel::micros_to_usd(limit),
+                        limit_usd: theseus_kernel::micros_to_usd(stop),
                         spent_usd: theseus_kernel::micros_to_usd(spent),
                         next_usd: theseus_kernel::micros_to_usd(need),
                         scope: &crate::rule_notice::today(),
@@ -491,7 +495,7 @@ impl Core {
                     "the next guidance would reserve {}, past [memory] synth_limit_usd_per_day \
                      ({}) with {} spent today",
                     crate::narrative::dollars(need),
-                    crate::narrative::dollars(limit),
+                    crate::narrative::dollars(stop),
                     crate::narrative::dollars(spent)
                 ));
                 break;
@@ -503,6 +507,7 @@ impl Core {
                     break;
                 }
             };
+            heads_up();
             called += 1;
             let started_ms = theseus_protocol::now_unix_ms();
             let mut quiet = |_: crate::provider::Delta<'_>| {};

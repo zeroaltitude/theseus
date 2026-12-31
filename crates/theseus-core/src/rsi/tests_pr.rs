@@ -401,6 +401,66 @@ async fn a_green_attempt_reports_keeps_its_branch_here_and_closes() {
     assert!(listed.branches[0].tree.is_none());
 }
 
+/// The two lines of the owner's card: at the top of the report, in the row and in the news of it, and never in the commit,
+/// which may be public. An over-long one builds nothing.
+#[tokio::test]
+async fn a_change_with_what_and_why_opens_its_report_with_them() {
+    let r = rig(SelfMode::Act, Some("origin"));
+    bind_the_owners_dm(&r);
+    let sid = r.session("self");
+    r.open_and_edit(&sid, "sails.txt").await;
+    let with = |what: &str| {
+        let mut p = propose();
+        p["what_changes"] = json!(what);
+        p["why_it_matters"] = json!("A calm night's sleep.");
+        p
+    };
+    let said = r.turn(&sid, WIRE, with(&"sail ".repeat(60))).await;
+    assert!(
+        said.contains("Not run") && said.contains("240 characters at most"),
+        "{said}"
+    );
+    assert!(r.rows().is_empty(), "nothing was built");
+    let said = r.turn(&sid, WIRE, with("The sails trim themselves.")).await;
+    assert!(said.contains("the gate is green"), "{said}");
+    let row = r.rows()[0].clone();
+    assert_eq!(
+        row["lines"],
+        json!({"what": "The sails trim themselves.", "why": "A calm night's sleep."})
+    );
+    let text = std::fs::read_to_string(row["report"].as_str().unwrap()).unwrap();
+    let top = "\n\nWhat: The sails trim themselves.\nWhy: A calm night's sleep.\nChecked: not yet.";
+    let at = text.find(top).unwrap_or_else(|| panic!("{text}"));
+    assert!(at < text.find("- Item:").unwrap(), "{text}");
+    let posts = crate::tests_day_ceiling::posts(&r.core, "self_build");
+    let news = posts[0]["text"].as_str().unwrap();
+    assert!(
+        news.starts_with("What: The sails trim themselves.\nWhy: "),
+        "{news}"
+    );
+    let branch = row["branch"].as_str().unwrap();
+    let log = super::tests_tree::git(&r.f.place.repo, &["log", "-1", "--format=%B", branch]);
+    assert!(!log.contains("trim themselves"), "{log}");
+}
+
+/// One from a caller that knows nothing of them says so, and builds as before.
+#[tokio::test]
+async fn a_change_without_what_and_why_says_so_in_its_report() {
+    let r = rig(SelfMode::Act, Some("origin"));
+    let sid = r.session("self");
+    r.open_and_edit(&sid, "sails.txt").await;
+    let said = r.turn(&sid, WIRE, propose()).await;
+    assert!(said.contains("the gate is green"), "{said}");
+    let row = r.rows()[0].clone();
+    assert!(row.get("lines").is_none(), "{row}");
+    let text = std::fs::read_to_string(row["report"].as_str().unwrap()).unwrap();
+    let none = super::what_why::NONE;
+    assert!(
+        text.find(none).unwrap() < text.find("- Item:").unwrap(),
+        "{text}"
+    );
+}
+
 #[tokio::test]
 async fn a_red_attempt_keeps_the_tree_and_the_next_is_a_new_branch() {
     let r = rig(SelfMode::Act, Some("origin"));

@@ -90,6 +90,25 @@ pub(crate) fn pidfd(pid: u32) -> Option<OwnedFd> {
 /// passed, then empty the wake pipe: the caller looks at what woke it. A
 /// signal that interrupts the poll returns too.
 pub(crate) fn wait(pidfd: BorrowedFd<'_>, timeout: Duration) {
+    wait_on(pidfd.as_raw_fd(), timeout);
+}
+
+/// [`wait`] with no process of its own to wait for: a wrapper's linger, which any child's exit or a
+/// stop wakes through the pipe. With no pipe (it could not be made), a look every `NO_PIDFD_LOOK`.
+pub(crate) fn wait_woken(timeout: Duration) {
+    let armed = READ.load(Ordering::SeqCst) >= 0;
+    wait_on(
+        -1,
+        if armed {
+            timeout
+        } else {
+            timeout.min(NO_PIDFD_LOOK)
+        },
+    );
+}
+
+/// The poll of both: `pidfd` below zero is none.
+fn wait_on(pidfd: i32, timeout: Duration) {
     let wake = READ.load(Ordering::SeqCst);
     let poll = |fd: i32| libc::pollfd {
         fd,
@@ -98,7 +117,7 @@ pub(crate) fn wait(pidfd: BorrowedFd<'_>, timeout: Duration) {
     };
     // A descriptor below zero is not polled, and its `revents` stay 0.
     let mut fds = [
-        poll(pidfd.as_raw_fd()),
+        poll(pidfd),
         poll(wake),
         poll(crate::own_runs::wake_fd().unwrap_or(-1)),
     ];

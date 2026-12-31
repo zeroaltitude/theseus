@@ -136,6 +136,8 @@ mod tests_stats;
 mod tests_stats_contain;
 #[cfg(test)]
 mod tests_unreviewable;
+#[cfg(test)]
+mod tests_what_why;
 pub(crate) mod unreviewable;
 pub(crate) mod verify;
 pub mod words;
@@ -247,6 +249,8 @@ struct Built {
     report: Option<String>,
     cost_usd: f64,
     why: String,
+    /// What its card opens with, when its builder wrote it (`what_why`).
+    lines: Option<super::what_why::Lines>,
     session: Option<String>,
     /// The model that built it, where its row says so (a session outside the loop may change model since).
     model: Option<String>,
@@ -436,6 +440,7 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
                     report: d["report"].as_str().map(str::to_string),
                     cost_usd: d["cost_usd"].as_f64().unwrap_or(0.0),
                     why: s(d, "why"),
+                    lines: super::what_why::Lines::of(d),
                     session: r.session_id.clone(),
                     model: d["numbers"]["builder_model"].as_str().map(str::to_string),
                     at_ms: r.at_unix_ms,
@@ -558,6 +563,8 @@ struct Said {
     checked: Option<&'static str>,
     /// What it said of each test the change removes or changes.
     tests: Vec<crate::fact::rsi_join::TestSaid>,
+    /// What it said of the two lines the card opens with.
+    lines: Option<super::what_why::Said>,
     reasons: Vec<String>,
     cost_usd: f64,
 }

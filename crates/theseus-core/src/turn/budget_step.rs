@@ -64,6 +64,9 @@ impl TurnRunner {
         let Some(e) = t.tc.kernel.execution(t.tc.execution_id)? else {
             return Ok(());
         };
+        if e.parent.is_some() {
+            crate::routine::month_checked((t.tc.kernel, t.tc.store, &self.outbox), &e)?;
+        }
         if !t.tc.kernel.overdraws(&e) {
             return Ok(());
         }

@@ -180,6 +180,7 @@ impl Core {
                 t.title
             )));
         }
+        self.changed_by(&id, p.author.clone(), conn)?;
         let moved = self
             .kernel
             .snooze_wake(&execution_id, &id, due, p.fired, &by)
@@ -203,6 +204,9 @@ impl Core {
             None => None,
         };
         let (execution_id, id) = self.pending_named(&p.wake)?;
+        if until.is_some() {
+            self.changed_by(&id, p.author.clone(), conn)?;
+        }
         let moved = self
             .kernel
             .pause_wake(&execution_id, &id, until, &by)
@@ -222,6 +226,7 @@ impl Core {
     ) -> Result<WakeEditResult, RpcFailure> {
         let by = conn.actor(p.author.as_deref());
         let (execution_id, id) = self.pending_named(&p.wake)?;
+        self.changed_by(&id, p.author.clone(), conn)?;
         let moved = self
             .kernel
             .resume_wake(&execution_id, &id, &by)
@@ -262,6 +267,27 @@ impl Core {
             short: crate::task::short(&wake.id),
             wake_id: wake.id,
         })
+    }
+
+    /// Before the pending wake `id` is given another time or let go on: its turn is the doing of whoever
+    /// asks too (`exchange::cause`), so one not shown to be the owner in person is kept beside what made it.
+    fn changed_by(
+        &self,
+        id: &str,
+        author: Option<String>,
+        conn: Conn<'_>,
+    ) -> Result<(), RpcFailure> {
+        let who = conn.answerer(author, None);
+        let rule = &self.runner.place_rule;
+        if crate::places::owner_in_person_of(&who, rule, &self.cfg, "", "").is_ok() {
+            return Ok(());
+        }
+        let pending = self.kernel.pending_wakes()?;
+        if let Some((_, w)) = pending.iter().find(|(_, w)| w.id == id) {
+            let who = crate::exchange::cause::Cause::Unshown;
+            crate::exchange::cause::also(&self.store, w, who)?;
+        }
+        Ok(())
     }
 
     /// The pending wake `name` names: its execution and id.

@@ -412,6 +412,10 @@ pub struct TaskListParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub limit: Option<u32>,
+    /// Say too why each thing that waits for the owner does (`TaskListResult::needs`). The web console asks this. Those words
+    /// quote runs and records of every conversation, so no surface that shows them to a chat or a model may.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs: bool,
 }
 
 impl TaskListParams {
@@ -462,6 +466,14 @@ pub struct TaskListResult {
     /// Those of them whose day is over.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub late: Vec<String>,
+    /// Everything that waits for him: what it is, why, and what is suggested, by the id of its question, its record or its
+    /// run (its view's id).
+    ///
+    /// None where it was not asked for, or the list is not of everything (a filter, one task): an empty one says that nothing
+    /// waits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub needs: Option<std::collections::BTreeMap<String, crate::needs_reason::NeedsReason>>,
 }
 
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).

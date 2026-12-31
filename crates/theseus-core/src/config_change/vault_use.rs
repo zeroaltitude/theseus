@@ -25,7 +25,9 @@
 //! or a shared place. The design: `docs/design/vault-use.md`.
 //!
 //! **The run form** (issue 64, `once.rs`) puts the item to use for one run of one program, with
-//! no card and no settings: `run: {program, variable}` in place of `name` and `also`.
+//! no card and no settings: `run: {program, variable}` in place of `name` and `also`. It only reads,
+//! so it is never asked for: the owner is told, and a row is kept (the owner, 2026-12-30). The tasks
+//! of his own private conversation may use it too.
 //!
 //! **`http.request`** (issue 65, `request.rs`) sends one request with a vault item as its key,
 //! by the run form's wall, ask and reading.
@@ -41,8 +43,10 @@ use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub(crate) mod check;
 pub(crate) mod classify;
+pub(crate) mod loan;
 pub(crate) mod once;
 pub(crate) mod request;
+mod service;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -50,7 +54,17 @@ mod tests_once;
 #[cfg(test)]
 mod tests_once_exits;
 #[cfg(test)]
+mod tests_once_handover;
+#[cfg(test)]
+mod tests_once_loan;
+#[cfg(test)]
+mod tests_once_output;
+#[cfg(test)]
 mod tests_once_owner;
+#[cfg(test)]
+mod tests_once_read;
+#[cfg(test)]
+mod tests_once_service;
 #[cfg(test)]
 mod tests_request;
 #[cfg(test)]
@@ -64,6 +78,12 @@ pub(crate) mod used;
 pub use check::Checked;
 
 pub const USE: &str = "vault.use";
+
+/// Whether the board's `name` is a value the vault gave one run or one request, held since or read
+/// again at this start.
+pub(crate) fn lent_name(name: &str) -> bool {
+    name.starts_with(crate::broker::ONCE_HANDLE) || name.starts_with(used::HANDLE)
+}
 /// The longest a secret's name may be.
 const MAX_NAME: usize = 48;
 
@@ -197,44 +217,67 @@ fn given(to: &[String]) -> String {
 /// voice off).
 pub(crate) fn readers(cfg: &crate::Config, name: &str) -> Vec<String> {
     let mut out = given_to(cfg, name);
-    for (field, words) in default_readers(cfg) {
-        if field == name && !out.contains(&words) {
-            out.push(words);
+    for r in default_readers(cfg) {
+        if r.secret == name && !out.contains(&r.words) {
+            out.push(r.words);
         }
     }
     out
 }
 
-/// The settings that name one secret each, by default when left out of the file, with their
-/// words: what [`readers`] adds to the serialized scan.
-fn default_readers(cfg: &crate::Config) -> Vec<(String, String)> {
+/// A setting that names one secret by default.
+struct DefaultReader {
+    /// The secret's name.
+    secret: String,
+    /// The setting's path.
+    path: Vec<String>,
+    /// What it is, in words.
+    words: String,
+}
+
+/// The settings that name one secret each, by default when left out of the file: what [`readers`]
+/// adds to the serialized scan.
+fn default_readers(cfg: &crate::Config) -> Vec<DefaultReader> {
+    let one = |secret: &str, path: &[&str], words: String| DefaultReader {
+        secret: secret.into(),
+        path: path.iter().map(|p| p.to_string()).collect(),
+        words,
+    };
+    let known = |secret: &str, path: &[&str]| {
+        let p: Vec<String> = path.iter().map(|p| p.to_string()).collect();
+        one(secret, path, describe(cfg, &p))
+    };
+    let google = &cfg.google.credentials;
     let mut out = vec![
-        (
-            cfg.model.api_key_secret.clone(),
-            describe(cfg, &["model".into(), "api_key_secret".into()]),
+        known(&cfg.model.api_key_secret, &["model", "api_key_secret"]),
+        known(&cfg.github.token_secret, &["github", "token_secret"]),
+        known(&cfg.discord.token_secret, &["discord", "token_secret"]),
+        known(
+            &cfg.tools.web.search_key_secret,
+            &["tools", "web", "search_key_secret"],
         ),
-        (cfg.github.token_secret.clone(), GITHUB.into()),
-        (cfg.discord.token_secret.clone(), DISCORD.into()),
-        (cfg.tools.web.search_key_secret.clone(), WEB_SEARCH.into()),
-        (cfg.judge.key_secret.clone(), JUDGE.into()),
-        (cfg.voice.key_secret.clone(), VOICE.into()),
-        (cfg.mcp_server.key_secret.clone(), MCP_SERVER.into()),
-        (cfg.google.credentials.client.clone(), GOOGLE_CLIENT.into()),
-        (
-            cfg.google.credentials.refresh_token.clone(),
-            GOOGLE_TOKEN.into(),
+        known(&cfg.judge.key_secret, &["judge", "key_secret"]),
+        known(&cfg.voice.key_secret, &["voice", "key_secret"]),
+        known(&cfg.mcp_server.key_secret, &["mcp_server", "key_secret"]),
+        known(&google.client, &["google", "credentials", "client"]),
+        known(
+            &google.refresh_token,
+            &["google", "credentials", "refresh_token"],
         ),
     ];
     if !cfg.contribute.joins_the_root() {
-        out.push((cfg.contribute.key().into(), CONTRIBUTE.into()));
+        out.push(known(cfg.contribute.key(), &["contribute", "key"]));
     }
     for (id, a) in &cfg.aws.accounts {
-        out.push((
-            a.credentials.access_key_id.clone(),
+        let at = |key: &'static str| ["aws", "accounts", id.as_str(), "credentials", key];
+        out.push(one(
+            &a.credentials.access_key_id,
+            &at("access_key_id"),
             format!("the AWS account `{id}` (its key id)"),
         ));
-        out.push((
-            a.credentials.secret_access_key.clone(),
+        out.push(one(
+            &a.credentials.secret_access_key,
+            &at("secret_access_key"),
             format!("the AWS account `{id}` (its secret key)"),
         ));
     }
@@ -296,7 +339,7 @@ pub(crate) fn certain_readers(cfg: &crate::Config, name: &str) -> Vec<String> {
         .filter(|(p, v)| v.as_str() == Some(name) && names_one(p))
         .map(|(p, _)| describe(cfg, p));
     let by_default = default_readers(cfg).into_iter();
-    set.chain(by_default.filter(|(n, _)| n == name).map(|(_, w)| w))
+    set.chain(by_default.filter(|r| r.secret == name).map(|r| r.words))
         .collect()
 }
 
@@ -423,11 +466,12 @@ pub async fn run(
     input: &Value,
     correlation_id: &str,
 ) -> Result<(String, Value), String> {
-    if let Some(why) = super::wall::refusal_for(tc, USE) {
-        return Err(why);
-    }
+    // The run form only reads: its wall lets in the tasks of the owner's own conversation too.
     if once::is_run(input) {
         return once::run(rt, tc, input, correlation_id).await;
+    }
+    if let Some(why) = super::wall::refusal_for(tc, USE) {
+        return Err(why);
     }
     // Run again after a restart, it answers with what the first run asked.
     if let Ok(done) = super::proposed_by_call(tc, correlation_id) {
@@ -545,7 +589,9 @@ impl Tool for VaultUse {
          Theseus's PATH or a script by its path (`./call.sh`), and the environment variable it reads. The daemon \
          reads the item and gives it to the next run of that program in this turn, run by its own argv (never a \
          shell, an interpreter or `env` around it, not in the background): no card and no code, nothing written to \
-         the settings, and the owner is told. To keep a secret in the settings, give a `name` of your choosing and, \
+         the settings, and the owner is told, with your reason. A task of the owner's own conversation may do \
+         this too. To keep a secret in the settings, \
+         give a `name` of your choosing and, \
          in `also`, the settings that should read that name (a provider's `api_key_secret`, a server's \
          `auth_secret`), written as for `config.propose`: the daemon checks its account can read the item, builds \
          the reference itself, and shows the owner ONE card; nothing changes before their yes, and a pure use needs \
