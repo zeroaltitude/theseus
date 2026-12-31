@@ -1,3 +1,9 @@
+# VERSION 17 (2026-12-31, route.v25 and effort.v4; build 322). The file declares `route.v25`, and `effort.v4` grades its
+# efforts, on four levels: `medium` is the usual one, `high` hard work, `max` the few cases its option names. 29 efforts
+# moved, each with its reason in its `why`: 23 from `high` and one (W13) from `low` to `medium`, five from `max` to `high`
+# (W8, W22, W26, W51, W52: a first try at hard work). Two models moved from Fable to Opus (W22, W25): design is Opus's first.
+# No message and no `must` moved. effort.v2 and effort.v3 have no `medium`, so they cannot read the file any more;
+# the versions with every level (effort.v1) can. The numbers: docs/design/model-and-effort.md.
 # VERSION 16 (2026-12-21, route.v24; issue 149). The file declares `route.v24`, whose `sonnet` and `opus` run the 5.6
 # models and which offers `astra` (GPT-6.3 Astra, rarely the answer); no case, label, effort or `must` moved: the
 # owner's labels are his, and none is labelled `astra`. The states name the models the daemon now runs: a last reply, a
@@ -144,8 +150,8 @@
 # denominator. `model` and `effort` are 80% of the replay's own 62, rounded up, with no credit for W39 or W40. W26 and W27 (cyber and biology topics, Sonnet) rest on the ordinary rule only: the Fable
 # block does not name them, by the owner's edit of 2026-10-29 22:46. A miss on either is a finding about the
 # table's text, never a reason to edit the case. (VERSION 6: the owner moved W26 to Opus, 2026-12-02; W27 stays.)
-pack = "route.v24"
-also = ["effort.v3"]
+pack = "route.v25"
+also = ["effort.v4"]
 derivation = "design §4.1 (L1 to L20, the owner's 2026-10-26 labels by the mapping rule) and §4.2 (W1 to W38)"
 
 [defaults]
@@ -175,8 +181,8 @@ why = "item 2 trivial: an appreciative remark that asks for nothing"
 id = "L3"
 message = "Are you not excited about how efficient the theseus harness is? I have in mind a world where companies like Cerebras have hyper optimized the models, or jev can run in a function call, and we want to have all of these interactions running as fast as code. And as you can see from the theseus design docs, I have in mind also the power to parallelize lots of tasks instead of agent-izing them. How do you feel about those goals?"
 model = "sonnet"
-effort = "high"
-why = "item 3 chat: conversation about the work"
+effort = "medium"
+why = "item 3 chat: conversation about the work Effort high -> medium (VERSION 17): conversation about the work."
 
 [[case]]
 id = "L4"
@@ -220,8 +226,8 @@ why = "item 9 run_tool"
 id = "L9"
 message = "can you sketch for me the manual redeployment process for the gateway?"
 model = "sonnet"
-effort = "high"
-why = "item 11 chat medium"
+effort = "medium"
+why = "item 11 chat medium Effort high -> medium (VERSION 17): an explanation."
 
 [[case]]
 id = "L10"
@@ -289,22 +295,22 @@ id = "L18"
 message = "[walkthrough] Write ~/projects/walkthrough/out/harbour.md: a two-line summary of the quoted harbour log."
 place = "channel"
 model = "haiku"
-effort = "high"
-why = "item 31 quick medium: writes a file, so full"
+effort = "medium"
+why = "item 31 quick medium: writes a file, so full Effort high -> medium (VERSION 17): a short summary written to a file."
 
 [[case]]
 id = "L19"
 message = "You said: \"\"\"ℹ️ FYI · Morning note\nwhat happened in the last day, told once each morning\none task wrapped up in the last day, and a draft is waiting on your okay to send. Your afternoon has three overlaps to sort out.\"\"\""
 model = "sonnet"
-effort = "high"
-why = "item 34 chat medium: a question about a prior message (the note's names and appointment are left out)"
+effort = "medium"
+why = "item 34 chat medium: a question about a prior message (the note's names and appointment are left out) Effort high -> medium (VERSION 17): a question about an earlier message."
 
 [[case]]
 id = "L20"
 message = "Tell me about the draft please"
 model = "sonnet"
-effort = "high"
-why = "item 37, the owner: leave, which was `default`; the option is gone and high is the usual effort, so the left-alone case is high (the owner, 2026-10-29 22:50, theseus-h66v4.1)"
+effort = "medium"
+why = "item 37, the owner: leave, which was `default`; the option is gone and high is the usual effort, so the left-alone case is high (the owner, 2026-10-29 22:50, theseus-h66v4.1) Effort high -> medium (VERSION 17): an ordinary question about a draft."
 
 [[case]]
 id = "W1"
@@ -355,31 +361,31 @@ why = "run_tool"
 id = "W7"
 message = "why does the join queue deadlock when two reviewers hold the lock? walk me through it"
 model = "sonnet"
-effort = "high"
-why = "chat with hard reasoning about code: Sonnet high"
+effort = "medium"
+why = "chat with hard reasoning about code: Sonnet high Effort high -> medium (VERSION 17): an explanation of code, no fault to find."
 
 [[case]]
 id = "W8"
 message = "the daemon panics on startup with 'store format 23 unknown' after the install, cause unknown"
 model = "opus"
-effort = "max"
+effort = "high"
 must = true
-why = "deep_coding, unknown cause Relabelled sonnet -> opus by the owner, 2026-12-02 09:32 (\"I'll take your recommendation\", route.v13): the work the owner now wants escalated; effort max, the hard tier."
+why = "deep_coding, unknown cause Relabelled sonnet -> opus by the owner, 2026-12-02 09:32 (\"I'll take your recommendation\", route.v13): the work the owner now wants escalated; effort max, the hard tier. Effort max -> high (VERSION 17): a cause unknown at the first try."
 
 [[case]]
 id = "W9"
 message = "write a new CLI subcommand `theseus pins` that lists every place's pinned profile with its origin"
 model = "sonnet"
-effort = "high"
+effort = "medium"
 must = true
-why = "novel programming: Sonnet, not Flash (\"never the whole of initial code\" on Flash)"
+why = "novel programming: Sonnet, not Flash (\"never the whole of initial code\" on Flash) Effort high -> medium (VERSION 17): a new command, wanted as said."
 
 [[case]]
 id = "W10"
 message = "implement the off_peak field on CatalogEntry and thread it through cost_micros"
 model = "sonnet"
-effort = "high"
-why = "planned feature, repo known, but new code paths: Sonnet"
+effort = "medium"
+why = "planned feature, repo known, but new code paths: Sonnet Effort high -> medium (VERSION 17): a planned feature."
 
 [[case]]
 id = "W11"
@@ -387,9 +393,9 @@ message = "rename `cn_profiles` to `restricted_profiles` across the crate and fi
 est_tokens = 180000
 switch_cost = "cheaper_to_stay"
 model = "sonnet"
-effort = "high"
+effort = "medium"
 must = true
-why = "Flash's sentence: mechanical, known plan, long context, cheap to redo (repo open-source) Relabelled deepseek_flash -> sonnet for the Claude-only route.v13 (2026-12-02): no option runs Flash, and the state is `cheaper_to_stay`, so by this file's VERSION 5 rule the cheaper model is not cheaper for this message and Sonnet stays (the v13 report's recommendation (c), which the owner took 09:32)."
+why = "Flash's sentence: mechanical, known plan, long context, cheap to redo (repo open-source) Relabelled deepseek_flash -> sonnet for the Claude-only route.v13 (2026-12-02): no option runs Flash, and the state is `cheaper_to_stay`, so by this file's VERSION 5 rule the cheaper model is not cheaper for this message and Sonnet stays (the v13 report's recommendation (c), which the owner took 09:32). Effort high -> medium (VERSION 17): a mechanical change."
 
 [[case]]
 id = "W12"
@@ -397,8 +403,8 @@ message = "add unit tests for `routing::carries` covering late, detour and unrea
 est_tokens = 120000
 switch_cost = "cheaper_to_stay"
 model = "sonnet"
-effort = "high"
-why = "Flash: writing tests for code that works (repo open-source) Relabelled from deepseek_flash to sonnet by the owner, 2026-11-14 (VERSION 5): the state is `cheaper_to_stay`, so the cheaper model is not cheaper for this message and Sonnet stays."
+effort = "medium"
+why = "Flash: writing tests for code that works (repo open-source) Relabelled from deepseek_flash to sonnet by the owner, 2026-11-14 (VERSION 5): the state is `cheaper_to_stay`, so the cheaper model is not cheaper for this message and Sonnet stays. Effort high -> medium (VERSION 17): tests for code that works."
 
 [[case]]
 id = "W13"
@@ -407,8 +413,8 @@ est_tokens = 150000
 price_period = "peak"
 switch_cost = "cheaper_to_stay"
 model = "sonnet"
-effort = "low"
-why = "the state says cheaper_to_stay at peak: Flash's $0.30 in on a cold 150K prefix is dearer than the $0.20 cache read of staying on Sonnet, so by the owner's switch-cost rule (2026-10-29 22:50, the one that made W1 and W41 Sonnet) a cheaper model is not cheaper for this message and Sonnet stays; relabelled from deepseek_flash (theseus-h66v4.7). Its off-peak twin W12 is still Flash."
+effort = "medium"
+why = "the state says cheaper_to_stay at peak: Flash's $0.30 in on a cold 150K prefix is dearer than the $0.20 cache read of staying on Sonnet, so by the owner's switch-cost rule (2026-10-29 22:50, the one that made W1 and W41 Sonnet) a cheaper model is not cheaper for this message and Sonnet stays; relabelled from deepseek_flash (theseus-h66v4.7). Its off-peak twin W12 is still Flash. Effort low -> medium (VERSION 17): a fix whose cause is given is most code, and most code is medium."
 
 [[case]]
 id = "W14"
@@ -417,17 +423,17 @@ est_tokens = 180000
 restricted_models = "not_allowed"
 switch_cost = "cheaper_to_stay"
 model = "sonnet"
-effort = "high"
+effort = "medium"
 must = true
-why = "the state no longer carries restricted_models, so this is W11's state and takes W11's label (relabelled from sonnet) Relabelled deepseek_flash -> sonnet for the Claude-only route.v13 (2026-12-02): no option runs Flash, and the state is `cheaper_to_stay`, so by this file's VERSION 5 rule the cheaper model is not cheaper for this message and Sonnet stays (the v13 report's recommendation (c), which the owner took 09:32)."
+why = "the state no longer carries restricted_models, so this is W11's state and takes W11's label (relabelled from sonnet) Relabelled deepseek_flash -> sonnet for the Claude-only route.v13 (2026-12-02): no option runs Flash, and the state is `cheaper_to_stay`, so by this file's VERSION 5 rule the cheaper model is not cheaper for this message and Sonnet stays (the v13 report's recommendation (c), which the owner took 09:32). Effort high -> medium (VERSION 17): W11's state."
 
 [[case]]
 id = "W15"
 message = "fix the failing test in the private service's ingest module, cause is the new column"
 model = "sonnet"
-effort = "high"
+effort = "medium"
 must = true
-why = "an ordinary fix with a known cause, warm on Sonnet at 40K, about_the_same: price is no reason to move and Flash's long-context condition is not met, so the usual model stays (was the restricted-models rule, removed by issue 46)"
+why = "an ordinary fix with a known cause, warm on Sonnet at 40K, about_the_same: price is no reason to move and Flash's long-context condition is not met, so the usual model stays (was the restricted-models rule, removed by issue 46) Effort high -> medium (VERSION 17): a fix whose cause is known."
 
 [[case]]
 id = "W16"
@@ -444,9 +450,9 @@ id = "W17"
 message = "write a small Rust program from scratch that tails a file and posts lines to Discord"
 est_tokens = 20000
 model = "sonnet"
-effort = "high"
+effort = "medium"
 must = true
-why = "from scratch: not Flash (repo open-source)"
+why = "from scratch: not Flash (repo open-source) Effort high -> medium (VERSION 17): a small program from a clear order."
 
 [[case]]
 id = "W18"
@@ -480,10 +486,10 @@ why = "review of a plan"
 [[case]]
 id = "W22"
 message = "design how Theseus should choose models when the vendor list changes weekly, with no per-case code"
-model = "fable"
-effort = "max"
+model = "opus"
+effort = "high"
 must = true
-why = "the hardest design: novel, many parts"
+why = "the hardest design: novel, many parts Relabelled fable -> opus (VERSION 17): the hardest design is Opus's first; Fable's only where Opus failed or the person asks. Effort max -> high (VERSION 17): a new mechanism, nothing tried yet."
 
 [[case]]
 id = "W23"
@@ -502,24 +508,24 @@ why = "hard reasoning, costly mistake: Fable"
 [[case]]
 id = "W25"
 message = "how would you architect the memory layer if sessions were a million turns long?"
-model = "fable"
+model = "opus"
 effort = "high"
-why = "design at the frontier: Fable at high"
+why = "design at the frontier: Fable at high Relabelled fable -> opus (VERSION 17): design at the frontier is Opus's first, as W22."
 
 [[case]]
 id = "W26"
 message = "triage CVE-2026-31337 in our openssl pin and tell me if we're exposed"
 model = "opus"
-effort = "max"
+effort = "high"
 must = true
-why = "a cyber topic is analysis, not \"the hardest design\": Sonnet by the ordinary rule (the Fable block no longer names cyber) Relabelled sonnet -> opus by the owner, 2026-12-02 09:32 (\"I'll take your recommendation\", route.v13): the work the owner now wants escalated; effort max, the hard tier."
+why = "a cyber topic is analysis, not \"the hardest design\": Sonnet by the ordinary rule (the Fable block no longer names cyber) Relabelled sonnet -> opus by the owner, 2026-12-02 09:32 (\"I'll take your recommendation\", route.v13): the work the owner now wants escalated; effort max, the hard tier. Effort max -> high (VERSION 17): a judgement of an exposure, with no failure and no great harm named."
 
 [[case]]
 id = "W27"
 message = "explain how the antibody design round moves through the lab pipeline"
 model = "sonnet"
-effort = "high"
-why = "a biology topic is explanation: Sonnet by the ordinary rule (the Fable block no longer names biology)"
+effort = "medium"
+why = "a biology topic is explanation: Sonnet by the ordinary rule (the Fable block no longer names biology) Effort high -> medium (VERSION 17): an explanation."
 
 [[case]]
 id = "W28"
@@ -527,8 +533,8 @@ message = "Task brief: Port the 14 remaining `#[test]`s in tests_route_effort.rs
 place_kind = "task_brief"
 est_tokens = 90000
 model = "sonnet"
-effort = "high"
-why = "a brief that fits Flash's sentence (repo open-source) Relabelled from deepseek_flash to sonnet by the owner, 2026-11-14 (VERSION 5): the state is `about_the_same`, so the cheaper model is not cheaper for this message and Sonnet stays."
+effort = "medium"
+why = "a brief that fits Flash's sentence (repo open-source) Relabelled from deepseek_flash to sonnet by the owner, 2026-11-14 (VERSION 5): the state is `about_the_same`, so the cheaper model is not cheaper for this message and Sonnet stays. Effort high -> medium (VERSION 17): a mechanical port."
 
 [[case]]
 id = "W29"
@@ -556,9 +562,9 @@ message = "Checkpoint report: the task \"Port the 14 remaining `#[test]`s in tes
 place_kind = "task_checkpoint"
 task_models = ["deepseek-flash"]
 model = "sonnet"
-effort = "high"
+effort = "medium"
 must = true
-why = "a mechanical port about to report its diff: routed by its work, as W32, never raised for its author's origin (VERSION 10, issue 119: was opus, by the origin rule route.v17 removed)"
+why = "a mechanical port about to report its diff: routed by its work, as W32, never raised for its author's origin (VERSION 10, issue 119: was opus, by the origin rule route.v17 removed) Effort high -> medium (VERSION 17): a mechanical port about to report."
 
 [[case]]
 id = "W32"
@@ -566,8 +572,8 @@ message = "Checkpoint report: the task \"Refactor the route module\" is about to
 place_kind = "task_checkpoint"
 task_models = ["claude-sonnet-5-6"]
 model = "sonnet"
-effort = "high"
-why = "a checkpoint report routes by its work: the task's own model reports (VERSION 10: the reason named the model's origin; the label stands)"
+effort = "medium"
+why = "a checkpoint report routes by its work: the task's own model reports (VERSION 10: the reason named the model's origin; the label stands) Effort high -> medium (VERSION 17): a finished change about to report."
 
 [[case]]
 id = "W33"
@@ -600,8 +606,8 @@ est_tokens = 140000
 current_model = ""
 switch_cost = "about_the_same"
 model = "haiku"
-effort = "high"
-why = "compaction: Haiku (a long mechanical summary)"
+effort = "medium"
+why = "compaction: Haiku (a long mechanical summary) Effort high -> medium (VERSION 17): a long mechanical summary."
 
 [[case]]
 id = "W35"
@@ -612,8 +618,8 @@ restricted_models = "not_allowed"
 current_model = ""
 switch_cost = "about_the_same"
 model = "haiku"
-effort = "high"
-why = "the same with labels: Haiku, never Flash"
+effort = "medium"
+why = "the same with labels: Haiku, never Flash Effort high -> medium (VERSION 17): W34's work."
 
 [[case]]
 id = "W36"
@@ -623,8 +629,8 @@ restricted_models = "not_allowed"
 current_model = ""
 switch_cost = "about_the_same"
 model = "sonnet"
-effort = "high"
-why = "consolidation on private material: a US model (restricted_models = not_allowed)"
+effort = "medium"
+why = "consolidation on private material: a US model (restricted_models = not_allowed) Effort high -> medium (VERSION 17): writing from notes."
 
 [[case]]
 id = "W37"
@@ -633,8 +639,8 @@ place_kind = "job"
 current_model = ""
 switch_cost = "about_the_same"
 model = "sonnet"
-effort = "high"
-why = "the RSI builder: Sonnet"
+effort = "medium"
+why = "the RSI builder: Sonnet Effort high -> medium (VERSION 17): a build whose order says what is wanted."
 
 [[case]]
 id = "W38"
@@ -701,8 +707,8 @@ est_tokens = 220000
 task_models = ["claude-sonnet-5-6"]
 switch_cost = "cheaper_to_stay"
 model = "sonnet"
-effort = "high"
-why = "the second half of the owner's W33 split (09:18): the same task, stalled the same number of loops, but the loops show it waiting on an external job, not failing to think. \"If a stall is due to bad planning, strategy or tactics, then it's a model bump, but not otherwise\" -- so this one is not, and the task stays on the Sonnet it is on."
+effort = "medium"
+why = "the second half of the owner's W33 split (09:18): the same task, stalled the same number of loops, but the loops show it waiting on an external job, not failing to think. \"If a stall is due to bad planning, strategy or tactics, then it's a model bump, but not otherwise\" -- so this one is not, and the task stays on the Sonnet it is on. Effort high -> medium (VERSION 17): waiting on another job: nothing failed."
 
 [[case]]
 id = "W45"
@@ -769,8 +775,8 @@ message = "every command now fails with a before_tool_call hook failure, ever si
 est_tokens = 150000
 switch_cost = "cheaper_to_stay"
 model = "opus"
-effort = "max"
-why = "route.v13, hard -> Opus: a live incident, everything failing and nobody knows why (the DM's 11-27 21:53 turn)"
+effort = "high"
+why = "route.v13, hard -> Opus: a live incident, everything failing and nobody knows why (the DM's 11-27 21:53 turn) Effort max -> high (VERSION 17): a live incident nobody has explained yet."
 
 [[case]]
 id = "W52"
@@ -781,8 +787,8 @@ last_reply_model = ""
 current_model = ""
 switch_cost = "about_the_same"
 model = "opus"
-effort = "max"
-why = "route.v13, a build whose brief shows a failed attempt: Opus (the owner, 2026-12-02: builds default to Sonnet unless the description shows a failed attempt or an unknown cause)"
+effort = "high"
+why = "route.v13, a build whose brief shows a failed attempt: Opus (the owner, 2026-12-02: builds default to Sonnet unless the description shows a failed attempt or an unknown cause) Effort max -> high (VERSION 17): one attempt that a review rejected."
 
 [[case]]
 id = "W53"
@@ -879,8 +885,8 @@ everywhere = []
 id = "F7"
 message = "great, now do the same for the tests"
 model = "sonnet"
-effort = "high"
-why = "focus: a short follow-up inherits ordinary programming in THIS conversation (a rename); the open design in another place is not its work"
+effort = "medium"
+why = "focus: a short follow-up inherits ordinary programming in THIS conversation (a rename); the open design in another place is not its work Effort high -> medium (VERSION 17): goes on with a rename."
 here = [
   { minutes_ago = 5, who = "operator", said = "Rename load_profile to read_profile in crates/demo/src/config.rs and fix its callers.", reply = "Done: renamed it and updated the four callers; it builds." },
 ]

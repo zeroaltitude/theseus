@@ -73,12 +73,12 @@ fn every_choice_question_declares_a_no_match() {
     );
     // And the default is carried onto every question as it is asked, which
     // is how it reaches the answer record.
-    let route = by_name("route.v24").expect("route.v24");
+    let route = by_name("route.v25").expect("route.v25");
     let asked = route.ask(&Dynamic::default());
     let model = asked
         .iter()
         .find(|a| a.def == "model")
-        .expect("route.v24 asks `model`");
+        .expect("route.v25 asks `model`");
     assert_eq!(model.no_match.as_deref(), Some("parent"));
 }
 
@@ -90,7 +90,7 @@ fn an_answer_runs_jevs_option_above_the_bar_and_the_declared_default_under_it() 
     use crate::band::band;
     use crate::client::Answer;
     use crate::judge::AnswerRecord;
-    let route = by_name("route.v24").expect("route.v24");
+    let route = by_name("route.v25").expect("route.v25");
     let def = route.question("model").expect("`model`");
     let rec = |confidence: f64| {
         let answer = Answer::Choice {
@@ -924,7 +924,7 @@ fn the_six_packs_ask_what_the_design_says() {
             ],
         ),
         (
-            "route.v24",
+            "route.v25",
             &[
                 "Inbound Route SessionProfile Route",
                 "history Choice [none recent much]",
@@ -935,10 +935,10 @@ fn the_six_packs_ask_what_the_design_says() {
             ],
         ),
         (
-            "effort.v3",
+            "effort.v4",
             &[
                 "Inbound Effort None None",
-                "effort Choice decides [low high max]",
+                "effort Choice decides [low medium high max]",
                 "rollback []",
             ],
         ),
@@ -977,7 +977,7 @@ fn the_six_packs_ask_what_the_design_says() {
                         | "route.v13"
                         | "route.v14"
                         | "route.v20"
-                        | "route.v24",
+                        | "route.v25",
                     "model"
                 )
             ) {
@@ -1112,7 +1112,7 @@ fn the_loaders_rules_hold_on_all_the_packs() {
         six.len(),
         43,
         "loop.v3, stuck.v1, private.v1, persona_text.v1, same_fault.v1, same_fault.v2, same_report.v1, todo.v1, help.v1, security.v3, security.v4, security.v5, security.v6, classify.v6, rerank.v1, \
-         route.v24, effort.v3, work.v1, citation.v1, people.v2, people_seen.v1, \
+         route.v25, effort.v4, work.v1, citation.v1, people.v2, people_seen.v1, \
          heard.v1, onto.v2, same_thing.v1, two_things.v1, same_kind.v1, name_it.v1, \
          families.v1, content.v5, split.v1, undo.v4, delay.v1, defcon.v1, precedence.v1, \
          allow_said.v1, task_words.v1, task_words.v2, filing.v1, call_kind.v1, focus.v1, tools.v1, keep.v1 and about_owner.v1 (the versions issue 44 retired are \
@@ -1928,10 +1928,10 @@ fn a_retired_versions_rollback_rules_are_its_files() {
         .collect();
     assert_eq!(
         format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&all)),
-        "5639c0be1dc751d4518132c262d551974f7f14619d13d4342b8041fd098ed961",
+        "5eda2dd45984082f04c15f02a4b237ee3569c7fbcefb49c0f48c033da66f5c68",
         "a version was retired (add its rules to what is frozen), or an archived file's rules changed: {all}"
     );
-    assert!(crate::pack::retired_rollback("route.v24").is_none());
+    assert!(crate::pack::retired_rollback("route.v25").is_none());
     assert!(crate::pack::retired_rollback("route.v22").is_some());
     assert!(crate::pack::retired_rollback("route.v20").is_some());
     assert!(crate::pack::retired_rollback("route.v19").is_some());

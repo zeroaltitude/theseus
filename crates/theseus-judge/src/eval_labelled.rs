@@ -120,7 +120,7 @@ const TWO_THINGS_V1: &str = include_str!("../fixtures/eval/two_things.v1.json");
 /// What the three packs mended for Jev 1.16 have beside the set of the version before (`h5_`, issue 179): cases written
 /// before the new words were tried.
 const CONTENT_V5: &str = include_str!("../fixtures/eval/content.v5.json");
-const EFFORT_V3: &str = include_str!("../fixtures/eval/effort.v3.json");
+const EFFORT_V4: &str = include_str!("../fixtures/eval/effort.v4.json");
 const UNDO_V4: &str = include_str!("../fixtures/eval/undo.v4.json");
 
 /// Every labelled set, by its pack: the files whose cases it is, in order.
@@ -142,7 +142,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("directive.v2", &[DIRECTIVE_V1]),
     ("directive.v3", &[DIRECTIVE_V3]),
     // Beside `route.v10.cases.toml`, whose labels grade it too.
-    ("effort.v3", &[EFFORT_V3]),
+    ("effort.v4", &[EFFORT_V4]),
     ("families.v1", &[FAMILIES_V1]),
     ("filing.v1", &[FILING_V1]),
     ("focus.v1", &[FOCUS_V1]),
@@ -258,7 +258,7 @@ mod tests {
     /// `eval_heard`; the rest of what is embedded is kept for its stored judgments alone, or is the test pack.
     #[test]
     fn every_pack_that_is_asked_has_labelled_cases() {
-        let elsewhere = ["route.v24", "work.v1", "split.v1", "heard.v1"];
+        let elsewhere = ["route.v25", "work.v1", "split.v1", "heard.v1"];
         let not_asked = ["probe.v1", "citation.v1", "security.v3"];
         for (name, _) in crate::pack::EMBEDDED {
             let has = names().contains(name) || elsewhere.contains(name);

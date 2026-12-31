@@ -1,14 +1,14 @@
 //! The effort a turn runs at (route.v3, theseus-qe3v; the owner's decision of
 //! 2026-10-07: "jev should also set effort level, not just model"; route.v10,
 //! theseus-h66v4: Jev's level is the effort, "operator knows best"). The route
-//! pack asks how much effort the reply needs (`effort.v1`: low, medium, high,
-//! xhigh, max; there is no `default` option), and this module decides, purely,
+//! pack asks how much effort the reply needs (`effort.v4`: low, medium, high,
+//! max; there is no `default` option), and this module decides, purely,
 //! what the turn's request carries:
 //!
 //! - **Jev's level, when the answer reached the question's bar, is the effort**
 //!   ([`decide_open`]), whatever the level and wherever the model sits: no
 //!   bounds, no high-effort gate, no floor, no fixed profile. An answer under
-//!   the bar is the pack's own `no_match`, `high` ([`NO_MATCH`]), for every
+//!   the bar is the pack's own `no_match`, `medium` ([`NO_MATCH`]), for every
 //!   model — never the model's own default effort, which differs for Haiku,
 //!   Opus and Flash (theseus-h66v4.6.1).
 //! - **Only a model that takes effort** (its catalog row's `effort`): for any
@@ -77,7 +77,7 @@ pub enum EffortReason {
     /// request carries Jev's level (theseus-u5a37, [`reverts`]).
     StickyReverted,
     /// route.v10: Jev's answer was under the question's confirm bar, so the question's own declared
-    /// `no_match` ran (`effort.v1`'s is `high`, the usual effort), as the replay's grade reads it
+    /// `no_match` ran (`effort.v4`'s is `medium`, the usual effort), as the replay's grade reads it
     /// (theseus-h66v4.6.1; it was the model's own default effort before, which differed for
     /// Haiku, Opus and Flash). Read from the pack since theseus-ig13o ([`EffortAnswer::ran`]).
     NoMatch,
@@ -164,8 +164,8 @@ pub struct OpenRuns {
 /// route.v10's effort rule. Jev's level, when the answer reached the bar, is
 /// what the request carries, whatever the level and wherever the model sits;
 /// an answer under the bar is the question's own declared `no_match`
-/// (`effort.v1`'s is `high`, the usual effort — the owner, 2026-10-29 22:50:
-/// "the average/median/mode effort/thinking is high"), never the model's own
+/// (`effort.v4`'s is `medium`, the usual effort since build 322; it was `high`
+/// from effort.v1 to effort.v3), never the model's own
 /// default. The level is read from the pack that was asked
 /// (`EffortAnswer::ran`); it was a `NO_MATCH` constant hand-copied into this
 /// file until theseus-ig13o, kept in step with the pack by a test.

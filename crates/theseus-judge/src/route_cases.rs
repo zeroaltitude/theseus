@@ -81,7 +81,7 @@ pub const V10: &str = include_str!("../packs/route.v10.cases.toml");
 /// five-case holdout, measured once before route.v16 went live (`docs/design/judge-focus.md`, section 8); the file
 /// declared route.v17 since issue 119, route.v19 since issue 120, route.v20 since issue 131, route.v21 since its
 /// second part (the reply's shape), route.v22 since its third (the trivial turns are gpt_oss's), and route.v23 since
-/// issue 132 (`tools` answers `reads`), and route.v24 since issue 149 (the frontier models).
+/// issue 132 (`tools` answers `reads`), route.v24 since issue 149 (the frontier models), and route.v25 since build 322.
 pub const MARKS: &str = include_str!("../packs/route.v16.marks.cases.toml");
 
 /// The work set and the split set, as the pack's directory holds them.
@@ -516,6 +516,8 @@ pub fn declared_pack(text: &str) -> Result<String, String> {
 /// it, as `effort.v1` reads `effort.v2`'s labels through the file's `also` key. `route.v14` (the owner,
 /// 2026-12-02 15:43) offers route.v13's options, so the file declares it with no label moved, and so does
 /// `route.v15` (issue 101, part 2), which adds the focus cases (`F` ids, with `here` and `everywhere`).
+/// `effort.v4` (build 322) has `medium` again, which `effort.v2` and `effort.v3` do not offer, so of the versions
+/// before it only `effort.v1` reads the file.
 fn read_as(written: &str, pack: &str) -> bool {
     const SETS: [&[&str]; 2] = [
         &[
@@ -533,8 +535,9 @@ fn read_as(written: &str, pack: &str) -> bool {
             "route.v22",
             "route.v23",
             "route.v24",
+            "route.v25",
         ],
-        &["effort.v1", "effort.v2", "effort.v3"],
+        &["effort.v1", "effort.v4"],
     ];
     written != pack
         && SETS

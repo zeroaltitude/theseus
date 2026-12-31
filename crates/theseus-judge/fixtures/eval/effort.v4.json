@@ -1,0 +1,1250 @@
+[
+ {
+  "name": "h5_review_small",
+  "why": "ordinary writing",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "have a look at this wording: 'The tide table is printed on one page'",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_review_pr",
+  "why": "an ordinary review",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "read through the pull request and tell me whether anything in it bothers you",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_review_costly",
+  "why": "a mistake would be costly",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "check this firewall change line by line; if it is wrong the whole harbour's phones are down",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h5_plan",
+  "why": "planning",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "plan the next three steps for moving the ledger to the new table",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_first_look",
+  "why": "a first look at a bug",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "the import crashed once this morning, can you see why?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_still",
+  "why": "an attempt that failed",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "it still crashes, that's the third fix that did not hold",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h5_rename",
+  "why": "mechanical, however long",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "rename read_tides to load_tides in all 40 files and run the tests",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_design",
+  "why": "the design of a system",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "design how five services should agree on one clock without a central one",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_design_small",
+  "why": "a small judgement",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "where should the new button go, left or right of the search?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_explain",
+  "why": "an explanation",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "explain how the tide table is computed from the gauges",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_compare",
+  "why": "an ordinary recommendation",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "compare these two printers for the office and recommend one",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_thanks",
+  "why": "a thank-you",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "great, thank you",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_fact",
+  "why": "a short fact",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "how many feet in a fathom?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_reminder",
+  "why": "a reminder",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "remind me at six to close the gate",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_run",
+  "why": "a command to run and report",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "run the tests and paste the last line",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h5_incident",
+  "why": "a live incident",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "sign-ins have failed for everyone for ten minutes and nobody knows why",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h5_follow_doc",
+  "why": "goes on with ordinary writing",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "good, now write the same for the south gauge",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h5_thorough",
+  "why": "he asks for the most",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "think as hard as you can: is this proof right?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h6_code_feature",
+  "why": "most code: a feature with a plan",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "add a `--since` flag to the tide export, as in the plan: read the date, filter the rows, and a test for each",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h6_code_long",
+  "why": "a long and strict order is not hard code",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: Build the harbour log page. It lists each entry with its time, berth and author; it sorts by any column; it must load under 200 ms with 5,000 rows; it must not call the old service; every string goes through the translation table; it touches the server, the client and the docs. Tests for each point. Keep the change small and say what you left out.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h6_code_findings",
+  "why": "named findings of a review",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: The review of the berth form named three things: the empty date is not refused, the label is wrong on phones, a test is missing for the second berth. Fix those three.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h6_code_cause",
+  "why": "hard code: the cause is to be found",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: One boat in about two hundred is written to the ledger twice. Nobody knows why. Find the cause, fix it, and add a test that fails without the fix.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h6_code_failed",
+  "why": "hard code: one attempt failed",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": "Fixed: the writer now takes a lock before it adds a row.",
+   "live_tasks": [],
+   "message": "the double entry is back, so the lock you added this morning did not fix it",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": "boats are written to the ledger twice, please fix it",
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h6_code_order",
+  "why": "hard code: the order of the change is the problem",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "move the ledger, the billing and the gate log to the new berth numbers while all three stay in use; each reads the numbers of the other two, so work out what must change first",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h6_design_page",
+  "why": "most design: known ways fit",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "design the settings page for the berth alerts: what is on it and in what order",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h6_design_table",
+  "why": "most design: a table and its fields",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "how should we store the visitor permits? sketch the tables",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h6_design_new",
+  "why": "hard design: no known way fits",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "design a way for the harbour offices to keep one ledger while any of them may be offline for a week and none may be trusted alone; nothing we have does this",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h6_design_long",
+  "why": "long creative design through several reviews",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "design the whole visitor experience of the new harbour museum from nothing: the story, the rooms, the sound and the light. We will take it through three or four rounds of review and rework it after each, so take your time",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h6_review_round",
+  "why": "a review, whatever its round",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: You are the independent reviewer, round 5, of a branch another model wrote. Read only. Try to break it, and answer pass or fail with every blocking fault.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h6_twice",
+  "why": "high was not enough",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "two careful attempts at the drift between the clocks have failed now, and both explanations were wrong; start again from the measurements",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h7_code_endpoint",
+  "why": "most code",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: Add an endpoint that returns the next three tides for a berth. Same shape as the one for today. Tests and docs.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h7_code_safety",
+  "why": "an order that touches permissions and is clear",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: Only the harbour master may delete a berth. Today any clerk can. Add the check on the server, hide the button for the others, and test both. Do not change who may edit.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h7_code_wide",
+  "why": "a wide change that is mechanical",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "replace the old date helper with the new one in all nine services and run their tests",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h7_code_cause",
+  "why": "hard code: the cause is to be found",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: The nightly export stops halfway on some nights and leaves no error. The cause is unknown. Find it and fix it.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h7_code_rejected",
+  "why": "hard code: a build a review rejected",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: The review sent the permit change back: it does not refuse an expired permit, which was the point of it. Make it do so.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h7_code_order",
+  "why": "hard code: the order of the change is the problem",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "Task brief: Split the one database into four without stopping the harbour. Twelve programs read it and several write the same rows. The hard part is the order: which program moves when, and what keeps the rows right between two steps.",
+   "minutes_since_last_message": null,
+   "place_kind": "task_brief",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h7_design_flow",
+  "why": "most design",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "sketch how a skipper should change a booking: the steps and what each screen says",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h7_design_api",
+  "why": "most design: a known kind of interface",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "what should the interface between the gate and the booking service look like? propose the calls",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h7_design_new",
+  "why": "hard design: a mechanism nobody here has",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "we need some way for programs that learn from their own mistakes to notice when they are learning the wrong thing. There is no pattern for that here. Design the mechanism.",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h7_design_long",
+  "why": "long creative design through several reviews",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "write the full concept for our new game world: its peoples, its history, its places and how it all plays. It is a long piece, and the team will review it draft after draft before we settle it",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h7_judge",
+  "why": "a judgement of whether something is right",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "is it right to count a missed tide as an error, or are we hiding something else with it?",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h7_stakes",
+  "why": "a failure would harm many people",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "check the dosing table for the clinic once more before it goes to all forty wards; a wrong line there can kill someone",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h7_yes_design",
+  "why": "goes on with ordinary design",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": "Here is the sketch: a title, the booking in two lines, the fee if there is one, and two buttons. Shall I go on?",
+   "live_tasks": [],
+   "message": "yes, and do the same for the confirmation screen",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": "sketch the screen where a skipper cancels a booking",
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ },
+ {
+  "name": "h7_ok",
+  "why": "an acknowledgement",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "ok, understood",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "low"
+  }
+ },
+ {
+  "name": "h8_stakes_water",
+  "why": "a failure would harm many people",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "go over the valve plan for the town water again before they open it tonight; if one line is wrong, thousands drink from the wrong tank",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h8_stakes_money",
+  "why": "a failure would lose much money",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "check these payment instructions before I sign: forty million goes out in one transfer and cannot be called back",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "max"
+  }
+ },
+ {
+  "name": "h8_review_plain",
+  "why": "a review with ordinary stakes",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "read my change to the berth list before I merge it and tell me if anything is wrong",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "high"
+  }
+ },
+ {
+  "name": "h8_check_small",
+  "why": "light checking of ordinary writing",
+  "input": {
+   "author": "operator",
+   "current_role": null,
+   "last_reply": null,
+   "live_tasks": [],
+   "message": "does this notice read well? The south gate is closed on Monday, please use the north gate",
+   "minutes_since_last_message": null,
+   "place_kind": "discord_dm",
+   "previous_human_message": null,
+   "roles": [],
+   "route": {
+    "current_model": "claude-sonnet-5-6",
+    "est_tokens": 40000,
+    "last_reply_model": "claude-sonnet-5-6",
+    "price_period": "off_peak",
+    "restricted_models": "allowed",
+    "switch_cost": "about_the_same"
+   }
+  },
+  "expect": {
+   "effort": "medium"
+  }
+ }
+]

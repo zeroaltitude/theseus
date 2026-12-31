@@ -1,5 +1,5 @@
 //! The route family's case sets (theseus-h66v4.6): `work.v1`'s and `split.v1`'s own, and the model
-//! file's `effort` labels graded by `effort.v3` (`effort.v1` and `effort.v2` before it). Each set parses against the pack it is for, is
+//! file's `effort` labels graded by `effort.v4` (`effort.v1`, `effort.v2` and `effort.v3` before it). Each set parses against the pack it is for, is
 //! held to the counts its header states, and agrees with `route.v10.cases.toml` about every
 //! message they share, so the sets cannot drift apart unseen.
 
@@ -28,9 +28,9 @@ fn each_pack_grades_the_questions_it_decides() {
     let q = |p: &str| graded_questions(&by_name(p).or_else(|| crate::pack::retired(p)).unwrap());
     assert_eq!(q("route.v10"), ["model"]);
     assert_eq!(q("route.v12"), ["model"]);
-    assert_eq!(q("route.v24"), ["model"]);
+    assert_eq!(q("route.v25"), ["model"]);
     assert_eq!(q("effort.v1"), ["effort"]);
-    assert_eq!(q("effort.v3"), ["effort"]);
+    assert_eq!(q("effort.v4"), ["effort"]);
     assert_eq!(q("work.v1"), ["work"]);
     assert_eq!(q("split.v1"), ["split"]);
     assert!(
@@ -41,8 +41,8 @@ fn each_pack_grades_the_questions_it_decides() {
 
 #[test]
 fn the_model_file_grades_the_effort_too_and_no_other_pack_may_read_it() {
-    let effort = parse(V10, "effort.v3");
-    let model = parse(V10, "route.v24");
+    let effort = parse(V10, "effort.v4");
+    let model = parse(V10, "route.v25");
     // 71 cases, and the eight focus cases of VERSION 8 (issue 101, part 2).
     assert_eq!(effort.cases.len(), 79);
     assert_eq!(
@@ -51,13 +51,17 @@ fn the_model_file_grades_the_effort_too_and_no_other_pack_may_read_it() {
     );
     // The versions before read it too, to be compared with it (`route_cases::read_as`).
     assert_eq!(parse(V10, "effort.v1").cases, effort.cases);
-    assert_eq!(parse(V10, "effort.v2").cases, effort.cases);
+    // effort.v2 and effort.v3 have no `medium`, which this file's labels use since effort.v4.
+    for old in ["effort.v2", "effort.v3"] {
+        let old = crate::pack::retired(old).unwrap();
+        assert!(CaseSet::parse(V10, &old).is_err(), "{}", old.name());
+    }
     assert_eq!(parse(V10, "route.v10").cases, model.cases);
     // Never graded by a pack the file is not for.
     let work = by_name("work.v1").unwrap();
     assert!(CaseSet::parse(V10, &work)
         .unwrap_err()
-        .contains("written for route.v24"));
+        .contains("written for route.v25"));
     // The effort bar over 79 needs 64: the ratio, not a number kept (71 needed 57).
     assert_eq!(bar_need(effort.cases.len() as u32), 64);
 }

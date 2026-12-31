@@ -1,9 +1,9 @@
 # Issue 115, route.v16's mark cases: invented words only, labelled by the builder (Tabitha/Claude) by route.v16's own
-# model descriptions. Since issue 119 the file declared route.v17, since issue 120 route.v19, and since issue 131 route.v20, route.v21, route.v22 and then (issue 132) route.v23 and (issue 149) route.v24, each offering route.v16's
-# options; no mark or label moved (since route.v24 the states name the 5.6 models, as the daemon now runs them). Each gives `here`, `everywhere` and what the focus judgment found (`focus`), with one mark per
+# model descriptions. Since issue 119 the file declared route.v17, since issue 120 route.v19, and since issue 131 route.v20, route.v21, route.v22 and then (issue 132) route.v23 (issue 149) route.v24 and (build 322) route.v25, each offering route.v16's
+# options; no mark moved, and one label (M9, build 322; since route.v24 the states name the 5.6 models, as the daemon now runs them). Each gives `here`, `everywhere` and what the focus judgment found (`focus`), with one mark per
 # line (true = in focus). The marks decide: a hard subject left behind does not raise a light message, and a hard
 # subject returned to counts wherever it was said.
-pack = "route.v24"
+pack = "route.v25"
 derivation = "issue 115: mark cases M1 to M10 (dev) and H1 to H5 (the holdout, frozen before any run and asked once), written 2026-12-12 before any run"
 
 [defaults]
@@ -119,8 +119,8 @@ here_focus = [false, true]
 [[case]]
 id = "M9"
 message = "yes, write it"
-model = "opus"
-why = "maintain: a yes to the schema migration across services (a change that must hold across many parts), in focus"
+model = "sonnet"
+why = "maintain: a yes to the schema migration across services (a change that must hold across many parts), in focus Relabelled opus -> sonnet (build 322): the design is chosen, so writing it is a build, and a build is Sonnet's however much it touches."
 focus = "maintain"
 here = [
   { minutes_ago = 3, who = "operator", said = "Of the two designs you weighed, go with option B for the accounts split.", reply = "Option B it is. Shall I write the migration for the three services that read the accounts table?" },
