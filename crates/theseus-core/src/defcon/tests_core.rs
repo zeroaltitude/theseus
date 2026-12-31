@@ -45,6 +45,13 @@ fn write(core: &Core, kind: theseus_protocol::LedgerKind, session: Option<&str>,
         .unwrap();
 }
 
+/// The row of an older build's label on a conversation, a soft signal (no build writes one since 316).
+fn old_label(core: &Core, session: Option<&str>, data: Value) {
+    core.store
+        .append_ledger(&LedgerRow::named("content.labelled", session, None, data))
+        .unwrap();
+}
+
 fn rows(core: &Core, kind: &str) -> Vec<Value> {
     crate::test_support::rows(core, kind)
 }
@@ -151,12 +158,7 @@ async fn the_judge_that_did_not_answer_and_the_floor_over_the_judge() {
     let dir = crate::scratch::tempdir();
     let core = rig(dir.path());
     core.defcon_step(now());
-    write(
-        &core,
-        theseus_protocol::LedgerKind::ContentLabelled,
-        Some("ses_a"),
-        json!({"flag": "injection"}),
-    );
+    old_label(&core, Some("ses_a"), json!({"flag": "injection"}));
     core.defcon_step(now());
     assert_eq!(level(&core), 4, "a soft signal waits for the judge");
     core.defcon_apply(None, false, now());
@@ -486,12 +488,7 @@ async fn the_restart_recomputes_and_a_lost_cache_cannot_improve_it() {
         );
         core.defcon_step(now());
         assert_eq!(level(&core), 2);
-        write(
-            &core,
-            theseus_protocol::LedgerKind::ContentLabelled,
-            Some("ses_a"),
-            json!({"flag": "injection"}),
-        );
+        old_label(&core, Some("ses_a"), json!({"flag": "injection"}));
         core.defcon_step(now());
         core.defcon_apply(Some(verdict(1)), false, now());
         assert_eq!(level(&core), 2, "one hard signal: Jev's 1 reads 2");

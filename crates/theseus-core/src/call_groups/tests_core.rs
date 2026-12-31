@@ -4,7 +4,7 @@
 //!
 //! What is held: a raised post's card offers a group, which only the owner's own press makes; the next post like it
 //! in that conversation runs with a notice and no card; a merge, a call of another kind, the same post in another
-//! conversation or in a task it started, a session the injection flag marks, and a call another layer makes wait are
+//! conversation or in a task it started, and a call another layer makes wait are
 //! each still asked; the group's own call is what every later call is compared with, never the last call it covered;
 //! the owner ends it at once; and the line naming the typed acts ends a post's result where the acts are offered,
 //! never a call with no typed equivalent, and is not judged as the program's output.
@@ -521,9 +521,10 @@ async fn only_the_owners_own_press_makes_a_group() {
     assert_eq!(r.cards(&sid).len(), 1, "the card still waits");
 }
 
-/// A call another layer makes wait keeps its card under a group, and a flagged session's calls are covered by none.
+/// A call another layer makes wait keeps its card under a group. A label an earlier build put on the conversation
+/// takes no group from it.
 #[tokio::test]
-async fn another_layers_card_and_a_flagged_session_are_never_covered() {
+async fn another_layers_card_is_never_covered_and_an_old_label_changes_nothing() {
     let script = vec![
         run("c1", REPLY_A),
         run("c2", REPLY_B),
@@ -534,8 +535,8 @@ async fn another_layers_card_and_a_flagged_session_are_never_covered() {
     let (_, exec) = r.press_first(&sid).await;
     crate::test_support::label_session(&r.core, &sid, crate::content::Flag::Injection);
     let res = r.go_on(&exec).await;
-    assert_eq!(res.stop_reason, "awaiting_confirm", "flagged: {res:?}");
-    assert!(r.rows("group.covered").is_empty());
+    assert_eq!(res.stop_reason, "no_tool_calls", "covered: {res:?}");
+    assert_eq!(r.rows("group.covered").len(), 1);
     let script = vec![
         run("c1", REPLY_A),
         run("c2", REPLY_B),

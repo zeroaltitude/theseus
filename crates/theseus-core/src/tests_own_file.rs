@@ -189,7 +189,7 @@ pub(crate) async fn refused_turn(core: &Arc<Core>, fake: &FakeProvider, dir: &Pa
 /// What a request in `dir` would carry of the project part of block 3.
 pub(crate) fn project_part(core: &Core, dir: &Path) -> String {
     let files = &core.runner.context_files;
-    crate::project_context::block(&core.cfg, &core.store, files, dir, false).unwrap_or_default()
+    crate::project_context::block(&core.cfg, &core.store, files, dir).unwrap_or_default()
 }
 
 /// Block 3 of a request: the last system block.
@@ -395,10 +395,9 @@ async fn the_block_writes_nothing_and_only_the_turn_writes_the_row() {
     r.core.own_file_first_start().unwrap().unwrap();
     r.write(&format!("{LATER}\n"));
     let files = &r.core.runner.context_files;
-    let first = crate::project_context::block(&r.core.cfg, &r.core.store, files, &r.work, false);
+    let first = crate::project_context::block(&r.core.cfg, &r.core.store, files, &r.work);
     for _ in 0..3 {
-        let again =
-            crate::project_context::block(&r.core.cfg, &r.core.store, files, &r.work, false);
+        let again = crate::project_context::block(&r.core.cfg, &r.core.store, files, &r.work);
         assert_eq!(again, first);
     }
     let pid = own_file::pid(&r.path());
@@ -517,7 +516,7 @@ fn says_not_readable(r: &Rig) {
          none of it is carried, and a start accepts nothing by itself."
     );
     let files = &r.core.runner.context_files;
-    let block = crate::project_context::block(&r.core.cfg, &r.core.store, files, &r.work, false)
+    let block = crate::project_context::block(&r.core.cfg, &r.core.store, files, &r.work)
         .expect("the line");
     assert_eq!(
         block,

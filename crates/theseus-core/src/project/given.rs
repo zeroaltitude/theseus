@@ -570,8 +570,6 @@ impl Core {
                 false => task_message::GIVEN.into(),
             },
             text: told_words(t, &more, &open, Some(self.kernel.now_ms())),
-            marks: self
-                .given_marks(std::iter::once(t).chain(open.0.iter().chain(&open.1).copied()))?,
             say: Some(told_how(t, !open.0.is_empty(), !open.1.is_empty(), second)),
             ..self.given_from(t)?
         };
@@ -631,25 +629,8 @@ impl Core {
             text: String::new(),
             at_ms: self.kernel.now_ms(),
             source: None,
-            marks: None,
             say: None,
         })
-    }
-
-    /// The labels of the conversations the words of these came from: whoever reads them takes these over (`turn/steer_step.rs`).
-    fn given_marks<'t>(
-        &self,
-        of: impl Iterator<Item = &'t TaskRecord>,
-    ) -> Result<Option<Box<crate::content::ContentFlags>>> {
-        let mut marks = None;
-        for t in of {
-            for s in super::kept::words_from(&self.store, t)? {
-                let of = self.store.get_session::<SessionRecord>(&s)?;
-                let m = of.and_then(|r| r.data).and_then(|f| f.inherited());
-                marks = crate::content::ContentFlags::merge(marks, m.as_deref());
-            }
-        }
-        Ok(marks)
     }
 }
 

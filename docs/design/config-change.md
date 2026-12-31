@@ -22,7 +22,7 @@ sensitive list in `crates/theseus-core/src/config/sensitivity.rs`, and `crates/t
 3. **The card** (`diff.rs`, `card.rs`): built by the daemon from the two parsed documents. Each setting that differs,
    its value before and after in words, **whole** (on and off, an escaped one-line literal for text, every item of a
    list), whether it needs a restart, a line when the turn has read outside text since the owner's last message (and a
-   stronger one when Theseus's own check flagged it as steering), and the model's reason shown as the model's. A change
+   another when an item in the request's context carries an `injection` label), and the model's reason shown as the model's. A change
    that reaches more than 12 settings, or a value longer than 400 characters, is refused before a card: a card never
    cuts. The model has no field in which to write a "before", the schema is closed, and a text value cannot add a line
    to the card.

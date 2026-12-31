@@ -1,7 +1,7 @@
 import { StrictMode, Suspense, lazy } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createBrowserRouter, Navigate, RouterProvider, useLocation } from 'react-router'
+import { createBrowserRouter, Navigate, RouterProvider, useLocation, useParams } from 'react-router'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/jetbrains-mono'
 import '@fontsource-variable/cinzel'
@@ -57,6 +57,11 @@ function ToOps() {
   return <Navigate to={redirectOf(l.pathname, l.search) ?? '/ops'} replace />
 }
 
+function ToSession() {
+  const { id = '' } = useParams()
+  return <Navigate to={`/session/${encodeURIComponent(id)}`} replace />
+}
+
 const wrap = (el: React.ReactNode) => <Suspense fallback={<div className="p-6 text-ink-faint">Loading…</div>}>{el}</Suspense>
 const wrapShip = (el: React.ReactNode) => <Suspense fallback={<div className="ship-root h-full w-full" />}>{el}</Suspense>
 
@@ -79,8 +84,8 @@ const router = createBrowserRouter(
             { path: 'session/:id', element: <SimpleSession view="deck" /> },
             // One turn, whole (theseus-x9swu): the flame graph, each loop's request and answer, each tool call.
             { path: 'session/:id/turn/:turn', element: <SimpleSession view="turn" /> },
-            // Taking one label off one session (theseus-emqbm): the address every reply's footer links, one per label.
-            { path: 'session/:id/unlabel/:flag', element: <SimpleSession view="unlabel" /> },
+            // An old reply's footer links here. A label is an item's now (build 316): its conversation shows it.
+            { path: 'session/:id/unlabel/:flag', element: <ToSession /> },
           ],
         },
       ],

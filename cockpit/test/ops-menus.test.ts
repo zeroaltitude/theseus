@@ -13,7 +13,7 @@ const prices = new Map([['m-small', price(1, 5)], ['m-big', price(4, 20)], ['m-c
 
 test('rows: origin, sessions on it, cost hint, and no grey for a sensitive session', () => {
   const sessions = [session('ses_a', { profile: 'quick' }), session('ses_b', { profile: 'quick' }), session('ses_c', { profile: 'deep' })]
-  const rows = profileRows(profiles, sessions, 'sensitive', 'quick', prices)
+  const rows = profileRows(profiles, sessions, 'quick', prices)
   const by = Object.fromEntries(rows.map((r) => [r.name, r]))
   assert.equal(by.quick.onIt, 2)
   assert.equal(by.quick.current, true)
@@ -21,9 +21,8 @@ test('rows: origin, sessions on it, cost hint, and no grey for a sensitive sessi
   assert.equal(by.kimi.hint, '~2× cheaper')
   assert.equal(by.quick.grey, null)
   assert.equal(by.deep.grey, null)
-  assert.equal(by.kimi.grey, null, 'no label keeps a session off a model of cn origin')
+  assert.equal(by.kimi.grey, null, 'no rule keeps a session off a model of cn origin')
   assert.equal(by.glm.grey, null)
-  assert.deepEqual(profileRows(profiles, sessions, 'open', 'quick', prices).map((r) => r.grey), [null, null, null, null], 'an open session may use any')
 })
 
 test('a cost hint only when both are priced and the gap is real', () => {

@@ -29,7 +29,7 @@ use theseus_kernel::{Action, Proposal};
 use theseus_protocol::Plan;
 use theseus_tools::{parse, Backend, Retry, Tool, ToolClass, ToolCtx};
 
-use super::{card, outside_text, proof_seam, wall, ACK};
+use super::{card, care_of, proof_seam, wall, ACK};
 use crate::node::{Node, Origin};
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -152,7 +152,12 @@ pub fn is_keep_request(req: &theseus_protocol::ConfirmRequest) -> bool {
 
 /// The card, whole: what is kept where, whether it replaces, where the value is
 /// typed, and what a value typed in chat comes to.
-pub fn question(t: &Target, outside: bool, steered: bool, purpose: &str) -> String {
+pub fn question(
+    t: &Target,
+    outside: bool,
+    steered: crate::config_change::card::Steer,
+    purpose: &str,
+) -> String {
     use target::State;
     let what = match t.state {
         State::New => "a new item",
@@ -267,7 +272,7 @@ pub async fn run(
     // The card is the form the value is given in; it takes no second proof, for a new item or a
     // replaced value alike (the owner, 2026-11-25: "the form to ask for it, yes, the 2fa, no").
     let needs = proof_seam::Needs::Card;
-    let (outside, steered) = outside_text(tc);
+    let (outside, steered) = care_of(tc);
     let q = question(&t, outside, steered, &purpose);
     let proposal = Proposal {
         tool: ACK.into(),
@@ -277,7 +282,7 @@ pub async fn run(
             ARG: t.args(),
             "needs_fresh_proof": false,
             "reason": purpose,
-            "outside_text": outside || steered,
+            "outside_text": outside || steered != crate::config_change::card::Steer::No,
             "asked_by": {
                 "session_id": tc.session_id,
                 "execution_id": tc.execution_id,

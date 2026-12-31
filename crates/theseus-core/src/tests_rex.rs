@@ -755,7 +755,7 @@ async fn a_notify_line_runs_the_act_and_tells_the_owner_the_cards_words() {
 enum Before {
     /// Judged whole, and the session clean.
     Judged,
-    /// Judged, and the `injection` label on the session.
+    /// Judged, and an `injection` label an earlier build put on the session, which holds nothing.
     Injection,
     /// No content verdict yet.
     Waiting,
@@ -823,12 +823,7 @@ async fn the_floor_keeps_the_card_whatever_the_line_says() {
             "his own [policy.tools] line",
         ),
         (Some(Posture::Notify), Before::Judged, false, ""),
-        (
-            Some(Posture::Notify),
-            Before::Injection,
-            true,
-            "injection label",
-        ),
+        (Some(Posture::Notify), Before::Injection, false, ""),
         (
             Some(Posture::Notify),
             Before::Waiting,

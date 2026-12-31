@@ -55,7 +55,7 @@ fn on_disk(core: &Core) -> String {
 #[tokio::test]
 async fn the_records_in_force_are_offered_once_and_his_yes_writes_the_lines() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     held(&core);
     let q = asked(&core);
     let a = core.kernel.action(&q).unwrap().unwrap();
@@ -103,7 +103,7 @@ async fn the_records_in_force_are_offered_once_and_his_yes_writes_the_lines() {
 #[tokio::test]
 async fn a_no_is_final_and_an_unheard_question_is_asked_at_the_next_start() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     held(&core);
     let q = asked(&core);
     let a = core.kernel.action(&q).unwrap().unwrap();
@@ -129,7 +129,7 @@ async fn a_no_is_final_and_an_unheard_question_is_asked_at_the_next_start() {
 #[tokio::test]
 async fn a_yes_over_a_changed_file_is_asked_again_without_a_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     held(&core);
     let q = asked(&core);
     core.add_own_line("- keep it short", "a test", "the owner", "cli")
@@ -155,7 +155,7 @@ async fn a_yes_over_a_changed_file_is_asked_again_without_a_restart() {
 #[tokio::test]
 async fn it_waits_for_the_files_accept_and_is_silent_with_nothing_to_offer() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let at = || core.store.stats().unwrap().last_position;
     let was = at();
     assert_eq!(core.offer_standing_lines(true).unwrap(), Offer::Nothing);
@@ -185,7 +185,7 @@ async fn it_waits_for_the_files_accept_and_is_silent_with_nothing_to_offer() {
 #[tokio::test]
 async fn a_rule_that_ends_is_offered_with_its_end() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     let now = theseus_protocol::now_unix_ms();
     let all = StandingScope::Everywhere;
     let ends = |n, text: &str, at| {
@@ -211,7 +211,7 @@ async fn a_rule_that_ends_is_offered_with_its_end() {
 #[tokio::test]
 async fn a_text_not_accepted_and_a_full_file_both_wait() {
     let dir = tempfile::tempdir().unwrap();
-    let core = crate::tests_unlabel::core_in(dir.path());
+    let core = crate::tests_small_core::core_in(dir.path());
     held(&core);
     std::fs::write(own_path(&core.cfg), LINES).unwrap();
     assert_eq!(core.offer_standing_lines(true).unwrap(), Offer::Waits);
@@ -268,7 +268,7 @@ async fn health_says_accept_only_where_an_accept_helps() {
     use crate::project_context::own_file::{now_key, pid, Missed};
     let at = |f: &dyn Fn(&Core)| {
         let dir = tempfile::tempdir().unwrap();
-        let core = crate::tests_unlabel::core_in(dir.path());
+        let core = crate::tests_small_core::core_in(dir.path());
         core.own_file_accept("", super::tests_own::owner()).unwrap();
         held(&core);
         f(&core);

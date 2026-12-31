@@ -751,14 +751,6 @@ pub fn create<'a>(
         crate::task_graph::tools::change(tc, &graph, None, json!({"session": task_session}));
     let created_row = crate::fact::task_graph::row_of(&tc.rec(), "created", &created)
         .map_err(|e| format!("Not started: {e:#}"))?;
-    // A task carries its parent's labels from its first call
-    // (theseus-gyjyo.5); it holds nothing (R6).
-    let inherited = tc
-        .store
-        .get_session::<SessionRecord>(tc.session_id)
-        .map_err(|e| format!("Not started: {e:#}"))?
-        .and_then(|r| r.data)
-        .and_then(|d| d.inherited());
     let opening = theseus_kernel::Opening {
         reports_to: target.clone(),
         wake_parent: i.wake_parent,
@@ -780,7 +772,6 @@ pub fn create<'a>(
             );
             rec.title = Some(title.clone());
             rec.execution_id = Some(task.id.clone());
-            rec.data.clone_from(&inherited);
             // A task works where its parent does (theseus-aab7).
             rec.dir = tc.dir.map(str::to_string);
             rec.last_target = tc.target.map(|t| TargetRef {

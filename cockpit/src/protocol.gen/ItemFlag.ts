@@ -9,6 +9,6 @@ export type ItemFlag = { flag: string, band: string, confidence: number, source:
  */
 pack: string, at_ms: number, 
 /**
- * `by via`, when the owner removed it (from this item, or from its session after the item entered).
+ * `by via`, when the owner cleared it.
  */
 removed?: string, };

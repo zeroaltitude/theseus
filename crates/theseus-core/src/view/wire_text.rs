@@ -64,6 +64,12 @@ fn part(p: &Piece) -> Part {
     }
 }
 
+/// A person's recent line elsewhere, or a line from every place: within its own bound, cut with its handle, its words
+/// headed with the person's name.
+fn is_lined(p: &Piece) -> bool {
+    matches!(p.band, Band::PeopleRecent | Band::Everywhere)
+}
+
 impl TextRenderer<'_> {
     /// The nodes of exchange `turn`, in order, from the session that ran it, each with what has been said
     /// about it since.
@@ -122,23 +128,11 @@ impl TextRenderer<'_> {
         if p.range.last.id != p.range.first.id {
             ids.push(p.range.last.id.as_str());
         }
-        // A person's recent line elsewhere, or a line from every place: within its own bound, cut with its
-        // handle, its words headed with the person's name.
-        let lined = matches!(p.band, Band::PeopleRecent | Band::Everywhere);
+        let lined = is_lined(p);
         let mut out = Vec::new();
         for turn in ids {
-            let nodes = self.exchange_nodes(turn)?;
             let handle = Handle(turn.to_string());
-            let said = match form {
-                Form::Whole => forms::whole(&nodes),
-                Form::Spoken => forms::spoken(&nodes),
-                Form::Line if lined => forms::fit(
-                    line(&nodes, self.summary(turn)?, &handle),
-                    RECENT_LINE_TOKENS,
-                    &handle,
-                ),
-                Form::Line => line(&nodes, self.summary(turn)?, &handle),
-            };
+            let said = self.said(p, turn, form)?;
             // Its words are headed with the person's name, as the owner's records hold it.
             let person = match lined {
                 true => self.person_name(turn)?,
@@ -159,6 +153,42 @@ impl TextRenderer<'_> {
             };
             let author = |s: &Said| author_of(self.store, &s.node);
             out.extend(parts::exchange_blocks(&said, &author, &seen, self.zone));
+        }
+        Ok(out)
+    }
+
+    /// The parts of exchange `turn` as piece `p` lays them in `form`.
+    fn said(&self, p: &Piece, turn: &str, form: Form) -> anyhow::Result<Vec<Said>> {
+        let nodes = self.exchange_nodes(turn)?;
+        let handle = Handle(turn.to_string());
+        Ok(match form {
+            Form::Whole => forms::whole(&nodes),
+            Form::Spoken => forms::spoken(&nodes),
+            Form::Line if is_lined(p) => forms::fit(
+                line(&nodes, self.summary(turn)?, &handle),
+                RECENT_LINE_TOKENS,
+                &handle,
+            ),
+            Form::Line => line(&nodes, self.summary(turn)?, &handle),
+        })
+    }
+
+    /// The nodes whose own words piece `p`, an exchange laid as text in `form`, puts in the request (what a notice may
+    /// name of it: `item_labels::context`). A line too long for its bound is a mark alone, and a spoken call or result
+    /// is its stub: neither is among them.
+    pub fn nodes_laid(&self, p: &Piece, form: Form) -> anyhow::Result<Vec<String>> {
+        let mut ids = vec![p.range.first.id.as_str()];
+        if p.range.last.id != p.range.first.id {
+            ids.push(p.range.last.id.as_str());
+        }
+        let mut out = Vec::new();
+        for turn in ids {
+            let words = |s: &Said| match form {
+                Form::Whole => s.voice != Voice::Mark,
+                Form::Spoken | Form::Line => matches!(s.voice, Voice::Person | Voice::Theseus),
+            };
+            let said = self.said(p, turn, form)?;
+            out.extend(said.into_iter().filter(words).map(|s| s.node));
         }
         Ok(out)
     }

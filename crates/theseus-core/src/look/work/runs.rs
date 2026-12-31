@@ -3,7 +3,7 @@
 //! routine's line, which now says what it has spent this month.
 //!
 //! A run's report line and the reason it was blocked are the words of the run's own session
-//! (`Reader::words`), and the routine's title and stop are in the hand that wrote them (`Reader::hand`).
+//! (`Reader::words`).
 
 use std::fmt::Write;
 use std::sync::Arc;
@@ -61,7 +61,7 @@ fn run_line(run: &RunRow, r: &Reader<'_>) -> String {
         Some(b) => format!(
             " · blocked on {}: {}",
             field(&b.tool, r.cuts),
-            r.words(&run.task, &b.reason, 100)
+            r.words(&b.reason, 100)
         ),
         None => String::new(),
     };
@@ -71,7 +71,7 @@ fn run_line(run: &RunRow, r: &Reader<'_>) -> String {
         .as_deref()
         .filter(|t| !t.trim().is_empty() && run.blocked.is_none())
     {
-        Some(t) => format!(" · {}", r.words(&run.task, t, 160)),
+        Some(t) => format!(" · {}", r.words(t, 160)),
         None => String::new(),
     };
     format!(
@@ -91,7 +91,7 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, name: &str, n: usize) -> String {
         Ok(l) => l,
         Err(_) => return "Routines: they could not be read just now.\n".into(),
     };
-    let (info, hand) = match named(&list, name, r.cuts) {
+    let (info, _) = match named(&list, name, r.cuts) {
         Ok(x) => x,
         Err(why) => return format!("Routines: {why}.\n"),
     };
@@ -107,7 +107,7 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, name: &str, n: usize) -> String {
         return "Routines: its runs could not be read just now.\n".into();
     };
     let mut out = format!("Routine. {}:\n", super::tasks::OTHERS);
-    out.push_str(&routine_line(&got.routine, hand, r));
+    out.push_str(&routine_line(&got.routine, r));
     if got.runs.is_empty() {
         out.push_str("It has not run yet.\n");
         return out;

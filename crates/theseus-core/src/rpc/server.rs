@@ -417,7 +417,7 @@ impl Core {
             method::WORK_ANSWER => route(params, |p| self.work_answer(p, conn)),
             method::POLICY_TIGHTEN => route(params, |p| self.policy_tighten(p, conn)),
             method::POLICY_UNTIGHTEN => route(params, |p| self.policy_untighten(p, conn)),
-            method::CONTENT_UNLABEL => route(params, |p| self.content_unlabel(p, conn)),
+            m @ (method::CONTENT_LIST | method::CONTENT_CLEAR) => self.rpc_content(m, params, conn),
             method::PLACE_PUBLISH => route(params, |p| self.place_publish(p, conn)),
             method::TASK_START => route(params, |p| self.task_start_rpc(p, conn)),
             m @ (method::OWNER_PROOF_ENROLL

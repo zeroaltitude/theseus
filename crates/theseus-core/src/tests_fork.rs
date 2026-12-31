@@ -971,90 +971,43 @@ async fn a_forks_history_is_the_prefix_then_its_own_turns_and_pages_across_the_j
     assert_eq!(fwd.next, Some(whole.nodes[4].position));
 }
 
-/// A fork's content labels (theseus-9ymz0): the labels whose item the fork
-/// carries are copied, and one raised by a node after the fork point is not.
-/// The source's removals come too. **The fork carries no mark** (theseus-gyjyo.7):
-/// there is none to carry, and a source record that still holds one (a format-53
-/// record) does not give the fork one.
+/// A fork holds its source's nodes up to the point, and an item's labels are its own: read in the fork they are what
+/// they are in the source, and nothing is copied to the fork's record. An item cleared once is clear in both.
 #[tokio::test]
-async fn fork_copies_content_labels_through_the_fork_point() {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
+async fn an_items_labels_are_the_same_in_a_fork() {
+    use crate::content::{deterministic, Flag, ItemKind};
     let r = rig();
     let (s, nodes) = three_turns(&r).await;
-    let label = |flag: Flag, node: &str| Label {
-        flag,
-        node: Some(node.into()),
-        kind: ItemKind::ToolResult,
-        source: "fs.read /srv/notes.txt".into(),
-        confidence: 0.8,
-        band: Band::Confirm,
-        at_ms: 9,
-        judgment: String::new(),
-    };
-    let mut rec: SessionRecord = r.core.store.get_session(&s).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(label(Flag::Confidential, &nodes[1].0));
-    flags.raise(label(Flag::Secret, &nodes[4].0));
-    flags.raise(label(Flag::Personal, &nodes[3].0));
-    flags.remove(Flag::Personal, "the owner", "cli", 11);
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(&s, &rec).unwrap();
-    let data_of = |sid: &str| {
-        let rec: SessionRecord = r.core.store.get_session(sid).unwrap().unwrap();
-        rec.data.map(|d| *d)
-    };
-    let forked = fork(&r.core, &s, &nodes[3].0);
-    let got = data_of(&forked.session_id).expect("the fork carries labels");
-    assert!(got.has(Flag::Confidential), "its item is in the fork");
-    assert!(!got.has(Flag::Secret), "its item came after the point");
-    assert_eq!(got.removed.len(), 1, "the source's removal comes with it");
-    assert_eq!(
-        data_of(&s).unwrap().labels.len(),
-        2,
-        "the source is read only"
+    for (node, flag) in [
+        (&nodes[1].0, Flag::Confidential),
+        (&nodes[4].0, Flag::Secret),
+    ] {
+        let kind = ItemKind::ToolResult;
+        let mut item = crate::item_labels::ItemLabels::new(node, kind, "fs.read", 1);
+        let label = deterministic::label(flag, node, kind, "fs.read".into(), 1);
+        assert!(crate::item_labels::raise(&mut item, label));
+        r.core.store.append(&[item.record().unwrap()]).unwrap();
+    }
+    let forked = fork(&r.core, &s, &nodes[3].0).session_id;
+    let rec: SessionRecord = r.core.store.get_session(&forked).unwrap().unwrap();
+    assert!(rec.data.is_none(), "nothing is copied");
+    let flags = |sid: &str| crate::test_support::item_flags(&r.core, sid);
+    let confidential = (
+        nodes[1].0.clone(),
+        "confidential".to_string(),
+        "fs.read".to_string(),
     );
-    assert!(data_of(&s).unwrap().has(Flag::Secret));
-}
-
-/// A source with no content data forks with none, and one whose only content
-/// is after the point forks with none (nothing is written for an empty record).
-#[tokio::test]
-async fn a_fork_of_a_session_with_no_labels_inside_the_point_carries_no_data() {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
-    let r = rig();
-    let (s, nodes) = three_turns(&r).await;
-    let plain = fork(&r.core, &s, &nodes[3].0);
-    let rec: SessionRecord = r
-        .core
-        .store
-        .get_session(&plain.session_id)
-        .unwrap()
+    assert_eq!(
+        flags(&forked),
+        [confidential],
+        "the later item is not in it"
+    );
+    assert_eq!(flags(&s).len(), 2);
+    r.core
+        .clear_label(&nodes[1].0, "confidential", "cli")
         .unwrap();
-    assert!(rec.data.is_none(), "no labels, no data");
-    let mut src: SessionRecord = r.core.store.get_session(&s).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Secret,
-        node: Some(nodes[4].0.clone()),
-        kind: ItemKind::ToolResult,
-        source: "fs.read /srv/notes.txt".into(),
-        confidence: 0.8,
-        band: Band::Confirm,
-        at_ms: 9,
-        judgment: String::new(),
-    });
-    src.data = Some(Box::new(flags));
-    r.core.store.put_session(&s, &src).unwrap();
-    let after = fork(&r.core, &s, &nodes[3].0);
-    let rec: SessionRecord = r
-        .core
-        .store
-        .get_session(&after.session_id)
-        .unwrap()
-        .unwrap();
-    assert!(rec.data.is_none(), "the label's item is after the point");
+    assert!(flags(&forked).is_empty());
+    assert_eq!(flags(&s).len(), 1);
 }
 
 /// Every text of each message of a request, joined, in order: every block, the harness's view blocks and a
@@ -1277,7 +1230,7 @@ async fn a_fold_is_cut_by_its_exchanges_positions_not_by_their_clock() {
 }
 
 /// A first-level fold of `exchanges` at the place `local`, stored as the ladder stores one, its times `ms`.
-fn store_fold(core: &Core, id: &str, exchanges: Vec<String>, ms: u64) {
+pub(crate) fn store_fold(core: &Core, id: &str, exchanges: Vec<String>, ms: u64) {
     let n = crate::ladder::fold::FoldNode {
         id: id.into(),
         place: "local".into(),
@@ -1822,48 +1775,22 @@ async fn a_forks_words_search_from_a_cursor_crowded_past_its_point_says_it_may_b
     assert!(!source.contains("may be incomplete"), "{source}");
 }
 
-#[tokio::test]
-async fn repeated_item_labels_reach_existing_and_future_forks() {
-    use crate::content::{Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
-    let r = rig();
-    let (sid, nodes) = three_turns(&r).await;
-    let label = |node: &str| Label {
-        flag: Flag::Confidential,
-        node: Some(node.into()),
-        kind: ItemKind::ToolResult,
-        source: "fixture".into(),
-        confidence: 1.0,
-        band: Band::Act,
-        at_ms: 9,
-        judgment: String::new(),
-    };
-    // The source's aggregate points past the fork, but the earlier item later gets the same label.
-    r.core
-        .runner
-        .judge
-        .land_deterministic(&sid, vec![(label(&nodes[4].0), 1)]);
-    let existing = fork(&r.core, &sid, &nodes[3].0);
-    r.core
-        .runner
-        .judge
-        .land_deterministic(&sid, vec![(label(&nodes[1].0), 1)]);
-    let future = fork(&r.core, &sid, &nodes[3].0);
-    for id in [&existing.session_id, &future.session_id] {
-        let rec: SessionRecord = r.core.store.get_session(id).unwrap().unwrap();
-        assert!(
-            rec.data.as_ref().is_some_and(|d| d.has(Flag::Confidential)),
-            "an included labeled item must label its fork"
-        );
-    }
+// ------------------------------------------------------------ labels stand on items, so a fork reads them (build 316)
+
+/// The items of `sid` a label stands on, as `content.list` says them: each node with its state and standing flags.
+fn labelled(r: &Rig, sid: &str) -> Vec<(String, String, Vec<String>)> {
+    (crate::item_labels::labelled_in(&r.core.store, sid).unwrap())
+        .into_iter()
+        .map(|v| {
+            let flags = (v.flags.into_iter().filter(|f| f.removed.is_none()))
+                .map(|f| f.flag)
+                .collect();
+            (v.node, v.state, flags)
+        })
+        .collect()
 }
 
-// ------------------------------------------------------------ records under `labels.` that do not read (issue 44)
-
-/// Words in a record that does not read: an error or a log that quoted its payload would show them.
-const UNREAD: &str = "UNREAD-WORDS-k4";
-
-/// A label on `node`, as the scenario above raises it.
+/// A label on `node`, as a source that needs no model raises it.
 fn label_of(node: &str, flag: crate::content::Flag) -> crate::content::Label {
     crate::content::Label {
         flag,
@@ -1877,146 +1804,148 @@ fn label_of(node: &str, flag: crate::content::Flag) -> crate::content::Label {
     }
 }
 
-/// The same, as stored JSON.
-fn label_on(node: &str, flag: crate::content::Flag) -> Value {
-    serde_json::to_value(label_of(node, flag)).unwrap()
-}
-
-/// The source's aggregate label on a node past the fork (`nodes[4]`), as the scenario above has it, so the
-/// fork's flag can come only from the earlier item's record.
-fn aggregate_past_the_fork(r: &Rig, sid: &str, nodes: &[(String, String)]) {
-    let label = label_of(&nodes[4].0, crate::content::Flag::Confidential);
-    (r.core.runner.judge).land_deterministic(sid, vec![(label, 1)]);
-}
-
-/// A fork of `sid` at `at` is refused for the record under `key`, in fixed words naming the key alone, and
-/// writes no session.
-fn refused_for(r: &Rig, sid: &str, at: &str, key: &str) {
-    let sessions = || r.core.store.list_sessions::<Value>().unwrap().len();
-    let before = sessions();
-    let params = SessionForkParams {
-        session: sid.into(),
-        at: at.into(),
-        ..Default::default()
+/// An item's label is the item's in every fork that holds the item, made before the label or after it, and a clearing
+/// is too. An item past the point is no fork's.
+#[tokio::test]
+async fn an_items_label_shows_in_every_fork_that_holds_the_item() {
+    use crate::content::Flag;
+    let r = rig();
+    let (sid, nodes) = three_turns(&r).await;
+    let land = |at: usize| {
+        let label = label_of(&nodes[at].0, Flag::Confidential);
+        (r.core.runner.judge).land_deterministic(&sid, vec![(label, 1)]);
     };
-    let err = (r.core.session_fork(params, Surface::Cli)).expect_err("the fork is refused");
-    assert_eq!(err.code, theseus_protocol::error_code::REFUSED, "{err:?}");
-    assert!(err.message.contains(key), "{err:?}");
-    for words in ["missing field", "expected", UNREAD] {
-        assert!(!err.message.contains(words), "{words}: {err:?}");
+    land(4);
+    let existing = fork(&r.core, &sid, &nodes[3].0);
+    assert!(labelled(&r, &existing.session_id).is_empty());
+    land(1);
+    let future = fork(&r.core, &sid, &nodes[3].0);
+    let one = (
+        nodes[1].0.clone(),
+        "labelled".to_string(),
+        vec!["confidential".to_string()],
+    );
+    for id in [&existing.session_id, &future.session_id] {
+        assert_eq!(labelled(&r, id), std::slice::from_ref(&one));
     }
-    assert_eq!(sessions(), before, "no fork is written");
-}
-
-/// The scenario of `repeated_item_labels_reach_existing_and_future_forks`, with the earlier item's record
-/// holding one more raised label, `injection`, that does not read (it has no `source`): the fork would hold
-/// that item, so it is refused, and nothing of a fork is written. A fork never holds fewer labels than its
-/// source may (issue 44).
-#[tokio::test]
-async fn a_fork_is_refused_when_an_item_it_holds_has_a_label_that_does_not_read() {
-    use crate::content::Flag;
-    let r = rig();
-    let (sid, nodes) = three_turns(&r).await;
-    aggregate_past_the_fork(&r, &sid, &nodes);
-    let earlier = label_of(&nodes[1].0, Flag::Confidential);
-    (r.core.runner.judge).land_deterministic(&sid, vec![(earlier, 1)]);
-    let key = crate::item_labels::key(&nodes[1].0);
-    let mut item: Value = r
-        .core
-        .store
-        .get_meta(&key)
-        .unwrap()
-        .expect("the item's record");
-    let mut bad = label_on(&nodes[1].0, Flag::Injection);
-    bad.as_object_mut().unwrap().remove("source");
-    bad["note"] = json!(UNREAD);
-    item["raised"].as_array_mut().unwrap().push(bad);
-    r.core.store.put_meta(&key, &item).unwrap();
-    refused_for(&r, &sid, &nodes[3].0, &key);
-}
-
-/// Beside it (issue 44): the earlier item's record in the older shape (a removal kept on it names no session)
-/// reads, and the fork keeps its flag; a record that does not read and has no `node`, whose key names no node
-/// in the store, and one whose key names a node of another session, are passed over and do not stop the fork.
-#[tokio::test]
-async fn a_fork_reads_an_older_items_record_and_passes_over_records_naming_no_item_it_holds() {
-    use crate::content::Flag;
-    let r = rig();
-    let (sid, nodes) = three_turns(&r).await;
-    aggregate_past_the_fork(&r, &sid, &nodes);
-    let older = json!({"node": nodes[1].0, "kind": "tool_result", "source": "fixture", "entered_ms": 1,
-                       "raised": [label_on(&nodes[1].0, Flag::Confidential)],
-                       "removed": [{"flag": "secret", "by": "the owner", "via": "cli", "at_ms": 2}]});
-    let store = &r.core.store;
-    store
-        .put_meta(&crate::item_labels::key(&nodes[1].0), &older)
+    assert_eq!(labelled(&r, &sid).len(), 2, "the source holds both");
+    r.core
+        .clear_label(&nodes[1].0, "confidential", "the owner")
         .unwrap();
-    let other = new_session(&r.core, None);
-    turn(&r.core, &other, "elsewhere").await;
-    let elsewhere = crate::item_labels::key(&nodes_of(&r.core, &other)[0].0);
-    let foreign = json!({"raised": [label_on(&nodes[0].0, Flag::Secret)], "note": UNREAD});
-    store.put_meta("labels.no-such-node", &foreign).unwrap();
-    store
-        .put_meta(&elsewhere, &json!({"note": UNREAD}))
+    for id in [&existing.session_id, &future.session_id] {
+        let flags: Vec<_> = labelled(&r, id).into_iter().flat_map(|l| l.2).collect();
+        assert!(flags.is_empty(), "{flags:?}");
+    }
+}
+
+/// A label an older build cleared in one of two conversations alone stands in the other alone, the source or the fork.
+/// The owner's clearing now is the item's: it ends the label in both, also when the item's own conversation had cleared
+/// it before.
+#[tokio::test]
+async fn a_label_an_older_build_cleared_in_a_fork_alone_stays_cleared_there() {
+    use crate::content::Flag;
+    for in_the_fork in [true, false] {
+        let r = rig();
+        let (sid, nodes) = three_turns(&r).await;
+        let node = &nodes[1].0;
+        (r.core.runner.judge).land_deterministic(&sid, vec![(label_of(node, Flag::Injection), 1)]);
+        let f = fork(&r.core, &sid, &nodes[3].0).session_id;
+        let (cleared, stands) = match in_the_fork {
+            true => (&f, &sid),
+            false => (&sid, &f),
+        };
+        let mut item = crate::item_labels::read(&r.core.store, node)
+            .unwrap()
+            .unwrap();
+        item.removed.push(crate::item_labels::ItemRemoved {
+            session: cleared.clone(),
+            flag: Flag::Injection,
+            by: "the owner".into(),
+            via: "cli".into(),
+            at_ms: 2,
+        });
+        r.core.store.append(&[item.record().unwrap()]).unwrap();
+        let flags =
+            |id: &str| -> Vec<String> { labelled(&r, id).into_iter().flat_map(|l| l.2).collect() };
+        assert!(
+            flags(cleared).is_empty(),
+            "{in_the_fork}: {:?}",
+            flags(cleared)
+        );
+        assert_eq!(flags(stands), ["injection"], "{in_the_fork}");
+        r.core.clear_label(node, "injection", "the owner").unwrap();
+        assert!(
+            flags(&sid).is_empty() && flags(&f).is_empty(),
+            "{in_the_fork}"
+        );
+        assert!(r.core.clear_label(node, "injection", "the owner").is_err());
+    }
+}
+
+/// A label an older build kept in the conversation's record alone is its item's in a fork made since, which copies no
+/// record of labels.
+#[tokio::test]
+async fn a_label_kept_in_the_sources_record_alone_shows_in_a_new_fork() {
+    use crate::content::Flag;
+    let r = rig();
+    let (sid, nodes) = three_turns(&r).await;
+    let mut flags = crate::content::ContentFlags::default();
+    flags.raise(label_of(&nodes[1].0, Flag::Secret));
+    (r.core.store)
+        .update_session(&sid, |rec| {
+            rec.data = Some(Box::new(flags));
+            Ok(vec![])
+        })
         .unwrap();
     let f = fork(&r.core, &sid, &nodes[3].0);
-    let rec: SessionRecord = store.get_session(&f.session_id).unwrap().unwrap();
-    let flags = rec.data.as_deref().cloned().unwrap_or_default();
-    assert!(
-        flags.has(Flag::Confidential),
-        "the older record's: {flags:?}"
-    );
-    assert!(
-        !flags.has(Flag::Secret),
-        "nothing is read from one passed over: {flags:?}"
-    );
-}
-
-/// A record that does not read, whose key names an item the fork would hold but which has no `node` (an object
-/// of the kind a rebuild failed on, placed there), refuses the fork as a damaged item's record does; so does
-/// one under another key whose `node` names such an item. With neither, the fork is made (issue 44).
-#[tokio::test]
-async fn a_fork_is_refused_when_a_record_that_does_not_read_names_an_item_it_holds() {
-    let r = rig();
-    let (sid, nodes) = three_turns(&r).await;
-    let placed = [
-        (
-            crate::item_labels::key(&nodes[2].0),
-            json!({"kind": "operator_message", "source": "cli", "entered_ms": 1, "note": UNREAD}),
-        ),
-        (
-            "labels.no-such-node".to_string(),
-            json!({"node": nodes[0].0, "note": UNREAD}),
-        ),
-    ];
-    for (key, v) in &placed {
-        r.core.store.put_meta(key, v).unwrap();
-        refused_for(&r, &sid, &nodes[3].0, key);
-        r.core.store.delete_meta(key).unwrap();
+    for id in [&sid, &f.session_id] {
+        let said = labelled(&r, id);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert_eq!(
+            (said[0].0.as_str(), said[0].2.as_slice()),
+            (nodes[1].0.as_str(), &["secret".to_string()][..])
+        );
     }
-    fork(&r.core, &sid, &nodes[3].0);
 }
 
-/// The earlier item's record of today's shape but for its removals, which are not the older shape, where every
-/// removal has no `session` key at all: one whose `session` is null, then a list of one with a session and one
-/// without. The fork would hold that item, so it is refused, and nothing of a fork is written (issue 44).
+/// An item whose record does not read is said to be unread in a fork as in its source, never clean: a raised label
+/// with no source, a removal whose session is null, removals of two shapes. A record in the older shape (a removal
+/// that names no session) reads. None of them stops the fork, which copies no label.
 #[tokio::test]
-async fn a_fork_is_refused_when_an_item_it_holds_has_removals_of_neither_shape() {
-    use crate::content::Flag;
+async fn an_items_record_that_does_not_read_is_never_clean_in_a_fork() {
     let r = rig();
     let (sid, nodes) = three_turns(&r).await;
-    let removal =
-        json!({"flag": "secret", "by": "the owner", "via": "cli", "at_ms": 2, "note": UNREAD});
-    let mut null_session = removal.clone();
-    null_session["session"] = Value::Null;
-    let mut named = removal.clone();
-    named["session"] = json!(sid);
+    let store = &r.core.store;
+    let label = serde_json::to_value(label_of(&nodes[1].0, crate::content::Flag::Confidential));
+    let label = label.unwrap();
+    let mut bare = label.clone();
+    bare.as_object_mut().unwrap().remove("source");
+    let removal = json!({"flag": "secret", "by": "the owner", "via": "cli", "at_ms": 2});
+    let with = |session: Value| {
+        let mut r = removal.clone();
+        r["session"] = session;
+        r
+    };
     let key = crate::item_labels::key(&nodes[1].0);
-    for removed in [json!([null_session]), json!([named, removal])] {
+    for (raised, removed, state) in [
+        (json!([label, bare]), json!([]), "failed"),
+        (json!([label]), json!([with(Value::Null)]), "failed"),
+        (json!([label]), json!([with(json!(sid)), removal]), "failed"),
+        (json!([label]), json!([removal]), "labelled"),
+    ] {
         let item = json!({"node": nodes[1].0, "kind": "tool_result", "source": "fixture", "entered_ms": 1,
-                          "raised": [label_on(&nodes[1].0, Flag::Confidential)], "removed": removed});
-        r.core.store.put_meta(&key, &item).unwrap();
-        refused_for(&r, &sid, &nodes[3].0, &key);
+                          "raised": raised, "removed": removed});
+        store.put_meta(&key, &item).unwrap();
+        let f = fork(&r.core, &sid, &nodes[3].0);
+        for id in [&sid, &f.session_id] {
+            let said = labelled(&r, id);
+            assert_eq!(said.len(), 1, "{item}: {said:?}");
+            assert_eq!(
+                (said[0].0.as_str(), said[0].1.as_str()),
+                (nodes[1].0.as_str(), state),
+                "{item}"
+            );
+        }
     }
 }
 

@@ -246,8 +246,8 @@ when the core is built, so one place covers every caller, and it refuses a reque
 restricted origin for a session whose labels disqualify it. `crates/theseus-core/src/turn/data_step.rs`
 is the turn's side of the same rule. A judge request is a provider request and goes through that
 wrapper like any other; the thing to get wrong would be a path that reaches a model some other way,
-and there must not be one. The gate's own `[content_based_security] injection` freeze is already in
-the refusal set above, so a frozen session never reaches 0d at all.
+and there must not be one. (The gate's `injection` freeze, which
+stood in the refusal set above, went in build 316.)
 
 ### Switched off by default
 

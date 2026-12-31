@@ -46,6 +46,7 @@ pub struct Facts<'a> {
     pub server: &'a McpServerConfig,
     pub tried: &'a Tried,
     pub outside_text: bool,
+    pub steered: crate::config_change::card::Steer,
     pub reason: &'a str,
     /// The `[secrets]` entries it names that the file does not have.
     pub missing: &'a [String],
@@ -376,12 +377,7 @@ fn trial_line(t: &Tried) -> &'static str {
 }
 
 fn tail(f: &Facts<'_>, out: &mut String) {
-    if f.outside_text {
-        out.push_str(
-            "Take care: this conversation has read text from outside (a page, a search or a \
-             server) since your last message, so the request may not be only yours.\n",
-        );
-    }
+    out.push_str(&super::super::card::care_lines(f.outside_text, f.steered));
     let why = super::super::card::reason_line(f.reason);
     if !why.is_empty() {
         out.push_str(&format!(
@@ -476,6 +472,7 @@ pub struct Detach<'a> {
     pub restart: bool,
     pub wait_secs: u64,
     pub outside_text: bool,
+    pub steered: crate::config_change::card::Steer,
     pub reason: &'a str,
 }
 
@@ -505,6 +502,7 @@ pub fn detach(d: &Detach<'_>) -> String {
             error: None,
         },
         outside_text: d.outside_text,
+        steered: d.steered,
         reason: d.reason,
         missing: &[],
         unloaded: &[],

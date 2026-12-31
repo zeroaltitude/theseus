@@ -74,10 +74,11 @@ pub mod method {
         POLICY_TIGHTEN = "policy.tighten",
         /// Undo a tightening: the tool goes back to what the config says. It loosens, so it takes the same trusted answer as an approval.
         POLICY_UNTIGHTEN = "policy.untighten",
-        /// Remove a content label from a session (theseus-9ymz0, `content::ContentUnlabelParams`): an `injection` label
-        /// stops its calls that act (under `injection = "refuse"`), and a `secret`, `confidential` or `personal` one marks
-        /// what the session holds, until the operator removes it. It loosens, so it takes the same trusted answer as an approval.
-        CONTENT_UNLABEL = "content.unlabel",
+        /// The labelled items of one conversation (`content::ContentListParams`), as the content check left them.
+        CONTENT_LIST = "content.list",
+        /// Clear one label of one item (`content::ContentClearParams`): the owner says the check was wrong. It loosens, so
+        /// it takes the same trusted answer as an approval.
+        CONTENT_CLEAR = "content.clear",
         DEFCON_STATUS = "defcon.status",
         DEFCON_ACK = "defcon.ack",
         DEFCON_LOCK = "defcon.lock",
@@ -344,12 +345,6 @@ pub mod notify {
         /// holds for every session. The params are a `TightenResult`.
         POLICY_TIGHTENED = "policy.tightened",
         POLICY_UNTIGHTENED = "policy.untightened",
-        /// The operator removed a content label from a session (theseus-9ymz0), to the session's watchers. The params are
-        /// an `UnlabelResult`.
-        SESSION_UNLABELLED = "session.unlabelled",
-        /// A content label was raised on a session (theseus-9ymz0), to the session's watchers. The params are a
-        /// `LabelRaised`.
-        SESSION_LABELLED = "session.labelled",
         /// One line of the narrative, to every `narrative.watch` subscriber.
         /// Unlike the others it is not a ledger row: the narrative is never stored.
         NARRATIVE_LINE = "narrative.line",

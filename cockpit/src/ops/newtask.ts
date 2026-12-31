@@ -1,7 +1,6 @@
 // The New task sheet's rules (theseus-jid7t.6), pure: the form's fields as `task.start`'s params, the budget's check,
-// and the profile choices with the floor's greying by the home's data mark. (A sensitive calendar event's "US only"
-// reason went with the daemon's rule about a model's origin, 2026-11-21: every profile is offered alike.)
-import type { DataMark, ProfileInfo, TaskStartParams } from '@protocol'
+// and the profile choices: every profile is offered alike.
+import type { ProfileInfo, TaskStartParams } from '@protocol'
 import { greyOf } from './floor.ts'
 
 export interface NewTaskForm {
@@ -38,9 +37,8 @@ export function startParams(f: NewTaskForm): TaskStartParams | null {
 
 export interface Choice { name: string; label: string; grey: string | null }
 
-/** The profiles a task may run on, each with the floor's grey (none for a configured profile: no label keeps a task
- *  off a model). No profile is picked: the task runs on the parent's model unless the
- *  owner picks one. */
-export function profileChoices(profiles: readonly ProfileInfo[], mark: DataMark | undefined): { choices: Choice[] } {
-  return { choices: profiles.map((p) => ({ name: p.name, label: `${p.name} · ${p.model}${p.origin ? ` · ${p.origin}` : ''}`, grey: greyOf(mark, p.name, p) })) }
+/** The profiles a task may run on, each with the floor's grey (none for a configured profile). No profile is picked: the
+ *  task runs on the parent's model unless the owner picks one. */
+export function profileChoices(profiles: readonly ProfileInfo[]): { choices: Choice[] } {
+  return { choices: profiles.map((p) => ({ name: p.name, label: `${p.name} · ${p.model}${p.origin ? ` · ${p.origin}` : ''}`, grey: greyOf(p.name, p) })) }
 }

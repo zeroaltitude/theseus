@@ -73,7 +73,7 @@ pub const JUDGED: [&str; 7] = [
     method::WORK_ANSWER,
     method::POLICY_TIGHTEN,
     method::POLICY_UNTIGHTEN,
-    method::CONTENT_UNLABEL,
+    method::CONTENT_CLEAR,
     method::PLACE_PUBLISH,
     method::TASK_START,
 ];
@@ -284,6 +284,7 @@ mod tests {
         method::COMPILATION_LIST,
         method::NODE_LIST,
         method::NODE_REACH,
+        method::CONTENT_LIST,
         method::TOOL_LIST,
         method::TOOL_DEFER,
         method::SHUTDOWN,

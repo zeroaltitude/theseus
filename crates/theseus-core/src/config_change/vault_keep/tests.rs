@@ -760,34 +760,20 @@ async fn a_bad_value_is_refused_before_anything_is_spent_or_written() {
 /// listed, at `[content_based_security] outside = "ask"`; a task's session is
 /// refused in the tool's words.
 #[tokio::test]
-async fn a_steered_turn_is_asked_first_and_a_task_is_refused() {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
+async fn a_turn_after_outside_text_is_asked_first_and_a_task_is_refused() {
+    use crate::config_change::tests_quiet;
     let (r, dir) = rig_vault_at("ok", crate::content::OutsideMode::Ask);
+    tests_quiet::guest(&r);
     let sid = r.session();
-    let mut rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Injection,
-        node: Some("nod_fetched".into()),
-        kind: ItemKind::FetchedPage,
-        source: "http.fetch https://elsewhere.example/page".into(),
-        confidence: 0.95,
-        band: Band::Act,
-        at_ms: 1,
-        judgment: String::new(),
-    });
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(&sid, &rec).unwrap();
-    r.turn_with("vault_keep", &sid, input("Lantern new", "credential"))
+    let keep = input("Lantern new", "credential");
+    r.steps(&sid, vec![tests_quiet::read_guest(), ("vault_keep", keep)])
         .await;
     let asks = r.asked();
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert_eq!(asks[0].tool, "vault.keep");
     assert!(
-        asks[0].reason.contains(crate::config_change::FLAG_HOLD)
-            && !asks[0].reason.contains("read text from outside"),
-        "the flag, not outside text: {}",
+        asks[0].reason.contains(crate::config_change::OUTSIDE_HOLD),
+        "{}",
         asks[0].reason
     );
     assert!(argv(dir.path()).is_empty(), "the vault was not listed yet");

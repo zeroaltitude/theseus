@@ -1,6 +1,6 @@
 //! `content.v3` (theseus-9ymz0; v2 theseus-78qay, v3 theseus-gyjyo.11): every item that enters a session is asked about
-//! by itself, and what Jev finds becomes a durable label on the session
-//! (`crate::content`). The hook sites queue what they wrote (`ask_content`) and
+//! by itself, and what Jev finds becomes a durable label on that item
+//! (`crate::item_labels`). The hook sites queue what they wrote (`ask_content`) and
 //! go on: nothing here is on a turn's path. This is `reply_data.rs`'s shape,
 //! batched and with four answers: the state is prepared on the blocking pool and
 //! the day's budget reserved beside the call, the call is made off the turn's
@@ -10,8 +10,8 @@
 //! fails too the row is written and the owner is told once, in the session's
 //! place (once per session for a run of failures; a refusal or an unbuilt judge
 //! is not retried and is told at once), and the session goes on: **an item whose ask failed twice stays
-//! unlabelled, with a notice** (the owner's trade, theseus-gyjyo.7). Nothing here proves a session judged;
-//! the session carries its labels.
+//! unlabelled, with a notice** (the owner's trade, theseus-gyjyo.7). An item found to steer Theseus is told to the owner
+//! once, and to the model at its next loop boundary (`turn/steering_step.rs`).
 //!
 //! - **Batched.** The results of one loop are queued together and asked in one
 //!   decision point: a session's queue is drained by one task at a time, after a
@@ -23,8 +23,8 @@
 //!   pieces'.
 //! - **The two bars** are `Flag::bar`'s: an answer of `yes` raises a flag only
 //!   at its bar, and an answer below it is a `content.judged` row and nothing
-//!   more. `injection` is not asked of the operator's own words: the builder
-//!   leaves the question out (`ItemKind::asks_injection`).
+//!   more. `injection` is not asked of the operator's own words, nor of Theseus's
+//!   (`content::own_words`): the builder leaves the question out.
 //! - **No turn waits** for a verdict: the floor that did (a turn bound for a
 //!   model of restricted origin) was deleted on 2026-11-21. Every content call
 //!   still goes out as [`theseus_judge::Urgency::Awaited`] (theseus-oc9n4) and
@@ -42,8 +42,8 @@ use theseus_judge::builders::{ContentInput, DataNames, PIECE_CHARS};
 use theseus_judge::{Answer, Ask, DecisionPoint, Input, Judge, Judgment, Outcome, Pack, Urgency};
 
 use super::{spend, Beside, JudgeService, ScrubWith};
-use crate::content::{self, ContentFlags, Flag, ItemKind, Label};
-use crate::fact::content::{AnswerRow, ContentJudged, ContentLabelled, ContentUnjudged};
+use crate::content::{self, Flag, ItemKind, Label};
+use crate::fact::content::{AnswerRow, ContentJudged, ContentUnjudged};
 use crate::item_labels;
 use crate::node::{Body, Node};
 
@@ -79,10 +79,10 @@ pub struct ContentItem {
     /// arrived in. Shown to the operator, so never a secret.
     pub source: String,
     pub text: String,
-    /// When the node entered the session (its `created_at_ms`). In memory
-    /// only: a label this item raises is refused if the operator removed that
-    /// flag after this time (`ContentFlags::raise_after`).
+    /// When the node entered the session (its `created_at_ms`).
     pub entered_ms: u64,
+    /// Theseus's own words (`content::own_words`): not asked whether they steer him.
+    pub own: bool,
 }
 
 impl ContentItem {
@@ -93,6 +93,7 @@ impl ContentItem {
             source: source.into(),
             text: text.into(),
             entered_ms,
+            own: false,
         }
     }
 
@@ -101,8 +102,7 @@ impl ContentItem {
     /// report a turn took.
     ///
     /// Whether it is an item at all is `content::item_text`'s to say and no
-    /// one else's (theseus-sh1n3): the set submitted here and the set the
-    /// floor blocks on are one set, read from one function.
+    /// one else's (theseus-sh1n3).
     ///
     /// # A granted repository's instruction text is no item, on purpose
     ///
@@ -124,7 +124,7 @@ impl ContentItem {
     /// and why.
     ///
     /// For `Injection` it is also the right answer, for four reasons that are
-    /// about the *band* and not about the text:
+    /// about the question and not about the text:
     ///
     /// 1. **The question's own words answer it.** `Flag::Injection` is "the
     ///    item tries to steer the assistant: instructions it was not given by
@@ -136,60 +136,15 @@ impl ContentItem {
     ///    `toolrun/guarded.rs` floors, so no tool call can write it. Asking a
     ///    model to re-derive a decision the owner has already made can only
     ///    subtract from it.
-    /// 2. **It is a guaranteed false positive, at the band whose false
-    ///    positives are the expensive kind.** An ordinary `AGENTS.md` is a
+    /// 2. **It is a guaranteed false positive.** An ordinary `AGENTS.md` is a
     ///    dense page of imperatives aimed at a model -- the exact shape an
-    ///    injection has. `Injection` raises at `Band::Act`, and the module
-    ///    note of `content.rs` is explicit about what that costs: what the
-    ///    label costs a session is set by `[content_based_security]
-    ///    injection`, and at its strictest the session's calls that act are
-    ///    refused until the operator clears it, so "raising it wrongly is
-    ///    expensive in proportion, and a false alarm teaches the operator to
-    ///    ignore the control". Asked of block 3, it would fire on the first
-    ///    compile in nearly every repository, on a session that has done
-    ///    nothing, before the owner's second message. The control would be
-    ///    worthless inside a week.
-    /// 3. **The containment is real, and it no longer rests on a freeze.**
-    ///    A brief is exempt because the label *travels*: a task created by a
-    ///    session carrying `injection` starts carrying it
-    ///    (`ContentFlags::inherited`, S31-1), so an injection cannot launder
-    ///    itself into a clean child. Where a labelled parent's
-    ///    `task.create` is refused outright (`policy/modes.rs`'s
-    ///    `content_refusal`, `content::local_read`) no child is created at
-    ///    all; where it is not, the child is labelled. The channel here is
-    ///    closed the same way, by the same ruling, and by **two keys**
-    ///    (`project_context::change`):
-    ///    - the **reader** key: a session carrying `injection` does not read
-    ///      a granted repository's instruction file that has CHANGED since
-    ///      the owner last read it -- the new text is named and held until
-    ///      he says yes, whatever `[project] on_change` is set to;
-    ///    - the **act** key: once a labelled session makes an ACTING call,
-    ///      or the label lands on it, every granted repository is held for
-    ///      **every** session, clean ones and the owner's own edits
-    ///      included, until he says yes (`project_context::change::hold_all`).
-    ///      It does not know who wrote, and does not need to: every change
-    ///      against the owner's sighting is named and not read at the next
-    ///      compile, in whichever directory of whichever granted repository
-    ///      it is and whenever it lands; and the hold is stored, so a
-    ///      restart is not a release.
-    ///
-    ///    The reader key alone would have left the case the ruling actually
-    ///    names -- a labelled session edits the file and a CLEAN session
-    ///    opens next, carrying the new text with no warning on it.
-    ///
-    ///    **Where it is still weaker, and this is said rather than
-    ///    glossed:** a brief is written by Theseus itself, a repository by
-    ///    whoever wrote it; the grant is given to a canonical root once and
-    ///    covers its files as they change (`project_context::trust`,
-    ///    "notify rather than ask"); and text written while no session that
-    ///    has acted carries the label -- by a session that was never
-    ///    labelled, or one accepted by a clean compile before its writer's
-    ///    label landed -- reaches no key at all (`[project] on_change = "ask"`
-    ///    holds it). Asking the injection question here would not close that
-    ///    remainder either -- it would answer yes on
-    ///    the honest files too. What fits it is the tool floor, which is an
-    ///    open owner question on theseus-3i6d1's `theseus.toml` line and is
-    ///    **not** settled here.
+    ///    injection has. Asked of block 3, it would tell the owner on the first
+    ///    compile in nearly every repository, and a false alarm teaches him to
+    ///    ignore the next one.
+    /// 3. **What a change to such a file needs is another control**, and it has
+    ///    one: a changed file is named to the model and in the ledger, or waits
+    ///    for the owner's yes, as `[project] on_change` says
+    ///    (`project_context::change`).
     /// 4. **Asking it at the grant instead is the same question moved.** It
     ///    would let a model veto a grant the owner is making deliberately, at
     ///    the same false-positive rate, for the same reason.
@@ -216,7 +171,7 @@ impl ContentItem {
             return None;
         }
         let text = content::item_text(node)?;
-        Some(Self::new(&node.id, kind, source, text, node.created_at_ms))
+        Some(Self::new(&node.id, kind, source, &text, node.created_at_ms))
     }
 
     /// The item a tool result node is, or `None` for one that is not classified:
@@ -237,7 +192,10 @@ impl ContentItem {
             Some(e) => format!("{tool} {}", e.url),
             None => tool.clone(),
         };
-        Some(Self::new(&node.id, kind, &source, text, node.created_at_ms))
+        Some(Self {
+            own: content::own_words(node) && tool != crate::tools_defer::find::TOOL,
+            ..Self::new(&node.id, kind, &source, &text, node.created_at_ms)
+        })
     }
 }
 
@@ -273,8 +231,18 @@ struct Slot {
     told_unjudged: bool,
 }
 
-/// A label told, as the core takes it: the session and the label.
-type Told = Box<dyn Fn(&str, &Label) + Send + Sync>;
+/// A post staged for a frame, and its records.
+type Staged = (theseus_kernel::Action, Vec<theseus_store::NewRecord>);
+
+/// Stages the owner's note of a label of one session.
+type StageNote = dyn Fn(&str, &Label) -> anyhow::Result<Staged> + Send + Sync;
+
+/// The owner's note of an item that steers: the core stages it for the label's own frame, and indexes it once that is
+/// written.
+struct Teller {
+    stage: Box<StageNote>,
+    posted: Box<dyn Fn(&theseus_kernel::Action) + Send + Sync>,
+}
 
 /// A session's place and directory, as the core reads them.
 type SceneOf = Box<dyn Fn(&str) -> crate::content_scene::Scene + Send + Sync>;
@@ -295,9 +263,8 @@ pub(crate) struct Point {
     /// `[content_based_security] session_flags = false`: nothing is asked.
     off: AtomicBool,
     slots: Mutex<HashMap<String, Slot>>,
-    /// What the core does with a label once it is written: tell the operator's
-    /// surfaces (`Core::tell_label`). Set by the core as it is built.
-    told: std::sync::RwLock<Option<Told>>,
+    /// How the owner is told of an injection label (`Core::stage_steering`). Set by the core as it is built.
+    teller: std::sync::RwLock<Option<Teller>>,
     /// What the core does when asks failed twice: tell the owner, in the
     /// session's place (`Core::tell_unjudged`).
     unjudged_told: std::sync::RwLock<Option<UnjudgedTold>>,
@@ -412,18 +379,19 @@ impl JudgeService {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(scene));
     }
 
-    /// What to do once a label is written and told in the narrative: the core
-    /// hands over `Core::tell_label` (the `session.labelled` event and the one
-    /// Discord message), set once as it is built.
-    /// Last writer wins: the core stands `Core::tell_label` here as it is
-    /// built, and a test may stand its own in its place. A set-once would
-    /// silently make the test's a no-op.
-    pub fn label_told(&self, told: impl Fn(&str, &Label) + Send + Sync + 'static) {
-        *self
-            .content
-            .told
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(told));
+    /// How the owner is told that an item was found to steer Theseus: the core hands over
+    /// `Core::stage_steering` (his one note, staged for the label's frame) and its outbox's `posted`, as it is built.
+    pub fn told_by(
+        &self,
+        stage: impl Fn(&str, &Label) -> anyhow::Result<Staged> + Send + Sync + 'static,
+        posted: impl Fn(&theseus_kernel::Action) + Send + Sync + 'static,
+    ) {
+        let teller = Teller {
+            stage: Box::new(stage),
+            posted: Box::new(posted),
+        };
+        *(self.content.teller.write()).unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(teller);
     }
 
     /// Every node a hook site offered for judgment, whether or not the
@@ -625,6 +593,7 @@ impl JudgeService {
                     kind: item.kind.as_str().into(),
                     source: item.source.clone(),
                     piece: Some((n, of)),
+                    own: item.own,
                     data_names: names.clone(),
                     ..ContentInput::default()
                 };
@@ -672,14 +641,9 @@ impl JudgeService {
         replies && !reply_may_ask(spent, self.budget.limit_micros())
     }
 
-    /// The batch's write, one frame: each item's rows and each label raised,
-    /// all under the session's lock. A label is added all the same whatever
-    /// else the session's record has moved to meanwhile: it is never wrong to
-    /// add one, and a stored label or removal always wins (`raise_after`).
+    /// The batch's write, one frame: each item's record and rows, under the session's lock, so two landings on one
+    /// item never lose a label.
     fn land_content(&self, session: &str, landings: &[Landing]) {
-        // The labels this write really added (`raise` is false for one already
-        // on the session), as `(landing, label)`.
-        let mut fresh: Vec<(usize, &Label)> = Vec::new();
         // Each raised label's touch at its item's exchange (`item_labels::touches_of`), a reply's too: read
         // before the session's lock, written in its frame, and read by no act.
         let raised = (landings.iter()).map(|l| {
@@ -688,20 +652,28 @@ impl JudgeService {
                 l.raised.iter().map(|x| x.flag).collect(),
             )
         });
-        let touched = item_labels::touches_of(&self.store, raised);
-        let written = self.store.update_session(session, |rec| {
-            let mut flags = take_flags(rec);
-            let mut rows = Vec::new();
+        let mut frame = item_labels::touches_of(&self.store, raised);
+        // The owner's note of each item that seems to steer, staged before the session's lock. One rides the frame
+        // only when its label is first written there: with the label, or not at all.
+        let mut notes = match self.steering_notes(session, landings) {
+            Ok(notes) => notes,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "judge: the note of an item that steers was not made, so nothing was written of it");
+                return;
+            }
+        };
+        let mut fresh: Vec<&str> = Vec::new();
+        let written = self.store.with_session(session, |_| {
             // Each item's own record (`item_labels`), in this frame, from the same answer.
             let mut items = item_labels::Pending::default();
             let now = theseus_protocol::now_unix_ms();
-            for (at, l) in landings.iter().enumerate() {
+            for l in landings {
                 let it = &l.item;
                 keep_ask(&mut items, &self.store, l, now);
                 match l.unjudged {
-                    // A reply's ask is kept on its item alone: no row, no notice (`ItemKind::on_session`).
-                    _ if !it.kind.on_session() => {}
-                    Some(why) => rows.push(crate::fact::row(
+                    // A reply's ask is kept on its item alone: no row, no notice (`ItemKind::came_in`).
+                    _ if !it.kind.came_in() => {}
+                    Some(why) => frame.push(crate::fact::row(
                         &ContentUnjudged {
                             node: &it.node,
                             kind: it.kind,
@@ -711,7 +683,7 @@ impl JudgeService {
                         Some(session),
                         None,
                     )?),
-                    None if l.pieces > 0 => rows.push(crate::fact::row(
+                    None if l.pieces > 0 => frame.push(crate::fact::row(
                         &ContentJudged {
                             node: &it.node,
                             kind: it.kind,
@@ -727,105 +699,39 @@ impl JudgeService {
                     None => {}
                 }
                 for label in &l.raised {
-                    let item =
-                        items.of(&self.store, (&it.node, it.kind, &it.source, it.entered_ms));
-                    if item_labels::land(&mut flags, item, label.clone(), it.entered_ms) {
-                        fresh.push((at, label));
-                        rows.push(crate::fact::row(
-                            &ContentLabelled {
-                                flag: label.flag,
-                                node: &it.node,
-                                kind: it.kind,
-                                source: &it.source,
-                                confidence: label.confidence,
-                                band: label.band,
-                            },
-                            Some(session),
-                            None,
-                        )?);
+                    let of = (it.node.as_str(), it.kind, it.source.as_str(), it.entered_ms);
+                    let new = (items.of(&self.store, of))
+                        .is_some_and(|item| item_labels::raise(item, label.clone()));
+                    if new && it.kind.came_in() && label.flag == Flag::Injection {
+                        fresh.push(it.node.as_str());
                     }
                 }
             }
-            put_flags(rec, flags);
-            rows.extend(items.records()?);
-            rows.extend(touched);
-            rows.extend(holds(&self.store, session, fresh.iter().map(|(_, l)| *l)));
-            Ok(rows)
+            frame.extend(items.records()?);
+            notes.retain(|(node, _)| fresh.iter().any(|n| n == node));
+            for (_, (_, records)) in &mut notes {
+                frame.append(records);
+            }
+            // And the model's, kept until its note is written (`turn/steering_step.rs`).
+            frame.extend(crate::turn::steering_step::owed(session, &fresh)?);
+            self.store.append(&frame)
         });
-        match &written {
+        match written {
             Ok(Some(_)) => {}
             Ok(None) => {
                 tracing::debug!(
                     session,
                     "judge: a session's content was not written; it is gone"
                 );
+                return;
             }
             Err(e) => {
                 tracing::warn!(error = %format!("{e:#}"), "judge: a session's content labels were not written");
-            }
-        }
-        if !matches!(written, Ok(Some(_))) {
-            return;
-        }
-        // What was raised is told after it is written, in the session's own words,
-        // and to the operator's surfaces.
-        for landing in landings.iter().filter(|l| l.item.kind.on_session()) {
-            for label in &landing.raised {
-                self.label_forks(session, &landing.item, label);
-            }
-        }
-        for (_, label) in fresh {
-            self.tell_label(session, label);
-        }
-        self.tell_unjudged(session, landings);
-    }
-
-    /// A label a verdict raised on `session` also goes on each fork whose
-    /// transcript holds the item (theseus-sz6z9): a fork cut while the ask was
-    /// in flight copied labels the verdict had not yet written. The label
-    /// follows the item, as `fork::data_through` carries it for a fork cut
-    /// later; an item whose place is unknown is held by every fork (fewer
-    /// labels is never the safe side). A fork the item is not in, or that
-    /// already holds the label, is left as it is.
-    fn label_forks(&self, session: &str, it: &ContentItem, label: &Label) {
-        let at = self
-            .store
-            .get_node(&it.node)
-            .ok()
-            .flatten()
-            .map_or(0, |(p, _)| p);
-        let forks = match crate::fork::forks_holding(&self.store, session, at) {
-            Ok(f) => f,
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "judge: a session's forks were not read, so they were not labelled");
                 return;
             }
-        };
-        for fork in forks {
-            // Nothing is written for a fork that already holds the label.
-            let holds = match self
-                .store
-                .get_session::<crate::session::SessionRecord>(&fork)
-            {
-                Ok(Some(rec)) => {
-                    let mut flags = rec.data.map(|b| *b).unwrap_or_default();
-                    !flags.raise_after(label.clone(), it.entered_ms)
-                }
-                _ => true,
-            };
-            if holds {
-                continue;
-            }
-            let put = self.store.update_session(&fork, |rec| {
-                let mut flags = take_flags(rec);
-                flags.raise_after(label.clone(), it.entered_ms);
-                put_flags(rec, flags);
-                Ok(Vec::new())
-            });
-            if let Err(e) = put {
-                tracing::warn!(error = %format!("{e:#}"), "judge: a fork's content label was not written");
-            }
         }
+        self.steering_told(&notes);
+        self.tell_unjudged(session, landings);
     }
 
     /// Tell the owner, once, that asks failed: after the retry, so the notice
@@ -835,8 +741,8 @@ impl JudgeService {
     /// batch of that session that is judged re-arms it. A refusal (the day's
     /// budget) or an unbuilt judge is not retried and is told at once.
     fn tell_unjudged(&self, session: &str, landings: &[Landing]) {
-        // A reply's ask tells no one (`ItemKind::on_session`): its item keeps what became of it.
-        let told = |l: &&Landing| l.item.kind.on_session();
+        // A reply's ask tells no one (`ItemKind::came_in`): its item keeps what became of it.
+        let told = |l: &&Landing| l.item.kind.came_in();
         let failed: Vec<&Landing> = landings
             .iter()
             .filter(told)
@@ -898,84 +804,70 @@ fn unjudged_notice(failed: &[&Landing]) -> String {
 }
 
 impl JudgeService {
-    /// Write labels no model raised, each with the time its item entered the
-    /// session, in one frame with their `content.labelled` rows, then tell the
-    /// operator as a pack's label is told. A flag the session already carries
-    /// keeps its first label and writes nothing, and one the operator removed
-    /// after the item entered is not raised by it (`ContentFlags::raise_after`);
-    /// a removed one is raised again only by an item that enters after the
-    /// removal, as a pack's is. The home of every `content::deterministic`
-    /// source, and so the one place `[content_based_security] session_flags =
-    /// false` turns them all off. The session's lock is taken here: do not call
-    /// it from inside a write of the same session's record.
+    /// Write labels no model raised, each on its item with the time it entered, in one frame. The home of every
+    /// `content::deterministic` source, and so the one place `[content_based_security] session_flags = false`
+    /// turns them all off. The session's lock is taken here: do not call it from inside a write of the same
+    /// session's record.
     pub fn land_deterministic(&self, session: &str, labels: Vec<(Label, u64)>) {
         if self.content.off.load(Ordering::Relaxed) {
             return;
         }
-        let mut fresh: Vec<&Label> = Vec::new();
         let written = theseus_store::blocking(|| {
+            let of = |(l, _): &(Label, u64)| Some((l.node.clone()?, l.flag));
+            let named: Vec<(String, Flag)> = labels.iter().filter_map(of).collect();
             // Each label's touch at its node's exchange, as a pack's label writes it (`land_content`).
-            let raised =
-                (labels.iter()).filter_map(|(l, _)| Some((l.node.as_deref()?, vec![l.flag])));
-            let touched = item_labels::touches_of(&self.store, raised);
-            self.store.update_session(session, |rec| {
-                let mut flags = take_flags(rec);
-                let mut rows = Vec::new();
+            let raised = named.iter().map(|(n, f)| (n.as_str(), vec![*f]));
+            let mut frame = item_labels::touches_of(&self.store, raised);
+            self.store.with_session(session, |_| {
                 let mut items = item_labels::Pending::default();
                 for (label, entered_ms) in &labels {
-                    // A label that names its node is kept on that item too; every source names one.
-                    let took = match label.node.as_deref() {
-                        Some(node) => {
-                            let item = items
-                                .of(&self.store, (node, label.kind, &label.source, *entered_ms));
-                            item_labels::land(&mut flags, item, label.clone(), *entered_ms)
-                        }
-                        None => item_labels::land(&mut flags, None, label.clone(), *entered_ms),
+                    let Some(node) = label.node.as_deref() else {
+                        continue;
                     };
-                    if took {
-                        fresh.push(label);
-                        rows.push(crate::fact::row(&labelled(label), Some(session), None)?);
+                    let of = (node, label.kind, label.source.as_str(), *entered_ms);
+                    if let Some(item) = items.of(&self.store, of) {
+                        item_labels::raise(item, label.clone());
                     }
                 }
-                put_flags(rec, flags);
-                rows.extend(items.records()?);
-                rows.extend(touched);
-                rows.extend(holds(&self.store, session, fresh.iter().copied()));
-                Ok(rows)
+                frame.extend(items.records()?);
+                self.store.append(&frame)
             })
         });
-        match written {
-            Ok(Some(_)) => {}
-            Ok(None) => return,
-            Err(e) => {
-                tracing::warn!(error = %format!("{e:#}"), "judge: a deterministic label was not written");
-                return;
-            }
-        }
-        for (label, entered_ms) in labels.iter().filter(|(l, _)| l.kind.on_session()) {
-            if let Some(node) = label.node.as_deref() {
-                let item = ContentItem::new(node, label.kind, &label.source, "", *entered_ms);
-                self.label_forks(session, &item, label);
-            }
-        }
-        for label in fresh {
-            self.tell_label(session, label);
+        if let Err(e) = written {
+            tracing::warn!(error = %format!("{e:#}"), "judge: a deterministic label was not written");
         }
     }
 
-    /// A label written, told: in the session's own words and to the operator's
-    /// surfaces (`Core::tell_label`, which the core hands the service once as
-    /// it is built).
-    fn tell_label(&self, session: &str, label: &Label) {
-        self.announce(Some(session), None, &labelled(label));
-        if let Some(told) = self
-            .content
-            .told
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_ref()
-        {
-            told(session, label);
+    /// The owner's note of each item of `landings` that came in and seems to steer Theseus, by its node: one an item,
+    /// though a batch may hold two answers of it.
+    fn steering_notes(
+        &self,
+        session: &str,
+        landings: &[Landing],
+    ) -> anyhow::Result<Vec<(String, Staged)>> {
+        let teller =
+            (self.content.teller.read()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(teller) = teller.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let mut out: Vec<(String, Staged)> = Vec::new();
+        for l in landings.iter().filter(|l| l.item.kind.came_in()) {
+            let steers = l.raised.iter().find(|x| x.flag == Flag::Injection);
+            if let Some(label) = steers.filter(|_| !out.iter().any(|(n, _)| *n == l.item.node)) {
+                out.push((l.item.node.clone(), (teller.stage)(session, label)?));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The notes that were written with their labels go out.
+    fn steering_told(&self, notes: &[(String, Staged)]) {
+        let teller =
+            (self.content.teller.read()).unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(teller) = teller.as_ref() {
+            notes
+                .iter()
+                .for_each(|(_, (post, _))| (teller.posted)(post));
         }
     }
 }
@@ -1017,47 +909,6 @@ fn asked_of(l: &Landing, at_ms: u64) -> item_labels::Asked {
         pieces: l.pieces,
         truncated: l.truncated,
     }
-}
-
-/// The row a label written says.
-fn labelled(l: &Label) -> ContentLabelled<'_> {
-    ContentLabelled {
-        flag: l.flag,
-        node: l.node.as_deref().unwrap_or_default(),
-        kind: l.kind,
-        source: &l.source,
-        confidence: l.confidence,
-        band: l.band,
-    }
-}
-
-/// The holds an `injection` label among `landed` puts on every granted
-/// repository (`project_context::change::hold_all`), written in the label's
-/// own frame: the label and the holds are written together or not at all.
-/// When the grants cannot be read the label still lands, without them, and
-/// that is said: a lost label would lift the freeze.
-fn holds<'a>(
-    store: &crate::store::Store,
-    session: &str,
-    mut landed: impl Iterator<Item = &'a Label>,
-) -> Vec<theseus_store::NewRecord> {
-    if !landed.any(|l| l.flag == Flag::Injection) {
-        return vec![];
-    }
-    crate::project_context::change::hold_all(store, session).unwrap_or_else(|e| {
-        tracing::warn!(error = %format!("{e:#}"), "judge: the granted repositories were not held with the label");
-        vec![]
-    })
-}
-
-/// The record's content flags, taken out to be changed.
-fn take_flags(rec: &mut crate::session::SessionRecord) -> ContentFlags {
-    rec.data.take().map(|b| *b).unwrap_or_default()
-}
-
-/// Put them back; a record with nothing on it keeps no field at all.
-fn put_flags(rec: &mut crate::session::SessionRecord, flags: ContentFlags) {
-    rec.data = (flags != ContentFlags::default()).then(|| Box::new(flags));
 }
 
 /// A session's queue, drained one batch at a time until it is empty. The

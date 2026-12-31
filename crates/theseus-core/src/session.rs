@@ -118,12 +118,8 @@ pub struct SessionRecord {
     /// records written before it (store format 35).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
-    /// Its content labels (theseus-9ymz0, `crate::content::ContentFlags`):
-    /// what was found in the items that entered it. Absent reads as no
-    /// labels, as in every record written before it, and in one written before store format 52,
-    /// which held the open view's state here and reads the same way. A
-    /// turn's write-back merges it (`ContentFlags::merge`). Boxed, as
-    /// `routed`.
+    /// What a build before 316 kept of content labels on the conversation (`crate::content::ContentFlags`). Read for
+    /// the items it names, never written: a label is its item's alone. Boxed, as `routed`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<Box<crate::content::ContentFlags>>,
 }
@@ -310,19 +306,6 @@ impl SessionRecord {
         Self::with_id(crate::new_id("ses"), kind, label)
     }
 
-    /// Whether something in this session tried to steer it: it carries
-    /// [`crate::content::Flag::Injection`]
-    /// ([`crate::content::ContentFlags::frozen`]).
-    ///
-    /// **It reads the label and never a mode**, which is what lets a control
-    /// keyed on it behave the same whichever
-    /// `[content_based_security] injection` mode is configured (S31-1). What
-    /// a mode decides is whether the session's calls that act are refused;
-    /// that it was steered is the same fact either way.
-    pub fn flagged(&self) -> bool {
-        self.data.as_deref().is_some_and(|d| d.frozen())
-    }
-
     /// A record for a session whose id is decided elsewhere: a task's comes
     /// from the call that opens it (DD7).
     pub fn with_id(session_id: String, kind: SessionKind, label: Option<String>) -> Self {
@@ -375,7 +358,6 @@ impl SessionRecord {
         self.execution_id.clone_from(&turn.execution_id);
         self.failing.clone_from(&turn.failing);
         self.routed.clone_from(&turn.routed);
-        self.data = crate::content::ContentFlags::merge(self.data.take(), turn.data.as_deref());
         // A `turn.submit` that names another directory moves the session
         // there (theseus-aab7); no turn clears one.
         if turn.dir.is_some() {
@@ -453,8 +435,6 @@ impl SessionRecord {
             started_on: None,
             started: None,
             shelf: None,
-            data: None,
-            labels: Vec::new(),
             first_text: None,
             last_text: None,
             prompts: None,

@@ -271,10 +271,9 @@ async fn a_google_read_runs_marks_its_session_private_and_its_result_as_outside_
         result.2.expect("outside text").url,
         "google:drive.files.list"
     );
-    // The marker is all there is: no row, no hold. The session is labelled from then on.
+    // The marker is all there is: no row, no hold. The item carries the label.
     assert!(ledgered(&r.core, "session.external_read").is_empty());
-    let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    assert_eq!(rec.data.as_deref().map(|f| f.labels.len()), Some(1));
+    assert_eq!(crate::test_support::item_flags(&r.core, &sid).len(), 1);
     // One row, with no content in it.
     let rows = ledgered(&r.core, "google.called");
     assert_eq!(rows.len(), 1, "{rows:?}");

@@ -483,7 +483,6 @@ fn view_of(f: &Face, created_ms: u64, now_ms: u64) -> WorkView {
         routine: None,
         watch: None,
         project: None,
-        data: None,
         panel: None,
         started: None,
         shelf: None,

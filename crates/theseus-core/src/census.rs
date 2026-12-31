@@ -145,7 +145,7 @@ impl TurnRunner {
         let (kind, view, _, _) = self.census_place(Some(rec), "cli");
         let target = self.census_target(Some(rec), "cli", live)?;
         let mut spec = self.spec_of(&target, kind, view, self.peek_files(&target));
-        spec.session_text = self.session_block(rec.dir.as_deref(), view, rec.flagged());
+        spec.session_text = self.session_block(rec.dir.as_deref(), view);
         Ok(spec)
     }
 
@@ -171,11 +171,7 @@ impl TurnRunner {
         let (kind, view, sid, mut notes) = self.census_place(rec, place_kind);
         let target = self.census_target(rec, place_kind, live)?;
         let mut spec = self.spec_of(&target, kind, view, self.peek_files(&target));
-        spec.session_text = self.session_block(
-            rec.and_then(|r| r.dir.as_deref()),
-            view,
-            rec.is_some_and(SessionRecord::flagged),
-        );
+        spec.session_text = self.session_block(rec.and_then(|r| r.dir.as_deref()), view);
         // A helper's reader set, as a turn takes it.
         self.helper_spec(&mut spec, &sid);
         // The families it loads and defers, as a turn chooses them (theseus-7m7w.2).

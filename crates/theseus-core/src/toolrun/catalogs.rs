@@ -161,7 +161,7 @@ impl ToolRuntime {
                     o.text.push_str(
                         "\n\nIt is loaded for this conversation now: call it in your next step.",
                     );
-                    o.meta = json!({ crate::tools_defer::find::LOADS: loaded });
+                    o.meta[crate::tools_defer::find::LOADS] = json!(loaded);
                 }
             }
             (o, None, None)

@@ -17,31 +17,16 @@ impl TurnRunner {
     /// The block's half is `project_context::block`, which named the same
     /// changes in the text the model reads. Both come from one
     /// `project_context::change::observe` call on the same inputs, so they
-    /// cannot disagree -- `flagged` included, which is why the turn reads
-    /// the session's label once and hands the same answer to both rather
-    /// than each reading the record for itself. While a change is held what
+    /// cannot disagree. While a change is held what
     /// the owner read does not move forward -- that is what makes the
     /// withheld file keep waiting instead of arriving by itself on the next
     /// turn -- and the row says the text was not carried.
     ///
-    /// A change is held at `ask` posture, **or** when the session carries
-    /// `injection` (`flagged`, S31-1), which holds it whatever the posture
-    /// says, **or** when the act key stored a hold for the repository
-    /// (`change::Held`, S31-1) -- which holds it for this session whether or
-    /// not this session carries anything, because the session it is about is
-    /// the labelled one that acted. The row names that session, so the
-    /// ledger says whose act a withheld file waits on and not merely that it
-    /// waits.
+    /// A change is held at `ask` posture alone.
     ///
     /// Nothing at all in a shared place or without tools, where block 3 is
     /// empty and no repository's file was read in the first place.
-    pub(super) fn observe_project(
-        &self,
-        t: &mut Turn<'_>,
-        dir: Option<&str>,
-        place: PlaceView,
-        flagged: bool,
-    ) {
+    pub(super) fn observe_project(&self, t: &mut Turn<'_>, dir: Option<&str>, place: PlaceView) {
         if place.class == PlaceClass::Shared || !self.tools.enabled() {
             return;
         }
@@ -60,7 +45,6 @@ impl TurnRunner {
             root,
             &found.project,
             &found.dirs,
-            flagged,
         );
         for c in &seen.fresh {
             t.record(&ProjectChanged {
@@ -70,7 +54,6 @@ impl TurnRunner {
                 old: &c.old,
                 new: &c.new,
                 carried: !seen.withholds(&c.path),
-                wrote: seen.held.as_ref().map(|h| h.by.as_str()),
             });
         }
         let Some(write) = &seen.write else { return };

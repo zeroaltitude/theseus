@@ -76,8 +76,7 @@ pub(crate) fn plan_offer(
 
 /// A held look's question offers its other yes, "Approve and clear" (issue
 /// 54): a call of the seven `[content_based_security] outside` decides, held
-/// at layer 1 in the hold's own words (never the floor), in the owner's private
-/// place. The flag's words offer to clear the flag, outside text's to clear it.
+/// at layer 1 in outside text's words (never the floor), in the owner's private place.
 /// The vault's tools are never offered it.
 pub(crate) fn hold_offer(
     tool: &str,
@@ -87,13 +86,13 @@ pub(crate) fn hold_offer(
     reason: &str,
 ) -> Option<GrantOffer> {
     let clause = reason.rsplit_once("— approve (layer 1: ")?.1;
-    let held = crate::config_change::is_hold_words(clause);
+    let held = clause.contains(crate::config_change::OUTSIDE_HOLD);
     (crate::config_change::hold::CLEARS.contains(&tool)
         && approve
         && !floor
         && held
         && class == PlaceClass::Private)
-        .then(|| GrantOffer::clear(clause.contains(crate::config_change::FLAG_HOLD)))
+        .then(GrantOffer::clear)
 }
 
 pub(crate) fn has_env(input: &Value) -> bool {

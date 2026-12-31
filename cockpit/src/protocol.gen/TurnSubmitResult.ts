@@ -3,7 +3,6 @@ import type { Citation } from "./Citation";
 import type { Decode } from "./Decode";
 import type { DefconMark } from "./DefconMark";
 import type { FilesLeft } from "./FilesLeft";
-import type { LabelLink } from "./LabelLink";
 import type { Later } from "./Later";
 import type { Planned } from "./Planned";
 import type { RecentSpend } from "./RecentSpend";
@@ -142,15 +141,6 @@ filed?: string,
  * The turn in the cockpit (`[cockpit] public_url`, theseus-x9swu): the link a reply's footer carries.
  */
 inspect_url?: string, 
-/**
- * The content labels the session carries now (theseus-emqbm), in the
- * flags' order, each with the address that removes it. A reply's footer
- * lists them, so the operator can take one off at any time, not only from
- * the one message that raised it. Empty when the session carries none,
- * and from a daemon before them: a footer with nothing to list is
- * byte-identical to the footer before this field.
- */
-labels?: Array<LabelLink>, 
 /**
  * DEFCON at settle (issue 87): every reply's footer says it, at every level, `DEFCON 4` included. Absent
  * from a daemon before it.

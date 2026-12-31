@@ -72,12 +72,12 @@ lose something there with no copy, which is the owner's word each time), and the
   with the group's own call beside it, says at each question's confirm bar that the call is of the group's kind, the same as the
   group's call (the same repository or project, nothing beyond it), and not final. A covered call runs under the
   order's own word, at least `notify`, with a notice naming the group and how to end it; a `group.covered` row records
-  the judgment that read it and the one the group was granted on. The standing groups and the injection flag are read
+  the judgment that read it and the one the group was granted on. The standing groups are read
   again once the answer comes, so a group ended or lapsed while the judgment ran covers nothing.
 - **What it never covers.** A call of another kind, of kind `other` or `local`, judged final or unsure of it, or under any confirm bar; a call of
   another conversation, or of a task a conversation started (another session); a call another layer makes wait (the
   floor, a place's ceiling, a tightening, a granted secret, `[policy.tools]`, `proc.sudo`, the acts' own ask: no
-  group lowers another layer's word); and any call of a session the `injection` flag marks.
+  group lowers another layer's word).
 - **It never widens.** The group's call never changes: every later call is compared with the call the owner allowed,
   never with the last one a group covered, so a group cannot drift a call at a time. At most four stand in one
   conversation; past that a card offers none.

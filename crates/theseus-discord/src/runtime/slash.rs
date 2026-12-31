@@ -11,8 +11,8 @@ use super::{
 
 /// The slash commands every place answers, one effect each (the owner's rule):
 /// `/stop` halts this session's own work and keeps the conversation (W1),
-/// `/new` alone starts a fresh session, `/trust` removes its `injection` label
-/// and `/cancel` names a task (DD7) or a pending wake (DD8), by one
+/// `/new` alone starts a fresh session, `/trust` clears the `injection` label from the conversation's items, and
+/// `/cancel` names a task (DD7) or a pending wake (DD8), by one
 /// option, `id`.
 pub(super) fn commands() -> Vec<twilight_model::application::command::Command> {
     let mut cmds: Vec<_> = [
@@ -38,7 +38,7 @@ pub(super) fn commands() -> Vec<twilight_model::application::command::Command> {
         ),
         (
             "trust",
-            "Remove the injection label: this conversation's calls that change things run again",
+            "Clear the injection label from the items this conversation read: they were no attempt to steer",
         ),
     ]
     .into_iter()

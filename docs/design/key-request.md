@@ -55,7 +55,7 @@ thing, so it is a different tool, with its own `[policy.tools]` line. It loads w
   for every write. **DELETE asks every time**, one card with Approve and Decline: Theseus cannot undo a deletion at
   another service.
 - **It asks first**, before the vault is read, at both `[content_based_security] outside` settings, as the run form does:
-  after outside text since the owner's last message, in a flagged session, and in a turn the owner's own message did not
+  after outside text since the owner's last message, and in a turn the owner's own message did not
   begin (a wake, a task's report, a job's or an agent's submission: only input `turn.submit` judges the owner's own
   begins one). The hold is read again when the call runs: outside text that an earlier call of the same response read
   stops it, with nothing read from the vault, unless the owner approved this very call. One difference: **the answer of an earlier `http.request` to the same host and port,

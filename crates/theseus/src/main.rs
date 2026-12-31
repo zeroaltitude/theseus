@@ -745,12 +745,11 @@ enum Cmd {
         #[arg(long, visible_alias = "tasks")]
         all: bool,
     },
-    /// A session's content labels: what entered it (a tool result, a page, a pasted file) and was
-    /// judged to carry. `injection` tells you something tried to steer the assistant, and stops its
-    /// calls that act only under `[content_based_security] injection = "refuse"`; `secret`, `confidential` and
-    /// `personal` mark what it holds. `theseus content SESSION` lists them;
-    /// `theseus content remove SESSION FLAG` (or `--all`) removes one, which is yours alone to do.
-    /// SESSION is its id, or at least its last four characters.
+    /// What the content check found in a conversation's items: a tool result, a page, a pasted file. `injection` says
+    /// the item seems to steer the assistant; `secret`, `confidential` and `personal` what it shows. A label is its
+    /// item's: nothing is held or refused for one. `theseus content SESSION` lists the labelled items; `theseus content
+    /// clear NODE FLAG` clears one label when the check was wrong, which is yours alone to do. SESSION is its id, or at
+    /// least its last four characters.
     #[command(hide = true, subcommand_precedence_over_arg = true)]
     Content(content_cmd::ContentArgs),
     /// A conversation's mode, as Shift+Tab sets it: `ask`, `edits` (file edits in this project run

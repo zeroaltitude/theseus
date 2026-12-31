@@ -9,8 +9,8 @@
 //!   covered call does not become the group's call, so a group cannot drift a call at a time.
 //! - **What it covers.** Undo's raise of a program call, and nothing else: [`ToolRuntime::grouped`] is asked only
 //!   where `undo` would raise the order's own decision to a card. The floor, a place's ceiling, a tightening, a
-//!   granted secret, `[policy.tools]`, the GitHub acts' own ask, `proc.sudo` and every other layer keep their word,
-//!   and a session the `injection` flag marks is covered by no group. A covered call runs with a notice that names
+//!   granted secret, `[policy.tools]`, the GitHub acts' own ask, `proc.sudo` and every other layer keep their word.
+//!   A covered call runs with a notice that names
 //!   the group and how to end it.
 //! - **What it never covers.** A call of kind `other`, a call any step of which is judged final (a merge, a forced
 //!   push, a deletion, a dismissed review, a sent message), a call judged unsure, a call of another

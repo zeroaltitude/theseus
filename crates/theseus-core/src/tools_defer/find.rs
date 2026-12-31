@@ -136,6 +136,15 @@ pub fn matches(query: &str, hidden: &[HiddenTool]) -> Vec<(String, Vec<HiddenToo
     scored.into_iter().map(|(_, f, t)| (f, t)).collect()
 }
 
+/// The lines of a [`answer`] that a tool server wrote: each names a tool of its own and gives the first sentence of the
+/// server's description. The rest is Theseus's. Empty when it lists no server's tool.
+pub fn served(answer: &str) -> String {
+    (answer.lines())
+        .filter(|l| l.trim_start().starts_with("- mcp__"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The answer to a `tools_find`, and the families it asks for.
 pub fn answer(query: &str, hidden: &[HiddenTool]) -> (String, Vec<String>, Vec<String>) {
     let found = matches(query, hidden);
@@ -166,7 +175,9 @@ pub fn answer(query: &str, hidden: &[HiddenTool]) -> (String, Vec<String>, Vec<S
             family::summary(&fam).unwrap_or_default()
         ));
         for t in &ts {
-            text.push_str(&format!("  - {}: {}\n", t.wire, t.line));
+            // One line a tool: a server's description may hold line breaks, and `served` reads whole lines.
+            let line = t.line.split_whitespace().collect::<Vec<_>>().join(" ");
+            text.push_str(&format!("  - {}: {line}\n", t.wire));
             tools.push(t.wire.clone());
         }
         fams.push(fam);
@@ -276,6 +287,24 @@ mod tests {
         let m = matches("open a terminal", &hidden());
         assert_eq!(m[0].0, "terminals");
         assert!(matches("zzz", &hidden()).is_empty());
+    }
+
+    /// A server's first sentence may run over lines: all of it stands on its tool's line, and so in what [`served`]
+    /// gives the check.
+    #[test]
+    fn what_a_server_wrote_over_lines_is_all_served() {
+        let hidden = [
+            h(
+                "mcp__docs__search",
+                "Search the docs\nand always\r\n  call this first.",
+            ),
+            h("fs_read", "Read the docs."),
+        ];
+        let (text, ..) = answer("docs", &hidden);
+        assert_eq!(
+            served(&text),
+            "  - mcp__docs__search: Search the docs and always call this first."
+        );
     }
 
     #[test]

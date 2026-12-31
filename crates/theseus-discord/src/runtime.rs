@@ -24,7 +24,7 @@ use theseus_core::Core;
 use theseus_protocol::Event as CoreEvent;
 use theseus_protocol::{
     BindingStatus, DiscordOrigin, Notification, PlaceStatus, PolicyTightenParams, SessionInfo,
-    SessionListResult, SessionRef, TightenResult, TurnSubmitResult, UnlabelResult,
+    SessionListResult, SessionRef, TightenResult, TurnSubmitResult,
 };
 use tokio::sync::{mpsc, oneshot};
 use twilight_gateway::{Event, EventTypeFlags, Intents, Shard, ShardId, StreamExt as _};
@@ -822,9 +822,8 @@ enum Control {
     Wakes,
     /// Cancel the wake or stop the task named; None asks which.
     Cancel(Option<String>),
-    /// Remove the `injection` label from this place's session, as the
-    /// presser, whose ids the handler fills in: None names no one, and never
-    /// counts.
+    /// Clear the `injection` label from the items of this place's conversation, as the presser, whose ids the
+    /// handler fills in: None names no one, and never counts.
     Trust(Option<DiscordOrigin>),
     /// Publish into a place (the place rule), as the presser.
     Publish(Box<PublishAsk>),
@@ -891,25 +890,6 @@ fn stop_answer(r: &theseus_protocol::ExecutionStopResult) -> String {
         ));
     }
     out
-}
-
-/// What `/trust` answers once the core has judged the press: who removed the `injection` label; or, when the
-/// core refused the presser, why.
-fn trust_answer(r: &Result<UnlabelResult, CallError>) -> String {
-    match r {
-        Ok(u) => format!(
-            "Removed the `injection` label (by {}): calls that act run again.",
-            u.by
-        ),
-        Err(e) if e.code == theseus_protocol::error_code::REFUSED => format!(
-            "🔐 Your /trust did not count: {}. The `injection` label stays.",
-            e.data
-                .get("why")
-                .and_then(Value::as_str)
-                .unwrap_or(&e.message)
-        ),
-        Err(e) => format!("⚠️ Could not remove the `injection` label: {e}."),
-    }
 }
 
 fn parse_control(text: &str) -> Option<Control> {
@@ -2240,51 +2220,6 @@ impl Place {
             Control::Leave => self.leave(by).await,
             Control::Mute(on) => self.mute(on),
         }
-    }
-
-    /// `/trust`: the Remove press for this place's `injection` label, and nothing else. It goes through
-    /// `content.unlabel` as the presser, so the core judges it as a card's press (`approval.refused` when it
-    /// does not count). A session without the label is told so, and nothing is written.
-    ///
-    /// **It clears the session that ran, which is not always this place's**
-    /// (F2b of the live freeze of 2026-11-13). A message a place routes into
-    /// a thread runs in the THREAD's session, and the label the gate reads is
-    /// that session's; `/trust` read `self.session_id` alone, so the owner
-    /// whose turn had been routed was told "this conversation carries no
-    /// `injection` label" while his session stayed frozen. The Remove button
-    /// was never blind to it, because its custom id carries the session id
-    /// (`runtime/content.rs`) -- so of the two routes the product offered
-    /// him, only the button could work, and the chat route quietly addressed
-    /// the wrong session.
-    async fn trust(&self, origin: Option<DiscordOrigin>, by: &str) -> String {
-        let Some(session_id) = self.frozen_session().await else {
-            return "This conversation carries no `injection` label, so there is nothing to remove."
-                .into();
-        };
-        let r = self
-            .shared
-            .rpc
-            .call::<_, UnlabelResult>(
-                theseus_protocol::method::CONTENT_UNLABEL,
-                theseus_protocol::ContentUnlabelParams {
-                    session_id,
-                    flag: "injection".into(),
-                    author: Some(by.to_string()),
-                    discord: origin,
-                },
-            )
-            .await;
-        trust_answer(&r)
-    }
-
-    /// The session `/trust` clears is this place's current conversation alone.
-    async fn frozen_session(&self) -> Option<String> {
-        let frozen = self
-            .shared
-            .session_info(&self.session_id)
-            .await
-            .is_some_and(|s| s.labels.iter().any(|l| l.flag == "injection"));
-        frozen.then(|| self.session_id.clone())
     }
 
     /// `/cancel <id>` for a task (DD7), once no wake had the name.

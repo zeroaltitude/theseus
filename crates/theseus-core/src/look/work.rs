@@ -37,9 +37,8 @@
 //! reports are readable in every place (D5) is carried by the spend report of the ledger lane, which is its own
 //! read; this tool's wall is the whole tool's and is not moved by it.
 //!
-//! **Another conversation's words** are marked as such in the answer, and held back from a turn whose
-//! model the labels could keep off when that conversation holds data marked anything but open
-//! (`reader.rs`); the answer is then judged as every tool's result is.
+//! **Another conversation's words** are said to be that in the answer (`reader.rs`), which is then judged as every
+//! tool's result is.
 //!
 //! **The wall is unchanged** (`look::refusal`): the owner's own turn in a private place, nobody else.
 //!
@@ -321,11 +320,10 @@ pub(crate) async fn found(core: &std::sync::Arc<Core>, session: &str, ask: &Valu
 /// `cuts` knows. The words are written with their parts: the history part's messages are quotes.
 pub(super) async fn words(
     core: &std::sync::Arc<Core>,
-    who: &Caller<'_>,
+    session: &str,
     ask: &Ask,
     cuts: &Cuts,
 ) -> Result<(Written, Vec<String>), String> {
-    let session = who.session;
     let r = reader::Reader::new(core, session, cuts);
     let mut parts = Vec::new();
     for p in &ask.parts {
@@ -364,37 +362,6 @@ pub(super) async fn words(
             }
         };
         parts.push((code(&part), Vec::new()));
-    }
-    // Another conversation's marked words, given to this one: it takes their flags on, before the result
-    // is written. With content judging switched off (`[content_based_security] session_flags = false`)
-    // no source raises a label, so none is taken.
-    let at = theseus_protocol::now_unix_ms();
-    let flags = r.taken();
-    if !flags.is_empty() && !core.runner.judge.content_is_off() {
-        let labels = flags
-            .iter()
-            .copied()
-            .map(|f| {
-                (
-                    crate::content::deterministic::from_look(f, who.turn, at),
-                    at,
-                )
-            })
-            .collect();
-        core.runner.judge.land_deterministic(session, labels);
-        // A label that was not written is no label: words given without their flags are the gap this
-        // closes, so the look fails and gives none.
-        let now = crate::content_wait::flags_of(&core.store, session);
-        if flags
-            .iter()
-            .any(|f| !now.as_ref().is_some_and(|n| n.has(*f)))
-        {
-            return Err(
-                "look.work could not take on the flags of the conversations whose marked \
-                words it would give, so it gave none: try again"
-                    .into(),
-            );
-        }
     }
     let (said, shown) = assembled(parts, cuts);
     Ok((said, shown.into_iter().map(|(id, _, _)| id).collect()))
@@ -443,12 +410,6 @@ fn within(spans: Vec<Shown>, kept: usize) -> impl Iterator<Item = Shown> {
     (spans.into_iter())
         .filter(move |(_, from, _)| *from < kept)
         .map(move |(id, from, to)| (id, from, to.min(kept)))
-}
-
-/// Who asks: the conversation and the turn.
-pub(super) struct Caller<'a> {
-    pub session: &'a str,
-    pub turn: &'a str,
 }
 
 /// `s` as one line of at most `max` characters: control characters and line breaks gone. The cut never falls

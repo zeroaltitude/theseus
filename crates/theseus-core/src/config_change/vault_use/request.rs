@@ -5,7 +5,7 @@
 //! - **The wall is `vault.use`'s** (`wall.rs`), and a routine never has the tool.
 //! - **It asks first** at the gate, before anything is read, as the run form does
 //!   ([`once::ask_first_for`]): after outside text since the owner's last message at both
-//!   `outside` settings, in a flagged session, and in a turn the owner's own message did not
+//!   `outside` settings, and in a turn the owner's own message did not
 //!   begin. The answer of an earlier `http.request` to the same host and port, whose own
 //!   selectors (vault, item, field, section, as the model wrote them) were exactly this call's, is
 //!   not counted as outside text here ([`same`]): that service already holds the key. A DELETE

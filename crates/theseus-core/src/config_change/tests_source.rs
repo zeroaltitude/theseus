@@ -100,50 +100,6 @@ async fn a_source_that_pretends_to_be_the_card_adds_one_line_and_nothing_else() 
     );
 }
 
-/// A turn whose check flagged what it read keeps its care line exactly where
-/// and as it was, with the source above it.
-#[tokio::test]
-async fn the_outside_text_line_of_a_flagged_turn_is_untouched_by_a_source() {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
-    let r = rig();
-    let sid = r.session();
-    let mut rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Injection,
-        node: Some("nod_fetched".into()),
-        kind: ItemKind::FetchedPage,
-        source: "http.fetch https://elsewhere.example/page".into(),
-        confidence: 0.95,
-        band: Band::Act,
-        at_ms: 1,
-        judgment: String::new(),
-    });
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(&sid, &rec).unwrap();
-    r.turn(&sid, provider(SOURCE)).await;
-    let (status, text) = r.result(&sid);
-    assert_eq!(status, ResultStatus::Ok, "{text}");
-    let card = r.asked().remove(0).reason;
-    let tail: Vec<&str> = card.lines().rev().take(3).collect();
-    assert!(
-        tail[0].starts_with("Theseus's reason, in its own words"),
-        "{card}"
-    );
-    assert!(
-        tail[1].contains("trying to steer it") || tail[1].starts_with("Take care"),
-        "{card}"
-    );
-    assert!(
-        card.contains(
-            "Take care: since your last message this conversation has read text from outside"
-        ),
-        "{card}"
-    );
-    assert!(card.contains("Theseus's source for this"), "{card}");
-}
-
 /// No source: the card is the card it was.
 #[tokio::test]
 async fn a_proposal_with_no_source_has_no_source_line() {

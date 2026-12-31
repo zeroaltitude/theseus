@@ -5,6 +5,7 @@
 //! rebuild from nodes, which proves a place and a person only from records;
 //! and the report.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -1238,7 +1239,7 @@ fn a_timeline_page_keeps_every_exchange_at_its_boundary_time() {
 /// `secret` raised then removed by the owner), and a second run writes nothing. No model is called.
 #[tokio::test]
 async fn the_rebuild_writes_each_missing_label_touch_once() {
-    use crate::content::{Flag, ItemKind, Label, Removed};
+    use crate::content::{Flag, ItemKind, Label};
     let r = rig(1, |_| {});
     let c = &r.core;
     let t = turn(c, owner_cli(), None, "my diagnosis came back").await;
@@ -1256,13 +1257,7 @@ async fn the_rebuild_writes_each_missing_label_touch_once() {
             judgment: String::new(),
         });
     }
-    let removal = Removed {
-        flag: Flag::Secret,
-        by: "the owner".into(),
-        via: "cli".into(),
-        at_ms: 2,
-    };
-    crate::item_labels::removed(&mut item, &t.session_id, &removal);
+    crate::item_labels::clear(&mut item, Flag::Secret, "the owner", "cli", 2);
     c.store.append(&[item.record().unwrap()]).unwrap();
     let roots = [Flag::Personal, Flag::Secret].map(crate::item_labels::touch_root);
     for root in &roots {
@@ -1600,39 +1595,42 @@ async fn a_rebuild_passes_over_an_items_record_whose_removals_are_neither_shape(
     }
 }
 
-/// A fork of a session over such a store completes (issue 44), and carries today's record's label and the
-/// older record's (its removal, which names no session, is not read: a label stands). A record that does not
-/// read, whose key and `node` name no item of the fork, is read for nothing: a label raised in it is not
-/// carried, though it names a node inside the fork.
+/// The items of a conversation over such a store are listed: today's record and the older one with their labels, one
+/// that does not read as not known, never as clean. A fork of it completes, and its items read the same.
 #[tokio::test]
-async fn a_fork_reads_past_records_under_labels_that_do_not_read() {
-    use crate::content::Flag;
+async fn labels_read_past_records_that_do_not_read() {
     let r = rig(2, |_| {});
     let c = &r.core;
     let (first, second, reply, _) = labelled_with_odd_records(c).await;
-    let a = input_node(c, &first);
-    let placed = json!({"raised": [label_json(&a, "secret")], "note": PAYLOAD});
-    c.store.put_meta("labels.odd-placed", &placed).unwrap();
+    let placed = json!({"raised": [label_json(&input_node(c, &first), "secret")], "note": PAYLOAD});
+    c.store
+        .put_meta(&crate::item_labels::key(&reply), &placed)
+        .unwrap();
     let fork = c
         .session_fork(
             theseus_protocol::SessionForkParams {
-                session: second.session_id,
-                at: reply,
+                session: second.session_id.clone(),
+                at: reply.clone(),
                 ..Default::default()
             },
             Surface::Cli,
         )
         .expect("the fork completes");
-    let rec: crate::session::SessionRecord =
-        c.store.get_session(&fork.session_id).unwrap().unwrap();
-    let flags = rec.data.map(|b| *b).unwrap_or_default();
-    for f in [Flag::Personal, Flag::Confidential] {
-        assert!(flags.has(f), "{f:?} is carried: {flags:?}");
+    for sid in [&second.session_id, &fork.session_id] {
+        let items = crate::item_labels::labelled_in(&c.store, sid).unwrap();
+        let flags: Vec<&str> = (items.iter().flat_map(|i| &i.flags))
+            .map(|f| f.flag.as_str())
+            .collect();
+        for f in ["personal", "confidential"] {
+            assert!(flags.contains(&f), "{f}: {items:?}");
+        }
+        let odd = items.iter().find(|i| i.node == reply).expect("listed");
+        assert_eq!(odd.state, "failed", "{odd:?}");
+        assert!(
+            !flags.contains(&"secret"),
+            "nothing is read from it: {items:?}"
+        );
     }
-    assert!(
-        !flags.has(Flag::Secret),
-        "nothing is read from it: {flags:?}"
-    );
 }
 
 /// A tracing writer that keeps what is logged.
@@ -1663,15 +1661,14 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Log {
 async fn a_record_under_labels_that_does_not_read_is_named_by_its_key_alone() {
     let r = rig(2, |_| {});
     let c = &r.core;
-    let (first, _, _, older) = labelled_with_odd_records(c).await;
+    let (_, _, _, older) = labelled_with_odd_records(c).await;
     let log = Log::default();
     let sub = tracing_subscriber::fmt()
         .with_writer(log.clone())
         .with_ansi(false)
         .finish();
-    let mut flags = crate::content::ContentFlags::default();
     let read = tracing::subscriber::with_default(sub, || {
-        crate::fork::item_data_through(&c.store, &first.session_id, u64::MAX, &mut flags)
+        super::rebuild::label_touches(&c.store, &HashMap::new())
     });
     assert!(read.is_ok(), "{read:?}");
     let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();

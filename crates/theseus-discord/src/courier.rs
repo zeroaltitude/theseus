@@ -918,10 +918,8 @@ impl Lane {
         }
     }
 
-    /// A content label's message (theseus-9ymz0): its words as the core wrote
-    /// them, in the session's place, with the one Remove button. The injection
-    /// flag's FYI under `notify` (`content_flag`, issue 54) goes to the notices
-    /// place when one is bound, its button the same.
+    /// The message of a label that stood on a conversation, staged by a build before 316 and not delivered yet: its
+    /// words, with no button. The injection flag's FYI (`content_flag`) goes to the notices place when one is bound.
     async fn content_label_post(
         &mut self,
         kind: &str,
@@ -931,8 +929,7 @@ impl Lane {
         let here = self.place_channel().await?;
         let text = body["text"].as_str().unwrap_or("").to_string();
         let (channel, extra) = match kind {
-            // Only to an owner-private notices place, where his Remove press counts; a shared one
-            // leaves it in his DM (issue 54).
+            // Only to an owner-private notices place; a shared one leaves it in his DM (issue 54).
             "content_flag" if !self.notices_private(here, &self.target) => (here, json!({})),
             "content_flag" => {
                 let (channel, place) =
@@ -941,14 +938,12 @@ impl Lane {
             }
             _ => (here, json!({})),
         };
-        let session = body["session_id"].as_str().unwrap_or("").to_string();
-        let flag = body["flag"].as_str().unwrap_or("").to_string();
         Ok(Plan {
             writes: vec![Write {
                 key: format!("content:{corr}"),
                 channel,
                 content: text,
-                buttons: Buttons::ContentRemove(session, flag),
+                buttons: Buttons::Keep,
                 reply_to: None,
                 message: None,
                 mentions: vec![],
@@ -1031,7 +1026,6 @@ impl Lane {
                 })
             }
             "failed" => self.failed_post(&body, corr).await,
-            // A content label (theseus-9ymz0): the one message the locked DM flow gains.
             k @ ("content_label" | "content_flag") => self.content_label_post(k, &body, corr).await,
             "report" => self.report_post(&body, corr).await,
             // What a turn posts beside its own reply: an answer to a message sent into it (build 314), and another

@@ -36,8 +36,8 @@ fn script(core: &Core, v: Option<DefconVerdict>) {
 /// A soft signal: an injection label on `ses`.
 fn soft(core: &Core, ses: &str) {
     core.store
-        .append_ledger(&LedgerRow::new(
-            LedgerKind::ContentLabelled,
+        .append_ledger(&LedgerRow::named(
+            "content.labelled",
             Some(ses),
             None,
             json!({"flag": "injection"}),

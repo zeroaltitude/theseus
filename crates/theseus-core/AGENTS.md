@@ -1950,22 +1950,13 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     naming pack and count, never a name). Tests: `judge/tests_content.rs`.
     **route.v14** is the acting route pack (no default model, no Flash option, `objective` and `previous_turn` in its state, a
     warm-cache guard, unsure leans up: `routing::model`; v10 to v13 retired); route.v8's `data` question is in none.
-  - **Content flags** (theseus-9ymz0, replacing the open view of theseus-a1wvq.3 to .17; `content.rs`, `content_wait.rs`,
-    `config/content_based_security.rs`, `fact/data.rs`): every item that enters a session (an operator's message, a tool
-    result, a brief, a report) is classified once, by itself, and what is found is a durable label on `SessionRecord.data`
-    (`ContentFlags`; store format 52, which reads an older record's open-view state as no labels and nothing judged; format 53,
-    theseus-gyjyo.3, adds `Label.judgment`, the raising judgment's id, so the owner's taps teach the classifier:
-    `unlabel_session` writes a `judge.label` row (source `operator`, the flag's question `no`) in the removal's frame, the
-    cockpit chip's "wrong" and `theseus judge label` write the same row without removing the label, and `learning/system.rs`'s
-    `content` arm labels a label left standing a week, or present when its session retires, `yes` at weight 0.5; format 54,
-    theseus-gyjyo.7, removes the mark a record also carried, which a record from before reads ignored). `ContentFlags::mark`
-    makes a session `sensitive` (`personal`) or `private` (`secret`, `confidential`), which who may see what by place reads;
-    `injection` raises only at the act band and is never asked of the operator's own words. Its effect is
-    `[content_based_security] injection`, **`notify` since 1.0.6** (S17-D8): told, not refused. `refuse` freezes —
-    `refusal_at` then refuses every call but a local read of files and code (`content::local_read`) until the operator
-    clears it. A label is read where it already stands: content is judged asynchronously and nothing waits for a verdict, so
-    an injection label that lands after an acting call refuses the next one
-    (`tests_content_items::an_injection_label_that_lands_after_an_acting_call_refuses_the_next_one_only`).
+  - **Content flags** (theseus-9ymz0; `content.rs`, `item_labels.rs`, `judge/content.rs`, `rpc/content.rs`,
+    `config/content_based_security.rs`; `docs/design/item-labels.md`): every item that enters a session is classified once, by
+    itself, and what is found is a durable label **on that item** (`labels.<node>`), never on the session (build 316;
+    `SessionRecord.data` is an older build's, read and never written). Nothing is held or refused for a label. `injection` raises
+    only at the act band and is not asked of the operator's words, nor of Theseus's own (`content::own_words`); the owner is told
+    once an item (`Core::stage_steering`) and the model at its next boundary (`turn/steering_step.rs`). `Label.judgment` names the
+    raising judgment: the owner's `content.clear` (`Core::clear_label`) writes a `judge.label` row (source `operator`, `no`) in its frame.
     **A failed ask** (`judge/content.rs`, theseus-gyjyo.7): an ask whose call failed is asked **once more** (after `REASK_PAUSE`,
     200 ms), **inside the same open ask**; if that fails too the item is rowed `content.unjudged` (`why: failed`) and the owner is
     told once, in the session's place (`JudgeService::unjudged_told` -> `Core::tell_unjudged`, a `notice` post; told once per
@@ -1979,27 +1970,19 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     data the owner is shown (the model menu, the route row), and no rule reads it. Old `data_gate.blocked` rows and a route
     row's `cn`/`data_gate` still read.
     **The table is `[content_based_security]`** (theseus-gyjyo.2; it was `[content]`, whose keys are each a hard error naming their
-    new home in `config/renamed.rs`): `session_flags` (was `enabled`), `injection` (`refuse | notify`), `max_pieces` and
+    new home in `config/renamed.rs`): `session_flags` (was `enabled`), `max_pieces` and
     `context` (handed to the pack verbatim through `content_scene.rs`, cut to 800 characters); `[privacy]` adds
     `open_source_paths` (read by `content_scene.rs` for the pack's `public`; absolute or `~/`; **not** `[places] public_paths`,
     which opens trees to a shared place's file tools) and `redact_outbound` (read by `exits.rs`). `[policy] external_text` and
     `external_programs` are retired keys that fail the load (`config/renamed.rs::RETIRED`); a `[policy.earned]` section loads, is
     ignored and warned of. Tests: `config/tests_content_based_security.rs`.
-    Forks copy the labels their nodes raised, through the fork point at most, and the source's removals
-    (`fork::data_through`); there is no mark to carry (theseus-gyjyo.7). A check still out on the source when the fork
-    is taken lands on the source alone, and the fork never gets its label (theseus-sz6z9). `turn.inspect`'s `data` line is `ContentFlags::line`.
   - **A Google result is a label source** (theseus-gyjyo.5; `google/private.rs`, 62 lines, and `toolrun/complete.rs::label_google`): a
     Google tool's result carries `private` (and `sensitive` for a sensitive calendar) in its meta, and the write site raises
     `confidential` (`personal` for a sensitive calendar) with source `google.<tool>` through `land_deterministic`, after the frame that
-    wrote the node (the landing takes the session's lock, which is not re-entrant), with the node's `created_at_ms` so a Remove
-    sticks. There is no mark any more: no META record, no task-locals, no lineage walk, no recall follow, no `data_mark.rs`. A task,
-    a retry, a routine's run, a draft and its first pass start with the parent's cn-disqualifying labels
-    (`ContentFlags::inherited`, not `injection`). Recalled notes and the place digest carry no mark; a request to a
-    restricted model carries no `Recall` node and leaves out every milestone's reminder (`commitments.rs`), whatever the labels, and a draft's
-    view carries neither the task view nor the project slice. **A model of EU origin is refused
+    wrote the node (the landing takes the session's lock, which is not re-entrant), with the node's `created_at_ms`. A mail
+    watch's brief is labelled in the frame that opens its task. A task, a retry and a routine's run take nothing over of their maker's. **A model of EU origin is refused
     nothing**: the old floor was the US allowlist, and a label keeps off only `cn` and `unknown`. A calendar the config marks
-    `sensitive` still never reaches a shared place or the ledger (`rpc/publish.rs` reads the labels: any `personal` label stops a
-    node going to a shared place). Tests: `google/tests_label.rs`, `tests_private_authored.rs`, `tests_private_view.rs`.
+    `sensitive` still never reaches a shared place or the ledger; no label decides a place. Tests: `google/tests_label.rs`, `tests_private_authored.rs`, `tests_private_view.rs`.
   - **Google calendars, the cache and the sensitive level** (theseus-jid7t.1; no store format change: a new META key
     and no new record kind; `config/google_calendars.rs`, `google/calendar_cache.rs`, `rpc/calendar.rs`, wire
     `theseus_protocol::calendar`). `[google] calendars` lists ids or `{ id, label, color, sensitive }`, validated at
@@ -2777,7 +2760,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   at its expiry, which is its one look. Set by the owner's `watch.create` (the place rule is `Act::Watch`'s) and the model's
   `watch` tool (asks the owner once). Tests: `watch/tests_reply.rs`.
 - **The Operations page's verbs** (theseus-jid7t.2; no store format change: META `session.profile.<session>`, three ledger
-  kinds, `theseus_protocol::ops`; `rpc/session_profile.rs`, `rpc/task_rehome.rs`, `rpc/task_reschedule.rs`, `content_wait.rs`'s `mark_of`,
+  kinds, `theseus_protocol::ops`; `rpc/session_profile.rs`, `rpc/task_rehome.rs`, `rpc/task_reschedule.rs`,
   `fact/ops.rs`, the kernel's `task_edit.rs`), each the owner's act (`session.profile`: `Act::Session`; the two task verbs:
   `Act::Task`) and none a Discord message (a card follows the kernel's records, as it does for any surface's change).
   **`session.profile { session_id, profile | null }`** holds a session to a profile: the META key (`{profile, was}`, `null`
@@ -2788,18 +2771,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   model once (`route_to` routes once), so a running task takes it at
   its next turn, never mid-call. `null` puts back the target the session ran on when the hold began (`was`) and answers
   `previous`, which is the undo. **The refusal** is `TurnRunner::profile_refusal(profile)` (`turn/data_step.rs`): an unconfigured profile is refused, and
-  nothing else (no label keeps a session off a model since 2026-11-21). Nothing is written when refused. **The data mark** (`DataMark`: `open`,
-  `private`, `sensitive`) is read from the session's labels (`ContentFlags::mark`, through `content_wait::mark_of`): `sensitive`
-  when it carries `personal`, `private` when it carries `secret` or `confidential`, else open. It rides
-  `SessionInfo.data` and `WorkView.data` (stamped as a view leaves the board, `Core::stamp_data`; the board reads no store) and
-  `ProfileInfo.origin` names each profile's origin word, shown and decided by nothing.
+  nothing else (no label keeps a session off a model since 2026-11-21). Nothing is written when refused.
   **`task.rehome { task, home }`** moves where the report is posted (the task record's `target`, the execution's
   `reports_to`, META `task.place.<session>`; the frame that ends the task reads the target again,
   `TaskOf::target_for_now`): `home` is a conversation's session id or `thread:<slug>`; the budget stays carved from the
   original parent and the parent's next turn still reads the report. A home with no place leaves the report on the board.
-  Refused: an ended task; a missing, retired, task or shared-place home; a home whose mark is weaker than the task's,
-  or **whose mark cannot be read** (`content_wait::try_mark_of`: a failed read is an error for the home, `Sensitive` for
-  the task). A home with no place writes `task.place.<session>`
+  Refused: an ended task; a missing, retired, task or shared-place home; A home with no place writes `task.place.<session>`
   as JSON `null` (not `""`: a build before this one reads a string and binds nothing from null; this build's rebuild and
   the index tender read null and `""` alike as no place). `session.profile` refuses a retired session (a let-go goes).
   **`task.reschedule { task, start_at_ms | start_after_ms | start_when }`** moves a sleeping deferred task's due wake
@@ -2819,7 +2796,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   it asleep (`task.create`'s bounds, `task_start::bounded`; `start_when` is `wake.create`'s `when`, read in the daemon's zone).
   `quotes` become one `Body::Arrangement` (role `context`) after the brief; an arrangement is no content item, so quotes that are outside text (`outside_quotes`, or an
   agent's) are also queued in the task's session as one `PersonMessage` item (`Core::queue_quotes`) before its first turn: the pack
-  asks the injection question of them and an `injection` freezes the task's acting calls (R6 fix, theseus-gyjyo.8; the owner's own
+  asks the injection question of them (R6 fix, theseus-gyjyo.8; the owner's own
   quotes are not asked; tests `judge/tests_quotes.rs`). Authority is
   `judge_act(Act::Task)`: the owner, from a private place; a shared place and an MCP client (`mcp_server::JUDGED`) are refused with
   where to start it instead, a job's shell by the CLI (`client::OPERATORS`). Tests: `tests_task_start.rs`, theseusd's
@@ -3247,11 +3224,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `toolrun/peek.rs`'s `newest` and `last_line`; `last_line` returns the last *complete* line, ended by a newline or a carriage return, so a sample never shows a line the job is still writing, while `peek` shows the live tail as it is). All read the job's output file, `results/<id>.out`, which its wrapper
   writes while it runs; nothing is timed on a turn's path and no frame is written. `work.peek` (a read, on the blocking
   pool): a stat and at most 64 KiB from the end, scrubbed, at most 20 lines, each cut to 1,000 characters.
-  `content.unlabel {session_id, flag}` (theseus-9ymz0, `rpc/content.rs`): removes one content label from a session, which is what Discord's `/trust` does for `injection`: `judge_act(Act::Unlabel)` (the owner, from a private
-  place, never a job's process; its refusal is the session's `approval.refused` row naming the method), then the record and the `content.removed` row in one frame under the session's lock,
-  the removal kept in `ContentFlags::removed`, a narrative line and `session.unlabelled` to the session's watchers; a flag the session does not carry is an error and writes nothing.
-  `Core::tell_label` is the one `content_label` outbox post when a label is raised (the Discord message and its Remove button). `fact/content.rs` holds the four rows (`content.judged`,
-  `content.labelled`, `content.removed`, `content.unjudged`). `session.list` carries each session's `labels` (`label_view`).
+  `content.clear {node, flag}` (`rpc/content.rs`): clears one label of one item: `judge_act(Act::Unlabel)` (the owner, from a private
+  place, never a job's process), then the item's record, the `content.removed` row and the judge's correction in one frame under the
+  lock of the session the item came into. `content.list {session_id}` gives the labelled items. `fact/content.rs` holds the rows.
   `job.stop {id}` (p2f-ops-act, theseus-xzf71): the model's `job_stop` body, `toolrun::jobs_tools::stop_job`, for a surface, under `job_for`'s place rule; it answers the verdict's words only (`ended`, `verified`, `words`), and a job that had ended says so. Only from a trusted channel (theseus-bglzl): `judge_act(Act::Stop)` asks `places::owner_anywhere` first, before `job_for`, so the CLI, the web UI and the owner's own Discord account stop a job in any place and an untrusted caller is refused (`REFUSED`, `approval.refused`) whether or not the job exists; `JobStopParams` carries `author` and `discord` as `PolicyTrustParams` does. Not in `client::OPERATORS`: a stop is protective, like `task.cancel`.
   `action.output {id, from?}`: a follower task for this connection (`SessionBus::follow`, aborted by `action.unfollow`
   and by the connection's end) that holds the file open, so a job that ends and is swept still reads, looks every

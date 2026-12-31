@@ -2,15 +2,19 @@
 import type { DiscordOrigin } from "./DiscordOrigin";
 
 /**
- * `content.unlabel`: remove one label from a session.
+ * `content.clear`: clear one label of one item.
  */
-export type ContentUnlabelParams = { session_id: string, 
+export type ContentClearParams = { 
+/**
+ * The item's node, whole.
+ */
+node: string, 
 /**
  * The flag's word: `injection`, `secret`, `confidential` or `personal`.
  */
 flag: string, 
 /**
- * Who removed it, as a label. Default: the connection. It names and
+ * Who cleared it, as a label. Default: the connection. It names and
  * proves nothing; the connection's surface decides.
  */
 author?: string, discord?: DiscordOrigin, };

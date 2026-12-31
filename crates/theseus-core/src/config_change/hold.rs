@@ -1,5 +1,5 @@
-//! The hold on a look, the settings read and the profile tools after outside text or with the
-//! `injection` flag (issue 54), as `[content_based_security] outside` says it acts.
+//! The hold on a look, the settings read and the profile tools after outside text (issue 54), as
+//! `[content_based_security] outside` says it acts. No label holds a call (build 316).
 //!
 //! - **`notify`, the default** (the owner, 2026-11-25: "I want way fewer of these"): the call is
 //!   not held for it. The owner is told once a span, in an FYI note to him alone ([`tell`]): which
@@ -7,14 +7,12 @@
 //!   summary ([`source_words`]: a URL's scheme and host, else a fixed kind word; never the marker's
 //!   own text or what was read), what kind of call it was in fixed words ([`call_words`]), that
 //!   outside text added no hold to it, and the setting that makes Theseus ask. A span
-//!   ends where the hold would end: the next user-role message, or a pressed "Approve and clear",
-//!   for outside text; the flag's removal for the flag. Which spans were told is kept in memory,
-//!   so after a restart a span is told once more.
+//!   ends where the hold would end: the next user-role message, or a pressed "Approve and clear".
+//!   Which spans were told is kept in memory, so after a restart a span is told once more.
 //! - **`ask`**: each tool's own hold asks first (`show`, `look`, `profile_tool`), in part one's
-//!   words, and the card offers "Approve and clear" (`policy::grants::hold_offer`). Its press
-//!   removes the flag as `/trust` does (`content.unlabel`, judged as any removal) and marks the
-//!   approved call's result as a boundary ([`CLEARED`]): outside text is counted from there on, as
-//!   if the owner had just spoken.
+//!   words, and the card offers "Approve and clear" (`policy::grants::hold_offer`). Its press marks
+//!   the approved call's result as a boundary ([`CLEARED`]): outside text is counted from there on,
+//!   as if the owner had just spoken.
 //!
 //! `vault.use` and `vault.keep` are held and told as the seven are (the owner, 2026-11-25:
 //! "Notify, please"), but their card never offers "Approve and clear" ([`CLEARS`]): at `ask` each
@@ -26,7 +24,7 @@ use std::sync::Mutex;
 use serde_json::{json, Value};
 use theseus_protocol::Plan;
 
-use crate::content::{Flag, OutsideMode};
+use crate::content::OutsideMode;
 use crate::node::{Body, Node};
 use crate::toolrun::{ToolRuntime, TurnCtx};
 
@@ -135,8 +133,7 @@ pub(crate) fn span(nodes: &[(u64, Node)]) -> (usize, Option<&str>) {
 }
 
 /// The hold on the nine tools at `[content_based_security] outside`: at `ask`, each tool's own;
-/// at `notify`, none, and the owner is told ([`tell`]), unless `injection = "refuse"` refuses the
-/// call of a flagged session after this, as it refuses every one of the nine there. `vault.use`'s
+/// at `notify`, none, and the owner is told ([`tell`]). `vault.use`'s
 /// run form has its own hold at both (`vault_use::once::ask_first`). Any other tool's plan is
 /// returned as it came.
 pub(crate) fn ask_or_tell(
@@ -165,17 +162,10 @@ pub(crate) fn ask_or_tell(
             super::vault_use::ask_if_outside(tc, name, plan)
         }
         OutsideMode::Notify => {
-            tell(&rt.holds, tc, rt.frozen_refuses(), name);
+            tell(&rt.holds, tc, name);
             plan
         }
     }
-}
-
-/// What the note is about: the flag, with where it came from; or outside text, with its sources.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Cause {
-    Flag(String),
-    Outside(Vec<String>),
 }
 
 /// A marker as the note names it: a safe summary, never its own text. A URL anywhere in it is
@@ -240,38 +230,24 @@ pub(crate) fn call_words(name: &str) -> &'static str {
 /// The note: FYI-headed, the conversation by its short id, the cause and its source, the kind of
 /// call, that outside text added no hold to it, and the setting that asks. True when it is
 /// written, before the call's other rules decide whether it runs.
-pub(crate) fn note_text(session_id: &str, cause: &Cause, what: &str) -> String {
-    let (trigger, until) = match cause {
-        Cause::Flag(source) => (
-            format!(
-                "This conversation had read text that looked like it was trying to steer it (from {}).",
-                source_words(source)
-            ),
-            "until the flag is cleared",
-        ),
-        Cause::Outside(sources) => {
-            let mut named: Vec<String> = sources.iter().take(SOURCES).cloned().collect();
-            if sources.len() > SOURCES {
-                named.push(format!("{} more", sources.len() - SOURCES));
-            }
-            let from = match named.is_empty() {
-                true => "a source it could not name".to_string(),
-                false => named.join(", "),
-            };
-            (
-                format!("This conversation had read text from outside since your last message (from {from})."),
-                "until your next message",
-            )
-        }
+pub(crate) fn note_text(session_id: &str, sources: &[String], what: &str) -> String {
+    let mut named: Vec<String> = sources.iter().take(SOURCES).cloned().collect();
+    if sources.len() > SOURCES {
+        named.push(format!("{} more", sources.len() - SOURCES));
+    }
+    let from = match named.is_empty() {
+        true => "a source it could not name".to_string(),
+        false => named.join(", "),
     };
+    let trigger = format!(
+        "This conversation had read text from outside since your last message (from {from})."
+    );
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
         &format!("Outside text did not hold up {what}"),
         &trigger,
-        &format!(
-            "Its other checks still apply, so it may still ask, or be refused. You are not told of the next one here {until}. If \
-             outside text should always make it ask, say so."
-        ),
+        "Its other checks still apply, so it may still ask, or be refused. You are not told of the next one here until \
+         your next message. If outside text should always make it ask, say so.",
     );
     crate::owner_note::detailed(
         &said,
@@ -285,56 +261,38 @@ pub(crate) fn note_text(session_id: &str, cause: &Cause, what: &str) -> String {
 /// Tell the owner, once a span, that a call the hold would have asked about went on: one FYI note
 /// to him alone, never a node of the session. A note that cannot be staged is logged, and the
 /// call goes on as it would.
-pub(crate) fn tell(holds: &Holds, tc: &TurnCtx<'_>, freeze: bool, name: &str) {
+pub(crate) fn tell(holds: &Holds, tc: &TurnCtx<'_>, name: &str) {
     // A call the tools' wall refuses (a task, a job, a shared place) does not go on: nothing to tell.
     if super::wall::refusal(tc).is_some() {
         return;
     }
-    let rec = tc
-        .store
-        .get_session::<crate::session::SessionRecord>(tc.session_id)
-        .ok()
-        .flatten();
-    let flag = rec
-        .as_ref()
-        .and_then(|s| s.data.as_ref())
-        .and_then(|d| d.label(Flag::Injection))
-        .cloned();
-    let (key, cause) = match flag {
-        // The freeze refuses the call: it does not go on, so nothing is told.
-        Some(_) if freeze => return,
-        Some(l) => (format!("flag:{}", l.at_ms), Cause::Flag(l.source)),
-        None => match tc.store.session_nodes(tc.session_id) {
-            Ok(nodes) => {
-                let (from, anchor) = span(&nodes);
-                let sources: Vec<String> = nodes[from..]
-                    .iter()
-                    .filter_map(|(_, n)| match &n.body {
-                        Body::ToolResult {
-                            external: Some(e), ..
-                        } => Some(source_words(&e.url)),
-                        _ => None,
-                    })
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect();
-                if sources.is_empty() {
-                    return;
-                }
-                (
-                    format!("outside:{}", anchor.unwrap_or("")),
-                    Cause::Outside(sources),
-                )
+    let (key, sources) = match tc.store.session_nodes(tc.session_id) {
+        Ok(nodes) => {
+            let (from, anchor) = span(&nodes);
+            let sources: Vec<String> = nodes[from..]
+                .iter()
+                .filter_map(|(_, n)| match &n.body {
+                    Body::ToolResult {
+                        external: Some(e), ..
+                    } => Some(source_words(&e.url)),
+                    _ => None,
+                })
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            if sources.is_empty() {
+                return;
             }
-            Err(_) => ("unread".to_string(), Cause::Outside(Vec::new())),
-        },
+            (format!("outside:{}", anchor.unwrap_or("")), sources)
+        }
+        Err(_) => ("unread".to_string(), Vec::new()),
     };
     if !holds.first_in(tc.session_id, &key) {
         return;
     }
     tell_owner(
         tc,
-        &note_text(tc.session_id, &cause, call_words(name)),
+        &note_text(tc.session_id, &sources, call_words(name)),
         name,
     );
 }

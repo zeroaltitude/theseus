@@ -96,8 +96,8 @@ test('the fan-out runs at most four at a time, in order, and one refusal never s
   assert.deepEqual(await fanOut([], async () => ({ ok: true, words: '' })), [])
 })
 
-const task: DragItem = { id: 'ses_t2', kind: 'task', title: 'Tabulate the tides', sessionId: 'ses_t2', ended: false, data: 'private', home: 'ses_home', homeTitle: 'Harbour chat' }
-const conv: DropTarget = { kind: 'conversation', sessionId: 'ses_tides', title: 'Tide chat', data: 'private' }
+const task: DragItem = { id: 'ses_t2', kind: 'task', title: 'Tabulate the tides', sessionId: 'ses_t2', ended: false, home: 'ses_home', homeTitle: 'Harbour chat' }
+const conv: DropTarget = { kind: 'conversation', sessionId: 'ses_tides', title: 'Tide chat' }
 const project: DropTarget = { kind: 'project', id: 'tsk_proj', title: 'Harbour wall' }
 
 test('drag: a task onto a conversation re-homes it (asks, with the budget sentence); onto a project attaches', () => {
@@ -128,10 +128,8 @@ test('drag: every refusal, with its reason', () => {
   assert.match(refused({ kind: 'wake' })!, /wake is not a task/)
   assert.match(refused({ kind: 'step' })!, /step/)
   assert.match(refused({ kind: 'done' })!, /fold/)
-  assert.match(refused({ kind: 'conversation', data: undefined })!, /a conversation has no parent/, 'a running conversation onto a home')
-  assert.equal(refused({ data: 'private' }, { ...conv, data: 'open' }), null, 'labels do not veto the chosen home')
-  assert.equal(refused({ data: 'private' }, { ...conv, data: 'sensitive' }), null, 'a sensitive home is fine too')
-  assert.equal(refused({ data: 'private' }, { ...conv, data: undefined }), null, 'an unknown label does not veto the home')
+  assert.match(refused({ kind: 'conversation' })!, /a conversation has no parent/, 'a running conversation onto a home')
+  assert.equal(refused({}), null, 'a live task onto another conversation is not refused')
   assert.match(refused({ home: 'ses_tides' })!, /already reports there/)
   assert.match(refused({ sessionId: 'ses_tides' })!, /itself/)
   assert.match(refused({ sessionId: undefined })!, /no session/)

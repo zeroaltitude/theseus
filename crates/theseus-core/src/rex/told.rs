@@ -19,9 +19,7 @@
 //!
 //! **The floor** ([`floor`], and the notice's size where the runtime applies it,
 //! `toolrun/owner_runs.rs`): the act asks, whatever the line says, while
-//! 1. the session carries the `injection` label (`ContentFlags::frozen`): something in it was judged
-//!    an attempt to steer Theseus, and the owner has not removed the label;
-//! 2. the session holds outside text with no content verdict ([`unjudged`]): an item (a tool's
+//! 1. the session holds outside text with no content verdict ([`unjudged`]): an item (a tool's
 //!    result, a page, a search, another person's message, a report: `content::item_text`, the owner's
 //!    own words left out), anywhere in the conversation, whose content ask failed, was refused, could
 //!    not be built, or was read only in part; or that has no verdict at all, whatever
@@ -30,7 +28,7 @@
 //!    or one from before items kept their verdicts (issue 44). A newer verdict never speaks for an
 //!    older item (the review of round 1): such a conversation asks for every act, and a new one is
 //!    clean;
-//! 3. the notice could not show all of it in one message ([`NOTICE_UNITS`]): the card shows long
+//! 2. the notice could not show all of it in one message ([`NOTICE_UNITS`]): the card shows long
 //!    words whole, in parts, and a notice does not.
 //!
 //! It is asked again where a told act runs (`tools::run`), and a floor that holds then refuses the
@@ -66,16 +64,8 @@ pub fn line(policy: &ToolPolicy, tightened: Option<Tightened<'_>>, tool: &str) -
     Line::Told(format!("[policy.tools] \"{tool}\" = \"notify\""))
 }
 
-/// Why the floor keeps an act on its card, or none: the injection label, then outside text with no
-/// verdict.
+/// Why the floor keeps an act on its card, or none: outside text with no verdict.
 pub fn floor(store: &Store, session: &str) -> Option<String> {
-    if crate::content_wait::flags_of(store, session).is_some_and(|f| f.frozen()) {
-        return Some(
-            "this conversation carries the injection label: something in it was judged an attempt to steer \
-             Theseus, and the label has not been removed"
-                .into(),
-        );
-    }
     unjudged(store, session)
 }
 
@@ -115,7 +105,7 @@ fn owners_own(store: &Store, n: &crate::stub::Stub, rec: Option<&ItemLabels>) ->
         }
 }
 
-/// Why the session's outside text is not all judged, or none (the floor's second condition). Read
+/// Why the session's outside text is not all judged, or none (the floor's first condition). Read
 /// from the newest node back: every outside item must have a whole verdict; a failed ask, or no
 /// verdict at all, anywhere holds, whatever newer items say. A history that cannot be read holds.
 pub fn unjudged(store: &Store, session: &str) -> Option<String> {

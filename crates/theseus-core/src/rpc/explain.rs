@@ -221,7 +221,6 @@ impl Core {
         // says what the rule does there.
         let at = At {
             place: s.view,
-            labels: &|| None,
             mcp: &mcp,
             glide: None,
             session: None,

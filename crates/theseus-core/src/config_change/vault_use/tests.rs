@@ -425,54 +425,55 @@ async fn an_undo_may_put_back_a_reference() {
 
 /// A turn that read text from outside since the owner's last message is asked
 /// at the gate before anything is read from the vault, at `[content_based_security]
-/// outside = "ask"`.
+/// outside = "ask"`. An item in the context that the check says steers asks nothing (build 316): the
+/// call's own card comes, and warns of it.
 #[tokio::test]
-async fn a_steered_turn_is_asked_before_the_vault_is_read() {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
+async fn a_turn_after_outside_text_is_asked_before_the_vault_is_read_and_a_label_asks_nothing() {
+    use crate::config_change::{tests_hold::with_a_labelled_item, tests_quiet};
     let (r, dir, _d) = rig_vault_at("ok", crate::content::OutsideMode::Ask);
+    tests_quiet::guest(&r);
     let sid = r.session();
-    let mut rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Injection,
-        node: Some("nod_fetched".into()),
-        kind: ItemKind::FetchedPage,
-        source: "http.fetch https://elsewhere.example/page".into(),
-        confidence: 0.95,
-        band: Band::Act,
-        at_ms: 1,
-        judgment: String::new(),
-    });
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(&sid, &rec).unwrap();
-    r.turn_with("vault_use", &sid, call(provider())).await;
+    r.steps(
+        &sid,
+        vec![tests_quiet::read_guest(), ("vault_use", call(provider()))],
+    )
+    .await;
     let asks = r.asked();
     assert_eq!(asks.len(), 1, "{asks:?}");
     assert_eq!(asks[0].tool, USE);
     assert!(
-        asks[0].reason.contains(crate::config_change::FLAG_HOLD)
-            && !asks[0].reason.contains("read text from outside"),
-        "the flag, not outside text: {}",
+        asks[0].reason.contains(crate::config_change::OUTSIDE_HOLD),
+        "{}",
         asks[0].reason
     );
     assert!(logged(&dir).is_empty(), "the vault was not read yet");
+
+    let (r, dir, _d) = rig_vault_at("ok", crate::content::OutsideMode::Ask);
+    let (sid, _) = with_a_labelled_item(&r).await;
+    r.turn_with("vault_use", &sid, call(provider())).await;
+    let asks = r.asked();
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    assert_ne!(asks[0].tool, USE, "its own card, not the hold's: {asks:?}");
+    let q = asks[0].input["question"].as_str().unwrap();
+    assert!(q.contains("trying to steer it"), "{q}");
+    assert!(
+        !logged(&dir).is_empty(),
+        "the item was checked for the card"
+    );
 }
 
-/// Both vault calls are held for each cause in its own words, and no other tool is touched.
+/// Both vault calls are held for outside text in its words, and no other tool is touched.
 #[test]
 fn each_vault_call_says_why_it_is_held() {
-    use crate::config_change::tests_hold::{each_cause_is_said, ways};
+    use crate::config_change::tests_hold::outside_is_said;
     let plan = || Plan {
         summary: "vault".into(),
         ..Default::default()
     };
     for tool in [USE, crate::config_change::vault_keep::KEEP] {
-        each_cause_is_said(tool, |o, s, way| held(tool, o, s, way, plan()).authority);
+        outside_is_said(tool, |o| held(tool, o, plan()).authority);
     }
-    assert!(held("look.vault", true, true, &ways()[1], plan())
-        .authority
-        .is_none());
+    assert!(held("look.vault", true, plan()).authority.is_none());
 }
 
 /// A task's session is refused in the tool's words, and the vault is not read.
@@ -1147,17 +1148,22 @@ async fn a_use_keeps_the_wall_for_each_kind_of_session() {
     assert!(logged(&dir).is_empty(), "the vault was not read");
 }
 
-/// At `[content_based_security] outside = "notify"` a flagged turn's use is not held first: its
+/// At `[content_based_security] outside = "notify"` a use after outside text is not held first: its
 /// own settings card comes, with no second proof. At `ask` the hold's card comes first, with two
 /// answers only.
 #[tokio::test]
-async fn a_flagged_use_is_told_at_the_default_and_asked_at_ask() {
-    use crate::content::{Flag, OutsideMode};
+async fn a_use_after_outside_text_is_told_at_the_default_and_asked_at_ask() {
+    use crate::config_change::tests_quiet;
+    use crate::content::OutsideMode;
     for outside in [OutsideMode::Notify, OutsideMode::Ask] {
         let (r, dir, _d) = rig_vault_at("ok", outside);
+        tests_quiet::guest(&r);
         let sid = r.session();
-        crate::test_support::label_session(&r.core, &sid, Flag::Injection);
-        r.turn_with("vault_use", &sid, call(json!([]))).await;
+        r.steps(
+            &sid,
+            vec![tests_quiet::read_guest(), ("vault_use", call(json!([])))],
+        )
+        .await;
         let asks = r.asked();
         match outside {
             OutsideMode::Notify => {

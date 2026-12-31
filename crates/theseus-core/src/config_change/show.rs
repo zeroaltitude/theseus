@@ -327,16 +327,14 @@ pub(crate) fn ask_if_outside(tc: &TurnCtx<'_>, name: &str, plan: Plan) -> Plan {
     if name != SHOW {
         return plan;
     }
-    let (outside, steered) = super::outside_text(tc);
-    held(name, outside, steered, &super::flag_way(tc), plan)
+    let outside = super::outside_text(tc);
+    held(name, outside, plan)
 }
 
-/// [`ask_if_outside`], on the facts it reads: each cause in its own words, with `way` to clear
-/// the session's flag.
-fn held(name: &str, outside: bool, steered: bool, way: &str, mut plan: Plan) -> Plan {
+/// [`ask_if_outside`], on the fact it reads.
+fn held(name: &str, outside: bool, mut plan: Plan) -> Plan {
     if name == SHOW {
-        if let Some(said) = super::hold_words("read Theseus's own settings", outside, steered, way)
-        {
+        if let Some(said) = super::outside_words("read Theseus's own settings", outside) {
             plan.authority = Some(said);
         }
     }

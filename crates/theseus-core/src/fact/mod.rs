@@ -339,7 +339,6 @@ facts![
     place::PlaceWarned<'static>,
     privacy::PrivacyWarned<'static>,
     content::ContentJudged<'static>,
-    content::ContentLabelled<'static>,
     content::ContentRemoved<'static>,
     content::ContentUnjudged<'static>,
     data::RequestRedacted<'static>,

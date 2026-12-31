@@ -2,7 +2,7 @@
 // that are visible, or the selection (`⇥` cycles); the targets come in as input (`OpsTarget[]`), so the Graph lens's
 // selection joins through one seam. A target the verb would not touch is counted, with the floor's reason, and an entry
 // no target takes is greyed: the palette hides nothing the daemon would allow and says why for what it would refuse.
-import type { DataMark, ProfileInfo, TaskRecord } from '@protocol'
+import type { ProfileInfo, TaskRecord } from '@protocol'
 import type { OpsRow } from './board.ts'
 import { verbsFor, type WatchRow } from '../lib/agenda.ts'
 import { isFailure, isRunning } from './state.ts'
@@ -22,7 +22,6 @@ export interface OpsTarget {
   title: string
   sessionId?: string
   profile?: string
-  data?: DataMark
   paused: boolean
   /** A turn runs on it. */
   running: boolean
@@ -38,7 +37,7 @@ export function targetOf(r: OpsRow): OpsTarget {
   const kind: Kind = r.kind === 'conversation' ? 'conversation' : r.kind === 'task' ? 'task' : r.kind === 'job' ? 'job' : r.kind === 'wake' ? 'wake' : r.kind === 'watch' ? 'watch' : r.kind === 'step' ? 'project' : r.kind === 'ask' ? 'question' : 'routine'
   const state = r.view?.state ?? r.state ?? ''
   return {
-    id: r.id, kind, title: r.title, sessionId: r.sessionId, profile: r.model, data: r.data, paused: r.paused,
+    id: r.id, kind, title: r.title, sessionId: r.sessionId, profile: r.model, paused: r.paused,
     running: isRunning(state, r.session?.execution_state),
     retired: !!r.session?.retired,
     failed: state === 'failed' || (!!r.view && isFailure(r.view)) || r.task?.info?.state === 'failed', ended: r.column === 'done',
@@ -169,7 +168,7 @@ export function entitiesOf(rows: readonly OpsRow[], records: readonly TaskRecord
   for (const r of rows) {
     if (r.kind === 'step' || r.kind === 'ask') continue // a step or an ask is no entity the palette goes to
     const kind = r.kind === 'conversation' ? 'session' : r.kind
-    out.push({ id: r.id, kind, label: r.title, hint: `${kind} · ${r.state ?? r.column}${r.data && r.data !== 'open' ? ` · ${r.data}` : ''}`, go: { sel: r.id } })
+    out.push({ id: r.id, kind, label: r.title, hint: `${kind} · ${r.state ?? r.column}`, go: { sel: r.id } })
   }
   for (const t of records.filter((x) => x.kind === 'project')) out.push({ id: t.id, kind: 'project', label: t.title, hint: 'project', go: { sel: t.session ?? t.id } })
   for (const p of profiles) out.push({ id: p.name, kind: 'profile', label: p.name, hint: `profile · ${p.model} · ${p.origin ?? 'unknown'}`, go: { model: p.name } })

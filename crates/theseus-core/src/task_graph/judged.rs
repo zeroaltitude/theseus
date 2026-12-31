@@ -717,16 +717,6 @@ pub fn acts_now(store: &crate::store::Store, session: &str, pack: &str) -> bool 
     given_of(s.rung.acts_as(), s.share, pack, session).on()
 }
 
-/// Theseus's own check flagged what the session read as steering it; a
-/// session record that cannot be read counts as flagged.
-pub fn steered(store: &crate::store::Store, session: &str) -> bool {
-    match store.get_session::<crate::session::SessionRecord>(session) {
-        Ok(Some(s)) => s.data.as_ref().is_some_and(|d| d.frozen()),
-        Ok(None) => false,
-        Err(_) => true,
-    }
-}
-
 #[cfg(test)]
 #[path = "tests_judged.rs"]
 mod tests;

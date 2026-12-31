@@ -659,14 +659,9 @@ async fn a_stranger_thread_marks_its_result_as_outside_text() {
     let first = crate::external::first(&nodes).expect("the result is marked");
     assert_eq!(first.tool, "gmail.read");
     assert!(ledgered(&r.core, "session.external_read").is_empty());
-    let rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let labels = rec
-        .data
-        .as_deref()
-        .map(|f| f.labels.clone())
-        .unwrap_or_default();
+    let labels = crate::test_support::item_flags(&r.core, &sid);
     assert_eq!(labels.len(), 1, "and labelled: {labels:?}");
-    assert_eq!(labels[0].source, "google.gmail.read");
+    assert_eq!(labels[0].2, "google.gmail.read");
     // No token, however it was minted, reached a node or a row.
     let all = everything(&r.core, &[&sid]);
     assert!(!all.contains("ya29.") && !all.contains(theseus_google::fake::REFRESH_TOKEN));

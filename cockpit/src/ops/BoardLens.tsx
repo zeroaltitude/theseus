@@ -5,11 +5,11 @@
 // conversation card or the tray's homes and projects (`ops/DropLayer.tsx`), and a conversation card takes a drop.
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Link } from 'react-router'
-import { Lock, OctagonX, Pause, Play } from 'lucide-react'
+import { OctagonX, Pause, Play } from 'lucide-react'
 import type { ConfirmRequest } from '@protocol'
 import { cn, short } from '@/lib/format'
 import { Pill, StatePill } from '@/components/ui'
-import { COLUMN_TITLES, laneRows, locked, unreviewed, type BoardColumns, type Column, type OpsRow, type RowGroup } from './board'
+import { COLUMN_TITLES, laneRows, unreviewed, type BoardColumns, type Column, type OpsRow, type RowGroup } from './board'
 import { cardFacts } from './facts'
 import { Families, PanelGroupView, Told } from './TaskGroup'
 import { tasksOf } from '@/lib/panel'
@@ -123,7 +123,6 @@ export const Card = memo(function Card({ r, now, focused, onFocus, onContext, as
         {form?.form === 'plan' && <button type="button" onClick={(e) => { e.stopPropagation(); onPlan?.() }} aria-expanded={open} aria-label={open ? 'fold the plan' : 'open the plan'} className="text-[12px] leading-none text-ink-dim hover:text-ink">{open ? '▾' : '▸'}</button>}
         {form?.look && <span aria-hidden className="text-[12px] leading-none" style={{ color: toneVar(form.look.tone) }} title={STEP_WORDS[form.look.word]}>{form.look.glyph}</span>}
         {f.paused ? <Pill tone="wait" title="held by the owner: resume lets it go on">{f.pill}</Pill> : <StatePill state={f.pill} />}
-        {locked(r) && <Lock size={11} className="text-ink-faint" aria-label={`${r.data} data`} />}
         <span className="ml-auto text-[10px] text-ink-faint">{form?.form === 'plan' ? 'PLAN' : r.kind === 'step' ? 'STEP' : r.kind}</span>
       </div>
       <div className="mt-1 flex items-start gap-1.5">

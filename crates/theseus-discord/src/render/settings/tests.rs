@@ -50,7 +50,7 @@ fn longest() -> (ConfirmRequest, Vec<String>) {
     let q = card::question(&card::Facts {
         settings: &settings,
         outside_text: true,
-        steered: true,
+        steered: theseus_core::config_change::card::Steer::Yes,
         reason: &"because ".repeat(40),
         wait_secs: 120,
         sources: &[],
@@ -123,7 +123,7 @@ fn a_plain_change_is_one_message_that_settles_into_words() {
     let q = card::question(&card::Facts {
         settings: &s,
         outside_text: false,
-        steered: false,
+        steered: theseus_core::config_change::card::Steer::No,
         reason: "you said so",
         wait_secs: 120,
         sources: &[],
@@ -171,7 +171,7 @@ fn a_view_that_cannot_hold_the_words_does_not_take_a_yes_on_part_of_them() {
     let q = card::question(&card::Facts {
         settings: &s,
         outside_text: false,
-        steered: false,
+        steered: theseus_core::config_change::card::Steer::No,
         reason: "",
         wait_secs: 120,
         sources: &[],
@@ -203,7 +203,7 @@ fn markdown_in_a_value_is_drawn_as_the_characters_it_is() {
     let q = card::question(&card::Facts {
         settings: &s,
         outside_text: false,
-        steered: false,
+        steered: theseus_core::config_change::card::Steer::No,
         reason: "turn *this* on",
         wait_secs: 120,
         sources: &[],
@@ -260,7 +260,7 @@ fn a_cut_never_splits_an_escape_and_each_message_says_its_place() {
     let q = card::question(&card::Facts {
         settings: &settings,
         outside_text: false,
-        steered: false,
+        steered: theseus_core::config_change::card::Steer::No,
         reason: "",
         wait_secs: 120,
         sources: &[],
@@ -344,7 +344,7 @@ fn a_source_is_drawn_literally_under_its_setting() {
     let q = card::question(&card::Facts {
         settings: &settings,
         outside_text: true,
-        steered: false,
+        steered: theseus_core::config_change::card::Steer::No,
         reason: "the owner asked",
         wait_secs: 120,
         sources: std::slice::from_ref(&said),

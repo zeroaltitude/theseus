@@ -29,7 +29,8 @@ path is something a build makes and remakes. Where the code knows a call's whole
 and nothing holds a copy, the call is held whatever the model answers; a hold always offers the way to say "go
 ahead".
 
-Also in it: a warning about untrusted content follows the content (a task made by a flagged session starts flagged);
+Also in it: a warning about untrusted content follows the content (until build 316 a task made by a flagged session
+started flagged; now the warning stands on the item: `docs/design/item-labels.md`);
 acting on what a person asks for in chat is done by tools the model calls, never by matching words; a request to
 re-import outside work runs the import at once; tool activity in chat is small and grey; the daemon starts from a
 socket and reports readiness to its supervisor; a model switch keeps reasoning the provider would have kept.
@@ -102,7 +103,8 @@ and 100K tokens while still being cheaper than staying.
 machinery against four of the owner's principles (a trusted machine, so notify and block only the irreversible; the
 session is the true record; models of restricted origin are the operator's control, by labels and not by proof; less
 code) and rebuilt it in twelve rows (Beads `theseus-gyjyo`). Part III Item 259 is the as-built record, with each row's
-divergence from the plan. What it changes:
+divergence from the plan. What it changed then (build 316 has since taken the labels off sessions and the refusal with
+them, so what it says of a session's label below is history: `docs/design/item-labels.md`):
 
 - **Four labels on a session** (`injection`, `secret`, `confidential`, `personal`), each removable with one tap, read by
   **one switch**, `[content_based_security] cn_models = always | follow_flags | never`. A request to a model of China or
@@ -127,10 +129,9 @@ divergence from the plan. What it changes:
   push line. `theseus inspect` says which secret went in which request to which model (`request.redacted`), and
   `[privacy] redact_outbound = false` sends them as written. Nothing guesses a key's shape any more.
 - **Reading the web no longer holds the session.** The `external` marker stays on a result, and the `injection` label is
-  the one place outside text could stop a later call — and since 1.0.6 it does not, by default: `[content_based_security]
-  injection = "notify"` is the shipped default, so the call runs and you are told (`/trust`, `theseus content remove`, or
-  the button clears the label). Write `injection = "refuse"` and a call that is not a local read of files and code is
-  refused until you remove it. `[policy] external_text` and `external_programs`
+  the one place outside text could stop a later call — and since build 316 it stops none:
+  `[content_based_security] injection` is retired, you are told once of an item that seems to steer, and `/trust` or
+  `theseus content clear` clears its label. `[policy] external_text` and `external_programs`
   are retired and a config that names one fails to load, saying so. A host an L1 call names beyond `[sandbox] egress`
   runs with a notice.
 - **Earned autonomy and scoped grants are gone** (about 6,600 lines, which could never fire under
@@ -632,10 +633,9 @@ joined since, for install #10, after that. Theseus has been feature complete (v1
   backup copy.
 - Text from outside (a page, a search, an MCP result, a mail, a GitHub issue read with `github.read`) carries an `external`
   marker, by the tool that brought it and never by a word in a command, and is
-  classified like any item: if Jev finds it trying to steer the assistant, the session carries an `injection` label,
-  and you are told — nothing is refused at the shipped default (`[content_based_security] injection = "notify"`). With
-  `injection = "refuse"` every call except a local read of files and code is refused until you remove the label
-  (`/trust`, `theseus content remove SESSION injection`, or the button on the message).
+  classified like any item: if Jev finds it trying to steer the assistant, that item carries an `injection` label, you
+  are told once and the model beside it. Nothing is held or refused for it, and nothing stands on the conversation
+  (build 316, [item-labels.md](design/item-labels.md)). `theseus content clear` clears a label that is wrong.
 - A secret broker that hands a program, sandboxed or not, only the credentials you've granted it, never through a
   shell or a program that runs others, and never to a cloned project's git hooks.
 - Budgets in dollars, the cockpit and The Narrative, crash recovery, restore from a backup copy, and a systemd

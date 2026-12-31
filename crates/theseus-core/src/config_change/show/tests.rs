@@ -270,21 +270,18 @@ async fn a_task_cannot_read_the_settings() {
     );
 }
 
-/// A read in a turn that read outside text since the owner's last message, or
-/// whose session is flagged, is put to the owner, as any call that asks is, each
-/// cause in its own words; a clean one is not.
+/// A read in a turn that read outside text since the owner's last message is put to
+/// the owner, as any call that asks is, in its own words; a clean one is not.
 #[test]
 fn a_read_after_outside_text_is_asked_and_a_clean_one_is_free() {
-    use crate::config_change::tests_hold::{each_cause_is_said, ways};
+    use crate::config_change::tests_hold::outside_is_said;
     let plan = || Plan {
         summary: "read".into(),
         ..Default::default()
     };
-    each_cause_is_said(SHOW, |o, s, way| held(SHOW, o, s, way, plan()).authority);
+    outside_is_said(SHOW, |o| held(SHOW, o, plan()).authority);
     // No other tool is touched.
-    assert!(held("config.history", true, true, &ways()[1], plan())
-        .authority
-        .is_none());
+    assert!(held("config.history", true, plan()).authority.is_none());
 }
 
 /// What the family costs a request that loads it. The settings are deferred in

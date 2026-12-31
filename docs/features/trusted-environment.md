@@ -13,19 +13,19 @@ the design spends its complexity on. Four principles follow.
   never a defect. The owner's words: long work over stopped work.
 - **The session is the true record.** What is stored is raw and is never rewritten. Secrets are substituted only on
   the copies that leave the machine: the request to a model, a log line, a client's screen.
-- **Labels describe content.** A sensitive name, a Google result or a judged injection raises a label you can
-  remove. Labels do not keep context off particular models. At the shipped default, `injection` only tells you
-  (`[content_based_security] injection = "notify"`); `injection = "refuse"` gates calls that act until you clear it.
+- **Labels describe one item.** A Google result or a judged page carries a label of its own, which you can clear.
+  Labels do not keep context off particular models, and nothing is held or refused for one: an item that seems to be
+  steering is told to you once, and to the model beside it.
 - **One memory in trusted places.** Every configured model uses the same context path. Place and category labels
   do not withhold memory; the owner must trust the providers and places they connect.
 
 ## How it works
 
-- **Content-based security** (`[content_based_security]`): `injection` controls the response to an injection label.
-  The former `cn_models` and `wait_ms` settings load with a warning and do nothing; there is no model-origin floor.
+- **Content-based security** (`[content_based_security]`): what is judged, and what `outside` text does to a few calls.
+  The former `cn_models`, `wait_ms` and `injection` settings load with a warning and do nothing.
 - **Replay:** content judgments can be replayed to measure a classifier's new wording against recorded traffic.
-- **Labels, not provider filters:** `theseus content SESSION` lists a session's labels, `theseus content remove`
-  takes one away, and a removed label stays removed. Labels are still written even though origin restrictions are gone.
+- **Labels, not provider filters:** `theseus content SESSION` lists a conversation's labelled items, `theseus content
+  clear` clears one label, and it stays cleared. Labels are still written even though origin restrictions are gone.
 - **The raw record**: the store keeps what was said; the scrubber knows the vault's actual values and
   substitutes exactly those, guessing no shapes, on every exit. `theseus inspect` tells you which secret, by name,
   went in which request to which model.
@@ -37,8 +37,8 @@ the design spends its complexity on. Four principles follow.
 
 ## What you see on each surface
 
-- **Discord:** a label is a chip on the message, with Remove; a self-started task posts its card and goes on.
-- **Terminal:** `theseus content`, `theseus content remove`, `theseus inspect`, `theseus policy explain`.
+- **Discord:** one note for an item that seems to steer; a self-started task posts its card and goes on.
+- **Terminal:** `theseus content`, `theseus content clear`, `theseus inspect`, `theseus policy explain`.
 - **Cockpit:** the Policy page.
 
 ## The proof

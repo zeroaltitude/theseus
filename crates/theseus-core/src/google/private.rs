@@ -45,8 +45,7 @@ pub fn source(tool: &str) -> String {
     format!("google.{}", tool.strip_prefix("google.").unwrap_or(tool))
 }
 
-/// The label a result node raises, with the time the node entered (what a
-/// Remove is compared against, `ContentFlags::raise_after`): none for any
+/// The label a result node raises, with the time the node entered: none for any
 /// other node. `personal` when the result is sensitive, else `confidential`.
 pub fn label(node: &Node, now_ms: u64) -> Option<(Label, u64)> {
     let Body::ToolResult { tool, meta, .. } = &node.body else {

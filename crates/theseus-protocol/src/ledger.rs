@@ -94,7 +94,6 @@ ledger_kinds! {
     ConfigUndone = "config.undone",
     ConfigUnreachable = "config.unreachable",
     ContentJudged = "content.judged",
-    ContentLabelled = "content.labelled",
     ContentRemoved = "content.removed",
     ContentUnjudged = "content.unjudged",
     ContextCompiled = "context.compiled",
@@ -495,8 +494,10 @@ impl LedgerKind {
     /// before). A query for either name reads both.
     pub const RENAMED: &[(LedgerKind, &str)] = &[(LedgerKind::ActionDeclined, "action.denied")];
 
-    /// Kinds this build writes no more, whose stored rows a query still finds by name (issue 176; the standing records', build 315).
+    /// Kinds this build writes no more, whose stored rows a query still finds by name (issue 176; the standing records', build 315; a label
+    /// raised on a conversation, build 316).
     pub const GONE: &[&str] = &[
+        "content.labelled",
         "recall.shadow",
         "route.replay.judged",
         "rubric.created",

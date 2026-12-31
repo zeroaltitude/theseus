@@ -123,17 +123,18 @@ A request the daemon itself makes carrying a key (no program) is not this form: 
 ## Who may, and what an injected turn can do
 
 The wall is the settings tools' (`wall.rs`): the owner's own turn in a private place, never a job, a task, the self loop, an
-MCP client's session or a shared place. **When the turn has read text from outside since the owner's last message, or
-carries the `injection` flag**, `[content_based_security] outside` decides (issue 54): at `"notify"`, the default, the call
+MCP client's session or a shared place. **When the turn has read text from outside since the owner's last
+message**, `[content_based_security] outside` decides (issue 54): at `"notify"`, the default, the call
 goes on and the owner is told once in an FYI note; at `"ask"` it is asked at the gate before the daemon reads anything from
 the vault (`vault_use::ask_if_outside`), with Approve and Decline only. The tool is in `routine::grant::NEVER`. At either
-setting the use itself is then a card: nothing is written before the owner's yes.
+setting the use itself is then a card: nothing is written before the owner's yes, and it warns when an item in the
+request's context seems to steer. No label asks by itself (build 316): `item_labels::context::standing_in` lists the
+labelled items in front of the model, for a notice of a key's use to name.
 
 **The run form has no card of its own, so it asks first at both settings** (`once::ask_first`), with Approve and Decline
 only and before anything is read:
 - after outside text since the owner's own last message: a note the harness writes (its clock, its progress, a helper's
   fixed note) does not end that window;
-- with the `injection` flag;
 - in a turn the owner's own typed input did not begin: the turn's submission must be judged his own (`Core::owner_input`:
   the owner, in a private place, not a job's or a prompt's), carry no agent's identity (`EventSink::agent`: an agent's
   process behind the command line or the web), and its opening message be the session's latest that is not the harness's

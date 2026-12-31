@@ -8,14 +8,23 @@ use serde_json::json;
 use super::tests::{rig_with, Rig};
 use super::tests_answer::owner_in_dm;
 use crate::chat_acts::Said;
-use crate::content::Flag;
 use crate::node::ResultStatus;
 use crate::profile_tool::HOLD;
 
-/// These cards are the hold's at `[content_based_security] outside = "ask"`: at the default the
-/// calls run and the owner is told (`tests_quiet`).
+/// The profile tools run unasked, as shipped.
 fn rig() -> Rig {
-    rig_with(|c, _| c.content_based_security.outside = crate::content::OutsideMode::Ask)
+    rig_with(|_, _| {})
+}
+
+/// The owner's settings ask before each profile tool, so what the yes runs is the continuation's call.
+fn asking() -> Rig {
+    rig_with(|c, _| {
+        for tool in crate::profile_tool::NAMES {
+            c.policy
+                .tools
+                .insert(tool.into(), crate::policy::Posture::Approve);
+        }
+    })
 }
 
 const HELLO: &str = "Hello from the other model, before the turn failed.";
@@ -35,11 +44,9 @@ fn posts(r: &Rig) -> Vec<(String, serde_json::Value)> {
         .collect()
 }
 
-/// A session at the owner's DM that has read text from outside, so both tools ask first.
-fn steered(r: &Rig) -> String {
-    let sid = r.session_at(PLACE);
-    crate::test_support::label_session(&r.core, &sid, Flag::Injection);
-    sid
+/// A session at the owner's DM.
+fn at_the_dm(r: &Rig) -> String {
+    r.session_at(PLACE)
 }
 
 fn the_owner_speaks(r: &Rig, sid: &str) {
@@ -90,8 +97,8 @@ async fn a_turn_that_fails_after_an_ask_still_shows_the_answer_marked_as_failed(
 /// afterwards still acts.
 #[tokio::test]
 async fn a_hold_card_held_past_its_life_does_nothing_and_says_so_and_still_takes_a_yes() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
         .await;
@@ -172,8 +179,8 @@ fn an_untaken_yes_is_dropped_with_the_turn_that_should_have_taken_it() {
 /// continuation that ends takes nothing: nothing is kept.
 #[tokio::test]
 async fn a_yes_the_continuation_never_took_is_not_kept() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
         .await;

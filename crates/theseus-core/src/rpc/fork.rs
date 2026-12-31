@@ -51,15 +51,6 @@ fn refused(m: impl Into<String>) -> RpcFailure {
     RpcFailure::new(error_code::REFUSED, m)
 }
 
-/// A record under `labels.` that does not read and names an item the fork holds refuses the fork, in its
-/// fixed words; any other error is the store's.
-fn unread_refused(e: anyhow::Error) -> RpcFailure {
-    match e.downcast_ref::<crate::fork::UnreadLabels>() {
-        Some(u) => refused(u.to_string()),
-        None => e.into(),
-    }
-}
-
 impl Core {
     /// [`Core::session_fork_by`] for a caller whose surface alone matters: a test's.
     #[cfg(test)]
@@ -95,10 +86,6 @@ impl Core {
         };
         self.fork_allowed(who.surface, &source, src_exec.as_ref())?;
         let (at_position, at_node) = self.fork_point(&source, &p.at)?;
-        // Every item label the fork would carry reads, or it is refused before anything is written (issue 44).
-        let mut scratch = crate::content::ContentFlags::default();
-        crate::fork::labels_through(&self.store, &source.session_id, at_position, &mut scratch)
-            .map_err(unread_refused)?;
         let base = self.compilation_holding(&at_node, at_position, &source)?;
 
         let (profile, limit) = self.fork_target(&p, &source)?;
@@ -111,8 +98,6 @@ impl Core {
         rec.title = Some(title.clone());
         rec.dir.clone_from(&source.dir);
         rec.last_target = profile;
-        let found = |id: &str| self.store.get_node(id).ok().flatten().map(|(p, _)| p);
-        rec.data = crate::fork::data_through(source.data.as_deref(), at_position, found);
         let now = theseus_protocol::now_unix_ms();
         let origin = ForkOrigin {
             session: source.session_id.clone(),
@@ -132,35 +117,6 @@ impl Core {
             base.as_ref(),
             (authority, limit, who),
         )?;
-        // Reconcile after publishing the fork edge: a concurrent landing either
-        // sees this edge or is already present in the item records read here.
-        let current: SessionRecord = self
-            .store
-            .get_session(&source.session_id)?
-            .unwrap_or_else(|| source.clone());
-        let mut inherited = crate::fork::data_through(current.data.as_deref(), at_position, found)
-            .map(|d| *d)
-            .unwrap_or_default();
-        crate::fork::item_data_through(
-            &self.store,
-            &source.session_id,
-            at_position,
-            &mut inherited,
-        )
-        .map_err(unread_refused)?;
-        if rec.data.as_deref() != Some(&inherited)
-            && inherited != crate::content::ContentFlags::default()
-        {
-            self.store.update_session(&rec.session_id, |fork| {
-                let flags = fork.data.get_or_insert_with(Default::default);
-                for label in &inherited.labels {
-                    if !flags.removed.iter().any(|r| r.flag == label.flag) {
-                        flags.raise(label.clone());
-                    }
-                }
-                Ok(Vec::new())
-            })?;
-        }
         if self.narrator.on() {
             self.narrator.first_sight(&rec.session_id);
             narrate!(

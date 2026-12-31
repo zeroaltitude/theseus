@@ -630,7 +630,8 @@ async fn only_https_at_a_public_address() {
 }
 
 /// After an `http.fetch` of another host in the span, at `outside = notify` and at `ask`, the
-/// call is one card with Approve and Decline, and the vault is not read; a flagged session asks.
+/// call is one card with Approve and Decline, and the vault is not read. An item in the context that
+/// the check says steers asks nothing (build 316).
 #[tokio::test]
 async fn a_turn_after_outside_text_asks_first_at_both_settings() {
     for mode in [OutsideMode::Notify, OutsideMode::Ask] {
@@ -661,10 +662,8 @@ async fn a_turn_after_outside_text_asks_first_at_both_settings() {
             0
         );
     }
-    // A flagged session asks with nothing read since the owner's message.
     let o = rig_req().await;
-    let sid = o.r.session();
-    crate::test_support::label_session(&o.r.core, &sid, crate::content::Flag::Injection);
+    let (sid, _) = crate::config_change::tests_hold::with_a_labelled_item(&o.r).await;
     o.r.steps(
         &sid,
         vec![(
@@ -673,8 +672,8 @@ async fn a_turn_after_outside_text_asks_first_at_both_settings() {
         )],
     )
     .await;
-    assert_eq!(o.r.asked().len(), 1, "{:?}", o.r.asked());
-    assert!(!read_vault(&o));
+    assert!(o.r.asked().is_empty(), "{:?}", o.r.asked());
+    assert!(read_vault(&o));
 }
 
 /// K3: a GET then a POST to the same host with the same item, in one span, asks nothing; the

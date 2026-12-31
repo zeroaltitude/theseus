@@ -278,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn the_note_and_its_undone_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
-        let core = crate::tests_unlabel::core_in(dir.path());
+        let core = crate::tests_small_core::core_in(dir.path());
         let undo = Undo::SelfPause("the tides".into());
         let (a, frame) = stage(
             &core.outbox,
@@ -322,7 +322,7 @@ mod tests {
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        crate::tests_unlabel::core_in(dir)
+        crate::tests_small_core::core_in(dir)
     }
 
     #[test]
@@ -345,7 +345,7 @@ mod tests {
     #[tokio::test]
     async fn a_note_with_a_cut_undo_refuses_to_decode() {
         let dir = tempfile::tempdir().unwrap();
-        let core = crate::tests_unlabel::core_in(dir.path());
+        let core = crate::tests_small_core::core_in(dir.path());
         for gone in ["wake.cancel", "routine.delete"] {
             let (a, frame) = core
                 .outbox

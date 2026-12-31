@@ -28,12 +28,12 @@ import { flatten, spanColor, timeByKind, type Flat } from '@/lib/spans'
 import { useTick } from '@/lib/hooks'
 import { judged, line, marksOf } from '@/lib/judgment'
 import { useAsOf } from '@/lib/timemachine'
-import { chipsOf, unlabelCall, wrongCall } from '@/lib/labels'
 import { Echart } from '@/components/Echart'
 import { Flame } from '@/components/Flame'
 import { ChartTable, Legend, Swatch, TableToggle, TipArea, TipBody, TipTarget, type LegendItem } from '@/components/ChartPanel'
 import { JsonView } from '@/components/JsonView'
 import { Transcript } from '@/components/Transcript'
+import { LabelledItems } from '@/components/ItemLabels'
 import { liveOf, type LiveTurn } from '@/ops/live'
 import { ConfirmCard, HELD_POST_TOOL } from '@/components/ConfirmCard'
 import { CallInspector } from '@/components/CallInspector'
@@ -266,7 +266,6 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
   }
   const b = exec?.budget
   const u = s.usage
-  const chips = chipsOf(s.labels)
   const name = named({ title: s.title || s.label || 'untitled session' })
   return (
     <div className="panel sf-shead relative z-20 flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3">
@@ -281,30 +280,7 @@ function Header({ s, exec, kind, onBack }: { kind: Kind; s: SessionHistory['sess
         {s.title_was?.length ? <div className="truncate text-[11px] text-ink-faint" title={s.title_was.join(' · ')}>was: {s.title_was.join(' · ')}</div> : null}
         <SessionLinks by={s.superseded_by} replaces={s.supersedes} />
         {s.kind === 'conversation' && <FilingOf sessionId={s.session_id} className="mt-1.5" />}
-        {chips.length > 0 && (
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
-            {chips.map((c) => {
-              const w = wrongCall(s.session_id, c)
-              return (
-              <Pill key={c.flag} tone={c.tone} title={c.title}>
-                <span className="num">{c.text}</span>
-                {w && (
-                  <button
-                    title={`The ${c.flag} label is miscategorised; leave it`} aria-label={`Mark the ${c.flag} label wrong`} disabled={busy === `Wrong ${c.flag}`}
-                    onClick={() => void act(`Wrong ${c.flag}`, w.method, w.params, w.ask)}
-                    className="ml-1 rounded px-1 text-[10px] hover:bg-white/10 disabled:opacity-50"
-                  >wrong</button>
-                )}
-                <button
-                  title={`Remove the ${c.flag} label`} aria-label={`Remove the ${c.flag} label`} disabled={busy === `Remove ${c.flag}`}
-                  onClick={() => { const u = unlabelCall(s.session_id, c.flag); void act(`Remove ${c.flag}`, u.method, u.params, u.ask) }}
-                  className="ml-0.5 rounded p-0.5 hover:bg-white/10 disabled:opacity-50"
-                ><X size={10} /></button>
-              </Pill>
-              )
-            })}
-          </div>
-        )}
+        <LabelledItems session={s.session_id} />
         <div className="num mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-ink-faint">
           <button onClick={() => navigator.clipboard?.writeText(s.session_id)} className="inline-flex items-center gap-1 hover:text-ink"><Copy size={10} />{s.session_id}</button>
           {s.label && <span>{s.label}</span>}

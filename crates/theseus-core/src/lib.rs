@@ -40,7 +40,6 @@ pub mod conns;
 pub mod consolidate;
 pub mod content;
 pub mod content_scene;
-pub mod content_wait;
 pub mod context_files;
 pub mod context_parts;
 pub mod copies;
@@ -350,8 +349,6 @@ mod tests_concealed;
 #[cfg(test)]
 mod tests_config;
 #[cfg(test)]
-mod tests_content_freeze;
-#[cfg(test)]
 mod tests_content_items;
 #[cfg(test)]
 mod tests_content_kind;
@@ -648,6 +645,8 @@ mod tests_private_view;
 #[cfg(test)]
 mod tests_proc_cap;
 #[cfg(test)]
+mod tests_profile_list;
+#[cfg(test)]
 mod tests_progress;
 #[cfg(test)]
 mod tests_project_close;
@@ -794,6 +793,8 @@ mod tests_sink_flush;
 #[cfg(test)]
 mod tests_situation;
 #[cfg(test)]
+mod tests_small_core;
+#[cfg(test)]
 mod tests_spend_window;
 #[cfg(test)]
 mod tests_split;
@@ -896,8 +897,6 @@ mod tests_turn_reserve;
 #[cfg(test)]
 mod tests_turn_retry;
 #[cfg(test)]
-mod tests_unlabel;
-#[cfg(test)]
 mod tests_unread_logs;
 #[cfg(test)]
 mod tests_view_between;
@@ -941,8 +940,6 @@ mod tests_wakes;
 mod tests_web_offer;
 #[cfg(test)]
 mod tests_who_am_i;
-#[cfg(test)]
-mod tests_wire_mark;
 #[cfg(test)]
 mod tests_work;
 #[cfg(test)]

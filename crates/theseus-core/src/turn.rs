@@ -35,7 +35,7 @@ use crate::bus::{EventSink, SessionBus};
 use crate::catalog::Catalog;
 use crate::compiler::{situation, CompileInput, Compiled, Overflowed, RequestSpec};
 use crate::config::{CacheTtl, Effort, ThinkingDisplay};
-use crate::content::{footer_labels, ItemKind};
+use crate::content::ItemKind;
 use crate::context_files::{ContextFile, ContextFiles, Unreadable};
 use crate::fact::{self, Fact, To};
 use crate::narrative::{self, Narrator};
@@ -135,6 +135,7 @@ pub(crate) mod situation_step;
 mod spec_step;
 pub mod stdio_step;
 mod steer_step;
+pub mod steering_step;
 pub(crate) mod stop_step;
 mod stopping_step;
 mod subagent_step;
@@ -1941,9 +1942,7 @@ impl TurnRunner {
         // So is the place's class (the place rule): a class that changes
         // mid-turn applies at the next turn's first loop.
         let (mut spec, unreadable) = self.request_spec(target, session.kind, t.tc.place());
-        let flagged = self.session_flagged(sid); // §8's notice, read once (S31-1)
-        (spec.session_text, t.own_file) =
-            self.session_block_and_own(t.tc.dir, t.tc.place(), flagged);
+        (spec.session_text, t.own_file) = self.session_block_and_own(t.tc.dir, t.tc.place());
         spec.walk = self.walk(sid, t.tc.place().class);
         if self.input_alone(sid) {
             Self::alone(&mut spec);
@@ -1966,7 +1965,7 @@ impl TurnRunner {
         self.defer_tools(t, &mut spec);
         self.observe_persona(t, target, &spec);
         let (project_dir, project_place) = (t.tc.dir, t.tc.place());
-        self.observe_project(t, project_dir, project_place, flagged);
+        self.observe_project(t, project_dir, project_place);
         self.observe_own_file(t);
         for u in &unreadable {
             tracing::warn!(path = %u.path, error = %u.error, session_id = %sid,
@@ -2020,6 +2019,10 @@ impl TurnRunner {
                 self.take_late(t)?;
                 self.answers_settled(t).await;
                 self.steer_in(t)?;
+            }
+            // What the content check found in an item since: said to the model once, beside it.
+            Self::steering_in(t);
+            if t.loops > 0 {
                 if let Some(f) =
                     self.checkpoint_apply(t, session, &mut spec, &mut routed_to, moves)?
                 {

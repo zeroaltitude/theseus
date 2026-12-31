@@ -13,7 +13,7 @@
 //!   the board.
 //! - **What it lowers**: a call only the acts' own ask would make wait ([`gate`]) runs at
 //!   `notify` instead. It never lowers the floor, a place's ceiling, a tightening, a granted
-//!   secret, a session the `injection` flag marks, or a `[policy.tools]` line the owner wrote.
+//!   secret, or a `[policy.tools]` line the owner wrote.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -212,8 +212,7 @@ pub(crate) fn gate(
         || d.granted.is_some()
         || at.place.ceiling.is_some()
         || rt.tightened.get(name).is_some()
-        || !rt.policy.posture_only(tool, plan)
-        || flagged(at);
+        || !rt.policy.posture_only(tool, plan);
     if other_asked && d.posture == Posture::Approve {
         return d;
     }
@@ -245,9 +244,4 @@ pub(crate) fn gate(
             )
         },
     }
-}
-
-/// Whether the session carries the `injection` flag: a grant does not cover its calls.
-fn flagged(at: &At<'_>) -> bool {
-    at.session.is_some() && (at.labels)().is_some_and(|f| f.has(crate::content::Flag::Injection))
 }

@@ -8,7 +8,6 @@
 // Refused, with the reason on the cursor: ended work, jobs, questions, the system row, routine runs, a conversation
 // onto a home (it has no parent), and anything
 // under the time machine. The daemon has the last word: its refusal shows in the results toast in its own words.
-import type { DataMark } from '@protocol'
 import { PAST_WORDS } from './keys.ts'
 import { alive, type OpsRow } from './board.ts'
 import { isEndedState } from './state.ts'
@@ -21,7 +20,6 @@ export interface DragItem {
   /** The task's or conversation's session: what `task.rehome` and `project.attach` name. */
   sessionId?: string
   ended: boolean
-  data?: DataMark
   /** Where its report goes now (the parent conversation's session), and that conversation's title: the budget stays
    *  charged to it. */
   home?: string
@@ -32,7 +30,7 @@ export interface DragItem {
 }
 
 export type DropTarget =
-  | { kind: 'conversation'; sessionId: string; title: string; data?: DataMark }
+  | { kind: 'conversation'; sessionId: string; title: string }
   | { kind: 'project'; id: string; title: string }
 
 export type Drop =
@@ -73,7 +71,7 @@ export const dropKey = (t: DropTarget): string => (t.kind === 'conversation' ? `
 export function dragOf(r: OpsRow, titleOf: (sessionId: string) => string): DragItem {
   const home = r.task?.info?.parent_session_id
   return {
-    id: r.id, kind: r.kind, title: r.title, sessionId: r.sessionId, data: r.view?.data ?? r.session?.data ?? undefined,
+    id: r.id, kind: r.kind, title: r.title, sessionId: r.sessionId,
     ended: r.kind === 'task' && (!alive(r) || (r.view != null && isEndedState(r.view.state))),
     home, homeTitle: home ? titleOf(home) : undefined,
   }

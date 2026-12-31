@@ -24,7 +24,7 @@
 //! - the other live runs of the conversation are those that were there before Jev was asked, each at its version then
 //!   (`judged::rivals`), here and again under the task's lock: one that changed, ended or began may be what he meant;
 //! - nothing the turn admitted since the current exchange opened came from outside or from another person
-//!   (`judged::outside_since`), and the session is not flagged steered. A page or a task's report from before his message
+//!   (`judged::outside_since`). A page or a task's report from before his message
 //!   does not count: it can sway the model's choice of task, and never the judgment. Where there is one, the judgment reads
 //!   of the task only what it is for, which must be his own word (`judged::his_goal`), not the title or lines a model may
 //!   have written after it; and his message must be surely no change to any other live run of the conversation
@@ -457,7 +457,7 @@ pub struct Records<'a> {
     pub class: crate::places::PlaceClass,
     pub task: bool,
     /// Something the turn admitted since his message came from outside or from another person
-    /// (`judged::outside_since`), or the session is flagged steered.
+    /// (`judged::outside_since`).
     pub outside: bool,
     /// A message has come for the running turn, which has not read it yet.
     pub waiting: bool,
@@ -471,7 +471,7 @@ impl<'a> Records<'a> {
             .flatten();
         let outside =
             super::judged::outside_since(tc.store, tc.session_id, tc.turn_id, ex.as_ref());
-        let steered = super::judged::steered(tc.store, tc.session_id) || super::judged::carried(tc);
+        let carried = super::judged::carried(tc);
         Self {
             store: tc.store,
             kernel: tc.kernel,
@@ -481,7 +481,7 @@ impl<'a> Records<'a> {
             turn: tc.turn_id,
             class: tc.class,
             task: tc.task.is_some(),
-            outside: outside || steered,
+            outside: outside || carried,
             waiting: (tc.steers.get(tc.session_id)).is_some_and(|s| s.pending()),
         }
     }

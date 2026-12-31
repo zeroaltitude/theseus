@@ -396,13 +396,10 @@ impl Core {
         (d.said, d.left, d.settled) = (None, None, false);
         let more = super::more::get(&self.store, &t.id)?;
         let brief = brief(t, &more, &d, self.kernel.now_ms());
-        // The marks of every conversation its words came from go with them.
-        let from = super::kept::words_from(&self.store, t)?;
         let opened = self.open_under(
             (&t.title, &brief, left),
             home,
             (&t.id, graph::root_of(all, t)),
-            &from,
             &|session| {
                 let mut d = d.clone();
                 d.run = Some(session.to_string());
