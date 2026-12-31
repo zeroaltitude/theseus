@@ -219,6 +219,32 @@ async fn a_standalone_fyi_in_a_folded_dm_is_one_line_that_opens_to_the_open_dms_
     }
 }
 
+/// A notice that stands in a card's place says its fact closed: its own line, on one line and
+/// masked, with Show note as any other.
+#[tokio::test]
+async fn a_notice_with_its_own_closed_line_says_it_without_a_press() {
+    let r = rig("", None, vec![]).await;
+    let mut body = fyi("the words behind it");
+    body["closed"] = json!(format!(
+        "a key was made ready for one run:\n\"{VALUE}\", for call.sh"
+    ));
+    let post = stage(&r, body);
+    let m = folded(&r, ANA_DM, &post).await;
+    let (head, rest) = (
+        "-# ℹ️ FYI: a key was made ready for one run: \"",
+        "\", for call.sh",
+    );
+    assert!(
+        m.content.starts_with(head) && m.content.ends_with(rest) && !m.content.contains('\n'),
+        "{}",
+        m.content
+    );
+    assert!(!m.content.contains(VALUE), "masked: {}", m.content);
+    assert_eq!(labels(&m), ["Show note"]);
+    let open = fyi_text("the words behind it");
+    open_and_close(&r, ANA_DM, &m, &open, &m.content).await;
+}
+
 /// N2: a forged Show or Hide note on a note with a button of its own (the
 /// ontology's mint with its Undo, a told note with its Undo), by the owner
 /// on the same message, and by a non-member from another channel, changes

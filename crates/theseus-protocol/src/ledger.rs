@@ -464,6 +464,7 @@ ledger_kinds! {
     TurnAnsweredBeside = "turn.answered_beside",
     TurnTrace = "turn.trace",
     VaultKeep = "vault.keep",
+    VaultLent = "vault.lent",
     VoiceBargeIn = "voice.barge_in",
     VoiceCut = "voice.cut",
     VoiceDeaf = "voice.deaf",

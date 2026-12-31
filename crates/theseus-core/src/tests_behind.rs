@@ -756,7 +756,8 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
     (
         "toolrun/job.rs",
         "launch",
-        2,
+        // One is a test's pause before a key's spawn (`inbound::seam`).
+        3,
         "`launch_noted` and `run_steps` wait for it `before_a_message`",
     ),
     (

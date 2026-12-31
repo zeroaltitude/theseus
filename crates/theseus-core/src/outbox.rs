@@ -171,6 +171,15 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
 ///   kind the head (the Discord binding's `notices::informs`).
 pub const ANNOUNCE_KEY: &str = "announce";
 
+/// A notice's own closed line, one line without the FYI, where the Discord binding folds it: for a
+/// note that stands in a card's place, whose fact is seen without a press.
+pub const CLOSED_KEY: &str = "closed";
+
+/// Set true on an operator post that goes to the owner's DM and nowhere else: with no DM that takes
+/// approvals it is refused, saying why, and never falls back to its session's place, which others
+/// may read.
+pub const DM_ALONE_KEY: &str = "dm_alone";
+
 /// Set true on a post whose words are his plans or his calendar's: its receipt says where it went and not what it said.
 pub const PRIVATE_KEY: &str = "private";
 

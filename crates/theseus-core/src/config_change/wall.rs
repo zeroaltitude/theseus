@@ -91,6 +91,72 @@ fn refusal_with(tc: &TurnCtx<'_>, others: impl FnOnce() -> bool) -> Option<&'sta
     })
 }
 
+/// Who may have Theseus read its vault for one run (the owner, 2026-12-30): the wall, but a task
+/// that his own private conversation started may too, at any depth. `waiting` is the inputs of
+/// another participant that are not in the record yet, for the look at the spawn.
+pub(crate) fn read_refusal(
+    rt: &crate::toolrun::ToolRuntime,
+    tc: &TurnCtx<'_>,
+    waiting: usize,
+) -> Option<&'static str> {
+    let why = refusal_with(tc, || waiting > 0 || tc.others_turn())?;
+    let his = why == NOT_A_TASK
+        && waiting == 0
+        && !tc.others_turn()
+        && crate::turn::OPERATOR == principal_of(tc, tc.execution_id)
+        && started_by_him(rt, tc);
+    (!his).then_some(why)
+}
+
+fn principal_of(tc: &TurnCtx<'_>, execution: &str) -> String {
+    let e = tc.kernel.execution(execution).ok().flatten();
+    e.map(|e| e.authority.principal).unwrap_or_default()
+}
+
+/// Whether the owner's own conversation started the task `tc` runs in, through any tasks between:
+/// each parent's execution is his, no parent is a routine, and the turn that made each start was
+/// not another participant's, as the parent's record stood then. What the record does not show is no.
+fn started_by_him(rt: &crate::toolrun::ToolRuntime, tc: &TurnCtx<'_>) -> bool {
+    use crate::session::SessionRecord;
+    /// More than a task may be deep.
+    const DEEPEST: usize = 32;
+    let Ok(routines) = rt.routines.load(tc.store) else {
+        return false;
+    };
+    let session = |id: &str| tc.store.get_session::<SessionRecord>(id).ok().flatten();
+    let Some(mut child) = session(tc.session_id) else {
+        return false;
+    };
+    for _ in 0..DEEPEST {
+        // The conversation at the head of the line: its own turn was judged as its child's parent.
+        let Some(of) = child.task.clone() else {
+            return true;
+        };
+        let Some(parent) = session(&of.parent_session) else {
+            return false;
+        };
+        let Ok(nodes) = tc.store.transcript(&of.parent_session) else {
+            return false;
+        };
+        // The call that started it is the parent's latest when the child was made.
+        let call = nodes.iter().rposition(|(_, n)| {
+            n.kind == crate::stub::Kind::ToolCall
+                && n.node().created_at_ms <= child.created_at_unix_ms
+        });
+        let Some((at, turn)) = call.and_then(|i| Some((i, nodes[i].1.turn_id.clone()?))) else {
+            return false;
+        };
+        if routines.contains_key(&of.parent_session)
+            || principal_of(tc, &of.parent_execution) != crate::turn::OPERATOR
+            || crate::exchange::others_in(tc.store, &nodes[..=at], &turn, None)
+        {
+            return false;
+        }
+        child = parent;
+    }
+    false
+}
+
 /// [`refusal`], in the words of another tool that keeps the same wall
 /// (`config.history`, `config.undo`): its own name, and "is about" where the
 /// proposal's words say "changes".

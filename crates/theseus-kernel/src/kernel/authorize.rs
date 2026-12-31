@@ -49,6 +49,11 @@ impl Kernel {
         Ok(a)
     }
 
+    /// When the owner gave the yes `c`: its end less the time every yes is good for.
+    pub fn confirmed_at_ms(&self, c: &ConfirmBinding) -> u64 {
+        c.expires_at_ms.saturating_sub(self.cfg.confirm_ttl_ms)
+    }
+
     /// `authorized`: the gate has passed (§3.17 ordering, see `gate.rs`). The
     /// final revalidation happens here: the proposal's digest must equal the
     /// planned digest, and if a confirmation is required it must be bound to

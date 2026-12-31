@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use theseus_kernel::job::{spawn_detached, spawn_detached_fed, WrapperArgs};
 use theseus_kernel::{Accepted, Action, Completion, Outcome, Proposal, RetryClass, Spool};
 use theseus_protocol::{ConfirmRequest, GateRecord, GateResult, PolicyNotified};
-use theseus_tools::{Access, Backend, Plan, Registry, Retry, Tool, ToolClass, ToolCtx};
+use theseus_tools::{Backend, Plan, Registry, Retry, Tool, ToolClass, ToolCtx};
 
 use crate::broker::Broker;
 use crate::fact;
@@ -65,6 +65,7 @@ pub mod jobs_tools;
 mod kept;
 pub(crate) mod key_told;
 mod late;
+pub(crate) mod loaned;
 pub mod login_env;
 mod mcp_floor;
 pub(crate) mod mint_hint;
@@ -100,7 +101,7 @@ pub(crate) use mcp_floor::mcp_floor_of;
 pub(crate) use batch::Turned;
 pub use late::LateCall;
 pub(crate) use late::{announce_cancelled, not_run_results};
-pub use peek::{last_line, newest, peek, Newest, Peek};
+pub use peek::{Newest, Peek};
 pub use proposal::confirm_proposal;
 use result_node::{failure, not_run_answer, unanswered, Invalid, ResultNode};
 pub use turn_ctx::TurnCtx;
@@ -770,15 +771,7 @@ impl ToolRuntime {
         if terminal || tool == crate::sudo::TOOL {
             return d;
         }
-        let cwd = plan
-            .resources
-            .iter()
-            .find(|r| r.access == Access::Exec)
-            .map_or(self.ctx.cwd.as_path(), |r| r.path.as_path());
-        let path = input
-            .pointer("/env/PATH")
-            .and_then(Value::as_str)
-            .or_else(|| self.proc_path());
+        let (cwd, path) = self.runs_at(plan, input);
         let mut grants = self.broker.at_gate(tool, plan.argv.as_deref(), cwd, path);
         // A one-run grant of the call's session, whose earlier turns' grants have ended (issue 64).
         if let Some(session) = session {
@@ -1174,7 +1167,7 @@ impl ToolRuntime {
         g: Gated,
     ) -> Result<(CallOutcome, Vec<crate::judge::gate::Mark>)> {
         let a = self.plan_call(tc, assistant_node, call, tool.as_ref(), &g)?;
-        let notice = Self::notified(tc, call, tool.name(), &a.correlation_id, &g);
+        let notice = self.notified_unlent(tc, call, tool.as_ref(), &a.correlation_id, &g);
         if let Some(notice) = &notice {
             // Its row rode in the frame that planned the call.
             tc.rec().announce(&fact::tool::ToolNotified { notice });
@@ -1668,7 +1661,7 @@ impl ToolRuntime {
         tc.kernel
             .plan_and_dispatch(tc.guard, &g.proposal, retry, deadline, 0, |a| {
                 let mut records = vec![node(a)?];
-                if let Some(p) = Self::notified(tc, call, tool.name(), &a.correlation_id, g) {
+                if let Some(p) = self.notified_unlent(tc, call, tool, &a.correlation_id, g) {
                     records.push(tc.rec().row(&fact::tool::ToolNotified { notice: &p })?);
                 }
                 Ok(records)
