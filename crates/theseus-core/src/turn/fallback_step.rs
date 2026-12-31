@@ -19,6 +19,8 @@
 //! not a routed refusal toward `STAYS_AT`: that counts the refusals the
 //! fallback had to answer. At most one retry per refused request and
 //! `RETRIES_PER_TURN` per turn; a hard decline is never retried.
+//! A conversation the provider stopped for what the agent did in it
+//! (`MISALIGNED`) gets neither: the turn ends, for a person to look.
 //!
 //! The turn stays on the fallback (`latched`) when the refusal's category is
 //! one of `[model.retries] hard_decline_categories`, when a call was cut at its
@@ -105,6 +107,9 @@ impl TurnRunner {
             .stop_details
             .as_ref()
             .and_then(|d| d["category"].as_str());
+        if category == Some(crate::provider::MISALIGNED) {
+            return false;
+        }
         let hard = category.is_some_and(|c| {
             let hard = &self.cfg.model.retries.hard_decline_categories;
             hard.iter().any(|h| h == c)

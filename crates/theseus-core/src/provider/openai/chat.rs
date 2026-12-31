@@ -438,6 +438,11 @@ impl Stream {
         reasoning > 0 && self.reasoning.is_empty()
     }
 
+    /// Whether the far end has said what the call used.
+    pub fn counted(&self) -> bool {
+        self.usage.is_some()
+    }
+
     /// The stored id of the call at `index`.
     fn call_id(&self, index: u64) -> String {
         let raw = self.calls.get(&index).map_or("", |c| c.id.as_str());
