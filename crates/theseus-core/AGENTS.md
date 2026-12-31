@@ -459,7 +459,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   to `.versions/<n>/`, `import.json` (`Manifest`: agent, version, digests, the drafted card) is rewritten, and the next
   compile that sees the digests change writes the usual `persona.changed` row. **Every night** (build 319, `refresh.rs`,
   `nightly.rs`, run by `import/notes_sync.rs`) the carried files at the top of the folder follow the agent's own where the
-  settings name it: new lines asked of `persona_text.v1` first, a file changed here never overwritten, one note with an Undo
+  settings name it: a newer text asked of `persona_text.v1` first, a file changed here never overwritten, one note with an Undo
   (`Undo::PersonaFiles`); `docs/design/what-memory-keeps.md`. Nothing is edited, summarized or
   reformatted (`tests.rs`: a CRLF file with curly quotes and no trailing newline comes back identical). **The card** is
   drafted without a model (`card.rs`: the identity file's role line, the agents file's level 1 and 2 headings) and is a

@@ -268,14 +268,6 @@ impl Catalog {
     }
 }
 
-/// One agent's episodes of a source: how many, and the newest.
-#[derive(Debug, Clone, PartialEq)]
-pub struct OfAgent {
-    pub agent: Option<String>,
-    pub count: u64,
-    pub newest: ImportedEpisode,
-}
-
 impl Catalog {
     /// The episodes whose place's name `is` takes, whole.
     pub fn placed(&self, is: impl Fn(&str) -> bool) -> Vec<ImportedEpisode> {
@@ -286,28 +278,19 @@ impl Catalog {
             .collect()
     }
 
-    /// Every agent `source`'s episodes name, with how many each has in `span` (unix ms, both ends in it) and its newest: the
-    /// agent with the newest one first. An erased episode is none.
-    pub fn by_agent(&self, source: &str, span: (Option<u64>, Option<u64>)) -> Vec<OfAgent> {
-        let mut out: Vec<OfAgent> = Vec::new();
-        let Some(source) = self.dict.get(D_SOURCE, source) else {
-            return out;
-        };
+    /// Every agent `source`'s episodes name, the one with the newest first. An erased episode is none.
+    pub fn agents_of(&self, source: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let source = self.dict.get(D_SOURCE, source);
         for i in &self.orders[0] {
             let r = &self.rows[*i as usize];
-            let within =
-                span.0.is_none_or(|f| r.end_ms >= f) && span.1.is_none_or(|t| r.start_ms <= t);
-            if r.erased || !within || r.keys[1] != Some(source) {
+            if r.erased || source.is_none() || r.keys[1] != source {
                 continue;
             }
-            let agent = self.texts.name(r.texts[0]);
-            match out.iter_mut().find(|o| o.agent == agent) {
-                Some(o) => o.count += 1,
-                None => out.push(OfAgent {
-                    agent,
-                    count: 1,
-                    newest: self.episode(*i as usize),
-                }),
+            if let Some(a) = self.texts.name(r.texts[0]) {
+                if !out.contains(&a) {
+                    out.push(a);
+                }
             }
         }
         out

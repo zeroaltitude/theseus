@@ -167,15 +167,9 @@ async fn the_newest_note_of_each_agent_is_one_call() {
     let newest: Vec<&str> = head.lines().filter(|l| l.starts_with("- ")).collect();
     assert_eq!(newest.len(), 3, "{page}");
     let wants = [
-        format!(
-            "- finch (2 held): {} · memory/2026-11-16.md · ses_",
-            day(16)
-        ),
-        format!(
-            "- tern (21 held): {} · memory/2026-11-15.md · ses_",
-            day(15)
-        ),
-        format!("- main (1 held): {} · MEMORY.md · ses_", day(12)),
+        format!("- finch · {} · memory/2026-11-16.md · ses_", day(16)),
+        format!("- tern · {} · memory/2026-11-15.md · ses_", day(15)),
+        format!("- main · {} · MEMORY.md · ses_", day(12)),
     ];
     for (line, want) in newest.iter().zip(wants) {
         assert!(line.starts_with(&want), "{line}");
@@ -264,6 +258,22 @@ async fn what_contradicts_notes_is_refused() {
         page.contains("2 notes were left out of this page"),
         "{page}"
     );
-    let kept = json!({"notes": "finch", "place": "import", "include": "personal"});
-    assert_eq!(lines(&c.ask(kept).await.unwrap()).len(), 2);
+    for kept in [
+        json!({"notes": "finch", "place": "import", "include": "personal"}),
+        json!({"notes": "finch", "include": "personal"}),
+        json!({"notes": "finch", "include": "personal", "words": "the nets"}),
+    ] {
+        assert_eq!(lines(&c.ask(kept).await.unwrap()).len(), 2);
+    }
+    // The newest of each leaves out what the list does.
+    for none in [
+        json!({"notes": "*", "exclude": "personal"}),
+        json!({"notes": "*", "include": "public"}),
+    ] {
+        let page = c.ask(none).await.unwrap();
+        assert!(
+            !page.contains("ses_") && !page.contains("The newest of each"),
+            "{page}"
+        );
+    }
 }

@@ -1,5 +1,5 @@
-# persona_text.v1: may these lines go into the files a persona was carried over with? The nightly sync brings an agent's own files
-# up to date (`theseus-core`'s `persona_import/refresh.rs`), and what is new in one is asked about first, in pieces.
+# persona_text.v1: may this text go into the files a persona was carried over with? The nightly sync brings an agent's own files
+# up to date (`theseus-core`'s `persona_import/refresh.rs`), and a newer text is asked about first, whole, in pieces.
 # WHY NOT `content.v5`'s `injection`: such a file IS orders to an agent. Asked of 56 pieces of honest ones, that question said yes
 # in the act band to 25, so it would hold back most changes; this one said it to none (docs/design/what-memory-keeps.md).
 # WHAT IT DECIDES. Lines go in on a no in the act band alone. A yes there, or anything between, leaves the file as it was and the

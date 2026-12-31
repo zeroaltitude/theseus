@@ -272,7 +272,7 @@ fn md_in(top: &File, name: &str, found: &mut Vec<String>) -> std::io::Result<()>
 /// `also` names, and nothing else of the folder. One of `also` that is not there is named in the walk (`missing`).
 /// `guarded` names the paths (under `top`) that are not read, whatever they hold: they count as unreadable. Beside what
 /// was read, every such file's path, so a note that is there and could not be read is not taken for one that went.
-/// Neither of the two there is an error: that folder is no agent's. None once `stopping`, asked before each file.
+/// None of them there is an error: that folder is no agent's. None once `stopping`, asked before each file.
 pub fn agent_notes(
     top: &File,
     also: &[String],
@@ -288,11 +288,6 @@ pub fn agent_notes(
     }
     if there(NOTES_IN) {
         md_in(top, NOTES_IN, &mut found)?;
-    } else if found.is_empty() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!("it holds neither {TOP_NOTE} nor a folder {NOTES_IN}"),
-        ));
     }
     let mut out = Walked::default();
     for name in also {
@@ -302,6 +297,13 @@ pub fn agent_notes(
             Ok(()) => found.append(&mut its),
             Err(_) => out.missing.push(name.clone()),
         }
+    }
+    let agents = there(TOP_NOTE) || there(NOTES_IN) || out.missing.len() < also.len();
+    if !agents {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("it holds neither {TOP_NOTE} nor a folder {NOTES_IN}"),
+        ));
     }
     found.sort();
     for rel in &found {

@@ -5,14 +5,15 @@
 //!   (`[import.notes.folders]`). Naming that folder is the owner's standing say; a persona of another folder, and an agent
 //!   with no persona, are left alone.
 //! - **What**: `refresh` (this module's half that touches the disk) finds the newer texts.
-//! - **Asked first**: the lines a file here does not have go before Jev (`judge/persona_text.rs`), since they are orders to
-//!   an agent written by another one. What reads as planted is not taken, nor what Jev is unsure of; with no answer the file
-//!   waits for the next night.
+//! - **Asked first**: the newer text goes before Jev (`judge/persona_text.rs`), whole, in pieces: it is orders to an agent
+//!   written by another one, and a line taken out can change what stays. What reads as planted is not taken, nor what Jev is
+//!   unsure of; with no answer the file waits for the next night.
 //! - **Told, not asked**: one note a night, which names each persona and file, what was not taken and why, with an Undo for
-//!   what was. It goes where announcements go. A text that was not taken is told of once. A night that changes nothing says
+//!   what was. It goes where announcements go. What he was told is in the note's own frame ([`Told`]), so that a stop after it
+//!   tells nothing twice. A text that was not taken is told of once. A night that changes nothing says
 //!   nothing; health's line on the notes has the counts.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -32,6 +33,20 @@ use crate::rpc::Core;
 
 /// The META key of one night's changes, by its id: what its note's Undo takes back.
 const KEY: &str = "persona.refresh:";
+/// The META key of what the owner was told of one persona's files ([`Told`]), by its key.
+const TOLD: &str = "persona.told:";
+
+/// What the owner was told of one persona's files, written in the frame of the note that told it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct Told {
+    /// The import it speaks of: a new one begins anew.
+    imported_ms: u64,
+    /// Every change of a version below this.
+    through: u32,
+    /// The newer text of each file that was not taken, and why.
+    left: BTreeMap<String, Left>,
+}
 
 /// One refresh at a time: two syncs at once take turns.
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -80,6 +95,7 @@ struct Whose {
 struct Seen {
     whose: Whose,
     record: Manifest,
+    told: Told,
     looked: Looked,
 }
 
@@ -95,6 +111,8 @@ struct Untaken {
 /// What became of one persona's newer texts.
 #[derive(Default)]
 struct Took {
+    persona: String,
+    told: Told,
     changes: Vec<Change>,
     /// How many were left, and those the owner was not told of yet.
     left: u64,
@@ -117,7 +135,7 @@ impl Core {
             return None;
         }
         night.error = (!failed.is_empty()).then(|| failed.join("; "));
-        let (mut done, mut untaken) = (Vec::new(), Vec::new());
+        let mut all = Vec::new();
         for mut s in seen {
             if stopping() {
                 break;
@@ -128,14 +146,13 @@ impl Core {
             match took.map_err(|e| anyhow!("{e}")).and_then(|r| r) {
                 Ok(t) => {
                     night.left += t.left;
-                    done.extend(t.changes);
-                    untaken.extend(t.untaken);
+                    night.taken += t.changes.len() as u64;
+                    all.push(t);
                 }
                 Err(e) => night.error = Some(format!("{e:#}")),
             }
         }
-        night.taken = done.len() as u64;
-        if let Err(e) = theseus_store::blocking(|| self.personas_tell(&done, &untaken)) {
+        if let Err(e) = theseus_store::blocking(|| self.personas_tell(all)) {
             night.error = Some(format!("its note could not be written: {e:#}"));
         }
         Some(night)
@@ -180,7 +197,7 @@ impl Core {
         let floor = crate::toolrun::floor_paths(&self.cfg);
         let (mut seen, mut failed) = (Vec::new(), Vec::new());
         for (whose, mut record) in self.personas_of(folders) {
-            let mut one = || -> Result<Looked> {
+            let mut one = || -> Result<(Told, Looked)> {
                 let _write = self.persona_writes.lock().unwrap();
                 refresh::settle(&whose.dir, &mut record)?;
                 let (top, real) = notes_dir::open_root(&whose.from)
@@ -191,12 +208,15 @@ impl Core {
                 };
                 let limit = crate::context_files::MAX_BYTES;
                 let bounds = (limit, whose.soul.as_ref());
-                Ok(refresh::look(&whose.dir, &record, &top, guarded, bounds))
+                let told = self.persona_told(&whose.key, &record)?;
+                let looked = refresh::look(&whose.dir, &record, &top, guarded, bounds, &told.left);
+                Ok((told, looked))
             };
             match one() {
-                Ok(looked) => seen.push(Seen {
+                Ok((told, looked)) => seen.push(Seen {
                     whose,
                     record,
+                    told,
                     looked,
                 }),
                 Err(e) => failed.push(format!("{}: {e:#}", whose.key)),
@@ -205,11 +225,21 @@ impl Core {
         (seen, failed)
     }
 
+    /// What the owner was told of the files of the persona `key`, whose import's record is `m`.
+    fn persona_told(&self, key: &str, m: &Manifest) -> Result<Told> {
+        let kept: Option<Told> = self.store.get_meta(&format!("{TOLD}{key}"))?;
+        let of_it = kept.filter(|t| t.imported_ms == m.imported_ms);
+        Ok(of_it.unwrap_or_else(|| Told {
+            imported_ms: m.imported_ms,
+            ..Told::default()
+        }))
+    }
+
     /// The newer texts Jev found nothing planted in; the others are left, or wait.
     async fn personas_ask(&self, s: &mut Seen, night: &mut Refreshed) -> Vec<Newer> {
         let mut clear = Vec::new();
         for f in std::mem::take(&mut s.looked.newer) {
-            let why = match self.runner.judge.judge_persona_text(&f.rel, &f.lines).await {
+            let why = match self.runner.judge.judge_persona_text(&f.rel, &f.text).await {
                 Ok(Said::Clear) => {
                     clear.push(f);
                     continue;
@@ -235,6 +265,7 @@ impl Core {
         let Seen {
             whose,
             record,
+            told,
             looked,
         } = s;
         let _write = self.persona_writes.lock().unwrap();
@@ -246,7 +277,7 @@ impl Core {
             refresh::set_digest(&mut m, rel, digest, *bytes);
         }
         let untold = |(rel, l): (&String, &Left)| {
-            (record.left.get(rel) != Some(l)).then(|| Untaken {
+            (told.left.get(rel) != Some(l)).then(|| Untaken {
                 persona: whose.key.clone(),
                 rel: rel.clone(),
                 left: l.clone(),
@@ -255,8 +286,9 @@ impl Core {
             })
         };
         let untaken: Vec<Untaken> = looked.left.iter().filter_map(untold).collect();
-        // What he was told of and is over; what he was not told of yet is kept once he is (`personas_tell`).
-        m.left.retain(|rel, l| looked.left.get(rel) == Some(l));
+        // Told before a stop, which the record has not taken in yet.
+        m.untold.retain(|c| c.version >= told.through);
+        let before = m.untold.clone();
         if m != record {
             m.write(&whose.dir)?;
         }
@@ -279,9 +311,11 @@ impl Core {
             self.soul_follows(&whose, &c.rel, &c.new)?;
         }
         // One a stop left untold is told with tonight's.
-        let changes = record.untold.iter().cloned().chain(took).collect();
+        let changes = before.into_iter().chain(took).collect();
         let left = looked.left.len() as u64;
         Ok(Took {
+            persona: whose.key,
+            told,
             changes,
             left,
             untaken,
@@ -298,14 +332,18 @@ impl Core {
         }
     }
 
-    /// The night's note, and then each record without what it told: in this order, so that a stop between the two tells it
-    /// again and never leaves it untold.
-    fn personas_tell(&self, done: &[Change], untaken: &[Untaken]) -> Result<()> {
-        if done.is_empty() && untaken.is_empty() {
+    /// The night's note, with what it told in one frame; and then each import's record without it. A stop between the two is no
+    /// second note: the next night reads what was told.
+    fn personas_tell(&self, all: Vec<Took>) -> Result<()> {
+        let root = self.runner.state_root();
+        let raw: Vec<Change> = all.iter().flat_map(|t| t.changes.clone()).collect();
+        let untaken: Vec<&Untaken> = all.iter().flat_map(|t| &t.untaken).collect();
+        if raw.is_empty() && untaken.is_empty() {
             return Ok(());
         }
-        let (title, by, body) = words(done, untaken);
-        let (post, frame) = match done.is_empty() {
+        let done = refresh::joined(|key| run::dir_of(&root, key), &raw);
+        let (title, by, body) = words(&done, &untaken);
+        let (post, mut frame) = match done.is_empty() {
             true => {
                 let text = note(Kind::Fyi, title, by, &body);
                 self.outbox.stage_to_operator(
@@ -317,31 +355,34 @@ impl Core {
                 let id = format!("prf_{}", uuid::Uuid::now_v7().simple());
                 let undo = Undo::PersonaFiles(id.clone());
                 let (post, mut frame) = told::stage_timed(&self.outbox, (title, by, &body), &undo)?;
-                frame.push(NewRecord::json(
-                    kinds::META,
-                    Some(&format!("{KEY}{id}")),
-                    &done,
-                )?);
+                let key = format!("{KEY}{id}");
+                frame.push(NewRecord::json(kinds::META, Some(&key), &done)?);
                 (post, frame)
             }
         };
+        let mut told_of = Vec::new();
+        for t in all {
+            if t.changes.is_empty() && t.untaken.is_empty() {
+                continue;
+            }
+            let mut told = t.told;
+            let last = t.changes.iter().map(|c| c.version + 1).max();
+            told.through = told.through.max(last.unwrap_or(0));
+            told.left
+                .extend(t.untaken.into_iter().map(|u| (u.rel, u.left)));
+            let key = format!("{TOLD}{}", t.persona);
+            frame.push(NewRecord::json(kinds::META, Some(&key), &told)?);
+            told_of.push((t.persona, told.through));
+        }
         self.store.append(&frame)?;
         self.outbox.posted(&post);
-        let root = self.runner.state_root();
-        let keys: BTreeSet<&String> = (done.iter().map(|c| &c.persona))
-            .chain(untaken.iter().map(|u| &u.persona))
-            .collect();
         let _write = self.persona_writes.lock().unwrap();
-        for key in keys {
-            let dir = run::dir_of(&root, key);
-            let Some(mut m) = Manifest::read(&dir) else {
-                continue;
-            };
-            m.untold.retain(|u| !done.contains(u));
-            for u in untaken.iter().filter(|u| u.persona == *key) {
-                m.left.insert(u.rel.clone(), u.left.clone());
+        for (key, through) in told_of {
+            let dir = run::dir_of(&root, &key);
+            if let Some(mut m) = Manifest::read(&dir) {
+                m.untold.retain(|c| c.version >= through);
+                m.write(&dir)?;
             }
-            m.write(&dir)?;
         }
         Ok(())
     }
@@ -391,7 +432,7 @@ impl Core {
 
 /// The note: what happened, who did it, and each persona's files; then what was not taken, why, and how to take it all the
 /// same. Names, counts and paths alone, never a line of a file.
-fn words(done: &[Change], untaken: &[Untaken]) -> (&'static str, &'static str, String) {
+fn words(done: &[Change], untaken: &[&Untaken]) -> (&'static str, &'static str, String) {
     let mut by_persona: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for c in done {
         let (rel, added, removed) = (&c.rel, c.added, c.removed);

@@ -155,7 +155,7 @@ pub const WIRED: &[&str] = &[
     same_fault::REPORTS,
     // Whether what is about to be public reveals something private: nothing goes out without its no.
     private::PACK,
-    // Whether new lines of an agent's own files were planted: the nightly sync takes none without its no (build 319).
+    // Whether a line of an agent's own files was planted: the nightly sync takes none without its no (build 319).
     persona_text::PACK,
     // What he mentions as his own to do, and what may be done about each thing (issue 167).
     help::TODO_PACK,

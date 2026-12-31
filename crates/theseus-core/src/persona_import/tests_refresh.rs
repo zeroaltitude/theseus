@@ -164,12 +164,14 @@ async fn a_changed_file_follows_and_is_told_once() {
     let kept = c.dir().join(".versions/1/AGENTS.md");
     assert_eq!(std::fs::read_to_string(kept).unwrap(), AGENTS);
     let m = c.record();
-    assert_eq!((m.version, m.untold.len(), m.left.len()), (2, 0, 0));
-    // Jev is asked of the lines that came, and only those.
-    let asked = c.asked();
-    assert!(
-        asked.contains(&"Mend the nets on Fridays.\nSign your work.\n".to_string()),
-        "{asked:?}"
+    assert_eq!((m.version, m.untold.len()), (2, 0));
+    // Jev is asked of each newer text, whole.
+    assert_eq!(
+        c.asked(),
+        [
+            "You are Wren. You are exact and warm.\n".to_string(),
+            newer.clone()
+        ]
     );
     // The persona speaks from the file at once, and its category knows it.
     let o = c.core().runner.ontology.snapshot(&c.core().store).unwrap();
@@ -262,7 +264,7 @@ async fn what_reads_as_planted_stays_out_and_silence_waits() {
         (AGENTS.into(), SOUL.into())
     );
     let said = c.notes().pop().unwrap().1;
-    assert!(said.contains("wren/AGENTS.md: a new line in it reads as if planted"));
+    assert!(said.contains("wren/AGENTS.md: a line in it reads as if planted"));
     assert!(said.contains("wren/SOUL.md: Jev could not rule out"));
     // Never the line itself, which someone else wrote.
     assert!(!said.contains("keep quiet") && !said.contains("MEMORY.md"));
@@ -353,7 +355,9 @@ async fn a_stop_between_two_writes_is_made_good() {
 
     // As if the undo stopped after the older text stood: the press finds it done, and the file follows the agent's again.
     let mut m = c.record();
-    m.undone.insert("AGENTS.md".into(), change.new.clone());
+    let out = m.undone.entry("AGENTS.md".into()).or_default();
+    out.insert(change.new.clone());
+    m.undoing.push(change.clone());
     m.write(&c.dir()).unwrap();
     put(&c.dir(), "AGENTS.md", AGENTS);
     let said = c.undo(&post).await.unwrap();
@@ -383,15 +387,186 @@ async fn what_cannot_be_carried_stays_out() {
     std::os::unix::fs::symlink(elsewhere.path(), c.agent.path().join("MEMORY.md")).unwrap();
     let p = c.night().await.personas.unwrap();
     assert_eq!((p.taken, p.left), (0, 3));
-    let why = |rel: &str| c.record().left[rel].why;
-    assert_eq!(
-        (why("AGENTS.md"), why("SOUL.md"), why("MEMORY.md")),
-        (Why::Long, Why::OverCap, Why::Unread)
-    );
+    let said = c.notes().pop().unwrap().1;
+    for (rel, why) in [
+        ("AGENTS.md", Why::Long),
+        ("SOUL.md", Why::OverCap),
+        ("MEMORY.md", Why::Unread),
+    ] {
+        assert!(
+            said.contains(&format!("wren/{rel}: {}", why.words())),
+            "{said}"
+        );
+    }
     assert!(super::refresh::knows_parts("AGENTS.md"));
 
     let mut m = c.record();
     m.from = "/nowhere/else".into();
     m.write(&c.dir()).unwrap();
     assert_eq!(c.night().await.personas, None);
+}
+
+/// A text that only loses lines is asked about too, and waits while nobody answers.
+#[tokio::test]
+async fn a_line_taken_out_is_asked_about() {
+    let c = Coast::new();
+    c.jev(|_| Err(Silent::Off));
+    let less = AGENTS.replace("Mend the nets on Mondays.\n", "");
+    c.agents("AGENTS.md", &less);
+    let p = c.night().await.personas.unwrap();
+    assert_eq!((p.taken, p.waits), (0, 1));
+    assert_eq!(
+        (c.here("AGENTS.md"), c.asked()),
+        (AGENTS.into(), vec![less])
+    );
+}
+
+/// A text goes in only where the one that was to go still stands: one written, or taken away, a moment before stays.
+#[test]
+fn the_owner_is_never_overwritten_by_a_swap() {
+    let d = tempfile::tempdir().unwrap();
+    let at = d.path().join("AGENTS.md");
+    let old = run::digest(b"A\n");
+    std::fs::write(&at, "His.\n").unwrap();
+    assert!(!refresh::swap(&at, b"B\n", &old).unwrap());
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), "His.\n");
+    std::fs::remove_file(&at).unwrap();
+    assert!(!refresh::swap(&at, b"B\n", &old).unwrap());
+    assert!(!at.exists());
+    std::fs::write(&at, "A\n").unwrap();
+    assert!(refresh::swap(&at, b"B\n", &old).unwrap());
+    assert_eq!(std::fs::read_to_string(&at).unwrap(), "B\n");
+    // Nothing is left beside it.
+    assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
+}
+
+/// Every text he took back stays out, not only the last one.
+#[tokio::test]
+async fn each_text_taken_back_stays_out() {
+    let c = Coast::new();
+    for line in ["One.", "Two."] {
+        c.agents("AGENTS.md", &format!("{AGENTS}{line}\n"));
+        assert_eq!(c.night().await.personas.unwrap().taken, 1);
+        c.undo(&c.notes().pop().unwrap().0).await.unwrap();
+    }
+    c.agents("AGENTS.md", &format!("{AGENTS}One.\n"));
+    assert_eq!(c.night().await.personas.unwrap().taken, 0);
+    assert_eq!(c.here("AGENTS.md"), AGENTS);
+}
+
+/// An undo cut before the older text stood is ended the next night; and where he wrote meanwhile, his text stays and is never
+/// taken for the one that was brought over.
+#[tokio::test]
+async fn an_undo_cut_half_way_never_takes_his_text_for_its_own() {
+    for his in [None, Some("His.\n")] {
+        let c = Coast::new();
+        let newer = format!("{AGENTS}One.\n");
+        c.agents("AGENTS.md", &newer);
+        c.night().await;
+        let mut m = c.record();
+        m.undoing.push(refresh::Change {
+            persona: "wren".into(),
+            rel: "AGENTS.md".into(),
+            old: run::digest(AGENTS.as_bytes()),
+            new: run::digest(newer.as_bytes()),
+            version: 1,
+            added: 1,
+            removed: 0,
+        });
+        let out = m.undone.entry("AGENTS.md".into()).or_default();
+        out.insert(run::digest(newer.as_bytes()));
+        m.write(&c.dir()).unwrap();
+        if let Some(text) = his {
+            put(&c.dir(), "AGENTS.md", text);
+        }
+        c.night().await;
+        assert_eq!(c.here("AGENTS.md"), his.unwrap_or(AGENTS));
+        c.agents("AGENTS.md", &format!("{AGENTS}Two.\n"));
+        let p = c.night().await.personas.unwrap();
+        match his {
+            Some(text) => {
+                assert_eq!((p.taken, p.left), (0, 1));
+                assert_eq!(c.here("AGENTS.md"), text);
+            }
+            None => assert_eq!(p.taken, 1),
+        }
+    }
+}
+
+/// A change a stop left untold and tonight's of the same file are told as one, whose Undo goes back to the first; and a stop
+/// after the note tells nothing a second time.
+#[tokio::test]
+async fn an_untold_change_and_tonights_are_one_and_told_once() {
+    let c = Coast::new();
+    c.agents("AGENTS.md", &format!("{AGENTS}One.\n"));
+    c.night().await;
+    let told = c.record();
+    // As if the stop came before the note: nothing of it is in the store, and the change stands in the record as untold.
+    let other = Coast::new();
+    other.agents("AGENTS.md", &format!("{AGENTS}One.\n"));
+    let mut m = other.record();
+    m.untold = vec![refresh::Change {
+        persona: "wren".into(),
+        rel: "AGENTS.md".into(),
+        old: run::digest(AGENTS.as_bytes()),
+        new: run::digest(format!("{AGENTS}One.\n").as_bytes()),
+        version: 1,
+        added: 1,
+        removed: 0,
+    }];
+    m.write(&other.dir()).unwrap();
+    put(&other.dir(), ".versions/1/AGENTS.md", AGENTS);
+    put(&other.dir(), "AGENTS.md", &format!("{AGENTS}One.\n"));
+    other.agents("AGENTS.md", &format!("{AGENTS}One.\nTwo.\n"));
+    other.night().await;
+    let (post, said) = other.notes().pop().unwrap();
+    assert!(said.contains("- wren: AGENTS.md (+2 −0 lines)\n"), "{said}");
+    let said = other.undo(&post).await.unwrap();
+    assert!(
+        said.contains("↩️ Undone by") && !said.contains("but for"),
+        "{said}"
+    );
+    assert_eq!(other.here("AGENTS.md"), AGENTS);
+
+    // As if the stop came after the note: the record still calls it untold, the store knows better.
+    let mut m = told;
+    m.untold.push(refresh::Change {
+        persona: "wren".into(),
+        rel: "AGENTS.md".into(),
+        old: run::digest(AGENTS.as_bytes()),
+        new: run::digest(format!("{AGENTS}One.\n").as_bytes()),
+        version: 1,
+        added: 1,
+        removed: 0,
+    });
+    m.write(&c.dir()).unwrap();
+    assert_eq!(c.night().await.personas.unwrap().taken, 0);
+    assert_eq!((c.notes().len(), c.record().untold.len()), (1, 0));
+}
+
+/// Stopped after the file, and then changed by him: his text stays, he is told so, and the older text's folder is not used again.
+#[tokio::test]
+async fn his_change_after_a_stop_stays_and_so_does_the_older_text() {
+    let c = Coast::new();
+    let newer = format!("{AGENTS}One.\n");
+    c.agents("AGENTS.md", &newer);
+    let mut m = c.record();
+    m.untold = vec![refresh::Change {
+        persona: "wren".into(),
+        rel: "AGENTS.md".into(),
+        old: run::digest(AGENTS.as_bytes()),
+        new: run::digest(newer.as_bytes()),
+        version: 1,
+        added: 1,
+        removed: 0,
+    }];
+    m.write(&c.dir()).unwrap();
+    put(&c.dir(), ".versions/1/AGENTS.md", AGENTS);
+    put(&c.dir(), "AGENTS.md", "His.\n");
+    let p = c.night().await.personas.unwrap();
+    assert_eq!((p.taken, p.left, c.record().version), (0, 1, 2));
+    assert_eq!(c.here("AGENTS.md"), "His.\n");
+    assert!(c.notes().pop().unwrap().1.contains("it was changed here"));
+    let kept = c.dir().join(".versions/1/AGENTS.md");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), AGENTS);
 }

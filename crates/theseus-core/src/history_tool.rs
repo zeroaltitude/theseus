@@ -892,7 +892,7 @@ pub(crate) async fn read(
             .map(Read::Raw);
     }
     // The agents' notes, listed or searched (`notes`): before a label is read as a category's own page.
-    if let Some(asked) = notes::asked(core, a, lens.span.as_ref())? {
+    if let Some(asked) = notes::asked(core, a)? {
         let (page, found) =
             notes::read(core, a, (asked, &lens), before.as_ref(), used.looks).await?;
         return Ok(Read::Page {

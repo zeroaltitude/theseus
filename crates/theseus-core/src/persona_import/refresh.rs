@@ -6,8 +6,11 @@
 //!   by themselves (`import::notes_sync`). A file the import did not carry is not taken, and one that went stays here.
 //! - **A file changed here is never overwritten**: one whose text is no longer the carried one, by its digest in the
 //!   import's record. `PERSONA.md` is not in that record at all. The owner's own copy of the agent's file is taken as such.
+//!   A text is put in place by a swap of the two files ([`swap`]), and what came out is looked at: when it is not the text
+//!   that was to go, the owner was quicker, and his is put back.
 //! - **A cut loses nothing.** The record names a change before the file is written (`untold`), and keeps it until the owner's
-//!   note is; [`settle`] ends at the next run what a stop left half done. The older text lies in `.versions/<n>/`.
+//!   note is; one being taken back stands in `undoing`. [`settle`] ends at the next run what a stop left half done. The older
+//!   text lies in `.versions/<n>/`, and no version's folder is written twice.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -50,7 +53,7 @@ pub enum Why {
     OverCap,
     /// It was carried in parts, as it is longer than a file a request carries.
     Parts,
-    /// A new line in it reads as planted to turn the agent against the owner.
+    /// A line in it reads as planted to turn the agent against the owner.
     Planted,
     /// Jev could not rule that out.
     Unsure,
@@ -63,10 +66,14 @@ impl Why {
             Why::Edited => "it was changed here since it was brought over, and that stays",
             Why::Unread => "the agent's file cannot be read as text",
             Why::Long => "the agent's file is longer than a message can carry",
-            Why::OverCap => "the persona speaks from it, and the new text is longer than a persona's own may be",
+            Why::OverCap => {
+                "the persona speaks from it, and the new text is longer than a persona's own may be"
+            }
             Why::Parts => "it was brought over in parts, which only a new import does",
-            Why::Planted => "a new line in it reads as if planted to turn the agent against you",
-            Why::Unsure => "Jev could not rule out that a new line in it was planted to turn the agent against you",
+            Why::Planted => "a line in it reads as if planted to turn the agent against you",
+            Why::Unsure => {
+                "Jev could not rule out that a line in it was planted to turn the agent against you"
+            }
         }
     }
 
@@ -88,7 +95,7 @@ pub struct Left {
     pub why: Why,
 }
 
-/// A newer text that may be taken, once its new lines were asked about.
+/// A newer text that may be taken, once it was asked about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Newer {
     pub rel: String,
@@ -96,8 +103,6 @@ pub struct Newer {
     pub held: String,
     pub digest: String,
     pub text: String,
-    /// The lines the text here does not have, as they stand.
-    pub lines: String,
     pub added: usize,
     pub removed: usize,
 }
@@ -134,13 +139,14 @@ fn whole_of(rel: &str) -> Option<String> {
 }
 
 /// What the agent's folder, open at `top`, has that the persona's folder `dir` has not, by the import's record `m`. A file
-/// longer than `limit` bytes is not taken, nor is one `guarded` names.
+/// longer than `limit` bytes is not taken, nor is one `guarded` names. `told` is what the owner was told was left.
 pub fn look(
     dir: &Path,
     m: &Manifest,
     top: &File,
     guarded: impl Fn(&str) -> bool,
     (limit, soul): (usize, Option<&Soul>),
+    told: &BTreeMap<String, Left>,
 ) -> Looked {
     let mut out = Looked::default();
     let mut parts: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -165,7 +171,7 @@ pub fn look(
             One::Text(t) => t,
         };
         let new = digest(text.as_bytes());
-        if new == *held || m.undone.get(rel) == Some(&new) {
+        if new == *held || m.undone.get(rel).is_some_and(|u| u.contains(&new)) {
             continue;
         }
         let at = dir.join(rel);
@@ -188,20 +194,19 @@ pub fn look(
             continue;
         }
         // What Jev said of this very text stands.
-        if let Some(l) = m.left.get(rel).filter(|l| l.digest == new) {
+        if let Some(l) = told.get(rel).filter(|l| l.digest == new) {
             if l.why.is_jevs() {
                 out.left.insert(rel.clone(), l.clone());
                 continue;
             }
         }
         let was = std::fs::read_to_string(&at).unwrap_or_default();
-        let (lines, added, removed) = new_lines(&was, &text);
+        let (added, removed) = lines_changed(&was, &text);
         out.newer.push(Newer {
             rel: rel.clone(),
             held: held.clone(),
             digest: new,
             text,
-            lines,
             added,
             removed,
         });
@@ -219,23 +224,17 @@ pub fn look(
     out
 }
 
-/// The lines of `new` that `old` does not have, whole; and how many came and went.
-fn new_lines(old: &str, new: &str) -> (String, usize, usize) {
-    let (mut lines, mut added, mut removed) = (String::new(), 0, 0);
+/// How many lines came and went between two texts.
+fn lines_changed(old: &str, new: &str) -> (usize, usize) {
+    let (mut added, mut removed) = (0, 0);
     for c in TextDiff::from_lines(old, new).iter_all_changes() {
         match c.tag() {
-            ChangeTag::Insert => {
-                added += 1;
-                lines.push_str(c.value());
-                if !c.value().ends_with('\n') {
-                    lines.push('\n');
-                }
-            }
+            ChangeTag::Insert => added += 1,
             ChangeTag::Delete => removed += 1,
             ChangeTag::Equal => {}
         }
     }
-    (lines, added, removed)
+    (added, removed)
 }
 
 /// Where the older text of `rel` lies once version `n` was replaced.
@@ -243,13 +242,12 @@ fn kept(dir: &Path, n: u32, rel: &str) -> PathBuf {
     dir.join(".versions").join(n.to_string()).join(rel)
 }
 
-/// `text` at `to`, whole or not at all, for the owner alone.
-fn put(to: &Path, text: &[u8]) -> Result<()> {
+/// `text` in a new file beside `to`, for the owner alone.
+fn beside(to: &Path, text: &[u8]) -> Result<PathBuf> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     std::fs::create_dir_all(to.parent().context("a file has a folder")?)?;
-    let tmp = to.with_extension("new");
-    let _ = std::fs::remove_file(&tmp);
+    let tmp = to.with_extension(format!("{}.new", uuid::Uuid::now_v7().simple()));
     let mut f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -257,7 +255,51 @@ fn put(to: &Path, text: &[u8]) -> Result<()> {
         .open(&tmp)?;
     f.write_all(text)?;
     f.sync_all()?;
-    std::fs::rename(&tmp, to).with_context(|| format!("{} cannot be written", to.display()))
+    Ok(tmp)
+}
+
+/// The two files `a` and `b` each in the other's place, in one step.
+fn exchange(a: &Path, b: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt as _;
+    let c = |p: &Path| std::ffi::CString::new(p.as_os_str().as_bytes());
+    let (a, b) = (c(a)?, c(b)?);
+    let at = libc::AT_FDCWD;
+    // SAFETY: both are NUL-ended paths that outlive the call, which keeps neither.
+    let r = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            at,
+            a.as_ptr(),
+            at,
+            b.as_ptr(),
+            libc::RENAME_EXCHANGE,
+        )
+    };
+    match r {
+        0 => Ok(()),
+        _ => Err(std::io::Error::last_os_error()),
+    }
+}
+
+/// `text` in the place of the file `to`, whole or not at all, if that file's text has the digest `expect` at the moment it
+/// goes. False when it has not, or when there is no file: then what lies there is as it was.
+pub(super) fn swap(to: &Path, text: &[u8], expect: &str) -> Result<bool> {
+    let tmp = beside(to, text)?;
+    if let Err(e) = exchange(&tmp, to) {
+        let _ = std::fs::remove_file(&tmp);
+        return match e.kind() {
+            std::io::ErrorKind::NotFound => Ok(false),
+            _ => Err(e).with_context(|| format!("{} cannot be written", to.display())),
+        };
+    }
+    let went = digest_at(&tmp).as_deref() == Some(expect);
+    if !went {
+        // His, written since the look. Should this fail, it lies beside, and the error names it.
+        exchange(&tmp, to)
+            .with_context(|| format!("what stood in {} is {}", to.display(), tmp.display()))?;
+    }
+    std::fs::remove_file(&tmp)?;
+    Ok(went)
 }
 
 pub(super) fn set_digest(m: &mut Manifest, rel: &str, digest: &str, bytes: u64) {
@@ -266,52 +308,46 @@ pub(super) fn set_digest(m: &mut Manifest, rel: &str, digest: &str, bytes: u64) 
     }
 }
 
-/// End what a stop left half done: a change whose file was written is in the record, and one whose file was not is no
-/// change. Whether the record was written.
-pub fn settle(dir: &Path, m: &mut Manifest) -> Result<bool> {
+/// End what a stop left half done. A change whose file was written is in the record; one whose file was not is no change; and
+/// where a third text lies, the owner wrote it: it stays, the record keeps the digest it had, so that the file counts as
+/// changed here, and he is told that. One being taken back is taken back. A version whose folder was used is used up.
+pub fn settle(dir: &Path, m: &mut Manifest) -> Result<()> {
     let before = m.clone();
-    // Taken back, and stopped before the record had the older text's digest.
-    for (rel, taken_back) in m.undone.clone() {
-        let held = m
-            .files
-            .iter()
-            .any(|(r, d, _)| *r == rel && *d == taken_back);
-        let here = digest_at(&dir.join(&rel)).filter(|d| held && *d != taken_back);
-        if let Some(d) = here {
-            let bytes = std::fs::metadata(dir.join(&rel))?.len();
-            set_digest(m, &rel, &d, bytes);
-        }
+    for c in m.undoing.clone() {
+        finish_back(dir, m, &c)?;
     }
     for c in std::mem::take(&mut m.untold) {
-        let at = dir.join(&c.rel);
-        if digest_at(&at).as_ref() != Some(&c.new) {
-            continue;
-        }
-        let bytes = std::fs::metadata(&at)?.len();
-        set_digest(m, &c.rel, &c.new, bytes);
-        // That version's folder holds an older text now: the next change has one of its own.
         m.version = m.version.max(c.version + 1);
-        m.untold.push(c);
+        let at = dir.join(&c.rel);
+        if digest_at(&at).as_ref() == Some(&c.new) {
+            let bytes = std::fs::metadata(&at)?.len();
+            set_digest(m, &c.rel, &c.new, bytes);
+            m.untold.push(c);
+        } else if m.files.iter().any(|(r, d, _)| *r == c.rel && *d != c.old) {
+            // Written, by the record, and changed by him since: the note still tells it.
+            m.untold.push(c);
+        }
     }
-    let changed = *m != before;
-    if changed {
+    if *m != before {
         m.write(dir)?;
     }
-    Ok(changed)
+    Ok(())
 }
 
 /// Take `newer` into `dir` as one more version, each older text kept beside. `m` is the record as it is now; a file changed
 /// here since the look is passed over.
 pub fn take(dir: &Path, m: &mut Manifest, newer: &[Newer]) -> Result<Vec<Change>> {
-    let (mut done, n) = (Vec::new(), m.version);
-    let mut texts = Vec::new();
+    let (mut begun, n) = (Vec::new(), m.version);
     for f in newer {
-        let at = dir.join(&f.rel);
-        if digest_at(&at).as_ref() != Some(&f.held) {
+        let Ok(was) = std::fs::read(dir.join(&f.rel)) else {
+            continue;
+        };
+        if digest(&was) != f.held {
             continue;
         }
-        put(&kept(dir, n, &f.rel), &std::fs::read(&at)?)?;
-        done.push(Change {
+        let older = kept(dir, n, &f.rel);
+        std::fs::rename(beside(&older, &was)?, &older)?;
+        let c = Change {
             persona: m.name.clone(),
             rel: f.rel.clone(),
             old: f.held.clone(),
@@ -319,22 +355,45 @@ pub fn take(dir: &Path, m: &mut Manifest, newer: &[Newer]) -> Result<Vec<Change>
             version: n,
             added: f.added,
             removed: f.removed,
-        });
-        texts.push((at, f));
+        };
+        begun.push((c, f));
     }
-    if done.is_empty() {
-        return Ok(done);
+    if begun.is_empty() {
+        return Ok(Vec::new());
     }
-    m.untold.extend(done.iter().cloned());
+    m.untold.extend(begun.iter().map(|(c, _)| c.clone()));
     m.write(dir)?;
-    for (at, f) in texts {
-        put(&at, f.text.as_bytes())?;
-        set_digest(m, &f.rel, &f.digest, f.text.len() as u64);
-        m.left.remove(&f.rel);
+    let mut done = Vec::new();
+    for (c, f) in begun {
+        if swap(&dir.join(&f.rel), f.text.as_bytes(), &f.held)? {
+            set_digest(m, &f.rel, &f.digest, f.text.len() as u64);
+            done.push(c);
+        } else {
+            m.untold.retain(|u| *u != c);
+        }
     }
     m.version = n + 1;
     m.write(dir)?;
     Ok(done)
+}
+
+/// `raw`, with the changes of one file that follow each other as one: from the first one's older text to the last one's newer.
+pub fn joined(dir: impl Fn(&str) -> PathBuf, raw: &[Change]) -> Vec<Change> {
+    let mut out: Vec<Change> = Vec::new();
+    for c in raw {
+        let before =
+            (out.iter_mut()).find(|o| o.persona == c.persona && o.rel == c.rel && o.new == c.old);
+        let Some(o) = before else {
+            out.push(c.clone());
+            continue;
+        };
+        o.new = c.new.clone();
+        let dir = dir(&c.persona);
+        let was = std::fs::read_to_string(kept(&dir, o.version, &o.rel)).unwrap_or_default();
+        let is = std::fs::read_to_string(dir.join(&o.rel)).unwrap_or_default();
+        (o.added, o.removed) = lines_changed(&was, &is);
+    }
+    out
 }
 
 /// What became of taking one change back.
@@ -351,8 +410,8 @@ pub enum Back {
 /// Whether `c` is taken back already.
 pub fn is_back(dir: &Path, c: &Change) -> bool {
     Manifest::read(dir).is_some_and(|m| {
-        m.undone.get(&c.rel) == Some(&c.new)
-            && digest_at(&dir.join(&c.rel)).as_ref() == Some(&c.old)
+        let kept_out = m.undone.get(&c.rel).is_some_and(|u| u.contains(&c.new));
+        kept_out && digest_at(&dir.join(&c.rel)).as_ref() == Some(&c.old)
     })
 }
 
@@ -364,32 +423,50 @@ pub fn back(dir: &Path, c: &Change) -> Result<Back> {
             c.persona
         );
     };
-    let at = dir.join(&c.rel);
-    let here = digest_at(&at);
-    let stood = here.as_ref() == Some(&c.old);
-    if !stood && here.as_ref() != Some(&c.new) {
+    let here = digest_at(&dir.join(&c.rel));
+    if here.as_ref() != Some(&c.old) && here.as_ref() != Some(&c.new) {
         return Ok(Back::Moved);
     }
-    let older = kept(dir, c.version, &c.rel);
-    let text = match stood {
-        true => std::fs::read(&at)?,
-        false => std::fs::read(&older)
-            .with_context(|| format!("the older text, {}, cannot be read", older.display()))?,
-    };
-    if digest(&text) != c.old {
-        bail!("{} is no longer the older text", older.display());
+    // First what keeps the newer text out, and what a stop is ended by.
+    let out = m.undone.entry(c.rel.clone()).or_default();
+    out.insert(c.new.clone());
+    if !m.undoing.contains(c) {
+        m.undoing.push(c.clone());
     }
-    // First what keeps the newer text out: a stop here leaves the file as the record says it is.
-    m.undone.insert(c.rel.clone(), c.new.clone());
     m.untold.retain(|u| u != c);
     m.write(dir)?;
-    if !stood {
-        put(&at, &text)?;
-    }
-    set_digest(&mut m, &c.rel, &c.old, text.len() as u64);
-    m.version += 1;
+    let got = finish_back(dir, &mut m, c)?;
     m.write(dir)?;
-    Ok(if stood { Back::Already } else { Back::Done })
+    Ok(got)
+}
+
+/// The older text of `c` in its file, and the record `m` (which the caller writes) without `c` in hand. A third text there is
+/// the owner's: it stays, and the record's digest with it.
+fn finish_back(dir: &Path, m: &mut Manifest, c: &Change) -> Result<Back> {
+    let at = dir.join(&c.rel);
+    let got = match digest_at(&at) {
+        Some(d) if d == c.old => Back::Already,
+        Some(d) if d == c.new => {
+            let older = kept(dir, c.version, &c.rel);
+            let text = std::fs::read(&older)
+                .with_context(|| format!("the older text, {}, cannot be read", older.display()))?;
+            if digest(&text) != c.old {
+                bail!("{} is no longer the older text", older.display());
+            }
+            match swap(&at, &text, &c.new)? {
+                true => Back::Done,
+                false => Back::Moved,
+            }
+        }
+        _ => Back::Moved,
+    };
+    if got != Back::Moved {
+        let bytes = std::fs::metadata(&at)?.len();
+        set_digest(m, &c.rel, &c.old, bytes);
+        m.version += 1;
+    }
+    m.undoing.retain(|u| u != c);
+    Ok(got)
 }
 
 /// The parts a file `rel` is carried in are named so that this module knows them.

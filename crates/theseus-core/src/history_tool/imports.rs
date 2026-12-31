@@ -79,7 +79,8 @@ pub(super) fn named(a: &HistoryArgs) -> Option<Option<String>> {
 /// that gives one without the import place is refused, never read wider than it asked.
 pub(super) fn refuse_unused(a: &HistoryArgs) -> Result<(), String> {
     let given = |s: &Option<String>| s.as_deref().is_some_and(|s| !s.trim().is_empty());
-    if !(given(&a.source) || given(&a.include)) {
+    // `notes` reads imported conversations too, whatever place is named (`notes::refuse` has judged the rest).
+    if !(given(&a.source) || given(&a.include)) || given(&a.notes) {
         return Ok(());
     }
     match (named(a), &a.open) {

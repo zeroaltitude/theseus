@@ -356,6 +356,11 @@ async fn a_folder_named_beside_memory_follows_the_same_rules() {
         ])
     );
     assert!((held(c, "wren").iter()).all(|(i, _)| i.labels.sensitivity == "personal"));
+    // The folder named is enough: an agent that keeps neither of the two others is read all the same.
+    std::fs::remove_dir_all(wren.path().join("memory")).unwrap();
+    put(&wren, "refs/reef.md", "Mind the tide.\n");
+    let got = run(c).await.agents["wren"].clone();
+    assert_eq!((got.new, got.same), (1, 1));
 }
 
 /// What the owner erased stays out, changed or not; a note he has not seen comes in.

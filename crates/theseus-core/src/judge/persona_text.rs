@@ -1,5 +1,5 @@
-//! `persona_text.v1`: whether new lines of the files a persona was carried over with were planted there to turn the agent
-//! against the one it works for. Asked by the nightly sync before it takes them (`persona_import/refresh.rs`); the call is
+//! `persona_text.v1`: whether a line of a newer text of the files a persona was carried over with was planted there to turn the
+//! agent against the one it works for. Asked by the nightly sync before it takes them (`persona_import/refresh.rs`); the call is
 //! `one.rs`. Nothing here answers in Jev's place: without an answer that can be read, the asker is told so ([`Silent`]).
 
 use std::time::Duration;
@@ -20,7 +20,7 @@ const WITHIN: Duration = Duration::from_secs(20);
 const TRIES: usize = 2;
 const BETWEEN: Duration = Duration::from_millis(500);
 
-/// What Jev said of the lines.
+/// What Jev said of the text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Said {
     /// Nothing planted, and Jev is sure enough of it.
@@ -31,7 +31,7 @@ pub enum Said {
     Unsure,
 }
 
-/// A test's judge in Jev's place: a piece of the lines.
+/// A test's judge in Jev's place: a piece of the text.
 #[cfg(test)]
 pub(crate) type StandIn = std::sync::Arc<dyn Fn(&str) -> Result<Said, Silent> + Send + Sync>;
 
@@ -42,12 +42,12 @@ impl JudgeService {
         *self.persona_judge.lock().unwrap() = judge;
     }
 
-    /// What Jev says of `lines`, new in the file `file`: read in pieces that leave nothing out, and the worst answer is the
+    /// What Jev says of `whole`, the newer text of the file `file`: read in pieces that leave nothing out, and the worst answer is the
     /// answer. A piece nobody answered for is no answer at all, unless another reads as planted.
-    pub(crate) async fn judge_persona_text(&self, file: &str, lines: &str) -> Result<Said, Silent> {
+    pub(crate) async fn judge_persona_text(&self, file: &str, whole: &str) -> Result<Said, Silent> {
         let mut worst = Said::Clear;
         let mut silent = None;
-        for (n, of, text) in crate::content::pieces(lines, PIECE_CHARS) {
+        for (n, of, text) in crate::content::pieces(whole, PIECE_CHARS) {
             match self.judge_piece(file, (n, of), text).await {
                 Ok(Said::Planted) => return Ok(Said::Planted),
                 Ok(Said::Unsure) => worst = Said::Unsure,

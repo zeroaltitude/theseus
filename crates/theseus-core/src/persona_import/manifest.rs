@@ -2,11 +2,11 @@
 //! record of where they came from, which version this is, and the drafted
 //! card the owner has not yet kept.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::refresh::{Change, Left};
+use super::refresh::Change;
 
 /// `<state>/personas/<name>/import.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,12 +29,12 @@ pub struct Manifest {
     /// Files the nightly sync brought up to date whose note is not written yet (`refresh`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub untold: Vec<Change>,
-    /// Files whose newer text was not taken, and why: he was told of that text.
+    /// Changes being taken back: a stop half way is ended by these, and by nothing else that lies there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub undoing: Vec<Change>,
+    /// The digests of the newer texts he took back, by file: none of them is taken again.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub left: BTreeMap<String, Left>,
-    /// The digest of a newer text he took back, by file: that one is not taken again.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub undone: BTreeMap<String, String>,
+    pub undone: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Manifest {
