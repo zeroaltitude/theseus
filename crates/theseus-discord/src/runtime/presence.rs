@@ -7,7 +7,8 @@
 //!
 //! - **Counts only.** Everyone who can see the bot in any guild it is in sees
 //!   its status, so it carries a number and a word, never a title, a place or
-//!   a question. The numbers are the whole task model's (`tasks::Counts`).
+//!   a question. What runs is the whole task model's (`tasks::Counts`); what waits is the daemon's one list, counted as his
+//!   pages count it (`needs_counted`, build 318).
 //! - **Never twice inside ten seconds.** Discord rate-limits presence updates
 //!   and a status that flickers is noise: the first change goes at once, the
 //!   next waits for `EVERY` after it and sends the latest, and a change that
@@ -33,6 +34,12 @@ pub(crate) const EVERY: Duration = Duration::from_secs(10);
 #[cfg(test)]
 thread_local! {
     static GAP: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+
+/// How long a count of what waits may stand with no board that moved: the boards here hear of their own places alone, and what he
+/// is asked in a web page or a terminal is in the number too.
+fn count_again() -> Duration {
+    every() * 2
 }
 
 /// A test shortens the gap for its thread.
@@ -117,6 +124,37 @@ impl Pacer {
     }
 }
 
+/// How many things wait for the owner, counted again a little after the board moved, and now and then ([`count_again`]): the daemon's one list, as his pages count it
+/// (build 318). The number alone leaves the daemon; the list's words are for his page.
+async fn needs_counted(s: Arc<Shared>) {
+    let mut moves = s.tasks.moves();
+    let stopped = s.core.outbox.stopped();
+    tokio::pin!(stopped);
+    loop {
+        moves.borrow_and_update();
+        let core = s.core.clone();
+        let read = tokio::task::spawn_blocking(move || {
+            core.task_list(theseus_protocol::TaskListParams {
+                needs: true,
+                bare: true,
+                ..Default::default()
+            })
+        });
+        match read.await {
+            Ok(Ok(r)) => (s.tasks).set_needs(r.needs.map_or(0, |n| n.len() as u32)),
+            Ok(Err(e)) => tracing::warn!(error = %e.message, "discord: what waits was not counted"),
+            Err(_) => return,
+        }
+        tokio::select! {
+            r = moves.changed() => if r.is_err() { return },
+            () = tokio::time::sleep(count_again()) => {}
+            () = &mut stopped => return,
+        }
+        // Several moves are one count.
+        tokio::time::sleep(every() / 5).await;
+    }
+}
+
 /// The gateway is ready: start the status task the first time, and have it
 /// send the status again every time.
 pub(super) fn on_ready(shared: &Arc<Shared>, shard: &Shard) {
@@ -124,6 +162,7 @@ pub(super) fn on_ready(shared: &Arc<Shared>, shard: &Shard) {
     if shared.tasks.presence_started.swap(true, Ordering::Relaxed) {
         return;
     }
+    tokio::spawn(needs_counted(shared.clone()));
     let (s, sender) = (shared.clone(), shard.sender());
     tokio::spawn(async move {
         let mut counts = s.tasks.counts();

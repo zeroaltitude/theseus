@@ -254,20 +254,20 @@ impl Core {
     }
 
     /// The tasks of his that stand blocked now, each with its line; but for those whose project has used up its budget, which
-    /// the project says, once, and not each of them.
+    /// the project says, once, and not each of them; and for what Theseus noted for itself, which waits for nobody (build 318).
     fn blocked_now(&self, all: &[TaskRecord]) -> BTreeMap<String, String> {
         let (shelves, stages) = self.record_shelves(all, &[]);
         let tree = super::stage::Tree::of(all);
-        let spent = |t: &TaskRecord| {
+        let not_told = |t: &TaskRecord| {
             let kept = super::doing::get(&self.store, &t.id).ok().flatten();
             matches!(
                 self.with_reads(|r| r.why(&tree, t, kept.as_ref())),
-                Why::Spent(_)
+                Why::Spent(_) | Why::Noted
             )
         };
         (all.iter().filter(|t| is_open_task(t, &shelves)))
             .filter_map(|t| Some((t, stages.get(&t.id)?)))
-            .filter(|(t, s)| s.stage == Stage::Blocked && !spent(t))
+            .filter(|(t, s)| s.stage == Stage::Blocked && !not_told(t))
             .map(|(t, s)| (t.id.clone(), s.line.clone()))
             .collect()
     }

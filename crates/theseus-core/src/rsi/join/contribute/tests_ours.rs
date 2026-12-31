@@ -395,6 +395,13 @@ async fn one_that_is_refused_closes_its_pull_request_and_a_retry_opens_it_again(
         p.change().pull.unwrap().state,
         PullState::Declined
     ));
+    // That it closed this one itself is written down, by this very closing.
+    let shut = p.change().shut;
+    assert_eq!(shut.len(), 1, "{shut:?}");
+    assert_eq!(
+        (json!(shut[0].url), json!(shut[0].closed)),
+        (pull["html_url"].clone(), pull["closed_at"].clone())
+    );
     p.pass().await;
     assert_eq!(p.r.upstream_main(), main, "it waits for his word");
 

@@ -2,7 +2,8 @@
 // button for that first and marked. It is advice: nothing is sent before a press.
 import type { ReactNode } from 'react'
 import { Lightbulb } from 'lucide-react'
-import type { NeedsPress, NeedsReason } from '@protocol'
+import type { NeedsPress, NeedsReason, WorkView } from '@protocol'
+import { routineVerbs } from '@/lib/agenda'
 import { ActBtn } from './ActBtn'
 import { useOpsAct } from './act'
 import { callOf, shortSuggest, type Of } from './needs'
@@ -34,8 +35,21 @@ export function NeedsButton({ p, of }: { p: NeedsPress; of: Of }) {
 }
 
 /** The same for a run or a question: its presses are calls. */
-export function NeedsWhyOf({ need, of }: { need: NeedsReason; of: Of }) {
-  return <NeedsWhy need={need} button={need.press && callOf(need.press.act, of) ? <NeedsButton p={need.press} of={of} /> : undefined} />
+export function NeedsWhyOf({ need, of, view }: { need: NeedsReason; of: Of; /** what it is about, where that has buttons of its own */ view?: WorkView }) {
+  return <NeedsWhy need={need} button={need.press && callOf(need.press.act, of) ? <NeedsButton p={need.press} of={of} /> : undefined} also={view?.kind === 'routine' ? <RoutineActs v={view} /> : undefined} />
+}
+
+/** What a routine whose last run failed can be told, where that is shown (`horizon::routine_failed_answers`): run it now, or hold it. */
+function RoutineActs({ v }: { v: WorkView }) {
+  const { act, busy, on } = useOpsAct()
+  const verbs = { run_now: 'mark_run', pause: 'mark_pause' } as const
+  return (
+    <div className="nw-press" data-testid="routine-acts">
+      {routineVerbs(v).flatMap((x) => (x.key === 'run_now' || x.key === 'pause' ? [
+        <ActBtn key={x.key} verb={verbs[x.key]} on={on} tone={x.tone} busy={busy === `need:${v.id}:${x.key}`} onClick={() => void act(verbs[x.key as 'run_now' | 'pause'], `need:${v.id}:${x.key}`, x.method, x.params, x.ask)} title={x.label}>{x.label}</ActBtn>,
+      ] : []))}
+    </div>
+  )
 }
 
 /** A row's three parts, short: what it is over the thing's own name, why, and the suggestion. */

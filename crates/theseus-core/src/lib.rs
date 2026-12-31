@@ -87,6 +87,7 @@ pub mod ledger_gap;
 pub mod ledger_pin;
 pub mod look;
 pub mod lsp;
+mod machine_status;
 pub mod mcp;
 pub mod mcp_server;
 pub mod memory_lookup;

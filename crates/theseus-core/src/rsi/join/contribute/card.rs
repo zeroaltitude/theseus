@@ -56,8 +56,13 @@ pub const NOT_THE_PRESS: &str =
 
 /// What words in a chat are told, on a card with numbered answers: some of them are said in public under his name, or move main.
 pub const BY_PRESS: &str =
-    "this card has answers of its own, and what they do is public: only the owner's own press on one of them answers it, or \
+    "this card has answers of its own: only the owner's own press on one of them answers it, or \
      `theseus answer` with its number in his own terminal";
+
+/// The kind of the question whether a fix is built all the same, and its two answers, in order.
+pub const BUILD: &str = "build";
+pub const BUILD_IT: &str = "Build it anyway";
+pub const DROP_IT: &str = "Drop it";
 
 /// Whether `tool` is one of these questions.
 pub fn is(tool: &str) -> bool {
@@ -141,6 +146,9 @@ pub enum Ask {
     },
     /// The long parts of the setup's plan of this id.
     Setup { id: String },
+    /// Whether the fix of the backlog's `item` is built all the same, though somebody closed `url`, a pull request for that fault,
+    /// without merging it (build 318).
+    Build { item: String, url: String },
     /// Merge a builder's finished branch, as the very commit it is (`join::handed`, build 307).
     Handed(Box<crate::rsi::join::handed::Offered>),
     /// Open an issue on the root with exactly this.
@@ -228,6 +236,7 @@ impl Ask {
     fn choices(&self) -> Vec<String> {
         match self {
             Self::Theirs { offers, .. } => offers.iter().map(|o| o.label().to_string()).collect(),
+            Self::Build { .. } => vec![BUILD_IT.into(), DROP_IT.into()],
             _ => vec![],
         }
     }
@@ -242,6 +251,7 @@ impl Card {
             Ask::Keep { .. } => "keep",
             Ask::Answer { .. } => "answer",
             Ask::Setup { .. } => "setup",
+            Ask::Build { .. } => BUILD,
             Ask::Report { .. } => "report",
             Ask::MeToo { .. } => "me_too",
             Ask::Theirs { .. } => "theirs",
@@ -320,7 +330,7 @@ impl Core {
 
     /// The question that was asked last of the kind `what` for `branch`, if it `is` the one looked for and has not ended with no answer:
     /// asked in one frame with its key, it is found again after a stop before anything else had it.
-    pub(in crate::rsi::join) fn contribute_last(
+    pub(in crate::rsi) fn contribute_last(
         &self,
         what: &str,
         branch: &str,
@@ -394,7 +404,7 @@ impl Core {
     }
 
     /// Ask `card`: its question's id.
-    pub(in crate::rsi::join) fn contribute_ask(&self, card: &Card) -> Result<String> {
+    pub(in crate::rsi) fn contribute_ask(&self, card: &Card) -> Result<String> {
         let rec = self.publish_session()?;
         let exec = rec
             .execution_id
@@ -446,7 +456,7 @@ impl Core {
     }
 
     /// How the question `id` stands.
-    pub(in crate::rsi::join) fn contribute_stands(&self, id: &str) -> Result<Stands> {
+    pub(in crate::rsi) fn contribute_stands(&self, id: &str) -> Result<Stands> {
         let Some(a) = self.kernel.action(id)? else {
             return Ok(Stands::Ended);
         };
@@ -511,7 +521,7 @@ impl Core {
 
     /// The question `id`, which was read as waiting, is ended with no answer of his. False when he answered it since: that
     /// stands, whatever was about to take its place.
-    pub(in crate::rsi::join) fn contribute_withdraw(&self, id: &str, why: &str) -> Result<bool> {
+    pub(in crate::rsi) fn contribute_withdraw(&self, id: &str, why: &str) -> Result<bool> {
         let Some(a) = self.kernel.action(id)? else {
             return Ok(true);
         };
@@ -784,6 +794,10 @@ fn in_plain(ask: Option<Ask>, title: &str) -> (String, &'static str) {
             format!("go on using a fix that was declined: {}", title),
             "it is your own Theseus, so you choose",
         ),
+        Some(Ask::Build { .. }) => (
+            format!("know whether it builds a fix that was turned down before: {title}"),
+            "somebody closed the earlier change without merging it, so you choose",
+        ),
         Some(Ask::Setup { .. }) => (
             "set up self-improvement".to_string(),
             "it installs and builds on your machine, so only you may allow it",
@@ -801,9 +815,13 @@ fn opened(ask: Option<&Ask>, args: &serde_json::Value) -> String {
     let question = args["question"].as_str().unwrap_or_default();
     let of_change = match ask {
         Some(Ask::Answer { text, .. }) => text.is_empty(),
-        Some(Ask::Theirs { .. } | Ask::MeToo { .. } | Ask::Setup { .. } | Ask::Report { .. }) => {
-            false
-        }
+        Some(
+            Ask::Theirs { .. }
+            | Ask::MeToo { .. }
+            | Ask::Setup { .. }
+            | Ask::Report { .. }
+            | Ask::Build { .. },
+        ) => false,
         _ => true,
     };
     let opening = match args["opening"].as_str() {

@@ -35,7 +35,8 @@ export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInf
       : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `Yours since ${day(r.due_at_ms!)}` : 'Yours', ['done', 'start', 'look', 'remind', 'pause', 'drop'])
       : when && r.due_at_ms! > now ? say('scheduled', when, rest)
       : left && now - r.updated_at_ms < 86_400_000 ? say('in_progress', `In progress, on the list of “${talk}”`, rest)
-      : say('blocked', 'Yours to do, or Theseus\'s?', ['start', 'look', 'mine', 'remind', 'done', 'pause', 'drop'], { asks: true, unsaid: true })
+      : r.origin.by_model ? say('blocked', 'Theseus\'s own, and nobody is on it', ['start', 'look', 'mine', 'remind', 'done', 'pause', 'drop'])
+      : say('with_you', 'Yours to do, or Theseus\'s?', ['start', 'look', 'mine', 'remind', 'done', 'pause', 'drop'], { unsaid: true })
   }
   return out
 }

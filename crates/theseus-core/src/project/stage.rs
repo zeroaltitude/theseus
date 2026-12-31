@@ -354,6 +354,7 @@ impl Reads<'_> {
                 let left = self.now_ms.saturating_sub(t.updated_at_ms) > LEFT_MS;
                 ((self.name)(&t.origin.session), left)
             }),
+            noted: t.origin.by_model,
             due: self.when(t),
             turn,
         })
@@ -433,6 +434,8 @@ impl Reads<'_> {
         if why == Why::Stopped && self.he_stopped(v.run.as_deref(), tree) {
             v.reason = v.reason.map(|r| r.because(YOU_STOPPED));
         }
+        // What he can answer nowhere here is asked where it can be: on the run that works on it.
+        v.asks &= !v.offers.is_empty();
         v
     }
 }

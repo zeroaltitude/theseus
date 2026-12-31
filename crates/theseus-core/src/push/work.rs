@@ -1335,7 +1335,10 @@ fn notice_of(prev: Option<&WorkView>, next: &WorkView, rules: &Rules) -> Option<
 /// view's `paused` as an owner-paused task does, and attention reads both the
 /// same way ("paused", at rest; theseus-g00vv).
 pub(super) fn step_paused(s: TaskState) -> bool {
-    s == TaskState::Suspended
+    matches!(
+        s,
+        TaskState::Suspended | TaskState::Blocked | TaskState::WaitingHuman
+    )
 }
 
 /// A task record's state, as the work board says it.
@@ -1343,8 +1346,8 @@ fn step_state(s: TaskState) -> WorkState {
     match s {
         TaskState::Proposed | TaskState::Accepted => WorkState::Queued,
         TaskState::InProgress => WorkState::Running,
-        TaskState::Blocked | TaskState::WaitingHuman => WorkState::NeedsYou,
-        TaskState::Suspended => WorkState::Waiting,
+        // At rest: whether it asks him is its stage's to say (`WorkBoard::step_view`).
+        TaskState::Blocked | TaskState::WaitingHuman | TaskState::Suspended => WorkState::Waiting,
         TaskState::Done => WorkState::Done,
         TaskState::Failed => WorkState::Failed,
         TaskState::Abandoned => WorkState::Cancelled,

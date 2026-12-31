@@ -63,6 +63,7 @@ impl Core {
         let prof = self.cfg.all_profiles().get(&profile).cloned();
         let totals = self.session_totals();
         let judge = self.runner.judge.health();
+        let disk = self.tools.disk.status();
         HealthResult {
             name: crate::NAME.into(),
             version: crate::VERSION.into(),
@@ -111,7 +112,8 @@ impl Core {
             tightenings: self.tools.tightened.all(),
             wakes: self.wakes(None, None).unwrap_or_default(),
             web: self.web_refusals.status(self.cfg.web.dev_origin.as_deref()),
-            disk: self.tools.disk.status(),
+            machine: crate::machine_status::seen(&disk),
+            disk,
             binary: crate::binary::status(),
             spool: self.spool_status(),
             push: Some(theseus_protocol::PushStatus {
@@ -956,17 +958,26 @@ impl Core {
         let beside = self.beside(&records, &|id| shelves.contains_key(id))?;
         // What waits for him is said where it is asked for, and of the whole: one session's list, or one place's, is no such
         // list.
-        let needs = match p.needs && p.session_id.is_none() && p.target.is_none() {
-            true => Some(
-                (self.needs_rows(&records, &tasks, &shelves, &stages)?)
-                    .into_iter()
-                    .map(|r| (r.id, r.reason))
-                    .collect(),
-            ),
-            false => None,
+        let whole = p.needs && p.session_id.is_none() && p.target.is_none();
+        let told = |rows: Vec<crate::needs_rows::NeedsRow>| -> std::collections::BTreeMap<_, _> {
+            rows.into_iter().map(|r| (r.id, r.reason)).collect()
+        };
+        let needs = (whole.then(|| self.needs_rows(&records, &tasks, &shelves, &stages)))
+            .transpose()?
+            .map(told);
+        if whole && p.bare {
+            return Ok(theseus_protocol::TaskListResult {
+                needs,
+                ..Default::default()
+            });
+        }
+        let held = match whole {
+            true => told(self.own_held(&records)?),
+            false => Default::default(),
         };
         Ok(theseus_protocol::TaskListResult {
             needs,
+            held,
             more: beside.more,
             next: beside.next,
             late: beside.late,

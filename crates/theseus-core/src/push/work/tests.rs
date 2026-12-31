@@ -290,16 +290,21 @@ fn a_suspended_records_step_reads_paused_not_working() {
         TaskState::Proposed,
         TaskState::Accepted,
         TaskState::InProgress,
-        TaskState::Blocked,
-        TaskState::WaitingHuman,
         TaskState::Done,
         TaskState::Failed,
         TaskState::Abandoned,
     ] {
         assert!(!super::step_paused(s), "{s:?}");
     }
-    assert_eq!(super::step_state(TaskState::Suspended), WorkState::Waiting);
-    assert!(super::step_paused(TaskState::Suspended));
+    // An old mark with no question is at rest too: whether such a task asks him, its stage says (build 318).
+    for s in [
+        TaskState::Suspended,
+        TaskState::Blocked,
+        TaskState::WaitingHuman,
+    ] {
+        assert_eq!(super::step_state(s), WorkState::Waiting);
+        assert!(super::step_paused(s));
+    }
     let mut step = blank("tsk_s", WorkKind::Step, 1);
     step.state = super::step_state(TaskState::Suspended);
     step.paused = super::step_paused(TaskState::Suspended);

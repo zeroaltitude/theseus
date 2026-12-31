@@ -293,6 +293,12 @@ impl ToolRuntime {
         if wrote || !rode {
             self.changes_made(tc, &edit.changes, &edit.posts);
         }
+        // A change he said yes to, refused for what its task has become since: it is not made any more, so nothing of it waits.
+        if wrote && status == ResultStatus::Error {
+            if let Some(a) = tc.kernel.action(correlation_id)? {
+                Self::proposal_withdrawn(tc.store, &tc.rec(), &a);
+            }
+        }
         Self::announce_end(tc, &node);
         // A harness tool's result is an item like any other tool's
         // (theseus-sh1n3): this site wrote one and queued nothing, so a

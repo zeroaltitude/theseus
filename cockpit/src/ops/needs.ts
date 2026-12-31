@@ -15,7 +15,10 @@ const first = (needs: Needs, ids: ReadonlyArray<string | null | undefined>): Nee
 /** An item's: by its question, its proposal's card or its failed run. Never by its session, which may have another. */
 export const needOfItem = (needs: Needs, i: QueueItem): NeedsReason | undefined => first(needs, idsOfItem(i))
 const known = (ids: ReadonlyArray<string | null | undefined>): string[] => ids.filter((x): x is string => !!x)
-const idsOfItem = (i: QueueItem): string[] => known([i.confirm?.correlation_id, i.proposal?.record.proposal?.card, i.view?.question?.id, i.view?.id, i.execution?.execution_id, i.task?.execution_id])
+/** Why each thing that is opened stands as it does: what waits for him, and what the self loop holds, which waits for nobody. */
+export const whysOf = (tl: { needs?: Needs; held?: Needs } | undefined): Needs | undefined => (tl?.held ? { ...tl.held, ...tl.needs } : tl?.needs)
+/** The ids an item is told by. */
+export const idsOfItem = (i: QueueItem): string[] => known([i.confirm?.correlation_id, i.proposal?.record.proposal?.card, i.view?.question?.id, i.view?.id, i.execution?.execution_id, i.task?.execution_id])
 const idsOfRow = (r: OpsRow): string[] => known([r.recordId, r.record?.id, r.view?.id, r.task?.info?.execution_id, r.id])
 
 /** A card's: by its record or its run. */

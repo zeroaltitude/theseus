@@ -28,7 +28,7 @@ fn every() -> Vec<StageFacts> {
                     for whose in [ToDo::Unsaid, ToDo::His, ToDo::Theseus] {
                         for own in [None, Some(false), Some(true)] {
                             for due in [None, Some(false), Some(true)] {
-                                for b in 0..64u32 {
+                                for b in 0..128u32 {
                                     let on = |i: u32| b & (1 << i) != 0;
                                     out.push(StageFacts {
                                         state,
@@ -46,6 +46,7 @@ fn every() -> Vec<StageFacts> {
                                         whose,
                                         first: on(2).then(|| "Shall Theseus do this?".into()),
                                         own: own.map(|left| ("Harbour notes".into(), left)),
+                                        noted: on(6),
                                         due: due.map(|past| (at(), past)),
                                         turn: on(3).then(|| ("Harbour survey".into(), on(4))),
                                     });
@@ -150,7 +151,7 @@ fn he_alone_pauses_and_resumes() {
 /// A date is waited for, whoever's the task is; then it is somebody's move.
 #[test]
 fn a_date_that_comes_moves_the_task_on() {
-    // Of a date: Theseus's and his wait for it, and what nobody said is asked about when it has come.
+    // Of a date: Theseus's and his wait for it, and what nobody said stands with him when it has come.
     let due = |whose, past| StageFacts {
         whose,
         due: Some(("Fri 25 Dec, 09:00".into(), past)),
@@ -159,7 +160,7 @@ fn a_date_that_comes_moves_the_task_on() {
     for (whose, before, after) in [
         (ToDo::Theseus, Stage::Scheduled, Stage::Ready),
         (ToDo::His, Stage::Scheduled, Stage::WithYou),
-        (ToDo::Unsaid, Stage::Scheduled, Stage::Blocked),
+        (ToDo::Unsaid, Stage::Scheduled, Stage::WithYou),
     ] {
         assert_eq!(Why::of(&due(whose, false)).stage(), before);
         assert_eq!(Why::of(&due(whose, true)).stage(), after);
@@ -197,6 +198,26 @@ fn a_projects_turn_asks_nothing() {
     assert!(of(ToDo::Theseus, Some(true), None, true).asks());
 }
 
+/// KEY (build 318): whose a task is, is no question that waits for him: what he wrote and left open stands with him, and says
+/// so; what Theseus wrote down for itself is Theseus's, wherever it hangs, and is no question at all.
+#[test]
+fn whose_it_is_never_waits_for_him() {
+    for own in [None, Some(("Harbour notes".to_string(), true))] {
+        for noted in [false, true] {
+            let v = Why::of(&StageFacts {
+                own: own.clone(),
+                noted,
+                ..Default::default()
+            })
+            .view();
+            assert!(!v.asks, "{v:?}");
+            assert_eq!(v.unsaid, !noted, "{v:?}");
+            assert_eq!(v.stage == Stage::WithYou, !noted, "{v:?}");
+            assert!(v.offers.contains(&StageOffer::Start) && v.offers.contains(&StageOffer::Drop));
+        }
+    }
+}
+
 // ---------------------------------------------------------------- the page
 
 fn words(l: &[Stage]) -> String {
@@ -224,6 +245,7 @@ fn rows() -> Vec<Why> {
         Why::Back,
         Why::AsksFirst("Shall Theseus do this?".into()),
         Why::Unsaid,
+        Why::Noted,
         Why::Spent("Harbour survey".into()),
         Why::Asleep(at.into()),
         Why::Dated(at.into()),

@@ -359,7 +359,8 @@ async fn nothing_starts_that_he_did_not_ask_for() {
         (&changed, doing::CHANGED),
     ] {
         assert_eq!((runs(&r, id), stands(&r, id).line.as_str()), (0, line));
-        assert!(stands(&r, id).asks, "{line}");
+        // Nobody's is told beside it, and waits for no answer (build 318).
+        assert_eq!(stands(&r, id).asks, *id != unsaid, "{line}");
     }
     assert!(stands(&r, &old)
         .line

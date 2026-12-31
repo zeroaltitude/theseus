@@ -24,7 +24,8 @@ How a task stands is worked out in one place from what is stored, and every surf
 | Waiting | Blocked | Its run was stopped. Go on with it? | his answer: he is asked, under what waits for him |
 | Waiting | Blocked | Theseus is back: is it done? | his answer: he is asked, under what waits for him |
 | Waiting | Blocked | Shall Theseus do this? | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Yours to do, or Theseus's? | his answer: he is asked, under what waits for him |
+| Waiting | Yours | Yours to do, or Theseus's? | he does |
+| Waiting | Blocked | Theseus's own, and nobody is on it | he does |
 | Waiting | Blocked | Blocked: the budget of “Harbour survey” is used up | he does |
 | Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |
 | Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |

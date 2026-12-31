@@ -9,7 +9,7 @@ import { answerOf, queueOf } from '../src/ops/queue.ts'
 import { bulkVerbs } from '../src/ops/selection.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { confirm, NOW, record, view } from './ops-fixtures.ts'
-import { answersOf } from './stand-in/answers.ts'
+import { answersOf, needsOf } from './stand-in/answers.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { made, NEEDS, whyEach } from './stand-in/data.ts'
 import { standIn, type StandIn } from './stand-in/server.ts'
@@ -103,11 +103,12 @@ test('the seven rows and a failure each say what happened, why, and what is sugg
   const rows = await b.eval<string[]>(`[...document.querySelectorAll('#ops-needs [data-testid="needs-row"]')].map((e) => e.innerText)`)
   // The rows are the daemon's own, each once and no other: counted, and by their ids.
   const world = made(Date.now(), whyEach)
-  assert.equal(rows.length, Object.keys(world.needs).length)
-  const set = workSetOf({ views: world.views, tasks: world.tasks, sessions: world.sessions, records: world.records, shelves: world.shelves, needs: world.needs, confirms: [], history: [], now: Date.now() })
+  const needs = needsOf(world)
+  assert.equal(rows.length, Object.keys(needs).length)
+  const set = workSetOf({ views: world.views, tasks: world.tasks, sessions: world.sessions, records: world.records, shelves: world.shelves, needs, confirms: [], history: [], now: Date.now() })
   const ids = [...set.queue.map((i) => i.confirm?.correlation_id ?? i.view?.id ?? i.task?.execution_id), ...set.waiting.map((r) => r.id)]
-  assert.deepEqual(ids.sort(), Object.keys(world.needs).sort())
-  for (const k of ['root_has_it', 'root_offered', 'root_declined', 'mint', 'unsaid', 'unsaid_flaky', 'failed']) {
+  assert.deepEqual(ids.sort(), Object.keys(needs).sort())
+  for (const k of ['root_has_it', 'root_offered', 'root_declined', 'mint', 'stopped', 'back', 'needs', 'failed']) {
     const n = NEEDS[k]
     assert.ok(rows.some((t) => t.startsWith(n.what) && t.includes(n.why) && t.includes(`Suggested: ${shortSuggest(n)}`)), `${k} in ${JSON.stringify(rows)}`)
   }
@@ -150,9 +151,9 @@ test('a suggested Won\'t do on that list is its own request, and says before the
 }))
 
 test('the full Operations page draws the suggested button too, first and marked', { skip }, () => on('/ops?sel=tsk_todo1', '[data-testid="needs-why"]', async () => {
-  assert.equal(NEEDS.unsaid.press!.act, 'look')
+  assert.equal(NEEDS.stopped.press!.act, 'start')
   const first = await b.eval<string>(`document.querySelector('[data-testid="plan-acts"] button').textContent.trim()`)
-  assert.equal(first, NEEDS.unsaid.press!.word)
+  assert.equal(first.replace(/…$/, ''), NEEDS.stopped.press!.word)
   assert.match(await text('[data-testid="needs-why"] .nw-press'), /^Suggested/)
 }))
 

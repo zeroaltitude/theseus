@@ -521,8 +521,17 @@ impl Core {
         for text in std::mem::take(&mut w.told) {
             self.stage_self_digest(&text);
         }
+        // One whose merge was red on an older main is let in again, unless main itself is red now (`join::red`).
+        let again = match seams.main.red(&place) {
+            Some(_) => None,
+            None => (self.self_red_again(&place, now).await).unwrap_or_else(|e| {
+                tracing::warn!(error = %format!("{e:#}"), "self pipeline: what was red on its merge was not looked at");
+                None
+            }),
+        };
         tick.join_due = !q.reviewing.is_empty()
             || !q.joining.is_empty()
+            || again.is_some()
             || self.contribute_answered()?
             || self.handed_due()?;
         let started = self
@@ -599,6 +608,7 @@ impl Core {
         // And no build leaves a question behind (`parked`): after the moves above, so one whose
         // working copy they just removed is withdrawn in the same tick.
         self.withdraw_ended_questions(q).await?;
+        self.root_questions_let_go()?;
         Ok(())
     }
 

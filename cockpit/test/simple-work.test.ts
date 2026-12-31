@@ -4,17 +4,25 @@
 import { shelved } from './shelve.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, restingRuns, searchBook, starterFact, starterLine, waitingOf, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
+import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, restingRuns, searchBook, starterFact, starterLine, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
 import { LEFT } from '../src/lib/plans.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { roundLine, roundsTold } from '../src/lib/panel.ts'
+import { queueOf } from '../src/ops/queue.ts'
+import { waitsOf, type Wait } from '../src/ops/waits.ts'
+import { needsOf } from './stand-in/answers.ts'
 import { big, made, World, type Made } from './stand-in/data.ts'
 
 const NOW = new Date(2026, 5, 15, 14, 30).getTime()
 const MIN = 60_000
 const DAY = 86_400_000
 const read = (w: Made): Book => bookOf({ tasks: w.tasks, records: w.records, apart: w.apart, views: w.views, shelves: w.shelves, stages: w.stages, now: NOW })
+/** What waits in that world, by the page's own steps. */
+const waitsIn = (w: Made): Wait[] => {
+  const needs = needsOf(w)
+  return waitsOf(needs, queueOf({ confirms: [], views: w.views, records: w.records, tasks: w.tasks, needs, past: false, titleOf: (s) => s }), w.records, w.views)
+}
 const world = made(NOW)
 const book = read(world)
 const tide = world.shows.tsk_tide
@@ -234,7 +242,7 @@ test('a panel on the Work page says what each round came to, and what the review
 })
 
 test('what waits is the longest waiting first; what is in no project leaves out the self loop’s own list', () => {
-  assert.deepEqual(waitingOf(book).map((e) => e.id), ['tsk_leftlist', 'tsk_leftwrite', 'tsk_frameit', 'tsk_clockchange', 'ses_paper'], 'the runs that ask, and the tasks he is asked about')
+  assert.deepEqual(waitsIn(world).map((x) => x.key), ['tsk_frameit', 'q:act_paper'], 'the run that asks, and the task that stands still: none that nobody said whose it is')
   assert.ok(workingOf(book).length >= 2)
   const inbox = inboxOf(book, world.records, world.apart)
   const loose = [...inbox.rows.map((r) => r.e), ...inbox.done, ...inbox.dropped].map((e) => e.id)
@@ -287,22 +295,23 @@ test('a change proposed to a record whose run is at work waits for the owner too
   const w = new World(NOW)
   w.task('t', 'Paint the buoy', { state: 'running', cost: 0, ago: MIN, record: {} })
   const m = w.done()
-  m.records[0].proposal = { by: 'ses_other' } as never
-  const b = read(m)
-  assert.deepEqual(waitingOf(b).map((e) => [e.id, e.stand, e.waits]), [['ses_t', 'working', 'a change to it waits for your yes']])
+  m.records[0].proposal = { by: 'ses_other', card: 'act_c' } as never
+  const e = (open: string[]) => bookOf({ tasks: m.tasks, records: m.records, apart: m.apart, views: m.views, shelves: m.shelves, stages: m.stages, open: new Set(open), now: NOW }).byId.get('ses_t')!
+  assert.deepEqual([e(['act_c']).stand, e(['act_c']).waits], ['working', 'a change to it waits for your yes'])
+  assert.equal(e([]).waits, undefined, 'its card is over: there is nothing to press, and it waits for nobody')
 })
 
 test('Work and Ops say the same waits and the same works: each case of a run and its task', () => {
   const both = (m: Made) => {
     const kept = new Set(m.apart)
-    const o = workSetOf({ ...shelved({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records.filter((r) => !kept.has(r.id)), confirms: [], history: [], now: NOW }), shelves: m.shelves })
+    const o = workSetOf({ ...shelved({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records.filter((r) => !kept.has(r.id)), confirms: [], history: [], now: NOW }), shelves: m.shelves, needs: needsOf(m) })
     const b = read(m)
     // Ops's lines by what they are about, and a conversation left out: this page lists none.
     const talk = new Set(m.views.filter((v) => v.kind === 'conversation').map((v) => v.session_id))
     const names = (l: Array<string | undefined>) => l.filter((x) => x && !talk.has(x)).sort()
     return {
       ops: [names([...o.queue.map((i) => i.sessionId), ...o.waiting.map((r) => r.id)]), names([...o.liveGroups.map((g) => g.id), ...o.flight.map((r) => r.id)])],
-      work: [names(waitingOf(b).map((e) => e.id)), names(panelsOnce(workingOf(b), b).map((e) => b.panelOf.get(e.id)?.id ?? e.id))],
+      work: [names(waitsIn(m).map((x) => x.item?.sessionId ?? x.view?.session_id ?? x.id)), names(panelsOnce(workingOf(b), b).map((e) => b.panelOf.get(e.id)?.id ?? e.id))],
     }
   }
   const all = both(made(NOW))
@@ -314,7 +323,9 @@ test('Work and Ops say the same waits and the same works: each case of a run and
     const badly = state === 'blocked' || state === 'budget_exhausted'
     for (const v of m.views) Object.assign(v, badly ? { state: 'needs_you', report: { outcome: state } } : {}, badly || dismissed ? { dismissed, attention: { level: dismissed ? 'ready' : 'needs_you', label: 'ended', since_ms: NOW } } : {})
     if (dismissed) for (const t of m.tasks) t.attention = { level: 'ready', label: 'ended', since_ms: NOW }
-    const n = both(m)
+    // The daemon says anew where each stands.
+    const told = shelved({ views: m.views, tasks: m.tasks, sessions: m.sessions, records: m.records, now: NOW })
+    const n = both({ ...m, views: told.views, tasks: told.tasks })
     // One that is about to run is in flight by the daemon's rule (issue 166).
     if (state === 'queued') assert.deepEqual(n.ops[1], ['ses_t'])
     assert.deepEqual(n.work, n.ops, `${state}, its task ${record}${dismissed ? ', dismissed' : ''}`)
@@ -322,9 +333,8 @@ test('Work and Ops say the same waits and the same works: each case of a run and
   const w = new World(NOW)
   w.task('t', 'Paint the buoy', { state: 'running', cost: 0, ago: MIN, record: {} })
   const m = w.done()
-  m.records[0].proposal = { by: 'ses_other' } as never
   const n = both(m)
-  assert.deepEqual([n.work, n.ops], [[['ses_t'], []], [['ses_t'], []]], 'a change to a run at work: it waits, and is not told as working too')
+  assert.deepEqual([n.work, n.ops], [[[], ['ses_t']], [[], ['ses_t']]], 'a run at work')
 })
 
 test('a task that was begun works while someone works on it, and is there to be taken up when no one does', () => {
@@ -334,7 +344,7 @@ test('a task that was begun works while someone works on it, and is there to be 
   w.record('left', 'Oil the hinge', { parent: p, state: 'in_progress', owner: 'agent' })
   w.task('t', 'Cut the wick', { state: 'running', cost: 0, ago: MIN, record: { parent: a } })
   const b = read(w.done())
-  assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'needs', 'working'])
+  assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'yours', 'working'])
   assert.equal(b.byId.get('tsk_left')!.line, 'a conversation had it')
   assert.equal(wordOf(b.byId.get('tsk_left')!), 'Yours to do, or Theseus\'s?')
   assert.deepEqual(workingOf(b).map((e) => e.id), ['ses_t'], 'the run is the one that works, once')
@@ -383,14 +393,13 @@ test('a run in no project that waits for its time or is held is counted beside w
   assert.deepEqual([workingOf(b).length, restingRuns(b)], [0, { scheduled: 1, paused: 1 }])
 })
 
-test('a milestone or a project that waits for the owner is told among what waits', () => {
+test('a milestone or a project is no entry beside what waits in it, and a search finds it', () => {
   const w = new World(NOW)
   const p = w.record('p', 'Harbour lights', { kind: 'project' })
   w.record('m', 'Green to starboard', { kind: 'milestone', parent: p, state: 'waiting_human', objective: 'Which lamp first?' })
   const m = w.done()
-  m.records[0].proposal = {} as never
   const b = read(m)
-  assert.deepEqual(waitingOf(b).map((e) => e.id).sort(), ['tsk_m', 'tsk_p'])
+  assert.deepEqual(waitsIn(m), [])
   assert.deepEqual(searchBook(b, m.projects, 'starboard').entries.map((e) => e.id), ['tsk_m'], 'and a search finds a milestone')
   assert.deepEqual(searchBook(b, m.projects, 'which lamp').entries.map((e) => e.id), ['tsk_m'])
   assert.deepEqual(searchBook(b, m.projects, 'today', new Set(['tsk_m'])).entries.map((e) => e.id), ['tsk_m'], 'what is on today is found by that word')

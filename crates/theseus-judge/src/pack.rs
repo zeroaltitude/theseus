@@ -51,6 +51,7 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("private.v1", include_str!("../packs/private.v1.toml")),
     // Issue 160: whether the root mended a fault already, asked before a fix of it is built here.
     ("same_fault.v1", include_str!("../packs/same_fault.v1.toml")),
+    ("same_fault.v2", include_str!("../packs/same_fault.v2.toml")),
     (
         "same_report.v1",
         include_str!("../packs/same_report.v1.toml"),

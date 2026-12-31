@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { STAGES } from '../src/simple/frame/arrange.ts'
 import { answersOf } from './stand-in/answers.ts'
+import { longAsk, manyAsks } from './stand-in/asks.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { big, made } from './stand-in/data.ts'
 import { measure } from './stand-in/measure.ts'
@@ -282,7 +283,7 @@ test('a line of the Working list that ends shows how it ended for a moment, and 
 
 test('a number opens all it counts, however many, whatever was hidden or filled the page before', { skip, timeout: 120_000 }, async () => {
   const w = made(Date.now(), (more) => {
-    for (let i = 0; i < 70; i++) more.record(`wait${i}`, `Choose stone ${i}`, { state: 'waiting_human' })
+    for (let i = 0; i < 70; i++) more.ask(`wait${i}`, 'ses_talk1', 'The harbour wall', `Which stone goes in row ${i}?`, Date.now() - i * 60_000, ['Granite', 'Slate'])
     for (let i = 0; i < 210; i++) more.task(`end${i}`, `Count the steps ${i}`, { state: 'complete', cost: 0.01, ago: 60_000 + i * 1000, reviewed: i % 7 === 0 })
   })
   const base = answersOf(w)
@@ -367,6 +368,80 @@ test('Ops on a phone is its lists, then what is chosen, and back; on a very wide
   assert.ok(await b.eval<boolean>('!document.querySelector("[data-col=details]")'))
   await b.click('[data-col="beside"] [aria-label="Close it"]')
   await b.until('!document.querySelector("[data-col=beside]")')
+})
+
+/** Whether `el` is drawn whole in the window, and is what a press there meets. */
+const seen = (el: string) => b.eval<boolean>(`(() => { const e = ${el}; if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button, a') === e })()`)
+const decline = (card = '[data-col="open"]') => `[...document.querySelectorAll('${card} button')].find((x) => x.textContent.trim() === 'Decline')`
+
+test('a long ask on Ops scrolls to its last line in its own block, its answers stay in sight, and one that counts on Discord opens that very message', { skip }, async () => {
+  const world = answersOf(made())
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now()) : world(m, p)))
+  try {
+    for (const [w, h] of [[1440, 900], [1280, 640], [390, 780]] as const) {
+      await b.size(w, h, w < 500)
+      await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
+      assert.ok(await b.eval<boolean>(`(() => { const e = document.querySelector('[data-col="open"] .ask-words'); e.scrollTop = 1e6; return e.clientHeight > 40 && e.scrollHeight > e.clientHeight + 200 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2 })()`), `its words scroll to their end at ${w} by ${h}`)
+      assert.ok(await seen(decline()), `its answer is in sight at ${w} by ${h}`)
+      assert.ok(await seen(`document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`), `the way to its card is in sight at ${w} by ${h}`)
+    }
+    // Where there is hardly any room, the answers are a scroll away and not cut off.
+    await b.size(1280, 420)
+    await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
+    await b.eval(`${decline()}.scrollIntoView({ block: 'center' })`)
+    assert.ok(await seen(decline()), 'a low window')
+  } finally { await own.close() }
+})
+
+test('several asks of one conversation are each whole, and every answer of them is reached', { skip }, async () => {
+  const world = answersOf(made())
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? manyAsks('ses_talk1', Date.now()) : world(m, p)))
+  try {
+    await b.size(1280, 720)
+    await b.go(`http://127.0.0.1:${own.port}/?sel=ses_talk1`, '[data-col="open"] .ask-card')
+    assert.equal(await b.eval<number>(`document.querySelectorAll('[data-col="open"] .ask-card').length`), 3)
+    for (const n of [0, 1, 2]) {
+      const el = `[...document.querySelectorAll('[data-col="open"] .ask-card')][${n}].querySelectorAll('button')`
+      const no = `[...${el}].find((x) => x.textContent.trim() === 'Decline')`
+      await b.eval(`${no}.scrollIntoView({ block: 'nearest' })`)
+      assert.ok(await seen(no), `ask ${n + 1}`)
+    }
+  } finally { await own.close() }
+})
+
+test('the way to a card appears once Discord has it, with nothing pressed and nothing else happening', { skip }, async () => {
+  const world = answersOf(made())
+  let posted = false
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now(), 5, posted) : world(m, p)))
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
+    assert.equal(await b.eval<boolean>(`!!document.querySelector('[data-col="open"] a[href^="https://discord.com"]')`), false)
+    posted = true
+    await b.until(`!!document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`, 10_000)
+  } finally { await own.close() }
+})
+
+test('while the reads are paused the way to a card is not looked for, and going on finds it', { skip }, async () => {
+  const world = answersOf(made())
+  let posted = false
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now(), 1, posted) : world(m, p)))
+  const link = `!!document.querySelector('.ask-card a[href="https://discord.com/channels/@me/5/9"]')`
+  const reads = () => own.asked.filter((c) => c.method === 'confirm.list').length
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/ops?sel=q:act_harbourlight`, '.ask-card .ask-words')
+    await b.click('button[title^="Pause:"]')
+    await b.until(`!!document.querySelector('button[title^="Paused:"]')`)
+    await b.settle(300)
+    posted = true
+    const had = reads()
+    await b.settle(4_000)
+    assert.equal(reads(), had, 'no read runs on a timer')
+    assert.equal(await b.eval<boolean>(link), false)
+    await b.click('button[title^="Paused:"]')
+    await b.until(link, 10_000)
+  } finally { await own.close() }
 })
 
 test('on Ops the keys act on what is looked at, words typed outlive the pane, and Escape and the numbers bring the lists back', { skip }, async () => {

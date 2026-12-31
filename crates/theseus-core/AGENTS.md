@@ -1388,7 +1388,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   and the join parks (`Pass::parked`: the pass's one join, reviews go on). The yes counts for exactly what its card
   named; a no writes the held row; the card never expires (`rpc::confirms::expire_questions`). After the yes: a branch,
   a pull request, and the merge below, of that commit. What the root's people say on it is read and answered on his yes
-  (`contribute/talk.rs`), and before a build the root is asked for the same fault (`pipeline/at_root.rs`; issue 160). The
+  (`contribute/talk.rs`), and before a build the root is asked for the same fault (`pipeline/at_root.rs`; issue 160): one a person closed
+  unmerged asks him on a card, one Theseus closed itself counts for nothing. A red gate on the merge is tried again by itself on
+  later mains, then is the builder's (`join/red.rs`; build 318, `docs/design/self-loop-failure-handling.md`). The
   revert's push (below) is not asked. Then, one a
   pass, under the mkdir lock (`join/lock.rs`, `[self] join_lock`, its `owner` file ending `done:`): fetch, the dry
   run (`merge-tree`), a `--no-ff` merge in a detached tree, main's gate through the door with the benches

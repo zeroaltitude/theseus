@@ -98,7 +98,8 @@ export function queueOf(q: QueueInput): QueueItem[] {
   }
   for (const t of q.records ?? []) {
     const p = t.proposal
-    if (!p || asked.has(p.card)) continue
+    // One whose card is over has nothing to answer, whatever the record still holds.
+    if (!p || asked.has(p.card) || !waits(p.card)) continue
     asked.add(p.card)
     out.push({
       key: `q:${p.card}`, kind: 'change', since: p.at_ms, owner: t.title, sessionId: t.session,

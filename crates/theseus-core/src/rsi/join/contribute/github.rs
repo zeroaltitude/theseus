@@ -492,12 +492,14 @@ impl GitHub {
         Ok((id, at))
     }
 
-    /// The pull requests of `root` that are open, then `closed` of those closed unmerged, the last touched first: each with its title
-    /// and its text.
+    /// The pull requests of `root` that are open, then `closed` of those that a person closed unmerged, the last touched first: each
+    /// with its title and its text. What Theseus closed itself (`itself`), to build it again or because it stopped, says nothing of
+    /// whether it is wanted, and is not among them (build 318).
     pub async fn offered(
         &self,
         root: &str,
         closed: usize,
+        itself: impl Fn(&Pull) -> bool,
     ) -> Result<Vec<(Pull, String, String)>, Failed> {
         let open = format!("/repos/{root}/pulls?state=open");
         let over = format!("/repos/{root}/pulls?state=closed&sort=updated&direction=desc");
@@ -510,7 +512,8 @@ impl GitHub {
             .collect();
         let over = self.list(&over, 1).await?;
         let over = over.iter().filter_map(of);
-        all.extend(over.filter(|(p, ..)| p.merged.is_none()).take(closed));
+        let theirs = |(p, _, _): &(Pull, String, String)| p.merged.is_none() && !itself(p);
+        all.extend(over.filter(theirs).take(closed));
         Ok(all)
     }
 

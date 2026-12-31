@@ -6,9 +6,19 @@ import { placeOf } from '../../src/lib/plans.ts'
 import { planned } from './plans.ts'
 import { todayOf } from './today.ts'
 import type { Made } from './data.ts'
-import type { Shelf } from '../../src/protocol.gen/index.ts'
+import type { NeedsReason, Shelf } from '../../src/protocol.gen/index.ts'
 import { DRAWERS } from '../../src/protocol.gen/Shelves.ts'
 import { healthOf, ledgerOf, ontology, talkOf } from './record.ts'
+
+/** The daemon's one list of what waits for him: every question that is open, every run that ended badly and every task of his that
+ *  asks, and what the made-up world says beside them. */
+export const needsOf = (w: Made): Record<string, NeedsReason> => ({
+  ...Object.fromEntries([...w.views.filter((v) => v.kind === 'question').map((v) => [v.id, v.title] as const), ...(w.confirms ?? []).map((c) => [c.correlation_id, c.plain?.what ?? c.tool] as const)]
+    .map(([id, what]) => [id, { what: `Theseus asks: ${what}`, why: 'The work rests until it is answered.', suggest: 'Read it, and choose.' }])),
+  ...Object.fromEntries(w.views.filter((v) => v.kind === 'task' && v.shelf === 'needs_you' && ['failed', 'blocked'].includes(v.state)).map((v) => [v.id, { what: `It failed: ${v.title}`, why: v.attention.label, suggest: 'Dismiss it, or have it done again.' }])),
+  ...Object.fromEntries(w.records.filter((r) => w.stages[r.id]?.asks && !w.stages[r.id].run && w.shelves?.[r.id] === 'needs_you').map((r) => [r.id, { what: `A task that stands still: ${r.title}`, why: w.stages[r.id].line, suggest: 'Say what becomes of it.' }])),
+  ...w.needs,
+})
 
 export function answersOf(w: Made, now = Date.now()): Answers {
   const rows = ledgerOf(w.sessions, now)
@@ -50,6 +60,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       }
       // An item of the self loop's goes back in its queue, and waits for him no more.
       case 'self.retry': { const r = w.records.find((x) => x.id === p.item); if (!r || !w.needs[r.id] || p.bring_back !== true || p.version !== r.version) return refuse(); r.state = 'proposed'; delete w.needs[r.id]; if (w.shelves) w.shelves[r.id] = 'paused'; return { item: r.id, title: r.title, rank: 1 } }
+      case 'routine.pause': { const v = w.views.find((x) => x.kind === 'routine' && x.session_id === p.id); if (!v) return refuse(); v.paused = true; v.attention = { ...v.attention, level: 'idle' }; delete w.needs[v.id]; return {} }
       case 'execution.dismiss': { const id = String(p.execution_id); delete w.needs[id]; const v = w.views.find((x) => x.id === id); if (v) v.attention = { ...v.attention, level: 'ready' }; return {} }
       case 'project.next': {
         const rows = w.next.map((id) => w.records.find((r) => r.id === id)!).filter((r) => { const by = new Map(w.records.map((x) => [x.id, x])); let at: string | undefined = r.parent; for (let i = 0; at && i < 64; i++) { if (at === p.project) return true; at = by.get(at)?.parent } return !p.project })
@@ -75,7 +86,8 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const at = (ids: string[]) => [...new Map(ids.flatMap((id) => { const r = by.get(id); return r && r.kind !== 'project' ? [placeOf(r.parent, by, r, w.shelves?.[id])] : [] }).map((x) => [`${x.words} ${x.drawer ?? ''}`, x])).values()]
         return { changes: w.changes.filter((c) => q.all || !(c.seen || c.undone || c.told)).filter((c) => !q.session || q.session === c.session).sort((a, b) => b.at_ms - a.at_ms).map((c) => ({ ...c, places: at(c.lines.flatMap((l) => l.ids)) })) }
       }
-      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, needs: p.needs === true && Object.keys(w.needs).length ? { ...w.needs } : undefined, start_usd: 5 }
+      case 'task.list': if (p.bare === true) return { tasks: [], records: [], needs: p.needs === true ? needsOf(w) : undefined }
+        return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, needs: p.needs === true ? needsOf(w) : undefined, held: p.needs === true ? w.held : undefined, start_usd: 5 }
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}
       case 'executions.watch': return { ...zero, executions }

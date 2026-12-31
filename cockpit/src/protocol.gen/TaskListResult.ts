@@ -56,4 +56,9 @@ late?: Array<string>,
  * None where it was not asked for, or the list is not of everything (a filter, one task): an empty one says that nothing
  * waits.
  */
-needs?: { [key in string]: NeedsReason }, };
+needs?: { [key in string]: NeedsReason }, 
+/**
+ * What stands still on the self loop's own list, by its record: why, and what can be done about it where it is opened.
+ * It waits for nobody, and is counted nowhere. Sent with `needs`.
+ */
+held?: { [key in string]: NeedsReason }, };

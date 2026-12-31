@@ -87,6 +87,9 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
   surface: verbs, not `work.answer`'s answers. `ExecutionView` and `WorkView` carry `dismissed` (the attention rules
   read it: a dismissed failure is idle, `failed: <reason> · dismissed`, on the push and on `attention_of`) and
   `retry_of`. Both fields are left out of the bytes at their defaults.
+- `work/waiting.rs` (build 318): `answers_on(view)`, what can be pressed where a view is shown. `attention_of` calls nothing
+  `needs_you` that has no answer, and its test goes through every kind. The entries that wait, with their words, are the core's
+  `needs_rows.rs`, the one list and the one number of every page.
 - `list_clear.rs` (issue 139): `list.clear` and `list.unclear` (`ListClearParams` by session or execution, `ListClearResult`
   with its `refused` in words, `ListUnclearResult`), and `ClearMark` (the META record `list.cleared:<execution id>`: `at_ms`, and
   `upto`, the position of the execution's record it covered; not a wire type). `ExecutionView.cleared_at_ms` is set only while the

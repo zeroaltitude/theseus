@@ -65,6 +65,13 @@ pub enum PullState {
     Declined,
 }
 
+/// One closing of a pull request, by Theseus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shut {
+    pub url: String,
+    pub closed: String,
+}
+
 /// One change, by its branch and head.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
@@ -104,6 +111,10 @@ pub struct Change {
     /// The closing of its pull request that his retry was about: that one is opened again, and no later one.
     #[serde(default)]
     pub again: Option<String>,
+    /// The closings of its pull requests that were Theseus's own act, each by the address and the time GitHub gave it. Written
+    /// only where Theseus closes one: how a pull request is found to stand (`pull`) says nothing of who closed it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shut: Vec<Shut>,
     /// Nothing of it is left on GitHub but its pull request: that was told how it ended, and its branch is gone.
     #[serde(default)]
     pub gone: bool,

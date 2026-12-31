@@ -158,6 +158,7 @@ impl Core {
             .chain(planned)
             .collect();
         Ok(TaskListResult {
+            held: Default::default(),
             tasks: kept,
             records,
             details,
@@ -232,6 +233,7 @@ impl Core {
         stages.retain(|id, _| shelves.contains_key(id));
         let beside = self.beside(records, &|id| shelves.contains_key(id))?;
         Ok(TaskListResult {
+            held: Default::default(),
             more: beside.more,
             next: beside.next,
             late: beside.late,

@@ -8,7 +8,7 @@ import { lead, named, standing } from '@/lib/panel'
 import { Link } from 'react-router'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { Panel } from '@/components/ui'
-import { Said, Whose } from '@/plan/Acts'
+import { Said } from '@/plan/Acts'
 import { TaskLine } from './Inbox'
 import { Asks } from '@/plan/Help'
 import { usePlan } from '@/plan/usePlan'
@@ -19,6 +19,8 @@ import { FullWidth } from '../frame/Columns'
 import { agentsWorking, byDay, datesOf, dayWords, isOver, isReviewed, lastWeek, nameOf, restingRuns, starterLine, type Book, type Entry } from './model'
 import type { Panel as PanelOf } from './outline'
 import { VIEWS } from './Rail'
+import { WaitLine } from './Waits'
+import type { Wait } from '@/ops/waits'
 import { Answers, At, cardOf, Empty, Money, More, ProjectRing, RoundBars, State, When } from './parts'
 
 interface Common { book: Book; projects: readonly ProjectInfo[]; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }
@@ -137,19 +139,18 @@ export function Working({ list, book, projects, now, sel, onPick, onBack }: Comm
   )
 }
 
-export function Waiting({ list, projects, now, sel, onPick, onBack }: Common & { list: readonly Entry[] }) {
+/** What waits for him: every one of the daemon's list and nothing else, the longest first. A task of his is answered on its line;
+ *  a question opens beside, with its answers. */
+export function Waiting({ list, book, now, sel, onPick, onBack }: { list: readonly Wait[]; book: Book; now: number; sel: string | null; onPick: (id: string) => void; onBack: () => void }) {
   const { label, Icon } = VIEWS.waiting
-  // Whose they are is asked about together: what nobody said of several is one question.
-  const unsaid = list.filter((e) => e.stage?.unsaid)
-  const rest = list.filter((e) => !e.stage?.unsaid)
-  const line = (e: Entry) => (e.record && !e.task && e.stage ? <TaskLine key={e.id} e={e} now={now} current={sel === e.id} onPick={onPick} /> : <Line key={e.id} e={e} at={where(e, projects)} now={now} current={sel === e.id} onPick={onPick} />)
   return (
     <Shell onBack={onBack} icon={<Icon size={14} />} title={label} n={list.length}>
       {!list.length && <Empty icon={Icon}>Nothing waits for you.</Empty>}
       <Said except={[sel]} className="wk-said" />
-      <div className="wk-lines">{rest.map(line)}</div>
-      {unsaid.length > 1 && <div className="wk-unsaid"><h2 className="wk-when">Yours, or Theseus’s? <span className="num">{unsaid.length}</span></h2><p className="wk-quiet !px-[18px]">Nobody said whose these are to do. Answer for all of them, or for each.</p><Whose of={unsaid.flatMap((e) => (e.record ? [e.record] : []))} /></div>}
-      <div className="wk-lines">{unsaid.map(line)}</div>
+      <div className="wk-lines">{list.map((w) => {
+        const e = w.item || w.view ? undefined : book.byRecord.get(w.id)
+        return e?.stage ? <TaskLine key={w.key} e={e} now={now} current={sel === w.key} onPick={onPick} /> : <WaitLine key={w.key} w={w} now={now} current={sel === w.key} onPick={onPick} />
+      })}</div>
     </Shell>
   )
 }

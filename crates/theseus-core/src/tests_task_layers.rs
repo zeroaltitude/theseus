@@ -316,3 +316,42 @@ async fn a_stale_accepted_change_cancelled_as_it_runs_leaves_no_proposal() {
     assert_eq!((now.title.as_str(), now.version), ("Chart the pier", 2));
     assert!(!graph::line(&now).contains("a change waits"));
 }
+
+/// A change he said yes to is refused where its task was changed meanwhile, with nobody cancelling anything (build 318): the
+/// card is over, so nothing of it may stand on the task as waiting for him.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn an_accepted_change_that_is_refused_leaves_no_proposal() {
+    let r = rig();
+    let c = &r.core;
+    let id = "tsk_00000000000000000000000000000091";
+    let card = asked(&r, id).await;
+    let mut other = r.task(id);
+    (other.title, other.version) = ("Chart the pier".into(), 2);
+    c.store.append(&[graph::record(&other).unwrap()]).unwrap();
+    c.confirm_action(&card, true, None, "test").unwrap();
+    until("the refused call's end", || r.task(id).proposal.is_none()).await;
+    let now = r.task(id);
+    assert_eq!((now.title.as_str(), now.version), ("Chart the pier", 2));
+}
+
+/// One that an older build left standing on a card that is over is let go of at the next start; one whose card is open is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_change_whose_card_is_over_is_let_go_of_at_a_start() {
+    let r = rig();
+    let c = &r.core;
+    let id = "tsk_00000000000000000000000000000091";
+    let card = asked(&r, id).await;
+    c.dead_changes_over();
+    let stood = r.task(id);
+    assert!(stood.proposal.is_some(), "its card is open");
+    c.confirm_action(&card, false, None, "test").unwrap();
+    until("the declined call's end", || r.task(id).proposal.is_none()).await;
+    let left = theseus_protocol::tasks::TaskRecord {
+        proposal: stood.proposal,
+        ..r.task(id)
+    };
+    c.store.append(&[graph::record(&left).unwrap()]).unwrap();
+    assert!(r.task(id).proposal.is_some());
+    c.dead_changes_over();
+    assert!(r.task(id).proposal.is_none());
+}

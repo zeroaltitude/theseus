@@ -483,7 +483,7 @@ const LABEL_REASON_CHARS: usize = 60;
 /// | 9 | waiting on another execution | working | `waiting on task a1b2c3` |
 /// | 9b | a task held on a question of its own | needs you | `waits on you: it has spent $9.10 of the $9.00…` |
 /// | 10 | waiting on a due time | working | `sleeping until 14:00` |
-/// | 11 | waiting on a question with none pending (a race) | needs you | `waiting on you` |
+/// | 11 | waiting on a question with none pending (a race: there is nothing to answer yet, or no more) | idle | `waiting on you` |
 /// | 12 | a conversation waiting on input | ready | `ready`, `ready · wake 14:00` |
 /// | 12b | a task waiting on input (parked on its wake) | working | `parked`, `parked · wake 14:00` |
 /// | 13 | `complete`, `cancelled` | idle | `complete`, `cancelled` |
@@ -565,7 +565,7 @@ fn waiting(view: &ExecutionView, hm: &dyn Fn(u64) -> String) -> (Level, String) 
             (Level::Working, format!("sleeping until {}", hm(*at_ms)))
         }
         Some(WaitingOn::Confirm { .. } | WaitingOn::Budget { .. }) => {
-            (Level::NeedsYou, "waiting on you".into())
+            (Level::Idle, "waiting on you".into())
         }
         // A job the turn left running (answered `background`): still working.
         Some(WaitingOn::Input) if view.outstanding > 0 => {
@@ -815,9 +815,8 @@ mod tests {
             ("running" | "queued", _) => Level::Working,
             ("complete" | "cancelled", _) => Level::Idle,
             ("waiting", Some(WaitingOn::Input)) => Level::Ready,
-            ("waiting", Some(WaitingOn::Confirm { .. } | WaitingOn::Budget { .. })) => {
-                Level::NeedsYou
-            }
+            // The question is gone, or not here yet: there is nothing to answer (build 318).
+            ("waiting", Some(WaitingOn::Confirm { .. } | WaitingOn::Budget { .. })) => Level::Idle,
             _ => Level::Working,
         }
     }
