@@ -293,7 +293,7 @@ impl Core {
             let rt = tokio::runtime::Handle::try_current()
                 .context("no runtime to price the backfill on")?;
             let built = self.runner.judge.jev()?;
-            let caller = Caller::new(&rt, built, plan.limit_micros).with_ceiling(&self.runner);
+            let caller = Caller::new(&rt, built, "").with_ceiling(&self.runner);
             plan.estimate_micros = caller.estimate(asks.iter());
         }
         Ok(plan)
@@ -391,25 +391,11 @@ impl Core {
             asks.push(ask);
         }
         let built = self.runner.judge.jev()?;
-        let mut caller = Caller::new(rt, built, usd_to_micros(self.cfg.judge.replay_limit_usd))
-            .with_ceiling(&self.runner);
+        let mut caller = Caller::new(rt, built, &id).with_ceiling(&self.runner);
         let estimate = caller.estimate(asks.iter());
         r.estimate_usd = micros_to_usd(estimate);
-        if estimate > caller.limit {
-            self.outbox.notify_estimate_refused(
-                "backfill",
-                micros_to_usd(caller.limit),
-                micros_to_usd(estimate),
-            );
-            bail!(
-                "the backfill of {} over {} events would reserve {}, past [judge] \
-                 replay_limit_usd ({}); nothing was sent",
-                pack.name(),
-                asks.len(),
-                crate::narrative::dollars(estimate),
-                crate::narrative::dollars(caller.limit)
-            );
-        }
+        let what = format!("backfill of {} over {} events", pack.name(), asks.len());
+        self.replay_fits("backfill", &what, &caller, estimate)?;
         for ask in asks {
             let key = ask.id.clone().unwrap_or_default();
             match caller.ask(ask) {
@@ -459,7 +445,7 @@ impl Core {
         let mut rec = fact::row(&f, None, None)?;
         rec.key = Some(r.id.clone());
         records.push(rec.scoped(&scope));
-        self.store.append(&records)?;
+        self.runner.day_booked(&r.id, records)?;
         self.rec(None).announce(&f);
         Ok(())
     }

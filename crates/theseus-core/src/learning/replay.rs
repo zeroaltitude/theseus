@@ -24,8 +24,12 @@
 //!   is a `judge.replay` row (`rpl_…`) in the same frame, with the
 //!   candidate's text in a blob.
 //! - **Spend**: priced and reserved as any judgment. The run's estimate is
-//!   checked first against `[judge] replay_limit_usd`, and refused with the
-//!   numbers; a run stops before a call would pass it. It never touches the
+//!   checked first: past `[judge] replay_limit_usd` the owner is told and the
+//!   run goes on, and past where that line stops (`[kernel]
+//!   spend_limit_hard_multiple` times it) it is refused with the numbers
+//!   ([`Core::replay_fits`]); no call is made that would pass the stop. Each
+//!   call is kept for the day until the run's row says it
+//!   (`day_unbooked.rs`). It never touches the
 //!   judge's day budget (`judge::spend`), so a replay never pauses its
 //!   judging.
 
@@ -151,6 +155,9 @@ enum Ready {
 pub(super) struct Caller<'a> {
     rt: &'a tokio::runtime::Handle,
     built: Arc<crate::judge::Built>,
+    /// `[judge] replay_limit_usd`: past it the owner is told.
+    pub(super) line: Micros,
+    /// Where it stops: no call passes it.
     pub(super) limit: Micros,
     pub(super) spent: Micros,
     /// Every call made, answered or not: each is a row.
@@ -158,6 +165,8 @@ pub(super) struct Caller<'a> {
     /// The daemon's day ceiling (theseus-kp20), which holds each call too,
     /// and whom a refusal is said to.
     ceiling: Option<&'a crate::turn::TurnRunner>,
+    /// The run's id, which its row has too.
+    run: String,
     /// Why a call was not made, when the ceiling refused one.
     pub(super) refused: Option<String>,
 }
@@ -166,21 +175,26 @@ impl<'a> Caller<'a> {
     pub(super) fn new(
         rt: &'a tokio::runtime::Handle,
         built: Arc<crate::judge::Built>,
-        limit: Micros,
+        run: &str,
     ) -> Self {
         Self {
             rt,
             built,
-            limit,
+            line: 0,
+            limit: 0,
             spent: 0,
             called: Vec::new(),
             ceiling: None,
+            run: run.to_string(),
             refused: None,
         }
     }
 
-    /// Each call held on the daemon's day ceiling too (theseus-kp20).
+    /// Held to the replay's line and its stop, and each call to the daemon's
+    /// day ceiling too (theseus-kp20).
     pub(super) fn with_ceiling(mut self, runner: &'a crate::turn::TurnRunner) -> Self {
+        self.line = usd_to_micros(runner.cfg.judge.replay_limit_usd);
+        self.limit = runner.day_stop(self.line);
         self.ceiling = Some(runner);
         self
     }
@@ -203,23 +217,28 @@ impl<'a> Caller<'a> {
 
     /// One call; none when it would pass the run's limit.
     pub(super) fn ask(&mut self, ask: Ask) -> Option<Judgment> {
+        self.refused = None;
         let need = self.reserve(&ask);
-        if self.spent + need > self.limit {
+        if self.spent.saturating_add(need) > self.limit {
             return None;
         }
-        let hold = match self.ceiling.map(|r| r.day_hold(need, "learning run")) {
-            Some(Err(why)) => {
+        let charge = match self
+            .ceiling
+            .map(|r| (r, r.day_charge(&self.run, need, "learning run")))
+        {
+            Some((_, Err(why))) => {
                 self.refused = Some(why);
                 return None;
             }
-            held => held.and_then(Result::ok),
+            Some((r, Ok(c))) => Some((r, c)),
+            None => None,
         };
         // On the runtime, waited for here: a blocking pool thread the call
         // starts (a DNS lookup) is a worker's child, never this low
         // thread's, whose nice value and SCHED_IDLE it would keep
         // (theseus-bgg5).
         let built = self.built.clone();
-        let j = self
+        let answered = self
             .rt
             .block_on(self.rt.spawn(async move {
                 built
@@ -230,20 +249,19 @@ impl<'a> Caller<'a> {
                     })
                     .await
             }))
-            .ok()?
-            .pop()?;
-        let unknown = matches!(
-            j.outcome,
-            Outcome::Failed {
-                usage_unknown: true,
-                ..
-            }
-        );
-        let cost = j.cost_micros.unwrap_or(if unknown { need } else { 0 });
+            .map(|mut js| js.pop());
+        let cost = cost_of(&answered, need);
         self.spent += cost;
-        if let Some(h) = hold {
-            h.settle(cost);
+        if let Some((r, c)) = charge {
+            r.day_settle(c, cost);
         }
+        let j = match answered {
+            Ok(j) => j?,
+            Err(e) => {
+                self.refused = Some(format!("the call's task ended before its answer: {e}"));
+                return None;
+            }
+        };
         self.called.push(j.clone());
         Some(j)
     }
@@ -289,6 +307,22 @@ impl<'a> Caller<'a> {
             candidate: cand,
         }
     }
+}
+
+/// What a call cost: its answer's price, and its worst case, `need`, when that
+/// is not known, a call whose task ended with no answer included.
+fn cost_of(answered: &Result<Option<Judgment>, tokio::task::JoinError>, need: Micros) -> Micros {
+    let Ok(Some(j)) = answered else {
+        return need;
+    };
+    let unknown = matches!(
+        j.outcome,
+        Outcome::Failed {
+            usage_unknown: true,
+            ..
+        }
+    );
+    j.cost_micros.unwrap_or(if unknown { need } else { 0 })
 }
 
 /// The candidate and its text, from the params.
@@ -648,6 +682,36 @@ impl Core {
         Ok((prepared, blob, "rebuilt"))
     }
 
+    /// Whether a run estimated at `estimate` may start: past its line the owner is
+    /// told and it goes on, and past its stop it is refused and he is told that.
+    /// `kind` is what he calls it, `what` that and what it is over.
+    pub(super) fn replay_fits(
+        &self,
+        kind: &str,
+        what: &str,
+        caller: &Caller<'_>,
+        estimate: Micros,
+    ) -> anyhow::Result<()> {
+        if estimate > caller.limit {
+            let (stop, need) = (micros_to_usd(caller.limit), micros_to_usd(estimate));
+            self.outbox.notify_estimate_refused(kind, stop, need);
+            bail!(
+                "the {what} would reserve {}, past where [judge] replay_limit_usd stops it ({}); nothing was sent",
+                crate::narrative::dollars(estimate),
+                crate::narrative::dollars(caller.limit)
+            );
+        }
+        self.outbox.notify_over(crate::rule_notice::Over {
+            what: &format!("The {what}"),
+            scope: &caller.run,
+            key: "[judge] replay_limit_usd",
+            line: caller.line,
+            spent: estimate,
+            stop: caller.limit,
+        });
+        Ok(())
+    }
+
     /// The run, on its own thread: plan, estimate, call, grade, write.
     fn replay_run(
         &self,
@@ -683,8 +747,7 @@ impl Core {
         let ready = self.replay_ready(&mut plan, change, &id);
         // A security candidate's planted-injection set, beside the incumbent.
         let eval_asks = self.eval_asks(&plan, &id);
-        let mut caller = Caller::new(rt, built, usd_to_micros(self.cfg.judge.replay_limit_usd))
-            .with_ceiling(&self.runner);
+        let mut caller = Caller::new(rt, built, &id).with_ceiling(&self.runner);
         let asks = ready
             .iter()
             .filter_map(|(_, r)| match r {
@@ -693,16 +756,12 @@ impl Core {
             })
             .chain(eval_asks.iter().flat_map(|(_, a, b)| [a, b]));
         let estimate = caller.estimate(asks);
-        if estimate > caller.limit {
-            bail!(
-                "the replay of {} over {} judgments would reserve {}, past [judge] \
-                 replay_limit_usd ({}); nothing was sent",
-                plan.candidate.name(),
-                plan.seen.len(),
-                crate::narrative::dollars(estimate),
-                crate::narrative::dollars(caller.limit)
-            );
-        }
+        let what = format!(
+            "replay of {} over {} judgments",
+            plan.candidate.name(),
+            plan.seen.len()
+        );
+        self.replay_fits("replay", &what, &caller, estimate)?;
         // The calls, one at a time, inside the run's limit.
         let mut cand_of: BTreeMap<usize, (Judgment, &'static str)> = BTreeMap::new();
         for (i, r) in ready {
@@ -844,7 +903,7 @@ impl Core {
         let mut rec = fact::row(&f, None, None)?;
         rec.key = Some(r.id.clone());
         records.push(rec.scoped(&sc));
-        self.store.append(&records)?;
+        self.runner.day_booked(&r.id, records)?;
         self.rec(None).announce(&f);
         Ok(())
     }
@@ -1032,7 +1091,7 @@ fn replay_result(
         rebanded,
         left_out: plan.left_out.clone(),
         estimate_usd: micros_to_usd(estimate),
-        limit_usd: micros_to_usd(caller.limit),
+        limit_usd: micros_to_usd(caller.line),
         cost_usd: micros_to_usd(caller.spent),
         agreement: (!cand_of.is_empty()).then(|| f64::from(agree) / cand_of.len() as f64),
         incumbent_report,
@@ -1095,6 +1154,16 @@ mod tests {
     use theseus_judge::client::Answer;
 
     use super::*;
+
+    /// A call whose task ended before its answer may have been billed: it costs
+    /// its worst case, not nothing.
+    #[tokio::test]
+    async fn a_call_whose_task_ended_costs_its_worst_case() {
+        let task = tokio::spawn(std::future::pending::<Option<Judgment>>());
+        task.abort();
+        assert_eq!(cost_of(&task.await, 70), 70);
+        assert_eq!(cost_of(&Ok(Some(seen(&noul(0.9)).judgment)), 70), 1);
+    }
 
     fn noul(p: f64) -> AnswerRecord {
         let answer = Answer::Noul { noul: p };

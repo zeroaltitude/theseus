@@ -63,6 +63,7 @@ use std::ffi::{CStr, CString};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// What a wrapper is told to hide (`--mask <json>`): absolute paths, nothing else.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -203,7 +204,7 @@ pub struct Mask {
     dirs: Vec<CString>,
     files: Vec<CString>,
     /// The directories given an empty, writable tmpfs of the child's own.
-    own: Vec<CString>,
+    own: Vec<OwnDir>,
     /// The veils, in the spec's order, each made before any other cover.
     veils: Vec<Veiled>,
     /// The working directory the child takes again once the covers are made.
@@ -218,6 +219,28 @@ pub struct Mask {
     pub covered: Vec<PathBuf>,
     /// Where each door is shown in the child, for the tests.
     pub shown: Vec<PathBuf>,
+}
+
+/// A directory of the child's own, made ready before the clone.
+#[derive(Debug)]
+struct OwnDir {
+    at: CString,
+    /// The names the spec gave it.
+    given: Vec<PathBuf>,
+    /// Whether the child mounted it: one gone by then is passed over. The child writes it here itself, in the
+    /// memory `crate::spawn`'s clone shares; after a fork (a test's thread) it stays false.
+    made: AtomicBool,
+}
+
+impl OwnDir {
+    fn new(real: &Path, private: &[(PathBuf, PathBuf)]) -> io::Result<OwnDir> {
+        let named = private.iter().filter(|(_, r)| r == real);
+        Ok(OwnDir {
+            at: c(real)?,
+            given: named.map(|(given, _)| given.clone()).collect(),
+            made: AtomicBool::new(false),
+        })
+    }
 }
 
 /// A door made ready before the clone.
@@ -443,7 +466,10 @@ impl Mask {
                 .map(|d| c(d))
                 .collect::<io::Result<_>>()?,
             files: files.iter().map(|f| c(f)).collect::<io::Result<_>>()?,
-            own: own.iter().map(|d| c(d)).collect::<io::Result<_>>()?,
+            own: own
+                .iter()
+                .map(|d| OwnDir::new(d, &private))
+                .collect::<io::Result<_>>()?,
             veils,
             cwd,
             doors,
@@ -455,6 +481,14 @@ impl Mask {
             covered,
             shown,
         })
+    }
+
+    /// Whether the child it was applied to has a `dir` of its own: told by the child's own mount, never by what
+    /// the spec asked for or by what is at `dir` now. Asked once the child runs ([`crate::spawn::spawn`]).
+    pub fn owns(&self, dir: &Path) -> bool {
+        self.own
+            .iter()
+            .any(|d| d.made.load(Ordering::Acquire) && d.given.iter().any(|g| g == dir))
     }
 
     /// The mask, in the child before its exec: raw system calls on what `new` made. The step that
@@ -487,7 +521,7 @@ impl Mask {
             cover_dir(d)?;
         }
         for d in &self.own {
-            own_dir(d)?;
+            d.made.store(own_dir(&d.at)?, Ordering::Release);
         }
         for (fd, d) in held.into_iter().zip(&self.doors) {
             if fd >= 0 {
@@ -564,7 +598,7 @@ impl Mask {
 const NULL: *const libc::c_char = std::ptr::null();
 const TMPFS: &CStr = c"tmpfs";
 /// A cover's name in the child's mountinfo.
-const TMPFS_NAME: &CStr = c"theseus-mask";
+pub(crate) const TMPFS_NAME: &CStr = c"theseus-mask";
 /// Every cover: nothing set-user-id, no device, nothing run from it.
 const HARD: libc::c_ulong = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
 
@@ -663,9 +697,9 @@ unsafe fn cover_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
 }
 
 /// A fresh, empty, writable tmpfs over the directory at `d`, the child's own: what it makes there
-/// is seen by its own processes alone, and nothing of what was there is. Passed over when `d` is
-/// gone.
-unsafe fn own_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
+/// is seen by its own processes alone, and nothing of what was there is. False, and passed over, when
+/// `d` is gone.
+unsafe fn own_dir(d: &CStr) -> Result<bool, (Step, libc::c_int)> {
     let data = c"mode=0700,size=64m";
     let flags = libc::MS_NOSUID | libc::MS_NODEV;
     if libc::mount(
@@ -677,11 +711,11 @@ unsafe fn own_dir(d: &CStr) -> Result<(), (Step, libc::c_int)> {
     ) != 0
     {
         return match errno() {
-            libc::ENOENT => Ok(()),
+            libc::ENOENT => Ok(false),
             n => Err((Step::Own, n)),
         };
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The door `d`, its socket held at `fd`, bound where the child is shown it: the directories

@@ -169,7 +169,50 @@ fn a_programs_text_is_what_it_printed_without_the_hands_header_and_footer() {
 }
 
 fn acting() -> super::tests::World {
-    world(|c| c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act)
+    resumed(world(|c| {
+        c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act
+    }))
+}
+
+/// `w` with the kill switch released, as the owner's resume does.
+fn resumed(w: super::tests::World) -> super::tests::World {
+    let owner = crate::approval::Answerer::from("the CLI");
+    w.rig.core.self_resume(&Default::default(), &owner).unwrap();
+    w
+}
+
+/// A halt in the middle of an arm ends it at once: its next call is not made, nor is any other arm's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_halt_ends_the_ab_replay_and_no_further_call_is_made() {
+    let _g = SERIAL.lock().await;
+    *TEST_PROGRAMS.lock().unwrap() = Some(Arc::new(Sh::default()));
+    // The original turn is two requests; the third is arm A's first.
+    let gate = crate::provider::RequestGate::at(2);
+    let w = resumed(super::tests::world_with(
+        |c| c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act,
+        Some(gate.clone()),
+    ));
+    let t = original(&w).await;
+    let before = w.rig.model.requests().len();
+    assert_eq!(before, 2);
+    script_arm(&w, false);
+    script_arm(&w, true);
+    let halt = async {
+        gate.reached().await;
+        let owner = crate::approval::Answerer::from("the CLI");
+        w.rig.core.self_halt(&Default::default(), &owner).unwrap();
+        // The held answer, which asks for a tool, comes at once.
+        gate.open();
+    };
+    let (r, ()) = tokio::join!(ab(&w, &t), halt);
+    *TEST_PROGRAMS.lock().unwrap() = None;
+    let r = r.unwrap();
+    assert_eq!(w.rig.model.requests().len() - before, 1, "{r:?}");
+    assert!(
+        r.stopped.as_deref().is_some_and(|s| s.contains("halted")),
+        "{r:?}"
+    );
+    assert!(!r.pass && r.spent_usd > 0.0, "{r:?}");
 }
 
 /// The A/B replay over one recorded turn, through the core.
@@ -281,10 +324,10 @@ async fn a_model_that_never_calls_the_tool_sends_the_motif_back_with_evidence() 
 async fn the_day_line_stops_the_replay_before_any_arm_runs() {
     let _g = SERIAL.lock().await;
     *TEST_PROGRAMS.lock().unwrap() = Some(Arc::new(Sh::default()));
-    let w = world(|c| {
+    let w = resumed(world(|c| {
         c.self_improve.mode = theseus_protocol::rsi::SelfMode::Act;
         c.self_improve.budget.day_usd = 0.0001;
-    });
+    }));
     let t = original(&w).await;
     let before = w.rig.model.requests().len();
     let r = ab(&w, &t).await.unwrap();

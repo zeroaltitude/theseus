@@ -1414,6 +1414,7 @@ async fn a_restarted_service_does_not_raise_a_removed_label_for_the_same_item() 
 
     let second = JudgeService::new(
         first.config().clone(),
+        r.core.cfg.kernel.spend_limit_hard_multiple,
         r.core.store.clone(),
         first.secrets.clone(),
         first.scrubber.clone(),

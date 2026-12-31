@@ -18,6 +18,9 @@
 //!   hears `events.lost` naming `output:<id>` once its queue drains, and
 //!   skips to the end. That client re-peeks and follows `from` the peek's
 //!   `bytes`.
+//! - **A job lent a key from the vault** (issue 64) is peeked at and not
+//!   followed: a chunk begins and ends anywhere in the file, so inside the key
+//!   too. Its follower says so once, and sends the end.
 //! - **The place rule**: a connection that reads no private text may read
 //!   only a job of a shared place's session, and is told no job exists
 //!   for any other (asking is no way to learn that one does).
@@ -165,11 +168,16 @@ impl Core {
         self.push.ensure(self).await?;
         let p_id = p.id.clone();
         let path = job.path.clone();
-        let newest =
-            tokio::task::spawn_blocking(move || crate::toolrun::newest(&path, PEEK_LINES as u64))
-                .await
-                .map_err(|e| RpcFailure::new(error_code::INTERNAL, e.to_string()))?
-                .unwrap_or_default();
+        let core = self.clone();
+        let id = p.id.clone();
+        let newest = tokio::task::spawn_blocking(move || {
+            core.tools
+                .loaned(&core.store, &id)
+                .newest(&path, PEEK_LINES as u64)
+        })
+        .await
+        .map_err(|e| RpcFailure::new(error_code::INTERNAL, e.to_string()))?
+        .unwrap_or_default();
         let text = self.tools.scrubber.scrub(&newest.text).0;
         Ok(WorkPeekResult {
             id: p.id,
@@ -205,6 +213,7 @@ impl Core {
             path: job.path,
             file,
             offset,
+            lent: false,
         };
         let h = tokio::spawn(follower.run());
         self.bus
@@ -237,7 +246,15 @@ struct Follower {
     file: Option<File>,
     /// The next byte to send.
     offset: u64,
+    /// The job was lent a key, and the client was told that it is not followed.
+    lent: bool,
 }
+
+/// What a follower of a job that was lent a key sends in place of its output.
+const NOT_FOLLOWED: &str =
+    "[this run was given a key from the vault, so its output is not followed \
+     live: a look at it shows its last lines with the key masked, and its result comes when it \
+     ends]\n";
 
 impl Follower {
     async fn run(mut self) {
@@ -303,6 +320,17 @@ impl Follower {
     /// Send what is new, up to `PER_TICK` chunks. `flush` sends a last line
     /// that has no newline yet.
     async fn look(&mut self, core: &Arc<Core>, stream: &str, flush: bool) -> Look {
+        // Read before the file is: a key is noted before its program starts.
+        if !self.lent && core.tools.loaned(&core.store, &self.id).any() {
+            self.lent = true;
+            return match self.send(stream, self.offset, NOT_FOLLOWED.into()) {
+                true => Look::Quiet,
+                false => Look::Gone,
+            };
+        }
+        if self.lent {
+            return Look::Quiet;
+        }
         for _ in 0..PER_TICK {
             let Some(file) = self.file.take() else {
                 return Look::Quiet;
@@ -331,16 +359,21 @@ impl Follower {
                 return Look::Quiet;
             }
             let text = core.tools.scrubber.scrub(&step.text).0;
-            let msg = Message::from(Event::ActionOutputChunk(ActionOutputChunk {
-                id: self.id.clone(),
-                offset: step.start,
-                text,
-            }));
-            if !self.tx.notify(&Note::new(&msg), stream) {
+            if !self.send(stream, step.start, text) {
                 return Look::Gone;
             }
         }
         Look::More
+    }
+
+    /// One chunk to the connection: false when it is gone.
+    fn send(&self, stream: &str, offset: u64, text: String) -> bool {
+        let msg = Message::from(Event::ActionOutputChunk(ActionOutputChunk {
+            id: self.id.clone(),
+            offset,
+            text,
+        }));
+        self.tx.notify(&Note::new(&msg), stream)
     }
 }
 

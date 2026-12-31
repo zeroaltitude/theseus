@@ -36,6 +36,7 @@ use crate::approval::Surface;
 use crate::peer_proc::{self, Behind};
 use crate::store::Store;
 
+pub mod cause;
 pub mod given;
 pub mod ledger;
 pub mod rebuild;
@@ -614,5 +615,7 @@ pub const THINGS_TEXT: usize = 64 * 1024;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cause;
 #[cfg(test)]
 mod tests_report;

@@ -3,8 +3,11 @@
 //! `purpose: Routine` and `run: Task(TaskRun)`. The wake is its schedule; each
 //! occurrence that fires opens a fresh task under the routine's execution, so
 //! a run's context never grows with the runs before it, and its cost is the
-//! routine's month (the execution's own limit), each run carved from what the
-//! month has left.
+//! routine's month (the execution's own limit), each run carved from what is
+//! left before the month stops ([`Kernel::month_stop`]): under a limit that
+//! notifies the month itself only tells (the core's notice). A run may spend
+//! past its carve there, so each of its calls is held to that stop as well
+//! (`Kernel::hard_stop`).
 //!
 //! - **One frame per fire.** `fire_routines` takes every due, unpaused task wake
 //!   of an execution under its lock and, in one frame: re-arms the series (the
@@ -52,6 +55,8 @@ pub struct RoutineDue {
     /// The execution's limit (the month's) and what it has spent.
     pub limit_micros: Micros,
     pub spent_micros: Micros,
+    /// Where the month stops its runs ([`Kernel::month_stop`]).
+    pub stop_micros: Micros,
     /// What a run may carve now, and what it could after a reset of the spend.
     pub available_micros: Micros,
     pub available_after_reset_micros: Micros,
@@ -205,6 +210,26 @@ impl Kernel {
         Ok(one)
     }
 
+    /// Where a routine's month stops its runs: under a limit that notifies,
+    /// `KernelConfig::spend_hard_multiple` times the month (0: never), else the
+    /// month itself. A month of nothing runs nothing.
+    pub fn month_stop(&self, e: &Execution) -> Micros {
+        let (month, c) = (e.budget.limit_micros, self.config());
+        match (c.spend_limit_notify, c.spend_hard_multiple) {
+            (false, _) => month,
+            (true, 0) if month > 0 => Micros::MAX,
+            (true, n) => month.saturating_mul(n),
+        }
+    }
+
+    /// What a run may still carve before the month stops.
+    fn month_room(&self, e: &Execution) -> Micros {
+        self.month_stop(e)
+            .saturating_sub(e.budget.spent_micros)
+            .saturating_sub(e.budget.reserved_micros)
+            .saturating_sub(e.budget.held_unknown_micros)
+    }
+
     /// One wake's step, staged into `frame`; `e` is changed in place.
     fn fire_one(
         &self,
@@ -226,8 +251,12 @@ impl Kernel {
             now_ms: now,
             limit_micros: e.budget.limit_micros,
             spent_micros: e.budget.spent_micros,
-            available_micros: e.budget.available(),
-            available_after_reset_micros: e.budget.available_after_reset(),
+            stop_micros: self.month_stop(e),
+            available_micros: self.month_room(e),
+            available_after_reset_micros: self
+                .month_stop(e)
+                .saturating_sub(e.budget.reserved_micros)
+                .saturating_sub(e.budget.held_unknown_micros),
             task_id: task_id.clone(),
             session_id: session_id.clone(),
         };
@@ -313,7 +342,7 @@ impl Kernel {
                        "resets": e.budget.resets}),
             )?);
         }
-        let available = e.budget.available();
+        let available = self.month_room(e);
         let limit = run.want_micros.min(available);
         if limit == 0 {
             return Err(KernelError::NothingToCarve {

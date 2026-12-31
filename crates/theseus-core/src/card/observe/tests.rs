@@ -464,7 +464,7 @@ async fn no_day_line_or_observe_off_gives_no_call() {
     }
 }
 
-// 6. A failed call moves nothing; a good one writes the observations, the
+// 6. A failed call moves nothing (its cost alone is booked); a good one writes the observations, the
 // mark and the row in one frame.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_call_writes_nothing_and_a_good_one_writes_one_frame() {
@@ -495,13 +495,14 @@ async fn a_failed_call_writes_nothing_and_a_good_one_writes_one_frame() {
     };
     assert_eq!(
         frames() - before,
-        1,
-        "the observation, mark and row are one frame"
+        4,
+        "the call's hold on the card's day and on the day's total, what it cost there, then the observation, mark, cost \
+         and row in one frame"
     );
     assert_eq!((report.returned, report.kept), (1, 1));
     // The observation, the moved mark and the row sit in one frame: their
-    // positions are within the four records it holds (those three and the
-    // card's state).
+    // positions are within the five records it holds (those three, the end of
+    // the day's own record and the card's state).
     use theseus_store::Store as _;
     let first = |prefix: &str| {
         r.core

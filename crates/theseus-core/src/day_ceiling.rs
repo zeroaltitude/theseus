@@ -39,6 +39,13 @@
 //! - speech (`speech.transcribed`, `speech.synthesized`, `Kernel::book_spend`);
 //! - the judge's point judgments (its day budget's META record, `judge.budget`,
 //!   whose `spent_micros` is today's when its `day` is);
+//! - what a run paid for and its row does not say yet, or never will: a
+//!   learning run's, people's and the card's calls, a replay of a past turn, a
+//!   self-exam's review (`day_unbooked.rs`, added outside the cached ledger
+//!   total);
+//! - the conversations' summaries (their day's record, `ladder.day`, added
+//!   outside the cached ledger total: a call that was out counts at its worst
+//!   case);
 //! - nightly guidance (the day mark `onto.dream.last`, added outside the cached ledger total);
 //! - consolidation (`synthesis.proposed`), and the owner's learning runs
 //!   (`judge.replay`, `judge.audit`, `judge.backfill`'s `cost_usd`), and the
@@ -391,6 +398,14 @@ fn guidance_spent(store: &Store, day: &str, since_ms: u64) -> anyhow::Result<Mic
     Ok(usd_to_micros(mark.spent_usd))
 }
 
+/// The summaries' day account, which no ledger row repeats.
+fn ladder_spent(store: &Store, day: &str, since_ms: u64) -> anyhow::Result<Micros> {
+    use anyhow::Context;
+    let of_today = day_mark::<crate::ladder::Day>(store, crate::ladder::DAY_KEY, day, since_ms)
+        .context("today's summary spending cannot be read")?;
+    Ok(of_today.map_or(0, |d| usd_to_micros(d.used())))
+}
+
 /// In-memory startup read failure: one warning on change, otherwise per minute.
 #[derive(Default)]
 pub(crate) struct ReadFailure {
@@ -416,6 +431,7 @@ impl ReadFailure {
         self.error.as_ref().filter(|_| now.saturating_sub(self.since) > 60_000).map(|e| {
             let figure = if e.contains("judge spending") { "judge spending" }
                 else if e.contains("guidance spending") { "guidance spending" }
+                else if e.contains("summary spending") { "summary spending" }
                 else { "model spending from the ledger" };
             format!("Today's {figure} cannot be read; the day-spend read has been failing for over a minute.")
         })
@@ -428,13 +444,15 @@ fn seeded(
     resumed: bool,
     store: &Store,
     day: &str,
-    limit: Micros,
+    (limit, through): (Micros, Option<u64>),
 ) -> anyhow::Result<Seeded> {
     let mut seed = t.seed(limit);
     seed.spent = seed
         .spent
         .saturating_add(judge_spent(store, day, t.since_ms)?)
-        .saturating_add(guidance_spent(store, day, t.since_ms)?);
+        .saturating_add(guidance_spent(store, day, t.since_ms)?)
+        .saturating_add(ladder_spent(store, day, t.since_ms)?)
+        .saturating_add(crate::day_unbooked::left(store, day, t.since_ms, through)?);
     Ok(Seeded {
         seed,
         rows,
@@ -455,7 +473,7 @@ pub fn read_today(
 ) -> anyhow::Result<Option<Seeded>> {
     let mut t = Total::new(since_ms, day);
     scan_day(store, &mut t, None, None)?
-        .map(|rows| seeded(&t, rows, false, store, day, limit))
+        .map(|rows| seeded(&t, rows, false, store, day, (limit, None)))
         .transpose()
 }
 
@@ -485,7 +503,14 @@ pub(crate) fn read_today_total_at(
     let Some((t, rows, resumed)) = advance_total(store, since_ms, day, through)? else {
         return Ok(None);
     };
-    Ok(Some(seeded(&t, rows, resumed, store, day, limit)?))
+    Ok(Some(seeded(
+        &t,
+        rows,
+        resumed,
+        store,
+        day,
+        (limit, through),
+    )?))
 }
 
 /// The stored total, read forward to the log's end and stored again if that
@@ -539,6 +564,9 @@ impl TurnRunner {
             (!c.seed_applied()).then_some(self.day_seed_through),
         ) {
             Ok(Some(s)) => {
+                if !c.seed_applied() {
+                    self.unbooked_swept(since);
+                }
                 c.seed(now, &s.seed);
                 *self.day_read_failure.lock().unwrap() = ReadFailure::default();
                 tracing::info!(day = %day, spent_usd = theseus_kernel::micros_to_usd(s.seed.spent),

@@ -39,7 +39,8 @@ Key modules: `wal.rs`, `index.rs`, `record.rs`, `store.rs` (`MANIFEST_FORMAT`). 
   no further frame and no checkpoint, says why to every refused caller (`Inner::say_lost`), and the next open reads
   the log, which is the truth. A position the log cut is never written again inside that process; the index's own
   stale keys past the log's end are only mended by a rebuild (`theseusd restore`), which is the residue of the
-  trade. The sync still runs inside `commit`, under `appending` shared, so a checkpoint still claims only synced
+  trade. A caller that may not go on before one
+  frame is on disk waits for its position (`WalStore::durable`: an empty job to the writer, no sync of its own). The sync still runs inside `commit`, under `appending` shared, so a checkpoint still claims only synced
   positions. Tests: `store/tests_overlap.rs`, `store/tests::a_batch_whose_sync_fails_was_answered_before_it_and_stops_the_store`.
 - **The ledger chain is computed only in the writer** (theseus-bmkxk). In `commit`, before a frame is written, each
   `LEDGER` record that is a JSON object gets `,"chain":"<seq>.<hex>"` spliced onto its end, SHA-256 over the previous

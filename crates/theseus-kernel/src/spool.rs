@@ -339,6 +339,28 @@ impl Spool {
         out.sort();
         out
     }
+
+    /// Every job a record of the spool names, by its pid file or its lingering marker: for a reader that must miss
+    /// none, so a directory that cannot be listed is an error. The record's name says the job; what it holds, the
+    /// wrapper's pid, may be missing or in part (it is being written, or the disk was full), and is not read. The
+    /// pid files come first: a wrapper writes its marker before that goes.
+    pub fn named(&self) -> std::io::Result<std::collections::HashSet<String>> {
+        let mut out = std::collections::HashSet::new();
+        for kind in ["pids", "lingering"] {
+            for e in fs::read_dir(self.dir.join(kind))? {
+                out.insert(e?.file_name().to_string_lossy().into_owned());
+            }
+        }
+        Ok(out)
+    }
+
+    /// `remove_pid`, only while the file names `pid`: a later step of the same call may have written its own.
+    pub fn remove_pid_of(&self, id: &CorrelationId, pid: u32) {
+        if self.read_pid(id) == Some(pid) {
+            self.remove_pid(id);
+        }
+    }
+
     pub fn remove_pid(&self, id: &CorrelationId) {
         let _ = fs::remove_file(self.pid_path(id));
         self.remove_argv(id);
@@ -411,12 +433,20 @@ impl Spool {
     /// the write a part of the pid (`lingering`, theseus-sdgl).
     pub fn write_lingering(&self, id: &str, pid: u32) -> Result<()> {
         fs::create_dir_all(self.dir.join("lingering"))?;
-        fs::write(self.lingering_path(id), pid.to_string())?;
+        let path = self.lingering_path(id);
+        // One made and not written (a full disk) names nobody, and nobody would take it away.
+        fs::write(&path, pid.to_string()).inspect_err(|_| {
+            let _ = fs::remove_file(&path);
+        })?;
         Ok(())
     }
 
-    pub fn remove_lingering(&self, id: &str) {
-        let _ = fs::remove_file(self.lingering_path(id));
+    /// Remove job `id`'s marker if it is `pid`'s: the steps of one call share an id, and a later step's wrapper
+    /// may have written its own.
+    pub fn remove_lingering_of(&self, id: &str, pid: u32) {
+        if self.read_lingering(id) == Some(pid) {
+            let _ = fs::remove_file(self.lingering_path(id));
+        }
     }
 
     /// The pid a job's `lingering` marker names, if it has one.

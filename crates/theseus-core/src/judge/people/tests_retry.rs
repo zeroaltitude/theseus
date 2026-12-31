@@ -106,3 +106,35 @@ async fn a_judgment_that_failed_for_good_is_not_asked_again() {
     );
     assert_eq!(jev.connections(), 1);
 }
+
+/// A retry made after midnight is a judgment of the day it is made on: the
+/// account turns to that day, and holds what the retry cost.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retry_after_midnight_is_counted_on_the_new_day() {
+    use crate::judge::spend::local_day;
+    let _clock = crate::test_support::pin_mid_period();
+    let jev = FakeJev::start().unwrap();
+    script(&jev);
+    let r = rig(Some(&jev), 0, people_on);
+    import(&r.core);
+    script_extractions(&r.fake);
+    jev.set_mode(FakeMode::Down);
+    let back = jev.clone();
+    let revive = tokio::spawn(async move {
+        while back.connections() < 2 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        back.set_mode(FakeMode::Up);
+        // While the retry waits its pause.
+        let tomorrow = theseus_protocol::now_unix_ms() + 24 * 3_600_000;
+        theseus_protocol::time::move_clock_to(tomorrow);
+        local_day(tomorrow)
+    });
+    propose(&r.core, false, 0.4).await;
+    let tomorrow = revive.await.unwrap();
+    until_rows(&r.core.store, "judge.call", 4).await;
+    let kept = r.core.runner.judge.budget.record().unwrap();
+    let kept: crate::judge::spend::Stored = serde_json::from_slice(&kept.payload).unwrap();
+    assert_eq!(kept.day, tomorrow);
+    assert!(kept.spent_micros > 0, "{kept:?}");
+}

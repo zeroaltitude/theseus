@@ -268,6 +268,9 @@ pub struct DayPurse<'a> {
     pub store: &'a crate::store::Store,
     run: std::sync::Mutex<RunPurse>,
     over_line: bool,
+    /// The run stops at this many times [`DAY_USD`] (`[kernel]
+    /// spend_limit_hard_multiple`; 0 never). Under it the line only tells.
+    times: u64,
 }
 
 #[derive(Default)]
@@ -287,7 +290,14 @@ impl<'a> DayPurse<'a> {
                 ..Default::default()
             }),
             over_line,
+            times: 1,
         }
+    }
+
+    /// The day stops at `times` the line.
+    pub fn stops_at(mut self, times: u64) -> Self {
+        self.times = times;
+        self
     }
 
     /// What this run has spent, failed calls included.
@@ -301,7 +311,12 @@ impl<'a> DayPurse<'a> {
         let run = self.run.lock().unwrap_or_else(|e| e.into_inner()).left;
         let day = match self.over_line {
             true => f64::INFINITY,
-            false => self.day()?.1.left(&today()),
+            false => {
+                let line = theseus_kernel::usd_to_micros(DAY_USD);
+                let stop = crate::rule_notice::stops_at(line, self.times);
+                let used = self.day()?.1.on(&today()).used();
+                (theseus_kernel::micros_to_usd(stop) - used).max(0.0)
+            }
         };
         Ok(run.map_or(day, |r| r.min(day)).max(0.0))
     }

@@ -306,7 +306,11 @@ impl Door {
             }
             Verdict::Sign(part) => {
                 self.desk.unlock(&part).await;
-                let ended = agent.ask(b"PKSIGN", Some(cw)).await?;
+                let ended = agent.ask(b"PKSIGN", Some(cw)).await.inspect_err(|_| {
+                    let part = &part[..8];
+                    self.desk
+                        .signed(part, pid, Some("no answer reached the job"));
+                })?;
                 let error = match &ended {
                     Ended::Ok => None,
                     Ended::Err(w) => Some(w.as_str()),

@@ -484,6 +484,9 @@ pub fn move_to(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), Strin
     let now = tc.kernel.now_ms();
     let kc = tc.kernel.config();
     let to = target(&w, &i, now, (&kc.zone, kc.wakes.max_ahead_ms))?;
+    // Whose doing its turn is, is this turn's too.
+    let mover = crate::exchange::cause::Cause::Turn(tc.turn_id.into());
+    crate::exchange::cause::also(tc.store, &w, mover).map_err(|e| format!("Not moved: {e:#}"))?;
     let Some(moved) = tc
         .kernel
         .move_wake(tc.guard, &w.id, to, BY)

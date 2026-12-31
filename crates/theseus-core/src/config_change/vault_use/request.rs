@@ -11,13 +11,15 @@
 //!   not counted as outside text here ([`same`]): that service already holds the key. A DELETE
 //!   asks every time (the tool's plan).
 //! - **The item** is read as the run form reads it (`check::reading`), once. An item Theseus
-//!   itself runs on is not sent ([`once::runs_on`]), nor a value too short to mask.
+//!   itself runs on is not sent (`service.rs`), one the run form lends included: this tool cannot
+//!   hold a key to the address its own setting sends it to. Nor is a value too short to mask.
 //! - **The value** is held on the board under `vault-use:<call>` before anything is sent, so every
 //!   exit masks it, and the answer is masked of it before it is stored: its text and every string
 //!   of its meta. The item is remembered by name (`used.rs`), so every start reads and masks it
 //!   again.
 //! - **The hold is read again when the call runs**, as the run form's is: outside text an earlier
-//!   call of the same response read stops it, unless the owner approved this call ([`AGAIN`]).
+//!   call of the same response read stops it, unless the owner approved this call, and his yes
+//!   covers only what was there when he gave it ([`AGAIN`]).
 //! - **The owner is told** once per item and host in a span: the item, the field and the vault
 //!   by the vault's names, the method, the host and the path. None of the model's words.
 //! - **After a restart** a request that was out answers that its outcome is not known
@@ -32,6 +34,7 @@ use zeroize::Zeroizing;
 
 use super::check::{self, Read};
 use super::once;
+use super::service::{self, Service};
 use crate::node::{Body, Node};
 use crate::scrub::Scrubber;
 use crate::toolrun::{ToolRuntime, TurnCtx};
@@ -111,11 +114,12 @@ pub(crate) fn ask_first(tc: &TurnCtx<'_>, input: &Value, plan: Plan) -> Plan {
 }
 
 /// The hold read again when the call runs: outside text an earlier call of the same response
-/// read, unless the owner approved this very call.
+/// read, unless the owner approved this very call and nothing came after his yes.
 fn held_since(tc: &TurnCtx<'_>, c: &Checked, correlation_id: &str) -> bool {
     let (host, own) = (c.host(), selectors(&c.input.key));
     let skip = |n: &Node| same(n, &host, &own);
-    once::hold_reason_for(tc, WHAT, &skip).is_some() && !once::approved(tc, correlation_id)
+    once::hold_reason_for(tc, WHAT, &skip).is_some()
+        && !once::approved_since(tc, correlation_id, &skip)
 }
 
 /// Whether the owner was told of this item and host in this span: an earlier answer in it with
@@ -180,7 +184,7 @@ async fn read_key(
     )
     .await
     .map_err(|e| format!("Not sent: {e}"))?;
-    if once::runs_on(rt, &read).map_err(|e| format!("Not sent: {e}"))? {
+    if service::of(rt, &read).map_err(|e| format!("Not sent: {e}"))? != Service::Not {
         return Err(format!("Not sent: {RUNS_ON}"));
     }
     if !crate::scrub::protectable(read.value.expose()) {

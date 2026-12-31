@@ -85,7 +85,8 @@ impl Core {
             return;
         };
         for (id, _) in jobs {
-            let line = crate::toolrun::last_line(&spool.result_path(id))
+            let line = (self.tools.loaned(&self.store, id))
+                .last_line(&spool.result_path(id))
                 .map(|l| cut_line(&self.tools.scrubber.scrub(&l).0, LAST_LINE_CHARS));
             self.push.sample_job(self, id, line);
         }

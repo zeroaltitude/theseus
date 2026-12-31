@@ -367,15 +367,26 @@ impl Job {
     }
 
     /// `sig` to each process with a task in it; `met` counts each process
-    /// once, by its thread group.
+    /// once, by its thread group. A task listed may have ended since, and its
+    /// number be another process's: each is signalled through a pidfd, once it
+    /// is open and the task still reads as that process's and in this cgroup.
     fn signal(&self, sig: libc::c_int, met: &mut BTreeSet<u32>) {
-        for p in self.tasks().into_iter().map(|t| tgid(t).unwrap_or(t)) {
+        for t in self.tasks() {
+            let p = tgid(t).unwrap_or(t);
             if met.insert(p) || sig == libc::SIGKILL {
-                // SAFETY: kill(2) on a process in this job's cgroup, which the
-                // cap keeps from growing; no memory is shared.
-                unsafe { libc::kill(p as libc::pid_t, sig) };
+                tree::signal_if(p, sig, || tgid(t) == Some(p) && self.holds(t));
             }
         }
+    }
+
+    /// Whether `task` is in this cgroup now, by its own `/proc` entry, which names it by its path from the
+    /// cgroup root this process sees: told by the last part, the job's own name.
+    fn holds(&self, task: u32) -> bool {
+        fs::read_to_string(format!("/proc/{task}/cgroup")).is_ok_and(|s| {
+            s.lines()
+                .filter_map(|l| l.splitn(3, ':').nth(2))
+                .any(|p| Path::new(p).file_name() == self.dir.file_name())
+        })
     }
 
     /// Up to `limit` for `populated 0`, woken by `cgroup.events`, which polls
@@ -412,6 +423,20 @@ impl Job {
     pub fn remove(&self) {
         let _ = fs::remove_dir(&self.dir);
     }
+}
+
+/// Every process in the cgroup at `dir`, or an error when one could not be told; none where there is no such
+/// cgroup.
+pub(crate) fn members(dir: &Path) -> io::Result<BTreeSet<u32>> {
+    let tasks = match fs::read_to_string(dir.join("cgroup.threads")) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        t => t?,
+    };
+    let of = |t: &str| t.parse().ok().and_then(tgid);
+    tasks
+        .split_whitespace()
+        .map(|t| of(t).ok_or_else(|| io::Error::other(format!("task {t} could not be read"))))
+        .collect()
 }
 
 /// A task's thread group: its process.
@@ -479,5 +504,35 @@ mod tests {
         assert_eq!(memory_room(&jobs), Some(0));
         put("memory.max", "max\n");
         assert_eq!((memory_max(&jobs), memory_room(&jobs)), (None, None));
+    }
+
+    /// A task the cgroup listed may have ended, and its number be another process's by the time it is signalled:
+    /// one that is not in the job's cgroup is left alone.
+    #[test]
+    fn a_process_that_is_not_in_the_cgroup_is_never_signalled() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = Job::make(
+            &Jobs {
+                dir: dir.path().to_path_buf(),
+                pids_max: 0,
+            },
+            "act_reused",
+        )
+        .unwrap();
+        let mut other = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        fs::write(
+            dir.path().join("job-act_reused/cgroup.threads"),
+            other.id().to_string(),
+        )
+        .unwrap();
+        job.signal(libc::SIGKILL, &mut BTreeSet::new());
+        std::thread::sleep(Duration::from_millis(200));
+        let runs = other.try_wait().unwrap().is_none();
+        let _ = other.kill();
+        let _ = other.wait();
+        assert!(runs, "a process outside the job was killed");
     }
 }

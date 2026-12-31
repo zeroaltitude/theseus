@@ -289,7 +289,7 @@ pub fn card_text(pack: &str, since: &str, plan: &super::backfill::Planned) -> St
         kb(plan.bytes)
     ));
     out.push_str(&format!(
-        "\n- Estimated cost: {} of the {} a run may spend ([judge] replay_limit_usd).",
+        "\n- Estimated cost: {}, against a line of {} a run ([judge] replay_limit_usd).",
         crate::narrative::dollars(plan.estimate_micros),
         crate::narrative::dollars(plan.limit_micros)
     ));

@@ -4,6 +4,7 @@
 //! written. Split from `toolrun.rs` (theseus-5gw9).
 
 use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
@@ -45,7 +46,7 @@ fn placeholder_meta(pid: u32, name: &str, interrupted: bool) -> Value {
 /// the message waiting at most this long past its arrival.
 pub(super) const STEER_AFTER: Duration = Duration::from_secs(1);
 
-const MAX_RESULT_READ: usize = 4 * 1024 * 1024;
+pub(super) const MAX_RESULT_READ: usize = 4 * 1024 * 1024;
 
 /// `4 MiB` for a whole number of MiB, else the bytes: the sizes a job's
 /// result names.
@@ -105,6 +106,19 @@ impl Look<'_> {
             }
         }
         r
+    }
+}
+
+/// `spec` as the record says it: with no value the vault lent to one run in its argv or its
+/// directory (issue 64). What runs is the spec as it came.
+pub(super) fn unlent(lent: Option<&crate::scrub::lent::Lent>, spec: &JobSpec) -> JobSpec {
+    let Some(lent) = lent else {
+        return spec.clone();
+    };
+    JobSpec {
+        argv: spec.argv.iter().map(|a| lent.clean(a)).collect(),
+        cwd: lent.clean(&spec.cwd.display().to_string()).into(),
+        ..spec.clone()
     }
 }
 
@@ -207,6 +221,7 @@ fn memory_line(detail: &Value) -> Option<String> {
     ))
 }
 
+#[cfg(test)]
 pub(super) fn read_result_file(path: Option<&str>) -> Tail {
     let Some(p) = path else {
         return Tail::default();
@@ -359,6 +374,7 @@ impl ToolRuntime {
                 return Ok(CallOutcome::Done { status });
             }
         }
+        let spec = &unlent(self.broker.lent().as_ref(), spec);
         // Its handle (theseus-n8gk): a short id in its session, which the job
         // tools take, named in the placeholder's meta.
         let name = self
@@ -419,7 +435,8 @@ impl ToolRuntime {
                 .map(Err);
         };
         let launched = launched?;
-        if launched.is_ok() {
+        if let Ok(l) = &launched {
+            self.stop_if_told(tc, job.correlation_id, l.pid).await?;
             self.hint_settle(tc, asked, job.correlation_id, &job.call.input)
                 .await;
         }
@@ -738,20 +755,21 @@ impl ToolRuntime {
                 sandbox::for_job(self, class, spec, path.as_deref(), ran_at, correlation_id).await
             }
         };
-        // A one-run grant of this turn (issue 64): never to a run in the background.
-        let background = call.input.get("background").and_then(Value::as_bool) == Some(true);
-        let turn = crate::config_change::vault_use::once::held_turn(self, tc);
-        let run = crate::broker::OnceRun {
-            argv: &spec.argv,
-            cwd: &spec.cwd,
-            job_path: path.as_deref(),
-            ran_at,
-            background,
-            correlation_id,
-        };
+        // A one-run grant of this turn (issue 64), taken here and given at the spawn, after the
+        // last look (`Self::spawn`): never to a run in the background.
+        let mut once = crate::broker::ForJob::default();
         if sudo.is_none() {
+            let turn = crate::config_change::vault_use::once::held_turn(self, tc);
+            let run = crate::broker::OnceRun {
+                argv: &spec.argv,
+                cwd: &spec.cwd,
+                job_path: path.as_deref(),
+                ran_at,
+                background: call.input.get("background").and_then(Value::as_bool) == Some(true),
+                correlation_id,
+            };
             self.broker
-                .once_for_job((tc.session_id, &turn), &run, &mut brokered);
+                .once_for_job((tc.session_id, &turn), &run, &mut once);
         }
         // The view a self builder's command runs in keeps one more directory (`builder_view`); it
         // may also reach the registries, and keeps package caches of its own inside that folder
@@ -822,7 +840,7 @@ impl ToolRuntime {
         };
         // The values go with the spawn, as its environment, or nowhere; the
         // copies here are wiped either way.
-        let wipe = |args: &mut WrapperArgs| {
+        let wipe = |args: &mut WrapperArgs, brokered: &crate::broker::ForJob| {
             for (k, v) in args.env.iter_mut() {
                 if brokered.env.iter().any(|(g, _)| g == k) {
                     v.zeroize();
@@ -834,7 +852,7 @@ impl ToolRuntime {
         // there yet, and reached nothing: the job is not started
         // (theseus-36to).
         if let Some(a) = Self::told_to_stop(tc.kernel, correlation_id)? {
-            wipe(&mut args);
+            wipe(&mut args, &brokered);
             return self.not_started(tc, &a, call, tool.name()).map(Err);
         }
         // What lies beside the work, for its result's `[new files]` line.
@@ -856,16 +874,24 @@ impl ToolRuntime {
                 paths,
             })
         });
-        let launched = self.spawn(
-            tc,
-            (tool.name(), &call.id),
-            sudo.as_ref(),
-            spool,
-            &args,
-            waiting,
-        );
+        #[cfg(test)]
+        if !once.granted.is_empty() {
+            super::waits::inbound::seam::at_launch(tc.session_id).await;
+        }
+        let launched = match once.granted.is_empty() {
+            true => self.spawn(
+                tc,
+                (tool.name(), call, ran_at),
+                sudo.as_ref(),
+                spool,
+                &args,
+                waiting,
+            ),
+            false => self.spawn_with_key(tc, correlation_id, &mut once, spool, &mut args, waiting),
+        };
         drop(sudo);
-        wipe(&mut args);
+        brokered.join(once);
+        wipe(&mut args, &brokered);
         let pid = match launched {
             Ok(p) => p,
             Err(why) => {
@@ -880,6 +906,10 @@ impl ToolRuntime {
         if let Some(run) = &self_run {
             self.self_pr.watch.started(run, pid);
         }
+        // From here the call is written down, not run: a key lent to one run is in none of it.
+        let lent = self.broker.lent();
+        let written = unlent(lent.as_ref(), spec);
+        let spec = &written;
         let granted = crate::broker::got(&brokered.granted);
         let withheld: Vec<String> = brokered
             .withheld
@@ -887,6 +917,7 @@ impl ToolRuntime {
             .map(|(g, _)| format!("{} got no {}", g.to, g.variable.as_deref().unwrap_or("")))
             .collect();
         let note = brokered.note();
+        let note = note.map(|n| lent.as_ref().map_or(n.clone(), |l| l.clean(&n)));
         let t0 = Instant::now();
         // An L1 job's command, for `sandbox.usage` until its row is written
         // (theseus-kpz1): listed until this call returns.
@@ -898,8 +929,8 @@ impl ToolRuntime {
             tool: tool.name(),
             correlation_id,
             pid,
-            argv: &spec.argv,
-            cwd: &spec.cwd,
+            argv: &crate::sudo::told::argv(tc.scrubber, tool.name(), &spec.argv),
+            cwd: &crate::sudo::told::dir(tc.scrubber, tool.name(), &spec.cwd),
             timeout_secs: spec.timeout_secs,
             granted: granted.as_deref(),
             withheld: &withheld,
@@ -922,19 +953,9 @@ impl ToolRuntime {
                 tool: tool.name(),
             });
         }
-        // A stop or a cancel that came during the launch read the spool
-        // before the pid was in it, and reached nothing: the job is stopped
-        // here, now that its pid is written (theseus-36to). The stop writes
-        // `cancel = requested`, then reads the pid; the launch writes the
-        // pid, then reads the cancel: one of them sees the other. When both
-        // do, the job's group gets a second SIGTERM, which is harmless.
-        if tc
-            .kernel
-            .action(correlation_id)?
-            .is_some_and(|a| a.cancel.is_some())
-        {
-            self.stop_launched(tc, correlation_id, pid).await;
-        }
+        // Nothing is waited for once the process is there: what waits here is dropped for a message
+        // (`before_a_message`), and its call answered as one that was not started. Its caller asks
+        // `stop_if_told` next.
         Ok(Ok(Launched {
             pid,
             note,
@@ -1085,11 +1106,6 @@ impl ToolRuntime {
         Ok(CallOutcome::Done { status })
     }
 
-    /// Stop a job a stop or a cancel reached during its launch
-    /// (theseus-36to), through the one stop (`terminate_all`): its wrapper
-    /// is asked to stop its tree, and its cancel walks to a verdict. A
-    /// cancel step on an action the stop already settled writes nothing, so
-    /// the `job.stopped_at_launch` row is what says the job was stopped.
     /// An approved `proc.sudo`'s argv and password, once the wall is asked again (issue 91): a call
     /// the owner approved runs from `run_confirmed` and from a recovered authorization without the
     /// gate, and another participant's message may have joined the conversation between his press
@@ -1116,11 +1132,12 @@ impl ToolRuntime {
     /// spawn, as its input, or nowhere. An approved `proc.sudo` is asked once more at the spawn
     /// itself, under its session's door (issue 93): another participant's input that has reached
     /// the daemon and is not in the record yet (in its lane, an untaken steer, waiting for its
-    /// admission) refuses it, and one arriving now enters after it.
+    /// admission) refuses it, and one arriving now enters after it. One he did not press for is told
+    /// to him there first, or does not start (`sudo::told`).
     fn spawn(
         &self,
         tc: &TurnCtx<'_>,
-        (tool, call_id): (&str, &str),
+        (tool, call, ran_at): (&str, &ToolUse, Posture),
         sudo: Option<&crate::sudo::Prepared>,
         spool: &Spool,
         args: &WrapperArgs,
@@ -1131,9 +1148,10 @@ impl ToolRuntime {
             return started(self.launcher.launch(spool, args, waiting.done()));
         };
         self.job_waits.steers.inbound.held(tc.session_id, |others| {
-            if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, call_id, others) {
+            if let Some(why) = crate::sudo::refusal_at_launch(tc, tool, &call.id, others) {
                 return Err(why);
             }
+            crate::sudo::told::tell(tc, call, args, ran_at)?;
             started(match &p.stdin {
                 Some(bytes) => self.launcher.launch_fed(spool, args, waiting.done(), bytes),
                 None => self.launcher.launch(spool, args, waiting.done()),
@@ -1141,6 +1159,52 @@ impl ToolRuntime {
         })
     }
 
+    /// Start a job that took a one-run grant (issue 64): the last look at the spawn itself, under its
+    /// session's door as an approved `proc.sudo`'s is, and the key laid in only when that says yes;
+    /// the job goes on without it when not. The rows that tell of it are on disk before the key is
+    /// laid in; when they cannot be, the job does not start.
+    fn spawn_with_key(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        once: &mut crate::broker::ForJob,
+        spool: &Spool,
+        args: &mut WrapperArgs,
+        waiting: &super::waits::Waiting,
+    ) -> std::result::Result<u32, String> {
+        use crate::config_change::vault_use::once::hand_over;
+        self.job_waits.steers.inbound.held(tc.session_id, |others| {
+            hand_over(self, tc, (correlation_id, &args.argv), others, once)?;
+            once.lay(args);
+            (self.launcher.launch(spool, args, waiting.done()))
+                .map_err(|e| format!("could not start the job: {e}"))
+        })
+    }
+
+    /// A stop or a cancel that came during the launch read the spool before the
+    /// pid was in it, and reached nothing: the job is stopped here, now that its
+    /// pid is written (theseus-36to). The stop writes `cancel = requested`, then
+    /// reads the pid; the launch writes the pid, then this reads the cancel: one
+    /// of them sees the other. When both do, the job gets a second SIGTERM, which
+    /// is harmless. Never inside `before_a_message`, which would drop it.
+    pub(super) async fn stop_if_told(
+        &self,
+        tc: &TurnCtx<'_>,
+        correlation_id: &str,
+        pid: u32,
+    ) -> Result<()> {
+        let a = tc.kernel.action(correlation_id)?;
+        if a.is_some_and(|a| a.cancel.is_some()) {
+            self.stop_launched(tc, correlation_id, pid).await;
+        }
+        Ok(())
+    }
+
+    /// Stop a job a stop or a cancel reached during its launch
+    /// (theseus-36to), through the one stop (`terminate_all`): its wrapper
+    /// is asked to stop its tree, and its cancel walks to a verdict. A
+    /// cancel step on an action the stop already settled writes nothing, so
+    /// the `job.stopped_at_launch` row is what says the job was stopped.
     async fn stop_launched(&self, tc: &TurnCtx<'_>, correlation_id: &str, pid: u32) {
         let ended = self
             .terminate_all(tc.kernel, tc.store, &[correlation_id.to_string()], false)
@@ -1341,13 +1405,13 @@ impl ToolRuntime {
         if let Some(c) = completion {
             self.sandbox.launched(&detail, c.started_at_ms);
         }
+        // A value a one-run grant gave this job is in nothing kept of it (issue 64).
+        let lent = self.loaned(store, &a.correlation_id);
         let Tail {
             text: out,
             total,
             unread,
-        } = read_result_file(self.raw_output(a).as_deref());
-        // A value a one-run grant gave this job is not kept in its result (issue 64).
-        let out = self.broker.scrub_once(&a.correlation_id, out);
+        } = lent.ended(self.raw_output(a).as_deref(), MAX_RESULT_READ as u64);
         // Nor a sudo job's password (lane D), by the action's own tool: the job
         // tools deliver a job's result under `proc.run`'s name.
         let out = self.sudo.scrubbed(&a.tool, out);
@@ -1503,12 +1567,17 @@ impl ToolRuntime {
         );
         // Where its output is, kept whole should the cap cut it (theseus-v73m);
         // never a sudo job's, whose raw output is not scrubbed (lane D).
+        // A job's that was lent a key is kept as it was read, clean of it, never as the file is.
         let kept = (!out.is_empty() && a.tool != crate::sudo::TOOL).then(|| super::kept::Source {
-            raw: self.raw_output(a),
+            raw: self.raw_output(a).filter(|_| !lent.any()),
             unread,
             from_end: out.len(),
             after: 0,
         });
+        let header = match lent {
+            super::loaned::Loaned::Known(_) => lent.clean(header),
+            _ => header,
+        };
         let raw = if out.is_empty() && detail.get("spawn_error").is_some() {
             header
         } else if out.is_empty() {
@@ -1518,6 +1587,7 @@ impl ToolRuntime {
         };
         let duration_ms = detail.get("duration_ms").and_then(Value::as_u64);
         let mut meta = json!({"exit_code": exit, "detail": detail});
+        lent.clean_value(&mut meta["detail"]);
         // Theseus's own line naming the typed acts (issue 98), named beside the text so no reader takes it for output.
         let typed_line = self.call_groups.take_hint(&a.correlation_id);
         if let Some(line) = &typed_line {
@@ -1644,6 +1714,26 @@ fn still_running(name: &str, waited: Duration, timeout_secs: u64) -> String {
          job_stop it; its result also arrives by itself when it ends.",
         waited.as_secs()
     )
+}
+
+impl ToolRuntime {
+    /// Where the job `plan` describes would run, and on what PATH, as the gate reads both.
+    pub(crate) fn runs_at<'a>(
+        &'a self,
+        plan: &'a theseus_tools::Plan,
+        input: &'a Value,
+    ) -> (&'a Path, Option<&'a str>) {
+        let cwd = plan
+            .resources
+            .iter()
+            .find(|r| r.access == theseus_tools::Access::Exec)
+            .map_or(self.ctx.cwd.as_path(), |r| r.path.as_path());
+        let path = input
+            .pointer("/env/PATH")
+            .and_then(Value::as_str)
+            .or_else(|| self.proc_path());
+        (cwd, path)
+    }
 }
 
 #[cfg(test)]

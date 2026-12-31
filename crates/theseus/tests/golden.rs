@@ -2054,7 +2054,22 @@ fn ledger_prints_rows_and_the_total() {
         "ledger_json",
         &run(
             &["--json", "ledger", "-k", "turn.started", "-s", S],
-            vec![step("ledger.tail", rows)],
+            vec![step("ledger.tail", rows.clone())],
+        ),
+    );
+    // A call's row, on the second page back.
+    let mut first = rows;
+    first["older"] = json!(2040);
+    let call = json!({"total": 2048, "rows": [
+        {"position": 2038, "at_unix_ms": 1_759_300_000_100u64, "kind": "tool.notified",
+         "session_id": S, "turn_id": T, "data": {"correlation_id": "act_1", "tool": "proc.sudo"}},
+        {"position": 2039, "at_unix_ms": 1_759_300_000_101u64, "kind": "tool.notified",
+         "session_id": S, "turn_id": T, "data": {"correlation_id": "act_2", "tool": "proc.sudo"}}]});
+    golden(
+        "ledger_call",
+        &run(
+            &["--json", "ledger", "-k", "tool.notified", "--call", "act_1"],
+            vec![step("ledger.tail", first), step("ledger.tail", call)],
         ),
     );
 }

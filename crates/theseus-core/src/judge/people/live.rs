@@ -35,6 +35,8 @@ pub const MARK_PREFIX: &str = "judge.people.";
 pub struct Point {
     pub(super) deciding: Mutex<HashSet<String>>,
     pub(super) house: super::house::Kept,
+    /// Held by the one session that spends on the day's people money (`money.rs`).
+    pub(super) money: tokio::sync::Mutex<()>,
 }
 
 impl JudgeService {

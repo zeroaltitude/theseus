@@ -783,10 +783,11 @@ impl Core {
             return (room, Some(("paused".into(), p.words())));
         }
         if let Some(b) = self.runner.self_budget.view() {
-            if b.day_spent_usd >= b.day_line_usd {
+            let stop = self.runner.self_budget.day_stop_usd();
+            if b.day_spent_usd >= stop {
                 let why = format!(
-                    "the self budget's day line is reached: ${:.2} of ${:.2} today",
-                    b.day_spent_usd, b.day_line_usd
+                    "the self budget's day is at its stop: ${:.2} of ${:.2} today",
+                    b.day_spent_usd, stop
                 );
                 return (room, Some(("budget".into(), why)));
             }
