@@ -187,6 +187,7 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
 - **Every branch that changes behaviour gets an independent review**: a different session from the author's, on a
   **different model** (by default another provider's). The reviewer reads only: it writes no code and runs nothing
   that changes the tree, except the mechanical fixes below.
+- **A build that changes consent, permissions or safety gets one review by Opus** (about $2), whichever model built it.
 - **The impact rule** (the owner's, in force since 2026-11-14). A finding is **BLOCKING** only if it is one of these:
   - wrong behaviour a person would meet, or lost data;
   - a safety hole: the sandbox, trust, approvals, the keel, or a secret or a person's name in public;
