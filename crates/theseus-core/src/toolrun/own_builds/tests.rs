@@ -565,39 +565,55 @@ fn a_program_that_cannot_be_looked_into_holds_it_unless_listed() {
     has(&m.unused(), "4 listed programs");
 }
 
-/// The daemon user's own programs that cannot be read: its service manager, which holds a capability the daemon has
-/// not, and the listed names inside a job, whose user namespace maps that one user to itself.
+/// The daemon user's units: its manager's, and one of a job of Theseus's own.
+fn my_units(m: &Machine) -> (&'static str, &'static str) {
+    let home = format!("/user.slice/user-{0}.slice/user@{0}.service", m.host.me);
+    (
+        format!("{home}/init.scope").leak(),
+        format!("{home}/app.slice/theseusd.service/jobs/act_1").leak(),
+    )
+}
+
+/// The daemon user's own `systemd --user`, which holds a capability the daemon has not.
+fn manager(m: &Machine) -> P {
+    P {
+        open: false,
+        comm: "systemd",
+        caps: "0000000800000000",
+        cgroup: my_units(m).0,
+        ..m.p(9)
+    }
+}
+
+/// A key agent inside a job of Theseus's own, whose user namespace maps its one user to itself.
+fn agent(m: &Machine) -> P {
+    P {
+        open: false,
+        comm: "gpg-agent",
+        cgroup: my_units(m).1,
+        uid_map: format!("{0} {0} 1\n", m.host.me).leak(),
+        ..m.p(9)
+    }
+}
+
+/// The daemon user's own programs that cannot be read: its service manager, and a listed name inside a job.
 #[test]
 fn the_daemon_users_own_manager_and_its_jobs_agents_are_passed_over() {
     let m = Machine::new();
-    let me = m.host.me;
-    let hidden = |p: P| P { open: false, ..p };
-    let home: &str = format!("/user.slice/user-{me}.slice/user@{me}.service").leak();
-    let init: &str = format!("{home}/init.scope").leak();
-    let job: &str = format!("{home}/app.slice/theseusd.service/jobs/act_1").leak();
-    let own: &str = format!("{me} {me} 1\n").leak();
-    let wake = "0000000800000000";
-    let manager = |m: &Machine| {
-        hidden(P {
-            comm: "systemd",
-            caps: wake,
-            cgroup: init,
-            ..m.p(9)
-        })
-    };
-    let agent = |m: &Machine| {
-        hidden(P {
-            comm: "gpg-agent",
-            cgroup: job,
-            uid_map: own,
-            ..m.p(9)
-        })
-    };
     for p in [manager(&m), agent(&m)] {
         m.runs(p);
         has(&m.unused(), "2 listed programs");
         std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
     }
+}
+
+/// Only those two shapes pass: each other unit, capability, namespace, name and command line holds.
+#[test]
+fn what_only_looks_like_the_daemon_users_own_program_holds() {
+    let m = Machine::new();
+    let me = m.host.me;
+    let (_, job) = my_units(&m);
+    let own = agent(&m).uid_map;
     for (what, p) in [
         (
             "a manager's name in a job",
