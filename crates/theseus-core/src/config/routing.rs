@@ -4,7 +4,7 @@
 //! for the verdict, the exchanges a `short` context carries, the cache's one
 //! hysteresis (`cold_switch_tokens`), the owner's corrections and a task's
 //! checkpoint triggers. It acts only while `[judge]` is on, and
-//! `[judge.packs."route.v24"] rung = "off"` asks and routes nothing. Every key has a default, so a sparse note holds only what
+//! `[judge.packs."route.v25"] rung = "off"` asks and routes nothing. Every key has a default, so a sparse note holds only what
 //! differs.
 //!
 //! The keys of the routing that Jev's choice replaced (a table of profiles per

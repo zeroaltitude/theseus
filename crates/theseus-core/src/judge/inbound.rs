@@ -78,7 +78,8 @@ pub fn classify_reads(j: &theseus_judge::Judgment) -> bool {
 pub const OFFER_QUESTION: &str = "offer_task";
 /// ROUTE (25e), at `inbound`, in a request of its own beside the batch:
 /// live.
-/// The acting route pack: `route.v24` (issue 149: route.v23 with the frontier models, `sonnet` and `opus` on the 5.6
+/// The acting route pack: `route.v25` (build 322: route.v24 with a build Sonnet's however much it touches, design and
+/// judgement Opus's, and Fable for where Opus failed; route.v24, issue 149: route.v23 with the frontier models, `sonnet` and `opus` on the 5.6
 /// models and a rarely picked `astra` on GPT-6.3 Astra; route.v23, issue 132: route.v22 with a third answer to `tools`, `reads`, a reply whose tools
 /// only read, `tool_allow`; route.v22, issue 131, part 3: route.v21 with the trivial and quick turns given to
 /// `gpt_oss` alone; route.v21, part 2: route.v20 with the reply's shape asked beside the model, `tools` and `history`,
@@ -89,7 +90,7 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// issue 115: the work in focus; route.v15, issue 101, part 2, the owner's 2026-12-11 10:29: the work of this
 /// conversation, `here`, first, and other places, `everywhere`, as background), with route.v14's options, bars
 /// and rules. route.v14 (the owner, 2026-12-02 15:43), where Jev chooses
-/// the model directly (`effort.v3`, `work.v1` and `split.v1` are asked beside it), live
+/// the model directly (`effort.v4`, `work.v1` and `split.v1` are asked beside it), live
 /// at once with its own rollback rules (the ladder's adoption row, `judge::ladder::adopt`).
 /// It is `route.v13` (no default model: cheap models for trivial work, Opus and Fable for
 /// the hard work their blocks name, a short reply judged by the work it continues, no
@@ -97,7 +98,7 @@ pub const OFFER_QUESTION: &str = "offer_task";
 /// effort, and a `parent` that says an unsure answer leans up to Sonnet
 /// (`routing::model::unsure_up`). `route.v14` and earlier are retired (`pack::RETIRED`),
 /// their judgments still read, and the ladder never runs them again.
-pub const ROUTE_PACK: &str = "route.v24";
+pub const ROUTE_PACK: &str = "route.v25";
 /// SPLIT (theseus-z9mze.5), at `inbound`, in the route lane: whether the work a
 /// message asks for divides by area. Its answer is the fan-out cue
 /// (`turn/route_step/fan_out_cue.rs`), whether or not the route is asked
@@ -105,9 +106,9 @@ pub const ROUTE_PACK: &str = "route.v24";
 pub const SPLIT_PACK: &str = "split.v1";
 /// EFFORT (theseus-h66v4.6), at `inbound`: how much thinking the reply needs. One of the three
 /// calls the owner named (model, effort, task type), asked in the same batch as the route pack
-/// once that pack asks `model` (`JudgeService::route_pack`), and never before. `effort.v3`
-/// (the owner, 2026-12-02): low for trivial work, high for ordinary, max for hard.
-pub const EFFORT_PACK: &str = "effort.v3";
+/// once that pack asks `model` (`JudgeService::route_pack`), and never before. `effort.v4`
+/// (the owner, 2026-12-31): low for trivial work, medium for ordinary, high for hard, max for the few cases it names.
+pub const EFFORT_PACK: &str = "effort.v4";
 /// WORK (theseus-h66v4.6), at `inbound`: what kind of task the message asks for. Asked as
 /// [`EFFORT_PACK`] is; its label is what the injection tier and the coding hint read.
 pub const WORK_PACK: &str = "work.v1";

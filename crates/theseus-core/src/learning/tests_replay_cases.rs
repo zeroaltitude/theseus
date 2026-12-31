@@ -78,10 +78,10 @@ async fn a_jev_that_answers_every_label_meets_the_bar() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
     let c = &r.core;
-    script(&jev, "route.v24", V10, "model", &nothing);
+    script(&jev, "route.v25", V10, "model", &nothing);
     let out: JudgeReplayResult = c.judge_replay(params(), "cli").await.unwrap();
     // No candidate was named: the file's own pack was asked.
-    assert_eq!(out.candidate, "route.v24");
+    assert_eq!(out.candidate, "route.v25");
     assert_eq!(
         (out.set.as_str(), out.judgments, out.called),
         ("cases", 79, 79)
@@ -136,17 +136,17 @@ async fn a_jev_that_answers_every_label_meets_the_bar() {
 }
 
 /// The other three packs of the family are each replayed over their own labels, by name: the
-/// model file's `effort` by `effort.v2`, and `work.v1` and `split.v1` over their own files,
+/// model file's `effort` by `effort.v4`, and `work.v1` and `split.v1` over their own files,
 /// each against a bar that is 80% of that file's own count, rounded up.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn effort_work_and_split_are_each_replayed_over_their_own_labels() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
-    script(&jev, "effort.v3", V10, "effort", &nothing);
+    script(&jev, "effort.v4", V10, "effort", &nothing);
     script(&jev, "work.v1", WORK, "work", &nothing);
     script(&jev, "split.v1", SPLIT, "split", &nothing);
     for (pack, text, q, n, need) in [
-        ("effort.v3", V10, "effort", 79, 64),
+        ("effort.v4", V10, "effort", 79, 64),
         ("work.v1", WORK, "work", 65, 52),
         ("split.v1", SPLIT, "split", 62, 50),
     ] {
@@ -170,7 +170,7 @@ async fn effort_work_and_split_are_each_replayed_over_their_own_labels() {
         // The two pins are the model file's: the effort run over it names them, work and split do not.
         assert_eq!(
             cases.held_elsewhere,
-            if pack == "effort.v3" { 2 } else { 0 },
+            if pack == "effort.v4" { 2 } else { 0 },
             "{pack}"
         );
     }
@@ -184,7 +184,7 @@ async fn a_wrong_must_case_is_shown_with_jevs_option_and_confidence_and_the_must
     let r = cases_rig(&jev);
     // W26 (CVE triage, `must`, Opus since route.v13) goes to Fable at 0.71, and W8 (`must`, Opus since
     // route.v13) to Sonnet; W27 (biology) is under the confirm bar.
-    script(&jev, "route.v24", V10, "model", &|id| match id {
+    script(&jev, "route.v25", V10, "model", &|id| match id {
         "W26" => Some(("fable", 0.71)),
         "W8" => Some(("sonnet", 0.9)),
         "W27" => Some(("sonnet", 0.55)),
@@ -218,7 +218,7 @@ async fn a_wrong_must_case_is_shown_with_jevs_option_and_confidence_and_the_must
 /// theseus-mir9c: the replay grades what routing decides. A pick under a
 /// question's `confirm` bar is that question's `no_match` (route.v10's `model`:
 /// `parent`, the model the turn is already on, since the owner's one word of
-/// 2026-11-07 16:46, theseus-ig13o; effort.v2's, as effort.v1's: `high`), the way the daemon's
+/// 2026-11-07 16:46, theseus-ig13o; effort.v4's: `medium`), the way the daemon's
 /// `sure` reads it; the raw picks are counted beside. The grade is the pack's
 /// own declared default, so the test reads that default off the pack and holds
 /// the graded answer equal to it, beside the literal each is today. No case in
@@ -229,7 +229,7 @@ async fn a_wrong_must_case_is_shown_with_jevs_option_and_confidence_and_the_must
 async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
-    script(&jev, "route.v24", V10, "model", &|id| match id {
+    script(&jev, "route.v25", V10, "model", &|id| match id {
         // W18 wants opus: a right opus under the bar runs `parent`, the model the
         // turn is already on, so it is a miss.
         "W18" => Some(("opus", 0.35)),
@@ -237,11 +237,11 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
         "L2" => Some(("haiku", 0.40)),
         _ => None,
     });
-    script(&jev, "effort.v3", V10, "effort", &|id| match id {
-        // L2 wants low: a right `low` under the bar is `high`.
+    script(&jev, "effort.v4", V10, "effort", &|id| match id {
+        // L2 wants low: a right `low` under the bar is `medium`.
         "L2" => Some(("low", 0.55)),
-        // L11 wants high: a `low` under the bar is `high`, which it wants.
-        "L11" => Some(("low", 0.55)),
+        // L3 wants medium: a `low` under the bar is `medium`, which it wants.
+        "L3" => Some(("low", 0.55)),
         _ => None,
     });
     let out = r.core.judge_replay(params(), "cli").await.unwrap();
@@ -267,7 +267,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
     );
     // The graded answer is the pack's declared default, not a value that merely agrees with it.
     assert_eq!(
-        declared("route.v24", "model").as_deref(),
+        declared("route.v25", "model").as_deref(),
         Some(w18.model.got.as_str())
     );
     assert!(!w18.model.agrees && w18.model.raw_agrees);
@@ -287,7 +287,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
     // The effort run, from the same file by the pack that asks it.
     let out = r
         .core
-        .judge_replay(params_for("effort.v3", V10), "cli")
+        .judge_replay(params_for("effort.v4", V10), "cli")
         .await
         .unwrap();
     let cases = out.cases.unwrap();
@@ -299,32 +299,32 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
             l2.effort.got.as_str(),
             l2.effort.sub_confirm
         ),
-        ("low", "high", true)
+        ("low", "medium", true)
     );
     assert_eq!(
-        declared("effort.v3", "effort").as_deref(),
+        declared("effort.v4", "effort").as_deref(),
         Some(l2.effort.got.as_str())
     );
-    // effort.v2's levels are two rungs apart (low, high, max), so a miss between two of them is never close.
-    assert!(!l2.effort.agrees && !l2.effort.close && l2.effort.raw_agrees);
-    let l11 = get("L11");
+    // `medium` is one rung from `low`, so the miss is a close one.
+    assert!(!l2.effort.agrees && l2.effort.close && l2.effort.raw_agrees);
+    let l3 = get("L3");
     assert_eq!(
         (
-            l11.effort.raw.as_str(),
-            l11.effort.got.as_str(),
-            l11.effort.sub_confirm
+            l3.effort.raw.as_str(),
+            l3.effort.got.as_str(),
+            l3.effort.sub_confirm
         ),
-        ("low", "high", true)
+        ("low", "medium", true)
     );
-    assert!(l11.effort.agrees && !l11.effort.raw_agrees && !l11.effort.raw_close);
-    // effort loses one (L2, exact and close alike); the raw picks lose L11's; two answers fell under
+    assert!(l3.effort.agrees && !l3.effort.raw_agrees && l3.effort.raw_close);
+    // effort loses one (L2, close all the same); the raw picks lose L3's; two answers fell under
     // the bar.
     assert_eq!(
         (cases.effort_exact, cases.effort_close, cases.under_effort),
-        (78, 78, 2)
+        (78, 79, 2)
     );
-    // L2's raw `low` is right and L11's is two rungs off: the raw counts lose L11 alone (of 79).
-    assert_eq!((cases.raw_effort_exact, cases.raw_effort_close), (78, 78));
+    // L2's raw `low` is right and L3's is one rung off: the raw counts lose L3 alone, and only exactly (of 79).
+    assert_eq!((cases.raw_effort_exact, cases.raw_effort_close), (78, 79));
     assert_eq!(cases.asked, ["effort"]);
     assert_eq!(cases.bar, Some(true));
 }
@@ -335,7 +335,7 @@ async fn a_pick_under_the_confirm_bar_is_graded_as_its_questions_no_match() {
 /// at 0.33, as route.v12 answered it) stays on Sonnet, its label, so the must is met.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_replay_stays_where_decide_stays() {
-    let (set, _) = set_of("route.v24", V10);
+    let (set, _) = set_of("route.v25", V10);
     let not_sonnet: Vec<(&str, Option<&str>)> = (set.cases.iter())
         .map(|c| (c.id.as_str(), super::replay_cases::stays(c)))
         .filter(|(_, s)| *s != Some("sonnet"))
@@ -360,7 +360,7 @@ async fn the_replay_stays_where_decide_stays() {
     );
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
-    script(&jev, "route.v24", V10, "model", &|id| match id {
+    script(&jev, "route.v25", V10, "model", &|id| match id {
         "W15" => Some(("sonnet", 0.33)),
         _ => None,
     });
@@ -425,7 +425,7 @@ async fn the_refusals_send_nothing() {
         .await
         .unwrap_err()
         .to_string();
-    assert!(e.contains("wired") || e.contains("route.v24"), "{e}");
+    assert!(e.contains("wired") || e.contains("route.v25"), "{e}");
     // A broken file is refused with the loader's words.
     let e = c
         .judge_replay(
@@ -464,12 +464,12 @@ async fn an_embedded_pack_is_replayed_by_its_cases_and_counted() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
     let c = &r.core;
-    script(&jev, "route.v24", V10, "model", &nothing);
+    script(&jev, "route.v25", V10, "model", &nothing);
     let out = c.judge_replay(params(), "cli").await.unwrap();
     // The positive counts, not only an Ok: a run that graded nothing is no pass.
     assert_eq!(
         (out.candidate.as_str(), out.judgments, out.called),
-        ("route.v24", 79, 79)
+        ("route.v25", 79, 79)
     );
     let cases = out.cases.expect("a cases replay's numbers");
     assert_eq!((cases.cases.len(), cases.answered), (79, 79));
@@ -521,9 +521,9 @@ async fn a_text_that_takes_an_embedded_versions_name_is_refused_with_cases_wired
     let c = &r.core;
     let (_, embedded) = theseus_judge::pack::EMBEDDED
         .iter()
-        .find(|(n, _)| *n == "route.v24")
-        .expect("route.v24 is embedded");
-    let posing = format!("{embedded}\n# an edited text under route.v24's name\n");
+        .find(|(n, _)| *n == "route.v25")
+        .expect("route.v25 is embedded");
+    let posing = format!("{embedded}\n# an edited text under route.v25's name\n");
     let e = c
         .judge_replay(
             JudgeReplayParams {
@@ -536,7 +536,7 @@ async fn a_text_that_takes_an_embedded_versions_name_is_refused_with_cases_wired
         .unwrap_err()
         .to_string();
     assert!(
-        e.contains("route.v24") && e.contains("under another text"),
+        e.contains("route.v25") && e.contains("under another text"),
         "{e}"
     );
     assert!(jev.seen().is_empty(), "a refused run sent a call");
@@ -554,11 +554,11 @@ async fn the_embedded_text_as_a_pack_file_is_replayed_by_its_cases() {
     let jev = FakeJev::start().unwrap();
     let r = cases_rig(&jev);
     let c = &r.core;
-    script(&jev, "route.v24", V10, "model", &nothing);
+    script(&jev, "route.v25", V10, "model", &nothing);
     let (_, embedded) = theseus_judge::pack::EMBEDDED
         .iter()
-        .find(|(n, _)| *n == "route.v24")
-        .expect("route.v24 is embedded");
+        .find(|(n, _)| *n == "route.v25")
+        .expect("route.v25 is embedded");
     let out = c
         .judge_replay(
             JudgeReplayParams {

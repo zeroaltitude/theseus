@@ -127,7 +127,7 @@ thinking_display = "summarized"
 max_loops = 40
 refusal_fallbacks = true
 
-# The profiles that run the models Jev chooses among (route.v24): Haiku 5.5, Sonnet 5.6,
+# The profiles that run the models Jev chooses among (route.v25): Haiku 5.5, Sonnet 5.6,
 # Opus 5.6 and Fable 5.2, and GPT-6.3 Astra (below, once its key is added; rarely chosen).
 # DeepSeek Flash's, below, is a pin while no route pack offers it. Sonnet 5.5 and Opus 5.5
 # stay in the model list for a pin under another profile name.
@@ -176,7 +176,7 @@ model = "glm-5.3"
 max_loops = 40
 
 # DeepSeek, a China-origin model: a route pack's `deepseek_flash` option runs on the profile that
-# names its model (route.v24 offers none, so it is a pin until one does). Add its key first (the
+# names its model (route.v25 offers none, so it is a pin until one does). Add its key first (the
 # deepseek_api_key under the secrets table), then un-comment this block. It thinks without being
 # asked and takes three effort levels: low, high and max.
 # [profiles.dsflash]
@@ -203,7 +203,7 @@ max_loops = 40
 # model = "kimi-k3.1-pro"
 # effort = "max"
 
-# GPT-6.3 Astra on OpenAI: route.v24's `astra` option, rarely chosen: a hard problem where a second lab's view is
+# GPT-6.3 Astra on OpenAI: route.v25's `astra` option, rarely chosen: a hard problem where a second lab's view is
 # wanted, or one that Fable, or Opus and then Fable, has already failed. $8 in and $40 out per million tokens, more
 # above 272,000 tokens in. Add the key first (the commented openai_api_key under the secrets table), then un-comment this
 # block and the openai provider. With no such profile, a pick of `astra` stays where it was.
@@ -212,7 +212,7 @@ max_loops = 40
 # model = "gpt-6.3-astra"
 # thinking_display = "summarized"
 
-# gpt-oss-120b on Cerebras: route.v24's `gpt_oss` option, for quick replies that need no tool, no picture and
+# gpt-oss-120b on Cerebras: route.v25's `gpt_oss` option, for quick replies that need no tool, no picture and
 # no judgement, where the fastest answer matters. $0.35 in and $0.75 out per million tokens, a cache hit
 # priced as input (none is published); its window and per-minute limits are the plan's (the provider's
 # `plan` below). Add the key first (the commented cerebras_api_key under the secrets table), then
@@ -357,7 +357,7 @@ origin = "cn"                           # where this host's models come from, as
 # (the commented openai_api_key below), un-comment these, then add a [profiles.<name>] naming this provider
 # and a model on it. GPT-6.3 Astra and GPT-6.2 Sol and Astra (gpt-6.3-astra, gpt-6.2-sol, gpt-6.2-astra) have
 # built-in catalog rows; for any other model add a [catalog.<model>] row (window and prices, as the example
-# named some-new-model shows). GPT-6.3 Astra is the router's `astra` choice (route.v24), rarely picked, on the
+# named some-new-model shows). GPT-6.3 Astra is the router's `astra` choice (route.v25), rarely picked, on the
 # profile that names it (the commented astra profile above); every other model on it is a pin and a subagent's
 # model, never the router's. Nothing here is called until a profile names a model on it.
 # [providers.openai]
@@ -1915,7 +1915,7 @@ max_errors = 40                         # the most the writer reads, newest firs
 margin = 0.02                           # at the minimum sample, precision and recall each up by this on every deciding question
 
 # ---------------------------------------------------------------- routing
-# Jev chooses the model (route.v24, theseus-h66v4). While [judge] is on, the route pack asks at
+# Jev chooses the model (route.v25, theseus-h66v4). While [judge] is on, the route pack asks at
 # each message you send which model it needs and the effort its reply needs, from one
 # table of the models on offer (price, origin, thinking, what each is for and not for), and the
 # turn runs on the configured profile that runs the model Jev picked: its provider's key settled,
@@ -1926,10 +1926,10 @@ margin = 0.02                           # at the minimum sample, precision and r
 # whole working context, whichever model answers it. A turn whose profile,
 # provider or model you chose (`theseus ask -P/-p/-m`, `theseus profile use`, the cockpit's
 # picker) is yours: a pin, never routed. No place caps it and no count of moves limits it.
-# In the same request the pack asks the effort the reply needs (low, medium, high, xhigh,
-# max, or default for the model's own), and the turn's model runs at it when its catalog row
-# takes effort. Under the question's confirm bar, on a pinned turn, and for a late
-# verdict, the profile's own (or the model's default) effort stands.
+# Beside it Jev is asked the effort the reply needs (effort.v4: low, medium, high, max),
+# and the turn's model runs at it when its catalog row takes effort. An answer under the
+# question's confirm bar runs medium. On a pinned turn, and for a late verdict, the
+# profile's own (or the model's default) effort stands.
 # The keys the old routing read (a table of profiles per class, switch_confidence, effort_bounds,
 # high_effort_confidence, effort_confidence, effort_floor_confidence, dear_tier_max_tokens,
 # trivial_context_turns, task_checkpoints max_switches, and [tools.defer] admit_ceiling_small)

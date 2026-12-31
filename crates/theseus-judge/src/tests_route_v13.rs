@@ -126,16 +126,48 @@ fn effort_v2_has_three_levels_and_high_is_the_usual() {
     }
 }
 
-/// The cases' VERSION 6: W8 and W26 are Opus at max by the owner's word; W11 and W14 stay on Sonnet, there
-/// being no Flash; every effort is one of effort.v2's levels; the 13 `must` cases are the same 13.
+/// effort.v4 (build 322): effort.v3 with `medium` between `low` and `high`, the usual effort and an unsure answer's;
+/// `high` says what makes code and what makes design hard, and `max` is the few cases it names.
 #[test]
-fn the_cases_are_on_route_v13s_options_and_effort_v2s_levels() {
+fn effort_v4_has_four_levels_and_medium_is_the_usual() {
+    let p = by_name("effort.v4").unwrap();
+    let old = crate::pack::retired("effort.v3").expect("its file kept");
+    let (q, oq) = (
+        p.question("effort").unwrap(),
+        old.question("effort").unwrap(),
+    );
+    let ids: Vec<&str> = q.options.iter().map(|o| o.id.as_str()).collect();
+    assert_eq!(ids, ["low", "medium", "high", "max"]);
+    assert_eq!(oq.no_match.as_deref(), Some("high"));
+    assert_eq!(q.no_match.as_deref(), Some("medium"));
+    assert_eq!(q.thresholds, oq.thresholds);
+    assert_eq!(p.builder, old.builder);
+    assert!(q
+        .instructions
+        .contains("Medium is the effort for ordinary work"));
+    let means = |id: &str| {
+        let o = q.options.iter().find(|o| o.id == id).unwrap();
+        o.means.clone().unwrap()
+    };
+    assert!(means("medium").contains("most code") && means("medium").contains("most design"));
+    assert!(
+        means("high").contains("Code is hard when")
+            && means("high").contains("Design is hard when")
+    );
+    assert!(means("max").contains("several rounds of review"));
+}
+
+/// The cases' VERSION 6: W8 and W26 are Opus by the owner's word, at `high` since VERSION 17 (a first try at hard
+/// work; `max` is for where high was not enough); W11 and W14 stay on Sonnet, there being no Flash; every effort is
+/// one of effort.v4's levels; the 13 `must` cases are the same 13.
+#[test]
+fn the_cases_are_on_route_v13s_options_and_effort_v4s_levels() {
     let s = CaseSet::parse(V10, &v13()).unwrap();
     let case = |id: &str| s.cases.iter().find(|c| c.id == id).unwrap();
     for id in ["W8", "W26"] {
         assert_eq!(
             (case(id).want.model.as_str(), case(id).want.effort.as_str()),
-            ("opus", "max"),
+            ("opus", "high"),
             "{id}"
         );
     }
@@ -145,7 +177,7 @@ fn the_cases_are_on_route_v13s_options_and_effort_v2s_levels() {
     assert!(s
         .cases
         .iter()
-        .all(|c| ["low", "high", "max"].contains(&c.want.effort.as_str())));
+        .all(|c| ["low", "medium", "high", "max"].contains(&c.want.effort.as_str())));
     let must: Vec<&str> = s
         .cases
         .iter()
@@ -192,7 +224,7 @@ fn state(pack: &str, i: &InboundInput) -> serde_json::Value {
 fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_turn() {
     let mut f = facts();
     let plain = route_input("yes please", "discord_dm", f.clone());
-    for pack in ["route.v24", "effort.v3"] {
+    for pack in ["route.v25", "effort.v4"] {
         let v = state(pack, &plain);
         assert!(v.get("objective").is_none(), "{pack}: {v}");
     }
@@ -204,7 +236,7 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         failed: true,
     }));
     let task = route_input("try it again", "task", f);
-    for pack in ["route.v24", "effort.v3"] {
+    for pack in ["route.v25", "effort.v4"] {
         let v = state(pack, &task);
         assert_eq!(
             v["objective"], "Rename `cn_profiles` across the crate",
@@ -222,7 +254,7 @@ fn the_route_and_effort_states_carry_the_objective_and_the_route_the_previous_tu
         goal: "Land the fix for the join queue.\nThen the docs.".into(),
         turns: Vec::new(),
     }));
-    for pack in ["route.v24", "effort.v3"] {
+    for pack in ["route.v25", "effort.v4"] {
         assert_eq!(
             state(pack, &thread)["objective"],
             "Land the fix for the join queue.",

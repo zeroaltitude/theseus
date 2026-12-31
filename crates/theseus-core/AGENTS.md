@@ -1765,7 +1765,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     about a task with no `task.route.<session>` mark, on every turn of its life): the read counts every live task with no
     mark and a `last_target`, on whatever turn, running or asleep, in `task_pins`, told apart by who made it from what
     the code writes: `task.start` alone writes a `task.started_by_owner` row (kind `task-start`, the owner's: it also
-    writes the mark exactly when no profile was named); `task.create`, a check, a draft's reviewer and a routine's run
+    writes the mark exactly when no profile was named, as `task.create` does); a `task.create` on a named profile, a check, a draft's reviewer and a routine's run
     write `last_target` from the model they were given and neither (`task-fixed`, Theseus's). A retry copies `last_target`
     and writes neither, so it inherits `task-start` through its `task.retried` row (`failed_session`) when the task it
     retries is the owner's and unmarked, down a chain; the retry of a task the brief chose the model of (marked) stays
@@ -1881,12 +1881,12 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     **The effort** (route.v10, theseus-h66v4, row 6 theseus-kn9or deleted the bounds, the high-effort gate, the routed
     profile's floor, `effort_fixed`'s clamp, the confidence bars and the `floored`, `gated`, `held_high*` and
     `applied_unsure` reasons; `[routing] high_effort_confidence`, `effort_bounds`, `effort_confidence` and
-    `effort_floor_confidence` load, warn once and do nothing): `effort.v3` is asked in the same inbound batch as the
+    `effort_floor_confidence` load, warn once and do nothing): `effort.v4` is asked in the same inbound batch as the
     model (theseus-h66v4.6) and its answer is laid over the route verdict by `inbound::verdict_of`;
     `routing/effort.rs::decide_open` decides, purely: Jev's level, when its answer reached the question's
     confirm bar, is the effort, whatever the level (`applied`); an answer under the bar is **that pack's own
-    `no_match`, `high`, for every model** (reason word `no_match`; `effort::NO_MATCH`, held equal to the pack's by a
-    test), never the model's own default effort, which differs for Haiku, Opus and Flash — `effort.v3` has no
+    `no_match`, `medium`, for every model** (reason word `no_match`; `effort::NO_MATCH`, held equal to the pack's by a
+    test), never the model's own default effort, which differs for Haiku, Opus and Flash — `effort.v4` has no
     `default` option and the `model_default` reason word is gone (theseus-h66v4.6.1); only for a model whose catalog
     row takes effort, else the answer is recorded and the request carries none (`no_effort`); a pin or a
     late (carried) verdict leave the profile's own.

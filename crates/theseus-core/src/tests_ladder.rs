@@ -605,7 +605,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
     type Event = fn(String) -> CanaryEvent;
     let cases: [(&str, usize, Event, &str); 4] = [
         (
-            "route.v24",
+            "route.v25",
             5,
             |day| CanaryEvent::Pinned { day },
             "pins_per_day",
@@ -850,10 +850,10 @@ async fn a_canary_judgment_says_so() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_live_packs_are_adopted_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
-    let live = ["route.v24", "rerank.v1", SECURITY_PACK];
+    let live = ["route.v25", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v24" => "decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)",
+        "route.v25" => "decision of 2026-12-31 08:56 (build 322): a build is Sonnet's however long its order is or however much it touches, design and judgement are Opus's, and Fable is for where Opus failed or the person asks; route.v24's words are otherwise kept; measured before landing on the labelled cases and on 118 orders it was not tuned on (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)",
         SECURITY_PACK => WHY_SECURITY_V6,
         _ => "decision of 2026-10-04",
     }

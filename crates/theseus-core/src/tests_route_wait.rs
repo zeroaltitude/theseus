@@ -87,8 +87,8 @@ async fn route_asks_alone_beside_the_batch_and_each_judgment_is_recorded_once() 
         by_pack,
         BTreeMap::from([
             ("classify.v6".to_string(), 1),
-            ("effort.v3".to_string(), 1),
-            ("route.v24".to_string(), 1),
+            ("effort.v4".to_string(), 1),
+            ("route.v25".to_string(), 1),
             ("split.v1".to_string(), 1),
             ("work.v1".to_string(), 1)
         ]),
@@ -98,7 +98,7 @@ async fn route_asks_alone_beside_the_batch_and_each_judgment_is_recorded_once() 
     assert_eq!(seen.len(), 5, "route, effort, work, split and the batch");
     let route_req = seen
         .iter()
-        .find(|s| asked(&s.body).contains("route.v24/model"))
+        .find(|s| asked(&s.body).contains("route.v25/model"))
         .unwrap();
     // route.v14's one question here, the model, in its one request (theseus-qe3v; the effort and
     // the context are not its any more, and `personal` went with issue 46), and since route.v21 the reply's shape
@@ -106,11 +106,11 @@ async fn route_asks_alone_beside_the_batch_and_each_judgment_is_recorded_once() 
     assert_eq!(
         asked(&route_req.body),
         BTreeSet::from([
-            "route.v24/history".to_string(),
-            "route.v24/model".to_string(),
-            "route.v24/tools".to_string()
+            "route.v25/history".to_string(),
+            "route.v25/model".to_string(),
+            "route.v25/tools".to_string()
         ]),
-        "route.v24's three questions, one request"
+        "route.v25's three questions, one request"
     );
     // Every request's judgments: one call each, the call's own pack and question counts, and the
     // request's own billed usage and price.
@@ -185,7 +185,7 @@ async fn the_verdict_reaches_the_turn_before_the_batch_answers() {
     assert!(
         kinds(&r.core.store, "judge.call")
             .iter()
-            .all(|j| j.data["pack"] == "route.v24"),
+            .all(|j| j.data["pack"] == "route.v25"),
         "the batch had not answered"
     );
 }

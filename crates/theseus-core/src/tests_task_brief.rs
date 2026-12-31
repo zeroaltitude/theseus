@@ -176,3 +176,73 @@ async fn a_task_started_with_a_profile_runs_on_it() {
     assert_eq!(rec.last_target.unwrap().profile, "opus");
     assert_eq!(jev.connections(), 0, "a pinned task asks nothing");
 }
+
+/// A task a model starts is told, not asked.
+fn told(c: &mut crate::Config) {
+    c.policy.enforcement = crate::policy::Posture::Notify;
+}
+
+/// A conversation on GLM whose model starts a task with `call`: the started task's session, once its first turn ended.
+async fn started_by_a_model(r: &Rig, mut call: serde_json::Value) -> SessionRecord {
+    call["arrangement"] = crate::tests_tasks::arranged();
+    r.zai.when_tool(
+        "task_create",
+        crate::provider::Scripted::tools("Starting it.", &[("t_task", "task_create", call)]),
+    );
+    crate::tests_route::turn(&r.core, None, crate::tests_tasks::ASK, Some("glm")).await;
+    let task = || {
+        (r.core.kernel.executions().unwrap().into_iter())
+            .find(|e| e.kind == theseus_protocol::SessionKind::Task)
+    };
+    assert!(
+        task().is_some(),
+        "no task: {:?}",
+        r.zai.requests().last().map(|q| q.messages.clone())
+    );
+    until_event("the task's first turn", || {
+        task().is_some_and(|t| t.state == ExecState::Complete)
+    })
+    .await;
+    session(&r.core, &task().unwrap().session_id)
+}
+
+/// A task Theseus starts himself, with no model named, is put to Jev as one the owner starts is: its first turn runs
+/// on the model and at the effort its brief needs, not on whatever its conversation runs on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_a_model_starts_runs_on_what_its_brief_needs() {
+    let jev = FakeJev::start().unwrap();
+    mode(&jev, "routine_coding", 0.95);
+    jev.script(
+        "effort",
+        theseus_judge::fake::Scripted::Choice {
+            option: "medium".into(),
+            confidence: 0.95,
+        },
+    );
+    let r = rig_from(Some(&jev), "fable", told);
+    let task = started_by_a_model(&r, serde_json::json!({"brief": BRIEF})).await;
+    assert_eq!(task.last_target.as_ref().unwrap().profile, "sonnet");
+    assert!(crate::turn::brief_step::marked(
+        &r.core.store,
+        &task.session_id
+    ));
+    let row = (decided(&r.core.store).into_iter())
+        .find(|d| d["reason"] == "verdict")
+        .expect("Jev was asked about the brief");
+    assert_eq!(row["effort_ran"], "medium", "{row}");
+}
+
+/// A model named in the call is the task's, and nothing is asked about its brief.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_a_model_starts_on_a_named_profile_keeps_it() {
+    let jev = FakeJev::start().unwrap();
+    mode(&jev, "routine_coding", 0.95);
+    let r = rig_from(Some(&jev), "fable", told);
+    let call = serde_json::json!({"brief": BRIEF, "profile": "opus"});
+    let task = started_by_a_model(&r, call).await;
+    assert_eq!(task.last_target.as_ref().unwrap().profile, "opus");
+    assert!(!crate::turn::brief_step::marked(
+        &r.core.store,
+        &task.session_id
+    ));
+}

@@ -832,6 +832,11 @@ pub fn create<'a>(
                 &rec,
             )?];
             records.push(brief.record()?);
+            // Started with no model named: Jev is asked about its brief on its first turn, and again when it stalls,
+            // as about a task the owner starts himself. A check, and a task on a named profile, keep theirs.
+            if own_model.is_none() && on.is_none() && check.is_none() {
+                records.push(crate::turn::brief_step::mark(&task.session_id)?);
+            }
             if let Some(o) = &on {
                 records.push(crate::profile_tool::run::marker(
                     &task.session_id,

@@ -413,7 +413,7 @@ fn the_models_options_and_the_daemons_table_are_one_list() {
     // The acting pack: rows of the table in its order (route.v14 offers no Flash, which stays the
     // operator's pin), then the one option that is not a model; `model::offered` is those rows, the
     // candidates the switch's price weighs.
-    let acting = theseus_judge::pack::by_name("route.v24").expect("route.v24");
+    let acting = theseus_judge::pack::by_name("route.v25").expect("route.v25");
     assert_eq!(model::unknown_options(&acting), Vec::<String>::new());
     let mut want: Vec<String> = model::offered(&acting)
         .iter()
@@ -545,7 +545,7 @@ fn the_packs_fable_description_names_the_model_the_option_runs_at_its_catalog_pr
         .expect("a Fable id")
         .replace('-', ".");
     let want = format!(
-        "Fable {version} (Anthropic, US), the most capable: ${} in, ${} out, ${:.2} a cache read per million.",
+        "Fable {version} (Anthropic, US): ${} in, ${} out, ${:.2} a cache read per million",
         e.input_per_mtok, e.output_per_mtok, e.cache_read_per_mtok
     );
     assert!(means.starts_with(&want), "{means}\n   wants {want}");

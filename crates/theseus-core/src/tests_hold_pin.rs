@@ -679,7 +679,7 @@ async fn a_hold_after_a_routed_turn_is_no_ladder_event_where_a_pin_is() {
 fn route_seen(id: &str, session: &str, at_ms: u64) -> crate::learning::Seen {
     use crate::tests_learning::{choice, judgment};
     let answers = vec![choice("model", "opus", 0.95, &["haiku", "sonnet", "opus"])];
-    let mut j = judgment(id, "route.v24", answers, json!({"session": session}), 300);
+    let mut j = judgment(id, "route.v25", answers, json!({"session": session}), 300);
     j.mode = theseus_judge::Mode::Live;
     crate::learning::Seen {
         position: at_ms,

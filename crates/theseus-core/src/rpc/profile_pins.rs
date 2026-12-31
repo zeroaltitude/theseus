@@ -13,8 +13,9 @@
 //!   turn it is on and whether it runs or sleeps; a task that has ended is not in it. `profile.pins` counts
 //!   them in `task_pins`, beside the holds and never inside them, told apart by who made them, which the
 //!   code decides: `task.start` is the only path that writes a `task.started_by_owner` row, and it writes
-//!   the mark exactly when no profile was named (`task.create`, a check, a draft's reviewer, a routine's run
-//!   and a retry write `last_target` from the model they were given and never the mark, and no such row).
+//!   the mark exactly when no profile was named, as `task.create` does since build 322 (a `task.create` on a
+//!   named profile, a check, a draft's reviewer, a routine's run and a retry write `last_target` from the model
+//!   they were given and never the mark, and no such row).
 //!   `task-start` is the owner's (the row is on record, or the task is a retry of one: a retry copies the
 //!   model and writes no row), `task-fixed` is Theseus's (no such row, and every row read well), and
 //!   `task-unknown` is a task the ledger could not say, because it could not be read or a row that bears on
