@@ -36,7 +36,7 @@ pub(super) fn rig(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig
     rig_with(FakeProvider::scripted(script), tweak)
 }
 
-fn rig_with(fake: FakeProvider, tweak: impl FnOnce(&mut Config)) -> Rig {
+pub(super) fn rig_with(fake: FakeProvider, tweak: impl FnOnce(&mut Config)) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::example();
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
@@ -537,7 +537,7 @@ async fn the_days_spend_carries_across_runs() {
     assert!(st.total_usd > 0.0);
     let spent = st.day_usd;
     // The line is now just what was spent: nothing more fits.
-    st.day_usd = r.core.cfg.card.day_usd;
+    st.day_usd = r.core.cfg.card.day_usd * 10.0;
     r.core.store.put_meta(state::STATE_KEY, &st).unwrap();
     import(
         &r.core,

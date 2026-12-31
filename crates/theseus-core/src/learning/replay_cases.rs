@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context as _};
 use serde_json::json;
-use theseus_judge::price::{micros_to_usd, usd_to_micros};
+use theseus_judge::price::micros_to_usd;
 use theseus_judge::route_cases::{self, CaseSet, Check, Graded};
 use theseus_judge::{Judgment, Outcome};
 use theseus_protocol::judge_runs::{
@@ -225,24 +225,10 @@ impl Core {
             })
             .collect();
         let built = self.runner.judge.jev()?;
-        let mut caller = Caller::new(rt, built, usd_to_micros(self.cfg.judge.replay_limit_usd))
-            .with_ceiling(&self.runner);
+        let mut caller = Caller::new(rt, built, &id).with_ceiling(&self.runner);
         let estimate = caller.estimate(asks.iter());
-        if estimate > caller.limit {
-            self.outbox.notify_estimate_refused(
-                "replay",
-                micros_to_usd(caller.limit),
-                micros_to_usd(estimate),
-            );
-            bail!(
-                "the replay of {} over {} cases would reserve {}, past [judge] replay_limit_usd \
-                 ({}); nothing was sent",
-                pack.name(),
-                set.cases.len(),
-                crate::narrative::dollars(estimate),
-                crate::narrative::dollars(caller.limit)
-            );
-        }
+        let what = format!("replay of {} over {} cases", pack.name(), set.cases.len());
+        self.replay_fits("replay", &what, &caller, estimate)?;
         let mut judgments: Vec<Judgment> = Vec::new();
         for a in asks {
             match caller.ask(a) {
@@ -280,7 +266,7 @@ impl Core {
                 .count() as u32,
             left_out,
             estimate_usd: micros_to_usd(estimate),
-            limit_usd: micros_to_usd(caller.limit),
+            limit_usd: micros_to_usd(caller.line),
             cost_usd: micros_to_usd(caller.spent),
             cases: Some(report(&pack, &graded)),
             ..JudgeReplayResult::default()

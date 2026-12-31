@@ -134,7 +134,7 @@ pub(crate) fn span(nodes: &[(u64, Node)]) -> (usize, Option<&str>) {
 
 /// The hold on the nine tools at `[content_based_security] outside`: at `ask`, each tool's own;
 /// at `notify`, none, and the owner is told ([`tell`]). `vault.use`'s
-/// run form has its own hold at both (`vault_use::once::ask_first`). Any other tool's plan is
+/// run form is told by its own note at both (`vault_use::once`). Any other tool's plan is
 /// returned as it came.
 pub(crate) fn ask_or_tell(
     rt: &ToolRuntime,
@@ -150,9 +150,10 @@ pub(crate) fn ask_or_tell(
     if !QUIET.contains(&name) {
         return plan;
     }
-    // `vault.use`'s run form takes no card, so it asks first at both settings (issue 64).
+    // `vault.use`'s run form only reads the vault: never asked for outside text or the flag, and
+    // its own note says it (the owner, 2026-12-30). It asks in a turn that is not his doing.
     if name == super::vault_use::USE && super::vault_use::once::is_run(input) {
-        return super::vault_use::once::ask_first(tc, plan);
+        return super::vault_use::once::ask_unless_his(tc, plan);
     }
     match rt.outside_mode() {
         OutsideMode::Ask => {
@@ -295,6 +296,29 @@ pub(crate) fn tell(holds: &Holds, tc: &TurnCtx<'_>, name: &str) {
         &note_text(tc.session_id, &sources, call_words(name)),
         name,
     );
+}
+
+/// One note to the owner alone that a call may not go on without, written in a frame of its own
+/// before this returns, with `row` in the same frame. `closed` is its line where notes fold. It goes
+/// to his direct messages and nowhere else.
+pub(crate) fn tell_owner_now(
+    tc: &TurnCtx<'_>,
+    text: &str,
+    closed: &str,
+    row: theseus_store::NewRecord,
+) -> Result<(), String> {
+    let (post, mut records) = tc
+        .outbox
+        .stage_to_operator(
+            Some(tc.session_id),
+            json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false,
+                   crate::outbox::CLOSED_KEY: closed, crate::outbox::DM_ALONE_KEY: true}),
+        )
+        .map_err(|e| format!("{e:#}"))?;
+    records.push(row);
+    tc.store.append(&records).map_err(|e| format!("{e:#}"))?;
+    tc.posts.lock().unwrap().push(post);
+    Ok(())
 }
 
 /// One note to the owner alone, riding the turn's next frame; never a node of the session. A note

@@ -1871,15 +1871,15 @@ impl Lane {
         to
     }
 
-    /// Where a Jev notice goes: the owner's DM, the one approvals go to,
-    /// and nowhere else. It never falls back to the session's place, which
+    /// Where a Jev notice goes, and a post that says so (`outbox::DM_ALONE_KEY`):
+    /// the owner's DM, the one approvals go to, and nowhere else. It never falls back to the session's place, which
     /// may be shared: with no such DM it is refused, saying why.
     async fn owner_dm(&mut self) -> Result<(u64, String), SendErr> {
         self.shared.open_dm_channels().await?;
         match self.shared.approval_dm(None) {
             Some((user, dm)) => Ok((self.shared.dm_channel(user).await?, dm)),
             None => Err(SendErr::refused(
-                "no DM with the owner takes approvals, and a Jev notice goes nowhere else",
+                "no DM with the owner takes approvals, and this notice goes nowhere else",
             )),
         }
     }
@@ -1929,6 +1929,9 @@ impl Lane {
     /// notice is refused with the reason, as one with no place is. Returns
     /// the channel and its label.
     async fn operator_channel(&mut self, body: &Value) -> Result<(u64, String), SendErr> {
+        if body[theseus_core::outbox::DM_ALONE_KEY] == true {
+            return self.owner_dm().await;
+        }
         self.shared.open_dm_channels().await?;
         if let Some((user, dm)) = self.shared.approval_dm(None) {
             return Ok((self.shared.dm_channel(user).await?, dm));

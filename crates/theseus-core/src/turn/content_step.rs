@@ -67,9 +67,8 @@ impl TurnRunner {
     /// Called from `finish`. A turn that fails before it queues none: its written replies read "not judged then".
     ///
     /// **On by default; the owner may turn it off** (`[content_based_security] judge_replies`). A reply's ask is
-    /// paid from the same judge day as an input's (whose judgment feeds the injection label), and replies stop
-    /// at `REPLY_SHARE_PERCENT` of the day's settled spend; they never make an input wait (their own worker, an
-    /// ordinary permit). Off, no reply is offered at all, and each reads "not judged then".
+    /// paid from the same judge day as an input's (whose judgment feeds the injection label), and stops where that
+    /// does, never before; replies never make an input wait (their own worker, an ordinary permit). Off, no reply is offered at all, and each reads "not judged then".
     ///
     /// Only the model's words are items: an assistant node no provider call wrote (no `correlation_id`: the
     /// personal step's fixed held reply) is the harness's own text, and is not asked about.

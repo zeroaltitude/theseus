@@ -14,6 +14,8 @@
 
 use serde_json::json;
 
+use theseus_kernel::Micros;
+
 use crate::outbox::Outbox;
 use crate::owner_note::Kind;
 
@@ -291,6 +293,165 @@ impl Rule {
             .iter()
             .find(|r| r.rule == self)
             .expect("every rule is in RULES")
+    }
+}
+
+/// Where a money line stops work: `times` it (`[kernel] spend_limit_hard_multiple`). Before that the owner is only told
+/// ([`Outbox::notify_over`]). 0 never stops; a line of 0 is the work off.
+pub fn stops_at(line: Micros, times: u64) -> Micros {
+    match (line, times) {
+        (0, _) => 0,
+        (_, 0) => u64::MAX,
+        _ => line.saturating_mul(times),
+    }
+}
+
+/// A line passed, and the work goes on.
+pub struct Over<'a> {
+    /// What passed it, in the owner's words: "today's self-improvement".
+    pub what: &'a str,
+    /// What it is told once for, with the multiple: a day, a branch.
+    pub scope: &'a str,
+    /// The setting that is the line.
+    pub key: &'a str,
+    pub line: Micros,
+    /// What is spent or set aside under it.
+    pub spent: Micros,
+    /// Where it stops ([`stops_at`]); `u64::MAX` never.
+    pub stop: Micros,
+}
+
+/// The words for a line at `multiple` of itself, when `was` is the highest multiple told before.
+pub fn over_text(o: &Over<'_>, was: u64, multiple: u64) -> String {
+    use crate::owner_note::{detailed, money, note};
+    let usd = |m: Micros| money(theseus_kernel::micros_to_usd(m));
+    let at = match multiple {
+        1 => "has reached".to_string(),
+        n => format!("is at {n} times"),
+    };
+    let (goes, then) = match o.stop {
+        u64::MAX => (", and goes on", "Nothing stops it by itself.".to_string()),
+        s if o.spent < s => (", and goes on", format!("It stops at {}.", usd(s))),
+        _ => ("", "That is where it stops: nothing more fits.".to_string()),
+    };
+    let said = note(
+        Kind::Fyi,
+        &format!("{} {at} its {} line{goes}", o.what, usd(o.line)),
+        &format!(
+            "{} is spent or set aside.{}",
+            usd(o.spent),
+            span(was, multiple)
+        ),
+        &then,
+    );
+    detailed(&said, &[&format!("`{}`", o.key)])
+}
+
+/// Said beside a multiple when others were passed with it since the last word: one notice stands for them all.
+pub(crate) fn span(was: u64, multiple: u64) -> String {
+    match multiple > was + 1 {
+        true => format!(
+            " This is one word for {} to {multiple} times the line.",
+            was + 1
+        ),
+        false => String::new(),
+    }
+}
+
+/// What the owner was told of one setting's line, a META record written in the frame of the post: a restart repeats nothing, and
+/// a post that was not written is not marked.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct LineTold {
+    /// The day it is for. Another day's says nothing of this one.
+    scope: String,
+    line: Micros,
+    multiple: u64,
+    /// The stop he was told of; 0 none.
+    stopped: Micros,
+}
+
+/// The META key of what was told of the line `key`.
+fn told_key(key: &str) -> String {
+    format!("line.told.{key}")
+}
+
+impl Outbox {
+    /// Tell the owner a line was passed: once at the line and once at each further multiple of it. Nothing under it.
+    pub fn notify_over(&self, o: Over<'_>) -> bool {
+        let multiple = o.spent.checked_div(o.line).unwrap_or(0);
+        self.tell_line(&o, |told| {
+            let text =
+                (multiple > told.multiple).then(|| over_text(&o, told.multiple, multiple))?;
+            told.multiple = multiple;
+            Some(text)
+        })
+    }
+
+    /// Tell the owner that the work under a day's line has stopped: its next step, `need`, would pass the stop. Once a day.
+    pub fn notify_line_stopped(&self, o: Over<'_>, need: Micros) -> bool {
+        use crate::owner_note::{could_cost, detailed, money, note};
+        let usd = theseus_kernel::micros_to_usd;
+        self.tell_line(&o, |told| {
+            if told.stopped == o.stop {
+                return None;
+            }
+            told.stopped = o.stop;
+            let said = note(
+                Kind::Fyi,
+                &format!("{} has stopped", o.what),
+                &format!(
+                    "{} is spent or set aside, and it stops at {}; the next step {}.",
+                    money(usd(o.spent)),
+                    money(usd(o.stop)),
+                    could_cost(usd(need))
+                ),
+                "It goes on tomorrow by itself.",
+            );
+            Some(detailed(&said, &[&format!("`{}`", o.key)]))
+        })
+    }
+
+    /// Post what `say` makes of what was told of the line today, with the mark `say` leaves, in one frame.
+    fn tell_line(&self, o: &Over<'_>, say: impl FnOnce(&mut LineTold) -> Option<String>) -> bool {
+        let written = theseus_store::blocking(|| -> anyhow::Result<bool> {
+            let _one = self.lines_told();
+            let key = told_key(o.key);
+            let held: Option<LineTold> = self.told_record(&key)?;
+            let mut told = held
+                .filter(|t| t.scope == o.scope && t.line == o.line)
+                .unwrap_or_else(|| LineTold {
+                    scope: o.scope.to_string(),
+                    line: o.line,
+                    ..LineTold::default()
+                });
+            let Some(text) = say(&mut told) else {
+                return Ok(false);
+            };
+            let (a, mut frame) = self.stage_line(text)?;
+            frame.push(theseus_store::NewRecord::json(
+                theseus_store::kinds::META,
+                Some(&key),
+                &told,
+            )?);
+            self.told_frame(&frame)?;
+            self.posted(&a);
+            Ok(true)
+        });
+        written.unwrap_or_else(|e| {
+            tracing::warn!(key = o.key, error = %format!("{e:#}"), "a line's notice was not written");
+            false
+        })
+    }
+
+    /// A line's post, staged for the caller's frame, so a mark that says it was told rides the post's own append;
+    /// `Outbox::posted` once the frame is written.
+    pub fn stage_line(
+        &self,
+        text: String,
+    ) -> anyhow::Result<(theseus_kernel::Action, Vec<theseus_store::NewRecord>)> {
+        let body =
+            json!({"kind": "spend_ceiling", "text": text, crate::outbox::ANNOUNCE_KEY: true});
+        self.stage_to_operator(None, body)
     }
 }
 
@@ -748,6 +909,56 @@ mod tests {
         // A site nested in an impl, a closure and a macro is still found.
         let nested = "impl X { fn f(&self) { let g = || { m!(self.o.notify_rule(None, Notice { rule: Rule::D6 })) }; } }";
         assert_eq!(routed_by(nested), BTreeSet::from(["D6".to_string()]));
+    }
+
+    /// A day's line is told once at each multiple across a restart, a post that was not written is told by the next, and the
+    /// stop is told once; another day begins afresh.
+    #[test]
+    fn a_lines_notices_outlive_a_restart() {
+        let r = crate::tests_day_ceiling::rig(vec![], |_| {});
+        let start = || Outbox::new(r.core.store.clone(), r.core.kernel.clone());
+        let over = |scope: &'static str, spent| Over {
+            what: "Today's writing of Theseus's own notes",
+            scope,
+            key: "[initiative] day_usd",
+            line: 1_000_000,
+            spent,
+            stop: 5_000_000,
+        };
+        let o = start();
+        r.core.store.fail_plain_frame(|_| true);
+        assert!(!o.notify_over(over("d1", 1_200_000)), "not written");
+        assert!(o.notify_over(over("d1", 1_300_000)), "so not told");
+        assert!(!o.notify_over(over("d1", 1_900_000)));
+        let o = start();
+        assert!(
+            !o.notify_over(over("d1", 1_950_000)),
+            "a restart repeats nothing"
+        );
+        assert!(o.notify_over(over("d1", 4_000_000)));
+        assert!(o.notify_line_stopped(over("d1", 4_900_000), 200_000));
+        assert!(!start().notify_line_stopped(over("d1", 4_900_000), 200_000));
+        assert!(start().notify_over(over("d2", 1_000_000)), "a new day");
+        let said: Vec<String> = (r
+            .core
+            .outbox
+            .open_for(crate::outbox::OPERATOR_TARGET)
+            .iter())
+        .map(|a| {
+            crate::outbox::body_of(a)["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+        let has = |w: &str| said.iter().any(|t| t.contains(w));
+        assert!(
+            has("is at 4 times its $1.00 line, and goes on"),
+            "{said:#?}"
+        );
+        assert!(has("2 to 4 times the line"), "{said:#?}");
+        assert!(has("It stops at $5.00."), "{said:#?}");
+        assert!(has("notes has stopped"), "{said:#?}");
     }
 
     /// Money that is only held is not said to be spent, and a tool that used exactly what it may did not cost more than that.

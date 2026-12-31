@@ -238,9 +238,11 @@ impl Core {
 
     /// The card is done (or not): the nightly run stops (or resumes).
     pub(crate) async fn card_set_done(&self, done: bool) -> Result<()> {
-        let mut st = theseus_store::blocking(|| State::read(&self.store))?;
-        st.done = done;
-        self.people_write(&[st.record()?]).await
+        self.card_state(|st| {
+            st.done = done;
+            Ok((Some(Vec::new()), ()))
+        })
+        .await
     }
 
     /// Open proposals past their expiry become "Not this" (by `expiry`), each

@@ -197,6 +197,18 @@ impl Kernel {
         correlation_id: &str,
         new: NewWake,
     ) -> Result<WakeSet> {
+        self.set_wake_with(guard, correlation_id, new, vec![])
+    }
+
+    /// `set_wake_as` with the caller's own records in the one frame that sets it: none is written for a
+    /// call that set its wake before.
+    pub fn set_wake_with(
+        &self,
+        guard: &TurnGuard,
+        correlation_id: &str,
+        new: NewWake,
+        extra: Vec<NewRecord>,
+    ) -> Result<WakeSet> {
         self.require_accepting()?;
         let id = wake_id(correlation_id);
         let _w = self.lock(&[&guard.execution_id]);
@@ -212,24 +224,13 @@ impl Kernel {
             });
         }
         crate::kernel::require_turn(&e)?;
-        self.insert_wake(&mut e, id, new, correlation_id)
+        self.insert_wake_with(&mut e, id, new, correlation_id, extra)
     }
 
     /// The one place a wake is added: its caps and floor, its row, and the
-    /// frame, with the execution `e` locked by the caller (`set_wake_as` for
+    /// frame, with the execution `e` locked by the caller (`set_wake_with` for
     /// the model's, `create_wake` for the owner's).
-    pub(crate) fn insert_wake(
-        &self,
-        e: &mut Execution,
-        id: String,
-        new: NewWake,
-        by: &str,
-    ) -> Result<WakeSet> {
-        self.insert_wake_with(e, id, new, by, vec![])
-    }
-
-    /// `insert_wake` with the caller's own records in the same frame (a
-    /// routine's record, `routines.rs`).
+    /// The caller's own records ride in it (a routine's record, `routines.rs`; what made a wake).
     pub(crate) fn insert_wake_with(
         &self,
         e: &mut Execution,

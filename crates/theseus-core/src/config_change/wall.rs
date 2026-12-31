@@ -91,6 +91,60 @@ fn refusal_with(tc: &TurnCtx<'_>, others: impl FnOnce() -> bool) -> Option<&'sta
     })
 }
 
+/// Who may have Theseus read its vault for one run (the owner, 2026-12-30): the wall, but a task
+/// that his own private conversation started may too, at any depth. `waiting` is the inputs of
+/// another participant that are not in the record yet, for the look at the spawn.
+pub(crate) fn read_refusal(
+    rt: &crate::toolrun::ToolRuntime,
+    tc: &TurnCtx<'_>,
+    waiting: usize,
+) -> Option<&'static str> {
+    let why = refusal_with(tc, || waiting > 0 || tc.others_turn())?;
+    let his = why == NOT_A_TASK
+        && waiting == 0
+        && !tc.others_turn()
+        && crate::turn::OPERATOR == principal_of(tc, tc.execution_id)
+        && started_by_him(rt, tc);
+    (!his).then_some(why)
+}
+
+fn principal_of(tc: &TurnCtx<'_>, execution: &str) -> String {
+    let e = tc.kernel.execution(execution).ok().flatten();
+    e.map(|e| e.authority.principal).unwrap_or_default()
+}
+
+/// Whether the owner's own conversation started the task `tc` runs in, through any tasks between:
+/// each parent's execution is his and no parent is a routine, and this turn is shown to be his doing,
+/// followed back through the call that opened each task (`TurnCtx::owners_doing`), not judged by who
+/// wrote last. What the record does not show is no.
+fn started_by_him(rt: &crate::toolrun::ToolRuntime, tc: &TurnCtx<'_>) -> bool {
+    use crate::session::SessionRecord;
+    /// More than a task may be deep.
+    const DEEPEST: usize = 32;
+    let Ok(routines) = rt.routines.load(tc.store) else {
+        return false;
+    };
+    let session = |id: &str| tc.store.get_session::<SessionRecord>(id).ok().flatten();
+    let Some(mut child) = session(tc.session_id) else {
+        return false;
+    };
+    for _ in 0..DEEPEST {
+        let Some(of) = child.task.take() else {
+            return tc.owners_doing();
+        };
+        let Some(parent) = session(&of.parent_session) else {
+            return false;
+        };
+        if routines.contains_key(&of.parent_session)
+            || principal_of(tc, &of.parent_execution) != crate::turn::OPERATOR
+        {
+            return false;
+        }
+        child = parent;
+    }
+    false
+}
+
 /// [`refusal`], in the words of another tool that keeps the same wall
 /// (`config.history`, `config.undo`): its own name, and "is about" where the
 /// proposal's words say "changes".

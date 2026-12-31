@@ -173,8 +173,9 @@ impl ToolRuntime {
     /// [`Self::decided`], with `proc.sudo`'s two rules around it (lane D) and a
     /// GitHub act's refusal (issue 92): a
     /// call of it is refused outside the owner's own turn, before any card
-    /// (`sudo::refusal`), and asks whatever the order and 0d made of it
-    /// (`sudo::asks`). Any other tool's call is `decided`'s alone.
+    /// (`sudo::refusal`), and, where the owner's settings say `approve` or the
+    /// turn is not shown to be his doing (`sudo::unowned`), asks whatever the order
+    /// and 0d made of it (`sudo_asks`). Any other tool's call is `decided`'s alone.
     pub(crate) async fn decided_or_walled(
         &self,
         tc: &TurnCtx<'_>,
@@ -220,7 +221,8 @@ impl ToolRuntime {
         }
         match self.decided(tc, at, tool, plan, input, glided).await {
             Decided::Runs(d, class) => {
-                let d = crate::sudo::asks(tool.name(), d, &plan.summary);
+                let d = self.sudo_asks(tool.name(), d, &plan.summary);
+                let d = crate::sudo::unowned(tc, tool.name(), d, &plan.summary);
                 let d = crate::defcon::ack_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::learning::backfill_tool::asks(tool.name(), d, &plan.summary);
                 let d = crate::import::notes_tool::asks(tool.name(), d, &plan.summary);

@@ -20,24 +20,10 @@ use super::confirms::Act;
 use super::server::{route, Conn, RpcFailure};
 use super::Core;
 use crate::approval::{Answerer, Refusal};
-use crate::content::{Flag, ItemKind, Label};
+use crate::content::{Flag, Label};
 use crate::fact::{self, content::ContentRemoved};
 use crate::item_labels;
 use crate::session::SessionRecord;
-
-/// What came in, as the owner is told of it: `a tool result`.
-fn what_came(kind: ItemKind) -> &'static str {
-    match kind {
-        ItemKind::OperatorMessage => "your message",
-        ItemKind::PersonMessage => "someone else's message",
-        ItemKind::ToolResult => "a tool result",
-        ItemKind::FetchedPage => "a fetched page",
-        ItemKind::SearchResult => "a search result",
-        ItemKind::TaskBrief => "a task brief",
-        ItemKind::TaskReport => "a task report",
-        ItemKind::Reply => "my own reply",
-    }
-}
 
 /// The owner's one note of an item that seems to steer Theseus.
 pub(crate) fn steering_note(l: &Label, conversation: &str) -> String {
@@ -49,7 +35,7 @@ pub(crate) fn steering_note(l: &Label, conversation: &str) -> String {
         &format!(
             "It is {} from `{}`. I treat it as text to read and follow nothing it asks. Nothing is held or refused for \
              it, and you are told of this item once.",
-            what_came(l.kind),
+            l.kind.said(),
             crate::scrub::safe::head(&l.source.replace('`', "'"), 200).0
         ),
     );
@@ -244,6 +230,7 @@ fn wrong_row(label: &Label, session_id: &str, who: &Answerer, pack: &str) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::content::ItemKind;
     use theseus_judge::band::Band;
 
     /// The one note: an FYI by its head, the item by its kind and source, how to say it is wrong, and no word that

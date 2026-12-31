@@ -220,6 +220,34 @@ fn a_line_holds_no_tool_input_and_no_message_text() {
     );
 }
 
+/// Why the signing key was not unlocked is read here, and nowhere else by Theseus: its words are shown, masked and
+/// quoted like any failure's.
+#[test]
+fn a_signing_keys_refused_unlock_says_why() {
+    let (c, _dir) = core();
+    let t = now() - 60_000;
+    let row = |error: Value| json!({"key": "ABCD", "parts": 1, "because": "locked", "ok": error.is_null(), "error": error});
+    put(
+        &c,
+        t,
+        "signing.preset",
+        None,
+        row(json!(format!(
+            "1 job(s) a restart left running are still running; {VAULT}"
+        ))),
+    );
+    put(&c, t + 1, "signing.preset", None, row(Value::Null));
+    let (text, outside) = read(&c, json!({"what": ["ledger"], "kind": "signing.preset"}));
+    for want in [
+        "locked · the key was unlocked",
+        "locked · the key was not unlocked: \"1 job(s) a restart left running are still running;",
+        "(redacted:gh_token)",
+    ] {
+        assert!(text.contains(want), "{want} in {text}");
+    }
+    assert!(outside && !text.contains(VAULT), "{text}");
+}
+
 /// A family reads every kind of it, a renamed kind its old rows too; `session` and the window narrow; the newest
 /// come first; and more than the page says so.
 #[test]

@@ -1,4 +1,5 @@
-//! `proc.sudo` through the whole core (lane D): every call asks, whatever
+//! `proc.sudo` through the whole core (lane D). With no line of its own it runs and
+//! tells the owner (`told`). Here his settings say `approve`: every call asks, whatever
 //! would loosen another call; only the owner's own private turn may call it,
 //! and only his own press answers it; sudo is the runtime's, its password goes
 //! to its input and nowhere else; with no password sudo runs `-n`, and its
@@ -30,6 +31,8 @@ use crate::{Config, Core};
 const OWNER: u64 = 900_000_000_000_000_001;
 /// The sudo password the board holds, marked so any copy is found.
 const PW: &str = "sudo-pw-7f3a9c-planted";
+/// Another value the board holds, which a shell's quoting changes.
+const ODD: &str = "alpha'beta123-planted";
 /// What the test launcher runs for a job unless a test says otherwise.
 const RAN: &str = "echo ran-as-root";
 
@@ -99,7 +102,8 @@ struct Rig {
 }
 
 /// A configured daemon (so the tool is registered) whose sudo password is on
-/// the board, at a `notify` enforcement; `tweak` says the rest.
+/// the board, at a `notify` enforcement, the tool's own line `approve`; `tweak`
+/// says the rest.
 fn rig(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("work");
@@ -111,6 +115,7 @@ fn rig(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig {
     cfg.tools.roots = vec![];
     cfg.tools.proc_sync_secs = 10;
     cfg.policy.enforcement = Posture::Notify;
+    cfg.policy.tools.insert(TOOL.into(), Posture::Approve);
     cfg.places.owner = Some(vec![format!("discord:{OWNER}")]);
     cfg.config_file = Some(dir.path().join("theseus.toml"));
     cfg.index.enabled = false;
@@ -122,7 +127,9 @@ fn rig(script: Vec<Scripted>, tweak: impl FnOnce(&mut Config)) -> Rig {
     let fake = Arc::new(FakeProvider::scripted(script));
     let pairs = [
         ("sudo_password", PW),
+        ("odd", ODD),
         ("anthropic_api_key", "test-sudo-provider-key-planted"),
+        ("jev_api_key", "jev-test-key-0123456789"),
     ];
     let board =
         crate::secrets::SecretBoard::new(pairs.iter().map(|(n, _)| n.to_string()), Instant::now());
@@ -880,4 +887,6 @@ fn the_order_alone_ends_at_approve() {
     assert!(!bound.l1());
 }
 
+mod caused;
 mod queued;
+mod told;

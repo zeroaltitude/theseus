@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use theseus_kernel::job::{spawn_detached, spawn_detached_fed, WrapperArgs};
 use theseus_kernel::{Accepted, Action, Completion, Outcome, Proposal, RetryClass, Spool};
 use theseus_protocol::{ConfirmRequest, GateRecord, GateResult, PolicyNotified};
-use theseus_tools::{Access, Backend, Plan, Registry, Retry, Tool, ToolCtx};
+use theseus_tools::{Backend, Plan, Registry, Retry, Tool, ToolCtx};
 
 use crate::broker::Broker;
 use crate::fact;
@@ -65,6 +65,7 @@ pub mod jobs_tools;
 mod kept;
 pub(crate) mod key_told;
 mod late;
+pub(crate) mod loaned;
 pub mod login_env;
 mod mcp_floor;
 pub(crate) mod mint_hint;
@@ -100,7 +101,7 @@ pub(crate) use mcp_floor::mcp_floor_of;
 pub(crate) use batch::Turned;
 pub use late::LateCall;
 pub(crate) use late::{announce_cancelled, not_run_results};
-pub use peek::{last_line, newest, peek, Newest, Peek};
+pub use peek::{Newest, Peek};
 pub use proposal::confirm_proposal;
 use result_node::{failure, not_run_answer, unanswered, Invalid, ResultNode};
 pub use turn_ctx::TurnCtx;
@@ -770,15 +771,7 @@ impl ToolRuntime {
         if terminal || tool == crate::sudo::TOOL {
             return d;
         }
-        let cwd = plan
-            .resources
-            .iter()
-            .find(|r| r.access == Access::Exec)
-            .map_or(self.ctx.cwd.as_path(), |r| r.path.as_path());
-        let path = input
-            .pointer("/env/PATH")
-            .and_then(Value::as_str)
-            .or_else(|| self.proc_path());
+        let (cwd, path) = self.runs_at(plan, input);
         let mut grants = self.broker.at_gate(tool, plan.argv.as_deref(), cwd, path);
         // A one-run grant of the call's session, whose earlier turns' grants have ended (issue 64).
         if let Some(session) = session {
@@ -1166,7 +1159,7 @@ impl ToolRuntime {
         g: Gated,
     ) -> Result<(CallOutcome, Vec<crate::judge::gate::Mark>)> {
         let a = self.plan_call(tc, assistant_node, call, tool.as_ref(), &g)?;
-        let notice = Self::notified(tc, call, tool.name(), &a.correlation_id, &g);
+        let notice = self.notified_unlent(tc, call, tool.as_ref(), &a.correlation_id, &g);
         if let Some(notice) = &notice {
             // Its row rode in the frame that planned the call.
             tc.rec().announce(&fact::tool::ToolNotified { notice });
@@ -1240,6 +1233,7 @@ impl ToolRuntime {
         // The turn's clients hear a notified call's score, and v3's live
         // notice on an open one.
         let told = notified || judge.notices_live(tc.session_id);
+        let gc = crate::sudo::told::judged(tc.scrubber, gc);
         judge.at_gate(gc, told.then(|| tc.sink.clone()))
     }
 
@@ -1254,7 +1248,7 @@ impl ToolRuntime {
         g: &Gated,
     ) -> Option<PolicyNotified> {
         let notice = g.decision.notify.clone()?;
-        Some(PolicyNotified {
+        let told = PolicyNotified {
             session_id: tc.session_id.into(),
             turn_id: tc.turn_id.into(),
             tool_use_id: call.id.clone(),
@@ -1268,7 +1262,8 @@ impl ToolRuntime {
             task: tc.task.is_some().then(|| crate::task::short(tc.session_id)),
             by: None,
             judgment: None,
-        })
+        };
+        Some(crate::sudo::told::masked(tc.scrubber, told))
     }
 
     /// The gate for one call (§3.17). The toollet's own typed parse names the
@@ -1341,8 +1336,7 @@ impl ToolRuntime {
         // 0d sits inside `decided`: the refusals, then `undo.v1`, then the
         // order, with the verdict read on both sides of it
         // (`toolrun/reversible.rs`). `proc.sudo` is the owner's own act
-        // (lane D): refused outside his own turn, before any card, and it
-        // asks whatever the order and 0d made of it (`decided_or_walled`).
+        // (lane D): refused outside his own turn, before 0d (`decided_or_walled`).
         let planned = match planned {
             Err(e) => Err(e),
             Ok(plan) => {
@@ -1618,7 +1612,7 @@ impl ToolRuntime {
         tc.kernel
             .plan_and_dispatch(tc.guard, &g.proposal, retry, deadline, 0, |a| {
                 let mut records = vec![node(a)?];
-                if let Some(p) = Self::notified(tc, call, tool.name(), &a.correlation_id, g) {
+                if let Some(p) = self.notified_unlent(tc, call, tool, &a.correlation_id, g) {
                     records.push(tc.rec().row(&fact::tool::ToolNotified { notice: &p })?);
                 }
                 Ok(records)
@@ -2075,6 +2069,7 @@ pub fn build_runtime(
             cfg: cfg.routines.clone(),
             floor_ms: cfg.kernel.min_repeat_minutes.max(1) * 60_000,
             max_ahead_ms: cfg.kernel.to_kernel_config().wakes.max_ahead_ms,
+            stop_times: crate::routine::stop_times(&cfg.kernel.to_kernel_config()),
         }));
         r.register(Arc::new(crate::watch_tool::WatchTool));
         r.register(Arc::new(crate::ask::OwnerAsk));

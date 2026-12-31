@@ -76,20 +76,14 @@ second proof, nothing written to the settings, no restart. The model makes two c
 1. **The program** is resolved when the form is called: a bare name on the daemon's PATH (absolute directories only), as a
    configured grant's is, or a path with a `/` in the turn's working directory, to its canonical file. What it does with the variable is the
    program's own. The grant is to that path, not to the file's contents: a file put at the same path before the
-   run takes it.
+   run takes it. A run by a bare name is launched as the very path it was matched to, never by a second search of the
+   PATH: if the kernel cannot start that file the run fails, and no other file of its name gets the key.
 2. **The variable** may not be one that steers how a program is found, loaded or started, or one Theseus keeps for itself:
-   `PATH`, a loader's (`LD_*`, `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`), and Theseus's own (`THESEUS*`). A key's own name (`VENDOR_TOKEN`, `API_KEY`) is what the form is for.
+   `PATH`, a loader's (`LD_*`, `DYLD_*`), a shell's start file (`BASH_ENV`, `ENV`), `GNUPGHOME`, and Theseus's own (`THESEUS*`). A key's own name (`VENDOR_TOKEN`, `API_KEY`) is what the form is for.
 3. **The item** is found, its reference built and read once, as for the card (steps 1 to 4 above); the value is kept for
    the run, not read twice.
-4. **An item Theseus itself runs on is not given** (`once::runs_on`): an item whose reference a `[secrets]` name Theseus
-   reads is read from (the main model, a provider, GitHub, Discord, the web search, the judge, the voice, Theseus's own MCP
-   server, Google, an AWS account, any other setting but a program's variable or an attached server's variable), in the
-   settings running or as written, or the settings note's; or whose value the board holds for Theseus now: such a name's,
-   or any value held at run time (a signed-in server's token, a value a call returned), but not a name only a program's
-   grant reads and not the run form's own holds. A configured name that ONLY a program's grant or an attached server's
-   environment reads is not a key Theseus runs on; every other value the board holds is. The answer says it goes by the
-   card form (`vault.use` with `name`), which asks the owner as before. The vault session's own token is deliberately not
-   compared.
+4. **Every item is given, a key Theseus itself runs on too** (the owner, 2026-12-30, below). The note says when it is one,
+   and what reads it (`service.rs`: by the `[secrets]` name it is read from, or by value). One rule older than this stands: the key Theseus contributes with is handed to nothing (issue 160).
 5. **A value shorter than the scrubber's floor** (8 characters) could be masked at no exit, and is not given.
 6. **The item is remembered, by name**, before the value can reach a program (`used.rs`; the META record `vault.used`: the
    vault, item, field and the reference the daemon built, never a value; one entry per item). **At every start, before
@@ -98,7 +92,7 @@ second proof, nothing written to the settings, no restart. The model makes two c
    the requests the model is sent, the Discord courier's and the push line's text, whatever record holds it (a read of a
    running job, an earlier step's output, a capped output's kept file, a result taken after a restart). It is the item's
    **current** value that is masked after a restart: a value the item held before it was changed in the vault is not
-   known to Theseus. The record keeps what the job wrote, as for every configured secret a program prints. An item unread
+   known to Theseus. A lent run's own output is cleaned before it is kept at all (step 8). An item unread
    at the bound, or whose read failed, is named in one warning, and the start goes on without waiting for it; it is tried
    again in the background (three more times a minute apart, then once five minutes later) and held the moment a try
    succeeds. A record of the items that cannot be read is not an empty list: the start holds nothing from it, and the run
@@ -108,14 +102,64 @@ second proof, nothing written to the settings, no restart. The model makes two c
    the call sets, never by a shell, an interpreter or a wrapper around it. A run that does not take it leaves it for the
    next. It ends when a run takes it; when its turn ends, unless a run of that program's file waits on the owner's answer
    (the continuation his answer begins may still take it); and when any later occasion begins in that session (a message,
-   a wake, a task's report, a job that ended), before any call that occasion resumes runs. A run in the background is not given it, and its `secret.withheld` row says
-   why. The gate holds the run at no looser a posture than notify, as a configured grant's.
-8. **What a completed run printed is also replaced by the scrubber's marker in its stored result** (`Broker::scrub_once`).
-9. **The owner is told** in one FYI note that the item was made ready for one run: the item, the field and the vault as the
-   vault listed them, the program's file name, the variable and the conversation's short id, never the model's words; that
-   nothing was written to the settings, and that Theseus remembers the items it has used, by name, to keep masking their
-   current values.
-   It has no Undo. The `secret.granted` row carries `once: true` and the vault, item and field by name.
+   a wake, a task's report, a job that ended), before any call that occasion resumes runs. **The turn that asks is noted
+   before the vault is read** (`Broker::once_ask`), and whatever ends its grants ends that too, under one lock: a vault that
+   answers after its turn is over makes nothing ready, and the call says so. A run in the background is not given it, and its `secret.withheld` row says
+   why.
+   **The last look is at the spawn itself** (`once::hand_over`), under the session's door that `proc.sudo`'s launch holds
+   (`toolrun/waits/inbound.rs`): the wall once more, with another participant's input counted from the moment it reaches the
+   daemon. A no takes the key back; the run goes on without it, and its row says why.
+8. **What the run printed is cleaned before any of it is stored or read** (`toolrun/loaned.rs`): its result, a batch's
+   earlier step, a running job's tail (`job.read`, `job.wait`, the work board's peek and last line) and a cut result's kept
+   file. The value is found as it is, in the encodings the exits know, as a shell writes it (`set -x`, `printf %q`,
+   `export -p`), and by each of its lines of 8 characters or more (`scrub/lent.rs`). A program that changes the value some
+   other way before it prints it is not caught, here or at the exits. A running job shows whole lines only, up to a key it
+   has begun to print, and is not followed live (`action.output` says so once). A cut result's kept file holds the last 4 MiB,
+   what the result was read from. The spool's own file is what the program wrote, 0600, and goes with the result.
+   A record by the run's id says it was lent a key (`loan.rs`, `vault.loan.<call>`: the variable, the reference, and two
+   bytes of a salted digest of the value), so a daemon that restarted while the job ran cleans its output with the item read
+   again, and **shows none of it when the item cannot be read or its value is another now**: the result then says how the run
+   ended and why its output is not there.
+9. **The owner is told, and a row is kept, before the key can be used.** One FYI note, with Theseus's reason in its own words,
+   the item, the field and the vault as the vault listed them, the program's file name, the variable, the conversation or task, and, when so, that
+   the conversation had read text from outside, and **each item in front of the model that the check says steers it**, by its
+   kind and where it came from, never its words (`vault_use/steering.rs`: `item_labels::context::standing_in`, so an item that
+   is no longer in the context, or whose label he cleared, is not named). With it, in one frame, a `vault.lent` row (`state: ready`). At the
+   spawn a second row (`state: handed`): the item, the program, its arguments, the variable, the reason and the run's
+   `correlation_id`. **A row that cannot be written gives no key.** A
+   write is answered before the disk has it, so the spawn waits until the second row is on disk (`Store::durable`), and with
+   it the note and the first row, which came before; **if that fails the program is not started.** How the run ended is the run's own row, `action.succeeded`,
+   `action.failed` or `action.outcome_unknown`, by that `correlation_id`; `secret.granted` is written as for any grant. No row
+   and no note holds the value, though the reason, an argument, the working directory or the program's own name repeats it:
+   each string is masked as it came, before it is folded, quoted or cut, in the notice of the call and the job's row too. The form's own
+   notice is written before the vault is read, so its reason and its program are left to the row `ready`. The
+   program runs with its arguments as they were given, and the call itself stays in the conversation's record as it was made.
+   The note goes to his DM and nowhere else (`outbox::DM_ALONE_KEY`): with no DM that takes approvals it is refused, not
+   posted in the conversation's channel. Written is not delivered: Discord may be away, and then the note waits in the outbox. Where
+   notes fold, its closed line says that a key was made ready, the item and the program (`outbox::CLOSED_KEY`). No Undo.
+
+### Reading is never asked for
+
+The owner, 2026-12-30: "theseus has been given an already operator trusted subset of 1password, a separate vault,
+specifically for its use. READING those keys is intrinsic, and always allowed, though I like the idea of an auditable
+notify. WRITING is not allowed, at least not to one of the two vaults configured in theseus."
+
+**What is loosened.** Before, the run form asked on a card after outside text, in a session with an `injection` label, and in any turn his own
+typing did not begin (a wake, a task's report, a job that ended), and it refused every key Theseus itself runs on. Now it does
+none of these where his own message led to the turn. It also refused every task; a task that his own turn led to may use it now.
+
+**What that lets happen.** A session steered by text it read can hand any key Theseus's account can see to any program it can run, with a notice and no yes. The program can keep or send a copy, which works until the key is changed at its vendor: "one run" bounds what
+Theseus hands over, not what the program does. That holds for the sudo password and the signing passphrase while they lie in
+that vault: `proc.sudo` tells him of each command and the signing door is as it was, but a program that has the sudo password
+can itself run a command as root where sudo takes a password, and is not told as one. Spending on a lent key is not in Theseus's budgets. What limits it is what
+Theseus's vault account can see, and the note and the rows. An item that must not be lent is moved to where that account cannot see it.
+
+**What is not loosened.** Using a secret in the settings (`name`) changes the settings, and keeps its card. `http.request` sends
+a key out, and keeps its asks and its refusal of keys Theseus runs on. The signing door and every outward act keep theirs.
+
+**The owner's own vault is never written.** `secrets/write.rs` refuses every write to it, by its name or its id
+(kept there as fingerprints, since the source is public), before any command runs, whatever its account is given. A keep in
+another vault keeps its card (`vault-keep.md`).
 
 A request the daemon itself makes carrying a key (no program) is not this form: it is `http.request` (issue 65,
 `key-request.md`), which reads, holds and masks the value as this form does and sends it in one HTTPS request.
@@ -128,21 +172,15 @@ message**, `[content_based_security] outside` decides (issue 54): at `"notify"`,
 goes on and the owner is told once in an FYI note; at `"ask"` it is asked at the gate before the daemon reads anything from
 the vault (`vault_use::ask_if_outside`), with Approve and Decline only. The tool is in `routine::grant::NEVER`. At either
 setting the use itself is then a card: nothing is written before the owner's yes, and it warns when an item in the
-request's context seems to steer. No label asks by itself (build 316): `item_labels::context::standing_in` lists the
-labelled items in front of the model, for a notice of a key's use to name.
+request's context seems to steer. No label asks by itself (build 316): the note of a key's use names the item instead.
 
-**The run form has no card of its own, so it asks first at both settings** (`once::ask_first`), with Approve and Decline
-only and before anything is read:
-- after outside text since the owner's own last message: a note the harness writes (its clock, its progress, a helper's
-  fixed note) does not end that window;
-- in a turn the owner's own typed input did not begin: the turn's submission must be judged his own (`Core::owner_input`:
-  the owner, in a private place, not a job's or a prompt's), carry no agent's identity (`EventSink::agent`: an agent's
-  process behind the command line or the web), and its opening message be the session's latest that is not the harness's
-  own words. A wake, a task's report, a job that ended, a job's or an agent's submission all ask.
-
-The hold is read again when the call runs: outside text an earlier call of the same response read after the gate judged
-this one stops it, unless the owner approved this very call; nothing is read from the vault, and the model is told to call
-it again on its own, which then asks. Approved, it runs as above.
+**The run form is not asked** ("Reading is never asked for", above) in a turn that is the owner's doing, and is asked in any
+other (`once::ask_unless_his`): one whose own message a job or an agent's process sent, where the place rule would let it be
+his input, and one that no message began and nothing shows a turn of his led to. The second is read as `proc.sudo` reads it
+(`exchange::cause`, `sudo.md`): a wake, a report or a job that ended is followed back to the message that caused it, so a
+guest's wake that fires after the owner wrote about something else is the guest's. Its wall is `wall::read_refusal`: the
+settings tools' wall, and also a task the owner's own turn led to, at any depth, by the call that opened each. Each parent in
+between must be the owner's execution, and none may be a routine; what the record does not show is refused.
 
 The tool has no field that carries a value, and its description and the family's always-seen summary say that a secret is
 used by its name, that its value is never asked for, and that the vault's program in a shell has no session by design.

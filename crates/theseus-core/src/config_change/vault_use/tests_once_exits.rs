@@ -22,7 +22,7 @@ use crate::node::{Body, ResultStatus};
 use crate::secrets::look::tests::{logged, stub};
 
 /// Prints its key, and goes on past the call's wait.
-const PRINTS_AND_WAITS: &str =
+pub(super) const PRINTS_AND_WAITS: &str =
     "printf '%s\\n' \"${#LANTERN_TOKEN}\" >> got.txt\necho \"token=$LANTERN_TOKEN\"\nsleep 2\n";
 
 /// Every copy that leaves for `sid`: each request the model was sent (after the exits), and
@@ -49,7 +49,7 @@ pub(super) fn leaves(r: &Rig, sid: &str) -> String {
 }
 
 /// The settings these cases run under: a job's wait of one second.
-fn quick(c: &mut crate::Config) {
+pub(super) fn quick(c: &mut crate::Config) {
     c.tools.proc_sync_secs = 1;
 }
 
@@ -59,7 +59,7 @@ fn rig(body: &str) -> Once {
 
 /// The daemon stopped and started on the same store, its vault the stub in `mode`, and its
 /// start's step for the items the run form gave.
-async fn restarted(o: Once, mode: &str) -> Once {
+pub(super) async fn restarted(o: Once, mode: &str) -> Once {
     let Once {
         r,
         vault,
@@ -72,6 +72,7 @@ async fn restarted(o: Once, mode: &str) -> Once {
     r.core.tools.look.set_vault(Arc::new(stub(&vault, mode)));
     r.core.hold_vault_used().await;
     r.owner_types();
+    r.in_person();
     Once {
         r,
         vault,
@@ -82,14 +83,14 @@ async fn restarted(o: Once, mode: &str) -> Once {
 }
 
 /// An owner's turn that answers in words: the model is sent the whole history.
-async fn a_word(r: &Rig, sid: &str) {
+pub(super) async fn a_word(r: &Rig, sid: &str) {
     r.says("anything new?");
     r.run_turn(sid).await;
 }
 
 /// Wait until the script has counted `n` runs and has ended, and take its completion as the
 /// daemon's heartbeat does (`Core::drain_spool`).
-async fn ran(o: &Once, n: usize) {
+pub(super) async fn ran(o: &Once, n: usize) {
     for _ in 0..100 {
         if counted(o).len() >= n {
             break;
@@ -222,6 +223,7 @@ async fn a_capped_outputs_kept_file_leaves_masked_after_a_restart() {
     r.core.tools.look.set_vault(Arc::new(stub(&vault, "ok")));
     r.core.hold_vault_used().await;
     r.owner_types();
+    r.in_person();
     r.steps(
         &sid,
         vec![("fs_read", json!({"path": kept, "offset": 95, "limit": 12}))],

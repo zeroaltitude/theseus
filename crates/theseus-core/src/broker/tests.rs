@@ -596,3 +596,100 @@ fn a_granted_key_is_notify_and_an_aws_session_keeps_its_line() {
     }
     assert_eq!(br.posture_of(&session).0, Posture::Approve);
 }
+
+/// Runs that start at once: one takes a one-run grant, whatever the threads do.
+#[test]
+fn a_one_run_grant_is_taken_by_one_of_many_runs_at_once() {
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().canonicalize().unwrap().join("lantern");
+    std::fs::write(&file, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let argv = [file.display().to_string()];
+    let broker = Broker::new(&BrokerConfig::default(), SecretBoard::empty(), None);
+    for i in 0..200 {
+        let g = OnceGrant {
+            session: "ses".into(),
+            turn: "msg".into(),
+            file: file.clone(),
+            shown: "lantern".into(),
+            variable: "LANTERN_TOKEN".into(),
+            handle: format!("{ONCE_HANDLE}{i}"),
+            vault: Default::default(),
+            reference: String::new(),
+            reason: String::new(),
+        };
+        broker.grant_once(g, Secret::new("INVENTED-VALUE-1".into()));
+        let gate = std::sync::Barrier::new(4);
+        let given: usize = std::thread::scope(|s| {
+            let runs: Vec<_> = (0..4)
+                .map(|_| {
+                    s.spawn(|| {
+                        let run = OnceRun {
+                            argv: &argv,
+                            cwd: d.path(),
+                            job_path: None,
+                            ran_at: Posture::Notify,
+                            background: false,
+                            correlation_id: "act",
+                        };
+                        let mut out = ForJob::default();
+                        gate.wait();
+                        broker.once_for_job(("ses", "msg"), &run, &mut out);
+                        out.env.len()
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|r| r.join().unwrap()).sum()
+        });
+        assert_eq!(given, 1, "round {i}");
+    }
+}
+
+/// A run form's place while it reads ends with what ends its turn's grants, and is looked at and used
+/// under one lock with them: nothing is held or given once it is gone.
+#[test]
+fn a_run_form_that_reads_past_its_turn_gives_nothing() {
+    let file = PathBuf::from("/invented/lantern");
+    let grant = |turn: &str| OnceGrant {
+        session: "ses".into(),
+        turn: turn.into(),
+        file: file.clone(),
+        shown: "lantern".into(),
+        variable: "LANTERN_TOKEN".into(),
+        handle: format!("{ONCE_HANDLE}1"),
+        vault: Default::default(),
+        reference: String::new(),
+        reason: String::new(),
+    };
+    let value = || Secret::new("INVENTED-VALUE-1".into());
+    type End = fn(&Broker);
+    let ends: [(End, bool); 6] = [
+        (|b| b.once_end("ses"), false),
+        (|b| b.once_turn("ses", "later"), false),
+        (|b| b.once_keep_only("ses", &[]), false),
+        (|b| b.once_turn("ses", "msg"), true),
+        (
+            |b| b.once_keep_only("ses", &["/invented/lantern".into()]),
+            true,
+        ),
+        (|b| b.once_end("another"), true),
+    ];
+    for (i, (end, stands)) in ends.into_iter().enumerate() {
+        let board = SecretBoard::empty();
+        let b = Broker::new(&BrokerConfig::default(), board.clone(), None);
+        let ask = b.once_ask("ses", "msg", &file);
+        assert!(
+            b.has_once("ses"),
+            "{i}: what ends grants looks at this session"
+        );
+        end(&b);
+        assert_eq!(ask.stands(), stands, "{i}");
+        assert_eq!(ask.grant(grant("msg"), value()), stands, "{i}");
+        assert_eq!(board.get(&grant("msg").handle).is_some(), stands, "{i}");
+        assert_eq!(b.has_once("ses"), stands, "{i}");
+    }
+    // One that ended by itself (an error, a stop) leaves no place.
+    let b = Broker::new(&BrokerConfig::default(), SecretBoard::empty(), None);
+    drop(b.once_ask("ses", "msg", &file));
+    assert!(!b.has_once("ses"));
+}

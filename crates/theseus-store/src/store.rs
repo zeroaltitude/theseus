@@ -18,7 +18,9 @@
 //! **before** the sync (theseus-7yhp), so a caller goes on while the disk
 //! takes its frame: what it wrote is in the index and in the log's file, and
 //! durable once that sync, or any later frame's, has returned Ok. A crash in
-//! that window loses it, by the owner's call. The periodic checkpoint runs on
+//! that window loses it, by the owner's call; a caller that may not go on
+//! before one frame is durable waits for that frame's position
+//! (`WalStore::durable`). The periodic checkpoint runs on
 //! the writer too, after the batch's sync (theseus-avvb), so it still claims
 //! only synced positions.
 
@@ -1287,6 +1289,56 @@ impl WalStore {
         }
     }
 
+    /// Wait until the record at `position`, which an [`Store::append`] of this store has answered,
+    /// is on disk: the narrow durability barrier, for a caller that may do nothing the record tells
+    /// of before a crash could no longer lose it. An error is that it is not on disk, or that
+    /// nobody can say so.
+    ///
+    /// It costs no sync of its own. The writer syncs each batch before it takes the next, so its
+    /// answer to an empty job, sent after the record's own answer, comes once that sync is over. One
+    /// that failed stopped the store (`Inner::say_lost`), which then answers this job, as every
+    /// other, with the reason; so no position is written twice, and the synced mark says the rest.
+    /// With `fsync` off nothing is ever synced, and this says only that the writer still writes.
+    pub fn durable(&self, position: u64) -> Result<()> {
+        blocking(|| {
+            self.ask_writer(&[], Vec::new())?;
+            let to = self.synced_to();
+            if to < position {
+                anyhow::bail!("the log is on disk to position {to}, and not to {position}");
+            }
+            Ok(())
+        })
+    }
+
+    /// Hand the writer one frame and wait for its answer: its records' positions. The caller
+    /// holds no runtime worker (`blocking`).
+    fn ask_writer(
+        &self,
+        batch: &[NewRecord],
+        projected: Vec<(Option<Vec<String>>, Option<Sums>)>,
+    ) -> Result<Vec<u64>> {
+        let (answer, answered) = mpsc::sync_channel(1);
+        let queue = self
+            .queue
+            .as_ref()
+            .expect("a store's queue lives as long as it");
+        let tags = batch.iter().map(|r| tags_of(r.kind, &r.payload)).collect();
+        let job = Job {
+            records: batch.to_vec(),
+            projected,
+            tags,
+            hidden: None,
+            answer,
+        };
+        if queue.send(job).is_err() {
+            anyhow::bail!("the store's writer has stopped");
+        }
+        self.inner.queued.fetch_add(1, Ordering::SeqCst);
+        answered
+            .recv()
+            .map_err(|_| anyhow::anyhow!("the store's writer stopped before it answered"))?
+    }
+
     pub fn dir(&self) -> &Path {
         &self.inner.dir
     }
@@ -1922,26 +1974,7 @@ impl Store for WalStore {
                     )
                 })
                 .collect();
-            let (answer, answered) = mpsc::sync_channel(1);
-            let queue = self
-                .queue
-                .as_ref()
-                .expect("a store's queue lives as long as it");
-            let tags = batch.iter().map(|r| tags_of(r.kind, &r.payload)).collect();
-            let job = Job {
-                records: batch.to_vec(),
-                projected,
-                tags,
-                hidden: None,
-                answer,
-            };
-            if queue.send(job).is_err() {
-                anyhow::bail!("the store's writer has stopped");
-            }
-            s.queued.fetch_add(1, Ordering::SeqCst);
-            let positions = answered
-                .recv()
-                .map_err(|_| anyhow::anyhow!("the store's writer stopped before it answered"))??;
+            let positions = self.ask_writer(batch, projected)?;
             // One job is one frame, written by the writer for this caller.
             WRITTEN_HERE.with(|n| n.set(n.get() + 1));
             Ok(positions)

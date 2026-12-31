@@ -809,7 +809,7 @@ impl Rig {
 }
 
 /// The floor no line lifts (issue 138): with the owner's `notify` line, the act asks on its card
-/// while the session carries the injection label, holds outside text still waiting for its content
+/// while the session holds outside text still waiting for its content
 /// check, or one whose check failed; it is told when every outside item was judged. With no line,
 /// or an `approve` line, it asks whatever the session holds.
 #[tokio::test]

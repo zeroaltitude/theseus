@@ -146,6 +146,20 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
+    /// What came in, as the owner is told of it: `a tool result`.
+    pub fn said(self) -> &'static str {
+        match self {
+            Self::OperatorMessage => "your message",
+            Self::PersonMessage => "someone else's message",
+            Self::ToolResult => "a tool result",
+            Self::FetchedPage => "a fetched page",
+            Self::SearchResult => "a search result",
+            Self::TaskBrief => "a task brief",
+            Self::TaskReport => "a task report",
+            Self::Reply => "my own reply",
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             ItemKind::OperatorMessage => "operator_message",

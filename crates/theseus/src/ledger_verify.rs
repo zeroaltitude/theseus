@@ -56,11 +56,11 @@ pub enum LedgerCmd {
         /// Count what would be written and its worst case, and write nothing.
         #[arg(long)]
         dry_run: bool,
-        /// The most this run may spend, in dollars: the smaller of it and what is left of the
-        /// day's line (default: what is left of the day's line).
+        /// The most this run may spend, in dollars: the smaller of it and what is left today
+        /// before the summaries stop (default: what is left).
         #[arg(long)]
         cap_usd: Option<f64>,
-        /// Let this run pass the day's line, up to --cap-usd (which it needs).
+        /// Let this run pass the day's stop, up to --cap-usd (which it needs).
         #[arg(long)]
         over_day_line: bool,
     },

@@ -51,6 +51,8 @@ mod tests_binary;
 #[cfg(test)]
 mod tests_crlf;
 #[cfg(test)]
+mod tests_fit_name;
+#[cfg(test)]
 mod tests_fs;
 #[cfg(test)]
 mod tests_fs_stat;

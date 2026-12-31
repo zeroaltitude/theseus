@@ -206,7 +206,7 @@ fn example_template_uncommented_still_parses() {
     assert_eq!(cfg.policy.tools.len(), 94);
     assert_eq!(cfg.policy.tools["rex.type"], Posture::Approve);
     assert_eq!(cfg.policy.tools["rex.read"], Posture::Notify);
-    assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Approve);
+    assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Notify);
     assert_eq!(cfg.policy.tools["aws.tag.list"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.set"], Posture::Approve);
     assert_eq!(cfg.policy.tools["aws.tag.clear"], Posture::Approve);

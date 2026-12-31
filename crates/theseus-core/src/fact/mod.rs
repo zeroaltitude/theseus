@@ -585,6 +585,7 @@ facts![
     rsi::SelfResumed<'static>,
     rsi_budget::BudgetReserved<'static>,
     rsi_budget::BudgetSettled<'static>,
+    rsi_budget::BudgetOver<'static>,
     rsi_budget::BudgetStopped<'static>,
     rsi_backlog::BacklogFiled,
     rsi_backlog::BacklogRanked,

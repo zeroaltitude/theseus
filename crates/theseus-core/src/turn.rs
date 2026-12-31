@@ -841,6 +841,16 @@ fn boxed<F: std::future::Future>(f: impl FnOnce() -> F) -> std::pin::Pin<Box<F>>
 type Inner = (TurnSubmitResult, TurnEnd, bool, Option<SessionHold>);
 
 impl TurnRunner {
+    /// Where a day's money line stops its work ([`crate::rule_notice::stops_at`]).
+    pub(crate) fn day_stop(&self, line: Micros) -> Micros {
+        crate::rule_notice::stops_at(line, self.cfg.kernel.spend_limit_hard_multiple)
+    }
+
+    /// [`Self::day_stop`] in dollars.
+    pub(crate) fn day_stop_usd(&self, line_usd: f64) -> f64 {
+        theseus_kernel::micros_to_usd(self.day_stop(theseus_kernel::usd_to_micros(line_usd)))
+    }
+
     /// Make sure the session has a kernel execution (sessions written before
     /// M2 have none) and return it.
     fn execution_for(&self, session: &mut SessionRecord) -> Result<Execution> {

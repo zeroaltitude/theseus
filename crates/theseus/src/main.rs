@@ -775,6 +775,9 @@ enum Cmd {
         kind: Option<String>,
         #[arg(short, long)]
         session: Option<String>,
+        /// Only the row of this call (`act_…`), however old: the one that carries its id.
+        #[arg(long, value_name = "ID", conflicts_with = "n")]
+        call: Option<String>,
         /// Only rows since this: an age (`2h`, `30m`, `1d`), a time of day (`22:00`), `yesterday 22:00`, or an
         /// RFC 3339 time. With -n, the newest N of the window.
         #[arg(long, value_name = "T")]
@@ -1649,10 +1652,11 @@ async fn ledger_cmd(c: &mut Conn, json: bool, l: Cmd) -> Result<()> {
             n,
             kind,
             session,
+            call,
             since,
             until,
             ..
-        } => cmd::ledger(c, json, n, kind, session, (since, until)).await,
+        } => cmd::ledger(c, json, (n, call), kind, session, (since, until)).await,
         _ => unreachable!("only the ledger comes here"),
     }
 }

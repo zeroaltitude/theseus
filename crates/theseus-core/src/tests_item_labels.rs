@@ -725,41 +725,45 @@ fn a_line_too_long_to_show_is_not_in_front_of_the_model() {
     }
 }
 
-/// **7(b). A reply is asked under half the day's judge allowance alone.** With the day already past half,
-/// the turn's input is judged as ever (inputs are reserved exactly as before), and its reply is recorded
-/// `refused` on its item: never clean, and nothing spent on it.
+/// **7(b). A reply is asked until the judge's day stops, as an input is.** Past the day's line both are judged; at
+/// its stop the reply is recorded `refused` on its item: never clean, and nothing spent on it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn past_half_the_day_a_reply_is_refused_and_the_input_is_judged() {
+async fn a_reply_is_judged_past_the_days_line_and_refused_at_its_stop() {
     use crate::judge::spend::{local_day, Stored, META_KEY};
-    let jev = FakeJev::start().unwrap();
-    jev_says_personal(&jev);
-    let r = rig_on(texts(4), Some(&jev), |c| {
-        inbound_only(c);
-        c.judge.total_secs = 5;
-        c.judge.packs.remove(crate::judge::content::PACK);
-        c.judge.limit_usd_per_day = 1.0;
-    });
-    let c: &Arc<Core> = &r.core;
-    let day = Stored {
-        day: local_day(theseus_protocol::now_unix_ms()),
-        reserved_micros: 600_000,
-        spent_micros: 600_000,
-    };
-    let seed = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(META_KEY), &day);
-    c.store.append(&[seed.unwrap()]).unwrap();
-    let sid = session(c);
-    crate::test_support::turn(c, &sid, &format!("FYI, {PRIVATE} today.")).await;
-    let (message, reply) = message_and_reply(c, &sid);
-    assert_eq!(
-        landed(c, &message).await.state,
-        "labelled",
-        "the input is judged"
-    );
-    let v = landed(c, &reply).await;
-    assert_eq!(
-        (v.state.as_str(), v.line()),
-        ("failed", "failed (refused)".into())
-    );
+    for (spent, reply_is) in [
+        (600_000, "asked, clean"),
+        (3_000_000, "asked, clean"),
+        (5_000_000, "failed (refused)"),
+    ] {
+        let jev = FakeJev::start().unwrap();
+        jev_says_personal(&jev);
+        let r = rig_on(texts(4), Some(&jev), |c| {
+            inbound_only(c);
+            c.judge.total_secs = 5;
+            c.judge.packs.remove(crate::judge::content::PACK);
+            c.judge.limit_usd_per_day = 1.0;
+            c.kernel.spend_limit_hard_multiple = 5;
+        });
+        let c: &Arc<Core> = &r.core;
+        let day = Stored {
+            day: local_day(theseus_protocol::now_unix_ms()),
+            reserved_micros: spent,
+            spent_micros: spent,
+            ..Stored::default()
+        };
+        let seed = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(META_KEY), &day);
+        c.store.append(&[seed.unwrap()]).unwrap();
+        let sid = session(c);
+        crate::test_support::turn(c, &sid, &format!("FYI, {PRIVATE} today.")).await;
+        let (message, reply) = message_and_reply(c, &sid);
+        assert_eq!(landed(c, &reply).await.line(), reply_is, "{spent}");
+        let input = landed(c, &message).await;
+        assert_eq!(
+            input.state == "labelled",
+            spent < 5_000_000,
+            "{spent}: the input"
+        );
+    }
 }
 
 // ------------------------------------------------------------ round 3
