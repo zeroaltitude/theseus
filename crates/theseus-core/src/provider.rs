@@ -664,6 +664,18 @@ pub enum ProviderError {
     Stream { kind: String, message: String },
     #[error("stream ended without message_stop after {elapsed_ms} ms")]
     Truncated { elapsed_ms: u64 },
+    /// The provider's own policy declined what was sent. The same call is declined again, so it does not pass with time. A
+    /// turn reads it as the model's refusal, which it has rules for ([`ProviderError::refusal`]); to any other caller it is
+    /// a call that failed, so the provider's words are never taken for a model's answer.
+    #[error("the provider declined the request: {message}")]
+    Declined {
+        message: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// The refusal: what the model had written, then why it stopped, and what the call used.
+        #[serde(skip)]
+        answer: Box<ModelResponse>,
+    },
     /// A call the daemon did not send because its stop had begun
     /// (`turn/stopping_step.rs`): no provider's failure, so none of its
     /// counts (theseus-36re). It passes with time: the next start retries.
@@ -687,6 +699,7 @@ impl ProviderError {
             ProviderError::Api { .. } => "api",
             ProviderError::Stream { .. } => "stream",
             ProviderError::Truncated { .. } => "truncated",
+            ProviderError::Declined { .. } => "declined",
             ProviderError::Stopping { .. } => STOPPING_CLASS,
         }
     }
@@ -720,7 +733,17 @@ impl ProviderError {
                 ..
             } | ProviderError::Truncated { .. }
                 | ProviderError::Stream { .. }
+                | ProviderError::Declined { .. }
         )
+    }
+
+    /// A call that failed, for a turn: one the provider declined is its refusal, which the turn answers as it does any
+    /// other, and every other failure is as it was.
+    pub fn refusal(e: anyhow::Error) -> anyhow::Result<ModelResponse> {
+        match e.downcast_ref::<ProviderError>() {
+            Some(ProviderError::Declined { answer, .. }) => Ok(ModelResponse::clone(answer)),
+            _ => Err(e),
+        }
     }
 
     /// The provider refused a prompt that alone passes the model's window
@@ -765,6 +788,11 @@ pub const WINDOW_EXCEEDED: &str = "model_context_window_exceeded";
 
 /// The stop reason of an answer cut at its own `max_tokens`.
 pub const HIT_CAP: &str = "max_tokens";
+
+/// The category of a refusal in which the provider stopped the conversation for what the agent was doing in it, not for
+/// what was asked. It asks that nothing more be done there until a person has looked, so no fallback takes the request up
+/// (`turn/fallback_step.rs`).
+pub const MISALIGNED: &str = "misalignment";
 
 /// Whether an answer stopped at its cap (theseus-2c6iz): the one test every
 /// caller of a capped call makes, so a cut answer is never read as a whole

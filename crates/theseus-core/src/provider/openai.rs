@@ -43,10 +43,13 @@ use super::{
 use crate::secrets::{Secret, SecretBoard};
 
 pub mod chat;
+mod declined;
 mod wire;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_declined;
 
 /// The path the Responses API answers on, under the provider's `api_base`.
 const PATH: &str = "/responses";
@@ -269,11 +272,11 @@ impl OpenAi {
         };
         if self.protocol == Protocol::Chat {
             return self
-                .chat_events(resp, out, started, deadline, on_delta)
+                .chat_events(req, resp, out, started, deadline, on_delta)
                 .await;
         }
         let done = self
-            .events(resp, &mut out, started, deadline, on_delta)
+            .events(req, resp, &mut out, started, deadline, on_delta)
             .await?;
         out.text = super::text_of(&out.content);
         out.timing.total_ms = elapsed(started);
@@ -338,6 +341,7 @@ impl OpenAi {
     /// response; `Ok(None)` a stream that stopped without one.
     async fn events(
         &self,
+        req: &ProviderRequest,
         resp: reqwest::Response,
         out: &mut ModelResponse,
         started: Instant,
@@ -380,15 +384,17 @@ impl OpenAi {
                         out.timing.window = pace.window();
                         return Ok(Some(response));
                     }
-                    // A failure reported inside a 200 stream is a stream
-                    // error, which is what the Anthropic arm calls one too,
-                    // so `class()` and `is_transient` read it unchanged.
+                    // A failure reported inside a 200 stream is a stream error, which is what the Anthropic arm calls
+                    // one too, or a decline (`declined`).
                     wire::Step::Failed(message) => {
-                        return Err(ProviderError::Stream {
-                            kind: "response_failed".into(),
-                            message,
-                        }
-                        .into())
+                        let so_far = || {
+                            let mut answer = std::mem::take(out);
+                            answer.timing.total_ms = elapsed(started);
+                            wire::settle(&mut answer, &ev["response"]);
+                            (answer, ev["response"]["usage"].is_object())
+                        };
+                        let est = req.estimate_tokens();
+                        return Err(declined::failure(&ev, message, est, so_far).into());
                     }
                 }
             }
@@ -401,6 +407,7 @@ impl OpenAi {
     /// once the stream has ended. A stream that never said why it ended is truncated, as on the other arms.
     async fn chat_events(
         &self,
+        req: &ProviderRequest,
         resp: reqwest::Response,
         mut out: ModelResponse,
         started: Instant,
@@ -435,11 +442,14 @@ impl OpenAi {
                     }
                     chat::Step::Piece => pace.piece(),
                     chat::Step::Failed(message) => {
-                        return Err(ProviderError::Stream {
-                            kind: "response_failed".into(),
-                            message,
-                        }
-                        .into())
+                        let so_far = || {
+                            let counted = acc.counted();
+                            out.timing.total_ms = elapsed(started);
+                            acc.settle(&mut out);
+                            (out, counted)
+                        };
+                        let est = req.estimate_tokens();
+                        return Err(declined::failure(&ev, message, est, so_far).into());
                     }
                 }
             }
