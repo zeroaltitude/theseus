@@ -414,22 +414,21 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
 }
 
+/// The rows that say what became of the engine's branches.
+const SEEN: &[&str] = &[
+    "self.branch.built",
+    "self.review.verdict",
+    "self.joined",
+    "self.contributed",
+    "self.join.stopped",
+    "self.join.reopened",
+    "self.fix.verdict",
+    "self.reverted",
+    "self.vetoed",
+];
+
 pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen>> {
-    let Some(rows) = rows_of(
-        store,
-        &[
-            "self.branch.built",
-            "self.review.verdict",
-            "self.joined",
-            "self.contributed",
-            "self.join.stopped",
-            "self.join.reopened",
-            "self.fix.verdict",
-            "self.reverted",
-            "self.vetoed",
-        ],
-    )?
-    else {
+    let Some(rows) = rows_of(store, SEEN)? else {
         return Ok(None);
     };
     let mut out = Seen::default();

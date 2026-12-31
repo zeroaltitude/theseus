@@ -48,6 +48,7 @@ import { useFrame } from './frame/useFrame'
 import { ChangeStages } from './ChangeStages'
 import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
+import { opsHref } from './work/ops'
 import { State } from './work/parts'
 import './work/work.css'
 import { INBOX, isEnded, LEFT, leftBy, placeOf, placeWords } from '@/lib/plans'
@@ -274,7 +275,7 @@ export default function SimpleOps() {
                 </Rows>
               </Panel>
             </div>
-            <div id="ops-changes" className="shrink-0 scroll-mt-2"><ChangeStages now={now} bodyClassName="p-1.5" /></div>
+            <div id="ops-changes" className="shrink-0 scroll-mt-2"><ChangeStages now={now} answerAt={opsHref} bodyClassName="p-1.5" /></div>
             <Planned stages={tl?.stages} key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
             {!apart && talks}
             {!apart && pinned.map(drawer)}

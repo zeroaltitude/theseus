@@ -23,6 +23,11 @@ since_ms?: number, waits?: ChangeWaits,
  */
 waits_on?: string, 
 /**
+ * Where it waits on the owner: the id of the entry of what waits for him (`task.list`'s `needs`) by which he answers it.
+ * A row waits on him by such an entry and never without one, so this list and that one cannot say two things.
+ */
+ask?: string, 
+/**
  * The review it is in, or whose findings are fixed, from 1.
  */
 round?: number, 

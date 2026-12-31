@@ -8,6 +8,7 @@ import { asksOf, waitingIds, waitsOf } from '../src/ops/waits.ts'
 import { bookOf } from '../src/simple/work/model.ts'
 import { confirm, NOW, record, view } from './ops-fixtures.ts'
 import { answersOf, needsOf } from './stand-in/answers.ts'
+import { changesOf } from './stand-in/changes.ts'
 import { longAsk } from './stand-in/asks.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { made, NEEDS, whyEach, type Made } from './stand-in/data.ts'
@@ -122,4 +123,29 @@ test('a routine whose last run failed is answered on Work and on Ops where it is
       assert.deepEqual(own.asked.filter((c) => c.method === 'routine.pause').map((c) => c.params), [{ id: 'ses_rtn' }], path)
     } finally { await own.close() }
   }
+})
+
+test('a change that waits for his answer is no second entry: its row leads to the one he answers it by, on Work and on Ops', { skip }, async () => {
+  const w = world()
+  w.confirms = longAsk('ses_talk1', Date.now(), 1).confirms.map((c) => ({ ...c, needs_proof: false }))
+  const base = answersOf(w)
+  const ask = 'act_harbourlight'
+  const own = await standIn(DIST, (m, p) => {
+    if (m !== 'work.changes') return base(m, p)
+    const all = changesOf(Date.now())
+    return { ...all, in_flight: [{ id: 'c0', title: 'Turn the harbour light at dusk', stage: 'ready', waits: 'owner', waits_on: 'the owner', ask }, ...all.in_flight] }
+  })
+  try {
+    await b.size(1920, 1080)
+    const n = Object.keys(needsOf(w)).length
+    for (const [path, col] of [['/work?view=changes', 'main'], ['/', 'lists']] as const) {
+      await b.go(`http://127.0.0.1:${own.port}${path}`, `[data-ask="q:${ask}"]`)
+      assert.equal(await num(BADGE), n, `${path}: the number is the list's, and the change adds none`)
+      const rows = await b.eval<string[]>(`[...document.querySelectorAll('.ch-list li')].filter((e) => /waits (on|for) you/.test(e.innerText)).map((e) => e.dataset.ask)`)
+      assert.deepEqual(rows, [`q:${ask}`], 'nothing else there says that it waits for him')
+      await b.eval(`document.querySelector('[data-ask="q:${ask}"] a').click()`)
+      await b.until(`[...document.querySelectorAll('.ask-card button')].some((x) => x.textContent.trim() === 'Decline' && x.getBoundingClientRect().height > 0)`)
+      assert.ok(await b.eval<boolean>(`location.pathname === ${JSON.stringify(path.split('?')[0])}`), `${path}: answered on the page he was on (${col})`)
+    }
+  } finally { await own.close() }
 })

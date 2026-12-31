@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { sinceWords, STAGE, stageOf, stageWords, STEPS, waitsWords } from '../src/lib/changestages.ts'
+import { askKey, sinceWords, STAGE, stageOf, stageWords, STEPS, waitsWords } from '../src/lib/changestages.ts'
 import type { ChangeStage } from '../src/protocol.gen/index.ts'
 
 const MIN = 60_000
@@ -33,7 +33,10 @@ test('its time and its wait are the daemon\u2019s, and a time it does not have i
   assert.equal(at('live'), 'for 12m')
   assert.equal(at('failed'), '12m ago')
   assert.equal(sinceWords({ stage: 'merging' }, MIN), 'since when is not known')
-  assert.equal(waitsWords({ waits: 'owner', waits_on: 'the owner' }), 'waits on you')
+  // It waits for him by an entry that he can answer, and says nothing of him without one.
+  assert.equal(waitsWords({ waits: 'owner', waits_on: 'the owner', ask: 'act_1' }), 'waits for your answer')
+  assert.equal(waitsWords({ waits: 'owner', waits_on: 'the owner' }), undefined)
+  assert.deepEqual([askKey({ ask: 'act_1' }), askKey({ ask: 'exe_1' }), askKey({})], ['q:act_1', 'f:exe_1', undefined])
   assert.equal(waitsWords({ waits: 'landing', waits_on: 'somebody to land it' }), 'waits for somebody to land it')
   assert.equal(waitsWords({}), undefined)
 })

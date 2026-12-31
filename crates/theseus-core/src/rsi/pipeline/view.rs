@@ -30,6 +30,9 @@ pub(crate) const KINDS: [&str; 7] = [
     "self.pipeline.ended",
 ];
 
+/// The queue an entry of `joining` names whose merge was red, and that waits for main to move before it is tried again.
+pub(crate) const LATER: &str = "later";
+
 fn item(e: &Entry, queue: &str) -> SelfPipelineItem {
     SelfPipelineItem {
         item: e.item.clone(),
@@ -124,7 +127,7 @@ impl Core {
         // What was red on main and is tried again by itself stands after them, and says so.
         out.joining.extend(q.later.iter().map(|e| {
             let place = q.joining.len() as u32 + e.place;
-            item(&Entry { place, ..e.clone() }, "joining")
+            item(&Entry { place, ..e.clone() }, LATER)
         }));
         out.held = q.held.iter().map(|e| item(e, "held")).collect();
         let now = theseus_protocol::now_unix_ms();

@@ -4,6 +4,7 @@
 use serde_json::json;
 use theseus_protocol::rsi::SelfPipelineParams;
 use theseus_protocol::tasks::TaskState;
+use theseus_protocol::work::changes::{ChangeStage, ChangeWaits};
 
 use super::red::{BY, MAINS, PAUSE_MS};
 use super::tests::{git, rig, Rig, PROVED, SONNET};
@@ -67,6 +68,19 @@ async fn a_red_merge_is_tried_again_by_itself_on_a_later_main() {
         "{on:?}"
     );
     assert_eq!(task(&r, &id).state, TaskState::InProgress);
+    // The list of the changes says the same: it is not being merged, and it does not wait on him.
+    let row = (r
+        .core
+        .changes_as(None, now())
+        .unwrap()
+        .in_flight
+        .into_iter())
+    .find(|c| c.id == format!("self:{id}"))
+    .expect("it is a change on its way");
+    assert_eq!(
+        (row.stage, row.waits, row.ask.as_deref()),
+        (ChangeStage::Ready, Some(ChangeWaits::Change), None)
+    );
 
     let again = |at: u64| r.core.self_red_again(&r.f.place, at);
     let later = now() + PAUSE_MS;

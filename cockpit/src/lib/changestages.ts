@@ -43,5 +43,9 @@ export function sinceWords(r: Pick<ChangeRow, 'stage' | 'since_ms'>, now: number
 }
 
 /** What it waits on, as the end of a sentence. */
-export const waitsWords = (r: Pick<ChangeRow, 'waits' | 'waits_on'>): string | undefined =>
-  r.waits_on ? `waits ${r.waits === 'landing' ? 'for' : 'on'} ${r.waits === 'owner' ? 'you' : r.waits_on}` : undefined
+export const waitsWords = (r: Pick<ChangeRow, 'waits' | 'waits_on' | 'ask'>): string | undefined =>
+  r.waits === 'owner' ? (r.ask ? 'waits for your answer' : undefined) : r.waits_on ? `waits ${r.waits === 'landing' ? 'for' : 'on'} ${r.waits_on}` : undefined
+
+/** The entry of what waits for him by which he answers it, as Work and Ops name it in their address (`ops/queue.ts`): a question's or
+ *  a failed run's. None where it does not wait on him. */
+export const askKey = (r: Pick<ChangeRow, 'ask'>): string | undefined => (r.ask ? `${r.ask.startsWith('act_') ? 'q' : 'f'}:${r.ask}` : undefined)

@@ -123,7 +123,7 @@ mod tests_stray;
 mod tests_told_drop;
 #[cfg(test)]
 mod tests_trees;
-mod view;
+pub(crate) mod view;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

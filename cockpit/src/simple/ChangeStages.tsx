@@ -5,7 +5,7 @@ import { Link } from 'react-router'
 import { GitMerge } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { ChangeRow, WorkChangesResult } from '@protocol'
-import { sinceWords, stageOf, stageWords, STEPS, waitsWords } from '@/lib/changestages'
+import { askKey, sinceWords, stageOf, stageWords, STEPS, waitsWords } from '@/lib/changestages'
 import { useRpc } from '@/lib/rpc'
 import { Panel } from '@/components/ui'
 import { wordsOf } from '@/ops/refusal'
@@ -15,7 +15,7 @@ import './changes.css'
 /** One read for the page, asked again every 20 seconds while it is looked at. */
 export const useChangeStages = () => useRpc<WorkChangesResult>('work.changes', undefined, 20_000, { retry: false })
 
-export function ChangeStages({ now, className, bodyClassName, icon, actions }: { now: number; className?: string; bodyClassName?: string; icon?: ReactNode; actions?: ReactNode }) {
+export function ChangeStages({ now, answerAt, className, bodyClassName, icon, actions }: { now: number; /** where this page answers an entry of what waits for him: a change that waits on him leads there, and is no second entry */ answerAt: (key: string) => string; className?: string; bodyClassName?: string; icon?: ReactNode; actions?: ReactNode }) {
   const { data, error } = useChangeStages()
   const rows = data?.in_flight ?? []
   const done = data?.finished ?? []
@@ -26,17 +26,19 @@ export function ChangeStages({ now, className, bodyClassName, icon, actions }: {
       {data?.unread?.map((u) => <p key={u} className="ch-say" role="status">{u}</p>)}
       {!data && !error && <p className="ch-none">Reading…</p>}
       {data && !rows.length && <p className="ch-none">No change is in flight.</p>}
-      {rows.length > 0 && <ul className="ch-list" aria-label="Changes in flight">{rows.map((r) => <Row key={r.id} r={r} now={now} />)}</ul>}
+      {rows.length > 0 && <ul className="ch-list" aria-label="Changes in flight">{rows.map((r) => <Row key={r.id} r={r} now={now} answerAt={answerAt} />)}</ul>}
       {done.length > 0 && <>
         <h3 className="simple-eyebrow ch-h">Finished in the last day <span className="num">{done.length}</span></h3>
-        <ul className="ch-list" aria-label="Changes finished in the last day">{done.map((r) => <Row key={r.id} r={r} now={now} />)}</ul>
+        <ul className="ch-list" aria-label="Changes finished in the last day">{done.map((r) => <Row key={r.id} r={r} now={now} answerAt={answerAt} />)}</ul>
       </>}
     </Panel>
   )
 }
 
 /** One change: its stage first on a phone's narrow line as on a wide one, then its name, then what is true of it. */
-function Row({ r, now }: { r: ChangeRow; now: number }) {
+function Row({ r, now, answerAt }: { r: ChangeRow; now: number; answerAt: (key: string) => string }) {
+  const ask = askKey(r)
+  const to = ask ? answerAt(ask) : r.session_id && opsHref(r.session_id)
   const { tone, step } = stageOf(r)
   const waits = waitsWords(r)
   const body = <>
@@ -45,14 +47,14 @@ function Row({ r, now }: { r: ChangeRow; now: number }) {
       <span className="ch-stage" style={{ '--ch': `var(--color-${tone})` } as React.CSSProperties}>{stageWords(r)}</span>
     </span>
     {step != null && <span className="ch-way" aria-hidden style={{ '--ch': `var(--color-${tone})`, '--at': step / STEPS } as React.CSSProperties} />}
-    <span className="ch-sub">{[sinceWords(r, now), waits].filter(Boolean).join(' · ')}</span>
+    <span className="ch-sub">{sinceWords(r, now)}{waits && <> · {ask ? <b className="ch-ask">{waits}</b> : waits}</>}</span>
     {r.note && <span className="ch-sub">{r.note}</span>}
   </>
   const name = [r.branch, r.commit?.slice(0, 12)].filter(Boolean).join(' at ')
   return (
-    <li data-stage={r.stage}>
-      {r.session_id
-        ? <Link className="ch-row" to={opsHref(r.session_id)} title={name || undefined}>{body}</Link>
+    <li data-stage={r.stage} data-ask={ask}>
+      {to
+        ? <Link className="ch-row" to={to} title={name || undefined}>{body}</Link>
         : <div className="ch-row" title={name || undefined}>{body}</div>}
     </li>
   )

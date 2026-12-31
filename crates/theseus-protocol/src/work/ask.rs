@@ -149,20 +149,24 @@ pub fn choices_of(input: &Value) -> Vec<String> {
 pub const OWN_CARD: &str = "self.contribute.ack";
 /// The name of such a card before there was one road (issue 172): one may still wait where the loop is halted.
 pub const OLD_OWN_CARD: &str = "self.publish.ack";
+/// Theseus's card that asks whether a change it joined is installed where that takes the administrator's helper. Unlike a guarded
+/// [`OWN_CARD`] it can be answered from the owner's own terminal too, with the same code.
+pub const INSTALL_CARD: &str = "self.install.ack";
 
 /// Whether a yes to `tool`'s question counts only as the owner's own press of Approve on its card, in his direct messages with
 /// Theseus on Discord: the card of a change that touches something guarded (issue 111). A no counts from anywhere. The daemon refuses
 /// every other yes by this, and each surface says by it where a yes counts.
 pub fn press_alone(tool: &str, input: &Value) -> bool {
     let protected = input["protected"].as_str().unwrap_or_default();
-    card_at_once(tool) && !protected.trim().is_empty()
+    matches!(tool, OWN_CARD | OLD_OWN_CARD) && !protected.trim().is_empty()
 }
 
 /// Whether `tool`'s question is a card of Theseus's own, whose card on Discord is posted at once, screen or no screen (build 318).
 /// The guarded ones among them have to be ([`press_alone`]: no screen can answer them), and he looks for any of them there: they
-/// are the ones that a change of Theseus waits for. Every other question has the wait of `[notify]` first.
+/// are the ones that a change of Theseus waits for, its install among them, whose question also expires. Every other question has
+/// the wait of `[notify]` first.
 pub fn card_at_once(tool: &str) -> bool {
-    matches!(tool, OWN_CARD | OLD_OWN_CARD)
+    matches!(tool, OWN_CARD | OLD_OWN_CARD | INSTALL_CARD)
 }
 
 /// [`press_alone`] of a question as the board and the digest have it.
@@ -369,10 +373,11 @@ mod tests {
         let guarded = json!({"protected": "The gate: scripts/gate.sh"});
         assert!(press_alone(OWN_CARD, &guarded));
         assert!(press_alone(OLD_OWN_CARD, &guarded), "one from before");
-        assert!(
-            card_at_once(OWN_CARD) && card_at_once(OLD_OWN_CARD),
-            "guarded or not"
-        );
+        for own in [OWN_CARD, OLD_OWN_CARD, INSTALL_CARD] {
+            assert!(card_at_once(own), "{own}: guarded or not");
+        }
+        // An install is answered with a code from his terminal too: no surface may say that its card is the one place.
+        assert!(!press_alone(INSTALL_CARD, &guarded));
         assert!(!card_at_once(OWNER_ASK) && !card_at_once("proc.run"));
         assert!(!press_alone("proc.run", &guarded));
         for plain in [json!({"protected": " \n"}), json!({}), json!(null)] {

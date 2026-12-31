@@ -76,6 +76,11 @@ pub struct ChangeRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub waits_on: Option<String>,
+    /// Where it waits on the owner: the id of the entry of what waits for him (`task.list`'s `needs`) by which he answers it.
+    /// A row waits on him by such an entry and never without one, so this list and that one cannot say two things.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub ask: Option<String>,
     /// The review it is in, or whose findings are fixed, from 1.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

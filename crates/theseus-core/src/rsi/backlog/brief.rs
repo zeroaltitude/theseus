@@ -142,7 +142,7 @@ pub fn red_on_merge(t: &theseus_protocol::tasks::TaskRecord) -> Option<String> {
         false => "Your tree is a fresh one from main: make the change again in it, with what the red teaches.",
     };
     Some(format!(
-        "Your finished change passed its own gate and its review, and main's gate was then red on its merge with main: {said}. \
+        "Your finished change passed its own gate, and its review where it had one, and main's gate was then red on its merge with main: {said}. \
          Main moved between those tries, so this is the change's to mend, or a test's that it woke. {tree} Read the failures \
          first, find why they fail with your change beside main's, mend that, run those tests, and call self.propose_change. \
          This was one of the item's tries."

@@ -28,7 +28,7 @@ The first line that holds is the stage.
 |---|---|
 | live | the running build's own commit contains the branch's last commit (its history, by `git rev-list`); since the first `server.started` row whose build does |
 | installing | an install under way (`InstallState`) of a commit that contains it |
-| merging | the landing's book says main is being pushed; or the loop's joining queue |
+| merging | the landing's book says main is being pushed; or the loop's joining queue, but for a merge that waits for main to move on, or for the owner's yes: those are ready |
 | merged, not live | `origin/main`, as last fetched, contains it, and the running build does not; since the merge commit's time |
 | integrating | a bundle holds it: another branch it was merged into, that is not on main. A bundle took in two other branches or more, or one and has no commit of its own |
 | full test | a job on that bundle that runs every crate's tests (`gate.sh`, `--workspace`) has not ended |
@@ -36,12 +36,17 @@ The first line that holds is the stage.
 | in review | a check task of its work that has not ended; or the loop's reviewing queue |
 | fixing, round n | work that began, or a commit made, after review n ended; or a review whose form said `fail` |
 | working | a task tied to it has not ended |
-| failed, stopped | its last task's execution failed, was cancelled or ran out of budget; or the landing's book says it stopped, and why |
+| failed, stopped | its last task's execution failed, was cancelled or ran out of budget; or the landing's book says it stopped, and why; or the loop holds it and has no question open about it |
 | ready | its tasks ended done, it has commits, and no review found against it |
 | not known | none of the above, with the reason |
 
-What it waits on: the owner (an open approval or budget question, a blocked turn, the loop's held queue), a build or a
-test run, a review, another task (the execution's wake, or an open dependency), somebody to land it, or an install.
+What it waits on: the owner, a build or a test run, a review, another task (the execution's wake, or an open dependency),
+main to move on (a merge whose tests went red there), somebody to land it, or an install.
+
+**It waits on the owner only by an entry of his "Needs you" list** (`changes/asked.rs`). `ask` is the id of that entry, as
+`task.list { needs }` lists it; the row says "waits for your answer" and leads to the entry, which holds the buttons.
+The change is not an entry itself, so nothing is counted twice, and a row never says that it waits for him when there is
+nothing for him to answer.
 
 A row is in flight until it is live, failed or stopped; those stay 24 hours. Only the last 7 days of jobs are read.
 

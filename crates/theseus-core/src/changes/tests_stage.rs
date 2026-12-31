@@ -3,8 +3,9 @@
 use serde_json::json;
 use theseus_kernel::{ExecState, Wake};
 use theseus_protocol::rsi::SelfPipelineItem;
-use theseus_protocol::work::changes::{ChangeStage as Stage, ChangeWaits as Waits};
+use theseus_protocol::work::changes::{ChangeRow, ChangeStage as Stage, ChangeWaits as Waits};
 
+use super::asked::{Asked, Entry};
 use super::looped::{queued, Book};
 use super::stage::{place, Bundle, Found, Held, Landing, Placed, Review, Running, Worker};
 
@@ -286,12 +287,13 @@ fn a_branch_with_no_commit_and_nobody_at_work_is_no_change() {
 #[test]
 fn the_loops_queues_are_stages() {
     let item = |queue: &str, rejections, fixing: Option<&str>| {
-        let p = queued(&SelfPipelineItem {
+        let i = SelfPipelineItem {
             queue: queue.into(),
             rejections,
             fixing: fixing.map(str::to_string),
             ..SelfPipelineItem::default()
-        });
+        };
+        let p = queued(&i, false);
         (p.stage, p.round)
     };
     assert_eq!(item("building", 0, None), (Stage::Working, None));
@@ -299,7 +301,95 @@ fn the_loops_queues_are_stages() {
     assert_eq!(item("reviewing", 1, None), (Stage::InReview, Some(2)));
     assert_eq!(item("reviewing", 0, Some("x")).0, Stage::Fixing);
     assert_eq!(item("joining", 0, None), (Stage::Merging, None));
-    assert_eq!(item("held", 0, None).0, Stage::Ready);
+    // Held with nothing asked: nobody goes on with it, and it waits for nobody.
+    assert_eq!(item("held", 0, None).0, Stage::Stopped);
+    // Red on main and tried again by itself; and what waits for his yes, whatever queue it is in.
+    let of = |queue: &str, asks| {
+        let i = SelfPipelineItem {
+            queue: queue.into(),
+            ..SelfPipelineItem::default()
+        };
+        let p = queued(&i, asks);
+        (p.stage, p.waits.map(|(w, _)| w))
+    };
+    assert_eq!(of("later", false), (Stage::Ready, Some(Waits::Change)));
+    for queue in ["joining", "held", "later"] {
+        assert_eq!(
+            of(queue, true),
+            (Stage::Ready, Some(Waits::Owner)),
+            "{queue}"
+        );
+    }
+}
+
+/// KEY: a change waits on the owner by an entry of his one list and never without one, and names it: by the card about its item or
+/// its branch; else by what its own session asks, where that is what it waits by. What is over waits for nobody.
+#[test]
+fn a_change_waits_on_him_only_by_an_entry_he_can_answer() {
+    let entry = |id: &str, session: &str, item: Option<&str>, branch: Option<&str>| Entry {
+        id: id.into(),
+        session: session.into(),
+        asks: id != "exe_4",
+        item: item.map(str::to_string),
+        branch: branch.map(str::to_string),
+    };
+    let asked = Asked(vec![
+        entry("act_1", "ses_loop", Some("tsk_sails"), Some("self/sails")),
+        entry("act_2", "ses_reef", None, None),
+        entry("act_3", "ses_build", None, None),
+        entry("exe_4", "ses_old", None, None),
+    ]);
+    let placed = |id: &str, session: &str, branch: &str, p: Placed| {
+        let mut r = ChangeRow {
+            session_id: Some(session.into()),
+            branch: Some(branch.into()),
+            ..super::row(id.into(), "Trim the sails".into(), p)
+        };
+        asked.place(&mut r);
+        (r.stage, r.waits, r.ask)
+    };
+    let on_him = |stage| Placed::at(stage, None).waits(Waits::Owner, "the owner");
+    let yes = |stage, id: &str| (stage, Some(Waits::Owner), Some(id.to_string()));
+    // Its card, by the item or by the branch: it is not being merged while that is open.
+    let merging = || Placed::at(Stage::Merging, None);
+    assert_eq!(
+        placed("self:tsk_sails", "", "x", merging()),
+        yes(Stage::Ready, "act_1")
+    );
+    assert_eq!(
+        placed("/r:self/sails", "", "self/sails", merging()),
+        yes(Stage::Ready, "act_1")
+    );
+    // Its session's question, where it waits by that; a conversation's question beside a build is not the change's.
+    assert_eq!(
+        placed("/r:reef", "ses_reef", "reef", on_him(Stage::Working)),
+        yes(Stage::Working, "act_2")
+    );
+    let builds = Placed::at(Stage::Building, None).waits(Waits::Build, "a build");
+    assert_eq!(
+        placed("/r:reef", "ses_reef", "reef", builds),
+        (Stage::Building, Some(Waits::Build), None)
+    );
+    // The loop's builder works on this change alone: what it asks, the change waits for, and its stage is as it was. A run
+    // of it that ended badly is no question about what goes on.
+    let works = || Placed::at(Stage::Working, None);
+    assert_eq!(
+        placed("self:tsk_mast", "ses_build", "x", works()),
+        yes(Stage::Working, "act_3")
+    );
+    assert_eq!(
+        placed("self:tsk_mast", "ses_old", "x", works()),
+        (Stage::Working, None, None)
+    );
+    // Said to wait on him with nothing asked: a turn he dismissed, a task parked on input.
+    assert_eq!(
+        placed("/r:quay", "ses_quay", "quay", on_him(Stage::Working)),
+        (Stage::Working, None, None)
+    );
+    assert_eq!(
+        placed("self:tsk_sails", "", "x", Placed::at(Stage::Live, None)),
+        (Stage::Live, None, None)
+    );
 }
 
 /// The landing's book as `rsi::join::direct::landing` writes it.

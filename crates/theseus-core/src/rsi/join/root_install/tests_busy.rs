@@ -67,3 +67,30 @@ async fn the_view_names_the_root_helpers_build_while_it_runs() {
     }
     pass.await.unwrap().unwrap();
 }
+
+/// The install's card is one of Theseus's own: it is in his direct messages at once, an open screen or none, and it may
+/// be answered elsewhere too.
+#[tokio::test]
+async fn the_install_card_is_posted_at_once_with_a_screen_open() {
+    let t = rooted(SelfInstall::Ask, Some(true));
+    t.join().await;
+    let core = &t.r.core;
+    core.bind_places(vec![crate::places::BoundPlace {
+        target: "discord:dm:42".into(),
+        name: "DM @owner".into(),
+        private: true,
+        ..Default::default()
+    }]);
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    (core.bus).watch_work("screen", tx, crate::push::WorkScope::default(), true);
+    let card = t.cards().remove(0).correlation_id;
+    assert_eq!(core.escalate_questions(theseus_protocol::now_unix_ms()), 1);
+    let posts = core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+    let body = (posts.iter().map(crate::outbox::body_of))
+        .find(|b| b["kind"] == crate::needs_you::KIND)
+        .unwrap();
+    assert!(
+        body["question"] == card.as_str() && body["press_alone"] == false,
+        "{body}"
+    );
+}

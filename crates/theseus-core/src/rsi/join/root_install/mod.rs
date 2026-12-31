@@ -61,7 +61,7 @@ pub use machine::{Sudo, UserUnit};
 pub use unit::{exec_program, repoint, rooted, Rooted};
 
 /// The question the owner's yes answers: a planned action of this name.
-pub const ACK: &str = "self.install.ack";
+pub const ACK: &str = theseus_protocol::work::ask::INSTALL_CARD;
 /// What an agent's process is refused with when it answers the card.
 pub const AGENT_REFUSAL: &str =
     "an agent's process is not the owner, and this installs a change into what Theseus \

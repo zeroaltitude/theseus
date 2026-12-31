@@ -19,8 +19,8 @@
 //!   holds it (`Outbox::pinged`), rebuilt from the posts at a start, so a
 //!   restart posts none again.
 //! - **A card of Theseus's own is posted at once, screen or no screen**
-//!   (`work::ask::card_at_once`: whether a change of its is published, and
-//!   what goes with that), and always as a card by itself, whatever
+//!   (`work::ask::card_at_once`: whether a change of its is published, what
+//!   goes with that, and the install of its build), and always as a card by itself, whatever
 //!   `dm_cards` says. A guarded one can be answered on that card and
 //!   nowhere else, so no screen stands in for it; the others can be answered
 //!   on a page too, and he looks for them on Discord all the same. All other

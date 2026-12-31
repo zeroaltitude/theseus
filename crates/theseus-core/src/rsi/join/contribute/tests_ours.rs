@@ -1109,6 +1109,9 @@ async fn an_old_guarded_card_is_posted_at_once_and_names_no_terminal() {
         private: true,
         ..Default::default()
     }]);
+    // An open screen holds no card of its own back.
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    (core.bus).watch_work("screen", tx, crate::push::WorkScope::default(), true);
     assert_eq!(core.escalate_questions(theseus_protocol::now_unix_ms()), 1);
     let posts = core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
     let body = (posts.iter().map(crate::outbox::body_of))
@@ -1444,4 +1447,36 @@ async fn a_yes_to_a_guarded_part_ends_with_the_key_that_gave_it() {
             p.told()
         );
     }
+}
+
+/// KEY: a change that waits for his yes is one entry on every list: the changes say that it waits on him and name the very question
+/// that the one list of what waits holds; once he answered it waits on him no more.
+#[tokio::test]
+async fn a_change_that_waits_for_his_yes_is_one_entry_that_he_can_answer() {
+    let p = own(|_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let q = p.card("send").correlation_id;
+    let core = &p.r.core;
+    let needs = || {
+        let p = theseus_protocol::TaskListParams {
+            needs: true,
+            bare: true,
+            ..Default::default()
+        };
+        let all = core.task_list(p).unwrap().needs.unwrap();
+        all.into_keys().collect::<Vec<_>>()
+    };
+    let asks = || {
+        let all = core
+            .changes_as(None, theseus_protocol::now_unix_ms())
+            .unwrap();
+        (all.in_flight.into_iter())
+            .filter_map(|c| c.ask)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(needs(), std::slice::from_ref(&q));
+    assert_eq!(asks(), [q]);
+    p.answer("send", true);
+    assert!(needs().is_empty() && asks().is_empty());
 }

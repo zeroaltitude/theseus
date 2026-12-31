@@ -177,7 +177,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'If a row has not changed for a long time, or is doing something you did not expect, open it and steer it before it spends more.'),
   'simple.changes': k(
     'Show every change to Theseus that is on its way, and the stage each is at.',
-    'One row is one change: its name, its stage, how long it has been there, and what it waits on. The bar is how far it is on the way from working to live. Ready waits for somebody to land it; integrating is built and tested in a bundle with others; merged is on main and not yet running; live is in the build that runs now. What finished in the last day is below. Click a row to open the work behind it.',
+    'One row is one change: its name, its stage, how long it has been there, and what it waits on. The bar is how far it is on the way from working to live. Ready waits for somebody to land it; integrating is built and tested in a bundle with others; merged is on main and not yet running; live is in the build that runs now. What finished in the last day is below. A change that waits for your answer is one of the entries under Needs you, and its row leads there; any other row opens the work behind it.',
     'A stage is read from git, the jobs and the running build, never from what a model says of itself. Where the record cannot tell, the row says not known, and why.'),
   'simple.ops.planned': k(
     'Show what waits: tasks that are yours to do, what has a time, and what is blocked or paused, each with what ends the wait.',

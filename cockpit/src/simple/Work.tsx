@@ -39,7 +39,7 @@ import { wordsOf } from '@/ops/refusal'
 import { isClosed, Rail, VIEWS, type View } from './work/Rail'
 import { Outline, type Folds } from './work/Outline'
 import { ItemPane } from './work/ItemPane'
-import { opsHref } from './work/ops'
+import { opsHref, waitsHref } from './work/ops'
 import { Inbox, type Choosing } from './work/Inbox'
 import { Today, TodayLeft } from './work/Today'
 import { countOf, tasksIn } from './work/day'
@@ -286,7 +286,7 @@ export default function SimpleWork() {
             : making ? <Panel help="simple.work.project" title="New project" className="sf-fill" bodyClassName="sf-scroll"><NewProject onMade={onProject} onClose={home} /><Said ids={['new']} className="wk-said" /></Panel>
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
-            : view === 'changes' ? <ChangeStages now={now} className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="main" />} icon={<><button type="button" className="sf-back" onClick={back} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><span className="sf-hasback"><GitMerge size={14} /></span></>} />
+            : view === 'changes' ? <ChangeStages now={now} answerAt={waitsHref} className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="main" />} icon={<><button type="button" className="sf-back" onClick={back} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><span className="sf-hasback"><GitMerge size={14} /></span></>} />
             : view === 'inbox' ? <Inbox drawer={params.get('drawer')} asked={led.n} of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
             : view === 'today' ? <Today data={day} error={td.error ? wordsOf(td.error) : undefined} book={book} now={now} sel={e?.id ?? null} onPick={open} onBack={back} onWaiting={() => onView('waiting')} />
             : view === 'changed' ? <Changes list={changed} book={book} talks={talksBy} now={now} onPick={open} onBack={back} />
