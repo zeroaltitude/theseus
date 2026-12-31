@@ -125,6 +125,20 @@ owner`, and `[discord] bindings_file`, the file that says who the owner is on Di
 its state (`[server] state_dir`, which holds that file and the proof's own), a change to the proof's own settings
 (`[owner_proof]`), and turning `[self] install` to `auto` (below).
 
+## A command as root
+
+Theseus runs a command as root through one tool, `proc.sudo`, only in your own private conversation. It runs without
+waiting and sends you a note with the exact command, its directory and its time limit as it starts. To be asked first,
+each time, say so, or write:
+
+```toml
+[policy.tools]
+"proc.sudo" = "approve"
+```
+
+It asks you too when a wake, a task's report or a job that was not your doing set its turn off. `"notify"` is the default, and `"open"` does not load: you are always told. A command that would lose something for good is
+held, as any program's is (`docs/design/sudo.md`).
+
 ## Hosts, AWS, budgets and the GitHub acts: your own press
 
 A change Theseus proposes to the work hosts (`[work_hosts]`, `[policy.hosts]`), to AWS (`[aws]`, `[policy.aws]`), to

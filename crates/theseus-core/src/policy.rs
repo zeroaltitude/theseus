@@ -455,6 +455,10 @@ impl ToolPolicy {
         if let Some(p) = self.tools.get(name) {
             return (*p, format!("[policy.tools] \"{name}\" = {}", p.as_str()));
         }
+        // A command as root is never silent.
+        if name == crate::sudo::TOOL && self.enforcement == Posture::Open {
+            return (Posture::Notify, "proc.sudo's default (notify)".into());
+        }
         if let Some(full) = name.strip_prefix(MCP_PREFIX) {
             let server = full.split_once('/').map_or(full, |(s, _)| s);
             for key in [full, server] {
