@@ -189,9 +189,26 @@ async fn no_row_no_key() {
 
 /// The form and the run in the session `sid`, and what the form came to.
 async fn lend_in(o: &Once, sid: &str) -> (ResultStatus, String) {
-    o.r.steps(sid, vec![form(), script_run()]).await;
+    o.r.steps_of_a_task(sid, vec![form(), script_run()]).await;
     assert!(o.r.asked().is_empty(), "{:?}", o.r.asked());
     o.r.result_of(sid, "p1")
+}
+
+/// Have the task `t` be one that the latest call in `parent` opened, as `task.create`'s record says it.
+fn opened_by_the_call_in(r: &Rig, parent: &str, t: &str) {
+    let nodes = r.core.store.session_nodes(parent).unwrap();
+    let call = nodes.iter().rev().find_map(|(_, n)| match &n.body {
+        crate::node::Body::ToolCall { correlation_id, .. } => correlation_id.clone(),
+        _ => None,
+    });
+    let by = call.expect("a call in the parent");
+    r.core
+        .store
+        .update_session(t, |rec: &mut SessionRecord| {
+            rec.task.as_mut().unwrap().by = by;
+            Ok(vec![])
+        })
+        .unwrap();
 }
 
 /// A task the owner's own conversation started may read, and so may a task that one started.
@@ -200,6 +217,7 @@ async fn a_task_of_the_owners_own_conversation_is_lent() {
     let o = rig_once();
     let parent = work::conversation(&o.r).await;
     let task = work::task(&o.r, &parent, "Chart the reef", None);
+    opened_by_the_call_in(&o.r, &parent, &task.session_id);
     let (status, text) = lend_in(&o, &task.session_id).await;
     assert_eq!(status, ResultStatus::Ok, "{text}");
     // One the task itself started, by its call.
@@ -213,6 +231,7 @@ async fn a_task_of_the_owners_own_conversation_is_lent() {
             Ok(vec![])
         })
         .unwrap();
+    opened_by_the_call_in(&o.r, &task.session_id, &under.session_id);
     let (status, text) = lend_in(&o, &under.session_id).await;
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert_eq!(counted(&o), [full(), full()]);
@@ -233,6 +252,7 @@ async fn a_task_of_anyone_elses_is_lent_nothing() {
     r.arrives_as(Some(mark_of(GUEST, false)));
     r.turn_with("proc_run", &there, look()).await;
     let guests = work::task(r, &there, "Chart the reef", None);
+    opened_by_the_call_in(r, &there, &guests.session_id);
     r.arrives_as(Some(mark_of(crate::config_change::tests::OWNER, true)));
     r.turn_with("proc_run", &there, look()).await;
     r.arrives_as(None);
@@ -243,7 +263,9 @@ async fn a_task_of_anyone_elses_is_lent_nothing() {
     // A job's.
     let jobs = super::tests_once_service::job(r);
     r.turn_with("proc_run", &jobs, look()).await;
-    let jobs = work::task(r, &jobs, "Haul the net", None);
+    let task = work::task(r, &jobs, "Haul the net", None);
+    opened_by_the_call_in(r, &jobs, &task.session_id);
+    let jobs = task;
     for (who, task) in [("guest", guests), ("unknown", unknown), ("job", jobs)] {
         let (status, text) = lend_in(&o, &task.session_id).await;
         assert_eq!(status, ResultStatus::Error, "{who}: {text}");

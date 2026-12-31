@@ -144,16 +144,16 @@ notify. WRITING is not allowed, at least not to one of the two vaults configured
 
 **What is loosened.** Before, the run form asked on a card after outside text, in a flagged session, and in any turn his own
 typing did not begin (a wake, a task's report, a job that ended), and it refused every key Theseus itself runs on. Now it does
-none of these. It also refused every task; a task his own conversation started may use it now.
+none of these where his own message led to the turn. It also refused every task; a task that his own turn led to may use it now.
 
 **What that lets happen.** A session steered by text it read can hand any key Theseus's account can see to any program it can run, with a notice and no yes. The program can keep or send a copy, which works until the key is changed at its vendor: "one run" bounds what
 Theseus hands over, not what the program does. That holds for the sudo password and the signing passphrase while they lie in
-that vault: `proc.sudo` still asks and the signing door is as it was, but a program that has the sudo password can itself run
-a command as root where sudo takes a password. Spending on a lent key is not in Theseus's budgets. What limits it is what
+that vault: `proc.sudo` tells him of each command and the signing door is as it was, but a program that has the sudo password
+can itself run a command as root where sudo takes a password, and is not told as one. Spending on a lent key is not in Theseus's budgets. What limits it is what
 Theseus's vault account can see, and the note and the rows. An item that must not be lent is moved to where that account cannot see it.
 
 **What is not loosened.** Using a secret in the settings (`name`) changes the settings, and keeps its card. `http.request` sends
-a key out, and keeps its asks and its refusal of keys Theseus runs on. `proc.sudo`, the signing door and every outward act keep theirs.
+a key out, and keeps its asks and its refusal of keys Theseus runs on. The signing door and every outward act keep theirs.
 
 **The owner's own vault is never written.** `secrets/write.rs` refuses every write to the vault `Own-Vault`, by its name or
 its id, before any command runs, whatever its account is given. A keep in another vault keeps its card (`vault-keep.md`).
@@ -170,10 +170,13 @@ goes on and the owner is told once in an FYI note; at `"ask"` it is asked at the
 the vault (`vault_use::ask_if_outside`), with Approve and Decline only. The tool is in `routine::grant::NEVER`. At either
 setting the use itself is then a card: nothing is written before the owner's yes.
 
-**The run form is not asked** ("Reading is never asked for", above), with one exception: a turn whose own message a job or an
-agent's process sent, where the place rule would let it be the owner's input (`once::ask_an_agent`). Its wall is
-`wall::read_refusal`: the settings tools' wall, and also a task the owner's own private conversation started, at any depth.
-Each parent in between must be the owner's execution, the turn that made each start must not have been another participant's as the record stood then, and none may be a routine; what the record does not show is refused.
+**The run form is not asked** ("Reading is never asked for", above) in a turn that is the owner's doing, and is asked in any
+other (`once::ask_unless_his`): one whose own message a job or an agent's process sent, where the place rule would let it be
+his input, and one that no message began and nothing shows a turn of his led to. The second is read as `proc.sudo` reads it
+(`exchange::cause`, `sudo.md`): a wake, a report or a job that ended is followed back to the message that caused it, so a
+guest's wake that fires after the owner wrote about something else is the guest's. Its wall is `wall::read_refusal`: the
+settings tools' wall, and also a task the owner's own turn led to, at any depth, by the call that opened each. Each parent in
+between must be the owner's execution, and none may be a routine; what the record does not show is refused.
 
 The tool has no field that carries a value, and its description and the family's always-seen summary say that a secret is
 used by its name, that its value is never asked for, and that the vault's program in a shell has no session by design.

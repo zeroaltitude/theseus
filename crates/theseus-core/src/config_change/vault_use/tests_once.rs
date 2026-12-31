@@ -68,8 +68,9 @@ pub(super) fn rig_once_with(
     let d = tempfile::tempdir().unwrap();
     r.core.tools.look.set_vault(Arc::new(stub(d.path(), "ok")));
     script(&work, SCRIPT, body);
-    // The owner's own typed turns, as `turn.submit` judges them.
+    // The owner's own typed turns, as `turn.submit` judges and marks them.
     r.owner_types();
+    r.in_person();
     Once {
         r,
         vault: d.path().to_path_buf(),
@@ -403,36 +404,14 @@ async fn nobody_but_the_owners_own_turn_may() {
 /// driver runs the due wake's turn, whose note the turn's catch-up writes as a harness message.
 #[tokio::test]
 async fn a_turn_a_wake_began_is_lent() {
-    use theseus_kernel::{NewWake, Purpose, WakeRun};
     let o = rig_once();
     let r = &o.r;
     let sid = r.session();
-    // The owner's own turn first: it gives the session its execution, and asks nothing.
-    r.run_turn(&sid).await;
-    let exec = r
-        .core
-        .store
-        .get_session::<crate::session::SessionRecord>(&sid)
-        .unwrap()
-        .unwrap()
-        .execution_id
-        .unwrap();
-    r.core
-        .kernel
-        .create_wake(
-            &exec,
-            None,
-            NewWake {
-                due_at_ms: r.core.kernel.now_ms() + 100,
-                note: "run the lantern script".into(),
-                target: None,
-                repeat: None,
-                purpose: Purpose::Check,
-                run: WakeRun::Turn,
-            },
-            "the CLI",
-        )
-        .unwrap();
+    // The owner's own turn sets it.
+    let wake = json!({"after": "1s", "note": "run the lantern script"});
+    r.turn_with("wake_at", &sid, wake).await;
+    let (status, text) = r.result(&sid);
+    assert_eq!(status, ResultStatus::Ok, "{text}");
     r.call_next("vault_use", run_call("./call_lantern.sh"));
     r.drive();
     for _ in 0..200 {

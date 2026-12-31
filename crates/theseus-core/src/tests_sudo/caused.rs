@@ -9,6 +9,8 @@ use super::*;
 use crate::sudo::UNOWNED;
 use crate::test_support::until_within;
 
+mod keys;
+
 /// The channel the owner trusts, bound `private = true`.
 const TRUSTED: &str = "channel:900000000000000078";
 
@@ -38,11 +40,17 @@ fn task() -> Scripted {
 }
 
 /// The model's answers in order, its last a `proc.sudo` call in the turn no one wrote in.
-fn scene(mut script: Vec<Scripted>) -> Scene {
-    script.push(sudo(json!({"argv": ["true"]})));
+fn scene(script: Vec<Scripted>) -> Scene {
+    scene_ending(script, vec![sudo(json!({"argv": ["true"]}))])
+}
+
+/// [`scene`], whose turn no one wrote in makes `last`.
+fn scene_ending(mut script: Vec<Scripted>, last: Vec<Scripted>) -> Scene {
+    script.extend(last);
     script.push(Scripted::text("Done."));
     let r = unlined(script, |c| {
         c.tools.defer.always_loaded.push("tasks".into());
+        c.tools.defer.always_loaded.push("vault".into());
     });
     r.core.bind_places(vec![crate::places::BoundPlace {
         target: format!("discord:{TRUSTED}"),

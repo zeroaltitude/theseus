@@ -114,8 +114,9 @@ fn principal_of(tc: &TurnCtx<'_>, execution: &str) -> String {
 }
 
 /// Whether the owner's own conversation started the task `tc` runs in, through any tasks between:
-/// each parent's execution is his, no parent is a routine, and the turn that made each start was
-/// not another participant's, as the parent's record stood then. What the record does not show is no.
+/// each parent's execution is his and no parent is a routine, and this turn is shown to be his doing,
+/// followed back through the call that opened each task (`TurnCtx::owners_doing`), not judged by who
+/// wrote last. What the record does not show is no.
 fn started_by_him(rt: &crate::toolrun::ToolRuntime, tc: &TurnCtx<'_>) -> bool {
     use crate::session::SessionRecord;
     /// More than a task may be deep.
@@ -128,27 +129,14 @@ fn started_by_him(rt: &crate::toolrun::ToolRuntime, tc: &TurnCtx<'_>) -> bool {
         return false;
     };
     for _ in 0..DEEPEST {
-        // The conversation at the head of the line: its own turn was judged as its child's parent.
-        let Some(of) = child.task.clone() else {
-            return true;
+        let Some(of) = child.task.take() else {
+            return tc.owners_doing();
         };
         let Some(parent) = session(&of.parent_session) else {
             return false;
         };
-        let Ok(nodes) = tc.store.transcript(&of.parent_session) else {
-            return false;
-        };
-        // The call that started it is the parent's latest when the child was made.
-        let call = nodes.iter().rposition(|(_, n)| {
-            n.kind == crate::stub::Kind::ToolCall
-                && n.node().created_at_ms <= child.created_at_unix_ms
-        });
-        let Some((at, turn)) = call.and_then(|i| Some((i, nodes[i].1.turn_id.clone()?))) else {
-            return false;
-        };
         if routines.contains_key(&of.parent_session)
             || principal_of(tc, &of.parent_execution) != crate::turn::OPERATOR
-            || crate::exchange::others_in(tc.store, &nodes[..=at], &turn, None)
         {
             return false;
         }

@@ -72,6 +72,7 @@ pub(super) async fn restarted(o: Once, mode: &str) -> Once {
     r.core.tools.look.set_vault(Arc::new(stub(&vault, mode)));
     r.core.hold_vault_used().await;
     r.owner_types();
+    r.in_person();
     Once {
         r,
         vault,
@@ -222,6 +223,7 @@ async fn a_capped_outputs_kept_file_leaves_masked_after_a_restart() {
     r.core.tools.look.set_vault(Arc::new(stub(&vault, "ok")));
     r.core.hold_vault_used().await;
     r.owner_types();
+    r.in_person();
     r.steps(
         &sid,
         vec![("fs_read", json!({"path": kept, "offset": 95, "limit": 12}))],

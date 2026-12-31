@@ -3,9 +3,10 @@
 //! settings, no restart.
 //!
 //! - **It only reads, and is never asked for** (the owner, 2026-12-30: reading what the vault he
-//!   gave Theseus holds is always allowed, with a notice): whatever began the turn, whatever it
-//!   read, whichever key it is. A message a job or an agent's process sent is not his, and is asked
-//!   ([`ask_an_agent`]).
+//!   gave Theseus holds is always allowed, with a notice): whatever the turn read, whichever key it
+//!   is, in a turn that is his doing: his message, or a wake, a report or a job that one led to. A
+//!   message a job or an agent's process sent is not his, nor is a wake or a report that someone
+//!   else's turn set off, whoever wrote last (`exchange::cause`): those are asked ([`ask_unless_his`]).
 //! - **The wall** is `wall::read_refusal`: his own turn in a private place, or a task it started.
 //!   It is read when the form is called and again at the spawn, under the session's door, so
 //!   another participant's input that has reached the daemon stops the key ([`hand_over`]).
@@ -81,8 +82,12 @@ pub const SHORT: &str = "the field's value is too short for Theseus to mask wher
 /// What the run form asks to do, as the hold says it.
 const WHAT: &str = "give a key from Theseus's vault to a program for one run";
 
-/// The run form's own hold, in words ([`ask_an_agent`]).
+/// The run form's own holds, in words ([`ask_unless_his`]).
 pub const NOT_TYPED: &str = "a job or another program sent this turn's message, not you";
+/// [`NOT_TYPED`], for a turn no message of its own began.
+pub const NOT_LED_TO: &str =
+    "nothing shows that your own message led to this turn (a wake, a report \
+     or a job set it off that came from someone else, or whose origin was not kept)";
 
 /// The longest a variable's name may be.
 const MAX_VARIABLE: usize = 64;
@@ -143,11 +148,12 @@ pub(super) fn plan(input: &Value) -> Result<Plan, String> {
     })
 }
 
-/// The gate's one hold on the run form: a turn whose own message was not the owner's typing, though
-/// it came where the place rule lets it be his input: a job's submission, or an agent's process
-/// behind the command line or the web. A turn with no message of its own (a wake, a report, a job
-/// that ended) goes on what he began, and a task's brief is Theseus's; neither is asked.
-pub(crate) fn ask_an_agent(tc: &TurnCtx<'_>, mut plan: Plan) -> Plan {
+/// The gate's hold on the run form: a turn that is not the owner's doing. Its own message was not his
+/// typing, though it came where the place rule lets it be his input (a job's submission, or an agent's
+/// process behind the command line or the web); or it has none, and nothing shows that a turn of his led
+/// to it (`TurnCtx::owners_doing`: a guest's wake that fires after he wrote about something else). A
+/// task's turn is not asked: one that is not his doing is refused (`wall::read_refusal`).
+pub(crate) fn ask_unless_his(tc: &TurnCtx<'_>, mut plan: Plan) -> Plan {
     let typed = || match tc.store.session_nodes(tc.session_id) {
         Ok(nodes) => nodes.iter().any(|(_, n)| {
             n.turn_id.as_deref() == Some(tc.turn_id)
@@ -159,6 +165,8 @@ pub(crate) fn ask_an_agent(tc: &TurnCtx<'_>, mut plan: Plan) -> Plan {
     };
     if tc.sink.agent.is_some() || (!tc.sink.owner && typed()) {
         plan.authority = Some(format!("{WHAT}: {NOT_TYPED}"));
+    } else if tc.task.is_none() && !tc.owners_doing() {
+        plan.authority = Some(format!("{WHAT}: {NOT_LED_TO}"));
     }
     plan
 }

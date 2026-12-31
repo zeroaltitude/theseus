@@ -154,9 +154,9 @@ pub(crate) fn ask_or_tell(
         return plan;
     }
     // `vault.use`'s run form only reads the vault: never asked for outside text or the flag, and
-    // its own note says it (the owner, 2026-12-30).
+    // its own note says it (the owner, 2026-12-30). It asks in a turn that is not his doing.
     if name == super::vault_use::USE && super::vault_use::once::is_run(input) {
-        return super::vault_use::once::ask_an_agent(tc, plan);
+        return super::vault_use::once::ask_unless_his(tc, plan);
     }
     match rt.outside_mode() {
         OutsideMode::Ask => {
