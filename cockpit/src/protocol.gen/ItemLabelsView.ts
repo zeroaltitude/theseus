@@ -4,8 +4,7 @@ import type { ItemQuestion } from "./ItemQuestion";
 
 /**
  * What Jev says about one item (issue 44): the content answers kept on the item itself, beside its node,
- * as `node.reach` and `theseus view show` read them. A description, never a permission: nothing withholds
- * on it.
+ * as `node.reach` and `theseus view show` read them.
  *
  * `state` is `labelled` (something was raised and stands), `clean` (asked, and nothing raised or all of it
  * removed by the owner), `failed` (the ask failed, was refused or could not be built: `why` says which;

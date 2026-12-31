@@ -82,7 +82,7 @@ export function board() {
     info(7, 'complete', { title: 'Old survey', updated_at_ms: NOW - 30 * HOUR }),
   ]
   const sessions: SessionInfo[] = [
-    session('ses_home'), session('ses_tides', { profile: 'deep', data: 'private' }), session('ses_t1', { kind: 'task', profile: 'quick', data: 'sensitive' }),
+    session('ses_home'), session('ses_tides', { profile: 'deep' }), session('ses_t1', { kind: 'task', profile: 'quick' }),
     session('ses_t2', { kind: 'task', profile: 'quick' }),
   ]
   const confirms: ConfirmRequest[] = [confirm('act_c1', { session_id: 'ses_t1', task: { task_id: 'ses_t1', short: '0000t1', title: 'Map the quay walls' } })]

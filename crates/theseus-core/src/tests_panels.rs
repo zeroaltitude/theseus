@@ -208,7 +208,6 @@ async fn a_message_sent_as_a_task_ends_is_read_or_refused() {
         text: format!("LATEWORDS {n}: count the terns too."),
         at_ms: 1,
         source: None,
-        marks: None,
         say: None,
     };
     let said = Arc::new(Mutex::new(None));
@@ -278,7 +277,6 @@ async fn a_message_a_task_ends_over_is_said_to_be_unread() {
         text: "Count the terns.".into(),
         at_ms: 1,
         source: None,
-        marks: None,
         say: None,
     };
     for (from, id) in [(sid.as_str(), "tmsg_p"), ("ses_sibling", "tmsg_s")] {

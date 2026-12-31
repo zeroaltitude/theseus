@@ -1104,7 +1104,8 @@ pub struct SelfPipelineParams {
 pub struct SelfPipelineItem {
     pub item: String,
     pub title: String,
-    /// `ready`, `building`, `reviewing`, `joining`, `installing` or `held`.
+    /// `ready`, `building`, `reviewing`, `joining`, `later` (red on its merge, tried again once main moves; listed with
+    /// `joining`), `installing` or `held`.
     pub queue: String,
     /// Its place in its queue, from 1.
     pub place: u32,

@@ -9,16 +9,9 @@
 //!   origin, and the wait before a turn bound for one, were deleted on the owner's word. A config that still sets
 //!   either loads, is told so once at startup ([`ContentBasedSecurityConfig::retired`]), and the key is ignored
 //!   and never written back.
-//! - `injection`: what an `injection` label does to a call that acts — `notify` (**the default since 1.0.6**) or
-//!   `refuse`. Under `notify` the call runs and the operator is told: the label is raised and its ⚑ card posted,
-//!   and nothing is refused. Under `refuse` every call but a local read of files and code is refused until the
-//!   operator removes the label. The default is the owner's ruling of 2026-11-12 (S17-D8): L0 is unsandboxed and
-//!   default-trusted, so "we return to the notify but execute situation", and Jev's classification of the content
-//!   WARNS rather than latching the session. `refuse` is what the specialised security use writes, the one L1 is
-//!   kept for, and the bench daemon's config writes it no longer — it gets the default. The design document calls
-//!   that one `freeze`; the spelling in an owner's config is `refuse`, and stays.
+//! - `injection` is retired too (build 316, `retired_keys.rs`): no label stops or holds a call.
 //! - `outside`: what the looks, the settings read and the profile tools do when the conversation has
-//!   read text from outside since the owner's last message, or carries the `injection` flag —
+//!   read text from outside since the owner's last message —
 //!   `notify` (**the default**, the owner's word of 2026-11-25) or `ask`. Under `notify` the call
 //!   runs and the owner is told once, in an FYI note; under `ask` it waits for his answer, which may
 //!   also clear the hold. The vault's two tools ask first at both (`config_change::hold`).
@@ -35,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{InjectionMode, OutsideMode};
+use crate::content::OutsideMode;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,8 +39,6 @@ pub struct ContentBasedSecurityConfig {
     /// never written back.
     #[serde(default, skip_serializing)]
     cn_models: Option<toml::Value>,
-    #[serde(default)]
-    pub injection: InjectionMode,
     #[serde(default)]
     pub outside: OutsideMode,
     /// Retired with `cn_models`: read, warned of, ignored and never written
@@ -86,7 +77,6 @@ impl Default for ContentBasedSecurityConfig {
         Self {
             session_flags: on(),
             cn_models: None,
-            injection: InjectionMode::default(),
             outside: OutsideMode::default(),
             wait_ms: None,
             max_pieces: default_max_pieces(),
@@ -126,25 +116,12 @@ mod tests {
     fn the_defaults_are_on_and_notifying() {
         let d = ContentBasedSecurityConfig::default();
         assert!(d.session_flags);
-        assert_eq!(d.injection, InjectionMode::Notify);
         assert_eq!(d.max_pieces, 20);
         assert_eq!(d.context, "");
         assert!(d.is_default());
         assert!(d.retired().is_empty());
         let c: ContentBasedSecurityConfig = toml::from_str("").unwrap();
         assert_eq!(c, d, "an empty table is the default");
-
-        // The default written out is still the default.
-        let c: ContentBasedSecurityConfig = toml::from_str("injection = \"notify\"").unwrap();
-        assert_eq!(c.injection, InjectionMode::Notify);
-        assert!(c.session_flags, "notify turns nothing else off");
-        assert!(c.is_default());
-
-        // The freeze is not dead: a config that writes `refuse` gets it.
-        let c: ContentBasedSecurityConfig = toml::from_str("injection = \"refuse\"").unwrap();
-        assert_eq!(c.injection, InjectionMode::Refuse);
-        assert!(c.session_flags, "refuse turns nothing else off");
-        assert!(!c.is_default());
 
         let c: ContentBasedSecurityConfig = toml::from_str("session_flags = false").unwrap();
         assert!(!c.session_flags);
@@ -157,10 +134,6 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("inject"), "{e}");
-        let e = toml::from_str::<ContentBasedSecurityConfig>("injection = \"allow\"")
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("allow"), "{e}");
         // Outside text tells by default (2026-11-25); `ask` is written out, and no third word loads.
         assert_eq!(d.outside, OutsideMode::Notify);
         let c: ContentBasedSecurityConfig = toml::from_str("outside = \"notify\"").unwrap();

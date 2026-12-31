@@ -77,6 +77,7 @@ pub mod lock;
 pub(crate) mod moved;
 pub mod planted;
 mod proof_check;
+pub(crate) mod red;
 pub mod review;
 mod reviewing;
 pub mod root_install;
@@ -124,6 +125,8 @@ mod tests_protected;
 pub(crate) mod tests_publish;
 #[cfg(test)]
 mod tests_reap;
+#[cfg(test)]
+mod tests_red;
 #[cfg(test)]
 pub(crate) mod tests_retry;
 #[cfg(test)]
@@ -311,6 +314,9 @@ pub(in crate::rsi) struct Seen {
     reopened: Vec<(String, String)>,
     /// Each head's stops since its last verdict or retry, oldest first (`unreviewable`).
     stops: Vec<(String, String, unreviewable::Stop)>,
+    /// The red gates on merges, and what was let in again since the last of them ended, and when (`red`).
+    reds: Vec<red::Red>,
+    again: Vec<(String, String, u64)>,
 }
 
 /// A change that is on main: its branch and its head, and the merge that brought it there. Of a revert, the name its book
@@ -351,6 +357,8 @@ struct Held {
     phase: String,
     /// It conflicted with main, and its item is built again.
     conflict: bool,
+    /// Its merge was red, and it is tried again by itself (`red`).
+    again: bool,
 }
 
 impl Held {
@@ -406,22 +414,21 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_string()
 }
 
+/// The rows that say what became of the engine's branches.
+const SEEN: &[&str] = &[
+    "self.branch.built",
+    "self.review.verdict",
+    "self.joined",
+    "self.contributed",
+    "self.join.stopped",
+    "self.join.reopened",
+    "self.fix.verdict",
+    "self.reverted",
+    "self.vetoed",
+];
+
 pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen>> {
-    let Some(rows) = rows_of(
-        store,
-        &[
-            "self.branch.built",
-            "self.review.verdict",
-            "self.joined",
-            "self.contributed",
-            "self.join.stopped",
-            "self.join.reopened",
-            "self.fix.verdict",
-            "self.reverted",
-            "self.vetoed",
-        ],
-    )?
-    else {
+    let Some(rows) = rows_of(store, SEEN)? else {
         return Ok(None);
     };
     let mut out = Seen::default();
@@ -429,6 +436,7 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
         let d = &r.data;
         let head = (s(d, "branch"), s(d, "head"));
         out.merges.extend(Merged::of(&r.kind, d));
+        out.reds_of(&r.kind, d, r.at_unix_ms);
         match r.kind.as_str() {
             "self.join.stopped" => out.stops.push((
                 head.0.clone(),
@@ -507,6 +515,7 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
                     head: s(d, "head"),
                     phase: s(d, "phase"),
                     conflict: d["numbers"]["conflict"] == true,
+                    again: red::tried_again(&s(d, "phase"), &d["numbers"]),
                 });
             }
             // The owner's retry lifts the hold as if it had never been made: the head is a
@@ -590,6 +599,8 @@ struct Run<'a> {
     reopened: bool,
     /// This head's stops since its last verdict or retry, oldest first (`unreviewable`).
     earlier: Vec<unreviewable::Stop>,
+    /// How often main's gate was red on its merge, since his last word on it (`red`).
+    reds: usize,
     /// What a review that answered `fix` asked to repair (`fix::at_review`).
     asked: Vec<String>,
     /// How main's gate on the merge judges the keel: the owner's press on a card that named
@@ -630,6 +641,9 @@ impl<'a> Run<'a> {
                 .filter(|(sb, sh, _)| (sb, sh) == (&b.branch, &b.head))
                 .map(|(_, _, st)| st.clone())
                 .collect(),
+            reds: (seen.reds.iter())
+                .filter(|r| (&r.branch, &r.head) == (&b.branch, &b.head))
+                .count(),
             asked: vec![],
             keel: super::tree::KeelRange::Main,
             public: None,

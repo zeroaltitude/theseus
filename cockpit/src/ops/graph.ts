@@ -14,7 +14,7 @@
 //   holds something that needs the owner never folds.
 // - Edges: a view's parent (solid; it flows while the child runs), a record's deps (dashed, with an arrow: "waits
 //   on"), and `retry_of` (dotted).
-import type { DataMark, TaskInfo, TaskRecord, WorkView } from '@protocol'
+import type { TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { boardRows, type OpsRow } from './board.ts'
 import { queueOf } from './queue.ts'
 import { formsOf, type RowForm } from './forms.ts'
@@ -70,7 +70,6 @@ export interface GNode {
   needs: boolean
   /** Questions it asks, as a badge on it (a question is never a node). */
   asks: number
-  data?: DataMark
   startedMs: number
   /** A fold's nodes: "✓ N done" or "+N folded". */
   members?: string[]
@@ -172,7 +171,6 @@ interface Item {
   endedMs?: number
   ended: boolean
   needs: boolean
-  data?: DataMark
   view?: WorkView
   record?: TaskRecord
   retryOf?: string
@@ -216,7 +214,7 @@ function layout(rows: readonly OpsRow[], prev: Graph | null, opts: LayoutOpts): 
       const it: Item = {
         id: r.id, kind: v.kind as GKind, title: v.title || v.attention.label || r.id, state: v.paused ? 'paused' : v.state, parentRef: r.parent,
         startedMs: v.started_at_ms || v.state_since_ms, endedMs: v.ended_at_ms ?? (isEndedState(v.state) ? v.state_since_ms : undefined),
-        ended: isEndedState(v.state), needs: (v.attention.level === 'needs_you' && !v.dismissed) || r.bucket === 'needs', data: v.data, view: v, retryOf: v.retry_of, record: rec,
+        ended: isEndedState(v.state), needs: (v.attention.level === 'needs_you' && !v.dismissed) || r.bucket === 'needs', view: v, retryOf: v.retry_of, record: rec,
         bucket: r.bucket, asks: r.asks,
       }
       // A suspended record whose execution ended out of budget is open and recoverable: drawn paused, never folded as done.
@@ -389,7 +387,7 @@ function layout(rows: readonly OpsRow[], prev: Graph | null, opts: LayoutOpts): 
       id: n.id, kind: n.kind, lane: s.lane, col: s.col, row: s.row, x: GUTTER + s.col * COL_W, y: top.get(s.lane)! + LANE_HEAD + s.row * ROW_H,
       title: it?.title ?? (n.kind === 'done' ? `✓ ${n.members!.length} done` : `+${n.members!.length} folded`), state: it?.state ?? (n.kind === 'done' ? 'done' : 'folded'),
       view: it?.view, record: it?.record, parent: n.parent && shown.has(n.parent) ? n.parent : undefined, needs: it?.needs ?? false, asks: asks.get(n.id) ?? 0,
-      data: it?.data, startedMs: it?.startedMs ?? 0, members: n.members, fresh: prev != null && !placed[n.id], ...(it ? { bucket: it.bucket } : {}),
+      startedMs: it?.startedMs ?? 0, members: n.members, fresh: prev != null && !placed[n.id], ...(it ? { bucket: it.bucket } : {}),
       ...(it && forms.has(it.id) ? { form: forms.get(it.id) } : {}),
       ...(planOpen.has(n.id) ? { open: planOpen.get(n.id) } : {}),
     })
@@ -438,7 +436,7 @@ function pastView(r: OpsRow): WorkView | undefined {
   if (r.kind === 'conversation' && r.session) {
     const s = r.session
     return { ...base, id: s.execution_id ?? s.session_id, kind: 'conversation', root: s.execution_id ?? s.session_id, session_id: s.session_id, state: (r.state ?? 'ready') as WorkView['state'],
-      attention: s.attention ?? { level: 'idle', label: r.state ?? 'idle', since_ms: at }, data: s.data } as WorkView
+      attention: s.attention ?? { level: 'idle', label: r.state ?? 'idle', since_ms: at } } as WorkView
   }
   return undefined
 }
@@ -456,18 +454,6 @@ export function keeper(): { lay: (rows: readonly OpsRow[], opts: LayoutOpts, epo
     },
   }
 }
-
-const locked = (d: DataMark | undefined) => d === 'private' || d === 'sensitive'
-
-/** The title a node is drawn with. Under redact (`?redact=1`) one whose data mark is private or sensitive shows its
- *  kind and short id instead. Every place a node's title is drawn takes this. */
-export function shownTitle(n: { title: string; data?: DataMark; kind: string; id?: string }, redact: boolean): string {
-  if (!redact || !locked(n.data)) return n.title
-  return `${n.kind} ${(n.id ?? '').slice(-6)}`
-}
-
-/** Whether redact hides this node's words. */
-export const masked = (n: { data?: DataMark }, redact: boolean): boolean => redact && locked(n.data)
 
 const WALKABLE = new Set<GKind>(['conversation', 'task', 'step', 'job'])
 

@@ -19,6 +19,9 @@ use super::family;
 /// The tool's name, and its wire name.
 pub const DESCRIBE: &str = "tools.describe";
 pub const WIRE: &str = "tools_describe";
+/// The result's meta: whether a tool server wrote some of its words (a description, a parameter's). They are asked
+/// about as outside text is (`content::own_words`), whatever else stands beside them.
+pub const SERVED: &str = "served";
 
 /// How deep what is inside a parameter is listed.
 const DEPTH: usize = 6;
@@ -85,18 +88,25 @@ pub fn run(
             text: format!(
                 "{name} is offered only where it applies, and then in full: its description in your tools is the whole of it."
             ),
-            meta: Value::Null,
+            meta: json!({ SERVED: false }),
         });
     }
     let wire = wire_of(&name);
+    let (text, served) = described(wire.as_deref().unwrap_or(&name), catalog);
     Ok(ToolOutput {
-        text: answer(wire.as_deref().unwrap_or(&name), catalog),
-        meta: Value::Null,
+        text,
+        meta: json!({ SERVED: served }),
     })
 }
 
-/// The text for `name`: a group's tools, one tool, or, for a name that is neither, the groups.
-pub fn answer(name: &str, catalog: &[Value]) -> String {
+/// Whether a definition's words are a tool server's own.
+fn is_served(d: &Value) -> bool {
+    (d["name"].as_str()).is_some_and(|w| w.starts_with("mcp__"))
+}
+
+/// The text for `name`: a group's tools, one tool, or, for a name that is neither, the groups; and whether a tool
+/// server wrote some of it.
+fn described(name: &str, catalog: &[Value]) -> (String, bool) {
     let wire_of = |d: &Value| d["name"].as_str().unwrap_or_default().to_string();
     let mut groups: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     for d in catalog {
@@ -118,23 +128,29 @@ pub fn answer(name: &str, catalog: &[Value]) -> String {
             out.push('\n');
             out.push_str(&tool_text(d));
         }
-        return out;
+        return (out, tools.iter().any(|d| is_served(d)));
     }
     let as_wire = wire_form(&want);
     if let Some(d) = catalog
         .iter()
         .find(|d| wire_of(d).to_lowercase() == as_wire)
     {
-        return tool_text(d);
+        return (tool_text(d), is_served(d));
     }
     let list: Vec<String> = groups
         .iter()
         .map(|(g, t)| format!("{g} ({})", t.len()))
         .collect();
-    format!(
+    let text = format!(
         "No tool or group here is named {name:?}. Give a tool's name (as you call it) or one of the groups: {}.",
         list.join(", ")
-    )
+    );
+    (text, false)
+}
+
+#[cfg(test)]
+fn answer(name: &str, catalog: &[Value]) -> String {
+    described(name, catalog).0
 }
 
 /// A name as its wire name: `aws.s3.list` is `aws_s3_list`, `mcp:docs/search` is

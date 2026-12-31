@@ -24,6 +24,8 @@ use serde_json::{json, Value};
 use theseus_judge::pack::{self, Pack, STAGES};
 use theseus_protocol::LedgerKind;
 
+use crate::content::Flag;
+use crate::item_labels;
 use crate::judge::rubrics;
 use crate::ledger::LedgerRow;
 use crate::Core;
@@ -515,12 +517,17 @@ fn input_of(
             return Err("erased");
         }
     }
-    if let Some(s) = session.filter(|s| *s != asker) {
-        if !matches!(
-            crate::content_wait::mark_of(&core.store, s),
-            theseus_protocol::ops::DataMark::Open
-        ) {
-            return Err("its conversation is marked private or sensitive");
+    // Another conversation's item that is labelled as holding what is not for every eye is not shown whole here.
+    if let (Some(node), Some(s)) = (
+        d["context"]["node"].as_str(),
+        session.filter(|s| *s != asker),
+    ) {
+        for flag in [Flag::Secret, Flag::Confidential, Flag::Personal] {
+            if !matches!(item_labels::standing(&core.store, node, s, flag), Ok(None)) {
+                return Err(
+                    "the item it was asked about is labelled secret, confidential or personal",
+                );
+            }
         }
     }
     let digest = d["context"]["blob"]

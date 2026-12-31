@@ -764,6 +764,13 @@ enum View {
     Operators,
 }
 
+/// A job's id, no other's on this host, as the daemon gives each. The look for the jobs of before takes a wrapper
+/// for this spool's by its job too (`before::Ours`), whatever spool it names: under one id for two tests, the
+/// stand-in of the one, running beside the other, was counted by it.
+fn job_id(name: &str) -> String {
+    crate::new_id(name)
+}
+
 /// A wrapper of before as a finished job leaves it, whose `limit_ms` is up or not: asked for a runtime directory of
 /// the job's own, it keeps a program in `view`, catches SIGTERM as a wrapper does and then does `on_term`
 /// (`$kid` is the program), and is marked lingering, its pid file gone, when its command has `ended`. When a file
@@ -916,29 +923,40 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
     let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
     std::fs::create_dir_all(&spool).unwrap();
     let at = |n: &str| base.join(n);
-    let mut over = left_over(&at("a"), &spool, "c-over", (100, true, View::Own), END);
-    let mut runs = left_over(&at("b"), &spool, "c-runs", (100, false, View::Own), END);
+    let [c_over, c_runs, c_early, c_forged] =
+        ["c-over", "c-runs", "c-early", "c-forged"].map(job_id);
+    let mut over = left_over(&at("a"), &spool, &c_over, (100, true, View::Own), END);
+    let mut runs = left_over(&at("b"), &spool, &c_runs, (100, false, View::Own), END);
+    // Another daemon's job, on this host all the while: never counted, and never in the key's way.
+    let others = at("another").join("spool");
+    let mut other = left_over(
+        &at("f"),
+        &others,
+        &job_id("c-runs"),
+        (100, false, View::Own),
+        END,
+    );
     let mut early = left_over(
         &at("c"),
         &spool,
-        "c-early",
+        &c_early,
         (3_600_000, true, View::Own),
         END,
     );
     // Marks in the spool alone prove nothing: a wrapper whose job has no report in the record, or another's.
-    let mut forged = left_over(&at("d"), &spool, "c-forged", (100, true, View::Own), END);
+    let mut forged = left_over(&at("d"), &spool, &c_forged, (100, true, View::Own), END);
     let mut outside = left_over(
         &at("e"),
         &spool,
-        "../pids/c-runs",
+        &format!("../pids/{c_runs}"),
         (100, false, View::Own),
         END,
     );
     std::thread::sleep(std::time::Duration::from_millis(300));
     let r = rig(dir, base.clone(), &g.fpr, vec![]);
-    over.reported(&r, "c-over", false);
-    early.reported(&r, "c-early", false);
-    forged.reported(&r, "c-forged", true);
+    over.reported(&r, &c_over, false);
+    early.reported(&r, &c_early, false);
+    forged.reported(&r, &c_forged, true);
     r.core
         .clone()
         .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
@@ -952,7 +970,7 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
     assert_eq!(presets(&r.core), [("start".to_string(), false)]);
     let error = rows(&r.core, "signing.preset")[0]["error"].to_string();
     assert!(
-        error.contains("4 job(s)") && error.contains("c-runs") && error.contains("c-early"),
+        error.contains("4 job(s)") && error.contains(&c_runs) && error.contains(&c_early),
         "{error}"
     );
     assert!(!error.contains(".."), "{error}");
@@ -966,14 +984,14 @@ async fn a_leftover_past_its_jobs_limit_is_ended_and_any_other_job_of_before_hol
     let notes = told(&r.core);
     assert_eq!(notes.len(), 1, "once: {notes:?}");
     assert!(
-        notes[0].contains("still there past its time") && notes[0].contains("c-runs"),
+        notes[0].contains("still there past its time") && notes[0].contains(&c_runs),
         "{notes:?}"
     );
 
     drop((runs, early, forged, outside));
     let said = sign(&r, &g).await;
     assert!(said.starts_with("OK"), "{said}");
-    assert!(cached(&g));
+    assert!(cached(&g) && other.runs());
     assert_eq!(told(&r.core).len(), 1);
 }
 
@@ -991,16 +1009,17 @@ async fn a_leftover_alone_is_ended_at_the_start_and_one_that_stays_needs_the_own
         relaunched(&g);
         let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
         std::fs::create_dir_all(&spool).unwrap();
+        let c_left = job_id("c-left");
         let mut left = left_over(
             &base.join("a"),
             &spool,
-            "c-left",
+            &c_left,
             (100, true, View::Own),
             on_term,
         );
         std::thread::sleep(std::time::Duration::from_millis(300));
         let r = rig(dir, base.clone(), &g.fpr, vec![]);
-        left.reported(&r, "c-left", false);
+        left.reported(&r, &c_left, false);
         r.core
             .clone()
             .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
@@ -1043,7 +1062,7 @@ async fn a_job_of_before_holds_the_key_until_it_is_seen_to_exit() {
         std::os::unix::fs::symlink(&spool, &other).unwrap();
         let named = if spelled { &other } else { &spool };
         let early = (3_600_000, true, View::Own);
-        let mut left = left_over(&base.join("a"), named, "c-held", early, END);
+        let mut left = left_over(&base.join("a"), named, &job_id("c-held"), early, END);
         let pid = left.0.id();
         std::thread::sleep(std::time::Duration::from_millis(100));
         let r = rig(dir, base.clone(), &g.fpr, vec![]);
@@ -1087,10 +1106,11 @@ async fn a_leftover_in_the_operators_view_is_left_alone_and_the_owner_is_told_wh
     let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
     std::fs::create_dir_all(&spool).unwrap();
     let theirs = (100, true, View::Operators);
-    let mut left = left_over(&base.join("a"), &spool, "c-view", theirs, END);
+    let c_view = job_id("c-view");
+    let mut left = left_over(&base.join("a"), &spool, &c_view, theirs, END);
     std::thread::sleep(std::time::Duration::from_millis(300));
     let r = rig(dir, base, &g.fpr, vec![]);
-    left.reported(&r, "c-view", false);
+    left.reported(&r, &c_view, false);
     r.core
         .clone()
         .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
@@ -1117,18 +1137,19 @@ async fn a_finished_job_with_no_marker_is_not_told_as_a_running_one() {
     relaunched(&g);
     let spool = crate::rpc::spool_dir(&base.join("state").join("store"));
     std::fs::create_dir_all(&spool).unwrap();
+    let c_lost = job_id("c-lost");
     let left = left_over(
         &base.join("a"),
         &spool,
-        "c-lost",
+        &c_lost,
         (6_000, true, View::Own),
         END,
     );
     let since = std::time::Instant::now();
-    std::fs::remove_file(spool.join("lingering/c-lost")).unwrap();
+    std::fs::remove_file(spool.join("lingering").join(&c_lost)).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(100));
     let r = rig(dir, base, &g.fpr, vec![]);
-    left.reported(&r, "c-lost", false);
+    left.reported(&r, &c_lost, false);
     r.core
         .clone()
         .set_up_signing(r.env(&g), crate::sandbox::private_dirs())
@@ -1176,7 +1197,7 @@ async fn a_signature_that_is_made_is_never_told_as_one_that_was_not() {
     let _left = left_over(
         &base.join("a"),
         &spool,
-        "c-runs",
+        &job_id("c-runs"),
         (100, false, View::Own),
         END,
     );

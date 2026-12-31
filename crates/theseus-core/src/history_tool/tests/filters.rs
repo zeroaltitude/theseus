@@ -543,13 +543,7 @@ fn labelled(store: &crate::store::Store, node: &str, kind: ItemKind, flag: Flag,
         judgment: String::new(),
     });
     if removed {
-        let r = crate::content::Removed {
-            flag,
-            by: "the owner".into(),
-            via: "cli".into(),
-            at_ms: 2,
-        };
-        item_labels::removed(&mut item, "ses_any", &r);
+        item_labels::clear(&mut item, flag, "the owner", "cli", 2);
     }
     store.append(&[item.record().unwrap()]).unwrap();
 }

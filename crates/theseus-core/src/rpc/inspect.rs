@@ -113,9 +113,8 @@ impl Core {
     ) -> Result<TurnInspectResult> {
         let t0 = Instant::now();
         let (sid, tid) = (p.session_id.as_str(), p.turn_id.as_str());
-        let session: crate::session::SessionRecord = self
-            .store
-            .get_session(sid)?
+        self.store
+            .get_session::<crate::session::SessionRecord>(sid)?
             .ok_or_else(|| anyhow!("no session is named {sid}"))?;
         let starts = self.turn_starts(sid, tid)?;
         let at = starts
@@ -140,7 +139,6 @@ impl Core {
             prev_turn,
             next_turn,
             withheld: None,
-            data: session.data.map(|d| d.line()),
             ..TurnInspectResult::default()
         };
         assemble(&mut out, rows, nodes, secret_names);

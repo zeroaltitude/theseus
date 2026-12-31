@@ -271,7 +271,7 @@ fn imports_parts_render_byte_identical() {
     };
     let a = args(json!({"place": "import", "words": "kittiwake"}));
     let cuts = crate::scrub::Cuts::none();
-    let (text, parts) = imports::written_page(&p, &a, None, None, &cuts).into_parts();
+    let (text, parts) = imports::written_page(&p, &a, None, (None, None), &cuts).into_parts();
     assert_eq!(text, imports::render(&p, &a, None, None, &cuts));
     assert_eq!(text, golden(include_str!("parts/imports.txt"), &sid));
     // The words searched for are the call's, said in its heading: the messages' are quotes.

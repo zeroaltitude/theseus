@@ -63,14 +63,8 @@ fn rule_clause(req: &ConfirmRequest) -> String {
 fn clear_clause(req: &ConfirmRequest) -> String {
     match &req.grant_offer {
         Some(o) if o.kind == theseus_protocol::grants::KIND_CLEAR => format!(
-            "**{}** runs it and {} · ",
+            "**{}** runs it and stops asking until this conversation reads outside text again · ",
             o.button(),
-            match o.pattern.as_str() {
-                theseus_protocol::grants::CLEAR_FLAG => {
-                    "clears the flag (what it flagged stays here)"
-                }
-                _ => "stops asking until this conversation reads outside text again",
-            }
         ),
         _ => String::new(),
     }

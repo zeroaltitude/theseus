@@ -115,6 +115,8 @@ const EVERY: &str = "[model]\n\
                      heavy = true\n\
                      [lsp.servers.mine.settings.mine]\n\
                      check = false\n\
+                     [content_based_security]\n\
+                     injection = \"refuse\"\n\
                      [ontology]\n\
                      not_topics = [\"lunch\"]\n\
                      [route_bench]\n\
@@ -455,5 +457,21 @@ fn a_settings_file_that_names_capture_still_loads() {
             .collect();
         assert_eq!(said.len(), 1, "{warnings:?}");
         assert!(said[0].contains("your own instruction file"), "{}", said[0]);
+    }
+}
+
+/// `[content_based_security] injection`, retired, loads whatever it says and is said once: a conversation that was
+/// to be stopped by a label is not, and a start never fails for it.
+#[test]
+fn a_settings_file_that_names_the_injection_mode_still_loads() {
+    for word in ["notify", "refuse", "anything"] {
+        let text = format!("[content_based_security]\ninjection = \"{word}\"\nmax_pieces = 3\n");
+        let (cfg, warnings) = parse(&text).unwrap_or_else(|e| panic!("{word}: {e:#}"));
+        assert_eq!(cfg.content_based_security.max_pieces, 3, "{word}");
+        let said: Vec<_> = (warnings.iter())
+            .filter(|w| w.starts_with("content_based_security.injection is retired: "))
+            .collect();
+        assert_eq!(said.len(), 1, "{word}: {warnings:?}");
+        assert!(said[0].contains("nothing is refused"), "{}", said[0]);
     }
 }

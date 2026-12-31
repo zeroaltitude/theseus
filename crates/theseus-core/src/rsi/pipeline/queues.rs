@@ -10,6 +10,7 @@
 //!   owner, or that started within the grace (its turn not begun yet);
 //! - **reviewing**: green branches not joined, held or reviewed at their
 //!   head; **joining**: those whose review passed, or that had none by choice;
+//! - **later**: branches whose merge was red on main, which are tried again by themselves once main has moved (`join::red`);
 //! - **held**: out of the pipeline, the owner's: parked, set aside, or a mint that asks
 //!   items (`waiting_human`), and branches a join stopped and holds;
 //! - and the moves a tick makes: proposed items rejected twice (`parking`: dropped with a notice,
@@ -26,7 +27,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::Value;
 use theseus_kernel::{ExecState, Wake};
 use theseus_protocol::tasks::{TaskRecord, TaskState};
@@ -34,7 +35,7 @@ use theseus_protocol::tasks::{TaskRecord, TaskState};
 use crate::rpc::Core;
 use crate::rsi::join::contribute::talk::{asked_at, ASKED};
 use crate::rsi::join::unreviewed::{goes_on, WORD};
-use crate::rsi::join::{rows_of, unproven_accept};
+use crate::rsi::join::{red, rows_of, unproven_accept};
 use crate::rsi::tree::{self, Place};
 
 /// One item, where it stands.
@@ -70,6 +71,7 @@ pub(crate) struct Queues {
     pub building: Vec<Entry>,
     pub reviewing: Vec<Entry>,
     pub joining: Vec<Entry>,
+    pub later: Vec<Entry>,
     pub held: Vec<Entry>,
     pub parking: Vec<Entry>,
     pub ended: Vec<Entry>,
@@ -81,6 +83,12 @@ pub(crate) struct Queues {
     /// The backlog's tasks this was read from, which the withdrawal of an ended build's question
     /// reads again (`parked`).
     pub tasks: Vec<TaskRecord>,
+}
+
+/// At the end of a queue, with its place there.
+fn put(queue: &mut Vec<Entry>, mut e: Entry) {
+    e.place = queue.len() as u32 + 1;
+    queue.push(e);
 }
 
 /// Whether the row ends its branch, held by no one: it joined main, both questions of it are settled where the root is
@@ -161,7 +169,8 @@ struct Seen {
     greens: Vec<Green>,
     verdicts: HashMap<(String, String), (String, String)>,
     joined: Vec<String>,
-    stopped: HashMap<(String, String), String>,
+    /// Why each is held, and whether it is tried again by itself (`join::red`).
+    stopped: HashMap<(String, String), (String, bool)>,
     conflicted: Vec<(String, String)>,
     /// Each fix begun (issue 36), and whether it has ended.
     fixes: Vec<Fixing>,
@@ -177,6 +186,11 @@ struct Fixing {
     fixer: String,
     at_ms: u64,
     ended: bool,
+}
+
+/// A stop that sends the item back to its builder: a conflict with main, or a merge that was red on several mains.
+fn given_back(d: &Value) -> bool {
+    d["numbers"]["conflict"] == true || d["numbers"]["returned"] == true
 }
 
 impl Seen {
@@ -239,7 +253,7 @@ impl Seen {
         let mut greens: Vec<Green> = Vec::new();
         let mut verdicts: HashMap<(String, String), (String, String)> = HashMap::new();
         let mut joined: Vec<String> = Vec::new();
-        let mut stopped: HashMap<(String, String), String> = HashMap::new();
+        let mut stopped: HashMap<(String, String), (String, bool)> = HashMap::new();
         let mut conflicted: Vec<(String, String)> = Vec::new();
         for r in rows {
             let d = &r.data;
@@ -265,11 +279,13 @@ impl Seen {
                 kind if over(kind, d) => joined.push(s(d, "branch")),
                 // A conflict with main is no one's hold and no queue's: this head
                 // is never joined, and the item is built again (theseus-o1h3f.6).
-                "self.join.stopped" if d["numbers"]["conflict"] == true => {
+                // Nor is one that was red on several mains: its builder has it again (`join::red`).
+                "self.join.stopped" if given_back(d) => {
                     conflicted.push((s(d, "branch"), s(d, "head")));
                 }
                 "self.join.stopped" if d["numbers"]["held"] == true => {
-                    stopped.insert((s(d, "branch"), s(d, "head")), s(d, "why"));
+                    let again = red::tried_again(&s(d, "phase"), &d["numbers"]);
+                    stopped.insert((s(d, "branch"), s(d, "head")), (s(d, "why"), again));
                 }
                 // The owner's retry: the head is held no more, as it stood before the hold. A
                 // stop after it holds the head again.
@@ -351,6 +367,18 @@ pub(crate) enum Held {
 /// join waits for, and that old head is never measured again.
 fn is_its_change(t: &TaskRecord, g: &Green) -> bool {
     t.state == TaskState::InProgress && started(t).is_none_or(|(_, at)| g.at_ms >= at)
+}
+
+/// Whether `t` is still at the change (its branch and its head) that a join is at work on. An index that is not built yet is an
+/// error: nothing is decided on it.
+pub(crate) fn at_change(
+    store: &crate::store::Store,
+    t: &TaskRecord,
+    (branch, head): (&str, &str),
+) -> Result<bool> {
+    let seen = Seen::read(store)?.context("the record of the joins is still being read")?;
+    let g = (seen.greens.iter()).rfind(|g| g.branch == branch && g.head == head);
+    Ok(g.is_some_and(|g| is_its_change(t, g)))
 }
 
 /// The change of `t` that a join stopped and holds for the owner, read from the rows exactly as
@@ -450,8 +478,16 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
             // nobody (theseus-o1h3f.6).
             continue;
         }
-        if let Some(why) = stopped.get(&key) {
+        if let Some((why, again)) = stopped.get(&key) {
             let mut e = e;
+            let its = by_id.get(g.item.as_str());
+            if *again && its.is_some_and(|t| is_its_change(t, g)) {
+                e.why = Some(format!(
+                    "Theseus tries it again by itself once main has moved; nothing waits for you. {why}"
+                ));
+                put(&mut q.later, e);
+                continue;
+            }
             // The command comes first: the owner's view cuts a long line from its end.
             e.why = Some(match by_id.get(g.item.as_str()) {
                 Some(t) if is_its_change(t, g) => format!(
@@ -460,16 +496,11 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
                 ),
                 _ => why.clone(),
             });
-            e.place = q.held.len() as u32 + 1;
-            q.held.push(e);
+            put(&mut q.held, e);
             continue;
         }
         match verdicts.get(&key).map(|(v, w)| (v.as_str(), w)) {
-            None => {
-                let mut e = e;
-                e.place = q.reviewing.len() as u32 + 1;
-                q.reviewing.push(e);
-            }
+            None => put(&mut q.reviewing, e),
             Some((v, _)) if goes_on(v) => {
                 let mut e = e;
                 e.unread = v == WORD;
@@ -479,8 +510,7 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
                         "its gate has run {n} times: main moved under it before its push"
                     ));
                 }
-                e.place = q.joining.len() as u32 + 1;
-                q.joining.push(e);
+                put(&mut q.joining, e);
             }
             // A review that asked for a fix: reviewing while the fix is under way or not begun;
             // a fix that did not hold sent the item back, as a reject does (issue 36).
@@ -497,14 +527,12 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
                     seen.fixing(&g.branch, "review")
                         .unwrap_or_else(|| "at review".into()),
                 );
-                e.place = q.reviewing.len() as u32 + 1;
-                q.reviewing.push(e);
+                put(&mut q.reviewing, e);
             }
             Some(("refused", why)) => {
                 let mut e = e;
                 e.why = Some(format!("no independent review could run: {why}"));
-                e.place = q.held.len() as u32 + 1;
-                q.held.push(e);
+                put(&mut q.held, e);
             }
             // A reject puts the item back to proposed: it is ready.
             Some(_) => {}
@@ -515,7 +543,7 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
 /// Failed or done items whose trees are still on disk, but for those whose
 /// branch waits on a review, a join or the owner.
 fn closed(q: &mut Queues, tasks: &[TaskRecord], place: &Place) {
-    let waiting: Vec<&str> = [&q.reviewing, &q.joining, &q.held, &q.joined]
+    let waiting: Vec<&str> = [&q.reviewing, &q.joining, &q.later, &q.held, &q.joined]
         .into_iter()
         .flatten()
         .map(|e| e.item.as_str())
@@ -561,6 +589,7 @@ fn stale(q: &mut Queues, tasks: &[TaskRecord]) {
         &q.building,
         &q.reviewing,
         &q.joining,
+        &q.later,
         &q.held,
         &q.parking,
         &q.ended,
@@ -666,9 +695,11 @@ impl Core {
             }
             if n >= 2 {
                 q.parking.push(e);
+            } else if self.root_asks(&t.id)? {
+                e.why = Some("he is asked on a card whether it is built all the same".into());
+                put(&mut q.held, e);
             } else {
-                e.place = q.ready.len() as u32 + 1;
-                q.ready.push(e);
+                put(&mut q.ready, e);
             }
         }
         // Building, ended, dropped, and the owner's.
@@ -695,8 +726,7 @@ impl Core {
                     });
                     if e.live || gating || now.saturating_sub(at) < grace.as_millis() as u64 {
                         e.fixing = seen.fixing_at_gate(&t.id, at);
-                        e.place = q.building.len() as u32 + 1;
-                        q.building.push(e);
+                        put(&mut q.building, e);
                     } else {
                         q.ended.push(e);
                     }
@@ -714,12 +744,11 @@ impl Core {
                 TaskState::WaitingHuman => {
                     let mut e = entry(t);
                     e.why = Some(held_why(t).into());
+                    // A build the owner set aside stops, as a dropped one does.
                     if self.set_aside(place, t, &mut e) {
-                        // A build the owner set aside stops, as a dropped one does.
                         q.dropped.push(e.clone());
                     }
-                    e.place = q.held.len() as u32 + 1;
-                    q.held.push(e);
+                    put(&mut q.held, e);
                 }
                 _ => {}
             }

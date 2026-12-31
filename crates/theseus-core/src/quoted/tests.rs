@@ -262,7 +262,7 @@ const READERS: &[&str] = &[
     "compiler/pairing.rs 1 the harness's refusal, never kept by reference",
     "compiler/render.rs 2 the laid nodes, rendered before the wire",
     "compiler/view.rs 2 the laid nodes: a turn's own head, a receipt",
-    "content.rs 1 the content judge at entry, on what the writer wrote",
+    "content.rs 2 the content judge at entry, on what the writer wrote; `tools.find`'s answer, never kept by reference",
     "copies.rs 1 the old results' rule; parts ask their parts (R5)",
     "copies/since.rs 3 old results only: a parts result is read by its parts (R5)",
     "fact/tool.rs 2 the end event and its narration, at write",

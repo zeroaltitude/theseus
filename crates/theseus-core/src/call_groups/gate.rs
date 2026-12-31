@@ -17,9 +17,9 @@ impl ToolRuntime {
     /// recorded. `None`: no group covers it, and the raise goes ahead; when the call's judgment allows one, its card
     /// may offer a group (`Board::offer`).
     ///
-    /// Nothing is asked, and `None` comes back, for a call that is not a program's, a command as root, a call some other layer already
-    /// makes wait (the raise changes nothing, and no group lowers another layer's word), the explain probe (no
-    /// session), and a session the `injection` flag marks. Every failure of the judgment is `None` too.
+    /// Nothing is asked, and `None` comes back, for a call that is not a program's, a command as root, a call some
+    /// other layer already makes wait (the raise changes nothing, and no group lowers another layer's word), and the
+    /// explain probe (no session). Every failure of the judgment is `None` too.
     pub(crate) async fn grouped(
         &self,
         tc: &TurnCtx<'_>,
@@ -35,9 +35,6 @@ impl ToolRuntime {
             || d.posture == Posture::Approve
             || d.floor
         {
-            return None;
-        }
-        if flagged(at) {
             return None;
         }
         let judge = self.judge.get()?;
@@ -64,9 +61,6 @@ impl ToolRuntime {
         let covering = standing
             .iter()
             .find(|g| groups.iter().any(|j| j.id == g.id) && said.belongs(&g.id, g.kind));
-        if flagged(at) {
-            return None;
-        }
         if let Some(g) = covering {
             tc.record(&crate::fact::call_groups::GroupCovered {
                 group: &g.id,
@@ -163,11 +157,6 @@ fn covered(d: &Decision, g: &Group, tool: &str) -> Decision {
         outside: d.outside.clone(),
         ..Decision::new(Posture::Notify, rule)
     }
-}
-
-/// Whether the session carries the `injection` flag: no group covers its calls.
-fn flagged(at: &At<'_>) -> bool {
-    (at.labels)().is_some_and(|f| f.has(crate::content::Flag::Injection))
 }
 
 #[cfg(test)]

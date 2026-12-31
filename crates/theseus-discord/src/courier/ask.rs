@@ -375,7 +375,12 @@ mod tests {
             state: State::New,
             protected: false,
         };
-        let q = vault_keep::question(&t, false, false, "the lantern provider's key");
+        let q = vault_keep::question(
+            &t,
+            false,
+            theseus_core::config_change::card::Steer::No,
+            "the lantern provider's key",
+        );
         let args = json!({"question": q, "settled": vault_keep::settled(&t), "keep": t.args()});
         let mut req = ConfirmRequest {
             correlation_id: "act_0000feed".into(),

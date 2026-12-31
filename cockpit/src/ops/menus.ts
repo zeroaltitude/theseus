@@ -1,7 +1,7 @@
 // The model and mode menus (theseus-jid7t.6), pure: what each profile row says and whether the floor greys it, and the
 // sticky choice a session holds. The daemon decides (`session.profile`'s `refused`); the menu greys what it would
 // refuse, by `floor.ts`, and never hides what it would allow.
-import type { DataMark, LedgerEntry, ProfileInfo, SessionInfo, SessionMode } from '@protocol'
+import type { LedgerEntry, ProfileInfo, SessionInfo, SessionMode } from '@protocol'
 import { greyOf } from './floor.ts'
 import type { Price } from '../lib/money.ts'
 
@@ -16,7 +16,7 @@ export interface ProfileRow {
   onIt: number
   /** "~4× the cost", "~2× cheaper" or '' when the catalog prices one of the two unknown. */
   hint: string
-  /** The floor's words when the session's data refuses this profile; null when it runs. */
+  /** The floor's words when this profile is refused; null when it runs. */
   grey: string | null
 }
 
@@ -32,13 +32,13 @@ export function costHint(p: Price | undefined, base: Price | undefined): string 
   return ''
 }
 
-export function profileRows(profiles: readonly ProfileInfo[], sessions: readonly SessionInfo[], mark: DataMark | undefined, current: string | undefined, prices: ReadonlyMap<string, Price>): ProfileRow[] {
+export function profileRows(profiles: readonly ProfileInfo[], sessions: readonly SessionInfo[], current: string | undefined, prices: ReadonlyMap<string, Price>): ProfileRow[] {
   const base = current ? prices.get(profiles.find((p) => p.name === current)?.model ?? '') : undefined
   return profiles.map((p) => ({
     name: p.name, model: p.model, origin: p.origin ?? 'unknown', live: p.live, current: p.name === current,
     onIt: sessions.filter((s) => s.profile === p.name && !s.retired).length,
     hint: p.name === current ? '' : costHint(prices.get(p.model), base),
-    grey: greyOf(mark, p.name, p),
+    grey: greyOf(p.name, p),
   }))
 }
 

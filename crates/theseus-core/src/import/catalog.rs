@@ -278,6 +278,24 @@ impl Catalog {
             .collect()
     }
 
+    /// Every agent `source`'s episodes name, the one with the newest first. An erased episode is none.
+    pub fn agents_of(&self, source: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let source = self.dict.get(D_SOURCE, source);
+        for i in &self.orders[0] {
+            let r = &self.rows[*i as usize];
+            if r.erased || source.is_none() || r.keys[1] != source {
+                continue;
+            }
+            if let Some(a) = self.texts.name(r.texts[0]) {
+                if !out.contains(&a) {
+                    out.push(a);
+                }
+            }
+        }
+        out
+    }
+
     /// What it holds, estimated (theseus-9lxe): each row and the text it
     /// owns, the values interned, and the orders.
     pub fn bytes(&self) -> u64 {
@@ -730,14 +748,23 @@ impl LabelTerm {
 #[derive(Debug, Clone, Default)]
 pub struct Narrow {
     pub include: Vec<LabelTerm>,
+    /// One agent's sessions, by its name in any case.
+    pub agent: Option<String>,
 }
 
 impl Narrow {
     pub fn is_empty(&self) -> bool {
-        self.include.is_empty()
+        self.include.is_empty() && self.agent.is_none()
     }
 
     fn admits(&self, cat: &Catalog, r: &Row) -> bool {
+        if let Some(a) = &self.agent {
+            let his =
+                r.texts[0].is_some_and(|n| cat.texts.names[n as usize].eq_ignore_ascii_case(a));
+            if !his {
+                return false;
+            }
+        }
         let sens = r.keys[3].map_or("", |n| cat.dict.names[D_SENS][n as usize].as_str());
         let partner = r.texts[2].map(|n| &*cat.texts.names[n as usize]);
         self.include.is_empty()

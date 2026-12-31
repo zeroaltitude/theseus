@@ -28,7 +28,7 @@ pub struct Facts<'a> {
     /// The turn has read outside text since the owner's last message.
     pub outside_text: bool,
     /// And Theseus's own check flagged what it read as steering it.
-    pub steered: bool,
+    pub steered: crate::config_change::card::Steer,
     pub reason: &'a str,
     /// Lines of the heading's own: the card of an undo says what it puts back.
     pub preface: Option<&'a str>,

@@ -369,21 +369,14 @@ impl TurnRunner {
         // (issue 131, part 3), which a continuation, a persona and a task started from it read.
         session.last_target = Some(Self::detoured_from(&t).unwrap_or_else(|| Self::ran_on(&t)));
         let w0 = t.trace.now_us();
-        // The labels the session carries once this turn's are merged in
-        // (theseus-emqbm), read under the record's lock where that merge
-        // happens, so a label this turn raised is on the reply that carries
-        // it. No store read of its own; the words are `content::footer_labels`.
-        let mut labels = vec![];
         // Only the turn's own fields: a change written meanwhile stays
         // (theseus-xeo). The record rides in the turn's last frame, where
         // the rows before it here and after it wait too; the span times its
         // making, and the frame's write is `end_turn`'s.
-        // Its replies, each asked the content questions off the path (issue 44), queued BEFORE the hold
-        // below is taken: a configured name's label lands at once, under the session's lock.
+        // Its replies, each asked the content questions off the path (issue 44).
         self.content_replies(&t);
         let hold = match t.tc.store.defer_session(t.tc.session_id, |r| {
             r.take_turns_fields(session);
-            labels = footer_labels(&self.cfg.cockpit, t.tc.session_id, r.data.as_deref());
         }) {
             Ok(hold) => hold,
             Err(e) => return Err(Self::fault(t, session, e)),
@@ -437,7 +430,6 @@ impl TurnRunner {
             thread: None,
             filed: None,
             inspect_url: self.cfg.cockpit.turn_link(t.tc.session_id, t.tc.turn_id),
-            labels,
             // DEFCON at settle (issue 87): the footer says it at every level, 4 included.
             defcon: Some(self.defcon.snapshot().mark),
             planned: Self::planned(&t).filter(|_| t.stop_reason != "stopped"),

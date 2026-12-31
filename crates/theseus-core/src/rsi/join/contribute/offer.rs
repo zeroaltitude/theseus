@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 
-use super::book::{Book, Change, Opened, PullState};
+use super::book::{Book, Change, Opened, PullState, Shut};
 use super::card::Ask;
 use super::github::{Failed, Pull};
 use super::push::{self, May, Pushed};
@@ -194,6 +194,14 @@ impl Opened {
     }
 }
 
+/// Whether this very closing of a pull request was Theseus's own act, by what it wrote down as it did it (`Change::shut`). Nothing
+/// else says so: the line it ends one with can be written by anybody into a text of theirs, and GitHub's own name for who closed
+/// it is the maintainer's either way. One that was opened and closed again since, or that another install closed, is asked about.
+pub fn closed_itself(book: &Book, p: &Pull) -> bool {
+    let mut shut = book.changes.iter().flat_map(|c| &c.shut);
+    !p.closed.is_empty() && shut.any(|s| s.url == p.url && s.closed == p.closed)
+}
+
 /// What became of a change that was put up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
@@ -350,6 +358,7 @@ impl Core {
             return self.contribute_left(c, left, why);
         }
         let mut pull = c.pull.clone();
+        let mut shut = None;
         if let (true, Some(hub), Some(root)) = (l.ours(), &w.hub, &l.root) {
             // A stop between opening one and writing that down leaves one the book does not know.
             let now = match &c.pull {
@@ -375,6 +384,7 @@ impl Core {
                     true => body.clone(),
                     false => format!("{body}\n\n---\n\n{}", end.line()),
                 };
+                let closes = matches!(end, End::Out(_)) && now.open;
                 let told = match end {
                     // GitHub shows it merged a little after main moved. A branch that goes before that would close it.
                     End::In(_) | End::Hand if now.open => return Ok(false),
@@ -387,7 +397,13 @@ impl Core {
                     End::Out(_) => Ok(now),
                 };
                 match told {
-                    Ok(now) => pull = Some(Opened::of(root, &now)),
+                    Ok(now) => {
+                        shut = (closes && !now.open).then(|| Shut {
+                            url: now.url.clone(),
+                            closed: now.closed.clone(),
+                        });
+                        pull = Some(Opened::of(root, &now));
+                    }
                     Err(_) => return Ok(false),
                 }
             }
@@ -407,6 +423,7 @@ impl Core {
             if let Some(o) = b.of(&c.head) {
                 o.pull = pull;
                 o.gone = gone;
+                o.shut.extend(shut);
             }
         })?;
         Ok(gone)

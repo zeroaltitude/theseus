@@ -13,10 +13,10 @@ const cx = { profiles: [prof('quick', 'm-s', 'us'), prof('deep', 'm-b', 'us'), p
 const t = (id: string, over: Partial<OpsTarget> = {}): OpsTarget => ({ id, kind: 'task', title: id, sessionId: id, profile: 'quick', paused: false, running: true, retired: false, failed: false, ended: false, ...over })
 const by = (es: ReturnType<typeof verbEntries>, id: string) => es.find((e) => e.id === id)!
 
-test('three cards selected: switch to the China-origin model takes all three, whatever data they hold, per profile', () => {
-  const es = verbEntries([t('a'), t('b', { data: 'private' }), t('c', { data: 'sensitive' })], cx)
+test('three cards selected: switch to the China-origin model takes all three, per profile', () => {
+  const es = verbEntries([t('a'), t('b'), t('c')], cx)
   const kimi = by(es, 'model:kimi')
-  assert.equal(kimi.plans.length, 3, 'no label keeps a card off a model')
+  assert.equal(kimi.plans.length, 3, 'no rule keeps a card off a model')
   assert.doesNotMatch(kimi.detail, /hold/)
   const deep = by(es, 'model:deep')
   assert.equal(deep.plans.length, 3)
@@ -26,8 +26,8 @@ test('three cards selected: switch to the China-origin model takes all three, wh
   assert.ok(by(es, 'model:quick').grey)
 })
 
-test('a sensitive card alone: the China-origin entry is offered; a plan is one session.profile', () => {
-  const es = verbEntries([t('c', { data: 'sensitive' })], cx)
+test('one card alone: the China-origin entry is offered; a plan is one session.profile', () => {
+  const es = verbEntries([t('c')], cx)
   assert.equal(by(es, 'model:kimi').grey, undefined)
   assert.deepEqual(by(es, 'model:deep').plans[0], { verb: 'model_sticky', key: 'c:model', method: 'session.profile', params: { session_id: 'c', profile: 'deep' } })
 })
@@ -61,11 +61,10 @@ test('the scope: one, all visible, the selection from the seam; ⇥ cycles; both
   assert.ok(searchValue('pause', 'Tide tables').includes('tide tables pause') && searchValue('pause', 'Tide tables').startsWith('pause tide tables'))
 })
 
-test('a board row becomes a target with its profile, mark and execution', () => {
+test('a board row becomes a target with its profile and execution', () => {
   const rows = new Map(boardRows({ ...board(), now: NOW }).map((r) => [r.id, r]))
   const x = targetOf(rows.get('ses_t1')!)
   assert.equal(x.kind, 'task')
-  assert.equal(x.data, 'sensitive')
   assert.equal(x.profile, 'quick')
 })
 
@@ -75,7 +74,7 @@ test('entities: sessions, tasks, routines, projects and profiles, each with wher
   const kinds = new Set(es.map((e) => e.kind))
   for (const k of ['session', 'task', 'project', 'profile', 'job']) assert.ok(kinds.has(k as never), k)
   assert.deepEqual(es.find((e) => e.id === 'kimi')!.go, { model: 'kimi' })
-  assert.match(es.find((e) => e.id === 'ses_t1')!.hint, /sensitive/)
+  assert.match(es.find((e) => e.id === 'ses_t1')!.hint, /^task · needs_you$/)
 })
 
 test('session life: nudge and retire for conversations, reopen for the retired; retire asks; nothing recompiles', () => {

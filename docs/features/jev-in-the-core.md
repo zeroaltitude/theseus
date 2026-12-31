@@ -24,7 +24,7 @@ small model and a hard refactor to a large one at high effort, and the answer to
 - **Every judgment is recorded** with its pack, state hash, answers, probabilities, latency and the action taken
   (`crates/theseus-core/src/judge/`). `theseus why` says which model a turn ran on and why; `theseus judge log`
   lists the judgments; `theseus judge` shows their cost.
-- **The learning loop.** Your labels on a judgment ("should have asked", "not this one", a removed content label)
+- **The learning loop.** Your labels on a judgment ("should have asked", "not this one", a cleared content label)
   go to the learning ledger. Each night it reports against frozen holdouts, and a pack version's wording is
   rewritten from them, nightly, under a holdout gate ([§3.10](../spec/04-part1-s3.10.md#310-learning-ledger-and-the-learning-channel)).
   Since 1.0.3's first rows, every content judgment the daemon ever made replays, so a reworded classifier is
@@ -33,8 +33,8 @@ small model and a hard refactor to a large one at high effort, and the answer to
 ## What you see on each surface
 
 - **Terminal:** `theseus why` and `theseus why --short`; `theseus judge log`; `theseus content SESSION` lists the
-  labels Jev raised and `theseus content remove` takes one away.
-- **Discord:** a label on a message shows as a chip you can tap away; a routed task says which model it runs on.
+  items Jev labelled and `theseus content clear` clears one label.
+- **Discord:** one note when something Theseus read seems to be trying to steer him; a routed task says which model it runs on.
 - **Cockpit:** the Judgment page, and a turn's route in its session view.
 
 ## The proof

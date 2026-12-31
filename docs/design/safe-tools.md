@@ -167,8 +167,8 @@ filter the rows are the largest by resident memory, with either they are in pid 
 
 **It is a look.** It keeps `look.*`'s wall (`look::refusal`): the owner's own turn, in a private place;
 a job, a task, the self loop, an MCP client's session and a shared place are refused in the tool's own words. A clean turn is
-told (an FYI note, once a span), not asked; a turn that has read text from outside since the owner's last message, or that
-carries the injection label, is asked first at `[content_based_security] outside = "ask"` and the card offers "Approve and
+told (an FYI note, once a span), not asked; a turn that has read text from outside since the owner's last message is
+asked first at `[content_based_security] outside = "ask"` and the card offers "Approve and
 clear" (`config_change/hold.rs`: `CLEARS`, `QUIET`, `call_words`). It is in `routine::grant::NEVER`. The family is `commands`
 (`first_request::ALWAYS_LOADED` names it for the cli, the DM, a task and a headless run; a shared channel is not offered it).
 Its `[policy.tools]` line is the config's: the template lists no line for a look, and this is one.

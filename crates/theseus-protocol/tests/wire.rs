@@ -565,7 +565,7 @@ fn tighten_result(changed: bool) -> TightenResult {
 }
 
 #[test]
-fn policy_and_labels() {
+fn policy_changes() {
     wire(
         "policy_tightened",
         &line(notify::POLICY_TIGHTENED, tighten_result(true)),
@@ -573,34 +573,6 @@ fn policy_and_labels() {
     wire(
         "policy_untightened",
         &line(notify::POLICY_UNTIGHTENED, tighten_result(false)),
-    );
-    let label = json!({"flag": "injection", "node": "nod_e1", "kind": "fetched_page",
-        "source": "http.fetch notes.example/today", "confidence": 0.93, "band": "act",
-        "at_ms": 1_759_300_300_000u64});
-    let labelled: theseus_protocol::LabelRaised =
-        serde_json::from_value(json!({"session_id": S, "label": label})).unwrap();
-    wire(
-        "session_labelled",
-        &line(notify::SESSION_LABELLED, labelled),
-    );
-    let unlabelled: theseus_protocol::UnlabelResult = serde_json::from_value(json!({
-        "session_id": S, "flag": "injection", "by": "the CLI", "who": "sock#3", "via": "cli",
-        "how": "content.unlabel", "at_ms": 1_759_300_400_000u64, "label": label}))
-    .unwrap();
-    wire(
-        "session_unlabelled",
-        &line(notify::SESSION_UNLABELLED, unlabelled),
-    );
-    wire(
-        "profile_changed",
-        &line(
-            notify::PROFILE_CHANGED,
-            ProfileChanged {
-                previous: "quick".into(),
-                live: "deep".into(),
-                by: "the CLI".into(),
-            },
-        ),
     );
 }
 
@@ -718,24 +690,18 @@ fn ops_verbs() {
 /// the data mark nor the origin, still decode, and a mark rides the wire as a word.
 #[test]
 fn the_ops_fields_are_optional_on_the_wire() {
-    use theseus_protocol::ops::DataMark;
+    // A daemon before build 316 still sends a conversation's labels and mark: they are read past.
     let s: SessionInfo = serde_json::from_value(json!({"session_id": S, "kind": "conversation",
-        "label": null, "created_at_unix_ms": 1, "turns": 0}))
+        "label": null, "created_at_unix_ms": 1, "turns": 0, "data": "sensitive",
+        "labels": [{"flag": "secret"}]}))
     .unwrap();
-    assert_eq!(s.data, None);
-    assert!(!serde_json::to_string(&s).unwrap().contains("\"data\""));
+    assert!(!serde_json::to_string(&s).unwrap().contains("sensitive"));
     let p: ProfileInfo = serde_json::from_value(json!({"name": "a", "provider": "b", "model": "c",
         "max_output_tokens": 1, "has_system": false, "live": false}))
     .unwrap();
     assert_eq!(p.origin, None);
     assert_eq!(p.cleared, None);
     assert!(!serde_json::to_string(&p).unwrap().contains("cleared"));
-    let marked = SessionInfo {
-        data: Some(DataMark::Sensitive),
-        ..s
-    };
-    assert_eq!(serde_json::to_value(&marked).unwrap()["data"], "sensitive");
-    assert!(DataMark::Open < DataMark::Private && DataMark::Private < DataMark::Sensitive);
 }
 
 #[test]
@@ -1349,7 +1315,7 @@ fn every_fixture_decodes_as_an_event_and_writes_the_same_bytes() {
         assert_eq!(again, line, "{}", path.display());
         n += 1;
     }
-    assert_eq!(n, 48);
+    assert_eq!(n, 46);
 }
 
 /// Every line of a real daemon's capture (`theseus --json watch`, its path in

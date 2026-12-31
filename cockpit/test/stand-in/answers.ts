@@ -7,9 +7,19 @@ import { planned } from './plans.ts'
 import { todayOf } from './today.ts'
 import { changesOf } from './changes.ts'
 import type { Made } from './data.ts'
-import type { Shelf } from '../../src/protocol.gen/index.ts'
+import type { NeedsReason, Shelf } from '../../src/protocol.gen/index.ts'
 import { DRAWERS } from '../../src/protocol.gen/Shelves.ts'
 import { healthOf, ledgerOf, ontology, talkOf } from './record.ts'
+
+/** The daemon's one list of what waits for him: every question that is open, every run that ended badly and every task of his that
+ *  asks, and what the made-up world says beside them. */
+export const needsOf = (w: Made): Record<string, NeedsReason> => ({
+  ...Object.fromEntries([...w.views.filter((v) => v.kind === 'question').map((v) => [v.id, v.title] as const), ...(w.confirms ?? []).map((c) => [c.correlation_id, c.plain?.what ?? c.tool] as const)]
+    .map(([id, what]) => [id, { what: `Theseus asks: ${what}`, why: 'The work rests until it is answered.', suggest: 'Read it, and choose.' }])),
+  ...Object.fromEntries(w.views.filter((v) => v.kind === 'task' && v.shelf === 'needs_you' && ['failed', 'blocked'].includes(v.state)).map((v) => [v.id, { what: `It failed: ${v.title}`, why: v.attention.label, suggest: 'Dismiss it, or have it done again.' }])),
+  ...Object.fromEntries(w.records.filter((r) => w.stages[r.id]?.asks && !w.stages[r.id].run && w.shelves?.[r.id] === 'needs_you').map((r) => [r.id, { what: `A task that stands still: ${r.title}`, why: w.stages[r.id].line, suggest: 'Say what becomes of it.' }])),
+  ...w.needs,
+})
 
 export function answersOf(w: Made, now = Date.now()): Answers {
   const rows = ledgerOf(w.sessions, now)
@@ -51,6 +61,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       }
       // An item of the self loop's goes back in its queue, and waits for him no more.
       case 'self.retry': { const r = w.records.find((x) => x.id === p.item); if (!r || !w.needs[r.id] || p.bring_back !== true || p.version !== r.version) return refuse(); r.state = 'proposed'; delete w.needs[r.id]; if (w.shelves) w.shelves[r.id] = 'paused'; return { item: r.id, title: r.title, rank: 1 } }
+      case 'routine.pause': { const v = w.views.find((x) => x.kind === 'routine' && x.session_id === p.id); if (!v) return refuse(); v.paused = true; v.attention = { ...v.attention, level: 'idle' }; delete w.needs[v.id]; return {} }
       case 'execution.dismiss': { const id = String(p.execution_id); delete w.needs[id]; const v = w.views.find((x) => x.id === id); if (v) v.attention = { ...v.attention, level: 'ready' }; return {} }
       case 'project.next': {
         const rows = w.next.map((id) => w.records.find((r) => r.id === id)!).filter((r) => { const by = new Map(w.records.map((x) => [x.id, x])); let at: string | undefined = r.parent; for (let i = 0; at && i < 64; i++) { if (at === p.project) return true; at = by.get(at)?.parent } return !p.project })
@@ -76,7 +87,8 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         const at = (ids: string[]) => [...new Map(ids.flatMap((id) => { const r = by.get(id); return r && r.kind !== 'project' ? [placeOf(r.parent, by, r, w.shelves?.[id])] : [] }).map((x) => [`${x.words} ${x.drawer ?? ''}`, x])).values()]
         return { changes: w.changes.filter((c) => q.all || !(c.seen || c.undone || c.told)).filter((c) => !q.session || q.session === c.session).sort((a, b) => b.at_ms - a.at_ms).map((c) => ({ ...c, places: at(c.lines.flatMap((l) => l.ids)) })) }
       }
-      case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, needs: p.needs === true && Object.keys(w.needs).length ? { ...w.needs } : undefined, start_usd: 5 }
+      case 'task.list': if (p.bare === true) return { tasks: [], records: [], needs: p.needs === true ? needsOf(w) : undefined }
+        return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, needs: p.needs === true ? needsOf(w) : undefined, held: p.needs === true ? w.held : undefined, start_usd: 5 }
       case 'work.changes': return changesOf(now)
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}
@@ -97,6 +109,12 @@ export function answersOf(w: Made, now = Date.now()): Answers {
       case 'session.history': {
         const session = w.sessions.find((s) => s.session_id === p.session_id)
         return session ? { session: { ...session, usage: { input_tokens: 210_000, output_tokens: 44_000, cache_read_input_tokens: 2_900_000, cache_creation_input_tokens: 260_000 } }, nodes: talkOf(session.session_id, rows, now), pending_confirms: [] } : refuse()
+      }
+      // Two labelled items of the talk: a page it read, and a message of the person's.
+      case 'content.list': {
+        const nodes = talkOf(String(p.session_id), rows, now)
+        const label = (n: (typeof nodes)[number] | undefined, flag: string, kind: string, source: string) => (n ? [{ node: n.node_id, state: 'labelled', kind, source, questions: [], topics: [], flags: [{ flag, band: 'act', confidence: 0.93, source, pack: 'content.v5', at_ms: n.at_unix_ms }] }] : [])
+        return { items: [...label(nodes.find((n) => n.kind === 'user_message'), 'personal', 'operator_message', 'cockpit'), ...label(nodes.findLast((n) => n.kind === 'tool_result'), 'injection', 'tool_result', 'web.search')] }
       }
       case 'compilation.list': return { compilations: [] }
       case 'profile.list': return { live: 'deep', profiles: [{ name: 'deep', model: 'claude-opus-5-6', provider: 'anthropic', live: true, available: true }, { name: 'quick', model: 'claude-sonnet-5-6', provider: 'anthropic', live: false, available: true }] }

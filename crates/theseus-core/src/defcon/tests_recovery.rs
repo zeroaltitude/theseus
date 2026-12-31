@@ -41,6 +41,13 @@ fn write(core: &Core, kind: LedgerKind, session: Option<&str>, data: Value) {
         .unwrap();
 }
 
+/// The row of an older build's label on a conversation, a soft signal (no build writes one since 316).
+fn old_label(core: &Core, session: Option<&str>, data: Value) {
+    core.store
+        .append_ledger(&LedgerRow::named("content.labelled", session, None, data))
+        .unwrap();
+}
+
 fn rows(core: &Core, kind: &str) -> Vec<Value> {
     crate::test_support::rows(core, kind)
 }
@@ -145,12 +152,7 @@ async fn before_the_start_a_fresh_store_is_normal_and_a_lost_cache_is_not() {
     assert!(!core.defcon_initial());
     assert_eq!(level(&core), 4);
     assert!(core.defcon_status().problem.is_none());
-    write(
-        &core,
-        LedgerKind::ContentLabelled,
-        Some("ses_a"),
-        json!({"flag": "injection"}),
-    );
+    old_label(&core, Some("ses_a"), json!({"flag": "injection"}));
     assert!(core.defcon_initial());
     assert_eq!(level(&core), super::DEGRADED);
 }
@@ -214,12 +216,7 @@ async fn an_acknowledgement_with_signals_left_owes_a_bound_reading_through_the_t
     let t0 = now();
     core.defcon_step(t0);
     write(&core, LedgerKind::SigningRefused, None, json!({}));
-    write(
-        &core,
-        LedgerKind::ContentLabelled,
-        Some("ses_a"),
-        json!({"flag": "injection"}),
-    );
+    old_label(&core, Some("ses_a"), json!({"flag": "injection"}));
     script(&core, Some(verdict(2)));
     core.defcon_tick(t0).await;
     assert_eq!(level(&core), 2);
@@ -251,12 +248,7 @@ async fn an_acknowledgement_with_signals_left_owes_a_bound_reading_through_the_t
     core.defcon_acknowledge(None, Some(now()), "the CLI", "cli", now())
         .unwrap();
     assert_eq!(level(&core), 3);
-    write(
-        &core,
-        LedgerKind::ContentLabelled,
-        Some("ses_b"),
-        json!({"flag": "injection"}),
-    );
+    old_label(&core, Some("ses_b"), json!({"flag": "injection"}));
     script(&core, Some(verdict(4)));
     core.defcon_tick(t0 + 3_000).await;
     let read = rows(&core, "defcon.read");
@@ -269,12 +261,7 @@ async fn an_acknowledgement_with_signals_left_owes_a_bound_reading_through_the_t
         "a reading over other signals cannot improve it"
     );
     // The permission is spent: a later reading over a new signal does not inherit it.
-    write(
-        &core,
-        LedgerKind::ContentLabelled,
-        Some("ses_c"),
-        json!({"flag": "injection"}),
-    );
+    old_label(&core, Some("ses_c"), json!({"flag": "injection"}));
     script(&core, Some(verdict(4)));
     core.defcon_tick(t0 + 3_000 + super::JUDGE_EVERY_MS).await;
     let read = rows(&core, "defcon.read");
@@ -307,12 +294,7 @@ async fn a_page_that_leaves_a_record_out_fails_the_read_and_keeps_the_cursor() {
         .unwrap_or_default()
         .contains("could not be read"));
     // Between readable rows.
-    write(
-        &core,
-        LedgerKind::ContentLabelled,
-        Some("ses_a"),
-        json!({"flag": "injection"}),
-    );
+    old_label(&core, Some("ses_a"), json!({"flag": "injection"}));
     core.defcon_step(t0 + 26 * H);
     assert_eq!(level(&core), super::DEGRADED);
     assert_eq!(

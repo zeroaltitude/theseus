@@ -9,10 +9,9 @@
 //!   each label it holds stands (a session's own removals still cover it where they are read). A record of
 //!   that shape with a raised label that does not read is not this.
 //! - **Unread**: anything else, a damaged item's record or one that is no item's. Nothing in it is read for
-//!   labels: not a raised label that reads by itself, not its node. The rebuild passes it over and counts it;
-//!   a fork whose bounds hold the item its key or its `node` names is refused, and any other fork passes it
-//!   over. Either way it is left as it is, and named by its key alone, in the log ([`passed_over`]) or in the
-//!   refusal of a fork, never by its payload (a decoder's error can quote the payload).
+//!   labels: not a raised label that reads by itself, not its node. The rebuild passes it over and counts it, and a
+//!   reader of that one item is told it does not read (`item_labels::read`). It is left as it is, and named by its key
+//!   alone, never by its payload (a decoder's error can quote the payload).
 
 use serde::Deserialize;
 use serde_json::Value;

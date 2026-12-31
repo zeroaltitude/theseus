@@ -45,6 +45,7 @@ use crate::context_files::{ContextFile, ContextFiles, ContextPath, Level};
 
 pub mod change;
 pub mod held;
+pub mod let_go;
 pub mod own_file;
 pub mod trust;
 
@@ -532,26 +533,13 @@ fn cut_to(s: &mut String, kept: usize) {
 /// repository's granted text or §7's naming line, then the own file's line
 /// when the disk differs from what was accepted. None when there is nothing
 /// to say.
-///
-/// `flagged` is whether the compiling session carries `injection`
-/// (`SessionRecord::flagged`). It holds a *changed* instruction file's new
-/// text out of the block until the owner says yes, whatever `[project]
-/// on_change` is set to (S31-1's reader key); it withholds nothing else, so
-/// a labelled session reads the files the owner granted exactly as any other
-/// does.
-///
-/// A change can also be held for a session that carries nothing, by the
-/// act key: `change::observe` reads the stored hold a labelled session's act
-/// left (`change::hold_all`). That needs no argument here, because it is a
-/// fact about the repository and not about the session reading it.
 pub fn block(
     cfg: &crate::config::Config,
     store: &crate::store::Store,
     files: &ContextFiles,
     cwd: &Path,
-    flagged: bool,
 ) -> Option<String> {
-    block_and_own(cfg, store, files, cwd, flagged).0
+    block_and_own(cfg, store, files, cwd).0
 }
 
 /// [`block`], and the manifest's record of the owner's own file's accepted
@@ -562,7 +550,6 @@ pub fn block_and_own(
     store: &crate::store::Store,
     files: &ContextFiles,
     cwd: &Path,
-    flagged: bool,
 ) -> (Option<String>, Option<crate::compiler::ContextFileRef>) {
     let found = discover(&cfg.state_dir(), cwd);
     let granted = found
@@ -584,20 +571,11 @@ pub fn block_and_own(
             let budget = cfg.project.budget_bytes();
             // §8's "After a grant": what changed since the owner last read
             // these files, and which of them this compile does not read
-            // because of it -- at `ask` posture, or because this session
-            // carries `injection` (S31-1). The row and the stored sighting
+            // because of it, at `ask` posture. The row and the stored sighting
             // are the turn's (`observe_project`); this is the block's half,
             // which is where the model sees it.
             let root = found.root.as_deref().expect("a project file has a root");
-            let seen = change::observe(
-                cfg,
-                store,
-                files,
-                root,
-                &found.project,
-                &found.dirs,
-                flagged,
-            );
+            let seen = change::observe(cfg, store, files, root, &found.project, &found.dirs);
             // The owner's own file, and each context file the settings
             // name, is carried by its accepted version alone: a repository
             // file that resolves to one of them is not read here.

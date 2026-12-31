@@ -80,7 +80,7 @@ async fn the_split_is_asked_with_the_route_pack_and_decides() {
         .iter()
         .all(|s| s.body["questions"].get("classify.v6/kind").is_none()));
     // The effort and the task type are asked too, each with its own state.
-    for q in ["effort.v3/effort", "work.v1/work"] {
+    for q in ["effort.v4/effort", "work.v1/work"] {
         assert!(
             seen.iter().any(|s| s.body["questions"].get(q).is_some()),
             "{q} was asked"
@@ -184,7 +184,7 @@ async fn a_place_that_cannot_start_helpers_is_not_asked_its_split() {
         .unwrap();
     turn(c, Some(&rec.session_id), OPEN, None).await;
     let asked = |q: &str| (jev.seen().iter()).any(|s| s.body["questions"].get(q).is_some());
-    assert!(asked("route.v24/model") && !asked("split.v1/split"));
+    assert!(asked("route.v25/model") && !asked("split.v1/split"));
     assert!(kinds(&c.store, "fan_out.cue").is_empty());
 }
 

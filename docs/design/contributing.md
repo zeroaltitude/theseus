@@ -65,11 +65,16 @@ talk waits (`Talk::waits`) is passed over by the join and by the tidy, and where
 (`Talk::hold`) only his answer to that question ends the wait. What is written and what he is told of it are one frame
 (`contribute_told`).
 
-**Before a build** (`rsi/pipeline/at_root.rs`, issue 160) the root is asked for the same fault: open pull requests, the twenty closed unmerged
-that were touched last, and the commits on main that the running Theseus does not hold. The judge says which one mends it
-(`same_fault.v1`, on recall's state of a text and twenty numbered notes; `judge/one.rs` is the call). Measured before it landed
-on 13 invented faults against 20 changes each: all 8 pairs at 0.87 and above, all 252 others at 0.31 and below, for 0.3 cents.
-A hit sets the item aside, and the owner's retry builds it all the same. Where nobody can say, it is built.
+**Before a build** (`rsi/pipeline/at_root.rs`, issue 160) the root is asked for the same fault: open pull requests, the twenty that a person
+closed unmerged last, and the commits on main that the running Theseus does not hold. One that Theseus closed itself, to build it
+again or because it stopped, is not among them: its text ends with the line that only Theseus writes (`offer::closed_itself`).
+The judge says which one mends it (`same_fault.v2`, on recall's state of a text and twenty numbered notes; `judge/one.rs` is the
+call). `v1` took a change to the tests' environment for the fix of four other tests that failed now and then (0.78 to 0.93);
+`v2` says that two such are one fault by the same test or by the same cause shown, and nothing else. On 41 labelled cases, those
+four as they were asked on the day among them: v1 meets 475 of 491 answers, v2 490, and the one it misses (0.70) is under the bar
+that acts; 0.8 cents. A hit on main or in an open pull request sets the item aside, and the owner's retry builds it all the same.
+**One that a person closed is asked about**, on a card of the loop's own with two answers: build it anyway, or drop it. Where nobody
+can say, it is built.
 
 **A revert** (`rsi/revert/doing.rs`) goes the same road with no card: `git revert -m 1` as one commit, `put_up`, a merge, the gate, the signature,
 the push. One undo for one merge, kept in the book by that merge; `undo_left` takes one up again that was cut off or that GitHub did

@@ -18,6 +18,13 @@
 //!   approval, a budget's, a layer-1 change, an `owner_ask`. The outbox index
 //!   holds it (`Outbox::pinged`), rebuilt from the posts at a start, so a
 //!   restart posts none again.
+//! - **A card of Theseus's own is posted at once, screen or no screen**
+//!   (`work::ask::card_at_once`: whether a change of its is published, what
+//!   goes with that, and the install of its build), and always as a card by itself, whatever
+//!   `dm_cards` says. A guarded one can be answered on that card and
+//!   nowhere else, so no screen stands in for it; the others can be answered
+//!   on a page too, and he looks for them on Discord all the same. All other
+//!   questions have the wait above.
 //! - **A question asked in a Discord place posts its card there at once**,
 //!   pinging as it always has: it has a card (`Outbox::has_card`), and no
 //!   second post is made for it.
@@ -34,7 +41,7 @@
 use serde_json::json;
 use theseus_kernel::Action;
 use theseus_protocol::term::words::cut_marked;
-use theseus_protocol::work::ask::held_tool;
+use theseus_protocol::work::ask::{card_at_once, held_tool};
 use theseus_protocol::work::QuestionKind;
 use theseus_protocol::ConfirmRequest;
 
@@ -111,9 +118,10 @@ impl Core {
                         true => u64::MAX,
                         false => crate::ask::expiry_of(a, ttl),
                     };
-                // One that only his press here can answer waits for no screen: none could answer it.
+                // A card of Theseus's own waits for no screen: a guarded one no screen could answer, and he looks for any of
+                // them on Discord.
                 (now >= a.planned_at_ms.saturating_add(wait)
-                    || press_alone(a)
+                    || card_at_once(&a.tool)
                     || self.outbox.prompted.has(&a.session_id))
                     && now < expires
                     && !self.outbox.has_card(&a.correlation_id)
@@ -247,11 +255,10 @@ impl Core {
                 )
             })
             .collect();
-        // One whose yes counts only as his press on its card always has that card, by itself: in a post for several it would have no
-        // button of its own, with `dm_cards` off none at all, and a stop between the header and the cards would leave it told of
-        // and never posted.
+        // A card of Theseus's own is always that card, by itself: in a post for several it would have no button of its own, with
+        // `dm_cards` off none at all, and a stop between the header and the cards would leave it told of and never posted.
         let (alone, named): (Vec<_>, Vec<_>) =
-            (named.into_iter()).partition(|(a, _, _)| press_alone(a));
+            (named.into_iter()).partition(|(a, _, _)| card_at_once(&a.tool));
         let mut bodies: Vec<_> = (alone.iter())
             .map(|(a, req, who)| card_body(a, req, who, None))
             .collect();

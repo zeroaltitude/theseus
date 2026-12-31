@@ -29,6 +29,11 @@ const PIECES: &[Piece] = &[
         "steps.end",
         crate::task_graph::steps::end_standing,
     ),
+    (
+        "once.root_looked_again",
+        "self.root_again",
+        crate::rsi::backlog::aside::look_again,
+    ),
 ];
 
 /// Takes the core for one unit of work: none once the daemon stops.

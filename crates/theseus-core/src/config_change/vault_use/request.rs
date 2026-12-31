@@ -3,9 +3,9 @@
 //! the item, holds its value, and keeps what is stored free of it.
 //!
 //! - **The wall is `vault.use`'s** (`wall.rs`), and a routine never has the tool.
-//! - **It asks first** at the gate, before anything is read, as the run form does
+//! - **It asks first** at the gate, before anything is read
 //!   ([`once::ask_first_for`]): after outside text since the owner's last message at both
-//!   `outside` settings, in a flagged session, and in a turn the owner's own message did not
+//!   `outside` settings, and in a turn the owner's own message did not
 //!   begin. The answer of an earlier `http.request` to the same host and port, whose own
 //!   selectors (vault, item, field, section, as the model wrote them) were exactly this call's, is
 //!   not counted as outside text here ([`same`]): that service already holds the key. A DELETE
@@ -17,7 +17,7 @@
 //!   exit masks it, and the answer is masked of it before it is stored: its text and every string
 //!   of its meta. The item is remembered by name (`used.rs`), so every start reads and masks it
 //!   again.
-//! - **The hold is read again when the call runs**, as the run form's is: outside text an earlier
+//! - **The hold is read again when the call runs**: outside text an earlier
 //!   call of the same response read stops it, unless the owner approved this call, and his yes
 //!   covers only what was there when he gave it ([`AGAIN`]).
 //! - **The owner is told** once per item and host in a span: the item, the field and the vault
@@ -99,7 +99,7 @@ fn same(n: &Node, host: &str, selectors: &Value) -> bool {
     tool == REQUEST && meta["host"].as_str() == Some(host) && meta[SELECTORS] == *selectors
 }
 
-/// The gate's hold on `http.request`: the run form's, but an earlier answer from the same host
+/// The gate's hold on `http.request` ([`once::ask_first_for`]): an earlier answer from the same host
 /// with the same selectors is not outside text for it. A call the wall refuses is left to the wall.
 pub(crate) fn ask_first(tc: &TurnCtx<'_>, input: &Value, plan: Plan) -> Plan {
     if crate::config_change::wall::refusal_for(tc, REQUEST).is_some() {
@@ -262,13 +262,18 @@ pub async fn run(
         ),
     });
     if !was_told {
-        tell(tc, &c, &checked, &mask);
+        tell((tc, correlation_id), &c, &checked, &mask);
     }
     Ok((mask.scrub(&text).0, masked(meta, &mask)))
 }
 
 /// The owner's one note for this item and host in this span.
-fn tell(tc: &TurnCtx<'_>, c: &Checked, checked: &super::Checked, mask: &Scrubber) {
+fn tell(
+    (tc, correlation_id): (&TurnCtx<'_>, &str),
+    c: &Checked,
+    checked: &super::Checked,
+    mask: &Scrubber,
+) {
     let short = crate::narrative::short(tc.session_id);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
@@ -277,7 +282,10 @@ fn tell(tc: &TurnCtx<'_>, c: &Checked, checked: &super::Checked, mask: &Scrubber
             checked.item,
             c.host()
         ),
-        "It went in one request, and nothing was written to the settings.",
+        &format!(
+            "{}It went in one request, and nothing was written to the settings.",
+            super::steering::said(tc, correlation_id, &|s| mask.scrub(s).0)
+        ),
         "To stop it being used at all, take it out of what Theseus's vault account can see.",
     );
     let how = format!(

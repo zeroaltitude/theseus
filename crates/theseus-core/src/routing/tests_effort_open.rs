@@ -1,22 +1,22 @@
 //! route.v10's effort rule (theseus-h66v4 row 3, design §1.4 step 4): Jev's
 //! answer is the effort, with no bounds, no high-effort gate, no floor and no
 //! fixed profile; an answer under the bar is the question's own declared
-//! `no_match`, `high`, for every model (theseus-h66v4.6.1), read from the pack
+//! `no_match`, `medium` since effort.v4, for every model (theseus-h66v4.6.1), read from the pack
 //! since theseus-ig13o rather than from a constant in `effort.rs`.
 
 use super::effort::*;
 use crate::config::Effort;
 
-/// `effort.v2`'s own declared default for its `effort` question, read out of
+/// `effort.v4`'s own declared default for its `effort` question, read out of
 /// the pack. Every answer this file builds carries it, as a live one does.
 fn declared() -> String {
-    theseus_judge::pack::by_name("effort.v3")
-        .expect("effort.v3 is embedded")
+    theseus_judge::pack::by_name("effort.v4")
+        .expect("effort.v4 is embedded")
         .question("effort")
-        .expect("effort.v3 asks `effort`")
+        .expect("effort.v4 asks `effort`")
         .no_match
         .clone()
-        .expect("effort.v3 declares a no_match")
+        .expect("effort.v4 declares a no_match")
 }
 
 fn answer(level: &str, confidence: f64, sure: bool) -> EffortAnswer {
@@ -71,12 +71,12 @@ fn xhigh_and_max_need_no_confidence_beyond_the_bar() {
 
 #[test]
 fn an_answer_under_the_bar_runs_the_packs_no_match_not_the_models_default() {
-    // Under the confirm bar: the level is not taken, `high` runs, whatever the model.
-    for level in ["max", "low", "medium"] {
+    // Under the confirm bar: the level is not taken, `medium` runs, whatever the model.
+    for level in ["max", "low", "high"] {
         let d = decide_open(runs(true), &answer(level, 0.30, false), true, false);
         assert_eq!(
             (d.reason, d.ran),
-            (EffortReason::NoMatch, Some(Effort::High)),
+            (EffortReason::NoMatch, Some(Effort::Medium)),
             "{level}"
         );
         assert!(d.applied(), "the request carries it, not the profile's own");
@@ -99,15 +99,15 @@ fn an_answer_under_the_bar_runs_the_packs_no_match_not_the_models_default() {
 fn a_planted_pack_default_is_what_the_live_path_runs() {
     let text = theseus_judge::pack::EMBEDDED
         .iter()
-        .find(|(name, _)| *name == "effort.v3")
+        .find(|(name, _)| *name == "effort.v4")
         .map(|(_, text)| *text)
-        .expect("effort.v3 is embedded");
+        .expect("effort.v4 is embedded");
     assert!(
-        text.contains("no_match = \"high\""),
-        "the pack still declares high"
+        text.contains("no_match = \"medium\""),
+        "the pack still declares medium"
     );
     let planted =
-        theseus_judge::Pack::parse(&text.replace("no_match = \"high\"", "no_match = \"low\""))
+        theseus_judge::Pack::parse(&text.replace("no_match = \"medium\"", "no_match = \"low\""))
             .expect("the planted pack loads");
     let asked = planted.ask(&theseus_judge::pack::Dynamic::default());
     let carried = asked
@@ -132,9 +132,9 @@ fn a_planted_pack_default_is_what_the_live_path_runs() {
             "{level}: the pack's declared default, not a constant in effort.rs"
         );
     }
-    // And the shipped pack still says `high`, so nothing above changed what a
+    // And the shipped pack still says `medium`, so nothing above changed what a
     // real turn runs.
-    assert_eq!(declared(), "high");
+    assert_eq!(declared(), "medium");
 }
 
 /// A question that declares no default at all leaves nothing to run, and the

@@ -45,10 +45,9 @@ fn all(r: &Reader<'_>) -> String {
         list.len() + older
     );
     for row in &list {
-        let title = r.hand(&row.title, &row.info.title, 100);
+        let title = r.words(&row.info.title, 100);
         let next = match (&row.info.next_title, &row.next) {
-            (Some(t), Some(hand)) => Some(r.hand(hand, t, 80)),
-            (Some(t), None) => Some(clip(t, 80, r.cuts)),
+            (Some(t), _) => Some(r.words(t, 80)),
             _ => None,
         };
         out.push_str(&project_line(&row.info, &title, next, r.cuts));
@@ -66,18 +65,14 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, id: &str) -> String {
         Ok(Err(e)) => return format!("Project: {}\n", clip(&e.message, 200, r.cuts)),
         Err(_) => return "Project: it could not be read just now.\n".into(),
     };
-    let title = r.hand(&d.title, &d.info.title, 100);
+    let title = r.words(&d.info.title, 100);
     let mut out = format!("Project. {WRITTEN}:\n");
     out.push_str(&project_line(&d.info, &title, None, r.cuts));
     if !d.objective_text.trim().is_empty() {
-        let _ = writeln!(
-            out,
-            "Objective: {}",
-            r.hand(&d.objective, &d.objective_text, 400)
-        );
+        let _ = writeln!(out, "Objective: {}", r.words(&d.objective_text, 400));
     }
     for line in d.acceptance.iter().take(5) {
-        let _ = writeln!(out, "Done when: {}", r.hand(&d.acceptance_by, line, 160));
+        let _ = writeln!(out, "Done when: {}", r.words(line, 160));
     }
     left_out(
         &mut out,
@@ -86,7 +81,7 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, id: &str) -> String {
     );
     if !d.items.is_empty() || d.items_more > 0 {
         let _ = writeln!(out, "Under it ({}):", d.items.len() + d.items_more);
-        for (t, hand) in &d.items {
+        for (t, _) in &d.items {
             let due = match t.due_at_ms {
                 Some(ms) => format!(" · due {}", crate::wake::local(ms).full()),
                 None => String::new(),
@@ -98,7 +93,7 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, id: &str) -> String {
                 t.version,
                 t.kind.as_str(),
                 t.state.as_str(),
-                r.hand(hand, &t.title, 100)
+                r.words(&t.title, 100)
             );
         }
         left_out(&mut out, d.items_more, "records under it");
@@ -117,7 +112,7 @@ async fn one(core: &Arc<Core>, r: &Reader<'_>, id: &str) -> String {
                 field(&t.how, r.cuts),
                 field(&t.state, r.cuts),
                 // A task's title is the words of the session that started it: its own.
-                r.words(&t.task_id, &t.title, 100)
+                r.words(&t.title, 100)
             );
         }
         left_out(

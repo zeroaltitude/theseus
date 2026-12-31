@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use proptest::prelude::*;
 use theseus_kernel::{ExecState, Wake};
-use theseus_protocol::ExecutionView;
+use theseus_protocol::{ExecutionView, PendingConfirm};
 
 use super::super::short::Short;
 use super::super::{attention, hm, view};
@@ -14,6 +14,7 @@ use super::execution;
 /// The view of execution `id` in `state`, waiting on `wake`, with `calls`
 /// tool calls in flight, at WAL position `pos`.
 fn a_view(id: u8, state: ExecState, wake: u8, calls: u8, pos: u64) -> ExecutionView {
+    let asks = wake % 3 == 2 && state == ExecState::Waiting;
     let wake = match wake % 3 {
         0 => Some(Wake::Input),
         1 => Some(Wake::DueAt { at_ms: 9_000 }),
@@ -27,6 +28,18 @@ fn a_view(id: u8, state: ExecState, wake: u8, calls: u8, pos: u64) -> ExecutionV
     e.outstanding = (0..calls).map(|i| format!("cor_{i}")).collect();
     let mut v = view(&e, vec![], None, pos, 1_000 + pos * 7 % 50);
     v.outstanding = u32::from(calls);
+    // One that waits for a word has its question: with none it waits for nobody (build 318).
+    v.pending = (asks.then(|| PendingConfirm {
+        correlation_id: "cor_x".into(),
+        tool: "proc.run".into(),
+        reason: String::new(),
+        floor: false,
+        budget: false,
+        expires_at_ms: 0,
+        turn_id: None,
+    }))
+    .into_iter()
+    .collect();
     v.attention = attention(&v, &hm);
     v
 }

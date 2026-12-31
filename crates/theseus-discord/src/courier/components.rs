@@ -31,7 +31,6 @@ pub(super) fn of(buttons: &Buttons) -> Vec<Component> {
         Buttons::Consent(kind) => consent::card_buttons(kind),
         Buttons::SelfNote(items) => crate::runtime::self_note::buttons(items),
         Buttons::SelfResume => crate::runtime::self_note::resume_buttons(),
-        Buttons::ContentRemove(s, f) => crate::runtime::content::buttons(s, f),
         Buttons::Defcon(ms) => crate::runtime::defcon::buttons(*ms),
         Buttons::Again(q) => crate::runtime::again_buttons(q),
         Buttons::CardQuestion(id) => crate::runtime::card_question::buttons(id),

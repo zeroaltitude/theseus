@@ -164,32 +164,21 @@ async fn a_failed_get_says_its_class_and_nothing_of_its_own() {
 /// `[content_based_security] outside = "ask"`.
 #[tokio::test]
 async fn field_names_are_asked_first_after_outside_text() {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
     let (r, dir, _d) = rig_with_a_vault_at("ok", crate::content::OutsideMode::Ask);
+    super::tests_quiet::guest(&r);
     let sid = r.session();
-    let mut rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Injection,
-        node: Some("nod_fetched".into()),
-        kind: ItemKind::FetchedPage,
-        source: "http.fetch https://elsewhere.example/page".into(),
-        confidence: 0.95,
-        band: Band::Act,
-        at_ms: 1,
-        judgment: String::new(),
-    });
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(&sid, &rec).unwrap();
-    r.turn_with("look_vault", &sid, json!({"fields_of": "Lantern key"}))
-        .await;
+    let fields = json!({"fields_of": "Lantern key"});
+    r.steps(
+        &sid,
+        vec![super::tests_quiet::read_guest(), ("look_vault", fields)],
+    )
+    .await;
     assert_eq!(r.asked().len(), 1, "{:?}", r.asked());
     assert!(
         r.asked()[0]
             .reason
-            .contains(crate::config_change::FLAG_HOLD),
-        "the flag: {}",
+            .contains(crate::config_change::OUTSIDE_HOLD),
+        "{}",
         r.asked()[0].reason
     );
     assert!(

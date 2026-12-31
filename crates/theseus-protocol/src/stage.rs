@@ -186,6 +186,8 @@ pub struct StageFacts {
     pub first: Option<String>,
     /// It is on a conversation's own list: that one's name; and whether nobody has touched it for a day.
     pub own: Option<(String, bool)>,
+    /// Theseus wrote it down, and nobody said whose it is: then it is Theseus's own.
+    pub noted: bool,
     /// Its date, in words, and whether it has passed: when it can begin, where that is said and still to come; else when it is
     /// due.
     pub due: Option<(String, bool)>,
@@ -213,9 +215,9 @@ pub enum Why {
     /// The same, and what the project may spend is spent: the project says so, once, and not each of its tasks.
     Spent(String),
     RunAsks,
-    /// A change to it waits for his yes, or an old record is marked as waiting for him.
+    /// A change to it waits for his yes, on a card of its own.
     ChangeWaits,
-    /// An old record is marked as blocked.
+    /// An old record is marked as blocked, or as waiting for him.
     Marked,
     WaitsFor(String),
     DeadWait(String, String),
@@ -223,8 +225,10 @@ pub enum Why {
     Stopped,
     Back,
     AsksFirst(String),
-    /// Nobody said whose it is.
+    /// He wrote it down, and nobody said whose it is to do: that is told beside it, and is nothing that waits for him.
     Unsaid,
+    /// Theseus wrote it down for itself, and nobody has begun it.
+    Noted,
     Asleep(String),
     Dated(String),
     DatePassed(String),
@@ -289,8 +293,10 @@ impl Why {
         }
         match f.state {
             _ if f.change_waits => return Why::ChangeWaits,
-            TaskState::Proposed | TaskState::WaitingHuman => return Why::ChangeWaits,
-            TaskState::Blocked => return Why::Marked,
+            // An old record's mark, with no question behind it.
+            TaskState::Proposed | TaskState::WaitingHuman | TaskState::Blocked => {
+                return Why::Marked
+            }
             _ => {}
         }
         if let Some(by) = f.given.as_ref().filter(|_| f.whose != ToDo::Theseus) {
@@ -329,6 +335,7 @@ impl Why {
             },
             (_, ToDo::Unsaid) => match &f.own {
                 Some((of, false)) => Why::OwnList(of.clone()),
+                _ if f.noted => dated(f).or_else(|| turn(f)).unwrap_or(Why::Noted),
                 Some((_, true)) => Why::Unsaid,
                 // He is reminded then, and asked if it is still open.
                 None => dated(f).or_else(|| turn(f)).unwrap_or(Why::Unsaid),
@@ -352,9 +359,9 @@ impl Why {
             | Why::Back
             | Why::AsksFirst(_)
             | Why::Spent(_)
-            | Why::Unsaid => Stage::Blocked,
+            | Why::Noted => Stage::Blocked,
             Why::Asleep(_) | Why::Dated(_) => Stage::Scheduled,
-            Why::DatePassed(_) | Why::His => Stage::WithYou,
+            Why::DatePassed(_) | Why::His | Why::Unsaid => Stage::WithYou,
         }
     }
 
@@ -370,9 +377,13 @@ impl Why {
             | Why::Needs(_)
             | Why::Stopped
             | Why::Back
-            | Why::AsksFirst(_)
-            | Why::Unsaid => Mover::HeIsAsked,
-            Why::Paused(_) | Why::DatePassed(_) | Why::His | Why::Spent(_) => Mover::He,
+            | Why::AsksFirst(_) => Mover::HeIsAsked,
+            Why::Paused(_)
+            | Why::DatePassed(_)
+            | Why::His
+            | Why::Spent(_)
+            | Why::Unsaid
+            | Why::Noted => Mover::He,
             Why::Turn(_) => Mover::Turn,
             Why::Queued => Mover::Queue,
             Why::Starting => Mover::Engine,
@@ -420,6 +431,7 @@ impl Why {
             Why::Back => "Theseus is back: is it done?".into(),
             Why::AsksFirst(asks) => asks.clone(),
             Why::Unsaid => "Yours to do, or Theseus's?".into(),
+            Why::Noted => "Theseus's own, and nobody is on it".into(),
             Why::Asleep(at) | Why::Dated(at) => at.clone(),
             Why::DatePassed(at) => format!("{word} since {at}"),
         }

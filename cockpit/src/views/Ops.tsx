@@ -25,8 +25,8 @@ import { plannedRecords, reportLineOf } from '@/lib/taskboard'
 import { cn, stamp } from '@/lib/format'
 import { fullKey, parseFull, writeFull } from '@/lib/fullgraph'
 import { parseAddress, writeAddress, type Address, type Bucket, type FilterKey, type Lens } from '@/ops/address'
-import { alive, allCounters, boardRows, chipChoices, columnsOf, contextOf, DATA_MARKS, DONE_PAGE, laneRows, shown, spendToday, unaskedCards, type OpsRow, othersRow, rowGroups, toReview } from '@/ops/board'
-import { waitingOf } from '@/ops/needs'
+import { alive, allCounters, boardRows, chipChoices, columnsOf, contextOf, DONE_PAGE, laneRows, shown, spendToday, unaskedCards, type OpsRow, othersRow, rowGroups, toReview } from '@/ops/board'
+import { waitingOf, whysOf } from '@/ops/needs'
 import { answerOf, asksWord, comingUp, grantKey, itemFor, keepCursor, queueOf, step, arrived, type Answer, type QueueItem } from '@/ops/queue'
 import { G_MS, keyName, pressTwice, resolve, SEQUENCES, typingIn, type Ctx, type Verb } from '@/ops/keys'
 import { stepNode, viewsOf, type Graph } from '@/ops/graph'
@@ -147,7 +147,7 @@ export default function Ops() {
   const closeResults = useCallback(() => setResults(null), [])
   // Where a drag or a re-home may send a report.
   const homes = useMemo((): DropTarget[] =>
-    rows.flatMap((r): DropTarget[] => (r.kind === 'conversation' && r.sessionId && alive(r) && !r.session?.retired ? [{ kind: 'conversation', sessionId: r.sessionId, title: r.title, data: r.view?.data ?? r.session?.data ?? undefined }] : [])),
+    rows.flatMap((r): DropTarget[] => (r.kind === 'conversation' && r.sessionId && alive(r) && !r.session?.retired ? [{ kind: 'conversation', sessionId: r.sessionId, title: r.title }] : [])),
   [rows])
   const projects = useMemo(() => records.filter((t) => t.kind === 'project').map((t): DropTarget => ({ kind: 'project', id: t.id, title: t.title })), [records])
   const dropTargetOf = (key: string): DropTarget | null => [...homes, ...projects].find((t) => dropKey(t) === key) ?? null
@@ -389,11 +389,11 @@ export default function Ops() {
   }, [])
 
   const filter = (k: FilterKey, v: string | null) => set({ f: { ...a.f, [k]: v ?? undefined } })
-  const choices = useMemo(() => ({ ...chipChoices(rows), project: records.filter((t) => t.kind === 'project').map((t) => t.id), data: [...DATA_MARKS] }), [rows, records])
+  const choices = useMemo(() => ({ ...chipChoices(rows), project: records.filter((t) => t.kind === 'project').map((t) => t.id) }), [rows, records])
   const n = a.lens === 'timeline' && tlr ? tlr.n : vis.rows.length
   const of = a.lens === 'timeline' && tlr ? tlr.of : vis.of
 
-  const inspectorCx = { records, stages: tl?.stages, needs: tl?.needs, rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
+  const inspectorCx = { records, stages: tl?.stages, needs: whysOf(tl), rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
 
   // What the palette sees: the focused card, all that are visible, and the picked ones (ops-graph's selection).
   const feed = useMemo(() => ({
@@ -431,7 +431,7 @@ export default function Ops() {
       )}
       {a.lens === 'graph' && <GraphLens views={world ? graphViews : views} records={records} rows={rows} now={now} focus={row?.id ?? a.sel} picked={picked}
         shownIds={shownIds} contextIds={contextIds} filterKey={JSON.stringify(a.f) + a.q} chip={a.f.bucket ? { bucket: a.f.bucket as Bucket, n: counts[a.f.bucket as Bucket], onClear: () => filter('bucket', null) } : null} onFocus={pick} onPick={pickOne} onLasso={(ids) => pickAll([...picked, ...ids])}
-        onOpen={(sid) => nav(`/session/${sid}`)} onContext={(id, x, y) => setCtxMenu({ id, x, y })} redact={a.redact} layoutRef={graphRef} drag={drag} titleOf={titleOf} />}
+        onOpen={(sid) => nav(`/session/${sid}`)} onContext={(id, x, y) => setCtxMenu({ id, x, y })} layoutRef={graphRef} drag={drag} titleOf={titleOf} />}
     </div>
   )
   const canvas = joined ? (

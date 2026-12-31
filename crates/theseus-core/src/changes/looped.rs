@@ -5,10 +5,12 @@ use serde_json::Value;
 use theseus_protocol::rsi::{SelfMode, SelfPipelineItem, SelfPipelineParams};
 use theseus_protocol::work::changes::{ChangeRow, ChangeStage as Stage, ChangeWaits as Waits};
 
+use super::asked::Asked;
 use super::repo::{self, Known};
 use super::scan::{Landed, Seen, OWNER_LANDED};
 use super::stage::{self, Held, Landing, Placed};
 use super::{row, Read};
+use crate::rsi::pipeline::view::LATER;
 use crate::rsi::tree::Place;
 use crate::store::Store;
 
@@ -128,7 +130,12 @@ impl Read<'_> {
     }
 
     /// The self loop's changes under way, by the queue each is in.
-    pub(super) fn looped(&self, rows: &mut Vec<ChangeRow>, unread: &mut Vec<String>) {
+    pub(super) fn looped(
+        &self,
+        asked: &Asked,
+        rows: &mut Vec<ChangeRow>,
+        unread: &mut Vec<String>,
+    ) {
         if self.core.cfg.self_improve.mode == SelfMode::Off {
             return;
         }
@@ -142,20 +149,23 @@ impl Read<'_> {
         let all = [q.building, q.reviewing, q.joining, q.held];
         for i in all.into_iter().flatten() {
             let id = format!("self:{}", i.item);
-            if rows.iter().any(|r| r.id == id) {
+            // A ticket that is parked, with nothing made of it, is no change.
+            let parked = i.queue == "held" && i.branch.is_none();
+            if parked || rows.iter().any(|r| r.id == id) {
                 continue;
             }
+            let asks = asked.about(Some(&i.item), i.branch.as_deref()).is_some();
             rows.push(ChangeRow {
                 session_id: i.session.clone(),
                 branch: i.branch.clone(),
-                ..row(id, i.title.clone(), queued(&i))
+                ..row(id, i.title.clone(), queued(&i, asks))
             });
         }
     }
 }
 
-/// The stage of an item of the loop's, by its queue.
-pub fn queued(i: &SelfPipelineItem) -> Placed {
+/// The stage of an item of the loop's, by its queue; `asks`, where a question about it is open.
+pub fn queued(i: &SelfPipelineItem, asks: bool) -> Placed {
     let round = Some(i.rejections).filter(|n| *n > 0);
     let at = |stage| Placed::at(stage, i.since_ms);
     let p = match i.queue.as_str() {
@@ -165,8 +175,12 @@ pub fn queued(i: &SelfPipelineItem) -> Placed {
             let round = Some(i.rejections + 1);
             return Placed { round, ..p };
         }
+        _ if asks => at(Stage::Ready).waits(Waits::Owner, "the owner"),
         "joining" => at(Stage::Merging),
-        "held" => at(Stage::Ready).waits(Waits::Owner, "the owner"),
+        // Red on main, and tried again by itself on a later one.
+        LATER => at(Stage::Ready).waits(Waits::Change, "main to move on"),
+        // Nothing goes on with it by itself, and nothing is asked: its note says why, and what lets it in again.
+        "held" => at(Stage::Stopped),
         // The loop's builder writes, builds and tests in one session: its queue says no more than that it works.
         _ if round.is_some() => at(Stage::Fixing),
         _ => at(Stage::Working),

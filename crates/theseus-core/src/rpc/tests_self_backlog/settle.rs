@@ -6,10 +6,13 @@ use theseus_protocol::plan::PlanActParams;
 
 use super::*;
 
-/// Every row of the page, by its id, as the page asks for them.
-fn needs(c: &Arc<Core>) -> std::collections::BTreeMap<String, NeedsReason> {
+/// What stands still on the loop's list, with why: nothing of it is under what waits for him (build 318).
+fn held(c: &Arc<Core>) -> std::collections::BTreeMap<String, NeedsReason> {
     let p = serde_json::from_value(json!({"needs": true})).unwrap();
-    c.task_list(p).unwrap().needs.unwrap()
+    let r = c.task_list(p).unwrap();
+    let needs = r.needs.unwrap();
+    assert!(r.held.keys().all(|id| !needs.contains_key(id)));
+    r.held
 }
 
 /// `item`, set aside, so that it waits for him.
@@ -63,7 +66,7 @@ async fn a_wont_do_is_remembered_by_the_next_night_and_a_done_is_not() {
         assert!(said.contains("There is no Undo."), "{said}");
         let state = task_of(&c, &item).state;
         assert_eq!(state == TaskState::Done, again, "{state:?}");
-        assert!(!needs(&c).contains_key(&item), "it has left the page");
+        assert!(!held(&c).contains_key(&item), "it has left the page");
         for h in [2, 3, 4] {
             failed_turn(&c, "timeout: once more", n1 + h * HOUR);
         }
@@ -83,7 +86,7 @@ async fn a_wont_do_on_what_a_person_filed_promises_nothing_and_it_can_be_filed_a
     };
     let item = file();
     let version = waits(&c, &item);
-    let row = format!("{:?}", needs(&c)[&item]);
+    let row = format!("{:?}", held(&c)[&item]);
     println!("{row}");
     assert!(!row.contains("Theseus found"), "{row}");
     assert!(!row.contains("not filed again"), "{row}");
@@ -150,12 +153,12 @@ async fn only_the_pages_own_request_at_the_version_it_showed_settles_an_item() {
     c.self_retry(&serde_json::from_value(back).unwrap(), &cli())
         .unwrap();
     let now = task_of(&c, &item).version;
-    assert!(!needs(&c).contains_key(&item));
+    assert!(!held(&c).contains_key(&item));
     let said = press(&c, settle(&item, "done", now), cli())
         .await
         .unwrap_err();
     assert!(
-        said.contains("not an item of Theseus's own list that waits"),
+        said.contains("not an item of Theseus's own list that stands still"),
         "{said}"
     );
     assert_eq!(task_of(&c, &item).state, TaskState::Proposed);
@@ -181,17 +184,17 @@ fn the_reasons_are_given_only_where_they_are_asked_for_and_of_the_whole() {
     let c = acting(0, 20);
     let (item, _) = mined(&c, theseus_protocol::now_unix_ms());
     let of = |p: Value| c.task_list(serde_json::from_value(p).unwrap()).unwrap();
-    assert!(of(json!({"needs": true}))
-        .needs
-        .unwrap()
-        .contains_key(&item));
+    assert!(of(json!({"needs": true})).held.contains_key(&item));
+    let bare = of(json!({"needs": true, "bare": true}));
+    assert!(bare.needs.is_some() && bare.records.is_empty() && bare.tasks.is_empty());
     for p in [
         json!({}),
         json!({"needs": true, "session_id": "ses_a"}),
         json!({"needs": true, "target": "discord:dm:1"}),
         json!({"needs": true, "query": "wake"}),
     ] {
-        assert!(of(p.clone()).needs.is_none(), "{p}");
+        let r = of(p.clone());
+        assert!(r.needs.is_none() && r.held.is_empty(), "{p}");
     }
 }
 

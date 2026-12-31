@@ -263,7 +263,6 @@ fn posture(core: &Core, sid: &str, path: &Path) -> String {
     let plan = tool.plan(&input, &core.tools.ctx).unwrap();
     let at = At {
         place: core.runner.view_of(sid),
-        labels: &|| None,
         mcp: &|| None,
         glide: None,
         session: Some(sid),

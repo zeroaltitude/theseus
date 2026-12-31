@@ -25,13 +25,10 @@ pub const KIND_EDITS: &str = "edits";
 /// A plan question's other yes: approve the plan and move the conversation
 /// to edits mode. The plan's tool sets the mode.
 pub const KIND_MODE: &str = "mode";
-/// A look, the settings read or a profile call held after outside text or by
-/// the `injection` flag: approve it and clear the hold. Its pattern says which.
+/// A look, the settings read or a profile call held after outside text: approve it and clear the hold.
 pub const KIND_CLEAR: &str = "clear";
 /// What a clear's press clears: outside text read since the owner spoke.
 pub const CLEAR_OUTSIDE: &str = "outside";
-/// What a clear's press clears: the session's `injection` flag.
-pub const CLEAR_FLAG: &str = "flag";
 /// A typed GitHub act's other yes (issue 92): approve it, and let this conversation's acts on one
 /// repository's pull requests by one author run with a notice for some hours. Its pattern is
 /// `<owner/name> by <author>`.
@@ -73,24 +70,14 @@ impl GrantOffer {
         }
     }
 
-    /// A held look's offer (issue 54): approve the call and clear the hold
-    /// that asked, the flag's when `flag`, else outside text's.
-    pub fn clear(flag: bool) -> Self {
-        let (pattern, words) = match flag {
-            true => (
-                CLEAR_FLAG,
-                "yes, and clear the injection flag (what it flagged stays in this conversation)",
-            ),
-            false => (
-                CLEAR_OUTSIDE,
-                "yes, and stop asking until this conversation reads text from outside again",
-            ),
-        };
+    /// A held look's offer (issue 54): approve the call and clear the hold that asked, outside text's.
+    pub fn clear() -> Self {
         Self {
             scope: SCOPE_SESSION.into(),
             kind: KIND_CLEAR.into(),
-            pattern: pattern.into(),
-            words: words.into(),
+            pattern: CLEAR_OUTSIDE.into(),
+            words: "yes, and stop asking until this conversation reads text from outside again"
+                .into(),
         }
     }
 
@@ -273,20 +260,20 @@ mod tests {
     /// pattern, and an answer that says what the press does.
     #[test]
     fn a_holds_offer_says_what_it_clears() {
-        for (flag, pattern) in [(true, CLEAR_FLAG), (false, CLEAR_OUTSIDE)] {
-            let o = GrantOffer::clear(flag);
-            assert_eq!((o.kind.as_str(), o.pattern.as_str()), (KIND_CLEAR, pattern));
-            assert_eq!((o.key(), o.button()), ('a', "Approve and clear"));
-            assert_eq!(o.option().id, APPROVE_GRANT);
-            assert_eq!(o.option().label, "Approve and clear");
-            assert!(
-                o.option().effect.starts_with("the call runs, and "),
-                "{:?}",
-                o.option()
-            );
-        }
-        assert!(GrantOffer::clear(true).words.contains("flag"));
-        assert!(GrantOffer::clear(false).words.contains("outside"));
+        let o = GrantOffer::clear();
+        assert_eq!(
+            (o.kind.as_str(), o.pattern.as_str()),
+            (KIND_CLEAR, CLEAR_OUTSIDE)
+        );
+        assert_eq!((o.key(), o.button()), ('a', "Approve and clear"));
+        assert_eq!(o.option().id, APPROVE_GRANT);
+        assert_eq!(o.option().label, "Approve and clear");
+        assert!(
+            o.option().effect.starts_with("the call runs, and "),
+            "{:?}",
+            o.option()
+        );
+        assert!(o.words.contains("outside"));
     }
 
     /// A GitHub act's offer names its repository and author in its pattern, answers on `a`,

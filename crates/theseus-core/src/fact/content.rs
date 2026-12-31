@@ -1,18 +1,18 @@
-//! The content flags' facts (theseus-9ymz0): an item judged, a label it raised,
-//! a label the operator removed, and an item that could not be judged. The rule
+//! The content flags' facts (theseus-9ymz0): an item judged, a label the owner
+//! cleared, and an item that could not be judged. The rule
 //! is `content.rs`; the ask is `judge/content.rs`; the removal is
 //! `rpc/content.rs`.
 //!
 //! `content.judged` is written for every item judged, whether or not anything
-//! was raised, so the bench and `inspect` see every ask. The other three are
-//! the things that matter in it.
+//! was raised, so the bench and `inspect` see every ask. A row `content.labelled` is an older build's: a label
+//! raised on a conversation (`docs/design/item-labels.md`).
 
 use serde_json::{json, Value};
 use theseus_protocol::NarrativePart::Session;
-use theseus_protocol::{notify, Event, LedgerKind, UnlabelResult};
+use theseus_protocol::{ContentCleared, LedgerKind};
 
 use super::{Fact, Say};
-use crate::content::{Flag, ItemKind};
+use crate::content::ItemKind;
 
 /// One question's answer, as the row keeps it.
 #[derive(Clone)]
@@ -58,68 +58,19 @@ impl Fact for ContentJudged<'_> {
     }
 }
 
-/// `content.labelled`: one label raised on a session.
-pub struct ContentLabelled<'a> {
-    pub flag: Flag,
-    pub node: &'a str,
-    pub kind: ItemKind,
-    pub source: &'a str,
-    pub confidence: f64,
-    pub band: theseus_judge::band::Band,
-}
-
-impl Fact for ContentLabelled<'_> {
-    const KIND: Option<LedgerKind> = Some(LedgerKind::ContentLabelled);
-
-    fn row(&self) -> Value {
-        json!({"flag": self.flag, "node": self.node, "kind": self.kind, "source": self.source,
-               "confidence": self.confidence, "band": self.band})
-    }
-
-    fn narrate(&self, say: &mut Say<'_>) {
-        // The injection label's effect is `[content_based_security] injection`,
-        // whose default is `notify` since 1.0.6 (the owner's S17-D8): the call
-        // runs and he is told. This line has no config to read, so it says what
-        // is true in either mode rather than claiming the freeze.
-        let effect = match self.flag {
-            Flag::Injection => {
-                "the operator is told, and under `[content_based_security] injection = \"refuse\"` \
-                 writes, programs and sends are refused until he clears it"
-            }
-            _ => "the session carries the label until the operator removes it",
-        };
-        say.line(
-            Session,
-            format!(
-                "Content: {} ({} from {}), so {effect}.",
-                self.flag.means(),
-                self.kind.as_str(),
-                self.source
-            ),
-        );
-    }
-}
-
-/// `content.removed`: the operator removed a label. Its row rides in the same
-/// frame as the record, and its notification, `session.unlabelled`, goes to
-/// the session's watchers once that frame is written.
+/// `content.removed`: the owner cleared a label of one item. Its row rides in the same frame as the item's record.
+/// (An older build's row is a removal from a conversation, and names no conversation either: the row's session does.)
 pub struct ContentRemoved<'a> {
-    pub result: &'a UnlabelResult,
+    pub result: &'a ContentCleared,
 }
 
 impl Fact for ContentRemoved<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::ContentRemoved);
-    const METHOD: Option<&'static str> = Some(notify::SESSION_UNLABELLED);
 
     fn row(&self) -> Value {
         let r = self.result;
-        json!({"flag": r.flag, "by": r.by, "who": r.who, "via": r.via, "how": r.how,
-               "correlation_id": r.correlation_id, "node": r.label.node,
-               "kind": r.label.kind, "source": r.label.source})
-    }
-
-    fn event(&self) -> Option<Event> {
-        Some(Event::SessionUnlabelled(self.result.clone()))
+        json!({"flag": r.flag, "by": r.by, "who": r.who, "via": r.via,
+               "how": theseus_protocol::method::CONTENT_CLEAR, "node": r.node, "kind": r.kind, "source": r.source})
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
@@ -127,8 +78,8 @@ impl Fact for ContentRemoved<'_> {
         say.line(
             Session,
             format!(
-                "Content: {} removed {} from this session ({}).",
-                r.by, r.flag, r.via
+                "Content: {} cleared {} from {} ({}).",
+                r.by, r.flag, r.source, r.via
             ),
         );
     }
@@ -159,38 +110,27 @@ impl Fact for ContentUnjudged<'_> {
 mod tests {
     use super::*;
     use theseus_judge::band::Band;
-    use theseus_protocol::LabelView;
 
-    fn result() -> UnlabelResult {
-        UnlabelResult {
+    fn result() -> ContentCleared {
+        ContentCleared {
+            node: "n7".into(),
             session_id: "ses_1".into(),
             flag: "confidential".into(),
+            kind: "tool_result".into(),
+            source: "fs.read /srv/notes/plan.md".into(),
             by: "the CLI".into(),
             who: "cli".into(),
             via: "cli".into(),
-            how: "content.unlabel".into(),
-            correlation_id: None,
             at_ms: 9,
-            label: LabelView {
-                flag: "confidential".into(),
-                node: Some("n7".into()),
-                kind: "tool_result".into(),
-                source: "fs.read /srv/notes/plan.md".into(),
-                confidence: 0.71,
-                band: "confirm".into(),
-                at_ms: 5,
-                judgment: None,
-            },
         }
     }
 
     /// Each row is listed under its own kind, and the kind is the one the
     /// registry knows by its word, so a query by the word finds it.
     #[test]
-    fn the_four_rows_are_registered_under_their_words() {
+    fn the_three_rows_are_registered_under_their_words() {
         for (word, kind) in [
             ("content.judged", LedgerKind::ContentJudged),
-            ("content.labelled", LedgerKind::ContentLabelled),
             ("content.removed", LedgerKind::ContentRemoved),
             ("content.unjudged", LedgerKind::ContentUnjudged),
         ] {
@@ -201,11 +141,6 @@ mod tests {
                 "{word} is listed in FACTS"
             );
         }
-        let removed = super::super::FACTS
-            .iter()
-            .find(|f| f.kind == Some(LedgerKind::ContentRemoved))
-            .unwrap();
-        assert_eq!(removed.method, Some("session.unlabelled"));
     }
 
     /// `content.judged` carries each question's choice, confidence and band,
@@ -247,44 +182,17 @@ mod tests {
         );
     }
 
-    /// `content.labelled` is the label as it was raised.
-    #[test]
-    fn a_labelled_row_is_the_label() {
-        let f = ContentLabelled {
-            flag: Flag::Confidential,
-            node: "n7",
-            kind: ItemKind::ToolResult,
-            source: "fs.read /srv/notes/plan.md",
-            confidence: 0.71,
-            band: Band::Confirm,
-        };
-        assert_eq!(
-            f.row(),
-            json!({"flag": "confidential", "node": "n7", "kind": "tool_result",
-                   "source": "fs.read /srv/notes/plan.md", "confidence": 0.71,
-                   "band": "confirm"})
-        );
-    }
-
-    /// `content.removed` names the flag, who, how and through what, the
-    /// approval when one pressed it, and what the label was; its notification is
-    /// the result itself.
+    /// `content.removed` names the flag, who and through what, and the item it was cleared from.
     #[test]
     fn a_removed_row_names_who_and_what() {
         let r = result();
-        let f = ContentRemoved { result: &r };
-        let row = f.row();
+        let row = ContentRemoved { result: &r }.row();
         assert_eq!(row["flag"], "confidential");
         assert_eq!(row["by"], "the CLI");
         assert_eq!(row["via"], "cli");
-        assert_eq!(row["how"], "content.unlabel");
-        assert_eq!(row["correlation_id"], Value::Null);
+        assert_eq!(row["how"], "content.clear");
         assert_eq!(row["node"], "n7");
-        match f.event() {
-            Some(Event::SessionUnlabelled(e)) => assert_eq!(e, r),
-            other => panic!("the notification is session.unlabelled: {other:?}"),
-        }
-        assert_eq!(f.event().unwrap().method(), "session.unlabelled");
+        assert_eq!(row["kind"], "tool_result");
     }
 
     /// `content.unjudged` says why, and nothing else.

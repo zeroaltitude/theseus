@@ -30,8 +30,8 @@ use crate::render::{self, Buttons};
 /// The post kinds whose producers write an FYI that answers no conversation:
 /// the ontology's mint, Jev's pause, a daemon notice, a restart, the disk
 /// coming back, an MCP change, the self notes of a join, a note of an
-/// act done unasked with its Undo (issue 57), and the injection flag's
-/// notice under `notify`, which refuses nothing (issue 54). A post of any
+/// act done unasked with its Undo (issue 57), and the notice an older build
+/// staged of a conversation's injection flag (issue 54). A post of any
 /// other kind keeps the DM whatever its words say.
 pub(super) const INFORMING: &[&str] = &[
     "onto_card",
@@ -453,7 +453,7 @@ mod tests {
         }
         for k in INFORMING {
             assert!(
-                // `rpc::content::FLAG_FYI`, staged to a place, not the operator.
+                // An older build's, staged to a place, not the operator.
                 OPERATOR_KINDS.contains(k) || *k == "content_flag",
                 "{k}"
             );

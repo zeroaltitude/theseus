@@ -25,6 +25,7 @@ pub mod panel_show;
 pub mod progress_line;
 pub mod shelf;
 pub mod undo;
+pub mod waiting;
 
 use crate::push::clip;
 use crate::work::horizon::{ProjectView, RoutineView, Series, WatchView};
@@ -296,10 +297,6 @@ pub struct WorkView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub shelf: Option<shelf::Shelf>,
-    /// What its data may reach, as the floor reads it (a conversation's or a task's).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub data: Option<crate::ops::DataMark>,
     /// A panel role's place in its panel (issue 156): what groups its rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -664,7 +661,7 @@ pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
 /// | 2 | any other question | needs you | `confirm proc.run: run cargo test` |
 /// | 3a | `failed` job whose result a turn read | idle | `failed` |
 /// | 3 | `failed` | needs you | `failed: <reason>`; idle `failed: <reason> · dismissed` once dismissed (theseus-7zgsm) |
-/// | 4 | `needs_you`, no question | needs you | `blocked: <reason>`, `waiting on you` |
+/// | 4 | `needs_you`, no question | needs you where it has an answer to press (`waiting::answers_on`), else idle | `blocked: <reason>`, `waiting on you` |
 /// | 5 | `running` | working | its doing's label, `turn 4`, `running` |
 /// | 6 | `queued` | working | `queued`, `queued · wake` |
 /// | 7 | `waiting` | working | its doing's label, `waiting` |
@@ -680,7 +677,11 @@ pub fn answer_options(q: &Question) -> Vec<AnswerOption> {
 /// and over. A job nothing read (its turn ended or its session is gone, or
 /// no turn was there) still asks. `since_ms` is the view's `state_since_ms`.
 pub fn attention_of(v: &WorkView) -> Attention {
-    let (level, label) = work_level_and_label(v);
+    let (level, label) = match work_level_and_label(v) {
+        // Nothing needs him that he cannot answer (build 318).
+        (Level::NeedsYou, label) if waiting::answers_on(v).is_empty() => (Level::Idle, label),
+        said => said,
+    };
     Attention {
         level,
         label,
@@ -956,7 +957,6 @@ impl WorkView {
             routine: None,
             watch: None,
             project: None,
-            data: None,
             panel: None,
             started: None,
             shelf: None,

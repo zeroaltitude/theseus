@@ -5,7 +5,9 @@
 //! the core posts one "needs you" to the owner's DM, which pings. The pacing
 //! of unprompted posts (the owner's rule of one per 30 minutes) is a later
 //! row's. Every key has a default, so an owner's config names none unless it
-//! differs.
+//! differs. A card of Theseus's own (`work::ask::card_at_once`: its change, and
+//! the install of its build) is posted at once as a card, with neither wait
+//! and whatever `dm_cards` says (`needs_you.rs`).
 //!
 //! - `escalate_after_secs`: how long a question waits with no screen open (60).
 //! - `escalate_with_screen_secs`: how long it waits while a screen is open (300).

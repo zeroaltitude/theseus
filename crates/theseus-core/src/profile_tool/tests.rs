@@ -17,21 +17,16 @@ fn plan() -> Plan {
     }
 }
 
-/// A clean turn is told and not asked; one that read text from outside, or was steered, is
-/// asked, each in its own words; and only the profile tools are touched.
+/// A clean turn is told and not asked; one that read text from outside is
+/// asked, in its own words; and only the profile tools are touched.
 #[test]
 fn a_profile_call_is_free_when_clean_and_asked_after_outside_text() {
-    use crate::config_change::tests_hold::{each_cause_is_said, ways};
+    use crate::config_change::tests_hold::outside_is_said;
     for tool in NAMES {
-        each_cause_is_said(tool, |o, s, way| held(tool, o, s, way, plan()).authority);
+        outside_is_said(tool, |o| held(tool, o, plan()).authority);
     }
     for other in ["config.show", "proc.run", "profile.other", "look.theseus"] {
-        assert!(
-            held(other, true, true, &ways()[1], plan())
-                .authority
-                .is_none(),
-            "{other}"
-        );
+        assert!(held(other, true, plan()).authority.is_none(), "{other}");
     }
 }
 

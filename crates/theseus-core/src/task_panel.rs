@@ -1077,7 +1077,6 @@ fn inbox_for(
                 .ok()
                 .flatten()
                 .and_then(|r| r.node),
-            marks: None,
             say: None,
         };
         if had.iter().any(|x| x.id == m.id) {

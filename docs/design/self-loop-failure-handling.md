@@ -72,7 +72,8 @@ so a planted revert can prove it).
   the merge is what finally judges them, and a test that reads another package's files at run time (a source-scanning test) is not in the graph.
 
 **A held change, checked again** (issue 20; `rsi/join/joining.rs`, `rsi/pipeline/queues.rs::join_held`, `backlog/word.rs::self_recheck`). A change
-  the join stops with `numbers.held` (the keel card, a keel finding or red on the merge, no signing key, a push that lost its race, a head
+  the join stops with `numbers.held` (the keel card, a keel finding, no signing key; a red on the merge is tried again by itself since
+  build 318, see the end; a push that lost its race, a head
   on main already) is held for the owner, and nothing looked at it again, through any number of restarts: `self retry` refused an item that
   is in progress, and a drop forbids the cause for good. Now `theseus self retry ITEM` on an in-progress item whose newest green branch has a
   held stop writes one row, `self.join.reopened` (item, branch, head, who), and the item's `rechecked:owner` evidence, in one frame, and
@@ -125,3 +126,20 @@ so a planted revert can prove it).
 - The pause (`rsi/pause.rs`) is the state and its two moves; its command, its RPC method and its chat tool were not
   built in 1.0.7, as they add a method and a tool to files that were being split.
 - The cap is a constant (`attempts::MAX_ATTEMPTS`) because the `[self]` config is a file the keel guards.
+
+## A merge that was red on main, and a pull request that was closed (build 318)
+
+**A red gate on the merge is Theseus's own** (`rsi/join/red.rs`). The review passed and the branch's own gate was green, so what
+is red lies between the change and the main of that hour. The branch is `later` in the pipeline, not `held`: once main has moved
+and two hours have passed since the last try it is joined again, by itself, and one at a time, so that eight that stand there at an
+update do not start eight gates. After three mains that were red it goes back to its builder with the reds as evidence, under
+the attempts and the money that bound every item; only when those are spent too is he told, once, that it was given up and
+why (`backlog/attempts.rs`). A pull request at the root stays open meanwhile. `theseus self pipeline` says which it is, and that
+nothing waits for him. A branch he said no to, a keel card and a head that moved are held as before.
+
+**A closed pull request is a person's no only when a person closed it.** Theseus closes its own when main moved under it and
+builds again; the same account signs both, so what tells them apart is the line it writes in the same request
+(`contribute/offer.rs::closed_itself`). Its own is no obstacle to anything. One that a person closed is: then he is asked on a card
+whether the fix is built all the same, **Build it anyway** or **Drop it** (`contribute/card.rs`, `Ask::Build`), and the item is not
+started until he answers. What an older build had set aside for a closed pull request is looked at again once, after the update
+(`once.root_looked_again`), and goes back in the queue unless a person closed it.

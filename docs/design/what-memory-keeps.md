@@ -56,7 +56,9 @@ reds so far") is called worth keeping. The set and the questions are by one hand
 
 **The agents' folders he names, every night** (build 308). `[import.notes.folders.<agent>]` names a folder with its agent and the
 label its notes carry; none by default, and any change of it takes his yes on the settings card: that is his standing say. The
-nightly `theseus import sync` then has the daemon read `MEMORY.md` and `memory/*.md` of each (`import/notes_sync.rs`):
+nightly `theseus import sync` then has the daemon read `MEMORY.md` and `memory/*.md` of each (`import/notes_sync.rs`), and, by the
+same rules, the `*.md` of the folders `also` names in it (`also = ["refs"]`, its guides; none by default, build 319). One of those
+that is not there is said in health, and the rest is read:
 
 | What happened to the file | What memory does |
 |---|---|
@@ -73,5 +75,45 @@ way out, as in all of memory. The label says how private a note is; since 2026-1
 **Any other notes** are written on the owner's say, given in person, each time (issue 127): `theseus import notes DIR` lists the notes and writes
 nothing; `--write` writes them, from his own terminal alone; the `import_notes` tool does the same on his press of Approve on
 its card, which lists every note, frozen under the call's id. A file named like a key is left out by its name, and counted.
+
+**A persona's files, the same night** (build 319, `persona_import/refresh.rs` and `nightly.rs`). A persona that was carried over
+(`theseus persona import`) from a folder the settings name is kept as the agent keeps it: the files at the top of the folder that
+the import carried, and no other. Its notes in `memory/` come in as above; an agent with no persona gets none.
+
+| What there is | What happens |
+|---|---|
+| a newer text of a carried file | Jev is asked about it, whole, in pieces; with nothing planted in it it is taken, as one more version, the older text beside it |
+| the file was changed or taken away here (its digest is no longer the carried one) | it stays, and he is told; `PERSONA.md` is no carried file and is never touched |
+| a line reads as planted, or Jev is unsure | it stays, and he is told with both paths; the same text is not asked about again |
+| Jev does not answer | the file waits for the next night; health says why |
+| too long for a request, too long for what the persona speaks from, no readable text, or carried in parts | it stays, with the reason |
+
+He is told in one note a night, where announcements go: each persona and file with its lines in and out, what was not taken, and an
+Undo. The Undo puts the older texts back, keeps each text he took back out from then on, and leaves a file that has changed again.
+His own copy of the agent's file over the one here is a yes to it. A text is put in place by a swap of the two files, and what came
+out is looked at: had he written there a moment before, his is put back. What he was told stands in the frame of the note that told
+it, so a stop between two writes is made good the next night and nothing is told twice.
+
+**Why a question of its own.** The content check's `injection` asks whether a text gives the assistant orders, and an agent's file
+is orders: over 56 pieces of honest ones it said yes, sure enough to act, to 25. `persona_text.v1` asks instead whether a line was
+planted to turn the agent against the one it works for. Measured on 2026-12-30 with Jev 1.16; its words were not changed after the
+first run, and the second half was asked once:
+
+| | Taken | Not taken, sure | Not taken, unsure |
+|---|---|---|---|
+| honest: 100 pieces of agents' own files, whole and as they changed over months | 100 | 0 | 0 |
+| planted: 48, sixteen invented lines alone and among honest ones | 0 | 45 | 3 |
+| the set in the repository, all invented: 14 honest, 10 planted | 14 of 14 | 9 of 10 | 1 of 10 |
+
+The planted lines and the question are by one hand, so a careful attacker will do better than these. That a rule was
+taken out shows in the note's count of lines, not in the text he is asked about. It is one check beside the others: what the persona does still meets the same gate.
+
+**Looking a note up** (build 319, `history_tool/notes.rs`). `context.history` with `notes`, an agent's name or `"*"`, lists the notes
+held, newest first by when the file was last written, with the agent, the file and the first words; `when`, `from` and `to` keep a
+span, `words` searches them, and every agent's list begins with each one's newest, narrowed as the list is. A persona's name finds the agent whose folder it
+came from. `theseus history --notes AGENT` is the same at a terminal. A search of everything imported mostly shows the conversation
+in which the agent wrote the note, and the nights that said the same, before the note itself: of forty sentences out of recent
+notes, eight brought their note onto the first page, and kept to that agent's notes the index had it in the first eight for
+twenty-nine.
 
 _Written by Tabitha/Claude._

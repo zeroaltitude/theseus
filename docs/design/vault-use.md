@@ -122,7 +122,9 @@ second proof, nothing written to the settings, no restart. The model makes two c
    ended and why its output is not there.
 9. **The owner is told, and a row is kept, before the key can be used.** One FYI note, with Theseus's reason in its own words,
    the item, the field and the vault as the vault listed them, the program's file name, the variable, the conversation or task, and, when so, that
-   the conversation had read text from outside or is flagged. With it, in one frame, a `vault.lent` row (`state: ready`). At the
+   the conversation had read text from outside, and **each item in front of the model that the check says steers it**, by its
+   kind and where it came from, never its words (`vault_use/steering.rs`: `item_labels::context::standing_at`, so an item that
+   is no longer in the context, or whose label he cleared, is not named). With it, in one frame, a `vault.lent` row (`state: ready`). At the
    spawn a second row (`state: handed`): the item, the program, its arguments, the variable, the reason and the run's
    `correlation_id`. **A row that cannot be written gives no key.** A
    write is answered before the disk has it, so the spawn waits until the second row is on disk (`Store::durable`), and with
@@ -142,7 +144,7 @@ The owner, 2026-12-30: "theseus has been given an already operator trusted subse
 specifically for its use. READING those keys is intrinsic, and always allowed, though I like the idea of an auditable
 notify. WRITING is not allowed, at least not to one of the two vaults configured in theseus."
 
-**What is loosened.** Before, the run form asked on a card after outside text, in a flagged session, and in any turn his own
+**What is loosened.** Before, the run form asked on a card after outside text, in a session with an `injection` label, and in any turn his own
 typing did not begin (a wake, a task's report, a job that ended), and it refused every key Theseus itself runs on. Now it does
 none of these where his own message led to the turn. It also refused every task; a task that his own turn led to may use it now.
 
@@ -165,11 +167,12 @@ A request the daemon itself makes carrying a key (no program) is not this form: 
 ## Who may, and what an injected turn can do
 
 The wall is the settings tools' (`wall.rs`): the owner's own turn in a private place, never a job, a task, the self loop, an
-MCP client's session or a shared place. **When the turn has read text from outside since the owner's last message, or
-carries the `injection` flag**, `[content_based_security] outside` decides (issue 54): at `"notify"`, the default, the call
+MCP client's session or a shared place. **When the turn has read text from outside since the owner's last
+message**, `[content_based_security] outside` decides (issue 54): at `"notify"`, the default, the call
 goes on and the owner is told once in an FYI note; at `"ask"` it is asked at the gate before the daemon reads anything from
 the vault (`vault_use::ask_if_outside`), with Approve and Decline only. The tool is in `routine::grant::NEVER`. At either
-setting the use itself is then a card: nothing is written before the owner's yes.
+setting the use itself is then a card: nothing is written before the owner's yes, and it warns when an item in the
+request's context seems to steer. No label asks by itself (build 316): the note of a key's use names the item instead.
 
 **The run form is not asked** ("Reading is never asked for", above) in a turn that is the owner's doing, and is asked in any
 other (`once::ask_unless_his`): one whose own message a job or an agent's process sent, where the place rule would let it be

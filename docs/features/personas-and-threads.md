@@ -24,7 +24,8 @@ message is for: a router places it, and asks in one line when it cannot tell.
   speaks as the persona that started it. The personas' context files are one layer of every compiled request, so
   switching personas changes no byte of the cached prompt ([Context compiled for each turn](compiled-context.md)).
   `theseus persona import` brings another agent's workspace over as a persona, and that agent's own past ranks a
-  little higher in recall while its persona is speaking.
+  little higher in recall while its persona is speaking. Its files follow the agent's own with the nightly import, told with
+  an Undo; what you changed here stays.
 - **Threads** (`crates/theseus-core/src/rpc/threads.rs` and the `thread_*.rs` beside it;
   [the design](../design/threads.md)): `theseus thread new site-redesign --topic web` opens a thread on
   `thread:<slug>`. Its working set grows from the paths, repos and branches its turns use (`thread_grow.rs`). The

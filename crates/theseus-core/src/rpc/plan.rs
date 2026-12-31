@@ -679,8 +679,9 @@ impl Core {
     }
 
     /// What follows an act's frame, done at a start for whatever a stop cut off between: the reminders that are owed, and the
-    /// end of a closed project's review. Where nothing was left, it changes nothing.
+    /// end of a closed project's review; and the changes to tasks whose card is over. Where nothing was left, it changes nothing.
     pub(crate) async fn plans_settled(&self) {
+        self.dead_changes_over();
         let owed = crate::project::kept::owed(&self.store);
         let (Ok(tasks), Ok(owed)) = (graph::all(&self.store), owed) else {
             tracing::warn!("what is planned could not be read: its reminders were not checked");
@@ -848,25 +849,21 @@ impl Core {
                 "The page did not say which version of this you saw. Load the page again.",
             ));
         };
-        let tasks = self.tasks(None, None)?;
         let records = self.task_records(None)?;
         if !(records.iter()).any(|t| t.id == *id && t.version == version) {
             let changed = "It changed since you looked. Nothing changed: look again.";
             return Err(No::Stale(changed.into()).into());
         }
-        let (shelves, stages) = self.record_shelves(&records, &tasks);
         let act = match how {
             OwnEnd::Done => NeedsAct::Done,
             OwnEnd::Drop => NeedsAct::Drop,
         };
-        let told = (self
-            .needs_rows(&records, &tasks, &shelves, &stages)?
-            .into_iter())
-        .find(|r| r.id == *id && r.reason.own)
-        .and_then(|r| r.reason.press_of(act).cloned());
+        let told = (self.own_held(&records)?.into_iter())
+            .find(|r| r.id == *id && r.reason.own)
+            .and_then(|r| r.reason.press_of(act).cloned());
         let Some(told) = told else {
             return Err(no(
-                "This is not an item of Theseus's own list that waits for you now.",
+                "This is not an item of Theseus's own list that stands still now.",
             ));
         };
         let t = (self.self_settle(id, version, &who.who(), *how)).map_err(|e| {

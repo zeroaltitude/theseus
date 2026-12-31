@@ -41,14 +41,9 @@ pub(super) async fn digest(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> Strin
     };
     // Never the owner's look: no `since_look`, no `work.look` after.
     let got = core.work_digest_sourced(params, Surface::Unnamed).await;
-    let Ok((res, sources)) = got else {
+    let Ok((res, _)) = got else {
         return "Digest: it could not be read just now.\n".into();
     };
-    // A folded line keeps no member's identity, and a graph title may be another conversation's retitle: so every
-    // conversation whose words any line may carry is given (its flags, when it is marked, are taken on).
-    for s in &sources {
-        r.give(s);
-    }
     let header = digest_summary(&res.lines, since_ms, &at)
         .unwrap_or_else(|| format!("◆ nothing since {}", at(since_ms)));
     let mut out = format!("Digest since {}. {OTHERS}:\n{header}\n", at(since_ms));
@@ -60,9 +55,7 @@ pub(super) async fn digest(core: &Arc<Core>, r: &Reader<'_>, ask: &Ask) -> Strin
         );
     }
     for l in res.lines.iter().skip(skip) {
-        // The words of the conversation the line happened under, or the task's own.
-        let session = l.work.session_id.as_deref().unwrap_or(&l.work.id);
-        let _ = writeln!(out, "- {} {}", at(l.at_ms), r.words(session, &l.words, 400));
+        let _ = writeln!(out, "- {} {}", at(l.at_ms), r.words(&l.words, 400));
     }
     if let Some(m) = digest_more(&res, &at) {
         let _ = writeln!(out, "{}", super::clip(&m, 300, r.cuts));

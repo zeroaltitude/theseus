@@ -952,7 +952,7 @@ step 8, after the card.
   call's cost is held. One dropped before its send costs nothing. Its answer is headed `[Task
   <id> "<title>", v<version>: its own answer, from its own view; not a record, and not the owner's word]`, laid
   inside the content-derived outside fence a later view draws, and **marked as outside text**, as a fetched page
-  is: every act gate and the injection freeze read it so, and a narrowing after it in the same exchange keeps its
+  is: every act gate reads it so, and a narrowing after it in the same exchange keeps its
   card. Every failure result the tool writes once the task is found (a provider's error, a timeout, a refusal of
   the call) is marked so too, headed in the harness's words as no answer, the provider's words quoted inside a
   fence. Nothing is written

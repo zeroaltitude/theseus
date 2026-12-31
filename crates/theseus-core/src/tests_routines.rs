@@ -398,12 +398,9 @@ fn env(r: &Rig) -> Env<'_> {
     }
 }
 
-/// A run carries the labels of the session that made the routine, as that
-/// session has them when the run starts (theseus-gyjyo.5): the brief was
-/// written there and can quote what it read. A routine made by the owner has
-/// no such session, and its run carries none.
+/// A run is made with no label, whatever an older build left on the conversation its routine was made in.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_run_carries_the_labels_of_the_session_that_made_the_routine() {
+async fn a_run_takes_nothing_over_of_its_makers_old_labels() {
     let r = rig();
     made(&r.core, json!({})).await;
     let now = r.core.kernel.now_ms();
@@ -422,33 +419,11 @@ async fn a_run_carries_the_labels_of_the_session_that_made_the_routine() {
                 .expect("the run's session record");
             serde_json::from_slice(&rec.payload).unwrap()
         };
-    assert!(
-        run_record(&spec).data.is_none(),
-        "made by the owner: no labels"
-    );
-    // Made in a session that read a calendar.
+    // Made in a conversation whose record holds a label of an older build.
     let maker = crate::tests_task_graph::session(&r.core);
     crate::test_support::label_session(&r.core, &maker, crate::content::Flag::Personal);
     let mut spec = spec.as_ref().clone();
-    spec.created_in = Some(maker.clone());
-    let data = run_record(&spec)
-        .data
-        .expect("the run carries its maker's labels");
-    assert_eq!(data.labels.len(), 1, "{:?}", data.labels);
-    assert_eq!(data.labels[0].flag, crate::content::Flag::Personal);
-    // The operator removes it there, and the next run starts without it.
-    r.core
-        .unlabel_session(
-            &maker,
-            "personal",
-            crate::approval::Answerer {
-                label: "the CLI".into(),
-                surface: Surface::Cli,
-                discord: None,
-                agent: None,
-            },
-        )
-        .unwrap();
+    spec.created_in = Some(maker);
     assert!(run_record(&spec).data.is_none());
 }
 

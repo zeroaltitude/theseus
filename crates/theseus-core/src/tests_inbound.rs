@@ -105,13 +105,13 @@ pub(crate) fn inbound_only(c: &mut crate::Config) {
 /// Health's lines once the turn's judged point has read the ladder: the
 /// three packs the owner put live stand as his adoption, under the
 /// config (26a).
-const INBOUND_ALONE: [&str; 35] = [
+const INBOUND_ALONE: [&str; 36] = [
     "loop.v3: off",
     "security.v6: off (by the config; on the ladder: live (owner: decision of 2026-12-12 08:46 (issue 105): concealed reworded and told only at a higher bar, and only with risky at its confirm line, after every concealed notice of the 30 days before was labelled wrong; a new compiled version goes live on landing (docs/development.md)))",
     "classify.v6: live",
     "split.v1: off",
-    "route.v24: off (by the config; on the ladder: live (owner: decision of 2026-12-21 20:30 (issue 149): the selection rules name the frontier models, sonnet and opus on Sonnet 5.6 and Opus 5.6, and an astra option on GPT-6.3 Astra, usually not chosen (20:44); route.v23's words are otherwise kept; measured before landing on the route and mark cases, five runs of each pack: 57 to 59 of 79 right against 59 to 60, the musts the same, astra never picked; a new compiled version goes live on landing (docs/development.md)))",
-    "effort.v3: live",
+    "route.v25: off (by the config; on the ladder: live (owner: decision of 2026-12-31 08:56 (build 322): a build is Sonnet's however long its order is or however much it touches, design and judgement are Opus's, and Fable is for where Opus failed or the person asks; route.v24's words are otherwise kept; measured before landing on the labelled cases and on 118 orders it was not tuned on (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)))",
+    "effort.v4: live",
     "work.v1: live",
     "focus.v1: live",
     "onto.v2: off",
@@ -141,9 +141,10 @@ const INBOUND_ALONE: [&str; 35] = [
     "stuck.v1: live",
     "filing.v1: live",
     // Whether the root has a fix already (issue 160): asked before a self build alone.
-    "same_fault.v1: live",
+    "same_fault.v2: live",
     "same_report.v1: live",
     "private.v1: live",
+    "persona_text.v1: live",
     "todo.v1: live",
     "help.v1: live",
     "keep.v1: live",

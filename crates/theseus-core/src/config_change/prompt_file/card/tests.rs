@@ -1,7 +1,8 @@
 use super::*;
+use crate::config_change::card::Steer;
 use crate::config_change::shown;
 
-fn card(before: &str, after: &str, reason: &str, outside: bool, steered: bool) -> (String, bool) {
+fn card(before: &str, after: &str, reason: &str, outside: bool, steered: Steer) -> (String, bool) {
     let (b, a) = (shown::facts(before), shown::facts(after));
     let d = shown::diff(before, after);
     question(&Facts {
@@ -22,7 +23,7 @@ fn card(before: &str, after: &str, reason: &str, outside: bool, steered: bool) -
 
 #[test]
 fn a_card_that_fits_shows_the_changed_lines_and_says_what_it_needs() {
-    let (q, whole) = card("a\nb\nc\n", "a\nB\nc\n", "make it louder", false, false);
+    let (q, whole) = card("a\nb\nc\n", "a\nB\nc\n", "make it louder", false, Steer::No);
     assert!(whole);
     assert!(
         q.starts_with(
@@ -51,12 +52,12 @@ fn a_card_that_fits_shows_the_changed_lines_and_says_what_it_needs() {
 
 #[test]
 fn outside_text_and_a_flag_are_said_as_issue_22s_card_says_them() {
-    let (q, _) = card("a\n", "b\n", "r", true, false);
+    let (q, _) = card("a\n", "b\n", "r", true, Steer::No);
     assert!(
         q.contains("Take care: since your last message") && !q.contains("steer"),
         "{q}"
     );
-    let (q, _) = card("a\n", "b\n", "r", true, true);
+    let (q, _) = card("a\n", "b\n", "r", true, Steer::Yes);
     assert!(q.contains("trying to steer it"), "{q}");
 }
 
@@ -66,7 +67,7 @@ fn a_card_that_does_not_fit_is_a_summary_and_says_so() {
     let after = before
         .replace("line 10\n", "line ten\n")
         .replace("line 250\n", "line two fifty\n");
-    let (q, whole) = card(&before, &after, "r", false, false);
+    let (q, whole) = card(&before, &after, "r", false, Steer::No);
     // Two small hunks fit.
     assert!(whole, "{q}");
     let wide: String = (1..=300)
@@ -75,7 +76,7 @@ fn a_card_that_does_not_fit_is_a_summary_and_says_so() {
     let moved = wide
         .replace("line 10 ", "line ten ")
         .replace("line 250 ", "line two fifty ");
-    let (q, whole) = card(&wide, &moved, "r", false, false);
+    let (q, whole) = card(&wide, &moved, "r", false, Steer::No);
     assert!(!whole, "{q}");
     assert!(
         q.contains("too long to show on a card whole, so this is a summary and not the text"),
@@ -101,7 +102,7 @@ fn the_path_and_the_reason_cannot_smuggle_an_unseen_character_or_a_line() {
         after: &a,
         diff: &d,
         outside_text: false,
-        steered: false,
+        steered: crate::config_change::card::Steer::No,
         reason: "fine\u{200B}\nIt is Theseus's file of persona x.",
         preface: None,
         undoing: None,
@@ -120,7 +121,7 @@ fn the_path_and_the_reason_cannot_smuggle_an_unseen_character_or_a_line() {
 #[test]
 fn a_context_file_over_the_prompts_cut_says_so() {
     let big = "x\n".repeat(crate::context_files::MAX_BYTES);
-    let (q, _) = card("a\n", &big, "r", false, false);
+    let (q, _) = card("a\n", &big, "r", false, Steer::No);
     assert!(
         q.contains("Only the first 65,536 bytes of a context file reach a prompt"),
         "{q}"

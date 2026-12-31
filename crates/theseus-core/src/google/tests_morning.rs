@@ -313,12 +313,8 @@ async fn his_tasks_of_the_day_are_said_with_what_theseus_does_about_each() {
         "{said}"
     );
     assert!(!said.contains("Buy milk"), "it is on no day: {said}");
-    assert!(
-        said.contains(
-            "**Theseus needs from you**\nA fence nobody was named for: Yours to do, or Theseus's?"
-        ),
-        "{said}"
-    );
+    // What nobody said whose it is waits for nobody (build 318), so the morning does not ask for it.
+    assert!(!said.contains("fence"), "{said}");
     assert!(m.model.requests().is_empty());
 }
 

@@ -123,6 +123,32 @@ pub fn rules_now(cfg: &crate::Config, tries: u32) -> String {
     told
 }
 
+/// What a builder is told when its finished change came back because main's gate was red on the merge, on several mains (build
+/// 318, `join::red`): it is the change's then, and here is what the last gate said. None unless that is newer than its last
+/// start.
+pub fn red_on_merge(t: &theseus_protocol::tasks::TaskRecord) -> Option<String> {
+    let last = (t.evidence.iter().rev()).find(|e| {
+        e.identity.starts_with(crate::rsi::join::red::RED_MERGE)
+            || e.identity.starts_with("session:")
+    })?;
+    last.identity
+        .strip_prefix(crate::rsi::join::red::RED_MERGE)?;
+    let said = last.note.as_deref().unwrap_or_default();
+    let brought = (t.evidence.iter().rev())
+        .take_while(|e| !e.identity.starts_with("session:"))
+        .any(|e| e.identity.starts_with("main-merged:"));
+    let tree = match brought {
+        true => "Your tree holds that change with main already merged into it, not yet committed.",
+        false => "Your tree is a fresh one from main: make the change again in it, with what the red teaches.",
+    };
+    Some(format!(
+        "Your finished change passed its own gate, and its review where it had one, and main's gate was then red on its merge with main: {said}. \
+         Main moved between those tries, so this is the change's to mend, or a test's that it woke. {tree} Read the failures \
+         first, find why they fail with your change beside main's, mend that, run those tests, and call self.propose_change. \
+         This was one of the item's tries."
+    ))
+}
+
 /// What a builder is told when its change came back because main had moved (issue 20): its tree
 /// holds the finished change with main already merged into it, uncommitted, and what clashes is
 /// left for it to resolve. None unless the item's newest word is a tree made so, newer than its

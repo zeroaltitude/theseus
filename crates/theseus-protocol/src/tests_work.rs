@@ -56,7 +56,6 @@ pub(crate) fn view(kind: WorkKind, state: WorkState, question: Option<Question>)
         routine: None,
         watch: None,
         project: None,
-        data: None,
         panel: None,
         started: None,
         shelf: None,
@@ -120,13 +119,21 @@ const STATES: [WorkState; 10] = [
 ];
 
 /// What `attention_of`'s table says, written out a second way: by question
-/// first, then by state.
-fn expected(state: WorkState, question: bool) -> Level {
+/// first, then by state. With no question, only what has a button of its own
+/// asks (build 318): a failure to put away, a task of his, a routine.
+fn expected(kind: WorkKind, state: WorkState, question: bool) -> Level {
     if question && !state.ended() {
         return Level::NeedsYou;
     }
+    let fails = matches!(
+        kind,
+        WorkKind::Conversation | WorkKind::Task | WorkKind::Job | WorkKind::Routine
+    );
+    let stands = matches!(kind, WorkKind::Step | WorkKind::Routine | WorkKind::Job);
     match state {
-        WorkState::Failed | WorkState::NeedsYou => Level::NeedsYou,
+        WorkState::Failed if question || fails => Level::NeedsYou,
+        WorkState::NeedsYou if stands => Level::NeedsYou,
+        WorkState::Failed | WorkState::NeedsYou => Level::Idle,
         WorkState::Ready => Level::Ready,
         WorkState::Done | WorkState::Cancelled | WorkState::Expired => Level::Idle,
         _ => Level::Working,
@@ -149,7 +156,7 @@ fn every_kind_and_state_with_and_without_a_question_has_its_level() {
                 let a = attention_of(&v);
                 assert_eq!(
                     a.level,
-                    expected(state, q.is_some()),
+                    expected(kind, state, q.is_some()),
                     "{kind:?} {state:?} with {q:?}: {a:?}"
                 );
                 assert!(!a.label.is_empty(), "{kind:?} {state:?}: a label");

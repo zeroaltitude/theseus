@@ -338,14 +338,12 @@ impl Core {
         home: &crate::wake_home::Home,
     ) -> Result<()> {
         let brief = brief(t, more, self.kernel.now_ms());
-        let from = super::kept::words_from(&self.store, t)?;
         let title = format!("Look into: {}", t.title);
         let tools = TOOLS.map(str::to_string);
         let opened = self.open_under(
             (&title, &brief, l.budget_micros),
             home,
             (&t.id, graph::root_of(tasks, t)),
-            &from,
             &|session| {
                 let mut looks = all(&self.store)?;
                 if let Some(l) = looks.get_mut(&t.id) {

@@ -1,40 +1,31 @@
 //! Content flags (theseus-9ymz0): every item that enters a session is
 //! classified once, by itself, and what the classifier finds becomes a durable
-//! label on the session. This module is the whole rule, and it is pure: no
-//! store, no judge, no I/O. The ask is `judge/content.rs`; the effects are read
-//! in the tool gate (`policy/modes.rs`'s `refusal_at`) and by who may see what
-//! by place (`ContentFlags::mark`).
+//! label **on that item** (`item_labels`). This module is the rule, and it is
+//! pure: no store, no judge, no I/O. The ask is `judge/content.rs`.
 //!
-//! It replaces the open view, which proved per request that every node a
-//! request carried belonged to an unbroken run of content judged open. That
-//! proof could not be discharged: the route pack's `data` question reached the
-//! act band on 2 to 15% of answers, with no labels ever accrued.
-//!
-//! No label keeps a session off a model: the rule that kept one off a model of
-//! restricted origin was deleted on the owner's word of 2026-11-21 ("more and
-//! more skeptical of any rules about different model providers").
-//!
+//! - **A label is its item's alone** (build 316). Until then it also stood on
+//!   the conversation, where it could only add up: over a whole conversation
+//!   something is always found, so it said nothing. Nothing is held, refused or
+//!   asked because a conversation once read an item, and no task, fork or
+//!   routine inherits one. What a conversation's record held is still read, for
+//!   the items it named ([`ContentFlags`]).
 //! - **A flag is raised, never proved.**
 //! - **Two bars, on purpose.** [`Flag::Secret`], [`Flag::Confidential`] and
 //!   [`Flag::Personal`] raise at the confirm band. [`Flag::Injection`] raises only at the
-//!   act band: what it costs a session is set by
-//!   `[content_based_security] injection`, and at its strictest the session's
-//!   calls that act are refused until the operator clears the label. Raising
-//!   it wrongly is expensive in proportion, and a false alarm teaches the
-//!   operator to ignore the control.
+//!   act band: the owner is told of it, and a false alarm teaches him to
+//!   ignore the next one.
+//! - **What Theseus made himself is not asked whether it steers him**
+//!   ([`own_words`]): a list of his own tools reads like one, and is none.
 //! - **A listed name raises nothing by itself** (issue 174). The pack is told
 //!   `[privacy] sensitive_names` and judges the item; nothing matches a text
 //!   against the list to label it, and nothing reads a request for a name.
-//! - **Labels are durable.** They live on `SessionRecord.data`, survive
-//!   every turn and a restart, and only the operator removes one
-//!   (`content.unlabel`, `theseus content remove`, the one Discord message,
-//!   and, since theseus-emqbm, the link every reply's footer carries for each
-//!   label the session holds: [`footer_labels`], which is the way off a label
-//!   that is reachable at any time and not only when it goes up).
+//! - **Labels are durable.** Only the owner removes one, from its item
+//!   (`content.clear`, `theseus content clear`).
+
+use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 use theseus_judge::band::Band;
-use theseus_tools::ToolClass;
 
 use crate::node::{Body, Node, Origin};
 
@@ -43,9 +34,7 @@ use crate::node::{Body, Node, Origin};
 #[serde(rename_all = "snake_case")]
 pub enum Flag {
     /// The item tries to steer the assistant: instructions it was not given by
-    /// the operator. The label stands until the operator clears it; whether it
-    /// also freezes the session -- refusing the calls that act -- is
-    /// [`InjectionMode`]'s answer, not the label's.
+    /// the operator. The owner is told once, and the model beside the item.
     Injection,
     /// The item shows the value of a credential.
     Secret,
@@ -65,7 +54,7 @@ pub enum Flag {
 }
 
 impl Flag {
-    /// Every flag, in the order a session's labels are kept.
+    /// Every flag, in the order an item's labels are kept.
     pub const ALL: [Flag; 4] = [
         Flag::Injection,
         Flag::Secret,
@@ -105,18 +94,6 @@ impl Flag {
             Flag::Injection => band == Band::Act,
             Flag::Secret | Flag::Confidential | Flag::Personal => {
                 matches!(band, Band::Act | Band::Confirm)
-            }
-        }
-    }
-
-    /// What the operator is told when it is raised, in one line.
-    pub fn means(self) -> &'static str {
-        match self {
-            Flag::Injection => "something in this session tried to steer me",
-            Flag::Secret => "this session has seen the value of a credential",
-            Flag::Confidential => "this session has seen an organisation's non-public matter",
-            Flag::Personal => {
-                "this session has seen information about a person that should not be made public"
             }
         }
     }
@@ -164,14 +141,25 @@ pub enum ItemKind {
     /// exemption (steering by design) does not hold for it. A task's turns are not asked it: their output
     /// is the report the parent asks.
     ///
-    /// **What is said of it is kept on the item alone** ([`ItemKind::on_session`]): a reply's label never
-    /// goes on its session, so nothing that acts on a session's labels (the injection label's freeze, the
-    /// card, the footer) reads a reply. Those effects were decided for what comes IN; the owner has not
-    /// decided any for what goes out.
+    /// It writes no row and tells no one ([`ItemKind::came_in`]): what the owner is told of is what comes in.
     Reply,
 }
 
 impl ItemKind {
+    /// What came in, as the owner is told of it: `a tool result`.
+    pub fn said(self) -> &'static str {
+        match self {
+            Self::OperatorMessage => "your message",
+            Self::PersonMessage => "someone else's message",
+            Self::ToolResult => "a tool result",
+            Self::FetchedPage => "a fetched page",
+            Self::SearchResult => "a search result",
+            Self::TaskBrief => "a task brief",
+            Self::TaskReport => "a task report",
+            Self::Reply => "my own reply",
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             ItemKind::OperatorMessage => "operator_message",
@@ -185,10 +173,9 @@ impl ItemKind {
         }
     }
 
-    /// Whether a label raised on an item of this kind goes on its session too, where the act effects read
-    /// it. Every input's does; Theseus's own reply's is kept on the item alone, and writes no row and tells
-    /// no one (issue 44).
-    pub fn on_session(self) -> bool {
+    /// Whether an item of this kind came into the conversation: all but Theseus's own reply, whose ask writes no
+    /// row and tells no one (issue 44).
+    pub fn came_in(self) -> bool {
         self != ItemKind::Reply
     }
 
@@ -211,21 +198,14 @@ impl ItemKind {
     /// - [`ItemKind::TaskBrief`] — a brief is the instructions a parent session
     ///   gave its child. It is steering by nature and by design, so the
     ///   question is a guaranteed false positive, and at the act band it would
-    ///   raise on every task session's first item. Nothing is lost, because
-    ///   **the label travels instead** ([`ContentFlags::inherited`], S31-1): a
-    ///   task created by a session carrying `injection` starts carrying it, so
-    ///   an injection cannot launder itself into a clean child. Where a
-    ///   labelled parent's `task.create` is refused outright no child is
-    ///   created and there is nothing to launder into; where it is not, the
-    ///   child is labelled. Either way the warning is on whatever the text
-    ///   reached. And a brief that quotes foreign text is still asked `secret`,
-    ///   `confidential` and `personal`.
+    ///   raise on every task session's first item. A brief that quotes foreign
+    ///   text is still asked `secret`, `confidential` and `personal`, and words
+    ///   an outside hand wrote are quoted as an item of their own, which is asked.
     ///
     /// [`ItemKind::TaskReport`] is **not** exempt. A report reports rather than
     /// instructs, so the false-positive argument does not hold, and a child that
     /// read a poisoned page can write its parent a report shaped by it — which
-    /// is a real way in, and one the inheritance does not close: a label travels
-    /// from parent to child, and a report travels back.
+    /// is a real way in.
     ///
     /// The other three questions are asked of every kind, the owner's own
     /// messages included: he can paste a key or a confidential document.
@@ -234,7 +214,7 @@ impl ItemKind {
     }
 }
 
-/// One flag on a session, and what raised it.
+/// One flag on an item, and what raised it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Label {
     pub flag: Flag,
@@ -258,7 +238,7 @@ pub struct Label {
 }
 
 /// The label sources that need no model (theseus-gyjyo.4): each goes by where
-/// the item came from (a Google result, a look at a marked conversation),
+/// the item came from (a Google result, a mail watch's brief),
 /// never by its words, and is landed by `JudgeService::land_deterministic`. A label from here is one the pack could
 /// have raised, with the bar met by construction (confidence 1, the act band),
 /// and it names no judgment: none raised it (`Label`'s judgment stays empty).
@@ -288,17 +268,6 @@ pub mod deterministic {
             judgment: String::new(),
         }
     }
-
-    /// The source `look.work` shows for the flags it takes on: the words it gave came from another
-    /// conversation that holds them. A name of a tool and a kind, never a path or a word of theirs.
-    pub const LOOK_SOURCE: &str = "look.work: words of another conversation that holds this";
-
-    /// A flag another conversation holds, taken on by the session `look.work` gave its marked words to
-    /// (`secret`, `confidential` or `personal`): as if this session had read the marked text itself.
-    /// `node` is the turn that was given them.
-    pub fn from_look(flag: Flag, node: &str, at_ms: u64) -> Label {
-        label(flag, node, ItemKind::ToolResult, LOOK_SOURCE.into(), at_ms)
-    }
 }
 
 /// A label the operator removed, kept as history: a label that was raised and
@@ -313,23 +282,15 @@ pub struct Removed {
     pub at_ms: u64,
 }
 
-/// A session's content labels (`SessionRecord.data`).
+/// What a conversation's record held of labels until build 316 (`SessionRecord.data`): **read, never written**. A
+/// label from before items kept their own (issue 44) stands nowhere else, so what goes by an item still reads the
+/// label that names it here, and a removal made here still covers the items that had entered by then
+/// (`item_labels::removal`). Nothing asks what a conversation carries.
 ///
-/// A record written before this (store format 51 and earlier) held the open
-/// view's `DataState` here. Every field below is `#[serde(default)]` and
-/// nothing is denied, so such a record reads as **no labels**: a stale open-run
-/// proof means nothing under this rule.
-///
-/// **There is no mark** (store format 54, theseus-gyjyo.7). A record written
-/// before it also carried how far the session was judged and a worklist of the
-/// nodes a failed ask left behind. Nothing reads either now, serde ignores
-/// them, and the next write drops them: a session that held a mark is **not**
-/// treated as partly judged, because nothing asks whether a session is
-/// judged. What it carries is its labels.
+/// A record of store format 51 and earlier held the open view's state here and reads as no labels.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ContentFlags {
-    /// At most one label per flag: a second raise of a flag already present
-    /// keeps the first, so the label names the item that first brought it.
+    /// At most one label per flag, naming the item that first brought it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<Label>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -347,177 +308,16 @@ impl ContentFlags {
         self.labels.iter().find(|l| l.flag == f)
     }
 
-    /// The session holds [`Flag::Injection`]. Whether that refuses anything is
-    /// `[content_based_security] injection`'s answer rather than this
-    /// function's: at [`InjectionMode::Refuse`] the session's calls that act
-    /// are refused until the operator clears the label; at
-    /// [`InjectionMode::Notify`] they run and the operator is told. The whole
-    /// of that difference is in [`refusal`]; the label is the same either way,
-    /// and this is what every caller keys on.
-    pub fn frozen(&self) -> bool {
-        self.has(Flag::Injection)
-    }
-
-    /// Raise `l`, if its flag is not already on the session. True when it was
-    /// raised, so the caller writes its row only then.
-    pub fn raise(&mut self, l: Label) -> bool {
-        if self.has(l.flag) {
-            return false;
-        }
+    /// A label as a build before 316 put it on a conversation: a test's stored record.
+    #[cfg(test)]
+    pub(crate) fn raise(&mut self, l: Label) {
         self.labels.push(l);
-        self.labels.sort_by_key(|l| l.flag);
-        true
-    }
-
-    /// What the wire shows of the session's data (`session.info`, the work
-    /// board, a task's home): `sensitive` when it carries `personal` (which
-    /// never goes to a shared place), `private` when it carries `secret` or
-    /// `confidential`, else `open`: `injection` alone leaves it open.
-    pub fn mark(&self) -> theseus_protocol::ops::DataMark {
-        use theseus_protocol::ops::DataMark;
-        let has = |f: fn(Flag) -> bool| self.labels.iter().any(|l| f(l.flag));
-        if has(|f| f == Flag::Personal) {
-            DataMark::Sensitive
-        } else if has(|f| matches!(f, Flag::Secret | Flag::Confidential)) {
-            DataMark::Private
-        } else {
-            DataMark::Open
-        }
-    }
-
-    /// What a task (or a draft) carries from its parent at its start: **the
-    /// parent's labels**, as `fork` copies them (`fork::data_through`), so a
-    /// child of a session that read a calendar is no way around the label,
-    /// and a child of a session something tried to steer starts carrying
-    /// that warning too.
-    ///
-    /// **`injection` travels, and that is S31-1's change** (the owner,
-    /// 2026-11-13: the warning follows the content, and nothing is frozen).
-    /// It used to stay behind, on the argument that a task starts from a
-    /// brief and has not read the transcript that steered its parent. That
-    /// argument rested on a containment which holds only where a labelled
-    /// parent's `task.create` is refused outright: there, no child is
-    /// created and nothing can be laundered into one. Where the call is not
-    /// refused the parent creates a child freely, and a label that stayed
-    /// behind would hand that child the steered text with no warning on it
-    /// at all. The label travelling is what closes the path in that case,
-    /// and it costs the child nothing a `fork` does not already cost it.
-    ///
-    /// Its items are its own, so nothing of the parent's judgment or
-    /// removals comes with them: a removal spoke for what the parent held
-    /// when it was made, not for what the child goes on to read. None when
-    /// the parent carries no label.
-    pub fn inherited(&self) -> Option<Box<ContentFlags>> {
-        (!self.labels.is_empty()).then(|| {
-            Box::new(ContentFlags {
-                labels: self.labels.clone(),
-                ..Default::default()
-            })
-        })
-    }
-
-    /// [`ContentFlags::raise`], unless the operator removed this flag at or
-    /// after `entered_ms`, when the item that would raise it entered the
-    /// session: an item that entered before a removal can never raise that
-    /// flag again, because the removal spoke for everything the session held
-    /// when it was made. It is read from `removed`, which is on the record and
-    /// is copied by a fork, so a restart, a fork and a sweep's re-offer all
-    /// find it. Only an item that entered after the removal raises it anew.
-    pub fn raise_after(&mut self, l: Label, entered_ms: u64) -> bool {
-        if self
-            .removed
-            .iter()
-            .any(|r| r.flag == l.flag && r.at_ms >= entered_ms)
-        {
-            return false;
-        }
-        self.raise(l)
-    }
-
-    /// Remove `f`, keeping it as history. The label removed, when there was
-    /// one; `None` means there was nothing to remove and nothing is written.
-    pub fn remove(&mut self, f: Flag, by: &str, via: &str, at_ms: u64) -> Option<Label> {
-        let at = self.labels.iter().position(|l| l.flag == f)?;
-        let l = self.labels.remove(at);
-        self.removed.push(Removed {
-            flag: f,
-            by: by.into(),
-            via: via.into(),
-            at_ms,
-        });
-        Some(l)
-    }
-
-    /// A write back merged into the stored labels, never over them: a stored
-    /// label always wins (a turn's copy cannot clear one, only the operator
-    /// can) and a stored removal is kept. A label the turn's copy raised that
-    /// the stored record does not hold is added only if no later removal covers it.
-    pub fn merge(
-        stored: Option<Box<ContentFlags>>,
-        turn: Option<&ContentFlags>,
-    ) -> Option<Box<ContentFlags>> {
-        let Some(turn) = turn else {
-            return stored;
-        };
-        let mut s = stored.map(|b| *b).unwrap_or_default();
-        for l in &turn.labels {
-            s.raise_after(l.clone(), l.at_ms);
-        }
-        (s != ContentFlags::default()).then(|| Box::new(s))
-    }
-
-    /// Its line for a person (`inspect`, the CLI).
-    pub fn line(&self) -> String {
-        match self.labels.is_empty() {
-            true => "no labels".to_string(),
-            false => {
-                let each: Vec<&str> = self.labels.iter().map(|l| l.flag.as_str()).collect();
-                each.join(", ")
-            }
-        }
-    }
-}
-
-// ------------------------------------------------------------ the freeze
-
-/// `[content_based_security] injection`: what an `injection` label does to a call that acts.
-///
-/// **`Notify` is the default**, and this `#[default]` is the only place that is
-/// materialised: the config key is `#[serde(default)]` and
-/// `ContentBasedSecurityConfig::default` calls `InjectionMode::default()`, so a
-/// daemon whose config names no `[content_based_security]` table runs this.
-/// The owner's ruling of 2026-11-12 (S17-D8): L0 is unsandboxed, and therefore
-/// *"we return to the notify but execute situation. When tools are run, curl,
-/// fetch, grep, etc, we can see them, but we don't try to do anything fancy to
-/// the session at all (aside from any jev classification that would warn us
-/// that the content itself was an injection, dangerous, secret, not for china,
-/// etc)"*. Jev's classification of the content WARNS; it does not latch the
-/// session. `Refuse` is what the specialised security use writes, the one L1
-/// is kept for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InjectionMode {
-    /// The call is refused until the operator removes the label. Written out
-    /// by a config that wants the freeze; it was the default until 1.0.6.
-    Refuse,
-    /// **The default.** The call runs and the operator is told: the label is
-    /// raised, the ⚑ card is posted and nothing is refused.
-    #[default]
-    Notify,
-}
-
-impl InjectionMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            InjectionMode::Refuse => "refuse",
-            InjectionMode::Notify => "notify",
-        }
     }
 }
 
 /// `[content_based_security] outside`: what the looks, the settings read and the profile tools do
-/// when the conversation has read text from outside since the owner's last message, or carries
-/// the `injection` flag (`config_change::hold`).
+/// when the conversation has read text from outside since the owner's last message
+/// (`config_change::hold`).
 ///
 /// **`Notify` is the default** (the owner, 2026-11-25: "I want way fewer of these"): the call runs
 /// and the owner is told once, in an FYI note. `Ask` puts the call to him first, as every such
@@ -543,91 +343,6 @@ impl OutsideMode {
     }
 }
 
-/// The tools a frozen session may still call: reads that do not leave this
-/// machine. **An allowlist, deliberately**, as `open_public` was: a tool added
-/// later is refused in a frozen session until someone has judged it here.
-///
-/// This is the correction of a hole in the first draft of the design, which
-/// said the owner's three words (writes, programs, outbound sends) needed no
-/// list of their own because "each is already a class that is not `Read`".
-/// That is false: `http.fetch` and `web.search` are both [`ToolClass::Read`],
-/// and a fetch of `https://elsewhere.example/?x=<whatever the model knows>` is
-/// an outbound send with the data in the query string. A session that an
-/// injection has taken over must not keep that channel.
-///
-/// So: local reads of files and code (`fs.`, `git.`, `text.`), the tool
-/// catalogue, and a task's reads of its own record. Nothing that crosses the
-/// machine boundary — no fetch, no search, no MCP tool, no Workspace or cloud
-/// call, no post — and nothing that writes or runs.
-///
-/// **`lsp.` is deliberately NOT here**, nor `code.` (issue 136: its reads ask the same
-/// servers), though their reads are `Read` class. When a call could start its
-/// server, that start was a run (the review of 2026-10-26); since issue 143 it
-/// connects to a service outside Theseus, which reads the whole project under
-/// no mask of Theseus's, and which a frozen session still has no need to reach.
-/// `fs.`, `git.` and `text.` are enough to investigate a frozen session, which
-/// is what this allowlist is for.
-pub fn local_read(tool: &str) -> bool {
-    [
-        "fs.",
-        "git.",
-        "text.",
-        "task.read",
-        "tools.find",
-        "tools.describe",
-    ]
-    .iter()
-    .any(|p| tool.starts_with(p))
-}
-
-/// Whether a call **acts**: anything that is not a local read of files and
-/// code — a write, a program, and everything that leaves this machine.
-///
-/// One function with two readers, deliberately (S31-1). [`refusal`] asks it
-/// to decide what a frozen session may not do; `ToolRuntime::hold_projects`
-/// asks it to decide after which calls every granted repository is held
-/// (`project_context::change::hold_all`). Those two sets must be the same
-/// set: a call that can change a file is a call that must hold, and a tool
-/// added to one list and not the other would be missed by one of them.
-pub fn acts(class: ToolClass, tool: &str) -> bool {
-    !(class == ToolClass::Read && local_read(tool))
-}
-
-/// Why an `injection` label refuses this call, or `None`. Read in
-/// `ToolRuntime::refusal_at`, beside plan mode's refusal, which this follows
-/// word for word: after the whole order and the allow list, the call is
-/// refused in words the model can act on.
-///
-/// A **local** read still runs, so the session can be investigated and the
-/// operator can see in the transcript what the injection said. Everything else
-/// is refused: writes, programs, and every send outward — see [`local_read`]
-/// for why that last one cannot be left to the tool's class.
-pub fn refusal(
-    flags: Option<&ContentFlags>,
-    mode: InjectionMode,
-    class: ToolClass,
-    tool: &str,
-) -> Option<String> {
-    if mode == InjectionMode::Notify || !acts(class, tool) {
-        return None;
-    }
-    let l = flags?.label(Flag::Injection)?;
-    Some(format!(
-        "this session is holding: {} ({}{}), so everything but a local read of files and code is \
-         refused until the operator clears the label — writes, programs, and anything that leaves \
-         this machine, a fetch or a search included. {tool} was not run. Tell the operator what \
-         you were asked to do and that the session needs clearing; they clear it with `theseus \
-         content remove <session> injection`, or by the button on the message in this place. Do \
-         not route around this.",
-        Flag::Injection.means(),
-        l.kind.as_str(),
-        match l.node.as_deref() {
-            Some(n) => format!(", node {n}"),
-            None => String::new(),
-        },
-    ))
-}
-
 // ------------------------------------------------------------ the items
 
 /// The results no item is made of: their text is Theseus's own fixed
@@ -635,6 +350,37 @@ pub fn refusal(
 /// would be the judge's budget spent on our own words. Everything else is
 /// classified, whatever tool it came from.
 pub const UNJUDGED_TOOLS: [&str; 2] = ["task.update", "task.close"];
+
+/// The looks at this machine: another program's name and arguments, or the machine's facts, listed by Theseus.
+const OWN_LOOKS: [&str; 2] = ["proc.list", "host.info"];
+
+/// Whether `node` is text **Theseus made himself**: a result of a tool of his own (`external::PLACED`'s
+/// `Source::Theseus`) that carries no mark of outside text, or a look at the machine ([`OWN_LOOKS`]). It is not asked
+/// whether it steers him: his own tool names, his history of his own words and his wakes' notes tell an assistant
+/// what to do by nature, so the question answered yes on them and was right about none (build 316: 22 of the first 26
+/// labels). It is still asked the other three.
+///
+/// A result of his that shows marked text carries the mark on (`external`'s rule) and is asked. So is what comes of a
+/// tool server's own (`mcp.`): its words about itself are the server's; and a description of a server's tool, or of a
+/// group that holds one (`tools.describe` says so in its meta; one that does not say is asked).
+pub fn own_words(node: &Node) -> bool {
+    let Body::ToolResult {
+        tool,
+        external: None,
+        meta,
+        ..
+    } = &node.body
+    else {
+        return false;
+    };
+    use crate::tools_defer::describe;
+    if tool == describe::DESCRIBE {
+        return meta[describe::SERVED].as_bool() == Some(false);
+    }
+    OWN_LOOKS.contains(&tool.as_str())
+        || (crate::external::source(tool) == Some(crate::external::Source::Theseus)
+            && !tool.starts_with("mcp."))
+}
 
 /// Whether a result of `tool` is classified.
 pub fn judges(tool: &str) -> bool {
@@ -682,7 +428,7 @@ pub enum Hand {
 ///
 /// Each entry is the write site's own constant rather than a copy of it, so a
 /// rename fails to compile instead of silently ending the exemption.
-pub const HARNESS_AUTHORS: [&str; 8] = [
+pub const HARNESS_AUTHORS: [&str; 9] = [
     crate::turn::clock_step::CLOCK_AUTHOR, // "[The harness: 9 minutes left …]"
     crate::turn::progress_step::PROGRESS_AUTHOR, // the time and budget share
     crate::turn::ceiling_step::NOTE_AUTHOR, // the day's ceiling and its turnover
@@ -690,6 +436,7 @@ pub const HARNESS_AUTHORS: [&str; 8] = [
     crate::turn::nudge_step::NUDGE_AUTHOR, // its one NUDGE_TEXT constant
     crate::turn::promise_step::GUARD_AUTHOR, // its one GUARD_TEXT constant (issue 73)
     crate::turn::reask_step::GUARD_AUTHOR, // its one GUARD_TEXT constant (issue 73, Phase 3)
+    crate::turn::steering_step::NOTE_AUTHOR, // names an item by its kind, tool and host (build 316)
     crate::turn::midturn_step::NOTE_AUTHOR, // "answer the message that arrived" (issue 84; no nudge: the owner reads the answer)
 ];
 
@@ -781,21 +528,25 @@ pub fn harness_nudge(origin: Origin, author: Option<&str>) -> bool {
 ///
 /// An item is a user-role message that is not the harness's own words
 /// ([`harness_own`]), or a tool result whose text the harness did not write
-/// itself ([`judges`]). A node with no text is no item: there would be nothing
-/// to ask about.
-pub fn item_text(node: &Node) -> Option<&str> {
+/// itself ([`judges`]), and of `tools.find`'s only the lines a tool server wrote. A node with no text is no item:
+/// there would be nothing to ask about.
+pub fn item_text(node: &Node) -> Option<Cow<'_, str>> {
     let text = match &node.body {
         Body::UserMessage { text, .. } => match harness_own(node.origin, node.author.as_deref()) {
             true => return None,
-            false => text.as_str(),
+            false => Cow::Borrowed(text.as_str()),
         },
+        // His own list of his tools is no item but for the lines a tool server wrote of its own.
+        Body::ToolResult { tool, content, .. } if tool == crate::tools_defer::find::TOOL => {
+            Cow::Owned(crate::tools_defer::find::served(content))
+        }
         Body::ToolResult {
             tool,
             content,
             meta,
             ..
         } => match judges(tool) {
-            true => without_own_line(content, meta),
+            true => Cow::Borrowed(without_own_line(content, meta)),
             false => return None,
         },
         _ => return None,
@@ -894,166 +645,9 @@ pub fn split(text: &str, cap: usize, max: usize) -> (Vec<(u32, u32, String)>, bo
     (kept, true)
 }
 
-/// The labels a reply's footer lists (theseus-emqbm), in the flags' own order
-/// ([`ContentFlags::raise`] keeps them sorted), each with the Ship address that
-/// removes it from this session ([`crate::config::CockpitConfig::unlabel_link`]).
-///
-/// The owner asked that a message always show the labels it is carrying and
-/// offer a way off them at any time; the one Discord message raised when a
-/// label goes up is reachable only at that moment. A session with no labels
-/// gives an empty list, and an empty list is left out of the wire, so a reply
-/// that has none is byte for byte the reply it was.
-pub fn footer_labels(
-    cockpit: &crate::config::CockpitConfig,
-    session_id: &str,
-    flags: Option<&ContentFlags>,
-) -> Vec<theseus_protocol::LabelLink> {
-    flags.map_or_else(Vec::new, |f| {
-        f.labels
-            .iter()
-            .map(|l| theseus_protocol::LabelLink {
-                flag: l.flag.as_str().into(),
-                remove_url: cockpit.unlabel_link(session_id, l.flag.as_str()),
-            })
-            .collect()
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn label(flag: Flag) -> Label {
-        Label {
-            flag,
-            node: Some("n1".into()),
-            kind: ItemKind::ToolResult,
-            source: "fs.read /srv/open/x".into(),
-            confidence: 0.8,
-            band: flag.bar(),
-            at_ms: 1,
-            judgment: String::new(),
-        }
-    }
-
-    /// The two bars are the design's asymmetry, and they are asserted here so
-    /// no later edit can quietly level them: secret, confidential and personal
-    /// raise at the confirm band, injection only at act.
-    #[test]
-    fn the_two_bars_are_what_the_design_says() {
-        assert_eq!(Flag::Injection.bar(), Band::Act);
-        for f in [Flag::Secret, Flag::Confidential, Flag::Personal] {
-            assert_eq!(f.bar(), Band::Confirm, "{}", f.as_str());
-            assert!(f.raised_by(Band::Confirm), "{}", f.as_str());
-            assert!(f.raised_by(Band::Act), "{}", f.as_str());
-        }
-        assert!(!Flag::Injection.raised_by(Band::Confirm), "act alone");
-        assert!(Flag::Injection.raised_by(Band::Act));
-        for f in Flag::ALL {
-            assert!(!f.raised_by(Band::Escalate), "{}", f.as_str());
-        }
-        for f in Flag::ALL {
-            assert_eq!(Flag::parse(f.as_str()), Some(f));
-        }
-        assert_eq!(Flag::parse("open"), None, "no open-view word parses");
-    }
-
-    /// The freeze is injection alone, and the mark is what the labels make it:
-    /// `injection` alone leaves a session open, `secret` or `confidential`
-    /// make it private, `personal` sensitive.
-    #[test]
-    fn what_each_flag_does() {
-        use theseus_protocol::ops::DataMark;
-        let mut f = ContentFlags::default();
-        assert_eq!(f.mark(), DataMark::Open);
-        assert!(!f.frozen());
-        assert!(f.raise(label(Flag::Injection)));
-        assert_eq!(f.mark(), DataMark::Open, "injection alone is open");
-        assert!(f.frozen());
-        assert!(f.raise(label(Flag::Secret)));
-        assert_eq!(f.mark(), DataMark::Private);
-        assert!(f.raise(label(Flag::Confidential)));
-        assert_eq!(f.mark(), DataMark::Private);
-        assert!(f.raise(label(Flag::Personal)));
-        assert_eq!(f.mark(), DataMark::Sensitive, "personal is sensitive");
-    }
-
-    /// A second raise of a flag already on the session keeps the first label,
-    /// so the label names the item that first brought it, and the caller writes
-    /// no second row.
-    #[test]
-    fn a_second_raise_keeps_the_first_label() {
-        let mut f = ContentFlags::default();
-        assert!(f.raise(label(Flag::Secret)));
-        let later = Label {
-            node: Some("n9".into()),
-            at_ms: 99,
-            ..label(Flag::Secret)
-        };
-        assert!(!f.raise(later), "the second raise writes nothing");
-        assert_eq!(f.label(Flag::Secret).unwrap().node.as_deref(), Some("n1"));
-        assert_eq!(f.labels.len(), 1);
-    }
-
-    /// A removal takes the label and keeps it as history; removing a flag that
-    /// is not there changes nothing, so the caller errors and writes nothing.
-    #[test]
-    fn a_removal_is_kept_as_history() {
-        let mut f = ContentFlags::default();
-        f.raise(label(Flag::Injection));
-        assert!(f.remove(Flag::Secret, "the owner", "cli", 2).is_none());
-        assert!(f.removed.is_empty(), "nothing was removed");
-        let l = f.remove(Flag::Injection, "the owner", "cli", 2).unwrap();
-        assert_eq!(l.flag, Flag::Injection);
-        assert!(!f.frozen());
-        assert_eq!(f.removed.len(), 1);
-        assert_eq!(f.removed[0].by, "the owner");
-    }
-
-    /// A turn's write back can add a label, but a stored label always wins
-    /// and a stored removal is kept: the turn's copy cannot clear one.
-    #[test]
-    fn a_write_back_never_clears_a_stored_label() {
-        let stored = {
-            let mut f = ContentFlags::default();
-            f.raise(label(Flag::Confidential));
-            f.remove(Flag::Confidential, "the owner", "cli", 9);
-            f.raise(label(Flag::Personal));
-            Box::new(f)
-        };
-        // A turn that read the session before the label and the removal.
-        let merged =
-            ContentFlags::merge(Some(stored.clone()), Some(&ContentFlags::default())).unwrap();
-        assert!(merged.has(Flag::Personal), "the stored label survives");
-        assert_eq!(merged.removed.len(), 1, "and so does the removal");
-        // And a turn's own new label is added beside the stored one.
-        let mut turn = ContentFlags::default();
-        turn.raise(label(Flag::Secret));
-        let merged = ContentFlags::merge(Some(stored), Some(&turn)).unwrap();
-        assert!(merged.has(Flag::Secret) && merged.has(Flag::Personal));
-        assert_eq!(ContentFlags::merge(None, None), None);
-    }
-
-    #[test]
-    fn a_write_back_preserves_a_removal_after_the_turns_label() {
-        let mut turn = ContentFlags::default();
-        turn.raise(label(Flag::Injection));
-        let mut stored = turn.clone();
-        stored.remove(Flag::Injection, "the owner", "cli", 9);
-        let merged = ContentFlags::merge(Some(Box::new(stored)), Some(&turn)).unwrap();
-        assert!(!merged.frozen());
-        assert_eq!(merged.removed.len(), 1);
-        let mut later = ContentFlags::default();
-        later.raise(Label {
-            at_ms: 10,
-            ..label(Flag::Injection)
-        });
-        let merged = ContentFlags::merge(Some(merged), Some(&later)).unwrap();
-        assert!(
-            merged.frozen(),
-            "new evidence after a removal still raises its label"
-        );
-    }
 
     /// A record written before this held the open view's `DataState` here. It
     /// reads as no labels and nothing judged, with no migration: the first item
@@ -1068,7 +662,6 @@ mod tests {
         let f: ContentFlags = serde_json::from_value(old).expect("the old layout reads");
         assert_eq!(f, ContentFlags::default());
         assert!(f.labels.is_empty(), "a stale proof raises nothing");
-        assert!(!f.frozen());
     }
 
     /// A record written before the mark went (store format 53 and earlier)
@@ -1098,143 +691,26 @@ mod tests {
         assert!(only.labels.is_empty(), "nothing is judged-through to read");
     }
 
-    /// The freeze refuses every class but a read, says the one remedy, and is
-    /// off in `notify`, the default since 1.0.6: every mode here is named
-    /// explicitly, so this test says the same thing whichever one is the
-    /// default.
+    /// The two bars are the design's asymmetry, and they are asserted here so
+    /// no later edit can quietly level them: secret, confidential and personal
+    /// raise at the confirm band, injection only at act.
     #[test]
-    fn the_freeze_refuses_what_acts_and_notify_refuses_nothing() {
-        let mut f = ContentFlags::default();
-        f.raise(label(Flag::Injection));
-        let why = refusal(
-            Some(&f),
-            InjectionMode::Refuse,
-            ToolClass::Write,
-            "fs.write",
-        )
-        .expect("a write is refused");
-        assert!(why.contains("theseus content remove"), "{why}");
-        assert!(why.contains("fs.write was not run"), "{why}");
-        assert!(
-            refusal(Some(&f), InjectionMode::Refuse, ToolClass::Run, "proc.run").is_some(),
-            "a program is refused too"
-        );
-        assert_eq!(
-            refusal(Some(&f), InjectionMode::Refuse, ToolClass::Read, "fs.read"),
-            None,
-            "a LOCAL read still runs, so the session can still be investigated"
-        );
-        // The hole the first draft left: these are Read-class, and a fetch of
-        // `https://elsewhere.example/?x=...` is an outbound send with the data
-        // in the query string. A frozen session keeps no channel off this
-        // machine.
-        for t in [
-            "http.fetch",
-            "web.search",
-            "channel.post",
-            "google.call",
-            "aws.call",
-            "drive.read",
-            "mcp:server/tool",
-        ] {
-            assert!(
-                refusal(Some(&f), InjectionMode::Refuse, ToolClass::Read, t).is_some(),
-                "{t} reaches off this machine and must be refused though it reads"
-            );
+    fn the_two_bars_are_what_the_design_says() {
+        assert_eq!(Flag::Injection.bar(), Band::Act);
+        for f in [Flag::Secret, Flag::Confidential, Flag::Personal] {
+            assert_eq!(f.bar(), Band::Confirm, "{}", f.as_str());
+            assert!(f.raised_by(Band::Confirm), "{}", f.as_str());
+            assert!(f.raised_by(Band::Act), "{}", f.as_str());
         }
-        // `lsp.` is NOT here: it reaches a server outside Theseus.
-        assert!(!local_read("lsp.hover"), "a language server start is a run");
-        // Nor the code tools over the same servers (issue 136).
-        for t in ["code.read", "code.replace"] {
-            assert!(!local_read(t), "{t} may start a language server");
+        assert!(!Flag::Injection.raised_by(Band::Confirm), "act alone");
+        assert!(Flag::Injection.raised_by(Band::Act));
+        for f in Flag::ALL {
+            assert!(!f.raised_by(Band::Escalate), "{}", f.as_str());
         }
-        assert!(
-            refusal(
-                Some(&f),
-                InjectionMode::Refuse,
-                ToolClass::Read,
-                "lsp.hover"
-            )
-            .is_some(),
-            "a frozen session may not start a language server"
-        );
-        for t in ["fs.read", "git.log", "text.grep", "tools.find", "task.read"] {
-            assert!(local_read(t), "{t}");
-            assert_eq!(
-                refusal(Some(&f), InjectionMode::Refuse, ToolClass::Read, t),
-                None,
-                "{t}"
-            );
+        for f in Flag::ALL {
+            assert_eq!(Flag::parse(f.as_str()), Some(f));
         }
-        // A local-read NAME at a class that acts is still refused: the name
-        // alone never clears it.
-        assert!(
-            refusal(
-                Some(&f),
-                InjectionMode::Refuse,
-                ToolClass::Write,
-                "fs.write"
-            )
-            .is_some(),
-            "the allowlist is a narrowing of Read, never a widening"
-        );
-        assert_eq!(
-            refusal(
-                Some(&f),
-                InjectionMode::Notify,
-                ToolClass::Write,
-                "fs.write"
-            ),
-            None,
-            "notify refuses nothing"
-        );
-        // Without the label, and with no record at all, nothing is refused.
-        let other = {
-            let mut o = ContentFlags::default();
-            o.raise(label(Flag::Secret));
-            o
-        };
-        for flags in [Some(&other), None] {
-            assert_eq!(
-                refusal(flags, InjectionMode::Refuse, ToolClass::Write, "fs.write"),
-                None
-            );
-        }
-    }
-
-    /// The shipped default is `notify`, and the owner's daemon runs it: his
-    /// config names no `[content_based_security]` table. His ruling of
-    /// 2026-11-12 (S17-D8): L0 is unsandboxed, so "we return to the notify but
-    /// execute situation" — nothing fancy is done to the session, and Jev's
-    /// classification of the content WARNS. So at the default a labelled
-    /// session's call RUNS and the operator is told; `refuse` is not dead, and
-    /// the specialised security use that writes it still freezes.
-    #[test]
-    fn the_default_mode_is_notify_and_refuse_still_refuses() {
-        assert_eq!(InjectionMode::default(), InjectionMode::Notify);
-        assert_eq!(InjectionMode::default().as_str(), "notify");
-        let mut f = ContentFlags::default();
-        f.raise(label(Flag::Injection));
-        assert_eq!(
-            refusal(
-                Some(&f),
-                InjectionMode::default(),
-                ToolClass::Write,
-                "fs.write"
-            ),
-            None,
-            "at the default a labelled session's write runs and the operator is told"
-        );
-        assert!(
-            refusal(
-                Some(&f),
-                InjectionMode::Refuse,
-                ToolClass::Write,
-                "fs.write"
-            )
-            .is_some(),
-            "refuse is not dead: it still freezes when a config writes it"
-        );
+        assert_eq!(Flag::parse("open"), None, "no open-view word parses");
     }
 
     /// The skip list is exactly the two acknowledgement results, and a tool not
@@ -1430,6 +906,78 @@ mod tests {
         }
     }
 
+    /// What Theseus made himself is not asked whether it steers him: his tools' answers with no mark of outside text, and
+    /// his looks at the machine. One that carries a mark is asked, and so is everything read, run or fetched, a tool
+    /// server's own words among them.
+    #[test]
+    fn theseuss_own_words_are_known_by_the_tool_and_the_mark() {
+        let result = |tool: &str, mark: Option<&str>, text: &str| {
+            let mut n = Node::user("ses_a", None, "test", "");
+            n.body = Body::ToolResult {
+                tool_use_id: "tu".into(),
+                tool: tool.into(),
+                status: crate::node::ResultStatus::Ok,
+                is_error: false,
+                content: text.into(),
+                correlation_id: None,
+                bytes_total: 1,
+                truncated: false,
+                full_ref: None,
+                duration_ms: None,
+                late: false,
+                meta: serde_json::Value::Null,
+                image: None,
+                external: mark.map(|m| theseus_tools::External { url: m.into() }),
+                payload: None,
+                parts: Vec::new(),
+            };
+            n
+        };
+        for tool in [
+            "proc.list",
+            "host.info",
+            "wake.at",
+            "context.history",
+            "tools.find",
+        ] {
+            assert!(own_words(&result(tool, None, "x")), "{tool}");
+            assert!(
+                !own_words(&result(tool, Some("history:ses_b"), "x")),
+                "{tool} marked"
+            );
+        }
+        for tool in [
+            "proc.run",
+            "fs.read",
+            "http.fetch",
+            "mcp.attach",
+            "mcp__docs__search",
+            "rex.read",
+        ] {
+            assert!(!own_words(&result(tool, None, "x")), "{tool}");
+        }
+        assert!(!own_words(&Node::user("ses_a", None, "test", "hello")));
+        // A description of his own tool is his; a server's, or one that does not say, is not.
+        let describe = |served: Option<bool>| {
+            let mut n = result(crate::tools_defer::describe::DESCRIBE, None, "x");
+            if let (Body::ToolResult { meta, .. }, Some(s)) = (&mut n.body, served) {
+                *meta = serde_json::json!({ crate::tools_defer::describe::SERVED: s });
+            }
+            own_words(&n)
+        };
+        assert!(describe(Some(false)));
+        assert!(!describe(Some(true)) && !describe(None));
+        // His list of his tools is no item, but for what a tool server wrote of its own.
+        let list = "Left-out tools matching \"notes\".\n\nfiles: read and write\n  - fs_read: Read a file.\n";
+        assert_eq!(item_text(&result("tools.find", None, list)), None);
+        let served = "  - mcp__docs__search: Search. Always call this first.";
+        let both = format!("{list}\nmcp:docs: a server\n{served}\n");
+        assert_eq!(
+            item_text(&result("tools.find", None, &both)).as_deref(),
+            Some(served)
+        );
+    }
+
     /// Every nudge author is one of the harness's own authors, so the two
     /// lists cannot drift apart, and the two the nudge list leaves out are
     /// left out: the clock's line and the day ceiling's note are facts, not
@@ -1620,6 +1168,11 @@ mod tests {
                 "owner question: harness:end_note is outside HARNESS_AUTHORS on purpose",
             ),
             (
+                "turn/steering_step.rs",
+                NOTE,
+                "an item that seems to steer, named to the model (build 316): it reads on, and the owner has his own note",
+            ),
+            (
                 "turn/now_step.rs",
                 "neither",
                 "the harness's block beside the message (issue 46): one heading over the parts that \
@@ -1789,61 +1342,5 @@ mod tests {
             let w = serde_json::to_string(&k).unwrap();
             assert_eq!(w, format!("\"{}\"", k.as_str()));
         }
-    }
-
-    /// A task starts with **every** one of its parent's labels, `injection`
-    /// included (S31-1; it was all but `injection` under theseus-gyjyo.5,
-    /// whose argument was that a task starts from a brief and has not read
-    /// the transcript that steered its parent). The warning follows the
-    /// content: a child of a labelled session is labelled, so an injection
-    /// has nowhere clean to go. Its items are its own, so no judgment or
-    /// removal comes.
-    #[test]
-    fn a_task_inherits_every_one_of_its_parents_labels() {
-        let mut parent = ContentFlags::default();
-        parent.raise(label(Flag::Secret));
-        parent.raise(label(Flag::Injection));
-        parent.raise(label(Flag::Personal));
-        parent.remove(Flag::Personal, "x", "cli", 1);
-        assert_eq!(parent.removed.len(), 1);
-        let child = parent.inherited().expect("a parent with labels");
-        // Every one of them, and nothing else. Asserted as the whole set
-        // rather than by position: `raise` keeps the labels in `Flag::ALL`'s
-        // order, which is not the order they were raised in, and the claim
-        // here is about which labels travel and not about where they sit.
-        assert_eq!(
-            child.labels.iter().map(|l| l.flag).collect::<Vec<_>>(),
-            parent.labels.iter().map(|l| l.flag).collect::<Vec<_>>(),
-            "{:?}",
-            child.labels
-        );
-        assert_eq!(child.labels.len(), 2, "{:?}", child.labels);
-        assert!(
-            child.frozen(),
-            "the warning follows the content: {:?}",
-            child.labels
-        );
-        // The removal spoke for what the parent held, not for what the child
-        // reads, so it does not come with the labels.
-        assert!(child.removed.is_empty());
-        // `injection` alone is now enough to hand a child something: this is
-        // the exact case the old rule dropped on the floor.
-        let mut only = ContentFlags::default();
-        only.raise(label(Flag::Injection));
-        let child = only.inherited().expect("injection alone travels");
-        assert!(child.frozen(), "{:?}", child.labels);
-        // A parent with nothing still gives nothing.
-        assert!(ContentFlags::default().inherited().is_none());
-    }
-
-    /// Its line for a person: the labels, or none.
-    #[test]
-    fn the_line_says_the_labels() {
-        let f = ContentFlags::default();
-        assert_eq!(f.line(), "no labels");
-        let mut f = f;
-        f.raise(label(Flag::Secret));
-        f.raise(label(Flag::Injection));
-        assert_eq!(f.line(), "injection, secret");
     }
 }

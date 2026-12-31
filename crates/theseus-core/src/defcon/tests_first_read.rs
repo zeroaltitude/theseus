@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 use theseus_judge::fake::FakeJev;
-use theseus_protocol::LedgerKind;
 
 use crate::judge::defcon::DefconVerdict;
 use crate::ledger::LedgerRow;
@@ -27,8 +26,8 @@ fn now() -> u64 {
 /// A soft signal, open.
 fn soft(core: &Core) {
     core.store
-        .append_ledger(&LedgerRow::new(
-            LedgerKind::ContentLabelled,
+        .append_ledger(&LedgerRow::named(
+            "content.labelled",
             Some("ses_a"),
             None,
             json!({"flag": "injection"}),

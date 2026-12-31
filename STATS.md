@@ -2,7 +2,7 @@
 
 The size of Theseus's code and of what it builds. Written by `scripts/stats.py`; do not edit it by hand.
 
-Counted at the merge of 1160b7b8 into 18aee569, over every file git tracks:
+Counted at the merge of 2ad3c33d into a890a5f5, over every file git tracks:
 
 - **Code**: a line that is not blank and not only comment (code with a comment after it is code). **Test code**: a file in a directory, or with a name (before its first dot), that is `test`, `tests`, `fixtures`, `benches`, `test_…`, `tests_…`, `…_test` or `…_tests`; files named `*.test.*`; and Rust's `#[cfg(test)] mod … { … }` blocks.
 - **Comments**: `//`, `///`, `//!` and `/* … */` (nested, in Rust) in Rust, TypeScript, JavaScript, C and CSS; in Python, comment tokens and triple-quoted strings that begin a statement (read with Python's own tokenizer); in shell, a `#` that begins a word outside quotes. A marker inside a string literal is not a comment.
@@ -13,39 +13,39 @@ Counted at the merge of 1160b7b8 into 18aee569, over every file git tracks:
 | Where | Code | Test code | Comments |
 |---|---:|---:|---:|
 | bench/ | 68,934 | 58,761 | 16,608 |
-| cockpit/ | 53,057 | 19,165 | 23,718 |
+| cockpit/ | 53,331 | 19,404 | 23,813 |
 | crates/ (in no crate) | 125 | 62 | 168 |
-| crates/theseus | 39,175 | 32,386 | 8,526 |
+| crates/theseus | 39,099 | 32,289 | 8,493 |
 | crates/theseus-aws | 3,179 | 2,303 | 549 |
 | crates/theseus-aws-catalog | 5,996 | 1,394 | 644 |
 | crates/theseus-aws-guard | 2,861 | 1,522 | 323 |
-| crates/theseus-core | 361,084 | 405,416 | 121,178 |
-| crates/theseus-discord | 43,636 | 57,898 | 14,231 |
+| crates/theseus-core | 366,218 | 407,023 | 121,058 |
+| crates/theseus-discord | 44,726 | 59,055 | 14,386 |
 | crates/theseus-exam | 5,349 | 3,136 | 1,182 |
 | crates/theseus-files | 2,377 | 682 | 297 |
 | crates/theseus-follow | 657 | 875 | 283 |
 | crates/theseus-google | 3,700 | 903 | 342 |
 | crates/theseus-index | 12,447 | 6,585 | 3,036 |
-| crates/theseus-judge | 14,231 | 13,762 | 5,210 |
+| crates/theseus-judge | 14,247 | 13,821 | 5,228 |
 | crates/theseus-kernel | 16,372 | 17,090 | 6,880 |
 | crates/theseus-lsp | 4,198 | 1,932 | 956 |
 | crates/theseus-lspd | 7,875 | 4,318 | 1,194 |
 | crates/theseus-mcp | 6,375 | 2,998 | 1,175 |
 | crates/theseus-memory | 729 | 806 | 380 |
 | crates/theseus-ontology | 3,618 | 4,160 | 960 |
-| crates/theseus-protocol | 26,481 | 10,793 | 9,893 |
+| crates/theseus-protocol | 26,653 | 10,850 | 9,942 |
 | crates/theseus-root-install | 844 | 640 | 179 |
 | crates/theseus-sandbox | 2,902 | 3,616 | 1,648 |
-| crates/theseus-sim | 19,531 | 3,986 | 4,170 |
+| crates/theseus-sim | 19,586 | 3,986 | 4,178 |
 | crates/theseus-store | 5,858 | 6,125 | 2,733 |
 | crates/theseus-tools | 8,890 | 7,011 | 2,056 |
-| crates/theseus-tui | 15,246 | 14,716 | 3,559 |
+| crates/theseus-tui | 15,246 | 14,715 | 3,559 |
 | crates/theseus-voice | 6,144 | 6,651 | 2,023 |
-| crates/theseusd | 9,432 | 39,639 | 6,856 |
+| crates/theseusd | 9,433 | 39,777 | 6,867 |
 | deploy/ | 34 | 0 | 7 |
 | infra/ | 554 | 1,432 | 193 |
 | scripts/ | 10,765 | 9,687 | 3,859 |
-| **Total** | **762,656** | **740,450** | **245,016** |
+| **Total** | **769,322** | **743,609** | **245,199** |
 | vendor/ (third-party, not in the total) | 12,719 | 1,166 | 3,154 |
 
 ## Build sizes

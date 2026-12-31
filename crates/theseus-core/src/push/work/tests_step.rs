@@ -107,13 +107,17 @@ fn a_step_built_from_a_suspended_record_is_paused_and_reads_paused() {
     assert_eq!(v.state, WorkState::Waiting);
     let a = attention_of(&v);
     assert_eq!((a.level, a.label.as_str()), (Level::Idle, "paused"));
+    // An old mark whose stage asks him nothing waits for nobody (build 318).
+    for state in [TaskState::Blocked, TaskState::WaitingHuman] {
+        let v = view_of(&mut w, state);
+        assert!(v.paused, "{state:?}");
+        assert_eq!(attention_of(&v).level, Level::Idle, "{state:?}");
+    }
 
     for state in [
         TaskState::Proposed,
         TaskState::Accepted,
         TaskState::InProgress,
-        TaskState::Blocked,
-        TaskState::WaitingHuman,
         TaskState::Done,
         TaskState::Failed,
         TaskState::Abandoned,

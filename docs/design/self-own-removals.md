@@ -21,7 +21,7 @@ a whole core) and `rsi/own_removals/tests.rs` (the `rm` grammar).
 
 It lowers a **hold** (`irreversible_reshapeable`, whether the model chose it or the floor forced it) to
 `reversible`, for a session of the self principal only, when every place the call can remove from is the session's
-own. It runs after the refusals (the sealed set, the place rule, plan mode, the injection freeze), which are
+own. It runs after the refusals (the sealed set, the place rule, plan mode), which are
 untouched, and it never touches `irreversible_final`, which still raises the call to the owner. Another principal's
 calls (a person's session, a task, a job) are not read by it. `[judge] reversibility` and every config default are
 unchanged. The model is still asked; only what the gate does with a hold changes. A lowered hold is said in the

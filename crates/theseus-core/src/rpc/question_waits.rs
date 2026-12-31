@@ -202,10 +202,12 @@ impl Core {
         few_words(&what)
     }
 
-    /// The way to the card of `question`, when Discord has it: one tap.
-    fn card_link(&self, question: &str) -> Option<String> {
+    /// The way to the card of `question`, when Discord has it: one tap. Of the messages its post made, the one that takes the
+    /// answer: words that did not fit stand in others, and a place that is not private is told that the card is elsewhere.
+    pub(super) fn card_link(&self, question: &str) -> Option<String> {
         let (target, detail) = self.outbox.card_posted(question)?;
-        let m = detail["messages"].as_array()?.last()?.clone();
+        let key = format!("confirm:{question}");
+        let m = (detail["messages"].as_array()?.iter()).find(|m| m["key"] == key.as_str())?;
         let (channel, id) = (m["channel"].as_str()?, m["id"].as_str()?);
         let in_dm = target.starts_with("discord:dm:") || detail["route"] == "dm";
         let guild = match in_dm {

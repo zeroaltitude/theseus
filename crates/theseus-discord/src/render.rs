@@ -131,8 +131,6 @@ pub enum Buttons {
     Plan(String, Vec<theseus_protocol::help::PlanAsk>),
     /// A live owner-card question (theseus-6f8t0): its proposal's id.
     CardQuestion(String),
-    /// A content label's one Remove button, for this `(session, flag)` (theseus-9ymz0).
-    ContentRemove(String, String),
     /// DEFCON's card (issue 87): Acknowledge, for the hard signals open when the card was made (its time).
     Defcon(u64),
     /// Accept and Decline (39b's layer-1 card): Approve's and Decline's ids.
@@ -1382,8 +1380,6 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
     ) {
         bits.push(format!("stopped: {}", r.stop_reason));
     }
-    // What the session carries, and the way off it (theseus-emqbm).
-    bits.extend(labels_bit(&r.labels));
     // DEFCON at settle (issue 87): every reply says it, `DEFCON 4` included; a daemon
     // before it sends none, and the footer is the one it was.
     bits.extend(r.defcon.map(|m| m.words()));
@@ -1395,34 +1391,6 @@ fn footer_in(r: &TurnSubmitResult, task: bool) -> String {
     let lines = r.harness_lines(); // a refusal's fallback, a nudge (theseus-7gir.18, theseus-fh0u)
     let fell: String = lines.iter().map(|l| format!("-# {l}\n")).collect();
     format!("{fell}-# {}", bits.join(" · "))
-}
-
-/// The footer's label bit (theseus-emqbm): the labels the session carries now,
-/// each with a link that removes that one from that session.
-///
-/// The owner asked that a message always show the labels it is carrying and
-/// give a way off them at any time, "without a big button": the **Remove**
-/// button on the message that raises a label is reachable only at the moment
-/// it goes up, so the footer carries a link instead. The flag's word is always
-/// shown; the link rides beside it, and is left out when the daemon serves no
-/// web UI and `[cockpit] public_url` names none, so the label is still said.
-///
-/// **A session with no labels gets `None`**, so the footer is byte for byte
-/// the footer it was: nothing is appended, no separator and no empty bracket.
-/// `render::tests::a_session_with_no_labels_has_the_footer_it_always_had`
-/// holds that, and the locked DM flow's golden pins it.
-fn labels_bit(labels: &[theseus_protocol::LabelLink]) -> Option<String> {
-    if labels.is_empty() {
-        return None;
-    }
-    let each: Vec<String> = labels
-        .iter()
-        .map(|l| match &l.remove_url {
-            Some(u) => format!("{} ([remove](<{u}>))", l.flag),
-            None => l.flag.clone(),
-        })
-        .collect();
-    Some(format!("labels: {}", each.join(", ")))
 }
 
 /// One short line for a tool call: the argument a person would look for.

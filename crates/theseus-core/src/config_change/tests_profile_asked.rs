@@ -11,16 +11,25 @@ use super::tests_answer::owner_in_dm;
 use crate::approval::{Answerer, Surface};
 use crate::bus::EventSink;
 use crate::chat_acts::Said;
-use crate::content::Flag;
 use crate::node::{Body, ResultStatus};
 use crate::profile_tool::{ASK, HOLD, RUN};
 use crate::session::SessionRecord;
 use crate::turn::TurnRequest;
 
-/// These cards are the hold's at `[content_based_security] outside = "ask"`: at the default the
-/// calls run and the owner is told (`tests_quiet`).
+/// The profile tools run unasked, as shipped.
 fn rig() -> Rig {
-    rig_with(|c, _| c.content_based_security.outside = crate::content::OutsideMode::Ask)
+    rig_with(|_, _| {})
+}
+
+/// The owner's settings ask before each profile tool, so what the yes runs is the continuation's call.
+fn asking() -> Rig {
+    rig_with(|c, _| {
+        for tool in crate::profile_tool::NAMES {
+            c.policy
+                .tools
+                .insert(tool.into(), crate::policy::Posture::Approve);
+        }
+    })
 }
 
 /// What the asked model says.
@@ -28,11 +37,9 @@ const HELLO: &str = "Hello from the other model, after the yes.";
 /// The owner's place: a private DM.
 const PLACE: &str = "dm:4100000000000000001";
 
-/// A session at the owner's DM that has read text from outside, so both tools ask first.
-fn steered(r: &Rig) -> String {
-    let sid = r.session_at(PLACE);
-    crate::test_support::label_session(&r.core, &sid, Flag::Injection);
-    sid
+/// A session at the owner's DM.
+fn at_the_dm(r: &Rig) -> String {
+    r.session_at(PLACE)
 }
 
 /// The owner's own typed message started the turn that follows.
@@ -108,9 +115,9 @@ fn result_of_first(r: &Rig, sid: &str) -> (ResultStatus, String) {
 /// is a message of its own, posted once, before that turn's reply.
 #[tokio::test]
 async fn rv_an_asked_first_profile_answer_is_posted_after_the_yes() {
-    let r = rig();
+    let r = asking();
     r.answers_plain(HELLO);
-    let sid = steered(&r);
+    let sid = at_the_dm(&r);
     r.turn_with(
         "profile_ask",
         &sid,
@@ -205,8 +212,8 @@ async fn a_stopped_turns_answer_is_dropped_not_kept_until_restart() {
 /// named, for this conversation alone, and its row names who pressed.
 #[tokio::test]
 async fn rv_an_asked_first_hold_acts_after_the_yes() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     let other = r.session();
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
@@ -262,8 +269,8 @@ async fn rv_an_asked_first_hold_acts_after_the_yes() {
 /// A no does nothing, and says so.
 #[tokio::test]
 async fn a_no_on_the_hold_card_holds_nothing() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
         .await;
@@ -281,8 +288,8 @@ async fn a_no_on_the_hold_card_holds_nothing() {
 /// A stop between the yes and the call does nothing.
 #[tokio::test]
 async fn a_stop_after_the_yes_holds_nothing() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
         .await;
@@ -304,8 +311,8 @@ async fn a_stop_after_the_yes_holds_nothing() {
 /// from words, is not answered: it keeps waiting and nothing is held.
 #[tokio::test]
 async fn a_hold_card_answered_by_anyone_else_is_not_answered() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
         .await;
@@ -348,8 +355,8 @@ async fn a_hold_card_answered_by_anyone_else_is_not_answered() {
 /// though the owner's own press was what the confirm took.
 #[tokio::test]
 async fn an_agents_yes_kept_for_a_hold_is_refused_at_the_act() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
         .await;
@@ -378,8 +385,8 @@ async fn an_agents_yes_kept_for_a_hold_is_refused_at_the_act() {
 /// card and the yes is refused, though the owner pressed.
 #[tokio::test]
 async fn the_wall_is_checked_again_when_the_approved_hold_runs() {
-    let r = rig();
-    let sid = steered(&r);
+    let r = asking();
+    let sid = at_the_dm(&r);
     the_owner_speaks(&r, &sid);
     r.turn_with("profile_hold", &sid, json!({"profile": "haiku"}))
         .await;
@@ -431,9 +438,9 @@ async fn a_hold_with_no_card_and_no_owner_message_is_still_refused() {
 /// report speaks in the conversation once, before that turn's reply.
 #[tokio::test]
 async fn a_hand_over_asked_first_opens_the_task_after_the_yes_and_its_report_speaks() {
-    let r = rig();
+    let r = asking();
     r.agents_report("Listed the folder: a.txt, b.txt", None);
-    let sid = steered(&r);
+    let sid = at_the_dm(&r);
     r.steps(
         &sid,
         vec![(

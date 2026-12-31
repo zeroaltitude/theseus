@@ -49,8 +49,14 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
     // Whether what is about to be public reveals something private.
     ("private.v1", include_str!("../packs/private.v1.toml")),
+    // Whether a line of an agent's own files was planted, asked before the nightly sync takes them.
+    (
+        "persona_text.v1",
+        include_str!("../packs/persona_text.v1.toml"),
+    ),
     // Issue 160: whether the root mended a fault already, asked before a fix of it is built here.
     ("same_fault.v1", include_str!("../packs/same_fault.v1.toml")),
+    ("same_fault.v2", include_str!("../packs/same_fault.v2.toml")),
     (
         "same_report.v1",
         include_str!("../packs/same_report.v1.toml"),
@@ -82,9 +88,12 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     // v24 since issue 149: route.v23 with the frontier models (the owner, 2026-12-21 20:30): `sonnet` and `opus` run
     // the 5.6 models, and a new `astra` option runs GPT-6.3 Astra, rarely picked (his 20:44: "usually not chosen").
     // Live on landing, unmeasured: its comparison is issue 11's.
-    ("route.v24", include_str!("../packs/route.v24.toml")),
-    // v3 since issue 179: an ordinary review is no hard work, on Jev 1.16.
-    ("effort.v3", include_str!("../packs/effort.v3.toml")),
+    // v25 since build 322: a build is Sonnet's however much it touches, design and judgement are Opus's, and Fable
+    // is for where Opus failed or the person asks (`docs/design/model-and-effort.md`).
+    ("route.v25", include_str!("../packs/route.v25.toml")),
+    // v3 since issue 179: an ordinary review is no hard work, on Jev 1.16. v4 since build 322: a fourth level,
+    // `medium`, the usual effort and an unsure answer's; `max` is rare.
+    ("effort.v4", include_str!("../packs/effort.v4.toml")),
     ("work.v1", include_str!("../packs/work.v1.toml")),
     ("citation.v1", include_str!("../packs/citation.v1.toml")),
     ("heard.v1", include_str!("../packs/heard.v1.toml")),
@@ -178,6 +187,9 @@ pub const RETIRED: &[&str] = &[
     // The options named the 5.5 models and no OpenAI model: route.v24 names the 5.6 ones and `astra` (issue 149; the
     // owner, 2026-12-21 20:30).
     "route.v23",
+    // A long order, or one that touches many parts, read as Opus's work, and the hardest design as Fable's:
+    // route.v25's words replace it (build 322; the owner, 2026-12-31).
+    "route.v24",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -216,6 +228,9 @@ pub const RETIRED: &[&str] = &[
     "effort.v2",
     "content.v4",
     "undo.v3",
+    // Its levels were low, high and max, so ordinary work ran at `high` and an ordinary build's order read as `max`:
+    // effort.v4 has `medium` between them (build 322; the owner, 2026-12-31).
+    "effort.v3",
 ];
 
 /// A retired version's own rollback rules, as its file declares them: a stored adoption or mode row of a retired version is
@@ -333,6 +348,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("route.v21", include_str!("../packs/retired/route.v21.toml")),
     ("route.v22", include_str!("../packs/retired/route.v22.toml")),
     ("route.v23", include_str!("../packs/retired/route.v23.toml")),
+    ("route.v24", include_str!("../packs/retired/route.v24.toml")),
     ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
     (
         "content.v1",
@@ -396,6 +412,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ),
     ("undo.v3", include_str!("../packs/retired/undo.v3.toml")),
     ("effort.v2", include_str!("../packs/retired/effort.v2.toml")),
+    ("effort.v3", include_str!("../packs/retired/effort.v3.toml")),
 ];
 
 /// A retired version, parsed from its file under `packs/retired/`: for

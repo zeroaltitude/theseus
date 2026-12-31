@@ -262,45 +262,6 @@ async fn with_no_token_the_look_says_so_and_lists_the_sources() {
     );
 }
 
-/// A turn that was steered (it read text from outside) is asked first, and the
-/// vault's program is not run until the owner says yes: at `[content_based_security]
-/// outside = "ask"` (at the default it runs and the owner is told, `tests_quiet`).
-#[tokio::test]
-async fn a_steered_turn_is_asked_before_the_vault_is_read() {
-    use crate::content::{ContentFlags, Flag, ItemKind, Label};
-    use theseus_judge::band::Band;
-    let (r, dir, _d) = rig_with_a_vault_at("ok", crate::content::OutsideMode::Ask);
-    let sid = r.session();
-    let mut rec: crate::session::SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let mut flags = ContentFlags::default();
-    flags.raise(Label {
-        flag: Flag::Injection,
-        node: Some("nod_fetched".into()),
-        kind: ItemKind::FetchedPage,
-        source: "http.fetch https://elsewhere.example/page".into(),
-        confidence: 0.95,
-        band: Band::Act,
-        at_ms: 1,
-        judgment: String::new(),
-    });
-    rec.data = Some(Box::new(flags));
-    r.core.store.put_session(&sid, &rec).unwrap();
-    r.turn_with("look_vault", &sid, json!({})).await;
-    let asks = r.asked();
-    assert_eq!(asks.len(), 1, "{asks:?}");
-    assert_eq!(asks[0].tool, "look.vault");
-    assert!(
-        asks[0].reason.contains(crate::config_change::FLAG_HOLD)
-            && !asks[0].reason.contains("read text from outside"),
-        "the flag, not outside text: {}",
-        asks[0].reason
-    );
-    assert!(
-        logged(&dir).is_empty(),
-        "nothing was asked of the vault yet"
-    );
-}
-
 /// A task's session is refused, in the tool's own words, and the vault is not
 /// asked.
 #[tokio::test]

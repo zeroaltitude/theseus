@@ -1,7 +1,7 @@
 //! The agents' own notes, brought in by the nightly sync (`[import.notes.folders]`, build 308).
 //!
-//! OpenClaw's agents keep what they learn in files: `MEMORY.md` and `memory/*.md` in each one's folder. The owner names
-//! those folders in his settings, each with its agent; that setting, his yes on its card, is his standing say
+//! OpenClaw's agents keep what they learn in files: `MEMORY.md` and `memory/*.md` in each one's folder, and what else the
+//! owner has read of it (`also`: a folder of guides). The owner names those folders in his settings, each with its agent; that setting, his yes on its card, is his standing say
 //! (`notes::Gate` still holds every other road). None is named by default, and then nothing here runs.
 //!
 //! - **The daemon reads them itself**, at the end of a `theseus import sync` ([`Core::notes_sync`], from
@@ -42,6 +42,7 @@ use super::notes_dir::{self, Note};
 use super::write::{self, Counts, Frame, Sent, FRAME_RECORDS, ONE};
 use super::{node_id_of, topics, Erased};
 use crate::node::Body;
+use crate::persona_import::nightly::Refreshed;
 use crate::rpc::Core;
 use crate::scrub::Cuts;
 use crate::session::SessionRecord;
@@ -64,6 +65,8 @@ pub struct Folder {
     pub agent: String,
     pub dir: PathBuf,
     pub sensitivity: String,
+    /// Further folders of it to read (`also`).
+    pub also: Vec<String>,
 }
 
 /// What one run did with one agent's notes.
@@ -94,6 +97,8 @@ pub struct AgentRun {
 pub struct LastRun {
     pub at_ms: u64,
     pub agents: BTreeMap<String, AgentRun>,
+    /// The personas' files, kept as those agents keep them (`persona_import::nightly`).
+    pub personas: Option<Refreshed>,
 }
 
 impl LastRun {
@@ -123,6 +128,9 @@ impl LastRun {
                 out.push_str(&format!("; {n} {what}"));
             }
         }
+        if let Some(said) = self.personas.as_ref().and_then(Refreshed::words) {
+            out.push_str(&format!("; {said}"));
+        }
         out
     }
 
@@ -131,7 +139,13 @@ impl LastRun {
         let bad: Vec<String> = (self.agents.iter())
             .filter_map(|(a, r)| Some(format!("{a}: {}", r.error.as_ref()?)))
             .collect();
-        (!bad.is_empty()).then(|| format!("not all agents' notes were read: {}", bad.join("; ")))
+        let notes = (!bad.is_empty())
+            .then(|| format!("not all agents' notes were read: {}", bad.join("; ")));
+        let personas = (self.personas.as_ref())
+            .and_then(|p| p.error.as_ref())
+            .map(|e| format!("not all personas' files were looked at: {e}"));
+        let both: Vec<String> = notes.into_iter().chain(personas).collect();
+        (!both.is_empty()).then(|| both.join(". "))
     }
 
     /// Health's sync line with this run beside it: its words, and its warning when the sync itself has none.
@@ -370,6 +384,11 @@ pub(super) fn take_in(
             "more than {} notes: only the first ones were read",
             notes_dir::MAX_NOTES
         ));
+    } else if !walked.missing.is_empty() {
+        let named = walked.missing.join(", ");
+        took.run.error = Some(format!(
+            "its folder {named} is not there; the rest was read"
+        ));
     }
     Ok(took)
 }
@@ -451,7 +470,7 @@ fn read(
             .iter()
             .any(|p| at.starts_with(p) || p.starts_with(&at))
     };
-    notes_dir::agent_notes(&top, guarded, stopping)
+    notes_dir::agent_notes(&top, &f.also, guarded, stopping)
         .with_context(|| format!("{} could not be read", f.dir.display()))
 }
 
@@ -463,16 +482,18 @@ impl Core {
                 agent: agent.clone(),
                 dir: crate::config::expand(f.notes_dir.trim()),
                 sensitivity: f.sensitivity.clone(),
+                also: f.also.clone(),
             })
             .collect()
     }
 
-    /// Every named folder's notes brought in, one agent after the other, and the run kept for health. None when no folder
+    /// Every named folder's notes brought in, one agent after the other, then the files of the personas carried over from
+    /// those folders brought up to date (`persona_import::nightly`), and the run kept for health. None when no folder
     /// is named. One agent's trouble is its own: it is said, and the others' notes come in. Never an error of the sync's.
     pub(crate) async fn notes_sync(
         self: &Arc<Self>,
         by: &str,
-        late: impl Fn() -> bool + Send + 'static,
+        late: impl Fn() -> bool + Send + Sync + 'static,
     ) -> Option<LastRun> {
         let folders = self.notes_folders();
         if folders.is_empty() {
@@ -480,6 +501,8 @@ impl Core {
         }
         let agents: Vec<String> = folders.iter().map(|f| f.agent.clone()).collect();
         let (core, by) = (self.clone(), by.to_string());
+        let late = Arc::new(late);
+        let (over, named) = (late.clone(), folders.clone());
         let ran = tokio::task::spawn_blocking(move || {
             let stopping = || core.outbox.stopping() || late();
             let floor = crate::toolrun::floor_paths(&core.cfg);
@@ -515,6 +538,8 @@ impl Core {
             };
             last.agents.insert(agent, run);
         }
+        let stopping = || self.outbox.stopping() || over();
+        last.personas = self.personas_refresh(named, stopping).await;
         last.at_ms = theseus_protocol::now_unix_ms();
         let kept = theseus_store::blocking(|| self.store.put_meta(LAST_KEY, &last));
         if let Err(e) = kept {

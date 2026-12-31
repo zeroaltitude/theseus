@@ -47,7 +47,7 @@ ToolRuntime::judge  (crates/theseus-core/src/toolrun/batch.rs:35)
   |
   |-- the outright refusals: sealed.refusal_of_input (gone 2026-12-05), then refusal_at
   |     (the sealed holdout, the place rule, the place ceiling, plan mode,
-  |      the helper's set, the injection freeze)
+  |      the helper's set)
   |
   |-- 0d: ask undo.v1, ONCE, for this call            <-- the one judgment
   |
@@ -226,12 +226,12 @@ refuses outright is, in `crates/theseus-core/src/toolrun/batch.rs:35 ToolRuntime
    no security decision reads a command line; the plan's check in 2 remains, and the mask covers the sets in a shell child);
 2. `self.refusal_at(at, tool, plan)` (`crates/theseus-core/src/policy/modes.rs:136`), which is
    `ToolRuntime::refusal` (`crates/theseus-core/src/toolrun/order.rs:73`: the sealed holdout again on
-   the plan, then `places::refusal`, then the place's ceiling) followed by `plan_refusal`,
-   `helper_refusal` and `content_refusal` — plan mode, a helper's narrowed set, and the injection
-   freeze, whose reader is `At::labels` (`order.rs:31`).
+   the plan, then `places::refusal`, then the place's ceiling) followed by `plan_refusal` and
+   `helper_refusal` — plan mode and a helper's narrowed set. (A third, the injection freeze, went with
+   the labels of conversations in build 316.)
 
 Each of those says "this call is not going to run" for a reason that has nothing to do with
-reversibility, and three of them — the sealed holdout, the place rule and the injection freeze — are
+reversibility, and two of them — the sealed holdout and the place rule — are
 reasons the material itself must not travel. 1.0.4 decided that; a classifier placed before them
 would undo it quietly, and the first anyone would know is a judge spend row against a refused call.
 
@@ -246,8 +246,8 @@ when the core is built, so one place covers every caller, and it refuses a reque
 restricted origin for a session whose labels disqualify it. `crates/theseus-core/src/turn/data_step.rs`
 is the turn's side of the same rule. A judge request is a provider request and goes through that
 wrapper like any other; the thing to get wrong would be a path that reaches a model some other way,
-and there must not be one. The gate's own `[content_based_security] injection` freeze is already in
-the refusal set above, so a frozen session never reaches 0d at all.
+and there must not be one. (The gate's `injection` freeze, which
+stood in the refusal set above, went in build 316.)
 
 ### Switched off by default
 

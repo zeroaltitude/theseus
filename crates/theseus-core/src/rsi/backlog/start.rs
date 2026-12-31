@@ -183,7 +183,9 @@ impl Core {
                 continue;
             };
             // Read before this start's own `session:` evidence is written.
-            let moved = super::brief::asked(t).or_else(|| super::brief::main_moved(t));
+            let moved = (super::brief::asked(t))
+                .or_else(|| super::brief::red_on_merge(t))
+                .or_else(|| super::brief::main_moved(t));
             let moved = moved.map(|m| format!("\n\n{m}"));
             t.session = Some(session.clone());
             t.state = TaskState::InProgress;

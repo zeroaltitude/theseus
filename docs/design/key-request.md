@@ -55,7 +55,7 @@ thing, so it is a different tool, with its own `[policy.tools]` line. It loads w
   for every write. **DELETE asks every time**, one card with Approve and Decline: Theseus cannot undo a deletion at
   another service.
 - **It asks first**, before the vault is read, at both `[content_based_security] outside` settings:
-  after outside text since the owner's last message, in a flagged session, and in a turn the owner's own message did not
+  after outside text since the owner's last message, and in a turn the owner's own message did not
   begin (a wake, a task's report, a job's or an agent's submission: only input `turn.submit` judges the owner's own
   begins one). The hold is read again when the call runs: outside text that an earlier call of the same response read
   stops it, with nothing read from the vault, unless the owner approved this very call. One difference: **the answer of an earlier `http.request` to the same host and port,
@@ -64,15 +64,16 @@ thing, so it is a different tool, with its own `[policy.tools]` line. It loads w
   steer calls back to itself. Anything else still asks: a page from elsewhere, a search, another host or port, and any
   other selector, even one that may name the same item (a title against an id, another spelling), since a title can be
   another item's id. The note's once-per-span rule uses the same identity.
-- **The owner's yes covers what was there when he gave it**: outside text or a flag that comes after it stops the request.
+- **The owner's yes covers what was there when he gave it**: outside text that comes after it stops the request. No label an
+  item carries asks or stops one (build 316).
 - **The wall is `vault.use`'s card form's**: the owner's own turn in a private place; never a task, a job, the self loop, an MCP
   session, a shared place, or a routine (`routine::grant::NEVER`).
 - **A key Theseus itself runs on is not sent** this way (`service.rs`, by reference and by value), in words
   that point to the card form. The run form lends them; here they
   could go to any public host the call names, and holding each to the address its own setting sends it to is not built. Nor a value shorter than 8 characters, which the scrubber cannot mask.
 - **The owner is told** once per item and host in a span, in an FYI note: the item, the field and the vault by the
-  vault's names, the key's place, the method, the host and the path. None of the model's words; no Undo, since nothing
-  stands.
+  vault's names, the key's place, the method, the host and the path, and each item in front of the model that the check says
+  steers it, by its kind and where it came from. None of the model's words; no Undo, since nothing stands.
 
 ## The answer
 

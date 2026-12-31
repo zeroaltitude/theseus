@@ -37,11 +37,9 @@ pub const TASK_BRIEF: &str = "task_brief";
 ///   else's message is `person_message` and is asked.
 /// - a task's brief, which is a parent instructing its child. It is steering by
 ///   design, so the question is a guaranteed false positive, and at the act
-///   band it would raise on every task session's first item. Nothing is lost:
-///   the label travels instead, so a task created by a session carrying
-///   `injection` starts carrying it and an injection cannot launder itself
-///   into a clean child (`theseus_core::content::ContentFlags::inherited`,
-///   S31-1); and a brief quoting foreign text is still asked the other three.
+///   band it would raise on every task session's first item. A brief quoting
+///   foreign text is still asked the other three. No label travels with it
+///   (build 316): what the parent read stays labelled where it was read.
 ///
 /// A task's REPORT is not exempt: a report reports rather than instructs, and a
 /// child that read a poisoned page can write its parent a report shaped by it.
@@ -69,6 +67,9 @@ pub struct ContentInput {
     /// Which piece of a long item this is, and of how many.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub piece: Option<(u32, u32)>,
+    /// The assistant's own words (its tool list, a look it made): the `injection` question is not asked of them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
     /// The operator's own names for open and private matter.
     #[serde(default, skip_serializing_if = "DataNames::is_empty")]
     pub data_names: DataNames,
@@ -160,7 +161,7 @@ pub fn content(i: &ContentInput, pack_version: u32, cap: u64, scrub: &dyn Scrub)
     }
     b.text("text", 9, share(cap, 75), Keep::Both, &i.text);
     let mut dynamic = Dynamic::default();
-    if asks_injection(&i.kind) {
+    if asks_injection(&i.kind) && !i.own {
         dynamic.sources.insert(
             Source::Untrusted,
             vec![Item {

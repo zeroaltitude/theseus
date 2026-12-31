@@ -656,12 +656,13 @@ impl Run<'_> {
         if !held.is_empty() {
             why = format!("{why}; {held}");
         }
-        let phase = if keel { "keel" } else { "gate" };
-        self.hold(
-            phase,
-            &why,
-            json!({"log": r.log, "secs": r.secs, "reran": reran, "base_red": known}),
-        );
+        let numbers = json!({"log": r.log, "secs": r.secs, "reran": reran, "base_red": known});
+        match (keel, self.handed.is_some()) {
+            // His to answer; and what a builder handed in is that builder's.
+            (true, _) => self.hold("keel", &why, numbers),
+            (_, true) => self.hold("gate", &why, numbers),
+            _ => self.red_on_merge(&why, numbers, base).await,
+        }
         None
     }
 

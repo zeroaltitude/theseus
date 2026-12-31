@@ -58,8 +58,6 @@ export interface GraphLensProps {
   onOpen: (sessionId: string) => void
   /** A right-click on a node that has a row: the page opens its one verb menu there. */
   onContext: (id: string, x: number, y: number) => void
-  /** `?redact=1`: a private or sensitive node shows a mark for its title. */
-  redact: boolean
   /** The lens hands its last layout up, for the page's keys (a ref: no render). */
   layoutRef: { current: Graph | null }
   drag: DragDrop
@@ -70,7 +68,7 @@ export function GraphLens(p: GraphLensProps) {
   return <ReactFlowProvider><Canvas {...p} /></ReactFlowProvider>
 }
 
-function Canvas({ rows, now, focus, picked, shownIds, contextIds = null, chip = null, calls = OWNER_CALLS, filterKey = '', onFocus, onPick, onLasso, onOpen, onContext, redact, layoutRef, drag, titleOf }: GraphLensProps) {
+function Canvas({ rows, now, focus, picked, shownIds, contextIds = null, chip = null, calls = OWNER_CALLS, filterKey = '', onFocus, onPick, onLasso, onOpen, onContext, layoutRef, drag, titleOf }: GraphLensProps) {
   const rf = useReactFlow()
   const fullGraph = useFullGraph('Graph')
   const calm = useCalm((s) => s.calm)
@@ -124,7 +122,7 @@ function Canvas({ rows, now, focus, picked, shownIds, contextIds = null, chip = 
       out.push({
         id: n.id, type: typeOf(n), position: at, ...(shownIds != null && !shownIds.has(n.id) && contextIds?.has(n.id) ? { domAttributes: { title: 'context' } } : {}), measured: sizes[n.id], selected: picked.has(n.id), draggable: n.kind === 'task' || n.kind === 'conversation', zIndex: moving?.id === n.id ? 10 : 1,
         data: {
-          n, row, now, redact, focused: fid === n.id,
+          n, row, now, focused: fid === n.id,
           onPlan: n.open !== undefined ? () => setFolds((m) => new Map(m).set(n.id, !n.open)) : undefined, picked: picked.has(n.id), dim: shownIds != null && !shownIds.has(n.id) && n.kind !== 'done' && n.kind !== 'folded',
           hover: key && hover?.key === key ? (hover.ok ? 'ok' : 'no') : undefined,
           onFoldBack: back.roots.includes(n.id) ? () => setOpened((s) => { const t = new Set(s); t.delete(n.id); return t }) : undefined,
@@ -133,7 +131,7 @@ function Canvas({ rows, now, focus, picked, shownIds, contextIds = null, chip = 
       })
     }
     return out
-  }, [g, back, byId, now, fid, picked, shownIds, contextIds, moving, hover, sizes, redact])
+  }, [g, back, byId, now, fid, picked, shownIds, contextIds, moving, hover, sizes])
 
   const edges = useMemo(() => g.edges.map((e): Edge => ({
     id: e.id, source: e.source, target: e.target, ...EDGE[e.kind],

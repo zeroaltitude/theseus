@@ -89,7 +89,7 @@ mod tests {
     /// A held look's clear (issue 54) is the same button in the same place, in its own words.
     #[test]
     fn a_holds_clear_is_the_third_button() {
-        let c = grant_buttons("act_9", &GrantOffer::clear(false));
+        let c = grant_buttons("act_9", &GrantOffer::clear());
         let Component::ActionRow(row) = &c[0] else {
             panic!()
         };

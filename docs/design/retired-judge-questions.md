@@ -335,6 +335,12 @@ alias carries it to the new name, so rename it.
   they were worded. Each file's header says which sentence changed and gives the numbers. The version of Jev is no
   longer in a pack's text (`price::JEV_MODEL`); a pack that lost that line alone keeps its name, and its earlier digest counts as
   the same text (`pack::same_text`). [`judge-1.16.md`](judge-1.16.md) has the table.
+- **`route.v25` and `effort.v4`** retire `route.v24` and `effort.v3` (build 322). v24 gave a long order, or one that touches many
+  parts, to Opus, and the hardest design to Fable; v25 gives a build to Sonnet however much it touches, design and judgement to
+  Opus, and Fable what Opus failed at. effort.v3 had low, high and max, with high for an unsure answer; v4 has `medium`
+  between them, the usual effort and an unsure answer's. Bars and rules are the old ones. Both files are under
+  `packs/retired/`, and their stored judgments are still read. effort.v2 and v3 cannot read the labelled cases any more,
+  whose labels say `medium`. The measurement: [`model-and-effort.md`](model-and-effort.md).
 - **`directive.v2` and `directive.v3`** are retired with no successor (build 315): they asked of each of the owner's own messages whether it held an
   order, a preference, a fact or a correction to keep, and nothing is kept that way any more
   ([`standing-records-retired.md`](standing-records-retired.md)). Their files are under `packs/retired/`, their stored judgments and the label `wrong capture`

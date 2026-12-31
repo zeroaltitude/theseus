@@ -124,59 +124,6 @@ fn a_turn_streams_as_edits_and_ends_with_a_footer() {
     assert!(!alone[0].1.contains("recalled"), "{}", alone[0].1);
 }
 
-/// The footer lists the labels the session carries now (theseus-emqbm),
-/// each with a link that removes that one from that session, so the
-/// operator can take one off at any time and not only from the message
-/// that raised it. The links follow `[inspect]`'s house form: masked,
-/// in angle brackets so Discord draws no embed, on the footer's one line.
-///
-/// **The empty case is the assertion this row turns on**: a session with
-/// no labels gets the footer it always had, byte for byte, which is what
-/// keeps the locked DM flow's golden where it is.
-#[test]
-fn the_footer_lists_the_sessions_labels_each_a_link_that_removes_it() {
-    let link = |flag: &str| format!("http://localhost:17433/session/s/unlabel/{flag}");
-    let mut two = ended("t1", None);
-    two["labels"] = json!([
-        {"flag": "injection", "remove_url": link("injection")},
-        {"flag": "personal", "remove_url": link("personal")},
-    ]);
-    let with = footer(&result_of(two));
-    // Both labels are named, each with its own link, and each link
-    // carries this session's id and that flag and no other.
-    assert_eq!(with.lines().count(), 1, "the footer stays one line: {with}");
-    assert!(
-        with.contains(&format!(
-            "labels: injection ([remove](<{}>)), personal ([remove](<{}>))",
-            link("injection"),
-            link("personal")
-        )),
-        "{with}"
-    );
-    assert_eq!(with.matches("[remove](<").count(), 2, "{with}");
-    // A label with no address (no web UI, no `public_url`) is still said.
-    let mut bare = ended("t2", None);
-    bare["labels"] = json!([{"flag": "secret"}]);
-    let bare = footer(&result_of(bare));
-    assert!(bare.ends_with(" · 4.2 s · labels: secret"), "{bare}");
-    assert!(!bare.contains("remove"), "{bare}");
-}
-
-/// A session carrying nothing produces the footer it always produced: no
-/// separator, no count, no empty bracket (theseus-emqbm). Asserted beside
-/// the positive count above, so an empty label list cannot pass both.
-#[test]
-fn a_session_with_no_labels_has_the_footer_it_always_had() {
-    let mut with = ended("t1", None);
-    with["inspect_url"] = json!("http://localhost:17433/session/s/turn/t1");
-    let before = "-# sonnet · claude-sonnet-5 · 2 loops · 1 tool call · $47.52 total \
-($0.0123 this reply) · 4.2 s · [inspect](<http://localhost:17433/session/s/turn/t1>)";
-    assert_eq!(footer(&result_of(with)), before);
-    let plain = footer(&result_of(ended("t2", None)));
-    assert!(!plain.contains("labels"), "{plain}");
-    assert!(!plain.contains("remove"), "{plain}");
-}
-
 /// Every reply's footer says DEFCON at every level, `DEFCON 4` included (issue 87), after the labels and
 /// before `[inspect]`; a daemon before it sends none, and the footer is the one it was.
 #[test]

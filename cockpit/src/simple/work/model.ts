@@ -54,7 +54,7 @@ export interface Entry {
   project?: string
   /** A task's worker: the run or the conversation that holds it. */
   by?: string
-  /** What of it waits for the owner whatever its run is doing: a change to say yes to, or a task marked blocked. */
+  /** What of it waits for the owner whatever its run is doing: a change to say yes to. */
   waits?: string
   /** What it says for itself: what it is doing, waits for or came to. One line. */
   line?: string
@@ -98,7 +98,7 @@ export interface Book {
 
 const ENDED: Readonly<Record<string, Stand>> = { complete: 'done', done: 'done', failed: 'failed', blocked: 'failed', budget_exhausted: 'failed', expired: 'failed', cancelled: 'stopped' }
 const RECORD: Readonly<Record<string, Stand>> = {
-  proposed: 'open', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'needs', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
+  proposed: 'open', accepted: 'open', in_progress: 'working', blocked: 'blocked', waiting_human: 'paused', suspended: 'paused', done: 'done', failed: 'failed', abandoned: 'stopped',
 }
 
 /** The endings a report calls by another name than done. */
@@ -126,8 +126,8 @@ const starterOf = (t: TaskInfo | undefined, v: WorkView | undefined, r: TaskReco
 
 /** What a pending change to a record says. */
 export const CHANGE = 'a change to it waits for your yes'
-/** What a record says waits for a person. Ops lists the same under "Needs you", also when its run has ended. */
-const waitsOf = (r: TaskRecord): string | undefined => (r.proposal ? CHANGE : r.state === 'blocked' ? 'it is marked blocked' : r.state === 'waiting_human' ? 'it is marked as waiting for a person' : undefined)
+/** Whether the change that is proposed to a record can still be answered: its card is open. */
+const asked = (r: TaskRecord, open: ReadonlySet<string>): boolean => !!r.proposal && open.has(r.proposal.card)
 
 const first = (s: string | undefined): string | undefined => s?.split('\n', 1)[0].trim() || undefined
 
@@ -145,6 +145,8 @@ export interface BookInput {
   views: readonly WorkView[]
   /** The projects, whose weekly reviews are told apart from other runs. */
   projects?: readonly ProjectInfo[]
+  /** The questions that are open, by their ids: a change to a task waits only while its own is. */
+  open?: ReadonlySet<string>
   /** The runs the chosen project lists: they carry an end time the board may no longer hold. */
   involved?: readonly ProjectTask[]
   /** Where each planned record is listed, by its id: the daemon's one rule (issue 166). */
@@ -160,7 +162,7 @@ export interface BookInput {
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], shelves = {}, stages = {}, more = {}, late = [], talksBy = new Map(), now = Date.now() }: BookInput): Book {
+export function bookOf({ tasks, records, apart = [], views, projects = [], involved = [], shelves = {}, stages = {}, more = {}, late = [], talksBy = new Map(), open = new Set(), now = Date.now() }: BookInput): Book {
   const isLate = new Set(late)
   const ends = new Map(involved.map((t) => [t.task_id, t.ended_at_ms]))
   const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
@@ -186,7 +188,7 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     add({
       id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
-      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && waitsOf(r), shelf: v?.shelf ?? t.shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
+      updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && asked(r, open) ? CHANGE : undefined, shelf: v?.shelf ?? t.shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
   }
   const told = new Set(tasks.map((t) => t.task_id))
@@ -225,17 +227,18 @@ export function bookOf({ tasks, records, apart = [], views, projects = [], invol
     const stage = stages[r.id]
     // By the daemon's word where it gives one: what somebody holds is at work, whether its holder rests or not; and of what
     // is there to be begun nobody has it, whatever the conversation that wrote it down does now. A run at work under it is.
-    const known = plain && !r.proposal && (listed === 'in_flight' || ((listed === 'open' || listed === 'scheduled') && !r.claim))
+    const changes = asked(r, open)
+    const known = plain && !changes && (listed === 'in_flight' || ((listed === 'open' || listed === 'scheduled') && !r.claim))
     const holder = r.state === 'in_progress' && plain ? (known ? r.claim?.session : holderOf(r)) : undefined
     // A run of Theseus's at work on it is what works, and is listed once.
     const by = stage?.run && runs.get(stage.run)?.stand === 'working' ? stage.run : holder && atWork(holder) ? holder : r.state === 'in_progress' && plain ? under.get(r.id) ?? holder : undefined
-    const left = !known && !!by && !r.proposal && !atWork(by)
+    const left = !known && !!by && !changes && !atWork(by)
     const free = (known ? listed !== 'in_flight' : stage?.unsaid) && !under.has(r.id) ? leftBy(r) : null
     const had = free ? { by: called(free.session) ?? 'a conversation', at: free.at } : undefined
-    const stand = r.proposal ? 'needs' : stage ? standOfStage(stage) : had ? 'open' : left ? 'paused' : RECORD[r.state] ?? 'open'
+    const stand = changes ? 'needs' : stage ? standOfStage(stage) : had ? 'open' : left ? 'paused' : RECORD[r.state] ?? 'open'
     // Its stage says it whole; only a change that waits is answered elsewhere.
-    const waits = stage && !r.proposal ? undefined : waitsOf(r)
-    const line = stage && !waits ? had && `${had.by} had it` : waits ? (stand === 'blocked' ? undefined : waits) : had ? `${had.by} had it` : left ? 'begun, and nobody works on it now' : undefined
+    const waits = changes ? CHANGE : undefined
+    const line = stage && !waits ? had && `${had.by} had it` : waits ? waits : had ? `${had.by} had it` : left ? 'begun, and nobody works on it now' : undefined
     if (r.kind === 'project' || r.kind === 'milestone') {
       const e: Entry = { id: r.id, title: r.title, kind: r.kind, stand, record: r, project: projectOf(r), place: r.kind === 'milestone' ? placeOf(r.parent, records_, r, shelves[r.id]) : undefined, line, waits, shelf: shelves[r.id], from: fromOf(r), starter: 'unknown', startedMs: r.created_at_ms, updatedMs: r.updated_at_ms }
       holders.push(e)
@@ -282,10 +285,8 @@ export function panelsOnce(list: readonly Entry[], b: Book): Entry[] {
   })
 }
 
-/** What waits for the owner: an ask, a change to say yes to, and what the daemon lists as needing him. What is blocked is
- *  paused by the same rule (issue 166), and says so where it stands. */
-const needsHim = (e: Entry): boolean => e.stand === 'needs' || e.shelf === 'needs_you' || (!!e.waits && (!!e.record?.proposal || !!e.task || e.record?.state !== 'blocked'))
-export const waitingOf = (b: Book): Entry[] => [...b.entries, ...b.holders].filter(needsHim).sort((x, y) => (x.view?.attention.since_ms ?? x.updatedMs) - (y.view?.attention.since_ms ?? y.updatedMs))
+/** Whether it stands under what needs him. Which things those are, and how many, is the daemon's list (`ops/waits.ts`). */
+const needsHim = (e: Entry): boolean => e.stand === 'needs' || e.shelf === 'needs_you'
 
 /** What works now. What waits for the owner is told there and not here, as on Ops; a task that a run listed here holds is
  *  that run's work, and is not counted a second time. */

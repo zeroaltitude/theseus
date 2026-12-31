@@ -18,7 +18,7 @@
 //!   `rex.key` act, and every call of theirs waits for the owner's own press of Approve on a card
 //!   that shows the exact text, the pane and the server, unless his own `[policy.tools]` line for it
 //!   says `notify` (`told.rs`, issue 138): then it runs and he is told at once with the card's words,
-//!   except while the conversation carries the injection label or outside text with no content
+//!   except while the conversation holds outside text with no content
 //!   verdict. All five are the owner's own, in his private place (the settings' wall), never a
 //!   job's, a task's or a shared place's.
 //! - **The only way in.** A multiplexer's control socket lets whoever holds it type into the

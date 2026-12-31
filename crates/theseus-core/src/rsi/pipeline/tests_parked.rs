@@ -129,6 +129,16 @@ async fn a_build_parked_on_a_question_is_building_and_says_it_waits_on_the_owner
     assert!(why.contains(&format!("`theseus answer {id}`")), "{why}");
     // The CLI prints the first 200 characters of it.
     assert!(why.chars().count() <= 200, "{why}");
+    // In the list of changes it is at work still, and leads to that question.
+    let all = r.core.changes_as(None, theseus_protocol::now_unix_ms());
+    let row = (all.unwrap().in_flight.into_iter()).find(|c| c.id == format!("self:{item}"));
+    let row = row.unwrap();
+    let waits = Some(theseus_protocol::work::changes::ChangeWaits::Owner);
+    assert_eq!((row.ask, row.waits), (Some(question), waits));
+    assert_eq!(
+        row.stage,
+        theseus_protocol::work::changes::ChangeStage::Working
+    );
 }
 
 /// A question is withdrawn when its working copy is gone: the question closes, its card says so in

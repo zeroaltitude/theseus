@@ -8,11 +8,12 @@
 import { Suspense, useEffect, useLayoutEffect, useRef } from 'react'
 import { Link, NavLink, Outlet } from 'react-router'
 import { Activity, Brain, FlaskConical, FolderKanban, ListChecks, Moon, Sailboat, SlidersHorizontal, Sun, SunMoon } from 'lucide-react'
-import type { ConfirmRequest } from '@protocol'
+import type { ConfirmListResult, TaskListResult } from '@protocol'
 import { useConn, useRpc } from '@/lib/rpc'
 import { useMode, type ModeChoice } from '@/lib/mode'
 import { nextChoice } from '@/lib/daylight'
 import { useAsOf } from '@/lib/timemachine'
+import { waitingIds } from '@/ops/waits'
 import { Coin } from '@/components/brass'
 import { LiveDot } from '@/components/ui'
 import { NewBuild } from './NewBuild'
@@ -41,9 +42,10 @@ export function SimpleShell() {
   // These pages show the present: a moment left set on the Ship's time machine would show them the past unmarked.
   useEffect(() => { useAsOf.getState().set(null) }, [])
   const status = useConn((s) => s.status)
-  // What waits on the owner, on every page: the Ops link carries the count.
-  const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
-  const waiting = cl?.confirms.length ?? 0
+  // What waits on the owner, on every page: the Ops link carries the count, which is that of the lists on Ops and on Work.
+  const { data: cl } = useRpc<ConfirmListResult>('confirm.list', undefined, 2000)
+  const { data: tl } = useRpc<TaskListResult>('task.list', { needs: true, bare: true }, 3000)
+  const waiting = waitingIds(tl?.needs, cl?.confirms ?? []).length
   const frame = useRef<HTMLDivElement>(null)
   useMeasuredFrame(frame)
   return (

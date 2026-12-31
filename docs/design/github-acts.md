@@ -84,7 +84,7 @@ A covered call runs at `notify`, with a notice that names the grant. The daemon 
 request's author is read from GitHub at the gate) and takes an answer only when it echoes that offer's pattern, so no
 client, task or model can widen it, and nothing but that press writes a grant. Only the owner's own press makes one:
 from his DM, his terminal or the web UI, never an agent's process or a channel. A grant never lowers the floor, a
-place's ceiling, a tightening, a granted secret, a session that carries the `injection` flag, or a `[policy.tools]`
+place's ceiling, a tightening, a granted secret, or a `[policy.tools]`
 line the owner wrote for an act. A restart forgets every grant (the next call asks); the `github.granted` row records
 each press. The routines' grants never name the acts. `theseus grants` lists the standing ones and `theseus grants end
 ID` ends one at once (issue 98, [call-groups.md](call-groups.md)), which also steers a shell line that does an act's
@@ -94,8 +94,8 @@ work to the act.
 
 Every act's result, and every error that quotes GitHub, is outside text marked `github:<owner/name>#<pr>`: GitHub's
 copy of a posted text and its error words are shown to the model as outside text, judged by content.v5 and labelled
-as any page is. A review comment's words never become an instruction: they reach the model only as outside text, a
-flagged session's calls are not covered by a grant, and every act is still bounded by its listed repository and its
+as any page is. A review comment's words never become an instruction: they reach the model only as outside text, and
+every act is still bounded by its listed repository and its
 pull request.
 
 ## Files

@@ -212,7 +212,8 @@ async fn a_project_takes_only_what_he_said_yes_to() {
         let v = stands(&r, id);
         assert_eq!(
             (runs(&r, id), v.unsaid),
-            (0, true),
+            // What a conversation noted is Theseus's own by default, and is not asked about (build 318).
+            (0, *id != noted),
             "{}: {}",
             task(&r, id).title,
             v.line
@@ -357,6 +358,14 @@ async fn what_is_late_or_stuck_is_said_once() {
     let fresh = add(&r, "inbox", "Lamp", json!({})).await;
     let now = r.core.kernel.now_ms();
     put(&r, &milk, |t| t.due_at_ms = Some(now - 2 * DAY));
+    for id in [&rope, &fresh] {
+        put(&r, id, |t| t.state = TaskState::Blocked);
+    }
+    // What a conversation noted for itself rests, and is no news however long.
+    let noted = add(&r, "inbox", "Chain", json!({})).await;
+    put(&r, &noted, |t| t.origin.by_model = true);
+    assert!(stands(&r, &noted).line.contains("Theseus's own"));
+    assert!(!told::stands_blocked(&r.core, &noted) && told::stands_blocked(&r.core, &rope));
     let owed = || r.core.plan_owed_words().unwrap();
     let ids = |w: &[told::Word]| w.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
     assert_eq!(

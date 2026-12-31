@@ -9,7 +9,8 @@ use super::{Fact, Say};
 
 /// A persona's files were carried over (`persona.imported`), and this much
 /// feedback was found in its notes. Written only when the
-/// import wrote something: a dry run writes nothing.
+/// import wrote something: a dry run writes nothing. The nightly sync writes
+/// it too, for the files it brought up to date (build 319).
 pub struct PersonaImported<'a> {
     pub name: &'a str,
     pub agent: &'a str,
@@ -17,18 +18,33 @@ pub struct PersonaImported<'a> {
     pub files: usize,
     pub unchanged: bool,
     pub feedback: usize,
+    /// The nightly sync brought `files` of them up to date, by itself.
+    pub refreshed: bool,
 }
 
 impl Fact for PersonaImported<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::PersonaImported);
 
     fn row(&self) -> Value {
-        json!({"persona": self.name, "agent": self.agent, "version": self.version,
+        let mut row = json!({"persona": self.name, "agent": self.agent, "version": self.version,
                "files": self.files, "unchanged": self.unchanged,
-               "feedback": self.feedback})
+               "feedback": self.feedback});
+        if self.refreshed {
+            row["refreshed"] = json!(true);
+        }
+        row
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
+        if self.refreshed {
+            let (name, agent, n) = (self.name, self.agent, self.version);
+            let files = self.files;
+            let line = format!(
+                "Persona {name} brought up to date from agent {agent} as version {n} ({files} files)."
+            );
+            say.line(Session, line);
+            return;
+        }
         say.line(
             Session,
             format!(

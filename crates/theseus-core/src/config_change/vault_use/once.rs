@@ -21,7 +21,8 @@
 //!   the broker gives it to the next run of that file in this turn by its own argv
 //!   (`broker/once.rs`). What Theseus writes down of the run is cleaned of it: its output
 //!   (`toolrun::loaned`), and its rows and notes, each string before it is folded, quoted or cut.
-//! - **The owner is told**, and **a row is kept** (`vault.lent`), before the value can be used: one
+//! - **The owner is told**, the note naming each item in front of the model that the check says steers
+//!   (`steering.rs`, build 316: it asks nothing), and **a row is kept** (`vault.lent`), before the value can be used: one
 //!   when it is made ready, in the frame of the note, and one before the program starts. A row that
 //!   cannot be written gives no key, and a program is started with one only once both rows and the
 //!   note are on disk (`Store::durable`). How the run ended is its own row, `action.*`, by the same
@@ -36,6 +37,7 @@ use theseus_tools::parse;
 
 use super::check::{self, Read};
 use super::service::{self, Service};
+use super::steering;
 use super::{loan, USE};
 use crate::broker::{ForJob, OnceGrant};
 use crate::config_change::wall;
@@ -186,8 +188,9 @@ pub(crate) fn ask_first_for(
 }
 
 /// Why `http.request` is put to the owner first, or None: outside text since the owner's own last
-/// message ([`outside_since_owners_message`]), the session's flag, or a turn the owner's own typed
+/// message ([`outside_since_owners_message`]), or a turn the owner's own typed
 /// input did not begin ([`begun_by_owner`]). Read at the gate, and again when the call runs.
+/// No label an item carries asks here (build 316).
 pub(super) fn hold_reason_for(
     tc: &TurnCtx<'_>,
     what: &str,
@@ -197,9 +200,7 @@ pub(super) fn hold_reason_for(
         Ok(nodes) => outside_since_owners_message(&nodes, skip),
         Err(_) => true,
     };
-    let (_, steered) = crate::config_change::outside_text(tc);
-    let way = crate::config_change::flag_way(tc);
-    crate::config_change::hold_words(what, outside, steered, &way)
+    crate::config_change::outside_words(what, outside)
         .or_else(|| (!begun_by_owner(tc)).then(|| format!("{what}: {NOT_BEGUN}")))
 }
 
@@ -325,7 +326,7 @@ pub(crate) fn turn_of(tc: &TurnCtx<'_>) -> String {
 }
 
 /// Whether the owner approved the call `correlation_id` itself, on its card, and no outside text
-/// (but what `skip` names) and no flag came after his yes: it covers what was there when he gave it.
+/// (but what `skip` names) came after his yes: it covers what was there when he gave it.
 pub(super) fn approved_since(
     tc: &TurnCtx<'_>,
     correlation_id: &str,
@@ -338,15 +339,9 @@ pub(super) fn approved_since(
     let Ok(nodes) = tc.store.session_nodes(tc.session_id) else {
         return false;
     };
-    let read = nodes
+    !nodes
         .iter()
-        .any(|(_, n)| n.created_at_ms > at && crate::external::is_outside(n) && !skip(n));
-    let rec = tc
-        .store
-        .get_session::<crate::session::SessionRecord>(tc.session_id);
-    let data = rec.ok().flatten().and_then(|r| r.data);
-    let flag = data.and_then(|d| d.label(crate::content::Flag::Injection).map(|l| l.at_ms));
-    !read && flag.is_none_or(|f| f <= at)
+        .any(|(_, n)| n.created_at_ms > at && crate::external::is_outside(n) && !skip(n))
 }
 
 /// The occasion the turn `tc` acts in ([`turn_of`]), or none when a later message has begun another
@@ -480,6 +475,7 @@ pub(super) async fn run(
         "vault": {"vault": names[0], "item": names[1], "field": names[2]}});
     // The note stands in the card's place: written before the key can be used, or no key.
     let what = Told {
+        call: correlation_id,
         names: &names,
         program: &program,
         variable: &variable,
@@ -576,6 +572,8 @@ pub(crate) fn hand_over(
 
 /// What the owner is told of.
 struct Told<'a> {
+    /// The run form's call.
+    call: &'a str,
     /// The vault, the item and the field.
     names: &'a [String; 3],
     program: &'a str,
@@ -594,6 +592,7 @@ fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> R
         variable,
         reason,
         mask,
+        ..
     } = what;
     let own = match service {
         Service::Not => String::new(),
@@ -604,22 +603,23 @@ fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> R
         ),
         Service::Unsure => "This may be a key Theseus itself runs on. ".into(),
     };
-    let (_, flagged) = crate::config_change::outside_text(tc);
     // Since his own last message: a line of the harness's own (its clock) after what was read does
     // not make it unread.
     let outside = match tc.store.session_nodes(tc.session_id) {
         Ok(nodes) => outside_since_owners_message(&nodes, &|_| false),
         Err(_) => true,
     };
-    let read = match (outside, flagged) {
-        (_, true) => "This conversation is flagged: something it read may be steering it. ",
-        (true, false) => "This conversation had read text from outside. ",
-        (false, false) => "",
+    let read = match outside {
+        true => "This conversation had read text from outside. ",
+        false => "",
     };
+    // Each source is masked as it came, before it is cut.
+    let steer = steering::said(tc, what.call, &|s| mask.clean(s));
     let closed = format!(
-        "a key was made ready for one run: \"{}\", for {}",
+        "a key was made ready for one run: \"{}\", for {}{}",
         clean(item),
-        clean(program)
+        clean(program),
+        steering::closed(&steer)
     );
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
@@ -627,7 +627,7 @@ fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> R
             "Theseus made \"{item}\" from your vault ready for one run of {program}"
         ),
         &format!(
-            "Its reason: \"{}\". {read}{own}It ends with that run, or with this turn if it does not \
+            "Its reason: \"{}\". {read}{steer}{own}It ends with that run, or with this turn if it does not \
              run. Nothing was written to the settings.",
             clean(reason)
         ),

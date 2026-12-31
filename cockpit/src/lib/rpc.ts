@@ -103,12 +103,10 @@ export function bindPush(queries: QueryClient) {
     // A task record changed (39b): `task.list`'s records are read again with the rest.
     if (method === 'execution.changed' || method === 'confirm.requested' || method === 'confirm.resolved' || method === 'task.changed' || method === 'events.lost'
       // A tightening and its undo change what `policy.explain` says (42b).
-      // A label raised or removed (theseus-9ymz0) changes what a session may do, and `session.list`'s `labels`.
       || method === 'session.mode'
       // Which project a conversation files its work under (issue 157).
       || method === 'session.project' || method === 'calendar.changed'
-      || method === 'policy.tightened' || method === 'policy.untightened'
-      || method === 'session.labelled' || method === 'session.unlabelled') again()
+      || method === 'policy.tightened' || method === 'policy.untightened') again()
   })
 }
 

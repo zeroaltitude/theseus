@@ -11,7 +11,6 @@ use super::tests_label::google_on;
 use super::tests_label::{new_session, rig_tweaked, run_on};
 use crate::content::Flag;
 use crate::provider::Scripted;
-use crate::session::SessionRecord;
 
 /// A Calendar read through `google.call` raises `personal` when a
 /// configured calendar is sensitive: the long tail cannot say which calendar it read, so
@@ -39,11 +38,12 @@ async fn a_calendar_read_through_google_call_is_sensitive() {
     run_on(&r.core, &sid, "what is on my work calendar?", None)
         .await
         .unwrap();
-    let rec: SessionRecord = r.core.store.get_session(&sid).unwrap().unwrap();
-    let f = rec.data.map(|b| *b).unwrap_or_default();
-    assert_eq!(f.labels.len(), 1, "{:?}", f.labels);
-    assert_eq!(f.labels[0].flag, Flag::Personal);
-    assert_eq!(f.labels[0].source, "google.call");
+    let labels = crate::test_support::item_flags(&r.core, &sid);
+    assert_eq!(labels.len(), 1, "{labels:?}");
+    assert_eq!(
+        (labels[0].1.as_str(), labels[0].2.as_str()),
+        ("personal", "google.call")
+    );
 }
 
 /// Content labels do not restrict an owner-authorized publication.

@@ -3,7 +3,7 @@
 // (`lib/taskboard.ts`'s `rowsOf`, unchanged); conversations, jobs, and the wakes and routine runs due today join them,
 // as the TUI's board shows every session. Pure: `npm test` runs it (test/ops-board.test.ts), and it imports only the
 // protocol's types and other pure modules.
-import type { DataMark, PanelPart, SessionInfo, Shelf, Started, TaskCard, TaskInfo, TaskRecord, WorkView } from '@protocol'
+import type { PanelPart, SessionInfo, Shelf, Started, TaskCard, TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { fullName, heldBy, panelGroups, type PanelGroup, type PanelTask } from '../lib/panel.ts'
 import { rowsOf, type TaskRow } from '../lib/taskboard.ts'
 import { progressLine } from '../lib/progressLine.ts'
@@ -65,8 +65,6 @@ export interface OpsRow {
   dueMs?: number
   /** When it ended, for a row in Done. */
   endedMs?: number
-  /** What the floor reads of its data (`open` when the daemon says nothing). */
-  data?: DataMark
   /** The ask itself, on an ask row. */
   item?: QueueItem
   /** A panel role's place in its panel (issue 156): what groups it. */
@@ -276,7 +274,6 @@ export function boardRows({ views, tasks, sessions, lines = {}, records = [], sh
   }
   for (const r of out) {
     const info = r.task?.info
-    r.data = r.view?.data ?? r.session?.data
     r.panel = r.view?.panel ?? info?.panel
     r.started = r.view?.started ?? info?.started ?? r.session?.started
     // An ask no view carries yet still puts its row first.
@@ -418,7 +415,6 @@ export function matchesFilters(r: OpsRow, f: Filters, cx: FilterContext): boolea
   if (f.place && r.place !== f.place) return false
   if (f.kind && r.kind !== f.kind) return false
   if (f.state && r.state !== f.state) return false
-  if (f.data && (r.data ?? 'open') !== f.data) return false
   if (f.project && projectOf(r.sessionId, cx.records) !== f.project) return false
   if (f.ended) {
     const span = spanMs(f.ended)
@@ -553,12 +549,6 @@ export function spendToday(rows: ReadonlyArray<{ kind: string; at_unix_ms: numbe
   }
   return { usd, sessions }
 }
-
-/** The data marks a chip offers: always all three, since a lock is the point. */
-export const DATA_MARKS: readonly DataMark[] = ['open', 'private', 'sensitive']
-
-/** Is it a lock: private or sensitive data? */
-export const locked = (r: { data?: DataMark }): boolean => r.data === 'private' || r.data === 'sensitive'
 
 /** The chips' choices, from the rows on the board: each distinct value, in order. */
 export function chipChoices(rows: readonly OpsRow[]): { model: string[]; place: string[]; kind: string[]; state: string[] } {

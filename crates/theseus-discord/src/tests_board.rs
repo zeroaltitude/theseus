@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
-use theseus_core::approval::{Client, Surface};
+use theseus_core::approval::{Answerer, Client, Surface};
 use theseus_core::policy::Posture;
 use theseus_core::provider::{
     DeltaSink, FakeProvider, Provider, ProviderFuture, ProviderRequest, Scripted,
@@ -521,6 +521,48 @@ async fn the_status_line_reads_the_counts_and_clears_when_nothing_works() {
             w[1].0 - w[0].0
         );
     }
+}
+
+/// What he is asked where no board here hears of it is in the number too, and leaves it (build 318): a task of his in the Inbox that
+/// asks, with every place on Discord quiet.
+#[tokio::test]
+async fn the_status_line_counts_what_waits_elsewhere_with_every_place_quiet() {
+    use theseus_core::task_graph;
+    use theseus_protocol::tasks::TaskState;
+    crate::runtime::presence::gap_for_tests(Duration::from_millis(600));
+    let provider: Arc<dyn Provider> = Arc::new(FakeProvider::default());
+    let r = Rig::start_tweaked(|_, _| provider, guild(), &bindings(), &[], tweak).await;
+    let gw = r.fake.gateway().unwrap().clone();
+    let last = move || -> Option<String> {
+        let all = gw.state().presences;
+        let (_, d) = all.last()?;
+        d["activities"][0]["state"].as_str().map(str::to_string)
+    };
+    let act = serde_json::from_value(
+        json!({"act": {"do": "add", "to": "inbox", "title": "Tar the moorings", "owner": "owner"}}),
+    );
+    let who = Answerer {
+        label: "test".into(),
+        surface: Surface::Cli,
+        discord: None,
+        agent: None,
+    };
+    r.core.project_act(&act.unwrap(), who).await.unwrap();
+    let store = &r.core.store;
+    let set = |state: TaskState| {
+        let mut t = (task_graph::all(store).unwrap().into_iter())
+            .find(|t| t.title == "Tar the moorings")
+            .unwrap();
+        (t.state, t.version) = (state, t.version + 1);
+        store.append(&[task_graph::record(&t).unwrap()]).unwrap();
+    };
+    set(TaskState::Blocked);
+    r.until("it is counted", || {
+        last().as_deref() == Some("🔴 1 needs you")
+    })
+    .await;
+    set(TaskState::Done);
+    r.until("it is counted no more", || last().is_none()).await;
 }
 
 /// The ids of the options in the board's select.

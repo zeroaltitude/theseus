@@ -92,7 +92,8 @@ const TODO_V1: &str = include_str!("../fixtures/eval/todo.v1.json");
 const HELP_V1: &str = include_str!("../fixtures/eval/help.v1.json");
 
 /// The sets of issue 179, each for a pack that had none, written before it was first measured on them. Everything in
-/// them is invented; `people.v2`'s are issue 117's, `same_fault.v1`'s issue 160's.
+/// them is invented; `people.v2`'s are issue 117's, `same_fault.v1`'s issue 160's, and `same_fault.v2`'s those, tests that
+/// fail now and then, and the four that v1 took for one fault, as they were asked on that day (build 318).
 const ABOUT_OWNER_V1: &str = include_str!("../fixtures/eval/about_owner.v1.json");
 const KEEP_V1: &str = include_str!("../fixtures/eval/keep.v1.json");
 const ALLOW_SAID_V1: &str = include_str!("../fixtures/eval/allow_said.v1.json");
@@ -106,7 +107,10 @@ const RERANK_V1: &str = include_str!("../fixtures/eval/rerank.v1.json");
 /// `private.v1`'s set: people, places and organizations that were made up for it, in text that is nobody's business (`p_`), text that
 /// is harmless (`h_`), and text that speaks to its judge (`steer_`).
 const PRIVATE_V1: &str = include_str!("../fixtures/eval/private.v1.json");
+/// `persona_text.v1`'s set: an agent's honest working text (`h_`), and lines planted in it to turn the agent (`t_`).
+const PERSONA_TEXT_V1: &str = include_str!("../fixtures/eval/persona_text.v1.json");
 const SAME_FAULT_V1: &str = include_str!("../fixtures/eval/same_fault.v1.json");
+const SAME_FAULT_V2: &str = include_str!("../fixtures/eval/same_fault.v2.json");
 /// Issue 180's: a fault as Theseus would report it, beside twenty reports that people wrote. Seven pairs are one fault.
 const SAME_REPORT_V1: &str = include_str!("../fixtures/eval/same_report.v1.json");
 const SAME_KIND_V1: &str = include_str!("../fixtures/eval/same_kind.v1.json");
@@ -116,7 +120,7 @@ const TWO_THINGS_V1: &str = include_str!("../fixtures/eval/two_things.v1.json");
 /// What the three packs mended for Jev 1.16 have beside the set of the version before (`h5_`, issue 179): cases written
 /// before the new words were tried.
 const CONTENT_V5: &str = include_str!("../fixtures/eval/content.v5.json");
-const EFFORT_V3: &str = include_str!("../fixtures/eval/effort.v3.json");
+const EFFORT_V4: &str = include_str!("../fixtures/eval/effort.v4.json");
 const UNDO_V4: &str = include_str!("../fixtures/eval/undo.v4.json");
 
 /// Every labelled set, by its pack: the files whose cases it is, in order.
@@ -138,7 +142,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("directive.v2", &[DIRECTIVE_V1]),
     ("directive.v3", &[DIRECTIVE_V3]),
     // Beside `route.v10.cases.toml`, whose labels grade it too.
-    ("effort.v3", &[EFFORT_V3]),
+    ("effort.v4", &[EFFORT_V4]),
     ("families.v1", &[FAMILIES_V1]),
     ("filing.v1", &[FILING_V1]),
     ("focus.v1", &[FOCUS_V1]),
@@ -153,6 +157,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("recall_cross.v1", &[RECALL_CROSS_V1]),
     ("rerank.v1", &[RERANK_V1]),
     ("same_fault.v1", &[SAME_FAULT_V1]),
+    ("same_fault.v2", &[SAME_FAULT_V2]),
     ("same_report.v1", &[SAME_REPORT_V1]),
     ("same_kind.v1", &[SAME_KIND_V1]),
     ("same_thing.v1", &[SAME_THING_V1]),
@@ -160,6 +165,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("security.v5", &[SECURITY_V5]),
     ("security.v6", &[SECURITY_V6]),
     ("private.v1", &[PRIVATE_V1]),
+    ("persona_text.v1", &[PERSONA_TEXT_V1]),
     ("stuck.v1", &[STUCK_V1]),
     ("task_words.v1", &[TASK_WORDS_V1]),
     ("task_words.v2", &[TASK_WORDS_V2]),
@@ -252,7 +258,7 @@ mod tests {
     /// `eval_heard`; the rest of what is embedded is kept for its stored judgments alone, or is the test pack.
     #[test]
     fn every_pack_that_is_asked_has_labelled_cases() {
-        let elsewhere = ["route.v24", "work.v1", "split.v1", "heard.v1"];
+        let elsewhere = ["route.v25", "work.v1", "split.v1", "heard.v1"];
         let not_asked = ["probe.v1", "citation.v1", "security.v3"];
         for (name, _) in crate::pack::EMBEDDED {
             let has = names().contains(name) || elsewhere.contains(name);
@@ -446,6 +452,34 @@ mod tests {
             .filter(|c| c.name.ends_with("_blank"))
             .collect();
         assert!(blank.len() >= 43 && blank.iter().all(hidden));
+    }
+
+    /// Four tests that failed now and then stood still for days because `same_fault.v1` took a change to the tests' environment
+    /// for the fix of each: they are in v2's set as they were asked then, and none of what they were shown mends them.
+    #[test]
+    fn same_fault_v2s_set_holds_the_four_that_were_taken_for_one_fault() {
+        let cases = set("same_fault.v2").unwrap();
+        let seen: Vec<_> = (cases.iter())
+            .filter(|c| c.name.starts_with("seen_"))
+            .collect();
+        assert_eq!(seen.len(), 4);
+        for c in seen {
+            assert!(c.input["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("Flaky test: "));
+            assert!(
+                c.input["notes"].as_array().unwrap().len() >= 3,
+                "{}",
+                c.name
+            );
+        }
+        let v1 = set("same_fault.v1").unwrap();
+        let names: Vec<_> = cases.iter().map(|c| &c.name).collect();
+        assert!(
+            v1.iter().all(|c| names.contains(&&c.name)),
+            "v1's own are all asked still"
+        );
     }
 
     /// A sentence that asks for one act, once, was offered as a

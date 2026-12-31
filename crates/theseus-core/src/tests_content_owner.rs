@@ -215,21 +215,11 @@ fn questions(row: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The labels the gate would read on `session` (`content_wait::flags_of`'s
-/// field: `SessionRecord.data`).
+/// The labels that stand on the items of `session`.
 fn labels(c: &Core, session: &str) -> Vec<String> {
-    c.store
-        .get_session::<SessionRecord>(session)
-        .unwrap()
-        .unwrap()
-        .data
-        .map(|f| {
-            f.labels
-                .iter()
-                .map(|l| l.flag.as_str().to_string())
-                .collect()
-        })
-        .unwrap_or_default()
+    (crate::test_support::item_flags(c, session).into_iter())
+        .map(|(_, flag, _)| flag)
+        .collect()
 }
 
 /// What `answers` must hold for the negative below to mean anything: the pack
@@ -251,8 +241,7 @@ fn asked_everything_but_injection(row: &Value) {
 
 /// The live case of 2026-11-13 12:51, from the top: one sentence of his, in
 /// his own DM, through a Discord connection. It is the operator's words, it is
-/// never asked the injection question, and nothing is labelled — so the gate
-/// has nothing to hold and `proc.run` is not refused.
+/// never asked the injection question, and nothing is labelled.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_owners_own_dm_is_the_operators_words_and_is_never_asked_the_injection_question() {
     let jev = FakeJev::start().unwrap();
@@ -268,12 +257,8 @@ async fn the_owners_own_dm_is_the_operators_words_and_is_never_asked_the_injecti
     assert_eq!(row["kind"], "operator_message", "his own message: {row}");
     asked_everything_but_injection(&row);
     assert!(
-        kinds(&c.store, "content.labelled").is_empty(),
-        "a label was raised on the owner's own text"
-    );
-    assert!(
         labels(c, &dm).is_empty(),
-        "the gate would hold this session"
+        "a label was raised on the owner's own text"
     );
 }
 
@@ -304,12 +289,8 @@ async fn and_so_is_one_that_names_a_thread_by_its_old_address() {
     );
     asked_everything_but_injection(&row);
     assert!(
-        kinds(&c.store, "content.labelled").is_empty(),
-        "a label was raised on the owner's own text"
-    );
-    assert!(
         labels(c, &res.session_id).is_empty(),
-        "the gate would hold the session that took it"
+        "a label was raised on the owner's own text"
     );
 }
 

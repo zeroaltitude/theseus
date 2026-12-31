@@ -149,6 +149,6 @@ fn w15_names_no_removed_rule() {
     }
     assert!(c.why.contains("removed by issue 46"), "{:?}", c.why);
     let want = (c.want.model.as_str(), c.want.effort.as_str(), c.must);
-    // Its effort is on effort.v2's levels since the file's VERSION 6 (medium -> high).
-    assert_eq!(want, ("sonnet", "high", true));
+    // Its effort is on effort.v4's levels since the file's VERSION 17: a fix whose cause is known, `medium`.
+    assert_eq!(want, ("sonnet", "medium", true));
 }

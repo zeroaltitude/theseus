@@ -1313,10 +1313,10 @@ fn max_wakes_defaults_to_twenty_everywhere() {
 }
 
 /// R6 (theseus-gyjyo.8): `[policy] external_text` and `[policy] external_programs` are gone, and
-/// a config that names either fails to load, with a message that says the `injection` label
-/// replaced them. A document with neither loads, and so does the template.
+/// a config that names either fails to load, with a message that says what an item that seems to
+/// steer brings now. A document with neither loads, and so does the template.
 #[test]
-fn external_text_and_external_programs_fail_to_load_naming_the_injection_label() {
+fn external_text_and_external_programs_fail_to_load_saying_what_took_their_place() {
     for line in [
         "external_text = \"notify\"",
         "external_text = \"ask\"",
@@ -1325,7 +1325,7 @@ fn external_text_and_external_programs_fail_to_load_naming_the_injection_label()
         let e = format!("{:#}", policy_only(line).unwrap_err());
         let key = line.split(' ').next().unwrap();
         assert!(
-            e.contains(key) && e.contains("`injection` label"),
+            e.contains(key) && e.contains("is told once, by its own name"),
             "{line}: {e}"
         );
     }

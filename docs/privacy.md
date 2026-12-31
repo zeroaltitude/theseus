@@ -51,15 +51,15 @@ There is no origin firewall, origin-specific recall filter or mandatory draft-an
 `[content_based_security] cn_models` and `wait_ms` keys still load with a startup warning, but are ignored;
 `cn_models = "never"` does not exclude any model. Configure only providers you trust with this memory.
 
-Jev labels content as `secret`, `confidential`, `personal` or `injection`, and is told the names listed under
-`[privacy] sensitive_names`. A Google result raises `confidential` without a model call; a sensitive calendar raises
-`personal`. These labels describe content, not which provider may see it. The owner can inspect them with
-`theseus content SESSION` and remove them with `theseus content remove`.
+Jev labels each item (a message, a tool's result, a page) as `secret`, `confidential`, `personal` or `injection`, and is
+told the names listed under `[privacy] sensitive_names`. A Google result raises `confidential` without a model call; a
+sensitive calendar raises `personal`. A label describes that one item, not which provider may see it, and stands on
+nothing else. The owner can inspect them with `theseus content SESSION` and clear a wrong one with `theseus content
+clear NODE FLAG`.
 
-The `injection` label still affects actions: at the shipped default (`[content_based_security] injection = "notify"`)
-the owner is told and the label refuses nothing. With `injection = "refuse"`, every call except a local read of files
-and code is refused until the owner removes it. Approvals, place tool ceilings and publish approval still apply;
-none of these is a promise to keep private conversation out of shared-place context.
+An item labelled `injection` is told to the owner once and to the model beside it, and is not recalled later. It holds
+and refuses nothing. Approvals, place tool ceilings and publish approval still apply; none of these is a promise to keep
+private conversation out of shared-place context.
 
 **Secrets.** Theseus's store holds what happened as it happened: a tool's output, a file it read and the owner's own
 messages are not rewritten, and a key that appears in them is in the store, on the owner's machine. What leaves the

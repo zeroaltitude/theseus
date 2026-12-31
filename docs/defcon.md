@@ -30,7 +30,7 @@ is the acknowledgement's, and the clock's.
 |---|---|---|---|
 | A security label at its act bar on a call that ran without the owner's answer (`secrets`, `self`, `persistence`, `privilege`, `concealed`) | `tool.notified` by the judge, `for_labels` | soft | — |
 | Two such labels in one session within an hour | the same | soft | — |
-| An `injection` content label on a session | `content.labelled` | soft | — |
+| An `injection` content label on a session, in rows of a build before 316 (none is written any more: a label is its item's) | `content.labelled` | soft | — |
 | The AWS runaway brake | `aws.runaway` | soft | — |
 | A run of surprises: 3 within an hour of an unknown outcome (not one its call settled later with a known outcome: an `action.resolved` that says succeeded or failed), a lost job wrapper, or a refused network reach | `action.outcome_unknown`, `job.wrapper_lost`, `sandbox.egress_refused` | soft | — |
 | A keel finding that stopped a self branch's join | `self.join.stopped` at the keel | soft | — |

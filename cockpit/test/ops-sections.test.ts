@@ -8,13 +8,12 @@ import { board, NOW, view } from './ops-fixtures.ts'
 
 const rows = new Map(boardRows({ ...board(), now: NOW }).map((r) => [r.id, r]))
 
-test('a task’s facts: spend of limit, turns, who it reports to, and the data mark', () => {
+test('a task’s facts: spend of limit, turns, and who it reports to', () => {
   const f = taskFacts(rows.get('ses_t1')!, NOW)
   const by = Object.fromEntries(f.map((l) => [l.label, l.value]))
   assert.match(by.spend, /of \$2/)
   assert.equal(by.turns.startsWith('3'), true)
   assert.match(by['reports to'], /home/)
-  assert.equal(by.data, 'sensitive')
   assert.ok(by.cache.startsWith('warm'))
 })
 

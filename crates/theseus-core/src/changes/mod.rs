@@ -5,9 +5,11 @@
 //! - `scan`: which sessions wrote to which branch, from the jobs' rows and git's reflogs;
 //! - `repo`: what git says of a branch and of the commits that contain it;
 //! - `stage`: the stage, from what was found (pure);
+//! - `asked`: which of them wait for the owner, by the one list of what does;
 //! - `looped`: the self loop's own changes, from its queues, and the landings on the owner's word that have no branch
 //!   here.
 
+mod asked;
 mod looped;
 mod repo;
 mod scan;
@@ -25,6 +27,7 @@ use anyhow::Result;
 use theseus_protocol::work::changes::{ChangeRow, WorkChangesResult};
 use theseus_protocol::SessionKind;
 
+use self::asked::Asked;
 use self::repo::Known;
 use self::scan::{Lane, Seen};
 use self::stage::{Bundle, Found, Held, Placed, Review, Running, Worker};
@@ -387,6 +390,7 @@ fn row(id: String, title: String, p: Placed) -> ChangeRow {
         since_ms: p.since_ms,
         waits,
         waits_on,
+        ask: None,
         round: p.round,
         note: p.note,
         session_id: None,
@@ -448,7 +452,17 @@ impl Core {
             rows.extend(read.lane(&seen, lane, sessions, &book)?);
         }
         read.landed(&seen, &book, &mut rows);
-        read.looped(&mut rows, &mut unread);
+        let asked = match Asked::read(self) {
+            Ok(a) => a,
+            Err(e) => {
+                unread.push(format!(
+                    "Which changes wait for you could not be read: {e:#}"
+                ));
+                Asked::default()
+            }
+        };
+        read.looped(&asked, &mut rows, &mut unread);
+        rows.iter_mut().for_each(|r| asked.place(r));
         for r in &mut rows {
             let clean = |t: &mut String| *t = self.tools.scrubber.scrub(t).0;
             clean(&mut r.title);

@@ -46,7 +46,7 @@ fn the_slash_commands_list_tasks_and_wakes_and_cancel_one_by_name() {
     // `/trust`: its one effect.
     assert_eq!(
         desc("trust"),
-        "Remove the injection label: this conversation's calls that change things run again"
+        "Clear the injection label from the items this conversation read: they were no attempt to steer"
     );
     assert!(cmds
         .iter()
@@ -897,38 +897,51 @@ async fn a_pick_sends_the_tighten_request_and_the_presser_hears_how_to_undo_it()
 pub(super) const OWNER: u64 = 271_828_182_845_904_523;
 pub(super) const MALLORY: u64 = 222_222_222_222_222_222;
 
-/// R6 (theseus-gyjyo.8): `/trust` is the Remove press for the `injection` label, and nothing
-/// else. It removes that one label as the presser (`content.unlabel`), leaves the session's
-/// other labels alone, tells a session without one so and writes nothing, and a person who is
-/// not the owner is refused with the reason and the label stays.
+/// `/trust` clears the `injection` label from the items of the place's conversation, as the presser (`content.clear`),
+/// and nothing else: another label of an item stays, and so does another conversation's. With nothing labelled it says
+/// so and writes nothing; a person who is not the owner is refused with the reason.
 #[tokio::test]
-async fn trust_removes_the_injection_label_and_nothing_else() {
-    use theseus_core::content::{ContentFlags, Flag, ItemKind, Label};
+async fn trust_clears_the_injection_label_from_the_conversations_items() {
+    use theseus_core::content::{Flag, ItemKind, Label};
+    use theseus_core::item_labels::{self, ItemLabels};
+    use theseus_core::node::Node;
     let d = tempfile::tempdir().unwrap();
     let core = core_with(d.path(), theseus_core::secrets::SecretBoard::empty(), |c| {
         c.discord.rest_proxy = Some("127.0.0.1:9".into());
         c.places.owner = Some(vec![format!("discord:{OWNER}")]);
     });
-    let mut rec = theseus_core::session::SessionRecord::new(
-        theseus_protocol::SessionKind::Conversation,
-        None,
-    );
-    let sid = rec.session_id.clone();
-    let label = |flag: Flag, at_ms: u64| Label {
-        flag,
-        node: Some("nod_e1".into()),
-        kind: ItemKind::FetchedPage,
-        source: "http.fetch notes.example/today".into(),
-        confidence: 0.93,
-        band: flag.bar(),
-        at_ms,
-        judgment: String::new(),
+    let session = || {
+        let rec = theseus_core::session::SessionRecord::new(
+            theseus_protocol::SessionKind::Conversation,
+            None,
+        );
+        core.store.put_session(&rec.session_id, &rec).unwrap();
+        rec.session_id
     };
-    let mut flags = ContentFlags::default();
-    assert!(flags.raise(label(Flag::Injection, 11)));
-    assert!(flags.raise(label(Flag::Secret, 12)));
-    rec.data = Some(Box::new(flags));
-    core.store.put_session(&sid, &rec).unwrap();
+    let (sid, other) = (session(), session());
+    let item = |session: &str, flags: &[Flag]| {
+        let node = Node::user(session, Some("turn_1"), "someone", "a page");
+        let mut i = ItemLabels::new(&node.id, ItemKind::FetchedPage, "http.fetch", 10);
+        i.raised = (flags.iter())
+            .map(|f| Label {
+                flag: *f,
+                node: Some(node.id.clone()),
+                kind: ItemKind::FetchedPage,
+                source: "http.fetch notes.example/today".into(),
+                confidence: 0.93,
+                band: f.bar(),
+                at_ms: 11,
+                judgment: String::new(),
+            })
+            .collect();
+        (core.store)
+            .append(&[node.record().unwrap(), i.record().unwrap()])
+            .unwrap();
+        node.id
+    };
+    let both = item(&sid, &[Flag::Injection, Flag::Secret]);
+    let one = item(&sid, &[Flag::Injection]);
+    let elsewhere = item(&other, &[Flag::Injection]);
     let (mut place, _rx) = place_for_tests(&core, &sid);
     let dm = |user: u64| {
         Some(DiscordOrigin {
@@ -937,25 +950,24 @@ async fn trust_removes_the_injection_label_and_nothing_else() {
             guild_id: None,
         })
     };
+    let stands = |session: &str, node: &str, f: Flag| {
+        item_labels::standing(&core.store, node, session, f)
+            .unwrap()
+            .is_some()
+    };
     let ledger = || {
         core.store
             .ledger_tail::<theseus_core::ledger::LedgerRow>(100_000)
             .unwrap()
     };
-    let rows = |kind: &str| -> Vec<Value> {
+    let removed = || {
         ledger()
-            .into_iter()
-            .filter(|(_, r)| r.kind == kind)
-            .map(|(_, r)| r.data)
-            .collect()
-    };
-    let flags_now = || -> ContentFlags {
-        let rec: theseus_core::session::SessionRecord =
-            core.store.get_session(&sid).unwrap().unwrap();
-        rec.data.map(|b| *b).unwrap_or_default()
+            .iter()
+            .filter(|(_, r)| r.kind == "content.removed")
+            .count()
     };
 
-    // Someone who is not the owner: refused with the reason, and the label stays.
+    // Someone who is not the owner: refused with the reason, and every label stays.
     let answer = place
         .control(Control::Trust(dm(MALLORY)), "discord:mallory")
         .await;
@@ -966,141 +978,31 @@ async fn trust_removes_the_injection_label_and_nothing_else() {
              label stays."
         )
     );
-    assert!(flags_now().has(Flag::Injection));
-    assert!(rows("content.removed").is_empty());
+    assert!(stands(&sid, &both, Flag::Injection) && stands(&sid, &one, Flag::Injection));
+    assert_eq!(removed(), 0);
 
-    // The owner: the injection label goes, the secret one stays, one row says who.
+    // The owner: this conversation's two go, the secret one and the other conversation's stay.
     let answer = place
         .control(Control::Trust(dm(OWNER)), "discord:zeroaltitude")
         .await;
     assert_eq!(
         answer,
-        "Removed the `injection` label (by discord:zeroaltitude): calls that act run again."
+        "Cleared the `injection` label from 2 items (by discord:zeroaltitude)."
     );
-    let now = flags_now();
-    assert!(!now.has(Flag::Injection) && now.has(Flag::Secret));
-    let removed = rows("content.removed");
-    assert_eq!(removed.len(), 1);
-    assert_eq!(removed[0]["flag"], "injection");
+    assert!(!stands(&sid, &both, Flag::Injection) && !stands(&sid, &one, Flag::Injection));
+    assert!(stands(&sid, &both, Flag::Secret) && stands(&other, &elsewhere, Flag::Injection));
+    assert_eq!(removed(), 2);
 
-    // Again: no injection label, so it says so and writes nothing.
+    // Again: nothing carries it, so it says so and writes nothing.
     let before = ledger().len();
     let answer = place
         .control(Control::Trust(dm(OWNER)), "discord:zeroaltitude")
         .await;
     assert_eq!(
         answer,
-        "This conversation carries no `injection` label, so there is nothing to remove."
+        "No item of this conversation carries an `injection` label, so there is nothing to clear."
     );
     assert_eq!(ledger().len(), before);
-    assert!(flags_now().has(Flag::Secret));
-}
-
-/// A historical thread binding stays readable, but cannot redirect `/trust` away from
-/// the current conversation or grant authority to clear another session's injection label.
-/// Explicit remove buttons retain their own session targeting and act checks.
-#[tokio::test]
-async fn trust_does_not_clear_a_retired_thread_binding() {
-    use theseus_core::content::{ContentFlags, Flag, ItemKind, Label};
-    let d = tempfile::tempdir().unwrap();
-    let core = core_with(d.path(), theseus_core::secrets::SecretBoard::empty(), |c| {
-        c.discord.rest_proxy = Some("127.0.0.1:9".into());
-        c.places.owner = Some(vec![format!("discord:{OWNER}")]);
-    });
-    let session = |flags: Option<ContentFlags>| {
-        let mut rec = theseus_core::session::SessionRecord::new(
-            theseus_protocol::SessionKind::Conversation,
-            None,
-        );
-        rec.data = flags.map(Box::new);
-        let sid = rec.session_id.clone();
-        core.store.put_session(&sid, &rec).unwrap();
-        sid
-    };
-    let mut frozen = ContentFlags::default();
-    assert!(frozen.raise(Label {
-        flag: Flag::Injection,
-        node: Some("nod_his_own_dm".into()),
-        kind: ItemKind::PersonMessage,
-        source: "operator message".into(),
-        confidence: 0.96,
-        band: Flag::Injection.bar(),
-        at_ms: 11,
-        judgment: String::new(),
-    }));
-    // The current conversation is clean; a retired binding says the frozen
-    // legacy session once answered here. It must not redirect /trust.
-    let home = session(None);
-    let thread = session(Some(frozen));
-    core.outbox.show_at(&thread, Some("discord:dm:42")).unwrap();
-    let (mut place, _rx) = place_for_tests(&core, &home);
-
-    let answer = place
-        .control(
-            Control::Trust(Some(DiscordOrigin {
-                user_id: OWNER.to_string(),
-                channel_id: "444444444444444444".into(),
-                guild_id: None,
-            })),
-            "discord:zeroaltitude",
-        )
-        .await;
-    assert_eq!(
-        answer, "This conversation carries no `injection` label, so there is nothing to remove.",
-        "retired thread bindings grant no authority to clear another session"
-    );
-    let flags_of = |sid: &str| -> ContentFlags {
-        let rec: theseus_core::session::SessionRecord =
-            core.store.get_session(sid).unwrap().unwrap();
-        rec.data.map(|b| *b).unwrap_or_default()
-    };
-    assert!(
-        flags_of(&thread).has(Flag::Injection),
-        "the retired thread stays frozen"
-    );
-    let removed: Vec<Value> = core
-        .store
-        .ledger_tail::<theseus_core::ledger::LedgerRow>(100_000)
-        .unwrap()
-        .into_iter()
-        .filter(|(_, r)| r.kind == "content.removed")
-        .map(|(_, r)| r.data)
-        .collect();
-    assert!(removed.is_empty());
-
-    // A retired binding to ANOTHER place grants no authority here either.
-    let elsewhere = session(Some({
-        let mut f = ContentFlags::default();
-        assert!(f.raise(Label {
-            flag: Flag::Injection,
-            node: Some("nod_elsewhere".into()),
-            kind: ItemKind::FetchedPage,
-            source: "http.fetch notes.example/today".into(),
-            confidence: 0.93,
-            band: Flag::Injection.bar(),
-            at_ms: 12,
-            judgment: String::new(),
-        }));
-        f
-    }));
-    core.outbox
-        .show_at(&elsewhere, Some("discord:channel:99"))
-        .unwrap();
-    let answer = place
-        .control(
-            Control::Trust(Some(DiscordOrigin {
-                user_id: OWNER.to_string(),
-                channel_id: "444444444444444444".into(),
-                guild_id: None,
-            })),
-            "discord:zeroaltitude",
-        )
-        .await;
-    assert_eq!(
-        answer,
-        "This conversation carries no `injection` label, so there is nothing to remove."
-    );
-    assert!(flags_of(&elsewhere).has(Flag::Injection), "not ours");
 }
 
 /// A slash command as the gateway delivers one, from `user`, in
@@ -1127,8 +1029,7 @@ pub(super) fn slash(guild: Option<&str>, channel: u64, user: u64, command: &str)
 /// Interactions find their place as messages do (theseus-e89): a guild
 /// interaction in a channel this daemon does not bind is left alone, with
 /// no answer and nothing acted on, even from a user whose DM it binds; a
-/// DM's reaches the DM's place; a bound channel's reaches its place, with
-/// the presser's ids for `/trust`; and a bound place still refuses a user
+/// DM's reaches the DM's place; a bound channel's reaches its place; and a bound place still refuses a user
 /// it does not list.
 #[tokio::test]
 async fn interactions_find_their_place_as_messages_do_and_leave_the_rest_alone() {

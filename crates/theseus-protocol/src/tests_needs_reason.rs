@@ -112,9 +112,10 @@ fn is_plain(r: &NeedsReason) {
     }
 }
 
-/// The seven rows of Dec 28: four said only "its record waits on a person", three only "Yours to do, or Theseus's?".
+/// The four rows of Dec 28 that said only "its record waits on a person". What nobody said whose it is waits for nobody, and
+/// has no reason (build 318).
 #[test]
-fn the_seven_rows_each_say_what_why_and_what_to_do() {
+fn the_four_rows_each_say_what_why_and_what_to_do() {
     let mint = record(
         "Mint a tool: read, then search",
         TaskState::WaitingHuman,
@@ -128,13 +129,6 @@ fn the_seven_rows_each_say_what_why_and_what_to_do() {
         of_waiting(&at_root(ROOT_OPEN), ASIDE),
         of_waiting(&at_root(ROOT_DECLINED), ASIDE),
         of_waiting(&mint, HELD),
-        Why::Unsaid.reason(FLAKY, &str::to_string).unwrap(),
-        Why::Unsaid
-            .reason("Tar the moorings", &str::to_string)
-            .unwrap(),
-        Why::Unsaid
-            .reason("Book the slip", &str::to_string)
-            .unwrap(),
     ];
     rows.iter().for_each(is_plain);
     // A judge compared words, once: a match is told as seen then, names what was seen, and suggests no answer by itself.
@@ -166,19 +160,6 @@ fn the_seven_rows_each_say_what_why_and_what_to_do() {
     );
     // `self.retry` refuses one that nobody set aside, so it is not offered.
     assert!(rows[3].also.is_empty());
-    assert_eq!(
-        rows[4].what,
-        "Unassigned to-do: a test that sometimes fails"
-    );
-    assert_eq!(
-        said(&rows[5]),
-        [
-            "Unassigned to-do",
-            "It was written down, and nobody said whether you or Theseus should do it.",
-            "Let Theseus look into it first: that costs little, and shows what the work would take.",
-            "Look into it",
-        ]
-    );
 }
 
 #[test]
@@ -353,7 +334,6 @@ fn every_stage_that_asks_has_a_reason() {
         Why::Stopped,
         Why::Back,
         Why::AsksFirst("Shall Theseus do this?".into()),
-        Why::Unsaid,
     ];
     for w in &all {
         let r = w
@@ -379,6 +359,8 @@ fn every_stage_that_asks_has_a_reason() {
     assert_eq!(stopped.press.unwrap().act, NeedsAct::Start);
     for w in [
         Why::His,
+        Why::Unsaid,
+        Why::Noted,
         Why::RunWorks,
         Why::Ended(Stage::Done, String::new()),
     ] {
@@ -459,8 +441,6 @@ fn the_consoles_fixture_is_what_these_rules_say() {
             ),
         ),
         ("no_reason", put(human, vec![], "A wake is lost")),
-        ("unsaid", stage(Why::Unsaid)),
-        ("unsaid_flaky", Why::Unsaid.reason(FLAKY, &mask).unwrap()),
         ("stopped", stage(Why::Stopped)),
         (
             "needs",

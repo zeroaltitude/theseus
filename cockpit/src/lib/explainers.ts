@@ -54,8 +54,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'The three figures are the spend since midnight, in the last hour and in the chosen window, in US dollars. Under them each model has a bar for its share of the window\u2019s spend. The line below says the total since Theseus began and the sum at which a single conversation stops to ask you. The table view gives each model\u2019s calls, tokens and cost.',
     'Spend is the one measure that only grows. A model that is most of the bar is where a cheaper choice would save the most; the Spend and Budgets tabs have the full breakdown.'),
   'simple.telemetry.machine': e(
-    'Show whether the computer Theseus runs on is in good shape.',
-    'Each line is one fact Theseus reports about itself: how long it has run, whether it is taking new work, disk room, memory, whether the store has refused anything, whether its secrets resolved, and the state of its configuration. A line in amber is worth a look; red is wrong. The table view says the same in words.',
+    'Show whether Theseus and the computer it runs on are in good shape.',
+    'The name over it is that of the computer Theseus runs on, which need not be the one you read this on. First come facts about Theseus itself: how long since its last start, whether it takes new work, its memory, whether the store refused anything, its secrets and its configuration. Then the computer: its memory, its load beside its cores, and each disk, with the one of Theseus\u2019s records and the one it builds on named. Amber is worth a look; red is wrong.',
     'Theseus stops writing when the disk is nearly full, and a refused record or an unresolved secret means something it needs is missing. These are the quiet causes behind a failure shown elsewhere.'),
   'simple.config.told': e(
     'Explain the setting you chose: what it does, what Theseus is running with, and how it is changed.',
@@ -177,7 +177,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'If a row has not changed for a long time, or is doing something you did not expect, open it and steer it before it spends more.'),
   'simple.changes': k(
     'Show every change to Theseus that is on its way, and the stage each is at.',
-    'One row is one change: its name, its stage, how long it has been there, and what it waits on. The bar is how far it is on the way from working to live. Ready waits for somebody to land it; integrating is built and tested in a bundle with others; merged is on main and not yet running; live is in the build that runs now. What finished in the last day is below. Click a row to open the work behind it.',
+    'One row is one change: its name, its stage, how long it has been there, and what it waits on. The bar is how far it is on the way from working to live. Ready waits for somebody to land it; integrating is built and tested in a bundle with others; merged is on main and not yet running; live is in the build that runs now. What finished in the last day is below. A change that waits for your answer is one of the entries under Needs you, and its row leads there; any other row opens the work behind it.',
     'A stage is read from git, the jobs and the running build, never from what a model says of itself. Where the record cannot tell, the row says not known, and why.'),
   'simple.ops.planned': k(
     'Show what waits: tasks that are yours to do, what has a time, and what is blocked or paused, each with what ends the wait.',
@@ -248,12 +248,6 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Say how close the camera is to the work, and move between the four depths.',
     'Fleet is every place and session; Ship is one session with its turns and tool calls; Turn is one turn’s model calls; Call is one call’s data. The lit dot is where you are. Scrolling the chart moves it too.',
     'When a ship looks wrong at fleet depth, go down a depth at a time to find the turn and the call that caused it, instead of searching the ledger.'),
-
-  // ---- a session's content labels (theseus-emqbm)
-  'session.unlabel': e(
-    'Take one content label off one session, from the link every reply\u2019s footer carries, at any time after the label went up.',
-    'The session and the label are the address you followed, and the line under them says what that label does to the session. Nothing changes until you press Remove: the page asks once because the removal cannot be undone from here, and because removing injection gives up the refusal that `[content_based_security] injection = "refuse"` would otherwise apply. What happened is said in the daemon\u2019s own words, including when the label is already off.',
-    'A label a reply shows is a label the session is still carrying: secret, confidential and personal mark what the session holds, and injection says something tried to steer it — the call still ran, and only `[content_based_security] injection = "refuse"` refuses its writes, programs and sends. Taking one off is how the operator says the item that raised it was fine, and the label and its removal stay in the ledger either way.'),
 
   // ---- the Agenda (theseus-p17fd)
   'agenda.week': e(
@@ -776,7 +770,7 @@ export const EXPLAINERS: Record<string, Explainer> = {
   // ---- the session deck
   'deck.transcript': e(
     'Show the session’s conversation as it happens, turn by turn.',
-    'Each turn with its messages, tool calls and results, in order; the transcript streams live and a turn opens in the inspector.',
+    'Each turn with its messages, tool calls and results, in order; the transcript streams live and a turn opens in the inspector. A ⚑ beside an item is a label the content check put on that item alone: ⚑ injection says it seems to try to steer Theseus, which reads it as text; nothing is held or refused for it. The same labels stand together at the top, where one is cleared when the check was wrong.',
     'It is the first place to look when a session did something you did not expect.'),
   'deck.draft': e(
     'Write the first message of a new session.',

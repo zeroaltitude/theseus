@@ -63,8 +63,8 @@ impl Shared {
             self.google_sign_in_press(i, press, who).await;
         } else if super::aws_alerts::parse(custom_id) {
             self.aws_alerts_press(i).await;
-        } else if let Some(press) = super::content::parse(custom_id) {
-            self.content_press(i, press, who, discord).await;
+        } else if super::content::parse(custom_id) {
+            self.content_press(i).await;
         } else if let Some(press) = super::self_note::parse(custom_id) {
             self.self_note_press(i, press, who).await;
         } else if let Some(press) = super::ask::parse(custom_id) {

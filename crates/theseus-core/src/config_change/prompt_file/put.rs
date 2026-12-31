@@ -81,7 +81,7 @@ pub struct By {
     pub asked_by: Value,
     /// The turn read outside text since the owner's last message; and Theseus's own check says it steers.
     pub outside: bool,
-    pub steered: bool,
+    pub steered: crate::config_change::card::Steer,
 }
 
 /// The question of `a`: its two texts kept for the card, its card, and what the yes is held to; with the kept text's
@@ -105,7 +105,7 @@ pub fn proposal(core: &Core, a: &Ask<'_>, by: By) -> Result<(Proposal, String, b
         before: &before,
         after: &after,
         diff: &diff,
-        outside_text: by.outside || by.steered,
+        outside_text: by.outside,
         steered: by.steered,
         reason: a.reason,
         preface: a.preface.as_deref(),
@@ -144,7 +144,7 @@ pub fn proposal(core: &Core, a: &Ask<'_>, by: By) -> Result<(Proposal, String, b
             "undoes": a.undoes.map(Undoes::args),
             "needs_fresh_proof": false,
             "reason": a.reason,
-            "outside_text": by.outside || by.steered,
+            "outside_text": by.outside || by.steered != crate::config_change::card::Steer::No,
             "asked_by": by.asked_by,
         }),
         resource: Some("prompt-file".into()),
@@ -160,7 +160,7 @@ pub fn put_file(
     correlation_id: &str,
     a: Ask<'_>,
 ) -> Result<(String, Value), String> {
-    let (outside, steered) = crate::config_change::outside_text(tc);
+    let (outside, steered) = crate::config_change::care_of(tc, correlation_id);
     let by = By {
         asked_by: json!({
             "session_id": tc.session_id,

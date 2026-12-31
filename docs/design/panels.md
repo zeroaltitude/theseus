@@ -49,8 +49,8 @@ its next turn.
   that `task.ask`'s answers use (`wrap_outside`).
   - Every act gate reads it as outside text: `judged::outside_admitted` counts any user-role node that is not the
     owner's as outside.
-  - Jev's content judgment reads it as an item, because its author is not one of `content::HARNESS_AUTHORS`. So the
-    injection label and the injection freeze apply to it as they apply to a fetched page.
+  - Jev's content judgment reads it as an item, because its author is not one of `content::HARNESS_AUTHORS`. So it is
+    asked, labelled and told of as a fetched page is.
 - **What it cannot do.** It is text in the receiver's session and nothing else. Like another person's steer, it
   ends what the owner's message that started the turn may do in chat (`chat_acts::others_joined`, issue 76), so no
   message can approve a held call or answer a question in the owner's name. It is never the objective of work the

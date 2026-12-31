@@ -287,77 +287,44 @@ impl Tool for Propose {
     }
 }
 
-/// Whether this turn has read outside text since the owner's last message,
-/// and whether Theseus's own check flagged what it read as steering it. A
-/// session whose history cannot be read counts as having read some.
-pub(crate) fn outside_text(tc: &TurnCtx<'_>) -> (bool, bool) {
-    let outside = match tc.store.session_nodes(tc.session_id) {
+/// Whether this turn has read outside text since the owner's last message. A session whose history cannot be read
+/// counts as having read some.
+pub(crate) fn outside_text(tc: &TurnCtx<'_>) -> bool {
+    match tc.store.session_nodes(tc.session_id) {
         Ok(nodes) => outside_since_owner(&nodes),
         Err(_) => true,
-    };
-    let steered = matches!(
-        tc.store.get_session::<crate::session::SessionRecord>(tc.session_id),
-        Ok(Some(s)) if s.data.as_ref().is_some_and(|d| d.frozen())
-    );
-    (outside, steered)
+    }
 }
 
-/// The hold's words when outside text alone holds the call.
+/// What a card that asks the owner anyway warns him of ([`card::care_lines`]): [`outside_text`], and whether an item in
+/// the context of the very request that brought the call `correlation_id` carries an `injection` label (`item_labels::context`, build 316). It holds nothing
+/// and asks nothing.
+pub(crate) fn care_of(tc: &TurnCtx<'_>, correlation_id: &str) -> (bool, card::Steer) {
+    let steering = crate::item_labels::context::standing_at(
+        tc.store,
+        tc.session_id,
+        correlation_id,
+        crate::content::Flag::Injection,
+    );
+    let steered = match steering {
+        Ok(items) if items.is_empty() => card::Steer::No,
+        Ok(_) => card::Steer::Yes,
+        Err(e) => {
+            tracing::warn!(error = %format!("{e:#}"), "a card: the labels in front of the model could not be read");
+            card::Steer::Unread
+        }
+    };
+    (outside_text(tc), steered)
+}
+
+/// The hold's words.
 pub const OUTSIDE_HOLD: &str = "this conversation has read text from outside since your last \
      message; this ends with your next message";
 
-/// The hold's words when the session's flag holds the call, before the way to clear it.
-pub const FLAG_HOLD: &str = "Theseus's check flagged text in this conversation as steering \
-     it; it asks each time until you clear the flag";
-
-/// Why a call that reads Theseus's own state is held, in the words of its cause (`what` is
-/// what the call asks to do): the session's flag, which asks every time until the owner clears
-/// it (`way`, from [`flag_way`]); else outside text, which ends with the owner's next message.
-/// None when neither holds. Each sentence fits whole in what a card prints of it
-/// (`needs_you::rule_clause`, cut at 200 characters by the Discord card).
-pub fn hold_words(what: &str, outside: bool, steered: bool, way: &str) -> Option<String> {
-    match (outside, steered) {
-        (_, true) => Some(format!("{what}: {FLAG_HOLD}: {way}")),
-        (true, false) => Some(format!("{what}: {OUTSIDE_HOLD}")),
-        (false, false) => None,
-    }
-}
-
-/// How the owner clears the session's flag, where this conversation is.
-pub(crate) fn flag_way(tc: &TurnCtx<'_>) -> String {
-    let place = tc.outbox.try_target(tc.session_id).ok().flatten();
-    flag_way_in(place.as_deref(), tc.session_id)
-}
-
-/// [`flag_way`], on the facts it reads: in the owner's Discord DM, `/trust` there or Remove on
-/// the flag's notice, which only that place has; anywhere else, the command that works from
-/// every terminal, naming the session by its last four characters.
-pub fn flag_way_in(place: Option<&str>, session_id: &str) -> String {
-    match place {
-        Some(p) if p.starts_with("discord:dm:") => {
-            "/trust in the DM or Remove on its ⚑ notice".into()
-        }
-        _ => {
-            let n = session_id.chars().count();
-            // plain cut: a session id's last four characters
-            let tail: String = session_id.chars().skip(n.saturating_sub(4)).collect();
-            format!("`theseus content remove {tail} injection`")
-        }
-    }
-}
-
-/// A hold's words without the way to clear the flag, for a card whose own answer clears it
-/// ("Approve and clear", issue 54); any other clause as it is.
-pub fn without_way(clause: &str) -> &str {
-    match clause.find(FLAG_HOLD) {
-        Some(i) => &clause[..i + FLAG_HOLD.len()],
-        None => clause,
-    }
-}
-
-/// Whether a rule's clause is a hold's words ([`hold_words`]).
-pub(crate) fn is_hold_words(clause: &str) -> bool {
-    clause.contains(OUTSIDE_HOLD) || clause.contains(FLAG_HOLD)
+/// The hold's words for a call held for outside text (`what` is what the call asks to do), or None when the turn has
+/// read none since the owner's last message.
+pub fn outside_words(what: &str, outside: bool) -> Option<String> {
+    outside.then(|| format!("{what}: {OUTSIDE_HOLD}"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -437,7 +404,7 @@ pub fn restart(
     if reason.is_empty() {
         return Err("give a reason in the owner's words, one line".into());
     }
-    let (outside, steered) = outside_text(tc);
+    let (outside, steered) = care_of(tc, correlation_id);
     let question = card::restart_question(&card::RestartFacts {
         // The asking turn is one of them, and ends as this returns.
         running: rt.admission.load().0.saturating_sub(1),
@@ -446,7 +413,7 @@ pub fn restart(
             .kernel
             .pending_confirms()
             .map_or(0, |v| u32::try_from(v.len()).unwrap_or(u32::MAX)),
-        outside_text: outside || steered,
+        outside_text: outside,
         steered,
         reason: &reason,
         wait_secs: RESTART_WAIT_SECS,
@@ -455,7 +422,7 @@ pub fn restart(
         tool: ACK.into(),
         args: json!({
             "question": question, "restart_only": true, "paths": Vec::<String>::new(),
-            "restart": true, "reason": reason, "outside_text": outside || steered,
+            "restart": true, "reason": reason, "outside_text": outside || steered != crate::config_change::card::Steer::No,
             "settled": words::RESTART,
             "asked_by": {
                 "session_id": tc.session_id, "execution_id": tc.execution_id,
@@ -694,10 +661,10 @@ pub(crate) fn put_using(
     let long = too_big(&settings)?;
     let (base_cfg, sens) = sensitive_for(changes, &settings, secret, base)?;
     let needs = needs_of(secret, &sens, &settings);
-    let (outside, steered) = outside_text(tc);
+    let (outside, steered) = care_of(tc, correlation_id);
     let facts = card::Facts {
         settings: &settings,
-        outside_text: outside || steered,
+        outside_text: outside,
         steered,
         reason,
         wait_secs: RESTART_WAIT_SECS,
@@ -739,7 +706,7 @@ pub(crate) fn put_using(
         "undoes": undoes.map(undo::Undoes::args),
         "needs_fresh_proof": needs == proof_seam::Needs::Fresh,
         "reason": reason,
-        "outside_text": outside || steered,
+        "outside_text": outside || steered != crate::config_change::card::Steer::No,
         "asked_by": {
             "session_id": tc.session_id,
             "execution_id": tc.execution_id,

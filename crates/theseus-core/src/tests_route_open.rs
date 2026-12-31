@@ -98,7 +98,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
         ],
         false,
     );
-    let effort = judgment_of("effort.v3", vec![choice("effort", "medium", 0.84)]);
+    let effort = judgment_of("effort.v4", vec![choice("effort", "medium", 0.84)]);
     let work = judgment_of("work.v1", vec![choice("work", "coding", 0.88)]);
     let split = judgment_of("split.v1", vec![choice("split", "splits_by_area", 0.77)]);
     // Order is the lane's, not a contract: the route judgment is found by what it is.
@@ -112,7 +112,7 @@ fn the_verdict_reads_the_model_from_the_route_judgment_and_the_rest_from_their_o
     let e = v
         .effort
         .as_ref()
-        .expect("the effort answer, from effort.v3's own judgment");
+        .expect("the effort answer, from effort.v4's own judgment");
     assert_eq!(
         (e.level.as_str(), e.confidence, e.sure),
         ("medium", 0.84, true)
@@ -188,8 +188,8 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     assert_eq!(req.output_config, None, "and not at the top");
     assert_eq!(
         asked(&jev),
-        ["route.v24/history", "route.v24/model", "route.v24/tools"],
-        "the route pack asks the model and the reply's shape (route.v24): no `effort`, no `mode`, no \
+        ["route.v25/history", "route.v25/model", "route.v25/tools"],
+        "the route pack asks the model and the reply's shape (route.v25): no `effort`, no `mode`, no \
          `context`, no `personal`"
     );
     // The effort, the task type and the split are each asked of a pack of their own, in the batch.
@@ -203,12 +203,12 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
                 .unwrap_or_default()
         })
         .filter(|id| {
-            !id.starts_with("route.v24/")
+            !id.starts_with("route.v25/")
                 && !id.starts_with("classify.")
                 && !id.starts_with("role.")
         })
         .collect();
-    for q in ["effort.v3/effort", "work.v1/work", "split.v1/split"] {
+    for q in ["effort.v4/effort", "work.v1/work", "split.v1/split"] {
         assert!(beside.contains(q), "{q} in {beside:?}");
     }
     let route = res.route.unwrap();
@@ -265,7 +265,7 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
     assert!(o.deepseek.requests().is_empty());
 }
 
-/// An effort answer under the confirm bar runs the pack's `no_match`, `high`, for every model,
+/// An effort answer under the confirm bar runs the pack's `no_match`, `medium`, for every model,
 /// not the model's own default effort and not the profile's `effort`: ONE CASE PER OPTION MODEL,
 /// each asserting the positive posture, because "no model mismatches" is met by an empty set
 /// (theseus-h66v4.6.1; before the fix Haiku, Opus and Flash ran their own defaults -- medium,
@@ -276,12 +276,12 @@ async fn jev_names_opus_and_the_turn_runs_there_at_the_effort_it_named() {
 /// other four: Sonnet, Opus and Fable take per-message effort, so theirs rides as an
 /// effort-only system message; Haiku 5.5 and Flash carry a top-level `output_config`.
 /// [`crate::compiler::effort::effective`] reads either. The haiku profile sets `effort = "low"`,
-/// and the other four profiles set none, so in every case `high` can only have come from the
-/// pack.
+/// and the other four profiles set none, so `medium` on Haiku can only have
+/// come from the pack; the pack said `high` until effort.v4.
 /// Every case is run and then compared as one list, so a failure names every model that
 /// disagrees rather than only the first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_effort_under_the_bar_is_the_packs_no_match_high_for_every_model() {
+async fn an_effort_under_the_bar_is_the_packs_no_match_medium_for_every_model() {
     let mut got = Vec::new();
     for (pick, model) in [
         ("haiku", "claude-haiku-5-5"),
@@ -321,11 +321,16 @@ async fn an_effort_under_the_bar_is_the_packs_no_match_high_for_every_model() {
     let want: Vec<_> = ["haiku", "sonnet", "opus", "fable", "deepseek_flash"]
         .into_iter()
         .map(|pick| {
+            // Flash knows no `medium`: its request says `high` for it (`compiler::effort`).
+            let sent = match pick {
+                "deepseek_flash" => "high",
+                _ => "medium",
+            };
             (
                 pick,
-                Some("high".to_string()),
+                Some(sent.to_string()),
                 "no_match".to_string(),
-                "high".to_string(),
+                "medium".to_string(),
             )
         })
         .collect();
@@ -481,7 +486,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
     let jev = FakeJev::start().unwrap();
     says(&jev, "haiku", "low", 0.97);
     let o = open(&jev, 1, |_| {});
-    // `route.v24/...` ids are read off the requests the fake Jev saw.
+    // `route.v25/...` ids are read off the requests the fake Jev saw.
     let res = turn(
         &o.r.core,
         None,
@@ -499,7 +504,7 @@ async fn a_pinned_turn_is_not_asked_the_model_or_the_effort() {
         asked.is_empty(),
         "one persona and a pin: the route pack asks nothing: {asked:?}"
     );
-    for gone in ["route.v24/model", "route.v24/effort"] {
+    for gone in ["route.v25/model", "route.v25/effort"] {
         assert!(
             !asked.contains(&gone.to_string()),
             "{gone} is not asked of a pin: {asked:?}"
@@ -801,7 +806,7 @@ async fn the_daemons_state_has_the_fields_a_replay_case_is_held_to() {
         .seen()
         .iter()
         .rev()
-        .find(|s| s.body["questions"].get("route.v24/model").is_some())
+        .find(|s| s.body["questions"].get("route.v25/model").is_some())
         .map(|s| s.body["state"].clone())
         .expect("a route request");
     let dynamic = [

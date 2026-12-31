@@ -39,10 +39,10 @@ pub(super) fn guest(r: &Rig) -> (&'static str, Value) {
     ("context_history", json!({"open": "turn_guest_lantern"}))
 }
 
-/// Outside text before the form, after it, or both in one response; at both `outside` settings; and
-/// a flagged session: no card, the run has the key, and the note says what the conversation had read.
+/// Outside text before the form, after it, or both in one response, at both `outside` settings: no card, the run has
+/// the key, and the note says that the conversation had read some.
 #[tokio::test]
-async fn outside_text_and_a_flag_are_told_and_never_asked() {
+async fn outside_text_is_told_and_never_asked() {
     for mode in [OutsideMode::Notify, OutsideMode::Ask] {
         for order in ["before", "between", "one response"] {
             let o = rig_once_with(mode, COUNTS, |_| {});
@@ -72,13 +72,81 @@ async fn outside_text_and_a_flag_are_told_and_never_asked() {
             );
         }
     }
+}
+
+/// An item in front of the model that the check says steers asks nothing: the run has the key, and the owner's note
+/// names the item by its kind and where it came from. Once he cleared its label, and in a conversation where an older
+/// build's label stands and no item in front of the model carries one, the note says nothing of it.
+#[tokio::test]
+async fn an_item_that_steers_is_named_in_the_note_and_never_asked() {
+    use crate::config_change::{tests_answer::owner_in_dm, tests_hold::with_a_labelled_item};
+    for case in ["labelled", "cleared", "none"] {
+        let o = rig_once_with(OutsideMode::Ask, COUNTS, |_| {});
+        let sid = match case {
+            "none" => {
+                let sid = o.r.session();
+                let flag = crate::content::Flag::Injection;
+                crate::test_support::label_session(&o.r.core, &sid, flag);
+                sid
+            }
+            _ => {
+                let (sid, message) = with_a_labelled_item(&o.r).await;
+                if case == "cleared" {
+                    (o.r.core.clear_label(&message, "injection", owner_in_dm())).unwrap();
+                }
+                sid
+            }
+        };
+        o.r.steps(&sid, vec![form(), script_run()]).await;
+        assert!(o.r.asked().is_empty(), "{case}: {:?}", o.r.asked());
+        assert_eq!(counted(&o), [full()], "{case}");
+        let told = notes(&o.r);
+        assert_eq!(told.len(), 1, "{case}: {told:?}");
+        let named = "trying to steer it: someone else's message from `someone's message`.";
+        assert_eq!(
+            told[0].contains(named),
+            case == "labelled",
+            "{case}: {}",
+            told[0]
+        );
+        assert_eq!(
+            told[0].contains("steer"),
+            case == "labelled",
+            "{case}: {}",
+            told[0]
+        );
+        assert!(
+            !told[0].contains("read text from outside"),
+            "{case}: {}",
+            told[0]
+        );
+    }
+}
+
+/// A view of the turn that does not read is not taken for a clean one: the key is given, and the note says that what
+/// stands in front of the model could not be read.
+#[tokio::test]
+async fn a_note_says_when_the_labels_could_not_be_read() {
     let o = rig_once();
     let sid = o.r.session();
-    crate::test_support::label_session(&o.r.core, &sid, crate::content::Flag::Injection);
-    o.r.steps(&sid, vec![form(), script_run()]).await;
-    assert!(o.r.asked().is_empty(), "{:?}", o.r.asked());
+    let store = o.r.core.store.clone();
+    let session = sid.clone();
+    o.r.after_the_first_step(move || {
+        let nodes = store.session_nodes(&session).unwrap();
+        let turn = (nodes.iter().rev()).find_map(|(_, n)| n.turn_id.clone());
+        let view = crate::view::record::newest(&store, &turn.unwrap());
+        let view = view.unwrap().expect("the turn's view");
+        let key = format!("{}{}", crate::view::record::VIEW_PREFIX, view.compilation);
+        store.put_meta(&key, &json!("not a view")).unwrap();
+    });
+    let read = guest(&o.r);
+    o.r.steps(&sid, vec![read, form(), script_run()]).await;
     assert_eq!(counted(&o), [full()]);
-    assert!(notes(&o.r)[0].contains("is flagged"), "{:?}", notes(&o.r));
+    assert!(
+        notes(&o.r)[0].contains("could not be read"),
+        "{:?}",
+        notes(&o.r)
+    );
 }
 
 /// Another participant's input that reached the daemon after the gate and is not in the record yet:

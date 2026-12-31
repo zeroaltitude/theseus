@@ -1163,18 +1163,21 @@ impl Core {
         // surfaces (theseus-9ymz0). Both are set here because the judge service
         // holds no core and the turn runner holds no judge.
         //
-        // A label that is raised is told: `session.labelled` to the session's
-        // watchers and the one approved Discord message with its Remove button.
-        // Without this the operator-facing half of the feature is dead code.
+        // An item that seems to steer Theseus is told to the owner once, in the frame that writes its label.
         {
-            let told = Arc::downgrade(&core);
-            core.runner.judge.label_told(move |session, label| {
-                if let Some(core) = told.upgrade() {
-                    if let Err(e) = core.tell_label(session, label) {
-                        tracing::warn!(error = %format!("{e:#}"), "a content label was not told");
+            let (stage, posted) = (Arc::downgrade(&core), Arc::downgrade(&core));
+            core.runner.judge.told_by(
+                move |session, label| {
+                    (stage.upgrade())
+                        .ok_or_else(|| anyhow::anyhow!("the core is gone"))?
+                        .stage_steering(session, label)
+                },
+                move |post| {
+                    if let Some(core) = posted.upgrade() {
+                        core.outbox.posted(post);
                     }
-                }
-            });
+                },
+            );
         }
         // What content.v3's state says about where an item sits: the operator's
         // config (read once) and the session's place and directory (read from the

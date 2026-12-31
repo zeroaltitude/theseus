@@ -25,7 +25,13 @@ In bold is what is shown now; the rest are drawers. A project is where the most 
 thing in one place (`Group::shelf`): with what needs the owner when any of its tasks does, else with Agents when one of them is, else in flight while it lives: a role that
 reported stays with it until it ends.
 
-A planned task that failed, one that waits for a person and a proposal need the owner; the self loop's own proposals to itself do not. One that was begun and that no run works on is
+**Nothing needs the owner that he cannot answer where it is shown** (build 318). A question with its answers, a failure he can dismiss or have done again, and a task of his with buttons for how it
+stands do. A record marked `waiting_human` with no question, a change whose card is over, a project beside the thing in it that waits, and what the self loop keeps on its own list do not: that list
+is Theseus's to go on with, until it asks by a card of its own. `theseus_protocol::work::waiting` says what can be answered, and `attention_of` calls nothing `needs_you` that has no answer
+(`nothing_needs_him_that_he_cannot_answer` goes through every kind). The entries themselves are one list, `needs_rows.rs` (`task.list` with `needs`): the number beside Ops, the Ops page and the Work
+page show it and count nothing of their own (`cockpit/src/ops/waits.ts`). Why something of the loop's stands still is sent beside it as `held`, shown where it is opened, and counted nowhere.
+
+A planned task that failed needs the owner. One that was begun and that no run works on is
 Open, and reads "Started, nobody on it", with who had it and since when (`TaskRecord::left`): whoever begins a step holds it by a claim, and when that runs out the task's history says whose
 it was. A task he cancelled has ended: it is in Won't do, not among what is paused.
 

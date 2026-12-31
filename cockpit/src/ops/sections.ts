@@ -35,7 +35,6 @@ export function taskFacts(r: OpsRow, now: number): FactLine[] {
   const pieces = info?.arrangement?.pieces.length
   if (pieces) out.push({ label: '📎 pieces', value: `${pieces} quoted into its brief` })
   if (info?.check) out.push({ label: 'check', value: `of ${info.check.checked_short} · ${info.check.admitted.length} pieces admitted · on ${info.check.profile}`, tone: 'think' })
-  if (r.session?.data && r.session.data !== 'open') out.push({ label: 'data', value: r.session.data, tone: 'wait' })
   return out
 }
 

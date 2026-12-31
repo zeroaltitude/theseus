@@ -356,29 +356,6 @@ async fn a_task_search_cannot_find_a_known_value_by_its_head() {
     }
 }
 
-/// The digest gives the flags of every conversation whose words a line may carry, also when the fold names none:
-/// three tasks cancelled under one conversation are one line that is filed under it, and the one task that is
-/// marked is still given (review round 1, finding 2).
-#[tokio::test(flavor = "multi_thread")]
-async fn a_folded_digest_line_still_takes_the_marked_tasks_flags() {
-    use super::tests_work_global::mark;
-    let r = rig();
-    let (here, other) = (conversation(&r).await, conversation(&r).await);
-    let first = task(&r, &other, "Chart the outer reef", None);
-    let marked = task(&r, &other, "Mend the lamp", None);
-    let last = task(&r, &other, "Oil the winch", None);
-    for t in [&first, &marked, &last] {
-        r.core.task_cancel_by(&t.session_id, "test").await.unwrap();
-    }
-    mark(&r, &marked.session_id);
-    let text = said(&r, &here, json!({"what": ["digest"]})).await;
-    assert!(text.contains("◆ 3 cancelled"), "{text}");
-    let flags = crate::content_wait::flags_of(&r.core.store, &here)
-        .filter(|f| !f.labels.is_empty())
-        .expect("the marked task's flags were taken on");
-    assert!(flags.label(crate::content::Flag::Confidential).is_some());
-}
-
 /// The cost of a routine is the owner's private turn's alone: the owner in a shared place is refused the
 /// routine's runs, and what they cost is not said (review round 1, note 1).
 #[tokio::test(flavor = "multi_thread")]

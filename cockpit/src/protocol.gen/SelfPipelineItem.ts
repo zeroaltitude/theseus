@@ -5,7 +5,8 @@
  */
 export type SelfPipelineItem = { item: string, title: string, 
 /**
- * `ready`, `building`, `reviewing`, `joining`, `installing` or `held`.
+ * `ready`, `building`, `reviewing`, `joining`, `later` (red on its merge, tried again once main moves; listed with
+ * `joining`), `installing` or `held`.
  */
 queue: string, 
 /**

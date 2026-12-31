@@ -242,6 +242,11 @@ fn the_stalled_checkpoint_pair_carries_its_cause_and_differs_only_there() {
         (bad.want.model.as_str(), waiting.want.model.as_str()),
         ("opus", "sonnet")
     );
+    // Going round on its own design is hard work; waiting for another job is not (VERSION 17).
+    assert_eq!(
+        (bad.want.effort.as_str(), waiting.want.effort.as_str()),
+        ("high", "medium")
+    );
     for c in [bad, waiting] {
         assert_eq!(c.state.place_kind, "task_checkpoint", "{}", c.id);
         assert_eq!(c.state.task_models, [SONNET], "{}", c.id);
@@ -250,7 +255,6 @@ fn the_stalled_checkpoint_pair_carries_its_cause_and_differs_only_there() {
         // holds the declared fact to it); what must be equal is that they agree.
         assert_eq!(c.state.switch_cost, "cheaper_to_stay", "{}", c.id);
         assert_eq!(c.state.cheaper_model, "", "{}", c.id);
-        assert_eq!(c.want.effort, "high", "{}", c.id);
         // The cause is in the loops, which is where the daemon's checkpoint text puts it.
         assert!(
             c.message
@@ -292,7 +296,7 @@ fn persona_seal_and_personal_are_the_earlier_packs_word_for_word() {
 #[test]
 fn the_cases_hold_the_designs_counts_and_ids() {
     let s = set();
-    assert_eq!(s.pack, "route.v24");
+    assert_eq!(s.pack, "route.v25");
     // 71 replay cases: L1 to L20, W1 to W38 (W39 and W40 are daemon tests), the
     // three switch-cost cases W41 to W43, W44, the second half of the pair
     // the owner made of W33 on 2026-11-03 ("If a stall is due to bad planning,
@@ -317,7 +321,7 @@ fn the_cases_hold_the_designs_counts_and_ids() {
     // opus, W11 and W14 deepseek_flash -> sonnet (route.v13 offers no Flash), and W45 to W53 added (haiku 4,
     // fable 2, opus 2, sonnet 1). Then VERSION 8 (issue 101, part 2): the focus cases F1 to F8 (haiku 4, opus 3,
     // sonnet 1), each with its `here` and `everywhere`. Then VERSION 10 (issue 119): W31 opus -> sonnet, its
-    // origin rule gone.
+    // origin rule gone. Then VERSION 17 (build 322): W22 and W25 fable -> opus.
     let counts: BTreeMap<String, u32> = model_counts(&s);
     let n = |m: &str| counts.get(m).copied().unwrap_or(0);
     assert_eq!(
@@ -328,7 +332,7 @@ fn the_cases_hold_the_designs_counts_and_ids() {
             n("fable"),
             n("deepseek_flash")
         ),
-        (24, 31, 18, 6, 0)
+        (24, 31, 20, 4, 0)
     );
     // The `must` cases: fourteen in the design, W40 being a daemon test.
     let must: Vec<&str> = s
@@ -431,8 +435,8 @@ fn the_three_switch_cost_cases_carry_the_states_and_labels_the_owner_named() {
         assert!(st(id).get("cheaper_model").is_none(), "{id}");
     }
     assert_eq!(st("W1").get("cheaper_model"), None);
-    // No case asks Jev about a context any more, and L20 (once `default`) wants high.
-    assert_eq!(case("L20").want.effort, "high");
+    // No case asks Jev about a context any more, and L20 (once `default`) wants the usual effort.
+    assert_eq!(case("L20").want.effort, "medium");
 }
 
 #[test]
@@ -589,7 +593,7 @@ fn judged(case: &crate::route_cases::Case, answers: &[(&str, &str, f64)]) -> Jud
 fn a_judgment_is_graded_on_model_and_effort_apart() {
     let (p, e, s) = (pack(), effort_pack(), set());
     let case = |id: &str| s.cases.iter().find(|c| c.id == id).unwrap();
-    // W18 wants opus, high (medium until the file's VERSION 6 put the efforts on effort.v2's levels).
+    // W18 wants opus, high (medium until the file's VERSION 6).
     let right = judged(
         case("W18"),
         &[("model", "opus", 0.95), ("effort", "high", 0.9)],
@@ -952,8 +956,8 @@ fn an_effort_pick_under_the_bar_is_graded_as_high() {
         (false, true, false)
     );
     // L2 wants low: a right `low` under the bar is `high` to the daemon, a
-    // miss two rungs off (the file's labels are on effort.v2's three levels
-    // since its VERSION 6, so none sits one rung from `high`); the same pick
+    // miss two rungs off (`effort_pack` is effort.v1, whose `no_match` is
+    // `high`); the same pick
     // above the bar is a hit.
     assert_eq!(by_id(&s, "L2").want.effort, "low");
     let g = ask("L2", "low", 0.5);

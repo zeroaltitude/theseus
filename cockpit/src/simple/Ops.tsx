@@ -29,7 +29,7 @@ import { plannedRecords } from '@/lib/taskboard'
 import { rowFor } from '@/ops/sections'
 import { endOf, kindOfRow } from '@/ops/kindof'
 import { Inspector, ItemAnswers } from '@/ops/Inspector'
-import { needOfItem, needOfRow, runOfRow } from '@/ops/needs'
+import { needOfItem, needOfRow, runOfRow, whysOf } from '@/ops/needs'
 import { NeedsLines, NeedsWhyOf } from '@/ops/NeedsWhy'
 import { Families, PanelGroupView } from '@/ops/TaskGroup'
 import { othersRow } from '@/ops/board'
@@ -48,6 +48,7 @@ import { useFrame } from './frame/useFrame'
 import { ChangeStages } from './ChangeStages'
 import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
+import { opsHref } from './work/ops'
 import { State } from './work/parts'
 import './work/work.css'
 import { INBOX, isEnded, LEFT, leftBy, placeOf, placeWords } from '@/lib/plans'
@@ -113,6 +114,7 @@ export default function SimpleOps() {
   const confirms = cl?.confirms ?? NONE
 
   // The one work set (`./ops/workset.ts`): the Operations page's steps, so a number here is the number there.
+  const whys = useMemo(() => whysOf(tl), [tl])
   const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, history.rows, now])
   const { queue, rows, waiting, next, resting } = work
   const spend = { usd: work.spendUsd }
@@ -273,7 +275,7 @@ export default function SimpleOps() {
                 </Rows>
               </Panel>
             </div>
-            <div id="ops-changes" className="shrink-0 scroll-mt-2"><ChangeStages now={now} bodyClassName="p-1.5" /></div>
+            <div id="ops-changes" className="shrink-0 scroll-mt-2"><ChangeStages now={now} answerAt={opsHref} bodyClassName="p-1.5" /></div>
             <Planned stages={tl?.stages} key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
             {!apart && talks}
             {!apart && pinned.map(drawer)}
@@ -281,12 +283,12 @@ export default function SimpleOps() {
         </div></Col>
         {apart && <Col id="later" name="Conversations, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
         <Col id="open" name="What is open" grip={splits}>
-          <Detail stages={tl?.stages} needs={tl?.needs} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
+          <Detail stages={tl?.stages} needs={whys} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
             note={noteOf(item?.key)} onNote={(n) => { if (item) putNote(item.key, n) }} onMenu={onMenu} onPick={pick} onBack={() => pick(null)} onHere={() => setAt('open')} marked={!!second && !beside} onKeep={arr === 'extra' && sel && sel !== besideId ? () => set({ beside: sel }) : undefined} />
         </Col>
-        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details stages={tl?.stages} needs={tl?.needs} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
+        {splits && row && <Col id="details" name="Its details"><Panel help="simple.ops.details" title="Details" className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="details" />}><Details stages={tl?.stages} needs={whys} row={row} rows={rows} records={records} confirms={confirms} now={now} onMenu={onMenu} onPick={pick} onTalk={write} beside /></Panel></Col>}
         {second && <Col id="beside" name="Kept beside it">
-          <Detail stages={tl?.stages} needs={tl?.needs} {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
+          <Detail stages={tl?.stages} needs={whys} {...second} rows={rows} records={records} confirms={confirms} now={now} tab={besideTab} onTab={setBesideTab} note={noteOf(second.item?.key)} onNote={(n) => { if (second.item) putNote(second.item.key, n) }} onMenu={onMenu} onPick={pick} onClose={() => { setAt('open'); set({ beside: null }) }} onHere={() => setAt('beside')} marked={beside} />
         </Col>}
       </Columns>
       </DragPlan>
@@ -469,7 +471,7 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
       actions={<>{tabs}{onKeep && <button type="button" className="sf-icon" onClick={onKeep} aria-label="Keep it beside the next one" title="Keep it beside the next one you open"><Columns2 size={14} aria-hidden /></button>}{onClose && <button type="button" className="sf-icon" onClick={onClose} aria-label="Close it" title="Close it"><X size={14} aria-hidden /></button>}<FullWidth id={onClose ? 'beside' : 'open'} /></>} bodyClassName="flex min-h-0 flex-col overflow-hidden">
       {!item && !row && !session && <Empty>Choose anything on the left to watch it and to guide it.</Empty>}
       {item && (
-        <div className="shrink-0 border-b border-line p-3">
+        <div className="op-ask border-b border-line p-3" data-one="">
           <div className="simple-eyebrow mb-1">Needs you · {itemNames(item).owner}</div>
           <ItemAnswers i={item} cx={{ records, stages, needs }} note={note} onNote={onNote} past={null} />
         </div>
@@ -477,8 +479,8 @@ function Detail({ stages, needs, item, row, session, rows, records, confirms, no
       {(item || row || session) && shown === 'talk' && sid && (
         <>
           {rowNeed && row && <div className="shrink-0 border-b border-line p-3"><NeedsWhyOf need={rowNeed} of={{ run: runOfRow(row), record: row.record?.id, version: row.record?.version, name: `“${title}”` }} /></div>}
-          {!item && mine.length > 0 && <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">{mine.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</div>}
-          <div className="min-h-0 flex-1"><JoinPane key={sid} sessionId={sid} session={row?.session ?? session} onMenu={onMenu} /></div>
+          {!item && mine.length > 0 && <div className="op-ask gap-2 border-b border-line p-3" data-one={mine.length === 1 ? '' : undefined}>{mine.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</div>}
+          <div className="op-talk"><JoinPane key={sid} sessionId={sid} session={row?.session ?? session} onMenu={onMenu} /></div>
         </>
       )}
       {row && shown === 'details' && (

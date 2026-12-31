@@ -118,7 +118,9 @@ impl Records<'_> {
             });
         }
         shelf(&Facts {
-            asks: planned::waits(t, self.agents) && !(part && t.state == TaskState::Failed),
+            // Only a task of his asks by how it stands, above. What the self loop holds is the loop's to go on with, and what it
+            // asks him is a question of its own (build 318); so is a change to a run's record.
+            asks: false,
             part,
             held: matches!(t.state, TaskState::Blocked | TaskState::Suspended),
             agents: whose == Whose::Agents,
@@ -148,14 +150,9 @@ impl Records<'_> {
             }
         }
         for t in self.all.values().filter(is_project) {
-            let asks = planned::waits(t, self.agents);
-            let mut of = under.remove(t.id.as_str()).unwrap_or_default();
-            of.extend(asks.then_some(Shelf::NeedsYou));
-            let end = ended(t.state).filter(|_| !asks);
-            out.insert(
-                t.id.clone(),
-                theseus_protocol::work::shelf::of_project(end, of),
-            );
+            let of = under.remove(t.id.as_str()).unwrap_or_default();
+            let at = theseus_protocol::work::shelf::of_project(ended(t.state), of);
+            out.insert(t.id.clone(), at);
         }
         out
     }

@@ -87,6 +87,9 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
   surface: verbs, not `work.answer`'s answers. `ExecutionView` and `WorkView` carry `dismissed` (the attention rules
   read it: a dismissed failure is idle, `failed: <reason> · dismissed`, on the push and on `attention_of`) and
   `retry_of`. Both fields are left out of the bytes at their defaults.
+- `work/waiting.rs` (build 318): `answers_on(view)`, what can be pressed where a view is shown. `attention_of` calls nothing
+  `needs_you` that has no answer, and its test goes through every kind. The entries that wait, with their words, are the core's
+  `needs_rows.rs`, the one list and the one number of every page.
 - `list_clear.rs` (issue 139): `list.clear` and `list.unclear` (`ListClearParams` by session or execution, `ListClearResult`
   with its `refused` in words, `ListUnclearResult`), and `ClearMark` (the META record `list.cleared:<execution id>`: `at_ms`, and
   `upto`, the position of the execution's record it covered; not a wire type). `ExecutionView.cleared_at_ms` is set only while the
@@ -211,7 +214,7 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
   `FilesRestoreResult`; `since_node` is a node or `@<WAL position>`), and `NOT_RESTORED`, the words every surface says
   of what a rewind never restores.
 - `ops.rs` (theseus-jid7t.2): the Operations page's verbs: `session.profile`, `task.rehome` and `task.reschedule`'s params and
-  results, and `DataMark` (`open`, `private`, `sensitive`, weakest first), which `SessionInfo.data` and `WorkView.data` carry.
+  results.
 - `task_start.rs` (theseus-7oq0w): `task.start`'s `TaskStartParams` (`brief`, `title`, `home`, `budget_usd`, `profile`, the start time as
   `start_at_ms`, `start_after_ms` or `start_when`, `quotes`, `report_to`), `TaskStartResult` and `ReportTo`. The method is the
   owner's, judged by `Act::Task`.
@@ -260,11 +263,7 @@ Key modules: `names.rs` (the `method` and `notify` tables), `lib.rs` (the `error
 - `ontology.rs` also holds `ontology.undo` and `ontology.kind.add|retire` (theseus-xzxqv), and `judge.rs` `judge.latency`'s params and
   result (the batch's p50 and p95 by day); `TurnSubmitResult.filed` is Jev's `filed:` footer line.
 - `ts.rs`: the TypeScript export.
-- `content.rs` (theseus-9ymz0): `LabelView` (a session's label as `SessionInfo.labels` carries it), `ContentUnlabelParams` and `UnlabelResult`
-  (`content.unlabel`, and the params of `session.unlabelled`) and `LabelRaised` (`session.labelled`). The words are the core's: the flags `injection`,
-  `secret`, `confidential`, `personal`. Since theseus-emqbm also `LabelLink` (a label as a reply's footer shows it: the flag and the
-  address that removes it) and `unlabel_url`, the one place `<base>/session/<session>/unlabel/<flag>` is written; `TurnSubmitResult.labels`
-  carries them, absent from the bytes when empty, so a reply from a session with no labels is byte for byte the reply it was.
+- `content.rs` (theseus-9ymz0): what one item is labelled (`ItemLabelsView`), `content.list` and `content.clear`.
 
 ## The CLI's spellings and the wire (theseus-rwpbg.10)
 

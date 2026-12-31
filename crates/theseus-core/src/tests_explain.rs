@@ -190,7 +190,6 @@ fn gated(core: &Core, sid: &str, tool: &dyn Tool, input: &Value) -> Option<(Stri
     // this input names: `policy.explain` gives the rule as a condition.
     let at = At {
         place: view,
-        labels: &|| None,
         mcp: &|| None,
         glide: None,
         session: Some(sid),

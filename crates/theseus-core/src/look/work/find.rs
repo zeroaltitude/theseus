@@ -89,7 +89,7 @@ fn planned(r: &Reader<'_>, ask: &Ask, got: &TaskListResult, told: &HashSet<Strin
     );
     for t in found.iter().take(FOUND_MAX) {
         let under = t.parent.as_deref().map(|p| format!(" · under {p}"));
-        let title = r.words(&t.origin.session, &t.title, 160);
+        let title = r.words(&t.title, 160);
         let _ = writeln!(
             out,
             "- {} · {} · v{}{} · {title}",
@@ -131,7 +131,7 @@ fn words(r: &Reader<'_>, ask: &Ask, since_ms: Option<u64>, got: &TaskListResult)
             .and_then(|d| d.report_line.as_deref());
         if let Some(line) = report {
             // The report is the words of the task's own session.
-            let _ = writeln!(out, "  report: {}", r.words(&t.task_id, line, 200));
+            let _ = writeln!(out, "  report: {}", r.words(line, 200));
         }
     }
     if more {

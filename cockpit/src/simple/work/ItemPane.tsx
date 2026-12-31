@@ -4,8 +4,8 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowLeft, ArrowUpRight, Check, FileText, MessagesSquare, Square, SquareCheckBig, X } from 'lucide-react'
-import type { ProjectInfo, TaskRecord } from '@protocol'
-import { ago, clock, cn, monthDay, short, usd } from '@/lib/format'
+import type { NeedsReason, ProjectInfo, TaskRecord } from '@protocol'
+import { clock, cn, monthDay, short, usd } from '@/lib/format'
 import { lead, roundsTold, standing } from '@/lib/panel'
 import { KindTile, kindOf } from '@/components/KindTile'
 import { KINDS, type Kind } from '@/lib/kinds'
@@ -17,13 +17,16 @@ import { Links, useMore } from '@/plan/More'
 import { PRIORITY_WORD } from '@/lib/planmore'
 import { FullWidth } from '../frame/Columns'
 import { useReviewed } from './useReviewed'
-import { CHANGE, dayWords, daysTo, isOver, nameOf, overAt, STAND_WORDS, starterFact, toReview, wordOf, type Book, type Entry } from './model'
+import { dayWords, daysTo, isOver, nameOf, overAt, STAND_WORDS, starterFact, toReview, wordOf, type Book, type Entry } from './model'
 import { opsHref } from './ops'
 import type { Panel as PanelOf } from './outline'
+import { AskOf, type Answering } from './Waits'
+import type { Wait } from '@/ops/waits'
 import { Answers, At, cardOf, Empty, Money, More, RoundBars, roundTone, Section, State, toneOf, When } from './parts'
 
 
-export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProject, onClose, onBack, active, missing, records }: {
+export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProject, onClose, onBack, active, missing, records, asks, a, need }: {
+  /** The questions about it that are open, and what answering them needs. */ asks: readonly Wait[]; a: Answering; /** why it waits for him, or why it stands still where it is Theseus's own */ need?: NeedsReason
   records: readonly TaskRecord[]; id: 'item' | 'beside'; e: Entry | undefined; book: Book; projects: readonly ProjectInfo[]; now: number; onPick: (id: string) => void
   /** Open something next to this one; the same as `onPick` where there is no room for two. */
   onBeside: (id: string) => void; onProject: (id: string) => void; onClose?: () => void; onBack?: () => void; active?: boolean; missing?: boolean
@@ -40,6 +43,7 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
         <FullWidth id={id} />
       </>}>
       <article key={e.id} className="wk-open" data-active={active ? '' : undefined}>
+        {asks.length > 0 && <div className="wk-its-asks" data-testid="work-ask">{asks.map((w) => <AskOf key={w.key} w={w} a={a} />)}</div>}
         <header className="wk-open-h" {...kindOf(kind)}>
           <p className="wk-kind"><KindTile kind={kind} size="l" say={false} /><span><b>{KINDS[kind].word}</b>{e.place?.drawer ? <>, {(wordOf(e) ?? STAND_WORDS[e.stand]).toLowerCase()} {onDay(overAt(e).at, now)}, <At place={e.place} of={e.id} /></> : placeWords(crumbs, e)}</span></p>
           <h2>{nameOf(e)}</h2>
@@ -51,11 +55,11 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
             <Money v={e.costUsd} />
           </p>
           <p className="wk-doors">
-            {(e.task || !e.record) && <Link to={opsHref(e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">{e.stand === 'needs' ? 'Answer it on Ops' : 'Open on Ops'} <ArrowUpRight size={13} aria-hidden /></Link>}
+            {(e.task || !e.record) && <Link to={opsHref(e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">Open on Ops <ArrowUpRight size={13} aria-hidden /></Link>}
             {e.task && <Link to={`/session/${e.id}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
             <Reviewed of={toReview(e, book)} />
           </p>
-          {e.record && !e.task && <TaskActs key={e.id} r={e.record} stage={e.stage} projects={projects} records={records} />}
+          {e.record && !e.task && <TaskActs key={e.id} r={e.record} stage={e.stage} projects={projects} records={records} need={need} />}
           {e.record && !e.task && <Order r={e.record} records={records} className="pl-row pl-rest pl-order" />}
         </header>
         <Body e={e} book={book} panel={panel} now={now} onPick={onPick} onBeside={onBeside} />
@@ -71,7 +75,7 @@ function Reviewed({ of }: { of: readonly string[] }) {
   return of.length ? <button type="button" className="brass-button" disabled={busy} onClick={() => mark(of)} title="It leaves every list of what is finished, here, on Ops, on Discord and in the terminal"><Check size={13} aria-hidden /> Reviewed</button> : null
 }
 
-const Back = ({ onBack }: { onBack: () => void }) => <button type="button" className="sf-back" onClick={onBack} aria-label="Back"><ArrowLeft size={15} aria-hidden /></button>
+export const Back = ({ onBack }: { onBack: () => void }) => <button type="button" className="sf-back" onClick={onBack} aria-label="Back"><ArrowLeft size={15} aria-hidden /></button>
 
 /** The day something ended: `today`, `yesterday`, `12 Dec`. */
 const onDay = (at: number, now: number): string => { const d = daysTo(at, now); return d === 0 ? 'today' : d === -1 ? 'yesterday' : `on ${monthDay(at)}` }
@@ -109,7 +113,6 @@ function Crumbs({ of, none, onPick, onProject }: { /** where it is when nothing 
 
 function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book; panel: PanelOf | undefined; now: number; onPick: (id: string) => void; onBeside: (id: string) => void }) {
   const card = cardOf(e)
-  const q = e.view?.question
   const r = e.record
   const after = (r?.deps ?? []).map((d) => book.byRecord.get(d)).filter((d): d is Entry => !!d)
   const inside = r ? [...book.entries, ...(e.kind === 'project' ? book.holders : [])].filter((x) => x.record?.parent === r.id && !(panel && x.task?.panel?.id === panel.id)).sort((a, b) => (a.startedMs ?? 0) - (b.startedMs ?? 0)) : []
@@ -125,19 +128,6 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
           <div className="wk-box" style={{ '--c': toneOf(run.stand) } as React.CSSProperties}>
             {came ? <Answers c={came} large /> : <p className="wk-ask !mb-0">{isOver(run.stand) ? run.line ?? 'Its run ended.' : run.line ?? 'Theseus is on it.'}</p>}
             <p className="wk-quiet !p-0"><button type="button" className="pl-link" onClick={() => onBeside(run.id)}>{isOver(run.stand) ? 'Its last run' : 'Its run'}</button> · <Link to={opsHref(run.id)} className="pl-link">{isOver(run.stand) ? 'on Ops' : 'answer, steer or stop it on Ops'}</Link></p>
-          </div>
-        )}
-        {e.stand === 'needs' && (e.task || e.waits === CHANGE) && (
-          <div className="wk-box" style={{ '--c': 'var(--color-wait)' } as React.CSSProperties}>
-            <p className="wk-ask">{q?.prompt ?? e.line ?? 'It waits for you.'}</p>
-            {q?.detail && <Words text={q.detail} lines={6} />}
-            <p className="wk-quiet !p-0">{q ? `Asked ${ago(q.asked_at_ms, now)}. ` : ''}It is answered on Ops.</p>
-          </div>
-        )}
-        {e.waits && e.stand !== 'needs' && e.task && (
-          <div className="wk-box" style={{ '--c': 'var(--color-wait)' } as React.CSSProperties}>
-            <p className="wk-ask !mb-0">{e.waits[0].toUpperCase() + e.waits.slice(1)}.</p>
-            <p className="wk-quiet !p-0">Ops lists it under what needs you.</p>
           </div>
         )}
         {isOver(e.stand) && (card || e.line) && (
@@ -157,7 +147,10 @@ function Body({ e, book, panel, now, onPick, onBeside }: { e: Entry; book: Book;
             <ul className="wk-checks">{r!.acceptance.map((a, i) => <li key={i}>{e.stand === 'done' ? <SquareCheckBig size={14} aria-hidden style={{ color: 'var(--color-ok)' }} /> : <Square size={14} aria-hidden />}<span>{a}</span></li>)}</ul>
           </Section>
         )}
-        {r?.objective && r.objective.trim() !== e.title.trim() && <Section name="What it is for"><Words text={r.objective} lines={10} /></Section>}
+        {r?.objective && r.objective.trim() !== e.title.trim() && (isLong(r.objective)
+          // What is written for whoever builds it is long, and is asked for.
+          ? <details className="wk-details"><summary>Details</summary><p className="wk-words">{r.objective.trim()}</p></details>
+          : <Section name="What it is for"><Words text={r.objective} lines={10} /></Section>)}
         {more?.notes && <Section name="Notes"><Words text={more.notes} lines={14} /></Section>}
         {r && (more?.links?.length ?? 0) > 0 && <Section name="Links"><Links id={r.id} links={more!.links!} /></Section>}
         {inside.length > 0 && <Section name="Under it" note={String(inside.length)}><More list={inside} first={12} what="more" draw={(x) => <Ref key={x.id} e={x} onPick={onBeside} say={x.line} cost />} /></Section>}
@@ -199,6 +192,9 @@ function Ref({ e, onPick, say, cost }: { e: Entry; onPick: (id: string) => void;
     </button>
   )
 }
+
+/** Instructions, and no description: more than a few lines. */
+const isLong = (t: string): boolean => t.trim().length > 420 || t.trim().split('\n').length > 6
 
 /** Someone's own words, as text, in lines a person can read; a long one starts short. */
 function Words({ text, lines }: { text: string; lines: number }) {

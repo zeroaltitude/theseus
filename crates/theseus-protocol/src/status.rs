@@ -137,6 +137,11 @@ pub struct HealthResult {
     /// (theseus-102).
     #[serde(default)]
     pub disk: DiskStatus,
+    /// The machine Theseus runs on, by its name, with all of its memory and its disks: not the one the page is read on. Absent
+    /// from a daemon before it, and until it has been read once after a start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub machine: Option<MachineStatus>,
     /// Whether this daemon's jobs can write the binary it runs, read when
     /// health is asked (review 2's consideration 3).
     #[serde(default)]
@@ -424,6 +429,56 @@ pub struct DiskStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub error: Option<String>,
+}
+
+/// The machine Theseus runs on, as it says of itself when health is asked. What it will not say is absent.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MachineStatus {
+    /// Its own name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub cores: Option<u32>,
+    /// The load averages over 1, 5 and 15 minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub load: Option<[f64; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub memory_total_bytes: Option<u64>,
+    /// What programs can still use without swapping.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub memory_available_bytes: Option<u64>,
+    /// Its disks, the ones Theseus works on first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disks: Vec<MachineDisk>,
+    /// How many more there are than those.
+    #[serde(default)]
+    pub more_disks: u32,
+}
+
+/// One disk of the machine.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct MachineDisk {
+    /// Where it is mounted.
+    pub point: String,
+    /// Theseus's records are on it (the state dir).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub records: bool,
+    /// Theseus builds on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builds: bool,
+    /// `ok`; `low`; `short` (what is done on it is refused or fails); `unknown` (it did not answer).
+    pub state: String,
+    #[serde(default)]
+    pub free_bytes: u64,
+    #[serde(default)]
+    pub total_bytes: u64,
 }
 
 /// What the web UI refused (theseus-70f): a request whose `Host` is not the
