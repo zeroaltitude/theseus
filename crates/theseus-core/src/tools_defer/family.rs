@@ -77,7 +77,7 @@ pub const FAMILIES: &[(&str, &str)] = &[
     ),
     (
         "sudo",
-        "run one command as root with sudo; each call waits for the owner's own press of Approve",
+        "run one command as root with sudo; the owner is told each one",
     ),
     (
         "code",

@@ -11,7 +11,6 @@ use serde_json::json;
 use super::wait_facts::{Clock, Silence};
 use super::Found;
 use crate::narrative;
-use crate::toolrun::peek::last_line;
 use crate::Core;
 
 /// The longest the job's name and the last line run in the line.
@@ -29,7 +28,10 @@ pub(super) fn post(core: &Core, f: &Found, clock: &Clock, silence: &Silence) {
     // Scrub before `line()` cuts: a secret split by the cut is no longer
     // whole, so the scrub after it would miss its prefix.
     let scrub = |s: &str| core.tools.scrubber.scrub(s).0;
-    let last = silence.path().and_then(last_line).map(|l| scrub(&l));
+    let last = silence.path().and_then(|p| {
+        let lent = core.tools.loaned(&core.store, &f.corr);
+        lent.last_line(p).map(|l| scrub(&l))
+    });
     let line = line(
         &scrub(&f.called()),
         clock.ran_ms(),
@@ -99,6 +101,7 @@ fn cut(s: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::toolrun::peek::last_line;
 
     const TEN_MIN: Duration = Duration::from_secs(600);
 

@@ -89,6 +89,12 @@ impl TurnCtx<'_> {
         }
     }
 
+    /// Whether this turn is shown to be the owner's own doing: his message, or a wake, a report or a
+    /// result that a turn of his caused (`exchange::cause`). A history that cannot be read shows nothing.
+    pub fn owners_doing(&self) -> bool {
+        crate::exchange::cause::owners(self.store, self.session_id, self.turn_id)
+    }
+
     /// Whether another participant's input came after the call `tool_use_id` was made, or opens this
     /// turn (issue 91): what a call the owner approved asks again where it runs. A history that
     /// cannot be read, or a call not in it, counts as one.

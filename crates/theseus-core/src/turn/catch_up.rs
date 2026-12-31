@@ -127,6 +127,7 @@ impl TurnRunner {
                     &crate::wake::fired_text(f),
                 );
                 records.push(n.record()?);
+                records.push(crate::exchange::cause::of_wake(tc.store, &n.id, &f.wake)?);
                 nodes.push(n);
             }
             // Where its reply goes if the session posts nowhere by then,
@@ -211,6 +212,11 @@ impl TurnRunner {
                             .record()?,
                         );
                     }
+                    records.extend(crate::exchange::cause::of_task(
+                        &self.store,
+                        &n.id,
+                        &r.task,
+                    )?);
                     nodes.push(n);
                     reports.push(r);
                 }

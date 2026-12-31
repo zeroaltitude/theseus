@@ -241,20 +241,6 @@ impl ContentItem {
     }
 }
 
-/// The part of the day's judge allowance under which a REPLY is asked, in percent: past it a reply's ask is
-/// recorded `refused` on its item and costs nothing (issue 44). A guideline for the owner to move.
-///
-/// **A soft brake, not a reservation**: it reads what the day has SETTLED, before the batch's cost, and
-/// apart from the reservation, so replies in flight can still pass it, and their spend counts against the
-/// judge's hard cap and the daemon's ceiling as an input's does. Reply judging is on by default; the owner
-/// turns it off with `[content_based_security] judge_replies = false`.
-pub const REPLY_SHARE_PERCENT: u64 = 50;
-
-/// Whether a reply may be asked about with `spent` of the day's `limit` gone ([`REPLY_SHARE_PERCENT`]).
-pub fn reply_may_ask(spent: u64, limit: u64) -> bool {
-    spent < limit * REPLY_SHARE_PERCENT / 100
-}
-
 /// What a session's queue holds.
 #[derive(Default)]
 struct Slot {
@@ -572,11 +558,6 @@ impl JudgeService {
         items: &[ContentItem],
         today: &str,
     ) -> Result<Batch, Unasked> {
-        // A batch of replies (they are drained apart from inputs) is asked only under the reply's share of
-        // the day: over it, nothing is reserved and each reply is recorded `refused`.
-        if self.replies_refused(items, today) {
-            return Err(Unasked::Refused);
-        }
         let scrub = ScrubWith(self.scrubber.clone());
         let names = self.content.names.get().cloned().unwrap_or_default();
         let built = self
@@ -663,13 +644,6 @@ impl JudgeService {
             need,
             beside,
         })
-    }
-
-    /// Whether `items` is a batch of replies past the reply's share of the day ([`reply_may_ask`]).
-    fn replies_refused(&self, items: &[ContentItem], today: &str) -> bool {
-        let replies = items.iter().all(|i| i.kind == ItemKind::Reply);
-        let spent = self.budget.today(&self.store, today).spent_micros;
-        replies && !reply_may_ask(spent, self.budget.limit_micros())
     }
 
     /// The batch's write, one frame: each item's rows and each label raised,
@@ -1467,17 +1441,6 @@ mod tests {
         assert_eq!(urgency_of(&replies, total), Urgency::live(total));
         let inputs = [item("i1", ItemKind::ToolResult)];
         assert_eq!(urgency_of(&inputs, total), Urgency::awaited(total));
-    }
-
-    /// **A reply's share**: a reply is asked while the day's spend is under half its allowance, and not at
-    /// or over it.
-    #[test]
-    fn a_reply_is_asked_under_half_the_day_alone() {
-        assert!(reply_may_ask(0, 1_000_000));
-        assert!(reply_may_ask(499_999, 1_000_000));
-        assert!(!reply_may_ask(500_000, 1_000_000));
-        assert!(!reply_may_ask(900_000, 1_000_000));
-        assert!(!reply_may_ask(0, 0), "no allowance, no reply asked");
     }
 
     /// **A batch that panics does not leave the queue stuck** (theseus-gyjyo.7,

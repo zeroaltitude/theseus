@@ -19,7 +19,7 @@ use theseus_tools::ToolOutput;
 
 use super::{Found, KEY};
 use crate::narrative;
-use crate::toolrun::peek::{peek, Peek};
+use crate::toolrun::peek::Peek;
 use crate::Core;
 
 /// The lines of its output a wait's facts show.
@@ -219,7 +219,9 @@ fn read(
     beat_of: Option<u64>,
 ) -> Facts {
     let peek = silence.path().map_or_else(Peek::default, |p| {
-        peek(p, LAST_LINES, core.tools.output_max_bytes)
+        let rt = &core.tools;
+        rt.loaned(&core.store, &f.corr)
+            .peek(p, LAST_LINES, rt.output_max_bytes)
     });
     let quiet = silence.quiet();
     let quiet_secs = match silence.grew() && quiet < LIVE {

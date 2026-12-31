@@ -3,7 +3,9 @@
 //! its head says FYI), with no button of its own and no met watch, written
 //! to a conversation that folds its steps (`steps = "folded"`, the default),
 //! is one closed line, `-# ℹ️ FYI: Theseus restarted`, said from its kind and
-//! never from its words, with **Show note**. The fold is decided on the
+//! never from its words, with **Show note**. (A notice that stands in a card's
+//! place, a key lent from the vault, brings its own closed line beside its
+//! words: `outbox::CLOSED_KEY`.) The fold is decided on the
 //! write's actual channel, the DM a refused note falls back to included
 //! (`notices.rs`): the notices place never folds, whatever its word and
 //! whatever `announce` says. A note with a button and every other post are
@@ -35,7 +37,7 @@
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
-use theseus_core::outbox::{body_of, kind_of as post_kind};
+use theseus_core::outbox::{body_of, kind_of as post_kind, CLOSED_KEY};
 use theseus_kernel::{Action, ActionState};
 
 use super::{notices, Lane, Outcome, Receipt, SendErr, Write};
@@ -58,9 +60,21 @@ fn what(kind: &str) -> &'static str {
     }
 }
 
-/// A folded note's closed line.
+/// A folded note's closed line, from its kind alone.
 pub(crate) fn line(kind: &str) -> String {
     format!("-# ℹ️ FYI: {}", what(kind))
+}
+
+/// Post `a`'s closed line: the one the core wrote beside a notice that stands in a card's place
+/// (`outbox::CLOSED_KEY`), kept to one line, else its kind's ([`line`]).
+fn line_of(a: &Action) -> String {
+    match body_of(a)[CLOSED_KEY].as_str() {
+        Some(said) if post_kind(a) == "notice" && !said.trim().is_empty() => {
+            let one: Vec<&str> = said.split_whitespace().collect();
+            format!("-# ℹ️ FYI: {}", one.join(" "))
+        }
+        _ => line(post_kind(a)),
+    }
 }
 
 /// The words post `a` was written with, when it is an FYI of an informing
@@ -266,7 +280,7 @@ impl Lane {
         let mut f = w.clone();
         f.channel = channel;
         if folded {
-            f.content = marked(line(post_kind(a)), resent);
+            f.content = marked(line_of(a), resent);
             f.buttons = Buttons::FoldNote(a.correlation_id.clone(), false);
         } else {
             f.content = marked(words.to_string(), resent);
@@ -370,7 +384,7 @@ impl Lane {
             return Err(Told::Cancelled);
         }
         let resent = a.detail.as_ref().is_some_and(|d| d[MARK]["resent"] == true);
-        let content = if n.open { text } else { line(post_kind(&a)) };
+        let content = if n.open { text } else { line_of(&a) };
         let content = marked(content, resent);
         // The vault's values never leave, as at every exit (`write`).
         let content = self.shared.core.exits.text(&content).0.into_owned();

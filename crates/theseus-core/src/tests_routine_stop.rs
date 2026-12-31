@@ -223,6 +223,7 @@ fn the_creation_card_names_the_start_and_the_stop() {
         cfg: cfg.routines,
         floor_ms: 60_000,
         max_ahead_ms: 400 * 86_400_000,
+        stop_times: 1,
     };
     let ctx = theseus_tools::ToolCtx::default();
     let plan = theseus_tools::Tool::plan(

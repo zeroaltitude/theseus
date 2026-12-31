@@ -123,9 +123,10 @@ impl Fact for DayCeilingWarned<'_> {
     }
 }
 
-/// `sweep.stopping`: a background sweep (one of the seven with a day budget
-/// of its own) is going to stop for the day (`stage` "near") or has stopped
-/// (`stage` "stopped"). Written at most once a stage a day a sweep, with the
+/// `sweep.stopping`: a background sweep (one of the five with a day budget
+/// of its own) reached its line or a multiple of it and goes on (`stage`
+/// "over"), is going to stop for the day ("near") or has stopped ("stopped").
+/// Written once a multiple, and once a warning, a day a sweep, with the
 /// owner's post when a DM with the owner is bound.
 pub struct SweepStopping<'a> {
     pub sweep: &'a str,

@@ -811,9 +811,9 @@ agent_processes = ["claude", "codex", "gemini", "aider", "opencode", "openclaw"]
 # "fs.patch" = "notify"
 # the universal shell: the one worth pinning stricter than enforcement
 # "proc.run" = "approve"
-# a command as root: every call asks, whatever this table says, and a line for
-# it loads only as approve
-# "proc.sudo" = "approve"
+# a command as root: it runs and you are told the exact command as it starts;
+# "approve" has every call wait for your own press. "open" does not load
+# "proc.sudo" = "notify"
 # the acting Rex tools (docs/rex.md): with no line, or "approve", every call
 # waits for your own press on a card that shows exactly what is sent. "notify"
 # runs it without a card and tells you at once, where the card would have gone,
@@ -1219,8 +1219,9 @@ keep_by_discord = true
 
 # ---------------------------------------------------------------- sudo
 # proc.sudo runs one command as root, through its own tool and never a shell
-# command: every call waits for your own press of Approve on a card that shows
-# the command, its directory and its time limit, and no setting lowers that.
+# command: it runs and tells you the exact command, its directory and its time
+# limit as it starts, or waits for your own press of Approve where the tool's
+# line in the policy section says approve.
 # Without a password, sudo runs with -n, so only what sudoers lets run without
 # one runs, and its refusal says so. With one, `sudo -v` reads it on its input
 # and the command then runs with `sudo -n` and no input, so the command never
@@ -1374,7 +1375,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # of [profiles] is the operator's choice.
 # synth_profile = "session"               # a pin: "session", or a key of [profiles]. Unset: the dream writes with
 #                                         # Sonnet 5.6 at high effort (the owner's ruling, theseus-xdi65); a set key pins it
-# synth_limit_usd_per_day = 0.50          # what the dream may spend in a local day, the syntheses' rows of the day counted
+# synth_limit_usd_per_day = 0.50          # the dream's line for a local day, the syntheses' rows of the day counted: you are told at it and at each multiple, and it stops at [kernel] spend_limit_hard_multiple times it
 # consolidate_hour = 4                    # the local hour of the nightly run (0 to 23); never within 10 minutes of a start
 # Tiering (step 33): decoded nodes stay in a cache shared across turns, so a
 # turn decodes only what no reader decoded before it; past the bound, the
@@ -1465,7 +1466,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # `theseus persona` shows the week's promises kept and verdicts.
 # [initiative]
 # profile = "haiku"                       # a pin: the profile whose model writes them (a cheap one); unset: Jev chooses (US options only), and the live profile when he cannot
-# day_usd = 0.50                          # what those calls may spend a local day; past it a message goes out as its template (which reads the persona's name and emoji)
+# day_usd = 0.50                          # those calls' line for a local day: you are told at it and at each multiple; past [kernel] spend_limit_hard_multiple times it a message goes out as its template (which reads the persona's name and emoji)
 # morning_hour = 8                        # the local hour from which the day's one morning note may go
 # promise_guard = true                    # a private turn whose reply ends on a promise of undone work with nothing set to do it is held once to back it; still unbacked, a wake is set 15 minutes out; false only counts it
 
@@ -1503,7 +1504,9 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # 08:00`, `every 30m`, `monthly 09:00`, or cron such as `0 8 * * 1-5`, in the
 # daemon's zone) and a brief, and every run is a fresh task whose context starts
 # empty. Each run carves its budget from the routine's month, which resets on
-# the 1st of the local month; a spent month skips its runs and says so once.
+# the 1st of the local month. You are told when the month is spent and at each
+# multiple of it, and its runs go on; at [kernel] spend_limit_hard_multiple
+# times it (with spend_limit_mode = "ask": at the month) they are skipped, said once.
 # `theseus routine add "weekdays 08:00" "Summarize ..." --budget 0.50 --to dm`.
 # A routine's runs use the tools in its grant (`--grant gmail.search,web.fetch`)
 # without asking; any other call asks, and a
@@ -1536,7 +1539,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # [route_bench]
 # whole_loops = 24                        # a whole-turn replay (`theseus model replay --whole`) makes at most this many model calls
 # whole_seconds = 300                     # ... runs at most this long
-# whole_usd = 0.5                         # ... spends at most this much on the model
+# whole_usd = 0.5                         # ... its line: you are told at it and at each multiple, and it stops at [kernel] spend_limit_hard_multiple times it
 # whole_tree_mb = 256                     # ... copies at most this much of the turn's directory to scratch
 
 # ---------------------------------------------------------------- notify
@@ -1631,7 +1634,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # repeats a line of that file, or one already answered, is not asked again.
 # [card]
 # profile = "haiku"                       # a pin: the profile that states the clusters; unset: Jev chooses (US options only)
-# day_usd = 2.0                           # the job's spend a local day; 0 turns it off
+# day_usd = 2.0                           # the job's line for a local day: you are told at it and at each multiple, and it stops at [kernel] spend_limit_hard_multiple times it; 0 turns it off
 # max_open = 30                           # the most proposals waiting at once
 # ask_days = 14                           # an unanswered proposal becomes "Not this" after this long
 # every_days = 7                          # the nightly run at most this often; 0: only `theseus card propose`
@@ -1657,7 +1660,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # request = "batch"                       # "own": onto.v2 in a request of its own, never waited on (if the batch slows)
 # recall_boost = 0.25                    # a note from a session sharing a category with this one gains up to this in recall's rank (0 off)
 # sweep = true                            # nightly: a machine's membership unconfirmed for 30 days decays, and a duplicate category a machine wrote merges into its twin (each undoable; no model, no spend); false is the rollback
-# sweep_usd_per_day = 1.0                 # the sweep's model calls a local day (theseus-nzzz4): Jev judges two categories that look alike (same_thing.v1: merged at 0.85), a category of 12 sessions or more (two_things.v1: split in two at 0.85), a category whose name has gone stale (name_it.v1: renamed to a name mined from its sessions at 0.85), and names the `other` answers mined (same_kind.v1: joined into one kind; name_it.v1: the minted kind's name); a call that would pass what is left of the day's cap is not begun; 0 turns the model's part off and the deterministic sweep still runs
+# sweep_usd_per_day = 1.0                 # the sweep's model calls a local day (theseus-nzzz4): Jev judges two categories that look alike (same_thing.v1: merged at 0.85), a category of 12 sessions or more (two_things.v1: split in two at 0.85), a category whose name has gone stale (name_it.v1: renamed to a name mined from its sessions at 0.85), and names the `other` answers mined (same_kind.v1: joined into one kind; name_it.v1: the minted kind's name); you are told at the line and at each multiple, and a call that would pass [kernel] spend_limit_hard_multiple times it is not begun; 0 turns the model's part off and the deterministic sweep still runs
 # dream_guidance = true                   # nightly: a machine's category that 5 private sessions hold and that has no guidance gets its first, under [memory] synth_limit_usd_per_day; false is the rollback
 
 # ---------------------------------------------------------------- import
@@ -1731,7 +1734,8 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # pipeline_builds = 1                     # self builds at once: the pipeline starts another only while fewer
 #                                         # build and fewer self trees are open
 # min_free_gb = 40                        # free GB the build trees' filesystem keeps, or no build starts
-# [self.budget]                           # one spend account for all self-improvement (the owner's to raise)
+# [self.budget]                           # one spend account for all self-improvement (the owner's to raise): you are told at
+#                                         # each line and each multiple of it, and it stops at [kernel] spend_limit_hard_multiple times it
 # branch_usd = 10.0                       # one self branch, all its loops together
 # day_usd = 30.0                          # all self-improvement, per local day
 # [self.mint]                             # the pattern miner (nightly, no model): recurring tool-call work found in the ledger and the bench
@@ -1743,7 +1747,7 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # min_days = 2                            # ... on this many days, in one repository
 # per_night = 1                           # read by the mint step: motifs started a night
 # max_live = 10                           # read by the deploy step: minted tools live at once
-# usd = 2.0                               # read by the mint step: dollars one motif may spend, on the self budget
+# usd = 2.0                               # the line of one motif, on the self budget: you are told at it and at each multiple, and it stops at [kernel] spend_limit_hard_multiple times it
 # replay_turns = 5                        # read by the mint step: check-half turns replayed with a model
 # retire_after_days = 30                  # read by the retire step: days unused before a minted tool retires
 # hint = true                             # a self-made tool's one line where its steps are done by hand (issue 123)
@@ -1865,13 +1869,13 @@ output_mb = 64                          # the largest file an L1 job may write; 
 [judge]
 # enabled = false                       # only for a scratch Theseus (`theseusd --scratch`), to keep it off Jev: any other then answers nothing
 key_secret = "jev_api_key"              # the [secrets] entry holding the Jev key, read after serving
-limit_usd_per_day = 1.0                 # the judge's budget for a day; past ten times it nothing more is asked until midnight, and you are told at each multiple
+limit_usd_per_day = 1.0                 # the judge's line for a day: you are told at it and at each multiple; past [kernel] spend_limit_hard_multiple times it nothing more is asked until midnight; 0 asks nothing
 max_in_flight = 8                       # Jev calls at once; one nobody waits for is skipped and counted when none is free
 connect_secs = 2                        # reaching Jev at all
 total_secs = 5                          # a whole call, connect included
 learning_hour = 3                       # the local hour of the nightly learning report (labels, calibration, holdouts); a missed night runs 10 minutes after the next start
-replay_limit_usd = 0.5                  # what one `theseus judge replay` (or backfill) may spend; a run whose estimate passes it is refused
-audit_limit_usd = 5.0                   # what one `theseus judge audit` may spend on its model; the run stops before it would pass it
+replay_limit_usd = 0.5                  # the line of one `theseus judge replay` (or backfill): you are told when its estimate passes it; past [kernel] spend_limit_hard_multiple times it the run is refused
+audit_limit_usd = 5.0                   # the line of one `theseus judge audit`: you are told at it and at each multiple; the run stops before it would pass [kernel] spend_limit_hard_multiple times it
 holdout_days = 14                       # the holdout's days before the report's midnight; the learning loop's split from 200 labeled in it
 stop_nudge = true                       # a private turn whose last message says more work follows (loop.v3, live) goes on once more; false turns off this one note; `theseus nudge off` for one session
 reversibility = true                    # a tool call that would lose something is held (undo.v4, live) and the model re-plans it; one no reshaping could save waits for you, and its card says where the call goes; false: not asked
@@ -1903,7 +1907,7 @@ reversibility = true                    # a tool call that would lose something 
 [judge.learn]
 enabled = true                          # on with the judge; false proposes nothing
 # writer_profile = "opus"               # a pin: the [profiles] key that writes the next version's text; unset: Jev chooses (US options only)
-writer_limit_usd_per_day = 2.0          # what the writer may spend in a local day; a proposal past it is skipped and reported
+writer_limit_usd_per_day = 2.0          # the writer's line for a local day: you are told at it and at each multiple; past [kernel] spend_limit_hard_multiple times it a proposal is skipped and reported
 min_errors = 10                         # new train errors a version needs before it is rewritten
 min_holdout = 5                         # labeled holdout judgments it needs too: nothing moves on no held-out evidence
 max_errors = 40                         # the most the writer reads, newest first
@@ -2011,8 +2015,7 @@ min_loops_between = 4                   # at most one verdict per this many loop
 # judge_replies = true                  # Theseus's own replies are asked the same four questions,
 #                                       # each kept on its own item (never on the session). A
 #                                       # reply's ask is paid from the same judge day as an input's,
-#                                       # and replies stop at half the day's settled judge spend
-#                                       # (inputs keep the rest); false turns reply labels off
+#                                       # and stops where that day does; false turns reply labels off
 
 # ---------------------------------------------------------------- mcp
 # MCP servers (M7 36b): only a server named here is started or reached, and

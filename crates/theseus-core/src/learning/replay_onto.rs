@@ -28,10 +28,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use anyhow::{bail, Context as _};
+use anyhow::Context as _;
 use serde_json::json;
 use theseus_judge::builders::{OntoInput, ONTO_KINDS};
-use theseus_judge::price::{micros_to_usd, usd_to_micros};
+use theseus_judge::price::micros_to_usd;
 use theseus_judge::replay::{
     onto_asks, onto_markdown, onto_report, onto_scored, KindScore, LabelledCase, OntoReplay,
 };
@@ -125,24 +125,10 @@ impl Core {
         let asks = onto_asks(&pack, &cases, &json!({"purpose": "replay", "run": id}))
             .map_err(anyhow::Error::msg)?;
         let built = self.runner.judge.jev()?;
-        let mut caller = Caller::new(rt, built, usd_to_micros(self.cfg.judge.replay_limit_usd))
-            .with_ceiling(&self.runner);
+        let mut caller = Caller::new(rt, built, &id).with_ceiling(&self.runner);
         let estimate = caller.estimate(asks.iter().map(|a| &a.ask));
-        if estimate > caller.limit {
-            self.outbox.notify_estimate_refused(
-                "replay",
-                micros_to_usd(caller.limit),
-                micros_to_usd(estimate),
-            );
-            bail!(
-                "the replay of {} over {} sessions would reserve {}, past [judge] \
-                 replay_limit_usd ({}); nothing was sent",
-                pack.name(),
-                cases.len(),
-                crate::narrative::dollars(estimate),
-                crate::narrative::dollars(caller.limit)
-            );
-        }
+        let what = format!("replay of {} over {} sessions", pack.name(), cases.len());
+        self.replay_fits("replay", &what, &caller, estimate)?;
         let mut left_out = left_out;
         let mut judgments: Vec<Judgment> = Vec::new();
         for a in &asks {
@@ -184,7 +170,7 @@ impl Core {
                 .count() as u32,
             left_out,
             estimate_usd: micros_to_usd(estimate),
-            limit_usd: micros_to_usd(caller.limit),
+            limit_usd: micros_to_usd(caller.line),
             cost_usd: micros_to_usd(caller.spent),
             onto: Some(onto_result(&report, unreadable, undo)),
             ..JudgeReplayResult::default()
@@ -325,8 +311,8 @@ impl Core {
         let mut rec = fact::row(&f, None, None)?;
         rec.key = Some(r.id.clone());
         records.push(rec.scoped(&sc));
-        self.store
-            .append(&records)
+        self.runner
+            .day_booked(&r.id, records)
             .context("writing the replay's rows")?;
         self.rec(None).announce(&f);
         Ok(())

@@ -185,7 +185,8 @@ pub fn set(
         tc.outbox.target(tc.session_id),
         Some(google.unwrap_or(&GoogleConfig::default())),
     )?;
-    let set = match tc.kernel.set_wake_as(tc.guard, correlation_id, built.new) {
+    let made = crate::exchange::cause::Cause::Call(correlation_id.into());
+    let set = match crate::exchange::cause::set_wake(tc, correlation_id, built.new, made) {
         Ok(s) => s,
         Err(e) => {
             return Err(match e.downcast_ref::<KernelError>() {

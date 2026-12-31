@@ -1228,3 +1228,37 @@ async fn a_message_is_worked_through_once() {
     assert_eq!(told(&r).len(), 1);
     assert_eq!(told(&r)[0].id, c.id);
 }
+
+/// At the day's stop his messages are not read for tasks, and he is told so once; before it, past the line, they are.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_days_stop_of_the_reading_is_told_once() {
+    let _clock = crate::test_support::pin_mid_period();
+    let jev = jev();
+    let r = mentions(&jev, milk(), false);
+    let line = r.core.cfg.tasks.notes_usd_per_day;
+    let spent = |usd: f64| {
+        let data = json!({"cost_usd": usd});
+        let kind = theseus_protocol::LedgerKind::TodoNoted;
+        let row = crate::ledger::LedgerRow::new(kind, None, None, data);
+        r.core.store.append_ledger(&row).unwrap();
+    };
+    let said = |w: &str| {
+        let posts = r.core.outbox.open_for(crate::outbox::OPERATOR_TARGET);
+        let texts = posts
+            .iter()
+            .map(|a| crate::outbox::body_of(a)["text"].to_string());
+        texts
+            .filter(|t| t.contains("reading of your messages for tasks") && t.contains(w))
+            .count()
+    };
+    spent(line * 1.5);
+    let s = parent_session(&r.core);
+    he_says(&r, &s, "I need to buy milk").await;
+    until(&r, "he is told of the line", || said("and goes on") == 1).await;
+    assert_eq!(said("has stopped"), 0);
+    spent(r.core.runner.day_stop_usd(line));
+    for _ in 0..2 {
+        he_says(&r, &s, "I need to buy milk").await;
+    }
+    until(&r, "he is told of the stop", || said("has stopped") == 1).await;
+}

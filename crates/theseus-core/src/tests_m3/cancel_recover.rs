@@ -188,6 +188,7 @@ async fn a_job_a_stop_reached_before_its_pid_ends_verified_by_its_launchs_stop()
     let (held, mut there, go) = Held::new();
     let launcher = Arc::new(HeldLaunch {
         held,
+        deaf: false,
         started: Default::default(),
     });
     let l = launcher.clone();

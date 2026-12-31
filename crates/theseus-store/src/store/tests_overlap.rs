@@ -105,3 +105,51 @@ fn a_later_frames_sync_covers_the_frame_answered_before_it() {
     assert_eq!(s.last_position(), 2, "both frames came back");
     assert!(s.latest_by_key(kinds::META, "plan").unwrap().is_some());
 }
+
+/// The barrier for one frame: it comes back once the frame's own sync has, not before, and syncs
+/// nothing itself.
+#[test]
+fn durable_waits_for_the_frames_own_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Arc::new(open(dir.path()));
+    let (release, hold) = mpsc::channel::<()>();
+    *s.inner.sync_hold.lock().unwrap() = Some(hold);
+    let at = s.append(&[rec("handed")]).unwrap()[0];
+    let (said, heard) = mpsc::channel();
+    let waiting = {
+        let s = s.clone();
+        std::thread::spawn(move || {
+            let r = s.durable(at).map(|()| s.inner.wal.synced());
+            said.send(r).unwrap();
+        })
+    };
+    assert!(
+        heard
+            .recv_timeout(std::time::Duration::from_millis(300))
+            .is_err(),
+        "the sync is held, and the barrier with it"
+    );
+    drop(release);
+    assert_eq!(heard.recv().unwrap().unwrap(), at);
+    waiting.join().unwrap();
+    assert_eq!(
+        s.stats().unwrap().syncs,
+        1,
+        "the frame's sync is the only one"
+    );
+    s.durable(at).unwrap();
+    assert!(s.durable(at + 1).is_err(), "nothing is there yet");
+}
+
+/// A frame that was answered and whose sync then failed: the barrier says so.
+#[test]
+fn durable_fails_when_the_frames_sync_did() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    s.append(&[rec("before")]).unwrap();
+    writer_idle(&s);
+    s.inner.wal.fail_next_sync();
+    let at = s.append(&[rec("handed")]).unwrap()[0];
+    let why = s.durable(at).unwrap_err().to_string();
+    assert!(why.contains("a sync failed"), "{why}");
+}

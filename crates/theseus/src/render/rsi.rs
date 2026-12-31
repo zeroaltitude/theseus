@@ -91,11 +91,7 @@ pub fn budget_lines(b: &SelfBudgetView) -> Vec<String> {
         } else {
             String::new()
         };
-        let stopped = if br.stopped {
-            " (stopped at its line)"
-        } else {
-            ""
-        };
+        let stopped = if br.stopped { " (stopped)" } else { "" };
         out.push(format!(
             "  {}: {} of {}{open}{stopped}",
             br.branch,
@@ -179,7 +175,7 @@ mod tests {
             out,
             [
                 "Budget 2026-10-14: $12.50 of $30.00 spent or reserved today; a branch's line is $10.00.",
-                "  tsk_a: $10.00 of $10.00 (stopped at its line)",
+                "  tsk_a: $10.00 of $10.00 (stopped)",
             ]
         );
     }

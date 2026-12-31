@@ -206,7 +206,10 @@ impl ModelWriter {
         };
         let reserved = match purse.reserve(micros_to_usd(need)) {
             Ok(id) => id,
-            Err(why) => return Written::not(why),
+            Err(why) => {
+                self.told_of_the_day(Some(need));
+                return Written::not(why);
+            }
         };
         let hold = match runner.day_hold(need, "ladder") {
             Ok(h) => h,
@@ -223,6 +226,7 @@ impl ModelWriter {
             .map_or(need, |r| runner.priced(r, &target.model, need, started_ms));
         hold.settle(cost);
         purse.settle(&reserved, micros_to_usd(cost));
+        self.told_of_the_day(None);
         let mut out = Written {
             model: target.model.clone(),
             cost_usd: micros_to_usd(cost),
@@ -239,6 +243,41 @@ impl ModelWriter {
             Err(e) => out.failed = Some(format!("the call failed: {e:#}")),
         }
         out
+    }
+}
+
+impl ModelWriter {
+    /// The owner hears where the day of the summaries stands: after a paid
+    /// call, the line and each multiple of it; when a call of worst case
+    /// `refused` was not made and the day's stop is why (not the run's own
+    /// allowance), that they stopped.
+    fn told_of_the_day(&self, refused: Option<theseus_kernel::Micros>) {
+        let runner = &self.0.runner;
+        let Ok(day) = self.0.store.get_meta::<super::Day>(super::DAY_KEY) else {
+            return;
+        };
+        let day = day.unwrap_or_default().on(&crate::rule_notice::today());
+        let line = theseus_kernel::usd_to_micros(super::DAY_USD);
+        let of = |spent| crate::rule_notice::Over {
+            what: "Today's summaries of your conversations",
+            scope: &day.day,
+            key: "ladder DAY_USD",
+            line,
+            spent,
+            stop: runner.day_stop(line),
+        };
+        match refused {
+            None => {
+                let spent = theseus_kernel::usd_to_micros(day.spent_usd);
+                runner.outbox.notify_over(of(spent));
+            }
+            Some(need) => {
+                let o = of(theseus_kernel::usd_to_micros(day.used()));
+                if o.spent.saturating_add(need) > o.stop {
+                    runner.outbox.notify_line_stopped(o, need);
+                }
+            }
+        }
     }
 }
 

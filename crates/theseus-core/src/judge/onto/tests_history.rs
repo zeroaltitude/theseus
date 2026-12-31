@@ -787,12 +787,11 @@ async fn a_recorded_answer_is_not_touched_after_a_rollback_or_a_stop() {
 
 /// The day's budget as `judge/spend.rs` has it, for this job's
 /// calls: the line is `[judge] limit_usd_per_day`, a call past it is still made and the owner told (`judge.over_line`), and the
-/// stop is ten times the line (`HARD_MULTIPLE`). Half of one call's
-/// worst case puts the call past the line and under the stop: it is made,
-/// with the warning. An eleventh of it puts the stop under the call: none
-/// is made.
+/// stop is `[kernel] spend_limit_hard_multiple` times the line (0: none). A
+/// line the call's worst case passes under the stop: it is made, with the
+/// warning. A stop under the call: none is made.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_days_line_warns_and_ten_times_it_stops() {
+async fn the_days_line_warns_and_the_configured_multiple_of_it_stops() {
     let worst = {
         let jev = FakeJev::start().unwrap();
         let r = rig(jev);
@@ -806,10 +805,20 @@ async fn the_days_line_warns_and_ten_times_it_stops() {
             .worst_usd
     };
     assert!(worst > 0.0);
-    for (case, limit_usd, asked) in [("warning", worst / 2.0, 1), ("stop", worst / 11.0, 0)] {
+    for (times, case, part, asked) in [
+        (10, "warning", 2.0, 1),
+        (10, "stop", 11.0, 0),
+        (5, "warning", 2.0, 1),
+        (5, "stop", 6.0, 0),
+        (1, "stop", 2.0, 0),
+        (0, "warning", 11.0, 1),
+    ] {
         let jev = FakeJev::start().unwrap();
         jev.script_onto("topic", "c1", 0.9);
-        let r = rig_with(jev, Vec::new(), |c| c.judge.limit_usd_per_day = limit_usd);
+        let r = rig_with(jev, Vec::new(), |c| {
+            c.judge.limit_usd_per_day = worst / part;
+            c.kernel.spend_limit_hard_multiple = times;
+        });
         ledger_topic(&r.core);
         let sid = bound(&r.core);
         said(&r.core, &sid, "turn_old", SAID, 5_000);
@@ -817,7 +826,7 @@ async fn the_days_line_warns_and_ten_times_it_stops() {
         assert_eq!(
             (out.asked, r.jev.seen().len()),
             (asked, asked as usize),
-            "{case}: {out:?}"
+            "{times} {case}: {out:?}"
         );
         let over = of_kind(&r.core, LedgerKind::JudgeOverLine);
         match case {

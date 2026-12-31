@@ -59,6 +59,24 @@ pub(crate) fn rig_built(
     tweak: impl FnOnce(&mut Config),
     parts: impl FnOnce(&mut crate::rpc::Parts),
 ) -> Rig {
+    rig_made(FakeProvider::default(), mode, tweak, parts)
+}
+
+/// The same, answered by `model`.
+pub(crate) fn rig_on(
+    model: FakeProvider,
+    mode: MemoryMode,
+    tweak: impl FnOnce(&mut Config),
+) -> Rig {
+    rig_made(model, mode, tweak, |_| {})
+}
+
+fn rig_made(
+    model: FakeProvider,
+    mode: MemoryMode,
+    tweak: impl FnOnce(&mut Config),
+    parts: impl FnOnce(&mut crate::rpc::Parts),
+) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = Config::example();
     cfg.server.state_dir = dir.path().to_string_lossy().into_owned();
@@ -67,7 +85,7 @@ pub(crate) fn rig_built(
     cfg.memory.mode = mode;
     tweak(&mut cfg);
     let store = Store::open(&dir.path().join("store")).unwrap();
-    let model = Arc::new(FakeProvider::default());
+    let model = Arc::new(model);
     let mut p = crate::rpc::Parts::for_tests(cfg, model.clone(), store);
     parts(&mut p);
     let core = Core::build(p).unwrap();

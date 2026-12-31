@@ -8,11 +8,19 @@
 //!   (a line in `/bin/bash -c`), `cwd`, `timeout_secs` and `background`, and
 //!   the same jobs (`job_read`, `job_wait`, `job_stop`, a run past its limit
 //!   going on in the background). No `env`, `steps` or `sandbox`.
-//! - **Every call asks** ([`asks`]): the gate's order ends with it, and the
-//!   gate applies it once more to what the order and `undo.v1` returned, so no
-//!   posture, grant, mode, routine, tightening, allow list or judgment lowers
-//!   it. Nothing offers a second yes (a grant, a mode), and one press binds
-//!   one action, which is one call.
+//! - **It runs and tells the owner** (the owner, 2026-12-30: "theseus is in a
+//!   trusted environment with a savvy operator"; `docs/design/sudo.md`). With
+//!   no line of its own the tool takes `[policy] enforcement`, never quieter
+//!   than `notify` (`ToolPolicy::posture`), and he gets the exact command
+//!   before it starts, or it does not start ([`told`]). `undo.v1` holds or
+//!   raises a call as it does `proc.run`'s (`toolrun/reversible.rs`).
+//! - **It asks where his settings say so** ([`asks`]): with the posture
+//!   `approve`, every call waits for his own press. The gate's order ends with
+//!   it, and the gate applies it once more to what the order and `undo.v1`
+//!   returned, so no grant, mode, routine or judgment lowers it. Nothing
+//!   offers a second yes, and one press binds one action, which is one call.
+//! - **It asks where a turn is not shown to be his doing** ([`unowned`]): a wake's, a report's or a
+//!   job's turn has the authority of whoever caused it (`exchange::cause`), not of whoever wrote last.
 //! - **Only the owner, in his own private turn** ([`refusal`]): the settings'
 //!   wall (a private place, a guild channel he bound private included; his
 //!   own turn there, never a bot's or a guest's, issue 76; not a task, a
@@ -39,7 +47,8 @@
 //!   input, the spool, a row or a result: the scrubber knows it as a
 //!   `[secrets]` value, and a sudo job's output is scrubbed of it besides
 //!   ([`Board::scrubbed`]), should the command print it from anywhere else.
-//! - **The record**: `action.confirm_answered` (who pressed), `tool.job_started`
+//! - **The record**: `tool.notified` (what he was told) or
+//!   `action.confirm_answered` (who pressed), `tool.job_started`
 //!   (the argv as run, sudo's flags included) and `action.succeeded` or
 //!   `action.failed` (its exit code and how long it took), under one
 //!   correlation id. Jev's gate judges it as it judges every call that acts.
@@ -56,9 +65,10 @@ use zeroize::Zeroizing;
 
 use crate::policy::{Decision, Posture};
 use crate::secrets::{SecretBoard, Waited};
-use crate::toolrun::TurnCtx;
+use crate::toolrun::{ToolRuntime, TurnCtx};
 
 pub mod program;
+pub(crate) mod told;
 
 #[cfg(test)]
 mod tests;
@@ -116,10 +126,16 @@ pub const BY_PRESS: &str = "a command run as root is allowed by the owner's own 
 pub const AT_L1: &str =
     "proc.sudo runs outside the sandbox only, and this call was bound for it; nothing ran";
 
-/// Why a call waits, in the reason's parenthesis: what every card of this tool
-/// says it asks for.
+/// Why a call waits where the owner's settings say `approve`, in the reason's
+/// parenthesis.
 pub const ASKS: &str =
-    "sudo runs it as root: every call waits for the owner's own press, and no setting lowers that";
+    "sudo runs it as root, and the owner's settings have every such call wait for his own press";
+
+/// Why a call waits in a turn that is not shown to be the owner's own doing, in the reason's
+/// parenthesis.
+pub const UNOWNED: &str = "sudo runs it as root, and nothing shows that the owner's own message led \
+     to this turn (a wake, a report or a job set it off that came from someone else, or whose origin \
+     was not kept), so it waits for his own press";
 
 /// `proc.sudo`'s input.
 #[derive(Deserialize)]
@@ -157,9 +173,18 @@ impl Args {
     /// The command as the owner reads it: the line, or the argv quoted as a
     /// shell would need it.
     fn shown(&self) -> String {
+        self.shown_as(str::to_string)
+    }
+
+    /// [`Self::shown`] with each word through `mask` before it is quoted: a value that quoting has
+    /// changed is one the scrubber no longer knows.
+    fn shown_as(&self, mask: impl Fn(&str) -> String) -> String {
         match (&self.command, &self.argv) {
-            (Some(c), _) => c.clone(),
-            (None, Some(a)) => a.iter().map(|w| quoted(w)).collect::<Vec<_>>().join(" "),
+            (Some(c), _) => mask(c),
+            (None, Some(a)) => {
+                let words: Vec<String> = a.iter().map(|w| quoted(&mask(w))).collect();
+                words.join(" ")
+            }
             (None, None) => String::new(),
         }
     }
@@ -201,7 +226,7 @@ impl Tool for Sudo {
         TOOL
     }
     fn description(&self) -> &'static str {
-        "Run one command as root with sudo, outside the shell sandbox: installing a package, a system service, a file root owns. Every call waits for the owner's own press of Approve on a card that shows the exact command, its directory and its time limit; one press runs one call, and no setting lowers that. Only in the owner's own private conversation. `argv` runs one program as root with no shell; `command` runs a line in bash as root. Never for what proc_run can do as the owner. Its jobs are proc_run's: a run past its time limit goes on in the background (job_read, job_wait, job_stop), and `background` starts one so at once. With no sudo password configured, sudo runs with -n, so only what sudoers allows without a password runs."
+        "Run one command as root with sudo, outside the shell sandbox: installing a package, a system service, a file root owns. It runs without waiting, and the owner is told the exact command, its directory and its time limit as it starts, unless his settings have it wait for his press of Approve, or a wake, report or job that was not his doing set the turn off. A command that would lose something for good is held, as proc_run's is. Only in the owner's own private conversation. `argv` runs one program as root with no shell; `command` runs a line in bash as root. Never for what proc_run can do as the owner. Its jobs are proc_run's: a run past its time limit goes on in the background (job_read, job_wait, job_stop), and `background` starts one so at once. With no sudo password configured, sudo runs with -n, so only what sudoers allows without a password runs."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -278,17 +303,43 @@ impl Tool for Sudo {
     }
 }
 
-/// The decision for a call of `tool`: for `proc.sudo`, `approve` whatever
-/// came before, with its own reason; any other call's, as it was. The gate's
-/// order ends with it, and the gate applies it again to what the order and
-/// `undo.v1` returned, so every path to a decision ends here.
-pub fn asks(tool: &str, d: Decision, summary: &str) -> Decision {
-    if tool != TOOL {
-        return d;
+impl ToolRuntime {
+    /// [`asks`] where the owner's settings have the tool wait: its own line, a
+    /// "should have asked" tightening, or `[policy] enforcement`. Else the
+    /// decision as it came: `notify`, or what the floor or `undo.v1` made of it.
+    /// The gate's order ends with it, and the gate applies it again to what the
+    /// order and `undo.v1` returned, so no layer lowers his `approve`.
+    pub(crate) fn sudo_asks(&self, tool: &str, d: Decision, summary: &str) -> Decision {
+        match tool == TOOL && self.posture_now(TOOL).posture == Posture::Approve {
+            true => asks(tool, d, summary),
+            false => d,
+        }
     }
+}
+
+/// The decision for a call of `tool`: for `proc.sudo`, `approve` whatever
+/// came before, with its own reason; any other call's, as it was.
+pub fn asks(tool: &str, d: Decision, summary: &str) -> Decision {
+    match tool == TOOL {
+        true => waits(d, summary, ASKS),
+        false => d,
+    }
+}
+
+/// `d`, but for a `proc.sudo` call that would run unasked in a turn not shown to be the owner's own
+/// doing ([`TurnCtx::owners_doing`]): that one waits for his press. [`refusal`] has let the turn
+/// through on who wrote last, which is not who set off a wake or a report.
+pub(crate) fn unowned(tc: &TurnCtx<'_>, tool: &str, d: Decision, summary: &str) -> Decision {
+    match tool == TOOL && d.posture != Posture::Approve && !tc.owners_doing() {
+        true => waits(d, summary, UNOWNED),
+        false => d,
+    }
+}
+
+fn waits(d: Decision, summary: &str, why: &str) -> Decision {
     Decision {
         posture: Posture::Approve,
-        reason: format!("{summary}: {TOOL} — approve ({ASKS})"),
+        reason: format!("{summary}: {TOOL} — approve ({why})"),
         notify: None,
         floor: false,
         granted: None,
@@ -540,6 +591,12 @@ pub fn shown(input: &Value) -> String {
     parse::<Args>(input).map(|a| a.shown()).unwrap_or_default()
 }
 
+/// [`shown`] with every known secret masked; none for input that does not parse.
+fn shown_masked(input: &Value, scrubber: &crate::scrub::Scrubber) -> Option<String> {
+    let a: Args = parse(input).ok()?;
+    Some(a.shown_as(|w| scrubber.scrub(w).0))
+}
+
 /// The card's preview of a call of this tool: the command, its directory and
 /// its time limit.
 pub fn preview(input: &Value, ctx: &ToolCtx) -> Option<theseus_protocol::ConfirmPreview> {
@@ -548,13 +605,9 @@ pub fn preview(input: &Value, ctx: &ToolCtx) -> Option<theseus_protocol::Confirm
         .cwd
         .as_deref()
         .map_or_else(|| ctx.cwd.clone(), |d| ctx.resolve(d));
+    let (command, dir, secs) = (a.shown(), dir.display(), a.timeout(ctx));
     Some(theseus_protocol::ConfirmPreview {
         kind: theseus_protocol::ConfirmPreview::COMMAND.into(),
-        body: format!(
-            "sudo {}\nin {}, as root, with a time limit of {} s",
-            a.shown(),
-            dir.display(),
-            a.timeout(ctx)
-        ),
+        body: format!("sudo {command}\nin {dir}, as root, with a time limit of {secs} s"),
     })
 }
