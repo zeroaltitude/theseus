@@ -715,10 +715,11 @@ fn a_failed_after_read_still_says_what_was_cleared_and_what_failed() {
 }
 
 /// N6: the predicate against what the real paths write, not what we believe they write. A `task.start
-/// --profile` (deferred, so it sleeps), a `task.start` with no profile and a model's `task.create` (its child
-/// held at the gate, so it runs) are made by their own code; `pins` must find exactly the first and the last,
-/// each under its own kind, and `unpin --all` must clear only the first. If `task.start` ever wrote a mark
-/// for a profile, or stopped writing `last_target`, or `task.create` began writing the mark, this goes red.
+/// --profile` (deferred, so it sleeps), a `task.start` with no profile and a model's two `task.create`s, one on a
+/// named profile and one on none (each child held at the gate, so it runs), are made by their own code; `pins` must
+/// find exactly the two on a profile, each under its own kind, and `unpin --all` must clear only the owner's. If
+/// either path ever wrote a mark for a profile, or wrote none for a task with no model named, or stopped writing
+/// `last_target`, this goes red.
 #[tokio::test]
 async fn the_read_matches_what_task_start_and_task_create_really_write() {
     use crate::provider::Scripted;
@@ -737,11 +738,18 @@ async fn the_read_matches_what_task_start_and_task_create_really_write() {
             match last_user(req).as_str() {
                 l if l.starts_with("START") => Scripted::tools(
                     "Starting it.",
-                    &[(
-                        "t_task",
-                        "task_create",
-                        json!({"brief": "CHILD: count", "arrangement": arranged()}),
-                    )],
+                    &[
+                        (
+                            "t_fixed",
+                            "task_create",
+                            json!({"brief": "CHILD: count", "profile": "opus", "arrangement": arranged()}),
+                        ),
+                        (
+                            "t_free",
+                            "task_create",
+                            json!({"brief": "CHILD: sort", "arrangement": arranged()}),
+                        ),
+                    ],
                 ),
                 _ => Scripted::text("ok"),
             }
@@ -774,7 +782,16 @@ async fn the_read_matches_what_task_start_and_task_create_really_write() {
         .unwrap();
     let parent = parent_session(core);
     crate::tests_tasks::turn(core, &parent, ASK).await;
-    let child = crate::tests_tasks::only_task(core, &parent).session_id;
+    let ran_on = |profile: &str| -> String {
+        let all = core.kernel.executions().unwrap().into_iter();
+        let of = |sid: &str| crate::tests_route::session(core, sid);
+        all.map(|e| e.session_id)
+            .filter(|s| of(s).task.is_some_and(|t| t.parent_session == parent))
+            .find(|s| of(s).last_target.is_some_and(|t| t.profile == profile))
+            .unwrap_or_else(|| panic!("no task on {profile}"))
+    };
+    let (child, free) = (ran_on("opus"), ran_on("sonnet"));
+    assert!(crate::turn::brief_step::marked(&core.store, &free));
     let got = core.profile_pins().unwrap();
     let mut seen: Vec<(&str, &str)> = got
         .task_pins
@@ -791,7 +808,7 @@ async fn the_read_matches_what_task_start_and_task_create_really_write() {
     assert!(
         got.task_pins
             .iter()
-            .all(|p| p.session_id != briefed.session_id),
+            .all(|p| p.session_id != briefed.session_id && p.session_id != free),
         "a task started with no profile carries the mark and is not a pin: {got:?}"
     );
     let (cleared, failed) = core.unpin_holds(&owner_cli());
