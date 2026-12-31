@@ -208,8 +208,8 @@ Each traces to the Part III item that taught it.
   tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a guarded file, or a
   raised budget, cap or ceiling, or a loosened CI step fails unless a commit signed by the owner's key in
   `scripts/keel-signers` carries the `Keel:` ack; a self-loop join's merge is acknowledged instead by his press on its
-  publish card, issue 111; a removed or changed test fails nothing and is named, and the reviewer answers for each by
-  name, issue 174). A land starts
+  publish card, issue 111; a removed or changed test fails nothing and is named, and the reviewer, or with no review the
+  author, answers for each by name, issue 174). A land starts
   main's copy of the gate itself. `scripts/AGENTS.md` has the rest.
 - **Commits** are signed (`git commit -S`), one per green sub-step. The subject is `area: what changed (issue N)`,
   the area in lower case (`kernel`, `cli`, `docs`, …); the body says what changed and why. A trailer names the agent, as `Co-Authored-By: Tabitha/Claude <noreply@anthropic.com>` does, or the
@@ -217,8 +217,9 @@ Each traces to the Part III item that taught it.
 - **A merge conflict** is resolved by what each side meant: read both against the merge-base
   (`git diff $(git merge-base HEAD MERGE_HEAD) HEAD -- <file>`, then the same to `MERGE_HEAD`), keep both intents, and at
   the end diff each file against `main`, so that nothing of either side is lost.
-- **Every branch that changes behaviour is reviewed** by another session on a different model, under the impact rule
-  (two rounds at most; `docs/working-agreement.md` §6). The step's record is its GitHub issue, plus a design note
+- **A review is the decision of the model in charge**, made for each branch and said with its reason; with nothing said,
+  there is one, by another session on a different model, under the impact rule (two rounds at most;
+  `docs/working-agreement.md` §6). The step's record is its GitHub issue, plus a design note
   under `docs/design/` and the nearest `AGENTS.md` where it taught something. Take every time from `date`.
 - **Installing** is the owner's call: only on his go, one install per land train, never by a builder
   (`docs/development.md`, "Installing", has the steps; `scripts/setup.sh` goes from a checkout to a running service).

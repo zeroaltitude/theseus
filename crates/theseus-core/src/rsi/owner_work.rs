@@ -317,4 +317,4 @@ pub(crate) fn back_card(branch: &str, item: &str, what: &str, why: &str) -> Stri
 
 #[cfg(test)]
 #[path = "tests_owner_work.rs"]
-mod tests;
+pub(super) mod tests;

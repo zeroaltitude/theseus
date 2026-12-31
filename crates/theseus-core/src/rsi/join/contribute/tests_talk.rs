@@ -139,6 +139,11 @@ impl Up {
 
     /// The item's next build begins, and ends in a green branch that has `files` too: what its builder was told.
     fn builds(&self, files: &[(&str, &str)]) -> String {
+        self.builds_with(files, false)
+    }
+
+    /// The same, handed in with no review where it is `unread`.
+    fn builds_with(&self, files: &[(&str, &str)], unread: bool) -> String {
         let (core, place) = (&self.p.r.core, &self.p.r.f.place);
         let s = core.backlog_start_item(&self.id).unwrap().unwrap();
         let mut rec = (core.store)
@@ -170,7 +175,10 @@ impl Up {
             cost_usd: 1.0,
             stopped_at: None,
             why: "Trim the sails, and oil the winch.",
-            numbers: serde_json::Value::Null,
+            numbers: match unread {
+                true => json!({"review": {"decision": "no review", "why": "A small follow-up.", "by": SONNET, "of": head}}),
+                false => serde_json::Value::Null,
+            },
         });
         s.objective
     }
@@ -1073,4 +1081,85 @@ fn no_builds() -> crate::rsi::pipeline::Seams {
         builder: Arc::new(Nobody),
         ..Default::default()
     }
+}
+
+/// A version that no second model read goes on a pull request whose text says that one accepted the version before. The text
+/// says so before the version is there, in the very line his card showed; where GitHub does not take the line, nothing goes.
+#[tokio::test]
+async fn a_version_nobody_read_says_so_on_the_pull_request_it_goes_on() {
+    let u = up(false, |_| {}).await;
+    let p = &u.p;
+    let head = |n: usize| p.hub.st().pulls[n]["head"]["sha"].clone();
+    let body = || p.hub.st().pulls[0]["body"].as_str().unwrap().to_string();
+    let (before, first) = (body(), head(0));
+    assert!(before.contains("accepted it"), "{before}");
+    p.hub.says(PULL, "keeper", "MEMBER", "Oil the winch too.");
+    u.reads.say("change", "Add oil.txt.");
+    u.looks().await;
+    u.builds_with(&[("oil.txt", "oiled\n")], true);
+    u.passes().await;
+    let v = p.r.rows("self.review.verdict").pop().unwrap();
+    assert_eq!(v["verdict"], "not-reviewed", "{v}");
+    let card = p.card("send").reason;
+    let line = (card.lines())
+        .find(|l| l.starts_with("The version at commit "))
+        .unwrap_or_else(|| panic!("the card shows no line: {card}"))
+        .to_string();
+    assert!(line.contains("no second model read the change"), "{line}");
+    assert!(!card.contains("title and text stay"), "{card}");
+    assert_eq!(body(), before, "not before his yes");
+
+    p.hub.st().fail_patch = true;
+    p.answer("send", true);
+    u.passes().await;
+    assert_eq!(
+        (body(), head(0)),
+        (before.clone(), first.clone()),
+        "nothing went"
+    );
+    u.passes().await;
+    assert_ne!(p.r.rows("self.review.verdict").len(), 0);
+    let now = body();
+    assert_eq!(now, format!("{before}\n\n---\n\n{line}"));
+    u.looks().await;
+    assert_eq!(body(), now, "said once");
+}
+
+/// The same of one that Theseus merges itself: the line is still there when the pull request is told how it ended.
+#[tokio::test]
+async fn an_unread_version_of_ours_is_merged_under_words_that_say_so() {
+    let u = up(true, |_| {}).await;
+    let p = &u.p;
+    let halts = Seams {
+        on_phase: Some(Arc::new({
+            let hub = p.hub.state.clone();
+            move |phase: &str| {
+                if phase == "lock" {
+                    (hub.lock().unwrap()).writes_word(
+                        PULL,
+                        "mate",
+                        "COLLABORATOR",
+                        "Oil the winch too.",
+                    );
+                }
+            }
+        })),
+        ..u.seams()
+    };
+    p.r.core.self_join_pass(&halts).await.unwrap();
+    u.reads.say("change", "Add oil.txt.");
+    let pass = u.passes().await;
+    assert!(pass.joined.is_empty(), "{pass:?}");
+    u.builds_with(&[("oil.txt", "oiled\n")], true);
+    u.passes().await;
+    p.answer("send", true);
+    let pass = u.passes().await;
+    assert_eq!(pass.joined.len(), 1, "{pass:?}");
+    let pulls = p.hub.st().pulls.clone();
+    assert_eq!((pulls.len(), &pulls[0]["merged"]), (1, &json!(true)));
+    let body = pulls[0]["body"].as_str().unwrap();
+    let said = body.find("The version at commit ").expect(body);
+    assert!(said > body.find("accepted it").unwrap(), "{body}");
+    assert!(body.find("Merged into main as ").unwrap() > said, "{body}");
+    assert_eq!(body.matches("The version at commit ").count(), 1, "{body}");
 }

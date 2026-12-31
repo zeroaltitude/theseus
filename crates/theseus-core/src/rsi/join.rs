@@ -26,6 +26,8 @@
 //!    ([`planted`], code, not the reviewer) runs first: unproved is a
 //!    reject, and no reviewer is paid; a change to test files alone has no
 //!    fix to undo, and is read. Then the check turn ([`review`]).
+//!    The model that hands a change in may decide that it needs none
+//!    ([`unreviewed`], [`super::review_choice`]): then only the turn is left out.
 //!    One `self.review.verdict` row; on a reject the branch stays and the
 //!    item goes back to the backlog (`proposed`, the reasons in its
 //!    evidence) in the row's frame.
@@ -137,8 +139,11 @@ mod tests_stats_contain;
 #[cfg(test)]
 mod tests_unreviewable;
 #[cfg(test)]
+mod tests_unreviewed;
+#[cfg(test)]
 mod tests_what_why;
 pub(crate) mod unreviewable;
+pub(crate) mod unreviewed;
 pub(crate) mod verify;
 pub mod words;
 
@@ -152,8 +157,10 @@ use theseus_store::{kinds, Page};
 
 use self::planted::Tests;
 use self::review::Reviewer;
+pub(in crate::rsi) use self::reviewing::builder_model as built_on;
 /// The count's `--range` run, as a join runs it (issue 45): public for the real-jail test.
 pub use self::stats::range as count_range;
+use super::review_choice::Choice;
 use super::tree::Place;
 use super::Gate;
 use crate::fact::rsi_join::SelfJoinStopped;
@@ -258,6 +265,8 @@ struct Built {
     /// This head is a fix's, made at review and approved (issue 36): what the fresh review is
     /// told of it. A second `fix` at it is a reject.
     fixed: Option<String>,
+    /// Whether a second model reads it, as the model that handed it in decided; none where it said nothing.
+    choice: Option<Choice>,
 }
 
 /// An `accept` row with no `asked` is from before the review recorded the model that answered: it
@@ -445,6 +454,7 @@ pub(in crate::rsi) fn seen_in(store: &crate::store::Store) -> Result<Option<Seen
                     model: d["numbers"]["builder_model"].as_str().map(str::to_string),
                     at_ms: r.at_unix_ms,
                     fixed: None,
+                    choice: Choice::of_row(d),
                 });
             }
             // A fix made at review and accepted by the builder's model is the branch's new
@@ -587,6 +597,8 @@ struct Run<'a> {
     keel: super::tree::KeelRange,
     /// The commit made for sending that this review was given whole (`contribute`, issue 160).
     public: Option<String>,
+    /// No second model read this head, or is going to (`unreviewed`): what is sent of it says so.
+    unread: bool,
     /// The change as it is on GitHub, once he said yes to it (`contribute::ours`).
     put: Option<contribute::ours::Put>,
     /// A builder's finished branch, which is merged here in place of a change of the loop's (`handed`).
@@ -621,6 +633,7 @@ impl<'a> Run<'a> {
             asked: vec![],
             keel: super::tree::KeelRange::Main,
             public: None,
+            unread: false,
             put: None,
             handed: None,
             held: None,
@@ -755,13 +768,13 @@ impl Core {
                 .rfind(|v| {
                     v.model == model
                         || v.asked == model
-                        || v.verdict == "accept"
+                        || unreviewed::goes_on(&v.verdict)
                         || v.verdict == "reject"
                         || v.verdict == "fix"
                 });
             let mut run = Run::of(self, seams, &place, b, &seen, &mut pass);
             let (verdict, asked) = match mine {
-                Some(v) => (v.verdict.clone(), v.reasons.clone()),
+                Some(v) => run.said_before(v),
                 None => {
                     // Before its review is spent: a change main has moved under goes back to
                     // its builder (`moved`).
@@ -785,7 +798,7 @@ impl Core {
                 }
                 continue;
             }
-            if verdict != "accept" || joined_one {
+            if !unreviewed::goes_on(&verdict) || joined_one {
                 continue;
             }
             joined_one = true;

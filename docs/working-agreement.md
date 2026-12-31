@@ -184,9 +184,18 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
 
 ## 6. Review, and done judged by impact
 
-- **Every branch that changes behaviour gets an independent review**: a different session from the author's, on a
-  **different model** (by default another provider's). The reviewer reads only: it writes no code and runs nothing
-  that changes the tree, except the mechanical fixes below.
+- **A review is a decision, not a step** (the owner, 2026-12-30: reviews are tactical, not mandatory).
+  The model in charge of the work decides, for each branch, whether an independent review is worth its cost, and says which
+  and why in one line of the branch's report. What to weigh, with no threshold among them:
+  - **skip it** for a change that is trivial, reversible and low in risk, that a strong model made and is happy with;
+  - **have one** for a large volume of code from a cheap, fast model, and for work that is truly novel or risky.
+
+  With nothing said, the branch is reviewed. No review skips the reviewer and nothing else: the proof, the gate, the keel, the
+  scrub and the owner's yes stand as they did. A branch that had none is never called reviewed or accepted, and an earlier
+  review is named with the commit it read.
+- **An independent review** is by a different session from the author's, on a **different model** (by default another
+  provider's). The reviewer reads only: it writes no code and runs nothing that changes the tree, except the mechanical fixes
+  below.
 - **The impact rule** (the owner's, in force since 2026-11-14). A finding is **BLOCKING** only if it is one of these:
   - wrong behaviour a person would meet, or lost data;
   - a safety hole: the sandbox, trust, approvals, the keel, or a secret or a person's name in public;
@@ -199,9 +208,8 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   have a fresh reviewer for round 2 and a third round.
 - **Mechanical fixes don't go back to the builder.** A stale comment, a wrong word, a rename or a list entry that
   follows from the change: the reviewer applies it as one signed commit, or the coordinator fixes it at landing.
-- **No reviewer for move-only, docs-only, comment-only or tests-only changes.** The gate is the proof.
 - **Done is judged by impact, not by rigour.** A branch is done when it does what its issue asked, its tests prove it,
-  its review has no open blocking finding and its gate is green. Polish, an open question with an obvious answer, or
+  its review, where it had one, has no open blocking finding and its gate is green. Polish, an open question with an obvious answer, or
   "it could be more thorough" never holds a branch. The builder decides small choices itself and records them in its
   report under "Choices I made".
 
@@ -223,10 +231,11 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` (read the whole list, not its first screen), and its header
   names every limit it reads. Run `python3 scripts/keel-guard.py --base origin/main` early: it names every
   finding and the trailer each would need.
-- **A changed test is the reviewer's to answer for** (issue 174). The guard names every test a range removes or changes
+- **A changed test is the reviewer's to answer for** (issue 174), and with no review the author's own (§6). The guard names every test a range removes or changes
   (`keel: test: …`) and fails nothing for it. The branch's reviewer is given that list and says of each, by name, whether
   what it held is still held; the answers go in the branch's report, and a "no" is a blocking finding. The self loop's
-  reviewer answers on his form, and the join refuses an accept that leaves one out.
+  reviewer answers on his form, and the join refuses an accept that leaves one out. Where the author answers, the report and
+  the owner's card say that the answers are its own.
 - **First, avoid the finding.** Cut the words, split the file, put new logic in a module the list
   does not hold. Ask only when the change he asked for forces it.
 - **When a finding needs him, stop.** Write `OWNER NEEDED: keel ack` with the guard's exact finding lines, the paths,
@@ -245,13 +254,13 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   merge it is about to push ([design/self-one-press.md](design/self-one-press.md)).
 - **A builder's branch may take that road too** (build 307). Its builder hands it in (`theseus self hand-in`,
   [design/handed-in.md](design/handed-in.md)); the owner gets one card, and his press with a code stands for his signature on that
-  commit. Theseus then gates, merges and installs it. Hand in once the review is complete and every check but the keel is green, and
+  commit. Theseus then gates, merges and installs it. Hand in once the review, if it has one, is complete and every check but the keel is green, and
   never both hand a branch in and ask for its signature.
 - **Some files take his signature alone**, whatever he pressed: who may sign, the guard and its tests, the scripts that ask for his
   signature, and the code of the proof (`SIGNATURE_ALONE` in `scripts/keel-guard.py`).
 - **The ack comes last, and the gate after it.** The keel guard is the gate's first phase, so no gate goes green while
   a finding is open. Finish the change first: its commits, its targeted tests and the precheck's other checks, and its
-  review. Then ask. The owner's empty ack commit goes on top, its tree holding the exact bytes he is acking, and the
+  review if it has one. Then ask. The owner's empty ack commit goes on top, its tree holding the exact bytes he is acking, and the
   lane gate runs after it. The guard counts an ack only while the acked file is as it was at the ack, so a later edit
   to that file (a review fix included) needs a fresh ack.
 - **A merge can void an ack.** The guard counts an ack only while the file's content equals what was acked. When two
@@ -395,7 +404,7 @@ is published the moment it is pushed. Deleting a branch makes it unreachable, no
   merges) goes on a mid-tier model, and hard work (an unexplained red, a race, a design question, a conflicted
   integration) on the strongest. When unsure, start on the mid-tier model with "stop and report if this needs
   judgment".
-- **Reviewers**: a different model from the author's, by default another provider's ([§6](#6-review-and-done-judged-by-impact)):
+- **Reviewers**, where the work is reviewed: a different model from the author's, by default another provider's ([§6](#6-review-and-done-judged-by-impact)):
   a Codex session reviews a Claude author's branch, and a Claude session a Codex author's.
 - **A Codex-led session** uses Codex workers, at a tier chosen by the task's difficulty.
 - **The coordinator** keeps its own turns for rulings, ambiguous findings, the owner, and the final read before a
@@ -408,6 +417,8 @@ history. Correct it where you meet it.
 
 - **Beads for Theseus work** (retired 2026-11-14): GitHub issues are the record.
 - **Review until a reviewer accepts** (retired 2026-11-14): two rounds under the impact rule.
+- **A review of every branch that changes behaviour** (retired 2026-12-30): the model in charge decides
+  ([§6](#6-review-and-done-judged-by-impact)).
 - **A standing yes for installs; every joined build installed promptly** (retired in December 2026): installs wait for
   the owner's go, one per train, sequenced with the Theseus agent.
 - **Lanes named `lane/<name>` under a shared worktrees directory, joined one at a time under join locks timed to the
@@ -432,7 +443,8 @@ history. Correct it where you meet it.
    `(issue N)`.
 5. Send the committed ref to the worker machine and run the targeted tests there through `scripts/routine-test.sh`.
    Scrub the range, then push your branch only.
-6. Get a review on a different model, apply its blocking fixes, and run the lane gate (after the owner's ack, if a
+6. Decide whether it needs a review ([§6](#6-review-and-done-judged-by-impact)) and say why. If it does, get one on a
+   different model and apply its blocking fixes. Then run the lane gate (after the owner's ack, if a
    keel finding needed one).
 7. Report ready to the coordinator, or to the owner if you are the coordinator. Merging, building and installing
    follow [§8](#8-land-trains-builds-and-installs). An install waits for his go.

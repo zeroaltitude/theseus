@@ -79,6 +79,7 @@ pub mod precheck;
 pub mod reach;
 pub mod rerun;
 pub mod revert;
+pub(crate) mod review_choice;
 pub(crate) mod roles;
 pub(crate) mod signers;
 pub mod stray;

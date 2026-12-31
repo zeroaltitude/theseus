@@ -23,6 +23,12 @@ The daemon opens a tree of the loop's own off a fresh `origin/main`, squashes th
 code a self build runs, unchanged: the commit, main's gate, the one fix, the frozen report, the green row. The join
 reads that row as any other: a review by another model, then the owner's one card, which publishes and installs.
 
+`review` on the same call says whether that review is worth its cost: `{decision: "no review", why}` leaves the reviewer out and
+nothing else, and the card opens with it. It is where a change that was reviewed already is not paid for twice: `earlier` names that
+review by its task and the commit it read, which are looked up; what the review said is not, and the card says so, and says when the
+commit handed in is another one. A test the change removes or changes wants an answer under `tests`: a call without one is told
+which, before a gate is spent. With no `review`, there is one.
+
 **Why reuse the card.** It carries what makes a publish safe: the exact head, the merge gated against main, every protected
 thing named whole, and a press only he can make. A second door would need all of it again.
 
@@ -57,6 +63,6 @@ the message's id in the report lets him see, and his press is what publishes.
 
 ## What does not change
 
-The gate, the keel guard, the floor, the review, the publish card and its wall; `[self] mode`, the kill switch and the
+The gate, the keel guard, the floor, the review where there is one, the publish card and its wall; `[self] mode`, the kill switch and the
 halt, which stop this path too; and the loop's backlog, budget and day line. The pipeline's hold on a red main stops the
 loop's starts only: a proposal here runs its gate, whose reds are read against the base as a self build's are.

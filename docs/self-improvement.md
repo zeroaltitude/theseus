@@ -6,7 +6,9 @@ shared Theseus is somebody else's repository. How the loop itself works is in `d
 ## What happens to a fix
 
 There is one shared Theseus, the **root**: the repository this build comes from. A fix your Theseus makes to itself is
-built and tested in a folder of its own, and a second model reads it. Then you are asked:
+built and tested in a folder of its own, and a second model reads it, unless the model that made it decides that it needs no
+second reader (a small change that is easily undone, for one). Your card then opens with "Review: none" and the reason, and you
+are always asked: neither a standing yes nor `[self] install = "auto"` takes such a fix. You are asked:
 
 | The question | A yes | The setting |
 |---|---|---|
@@ -19,7 +21,7 @@ fork alone. The card has a third button, **Approve, and always from now on**; `t
 
 What is sent is one commit, made for sending: the files of the fix, the title and text you see on the card, and your
 account's GitHub no-reply address. Nothing else leaves: not the fault's evidence, not the report, not a log. The text says
-what was wrong and what changed, how it was checked, and which model read it, and that Theseus wrote it.
+what was wrong and what changed, how it was checked, and which model read it or that none did, and that Theseus wrote it.
 
 **What is never sent, whatever you said:**
 

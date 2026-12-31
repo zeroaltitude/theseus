@@ -1370,7 +1370,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   **The self-join** (theseus-pw1q.9; `rsi/join.rs` and `rsi/join/`, `fact/rsi_join.rs`): `Core::self_join_pass(&Seams)`,
   from its tender (`join/tender.rs`, only with `[self] mode = "act"`: a pass 10 minutes after serving, then every 15),
   asks `rsi::gate` before every phase and writes `self.join.stopped { phase }` on a refusal. Each green
-  `self.branch.built` row is reviewed once per head: the reviewer's model (`[self] reviewer_profile`, `"fable"`, a
+  `self.branch.built` row is reviewed once per head, unless that was chosen against (below): the reviewer's model (`[self] reviewer_profile`, `"fable"`, a
   pin) must differ from the builder's session's last target, and so must the model that answered, the row's `model`
   (else `refused`); the planted revert (`join/planted.rs`, code, not
   the reviewer: the branch's new and changed tests pass at its head, then fail with every non-test path put back as
@@ -1378,7 +1378,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`join/review.rs`, the claim through `check::render`: the diff, the frozen report, the item's evidence, never the
   builder's transcript), its answer the form it fills in (`verdict.give`, `verdict_form.rs`: a verdict, its reasons,
   and an answer for each test main's guard says was removed or changed; no form, or one that leaves something out, is
-  a no). One `self.review.verdict` row; a reject puts
+  a no). The model that hands a change in may choose no review of that very commit (`review` on `self.propose_change`,
+  `rsi/review_choice.rs`; `join/unreviewed.rs`): the turn alone is left out, the row says `not-reviewed`, the card says why, and
+  no standing yes takes it. Silence is a review. One `self.review.verdict` row; a reject puts
   the backlog item back to `proposed` with the reasons in its evidence, in the row's frame. An accepted head is
   classified (`join/keel.rs`: `CLASSES`, one test a class, plus main's keel guard, a `MANIFEST_FORMAT` line and a
   spend key) and a hit posts a `self_join` card to the owner's DM and holds the head (`numbers.held`). **The join is

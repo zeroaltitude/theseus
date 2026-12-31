@@ -46,6 +46,13 @@ fn says(r: &Rig, sid: &str, text: &str, owner: bool) -> String {
     n.id
 }
 
+/// A message of the owner's in `sid`, as records.
+pub(in crate::rsi) fn his_words(sid: &str, text: &str) -> Vec<theseus_store::NewRecord> {
+    let n = Node::user(sid, Some("turn_before"), "discord:gull", text);
+    let m = mark(&n.id, true);
+    vec![n.record().unwrap(), mark_record(&m).unwrap()]
+}
+
 /// The owner's conversation, where he has asked.
 fn his(r: &Rig) -> String {
     let sid = r.session("operator");
