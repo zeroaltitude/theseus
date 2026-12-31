@@ -13,6 +13,7 @@ fn input() -> Input {
         asked: None,
         what_changes: None,
         why_it_matters: None,
+        review: None,
     }
 }
 
@@ -38,6 +39,8 @@ fn open(i: &Input) -> Attempt<'_> {
         base: None,
         refused: None,
         asked: None,
+        handed: None,
+        choice: None,
     }
 }
 

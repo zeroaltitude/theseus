@@ -12,6 +12,8 @@
 //! and the keel read, and the builder decides how. The builder has the whole tree, tests and the
 //! gate's scripts included, and its commands run on the machine as the gate's do.
 
+use crate::rsi::review_choice::WEIGH;
+
 /// How a change is checked, for an item that has `tries` tries.
 pub fn rules(tries: u32) -> String {
     format!(
@@ -40,8 +42,8 @@ pub fn rules(tries: u32) -> String {
          4. The gate runs `cargo clippy -p <crate> --all-targets -- -D warnings` on each crate \
          you changed, and the gate fails on any warning: run it the same way first.\n\
          5. You have the whole tree: the code, its tests, and the gate's own scripts when the \
-         problem is in them. Whatever you change is read by an independent review on another \
-         model and judged by main's gate. You may change anything, a keel file, a test, a limit or \
+         problem is in them. Whatever you change is judged by main's gate, and read by an \
+         independent review on another model unless you decide that it needs none (10). You may change anything, a keel file, a test, a limit or \
          the guard included: the owner's one card before it is published names every protected \
          thing it touches, and he says yes or no to it whole. Theseus \
          starts no build while main itself is failing; a failure your change did not cause is \
@@ -50,7 +52,8 @@ pub fn rules(tries: u32) -> String {
          6. {TESTIMONY}\n\
          7. {CODE_TOOLS}\n\
          8. {PUBLIC_RULE}\n\
-         9. {LINES_RULE}"
+         9. {LINES_RULE}\n\
+         10. {REVIEW_RULE} {WEIGH}"
     )
 }
 
@@ -95,6 +98,12 @@ pub const LINES_RULE: &str =
      what_changes says what changes for him, and why_it_matters the impact it will have. One or two short sentences each, in \
      the words you would use to somebody who has never seen the code: no path, id or name from it. Another model checks that \
      both are true of the diff, and the card shows what it finds. They stay on his card and go nowhere public.";
+
+/// That a review is the builder's to decide (`review_choice`), before what it weighs ([`WEIGH`]).
+pub const REVIEW_RULE: &str =
+    "Whether another model reviews your change is yours to decide, with `review` on the call that builds it; with nothing \
+     said, one does. With no review the gate and the undoing of your change (2) still run, you answer yourself for each test \
+     you removed or changed, and the owner's card says that nobody else read it, with your reason.";
 
 /// What [`PUBLIC_RULE`] adds where the root is somebody else's (issue 160).
 pub const FORK_RULE: &str =

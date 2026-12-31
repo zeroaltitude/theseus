@@ -105,7 +105,13 @@ fn fixed(r: &LedgerRow, rows: &[LedgerRow]) -> String {
         } else {
             "✘"
         };
-        let mut line = format!("review ({who}) {mark}");
+        let mut line = match s(&v.data, "verdict") {
+            crate::rsi::join::unreviewed::WORD => {
+                format!("no review ({})", s(&v.data["choice"], "why"))
+            }
+            _ => format!("review ({who}) {mark}"),
+        };
+        let read = !line.starts_with("no review (");
         match s(&v.data, "planted_revert") {
             "failed" => line.push_str(", planted revert failed the new tests"),
             "build-broke" => {
@@ -116,6 +122,7 @@ fn fixed(r: &LedgerRow, rows: &[LedgerRow]) -> String {
                     _ => {}
                 }
             }
+            "test-only" if !read => line.push_str(", only tests changed"),
             "test-only" => {
                 line.push_str(", only tests changed, so the reviewer checked it by reading")
             }

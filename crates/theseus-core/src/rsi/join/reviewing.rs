@@ -19,7 +19,7 @@ use super::proof_check;
 use super::review::Ask;
 use super::unreviewable::{self, HOLD_AFTER};
 use super::{blocking, git, remote_of, scratch, Run, Said};
-use crate::fact::rsi_join::{SelfReviewVerdict, TestSaid};
+use crate::fact::rsi_join::{SelfNotReviewed, SelfReviewVerdict, TestSaid};
 use crate::job_model::How;
 use crate::turn::Target;
 
@@ -185,8 +185,17 @@ pub(crate) async fn reviewer_for(
 }
 
 impl Run<'_> {
-    /// The review: the verdict written, or none when a halt stopped it.
+    /// The review, or by the choice of the model that handed the change in none (`unreviewed`): the verdict written, or
+    /// none when a halt stopped it.
     pub(super) async fn review(&mut self) -> Result<Option<String>> {
+        match self.chosen_unread().await? {
+            Some(c) => self.unreviewed(c).await,
+            None => self.read_by_another().await,
+        }
+    }
+
+    /// The review by another model.
+    async fn read_by_another(&mut self) -> Result<Option<String>> {
         let who = self.reviewer().await;
         let said = |verdict, planted, reasons, cost_usd| {
             said_of(&who, verdict, planted, reasons, cost_usd)
@@ -301,7 +310,7 @@ impl Run<'_> {
 
     /// What it would be in public, made and checked before anything is spent on its review. An error ends the review: with
     /// a rejection when it holds what must not be public, whose builder is told what kind of thing and where.
-    async fn public_or_back(
+    pub(super) async fn public_or_back(
         &mut self,
     ) -> Result<std::result::Result<Option<(Sending, String)>, Option<&'static str>>> {
         self.public = None;
@@ -414,7 +423,7 @@ impl Run<'_> {
     /// Why this head may not be reviewed: a fixer's commit in it that no other model approved
     /// (`fix::unapproved`), or a build by a session the loop opened for another job than a build
     /// (`rsi::roles`). None when it may.
-    async fn not_a_builders(&self) -> Option<String> {
+    pub(super) async fn not_a_builders(&self) -> Option<String> {
         if let Some(s) = self.b.session.as_deref() {
             match self.core.tools.self_pr.role_in(&self.core.store, s) {
                 Ok(Some(role)) if role != crate::rsi::roles::Role::Builder => {
@@ -451,7 +460,7 @@ impl Run<'_> {
     }
 
     /// The planted revert on the remote's main; none when it stopped.
-    async fn planted(&mut self) -> Option<Outcome> {
+    pub(super) async fn planted(&mut self) -> Option<Outcome> {
         if !self.phase("planted") {
             return None;
         }
@@ -483,9 +492,7 @@ impl Run<'_> {
         let (p, r, h) = (self.place.clone(), remote.to_string(), self.b.head.clone());
         let (diff, tests) = blocking(move || {
             let main = git::main_of(&p, &r)?;
-            let from = git::merge_base(&p, &main, &h)?;
-            let tests = super::keel::tests_named(&p, &main, &from, &h)?;
-            let tests = tests.into_iter().map(|t| t.said).collect();
+            let tests = crate::rsi::review_choice::tests_named(&p, &r, &h)?;
             Ok((git::diff(&p, &main, &h, 3)?, tests))
         })
         .await?;
@@ -572,6 +579,7 @@ impl Run<'_> {
         let back = match v.model.is_empty() && v.reviewer.ends_with(super::contribute::ours::PUBLIC)
         {
             true => "was sent back before its review, by what may be public",
+            false if self.unread => "was sent back by the checks every change gets",
             false => "was sent back by its review",
         };
         if v.verdict == "fix" {
@@ -600,7 +608,15 @@ impl Run<'_> {
             .backlog
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let mut frame = vec![rec.row(&fact)?];
+        let choice = (self.b.choice.clone()).filter(|_| v.verdict == super::unreviewed::WORD);
+        let unread = choice.as_ref().map(|choice| SelfNotReviewed {
+            verdict: &fact,
+            choice,
+        });
+        let mut frame = vec![match &unread {
+            Some(f) => rec.row(f)?,
+            None => rec.row(&fact)?,
+        }];
         if v.verdict == "reject" {
             let identity = format!(
                 "review:{}@{}",
@@ -612,7 +628,10 @@ impl Run<'_> {
             frame.extend(self.reopened(identity, format!("rejected by {}: {note}", v.reviewer))?);
         }
         self.core.store.append(&frame)?;
-        rec.announce(&fact);
+        match &unread {
+            Some(f) => rec.announce(f),
+            None => rec.announce(&fact),
+        }
         drop(_one);
         if fact.verdict == "reject" && self.owners() {
             self.card(crate::rsi::owner_work::back_card(

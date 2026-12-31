@@ -667,7 +667,10 @@ impl Core {
             let m = Moved::new(&e.item, format!("{branch} waits for the join lock"))
                 .with("branch", branch.clone())
                 .with("head", head.clone())
-                .why("its review passed")
+                .why(match e.unread {
+                    true => "it has no review, by the choice of the model that handed it in",
+                    false => "its review passed",
+                })
                 .numbers(json!({"place": e.place}));
             w.say(key, Transition::Queued(Queued(m)))?;
         }

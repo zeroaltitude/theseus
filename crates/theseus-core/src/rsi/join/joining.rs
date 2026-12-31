@@ -754,7 +754,7 @@ impl Run<'_> {
             return None;
         }
         let Some(key) = git::signing_key(&self.place) else {
-            self.card(unsigned_card(&self.b.branch, &self.b.item));
+            self.card(unsigned_card(&self.b.branch, &self.b.item, self.unread));
             let why = "no user.signingkey in [self] repo: an unsigned merge never reaches main";
             self.hold("sign", why, Value::Null);
             return None;
@@ -919,11 +919,15 @@ pub(crate) fn merge_keel_card(branch: &str, item: &str, log: &str) -> String {
 }
 
 /// The owner's card for a join with no signing key.
-pub(crate) fn unsigned_card(branch: &str, item: &str) -> String {
+pub(crate) fn unsigned_card(branch: &str, item: &str, unread: bool) -> String {
+    let passed = match unread {
+        true => "It had no review. It passed the checks",
+        false => "It passed its review and the checks",
+    };
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
         &format!("Theseus cannot sign its change {}", crate::owner_note::change_called(branch)),
-        "It passed its review and the checks a change must pass, but the repository has no signing key set, and nothing unsigned is joined.",
+        &format!("{passed} a change must pass, but the repository has no signing key set, and nothing unsigned is joined."),
         "Set a signing key for the repository, or join the change by hand.",
     );
     crate::owner_note::detailed(

@@ -431,7 +431,10 @@ impl Core {
         }
         let branch = j["branch"].as_str().unwrap_or("").to_string();
         let review = of("self.review.verdict")
-            .filter(|d| d["branch"] == branch.as_str() && d["verdict"] == "accept")
+            .filter(|d| {
+                d["branch"] == branch.as_str()
+                    && (d["verdict"].as_str()).is_some_and(super::unreviewed::goes_on)
+            })
             .last();
         let fact = SelfInstalled {
             merge: commit.into(),
@@ -542,9 +545,18 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
     if way == Way::Without {
         return taken_out(&s(j, "branch"), merge);
     }
+    let unread = |r: &Value| r["verdict"] == super::unreviewed::WORD;
     let reviewed = review.map_or_else(
         || "no review row found".to_string(),
         |r| {
+            if unread(r) {
+                return format!(
+                    "none: {} decided so, because: {} (planted revert: {})",
+                    s(&r["choice"], "by"),
+                    s(&r["choice"], "why"),
+                    s(r, "planted_revert")
+                );
+            }
             format!(
                 "accepted by {} (planted revert: {}){}",
                 s(r, "reviewer"),
@@ -571,7 +583,9 @@ pub(crate) fn notice(j: &Value, review: Option<&Value>, merge: &str) -> String {
         &format!("Why: {}", s(j, "why")),
         &format!(
             "It is {}, installed and {}. It cost {}.",
-            if review.is_some() {
+            if review.is_some_and(unread) {
+                "tested, and no second model reviewed it"
+            } else if review.is_some() {
                 "tested, reviewed"
             } else if s(j, "branch").starts_with(super::handed::NAMED) {
                 "tested, and reviewed as its builder says"

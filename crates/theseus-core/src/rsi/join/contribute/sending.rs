@@ -66,6 +66,10 @@ pub const BY: &str = "*— written by Theseus*";
 /// alone and so has no fix to take out (`planted::Outcome::TestOnly`), by nothing a run can show.
 const PROVED: &str = "a test in this change fails, or no longer builds, when the fix is taken out";
 const READ: &str = "it changes tests alone, so it had no fix to take out and no run could prove it";
+/// Who read it before it was sent, or that nobody did (`join::unreviewed`).
+const REVIEWED: &str = "a second model read the change and accepted it";
+const UNREAD: &str =
+    "no second model read the change, because the one that made it decided that it needs no review";
 
 /// The pull request's text: what was wrong and what changed, how it was checked, whose yes it had, who wrote it.
 fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> String {
@@ -73,7 +77,7 @@ fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> Stri
         "{said}Theseus found this fault in its own work and wrote the fix.\n\n\
          - Size: {files} file(s){size}.\n\
          - Checked before it was sent: {PROVED}; \
-         the project's gate passed on the change; a second model read the change and accepted it.\n\
+         the project's gate passed on the change; {REVIEWED}.\n\
          - Written against {base}.\n\n{yes}\n\n{BY}",
         said = match said {
             "" => String::new(),
@@ -164,6 +168,8 @@ pub struct Of<'a> {
     pub by: By<'a>,
     /// This Theseus merges it itself: the branch is in the root, and its text says so.
     pub ours: bool,
+    /// No second model read it: its text says so.
+    pub unread: bool,
     /// What was sent of the change before, and is on its pull request.
     pub on: Option<&'a Sending>,
 }
@@ -199,6 +205,10 @@ pub fn make(p: &Place, main: &str, of: &Of<'_>) -> Result<Sending> {
     let text = text_of(&said.unwrap_or_default(), files, &size, short, of.ours);
     let text = match names.lines().all(super::super::planted::is_test_path) {
         true => text.replace(PROVED, READ),
+        false => text,
+    };
+    let text = match of.unread {
+        true => text.replace(REVIEWED, UNREAD),
         false => text,
     };
     // The change's own time, in no zone: a clock would make each asking another commit.

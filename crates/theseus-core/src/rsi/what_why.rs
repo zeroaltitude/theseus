@@ -181,6 +181,11 @@ pub fn opening(lines: Option<&Lines>, said: Option<&Said>) -> String {
     }
 }
 
+/// What a frozen report opens with when no review is to come.
+pub fn report_opening_unread(lines: Option<&Lines>) -> String {
+    opening(lines, None)
+}
+
 /// What a frozen report opens with.
 pub fn report_opening(lines: Option<&Lines>) -> String {
     match lines {
@@ -219,8 +224,21 @@ fn opens_with(
 impl Core {
     /// What a card about the commit `head` of `branch` opens with: the lines its builder gave with that very commit, and
     /// what the review that accepted it said of them. A branch's name is used again once it has merged, so a name alone
-    /// finds nothing: what cannot be read, or tied to `head`, has none, and says so.
+    /// finds nothing: what cannot be read, or tied to `head`, has none, and says so. Of a change that had no review, that and
+    /// why stand right below them.
     pub(in crate::rsi) fn what_why_of(&self, branch: &str, head: &str) -> String {
+        let lines = self.lines_of(branch, head);
+        let unread = self.unreviewed_words(branch, head).unwrap_or_else(|e| {
+            tracing::warn!(head, error = %format!("{e:#}"), "whether the change was reviewed was not read");
+            "⚠️ Review: whether a second model read this change could not be looked up.".into()
+        });
+        match unread.is_empty() {
+            true => lines,
+            false => format!("{lines}\n\n{unread}"),
+        }
+    }
+
+    fn lines_of(&self, branch: &str, head: &str) -> String {
         opens_with(head, || {
             let row = |kind: &str, is: &dyn Fn(&Value) -> bool| -> anyhow::Result<Option<Value>> {
                 let rows = super::join::rows_of(&self.store, &[kind])?.unwrap_or_default();

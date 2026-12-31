@@ -24,7 +24,8 @@ pub struct SelfReviewVerdict {
     /// The model the review was asked to run on: a refusal is asked again on another. Differs from
     /// `model` when the turn ended up elsewhere. A row from before this field has none.
     pub asked: String,
-    /// `accept`, `reject`, or `refused` (no independent review could run).
+    /// `accept`, `reject`, `fix`, `refused` (no independent review could run), or `not-reviewed` (`join::unreviewed`: the
+    /// model that handed the change in decided so, and the checks by code let it go on).
     pub verdict: String,
     /// The planted revert's result: `failed` (a test failed without the fix: proved),
     /// `build-broke` (only the build failed without it: proved by a test that no longer compiles,
@@ -50,7 +51,7 @@ pub struct SelfReviewVerdict {
     pub public: Option<String>,
 }
 
-/// A reviewer's answer for one test (issue 174).
+/// A reviewer's answer for one test (issue 174); of a change with no review, the answer of the model that handed it in.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TestSaid {
     /// The test, its file and what became of it: `` `a_name` in crates/x/src/y.rs, changed ``.
@@ -93,6 +94,38 @@ impl Fact for SelfReviewVerdict {
             format!(
                 "Self review of {}: {} by {} (planted revert: {}).",
                 self.branch, self.verdict, self.reviewer, self.planted_revert
+            ),
+        );
+    }
+}
+
+/// The verdict of a change that had no review, by the choice of the model that handed it in (`join::unreviewed`): the same row,
+/// which says so in its words and keeps the choice, with its reason, its own answers for the tests and the earlier review it
+/// names.
+pub struct SelfNotReviewed<'a> {
+    pub verdict: &'a SelfReviewVerdict,
+    pub choice: &'a crate::rsi::review_choice::Choice,
+}
+
+impl Fact for SelfNotReviewed<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::SelfReviewVerdict);
+
+    fn row(&self) -> Value {
+        let mut row = self.verdict.row();
+        row["choice"] = json!(self.choice);
+        row["what"] = json!(format!(
+            "self branch {} was not reviewed: {} decided so",
+            self.verdict.branch, self.choice.by
+        ));
+        row
+    }
+
+    fn narrate(&self, say: &mut Say<'_>) {
+        say.line(
+            Approval,
+            format!(
+                "No review of {}: {} decided so, because: {} (planted revert: {}).",
+                self.verdict.branch, self.choice.by, self.choice.why, self.verdict.planted_revert
             ),
         );
     }

@@ -657,7 +657,7 @@ impl Run<'_> {
             Err(no) => return Ok(self.waits(c, PHASE, &no.why)),
         };
         // Agreed to and cut off: exactly that goes on, unless the places, the steps or the review's answers are others now.
-        let answers = tests_of(self.core.accepted_row(&c.branch, &c.head)?.as_ref());
+        let answers = tests_of(self.core.passed_row(&c.branch, &c.head)?.as_ref());
         let agreed = c.agreed.as_ref().is_some_and(|a| {
             let steps = matches!(a, Ask::Send { propose, tests, .. }
                 if *propose == l.proposes() && **tests == answers);
@@ -761,6 +761,7 @@ impl Run<'_> {
                 address: w.by.1.clone(),
                 protected: protected.to_string(),
                 installs: self.installs_then().await,
+                unread: self.unread,
             })),
             false => None,
         };
@@ -772,9 +773,7 @@ impl Run<'_> {
             sending: s.clone(),
             body: sending::with_review(s, &read),
             tests: Box::new(tests_of(
-                self.core
-                    .accepted_row(&self.b.branch, &self.b.head)?
-                    .as_ref(),
+                self.core.passed_row(&self.b.branch, &self.b.head)?.as_ref(),
             )),
             joins,
         })
@@ -834,6 +833,7 @@ impl Run<'_> {
     ) -> Result<Result<Sending, Kept>> {
         let p = sending::as_sent(&self.place);
         let (main, by, ours, b) = (main.to_string(), by.clone(), l.ours(), self.b.clone());
+        let unread = self.unread;
         let core = self.core.clone();
         let on = self.goes_on()?;
         let at = main.clone();
@@ -844,6 +844,7 @@ impl Run<'_> {
                 item: &b.item,
                 by: (&by.0, &by.1),
                 ours,
+                unread,
                 on: on.as_ref().and_then(Change::sent),
             };
             let s = match sending::make(&p, &main, &of) {
@@ -976,6 +977,10 @@ impl Run<'_> {
             .collect();
         let first = match tests.as_str() {
             "" => first,
+            _ if self.unread => format!(
+                "{first}\n\nTests it removes or changes. No reviewer answered for them: this is what the model that handed the \
+                 change in says of each itself:{tests}"
+            ),
             _ => format!("{first}\n\nTests it removes or changes, and why the review says each is right:{tests}"),
         };
         let question = format!(
@@ -1097,7 +1102,8 @@ impl Run<'_> {
             c.here = Step::Stopped("[self] install is \"off\"".into());
             return Ok(Went::On);
         }
-        let auto = install == SelfInstall::Auto && protected.is_empty();
+        // One that nobody but its maker has read is asked about, whatever the setting.
+        let auto = install == SelfInstall::Auto && protected.is_empty() && !self.unread;
         if c.here != Step::Agreed && !auto {
             let card = self.use_card(c, protected).await;
             if self.asked(&mut c.here, card)?.is_none() {
@@ -1220,10 +1226,14 @@ impl Run<'_> {
                 "\n\nIt touches guarded parts of Theseus, so only your own press in your DM says yes:\n{protected}"
             ),
         };
+        let read = match self.unread {
+            true => "no second model has read it",
+            false => "a second model read and accepted it",
+        };
         let question = format!(
             "Use this fix in your own Theseus now?\n\nYes: Theseus is built from the shared Theseus of today with this fix \
              and the ones you use already, checked, and restarts on it.{helper} No: it is not used here, and you are not \
-             asked again.{touches}\n\n{}\n\nIts test fails without it, and a second model read and accepted it. To read \
+             asked again.{touches}\n\n{}\n\nIts test fails without it, and {read}. To read \
              it:\n\ngit -C {} log --reverse --patch --stat origin/main..{}",
             c.title,
             self.place.repo.display(),
@@ -1466,7 +1476,19 @@ impl Core {
         })
     }
 
-    /// The row of the review that accepted `head`, the newest that counts.
+    /// The row by which `head` went on to its card: the review that accepted it, or the word that it had none.
+    fn passed_row(&self, branch: &str, head: &str) -> Result<Option<Value>> {
+        let rows = super::rows_of(&self.store, &["self.review.verdict"])?.unwrap_or_default();
+        let is = |d: &Value| {
+            d["branch"] == branch
+                && d["head"] == head
+                && (d["verdict"].as_str()).is_some_and(super::unreviewed::goes_on)
+                && !super::unproven_accept(d)
+        };
+        Ok(rows.into_iter().rev().map(|r| r.data).find(is))
+    }
+
+    /// The row of the review that accepted `head`, the newest that counts. A change with no review has none.
     fn accepted_row(&self, branch: &str, head: &str) -> Result<Option<Value>> {
         let rows = super::rows_of(&self.store, &["self.review.verdict"])?.unwrap_or_default();
         let is = |d: &Value| {
@@ -1482,10 +1504,22 @@ impl Core {
     /// test the change removes or changes, that it answered for it by name. Why it said so is on the card and stays
     /// here, since it was given what the fix was made from.
     fn accepted_by(&self, branch: &str, head: &str, s: &Sending) -> Result<String> {
-        let accepted = self.accepted_row(branch, head)?;
+        let accepted = self.passed_row(branch, head)?;
         let accepted = accepted.as_ref();
         let named = |t: &TestSaid| format!("\n- {}", t.test);
         let tests: String = tests_of(accepted).0.iter().map(named).collect();
+        if accepted.is_some_and(|d| d["verdict"] == super::unreviewed::WORD) {
+            let tests = match tests.as_str() {
+                "" => String::new(),
+                _ => format!(
+                    "\n\nThis change removes or changes tests. The model that made it says of each that what it held is still \
+                     held, or need not be any more; nobody else has read that.{tests}"
+                ),
+            };
+            return Ok(format!(
+                "The review: none. The model that made this change decided that it needs no review.{tests}"
+            ));
+        }
         // A model by the name everybody knows it by; one of the person's own may be called anything.
         let everybodys = crate::catalog::Catalog::builtin();
         let model = accepted

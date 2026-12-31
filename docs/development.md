@@ -57,7 +57,7 @@ Six other documents go deeper, and this page links to them rather than repeating
 - **Many branches beside it.** Independent work runs in parallel. Each piece has its own branch, worktree and build
   directory, and reaches `main` only at a join.
 - **Every step is proven, reviewed and recorded.** Each step has a failing test first, a planted revert, a live check
-  on a scratch daemon, and a written review by a different session on a different model. Its record is its GitHub
+  on a scratch daemon, and, where the model in charge decides on one, a written review by a different session on a different model. Its record is its GitHub
   issue, with a design note under [`design/`](design/README.md) where it is more than a small fix.
 - **The owner decides the keel and the install; everything else acts, then tells.** Some changes need the owner's
   signed yes: deleting or loosening a test, budget or ceiling; a one-way store change; a security, policy or spend
@@ -316,8 +316,9 @@ is written for a test any more; one in an older commit is passed over.
 
 - **On the self loop's branches** the join gives that list to the independent reviewer, whose form has an answer for each
   by name. An accept that leaves one out, or that says one is not right, is a reject. The answers stand on the publish
-  card and in the pull request.
-- **On every other branch** its reviewer is given the list (`python3 scripts/keel-guard.py --base origin/main`) and says
+  card and in the pull request. With no review the model that hands the change in answers for each before its gate, and the
+  card says that the answers are its own.
+- **On every other branch** its reviewer (with no review, its author) is given the list (`python3 scripts/keel-guard.py --base origin/main`) and says
   of each, by name, whether what it held is still held; the answers go in the branch's report. Nothing in the gate can
   tell that a review said it: a branch lands without it only if whoever lands it did not look.
 
@@ -410,8 +411,10 @@ The rest of the hard keel is not a gate phase, but it holds the same way. Each o
 
 ## Review
 
-Every branch that changes behaviour is reviewed before it joins, by a session other than the one that built it, on a
-different model. Move-only, docs-only, comment-only and tests-only branches need no reviewer: the gate is their proof.
+Whether a branch is reviewed before it joins is a decision of the model in charge, made for each and said with its reason;
+with nothing said, it is. What to weigh is in
+[working-agreement.md](working-agreement.md#6-review-and-done-judged-by-impact). A review is by a session other than the
+one that built the branch, on a different model.
 
 **The impact rule, and two rounds at most** (the owner, 2026-11-14). A finding is blocking only when it is wrong
 behaviour a person would meet, lost data, a safety hole (the sandbox, trust, approvals, the keel, a secret or a name in
@@ -700,7 +703,13 @@ its count (issue 101: a version landed on a day the one before had been rolled b
      puts it right and the assertion that still catches a fault in the code, and to reject a test that holds less than
      it did or hides such a fault; an accept that does not say `checked: reading` does not count. One other changed
      file, a document included, and the revert decides as before;
-  2. a review on a different model from the builder's;
+  2. a review on a different model from the builder's, unless the model that handed the change in decided that it needs none
+     (`rsi/review_choice.rs`, `rsi/join/unreviewed.rs`; the owner, 2026-12-30). It says so with `review` on
+     `self.propose_change`, for this one commit, with a line of why and its own answer for each test the change removes or
+     changes. Then only the reviewer's turn is left out: step 1 and all that follows run. The verdict's row says `not-reviewed`,
+     never `accept`; the card opens with it, with the reason, with an earlier review it names, and with what nobody has checked
+     (a `build-broke` or `test-only` proof, a version before that a review sent back). With nothing said, for a commit a fixer
+     added to since, or with a test left out, it is reviewed;
   3. the keel check, which holds nothing: what it finds is named on the card (issue 111);
   4. **the owner's yes.** The join is the one publication the owner is asked about, and since issue 111 the only
      approval in front of a self change. It asks one card for the head it would publish. Its first line says what a

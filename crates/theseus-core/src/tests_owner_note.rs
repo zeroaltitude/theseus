@@ -53,7 +53,7 @@ fn self_families() -> Vec<(&'static str, String)> {
     let installed = crate::rsi::join::install::notice(&joined, None, "4a1c9e0b77aa55");
     use crate::rsi::join::joining;
     let merge_keel = joining::merge_keel_card("self/b", "tsk_1", "/state/self/gates/b.log");
-    let unsigned = joining::unsigned_card("self/b", "tsk_1");
+    let unsigned = joining::unsigned_card("self/b", "tsk_1", false);
     let conflict = joining::conflict_card("self/b", "tsk_1", "it conflicts with main in same.txt");
     let conflict_dropped =
         joining::conflict_dropped_card("self/b", "tsk_1", "it conflicts with main in same.txt");
