@@ -8,7 +8,7 @@ import { motion } from 'motion/react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, CircleCheck, OctagonX, ShieldCheck, Zap } from 'lucide-react'
 import type { ConfigWholeResult, ConfirmListResult, ConfirmPreview, ConfirmRequest } from '@protocol'
-import { call, useRpc } from '@/lib/rpc'
+import { call, usePaused, useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { decisionWords, diffLines, mailLines, previewFor } from '@/lib/toolwords'
 import { ago, cn, ms, short, usd } from '@/lib/format'
@@ -137,11 +137,13 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
   // is there, and now and then after, since a card may move.
   const looks = useQueryClient()
   const alone = past === undefined && pressAlone(c)
+  // Paused, no read runs on a timer: this one neither.
+  const paused = usePaused((s) => s.paused)
   useEffect(() => {
-    if (!alone) return
+    if (!alone || paused) return
     const t = setInterval(() => void looks.invalidateQueries({ queryKey: ['confirm.list'] }), there ? 30_000 : 3_000)
     return () => clearInterval(t)
-  }, [alone, there, looks])
+  }, [alone, paused, there, looks])
   // The card leads with its decision (theseus-hnof.5): what pressing the first button does, in the daemon's own words.
   // It was the fourth line, after the tool, the policy's sentence and the path.
   // A settings question: the daemon's own words, whole, in place of the call's raw arguments.

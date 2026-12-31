@@ -422,6 +422,28 @@ test('the way to a card appears once Discord has it, with nothing pressed and no
   } finally { await own.close() }
 })
 
+test('while the reads are paused the way to a card is not looked for, and going on finds it', { skip }, async () => {
+  const world = answersOf(made())
+  let posted = false
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now(), 1, posted) : world(m, p)))
+  const link = `!!document.querySelector('.ask-card a[href="https://discord.com/channels/@me/5/9"]')`
+  const reads = () => own.asked.filter((c) => c.method === 'confirm.list').length
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/ops?sel=q:act_harbourlight`, '.ask-card .ask-words')
+    await b.click('button[title^="Pause:"]')
+    await b.until(`!!document.querySelector('button[title^="Paused:"]')`)
+    await b.settle(300)
+    posted = true
+    const had = reads()
+    await b.settle(4_000)
+    assert.equal(reads(), had, 'no read runs on a timer')
+    assert.equal(await b.eval<boolean>(link), false)
+    await b.click('button[title^="Paused:"]')
+    await b.until(link, 10_000)
+  } finally { await own.close() }
+})
+
 test('on Ops the keys act on what is looked at, words typed outlive the pane, and Escape and the numbers bring the lists back', { skip }, async () => {
   const label = () => b.eval<string | null>('document.querySelector(".op-pane[data-marked]")?.closest("[data-col]").dataset.col ?? null')
   const box = (col: string) => `[data-col="${col}"] [data-testid="join-pane"] textarea`
