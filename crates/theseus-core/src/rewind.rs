@@ -42,8 +42,15 @@ pub const MAX_KEPT: u64 = 1 << 20;
 /// The tools whose changes are kept and restored. A command's changes are
 /// never known, so `proc.run` is not here. `code.replace` (issue 136) plans its
 /// one file's write as `fs.edit` does, and runs as an async tool, whose files
-/// are kept first as a core's are (`toolrun/inproc.rs`).
-pub const FILE_TOOLS: [&str; 4] = ["fs.edit", "fs.write", "fs.patch", "code.replace"];
+/// are kept first as a core's are (`toolrun/inproc.rs`); so does `draft.files`, whose
+/// plan names every file it is to write.
+pub const FILE_TOOLS: [&str; 5] = [
+    "fs.edit",
+    "fs.write",
+    "fs.patch",
+    "code.replace",
+    crate::draft::FILES,
+];
 
 /// The scope a session's pre-images are filed under.
 pub fn scope_of(session_id: &str) -> String {
@@ -277,6 +284,13 @@ pub fn hold(blobs: &Blobs, tool: &dyn Tool, input: &Value, ctx: &ToolCtx) -> Hel
 }
 
 impl Held {
+    /// Only the files of `written` among them: a draft that left a file alone changed nothing there, whoever else did
+    /// meanwhile (`draft.files`, whose writing takes seconds).
+    pub fn only(mut self, written: &[PathBuf]) -> Self {
+        self.files.retain(|(p, _, _)| written.contains(p));
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.files.is_empty()
     }

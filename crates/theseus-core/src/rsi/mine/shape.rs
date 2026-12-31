@@ -706,6 +706,7 @@ const WRITES: &[&str] = &[
     "fs.edit",
     "fs.write",
     "fs.patch",
+    "draft.files",
     "text.write",
     "notebook.edit",
 ];

@@ -142,6 +142,7 @@ pub fn what_of(req: &ConfirmRequest, g: &Gloss) -> String {
         ("fs.edit", Some(p), ..) => format!("edit {p}"),
         ("fs.write", Some(p), ..) => format!("write {p}"),
         ("fs.patch", Some(p), ..) => format!("patch {p}"),
+        (crate::draft::FILES, ..) => crate::draft::card_words(input, |p| object_of(p, g)),
         ("git.log" | "git.diff", Some(p), ..) => {
             format!("look at the git {} in {p}", tool.trim_start_matches("git."))
         }

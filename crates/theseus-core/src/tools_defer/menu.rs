@@ -39,6 +39,8 @@ pub const GLOSS: &[&str] = &[
     "config_undo",
     "context_history",
     "defcon_ack",
+    // Not of the measurement: nothing in its name says that it is for new files alone (build 323).
+    "draft_files",
     "drive_find",
     "drive_read",
     "fs_edit",

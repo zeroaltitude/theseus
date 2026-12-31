@@ -112,6 +112,17 @@ pub fn summarize(tool: &str, input: &Value) -> String {
         },
         "fs.read" => format!("Read {}", path()),
         "fs.write" => format!("Write {}", path()),
+        "draft.files" => {
+            let files = input.get("files").and_then(Value::as_array);
+            let paths: Vec<&str> = (files.into_iter().flatten())
+                .filter_map(|f| f.get("path").and_then(Value::as_str))
+                .collect();
+            match paths.as_slice() {
+                [] => "Draft files".to_string(),
+                [one] => format!("Draft {one}"),
+                many => format!("Draft {} files", many.len()),
+            }
+        }
         "fs.edit" => format!("Edit {}", path()),
         "fs.patch" => {
             let files = patch_files(

@@ -63,7 +63,9 @@ pub struct Needs {
 const NETWORK: &[&str] = &["http.", "web.", "aws."];
 const SECRET: &[&str] = &["aws.", "cred.", "secret."];
 /// Tools that change Theseus or the world.
-const WRITES: &[&str] = &["fs.write", "fs.edit", "fs.patch", "task.", "memory."];
+const WRITES: &[&str] = &[
+    "fs.write", "fs.edit", "fs.patch", "draft.", "task.", "memory.",
+];
 
 impl Needs {
     /// What the skeleton's steps show. A tool of the allow-list needs nothing.

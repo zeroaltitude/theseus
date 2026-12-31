@@ -507,7 +507,7 @@ pub const REST_NARROWER: &str = "a narrower call returns them";
 /// The tools whose input is large, the content a model writes: only these
 /// ask the provider to stream it as it is generated (theseus-9dt2).
 pub fn streams_input(name: &str) -> bool {
-    matches!(name, "fs.write" | "fs.edit" | "fs.patch")
+    matches!(name, "fs.write" | "fs.edit" | "fs.patch" | "draft.files")
 }
 
 pub fn wire_name(name: &str) -> String {

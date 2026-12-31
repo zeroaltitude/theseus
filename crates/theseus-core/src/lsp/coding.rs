@@ -204,6 +204,13 @@ pub fn coding_call(tool: &str, input: &Value) -> bool {
     let path = || input.get("path").and_then(Value::as_str).map(Path::new);
     match tool.as_str() {
         "fs.write" | "fs.edit" | "code.replace" => path().is_some_and(code_file),
+        "draft.files" => (input
+            .get("files")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten())
+        .filter_map(|f| f.get("path").and_then(Value::as_str))
+        .any(|p| code_file(Path::new(p))),
         "fs.patch" => input
             .get("patch")
             .and_then(Value::as_str)

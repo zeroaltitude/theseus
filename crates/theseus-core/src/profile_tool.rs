@@ -47,7 +47,7 @@ use crate::config_change::{outside_text, outside_words, wall};
 use crate::toolrun::TurnCtx;
 use crate::Core;
 
-mod ask;
+pub(crate) mod ask;
 mod hold;
 pub(crate) mod names;
 pub(crate) mod run;
@@ -534,7 +534,7 @@ impl Board {
         let _ = self.core.set(Arc::downgrade(core));
     }
 
-    fn core(&self) -> Option<Arc<Core>> {
+    pub(crate) fn core(&self) -> Option<Arc<Core>> {
         self.core.get().and_then(Weak::upgrade)
     }
 

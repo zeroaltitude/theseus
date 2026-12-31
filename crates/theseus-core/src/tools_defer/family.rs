@@ -156,6 +156,10 @@ pub const FAMILIES: &[(&str, &str)] = &[
         "ask another model profile a question, hand it work to DO with tools, or put this conversation on one, with no shell: Theseus's own command line in a shell is not the way",
     ),
     (
+        crate::draft::FAMILY,
+        "write whole new files fast from an order, with a small model: prototypes, sample data, conversions, boilerplate, first drafts of tests",
+    ),
+    (
         "vault",
         "use a secret that is in the vault, by its name: the daemon finds the item and field, checks it can read them, and the owner approves one card, or send one in an HTTPS request to one address; its value never reaches you, and the vault's program in a shell has no session by design",
     ),
@@ -266,6 +270,7 @@ pub fn of_wire(wire: &str) -> String {
             "config" | "daemon" | "mcp" => "settings",
             "look" => "look",
             "profile" => "profile",
+            crate::draft::FAMILY => crate::draft::FAMILY,
             "vault" => "vault",
             "self" => "self",
             "rex" => "rex",
@@ -480,6 +485,7 @@ mod tests {
             ("profile_ask", "profile"),
             ("profile_hold", "profile"),
             ("profile_run", "profile"),
+            ("draft_files", "draft"),
             ("vault_use", "vault"),
             ("config_propose_file", "prompt-files"),
             ("config_read_file", "prompt-files"),

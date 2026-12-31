@@ -23,6 +23,7 @@ export function callSummary(tool: string, input: unknown): string {
     case 'fs.read': return `${str(i.path)}${i.offset ? ` from line ${str(i.offset)}` : ''}${i.limit ? ` (${str(i.limit)} lines)` : ''}`
     case 'fs.write': return `${str(i.path)} (${byteWords(str(i.content).length)})`
     case 'fs.edit': return str(i.path)
+    case 'draft.files': return ((i.files as D[] | undefined) ?? []).map((f) => str(f.path)).join(', ')
     case 'fs.patch': return `patch of ${str(i.patch).split('\n').length} lines`
     case 'fs.glob': return `${str(i.pattern)}${i.path ? ` in ${str(i.path)}` : ''}`
     case 'fs.grep': return `/${str(i.pattern)}/${i.path ? ` in ${str(i.path)}` : ''}${i.glob ? ` (${str(i.glob)})` : ''}`

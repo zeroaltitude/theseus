@@ -94,6 +94,8 @@ pub const PLACED: &[(&str, Source)] = &[
     ("grant.*", S::Theseus),
     ("plan.*", S::Theseus),
     ("profile.*", S::Theseus),
+    // Its result is the harness's own words about the files, never what the model wrote in them.
+    ("draft.*", S::Theseus),
     ("project.*", S::Theseus),
     ("routine.*", S::Theseus),
     ("self.*", S::Theseus),

@@ -23,7 +23,13 @@ use theseus_tools::{paths, Plan};
 use super::normalized_argv;
 
 /// The tools an edits grant covers: the file-editing tools, each judged as one Write resource.
-pub const EDIT_TOOLS: [&str; 4] = ["fs.edit", "fs.write", "fs.patch", "code.replace"];
+pub const EDIT_TOOLS: [&str; 5] = [
+    "fs.edit",
+    "fs.write",
+    "fs.patch",
+    "code.replace",
+    crate::draft::FILES,
+];
 
 /// One call, as `covers` reads it.
 pub struct Call<'a> {
