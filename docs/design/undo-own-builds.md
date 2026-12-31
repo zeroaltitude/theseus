@@ -38,7 +38,11 @@ A program that cannot be looked into holds the folder and is named, with two exc
 names the folder, something in it or a directory it is in:
 
 - the closed list in `procs.rs`, matched by name, user **and** control group, so a listed name in a container, under
-  another user, or as a job of `cron`'s does not pass;
+  another user, or as a job of `cron`'s does not pass. Two things about the daemon's own user, both found in review:
+  the kernel closes a program of the same user to a reader with fewer capabilities, so `systemd --user`, which holds
+  `CAP_WAKE_ALARM`, is passed over by its exact unit; and `gpg-agent`, `ssh-agent` and `op` are passed over inside a job
+  of Theseus's own too, whose user namespace maps that one user to itself (a test run starts such agents). A container
+  that maps anything else still holds;
 - a login's program with no privilege, in no container, whose user a directory on the way refuses, read from the
   permissions at each look. An access list on that directory, or another mount of the disk, is a no.
 
@@ -54,4 +58,8 @@ The decision's record and its notice say how many of each were passed over.
 - **A listed program, or a login shut out only since it opened the folder, could be using it.** Nothing shows it.
 - **A thread** that left its program's file table or directory (`unshare`) is not looked at apart.
 - **"In use" is a running program.** A lane between two builds has none, so its folder reads as unused.
-- **A file put by hand** in a unit's own output under a name cargo would give it is not told from cargo's.
+- **A file put by hand** in a unit's own output under a name cargo would give it, in `examples`, or in `incremental` is
+  not told from cargo's.
+- **No look has yet been seen to pass on the installed daemon.** One cannot be made from a job: there every program
+  outside its user namespace is closed. The first removal after `build_root` is set is the live check, and a hold there
+  names the program that stopped it.

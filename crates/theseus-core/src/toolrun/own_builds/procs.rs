@@ -32,6 +32,7 @@ enum By {
 
 /// **THE CLOSED LIST**: a program's name as the kernel keeps it (15 characters), who runs it, and how its control group
 /// starts, which only root and the user's own manager set. A container's is another, so a `cron` in one is not this one.
+/// One more is in [`Scan::listed`]: the service manager of the daemon's own user, by its exact unit.
 const LISTED: &[(&str, By, &str)] = &[
     ("systemd", By::Root, "/init.scope"),
     (
@@ -293,18 +294,19 @@ impl Scan<'_> {
                 "{name} cannot be looked into and its command line names it"
             ));
         }
-        // An unprivileged user's own namespace has another map: a container.
         let map = self.text(pid, "uid_map").ok_or_else(cannot)?;
-        if map.split_whitespace().ne(["0", "0", "4294967295"]) {
-            return Err(cannot());
-        }
+        let map = map.split_whitespace().collect::<Vec<_>>();
+        let whole = map == ["0", "0", "4294967295"];
+        let me = self.host.me.to_string();
+        // Another map is a user namespace's: a container's, or a job's of Theseus's own, which has this one user.
+        let job = map == [me.as_str(), me.as_str(), "1"];
         let cgroup = self.text(pid, "cgroup").ok_or_else(cannot)?;
         let unit = group(&cgroup).ok_or_else(cannot)?;
-        if self.listed(pid, &who, unit) {
+        if (whole || job) && self.listed(pid, &who, unit, job) {
             self.listed += 1;
             return Ok(());
         }
-        if self.shut_out(&who, unit, &theirs) {
+        if whole && self.shut_out(&who, unit, &theirs) {
             self.shut_out += 1;
             return Ok(());
         }
@@ -426,20 +428,29 @@ impl Scan<'_> {
                 && (self.place(&f.path, f.dev)).is_none_or(|p| m.root.starts_with(p)))
     }
 
-    fn listed(&self, pid: u32, who: &Who, unit: &str) -> bool {
+    /// Whether the program is on the list; in a `job`'s namespace only the daemon user's own names are.
+    fn listed(&self, pid: u32, who: &Who, unit: &str, job: bool) -> bool {
         let Some(comm) = self.text(pid, "comm") else {
             return false;
         };
+        let comm = comm.trim_end_matches('\n');
+        let me = self.host.me;
+        // The daemon user's own service manager, whose one capability closes it to the daemon.
+        let manager = format!("/user.slice/user-{me}.slice/user@{me}.service/init.scope");
+        if comm == "systemd" && !job && who.user() == Some(me) && unit == manager {
+            return who.caps.is_some_and(|c| c & !HARMLESS == 0);
+        }
         LISTED.iter().any(|(name, by, starts)| {
             let uid = match by {
                 By::Root => Some(0),
-                By::Me => Some(self.host.me),
+                By::Me => Some(me),
                 By::User(u) => self.passwd.lines().find_map(|l| {
                     let mut f = l.split(':');
                     (f.next()? == *u).then(|| f.nth(1)?.parse().ok())?
                 }),
             };
-            *name == comm.trim_end_matches('\n')
+            *name == comm
+                && (!job || matches!(by, By::Me))
                 && uid.is_some()
                 && who.user() == uid
                 && unit.starts_with(starts)
