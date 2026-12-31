@@ -22,6 +22,9 @@ const DISKS_MAX: usize = 12;
 const DISK_WAIT: Duration = Duration::from_secs(1);
 /// How old a reading may be before the next one is begun.
 const READ_AGAIN: Duration = Duration::from_secs(4);
+/// How old one may be and still be told: a reading that does not end, or that cannot be begun, leaves no old figures standing as
+/// today's.
+const TOLD_FOR: Duration = Duration::from_secs(30);
 /// The gate starts no build with less free than this (`scripts/gate.sh`, its disk floor).
 const BUILD_FLOOR: u64 = 10 * 1024 * MB;
 
@@ -53,7 +56,13 @@ pub(crate) fn seen(records: &DiskStatus) -> Option<MachineStatus> {
             });
         l.reading = begun.is_ok();
     }
-    l.read.as_ref().map(|(_, m)| m.clone())
+    told_of(l.read.as_ref(), Instant::now())
+}
+
+/// What was read, while it may still be told at `now`.
+fn told_of(read: Option<&(Instant, MachineStatus)>, now: Instant) -> Option<MachineStatus> {
+    read.filter(|(at, _)| now.saturating_duration_since(*at) <= TOLD_FOR)
+        .map(|(_, m)| m.clone())
 }
 
 /// Read it now, on the caller's thread.
@@ -68,8 +77,8 @@ fn read(records: &DiskStatus) -> MachineStatus {
     // The build folders may lie on a disk of their own under the state dir.
     let builds = Path::new(&records.path).join("self").join("target");
     let his = His {
-        records: device_of(&resolved(Path::new(&records.path)), &mounts),
-        builds: device_of(&resolved(&builds), &mounts),
+        records: disk_of(Path::new(&records.path), resolved, &mounts),
+        builds: disk_of(&builds, resolved, &mounts),
     };
     let disks = sys::disks(&his.first(&mounts), DISKS_MAX, DISK_WAIT);
     MachineStatus {
@@ -83,12 +92,12 @@ fn read(records: &DiskStatus) -> MachineStatus {
         memory_total_bytes: mem.map(|m| m.total),
         memory_available_bytes: mem.map(|m| m.available),
         more_disks: u32::try_from(disks.found - disks.shown.len()).unwrap_or(u32::MAX),
-        disks: told(&disks.shown, &his, records),
+        disks: his.silent(&records.path, &builds, told(&disks.shown, &his, records)),
     }
 }
 
-/// Where a path really is; as it is written, where the disk does not say in time.
-fn resolved(path: &Path) -> PathBuf {
+/// Where a path really is; none where its disk does not say in time: what is not known is told so, and laid on no other disk.
+fn resolved(path: &Path) -> Option<PathBuf> {
     let asked = path.to_path_buf();
     let nearest = move || {
         (asked.ancestors())
@@ -97,7 +106,19 @@ fn resolved(path: &Path) -> PathBuf {
     };
     (sys::Probe::start(nearest))
         .and_then(|p| p.finish(DISK_WAIT))
-        .unwrap_or_else(|_| path.to_path_buf())
+        .ok()
+}
+
+/// The device a folder is on, by where it really is; where that is not said in time, by the mount whose point is this very folder.
+/// None otherwise.
+fn disk_of(
+    folder: &Path,
+    resolved: impl Fn(&Path) -> Option<PathBuf>,
+    mounts: &[sys::Mount],
+) -> Option<String> {
+    let itself = || mounts.iter().any(|m| Path::new(&m.point) == folder);
+    let real = resolved(folder).or_else(|| itself().then(|| folder.to_path_buf()))?;
+    device_of(&real, mounts)
 }
 
 /// The device a path is on, by the longest mount point over it.
@@ -121,6 +142,28 @@ impl His {
 
     fn builds(&self, m: &sys::Mount) -> bool {
         self.builds.as_ref() == Some(&m.device)
+    }
+
+    /// The disks, before them each of his two places whose disk did not answer, by the folder. None of these is a row already: a
+    /// folder that is itself a mount point is known ([`disk_of`]).
+    fn silent(&self, records: &str, builds: &Path, disks: Vec<MachineDisk>) -> Vec<MachineDisk> {
+        let unknown = |point: String| MachineDisk {
+            point,
+            state: "unknown".into(),
+            ..MachineDisk::default()
+        };
+        let of_records = (self.records.is_none()).then(|| MachineDisk {
+            records: true,
+            ..unknown(records.to_string())
+        });
+        let of_builds = (self.builds.is_none()).then(|| MachineDisk {
+            builds: true,
+            ..unknown(builds.display().to_string())
+        });
+        (of_records.into_iter())
+            .chain(of_builds)
+            .chain(disks)
+            .collect()
     }
 
     /// The mounts, those of his disks first, so that no limit cuts them off.
@@ -241,6 +284,71 @@ mod tests {
             space: Err("it did not answer in time".into()),
         }];
         assert_eq!(said(&gone)[0].3, "unknown");
+    }
+
+    /// A folder whose disk does not say where it is is told as not known, and is laid on no healthy disk beside it; and what was read
+    /// is told for a while, and no longer.
+    #[test]
+    fn what_is_not_known_or_is_old_is_not_told_as_fine() {
+        let mounts = [mount("/dev/b", "/home/his")];
+        let his = His {
+            records: device_of(Path::new("/home/his/.state"), &mounts),
+            builds: None,
+        };
+        let space = sys::Space {
+            total: 300 * GB,
+            free: 200 * GB,
+        };
+        let disks = [sys::Disk {
+            mount: mounts[0].clone(),
+            space: Ok(space),
+        }];
+        let builds = Path::new("/home/his/.state/self/target");
+        let all = his.silent(
+            "/home/his/.state",
+            builds,
+            told(&disks, &his, &records("/home/his/.state")),
+        );
+        let said: Vec<_> = (all.iter())
+            .map(|d| (d.point.as_str(), d.records, d.builds, d.state.as_str()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("/home/his/.state/self/target", false, true, "unknown"),
+                ("/home/his", true, false, "ok")
+            ]
+        );
+        // The build folder is a mount of its own, and does not say where it is: it is that disk all the same, under one row and by
+        // the rule of a build disk.
+        let mounts = [
+            mount("/dev/b", "/home/his"),
+            mount("/dev/c", "/home/his/.state/self/target"),
+        ];
+        let silent = |_: &Path| None;
+        let his = His {
+            records: Some("/dev/b".into()),
+            builds: disk_of(builds, silent, &mounts),
+        };
+        assert_eq!(his.builds.as_deref(), Some("/dev/c"));
+        assert_eq!(disk_of(Path::new("/elsewhere"), silent, &mounts), None);
+        let disks = [sys::Disk {
+            mount: mounts[1].clone(),
+            space: Ok(sys::Space {
+                total: 20 * GB,
+                free: 5 * GB,
+            }),
+        }];
+        let told = told(&disks, &his, &records("/home/his/.state"));
+        let one = his.silent("/home/his/.state", builds, told);
+        let said: Vec<_> = (one.iter())
+            .map(|d| (d.point.as_str(), d.builds, d.state.as_str()))
+            .collect();
+        assert_eq!(said, [("/home/his/.state/self/target", true, "short")]);
+        let at = Instant::now();
+        let read = (at, MachineStatus::default());
+        assert!(told_of(Some(&read), at + TOLD_FOR).is_some());
+        assert!(told_of(Some(&read), at + TOLD_FOR + Duration::from_secs(1)).is_none());
     }
 
     /// Health itself says it, once it has been read, and never waits for the reading.
