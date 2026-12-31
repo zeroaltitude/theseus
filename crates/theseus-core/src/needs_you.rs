@@ -680,7 +680,6 @@ mod exit_tests_r4 {
             req.preview = Some(theseus_protocol::ConfirmPreview {
                 kind: kind.into(),
                 body: "trim --all sails".into(),
-                ..Default::default()
             });
             assert_eq!(card_body(&action, &req, "harbour", None)["code"], says);
         }
