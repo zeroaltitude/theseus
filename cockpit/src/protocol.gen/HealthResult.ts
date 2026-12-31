@@ -24,6 +24,7 @@ import type { JudgeHealth } from "./JudgeHealth";
 import type { KernelStatus } from "./KernelStatus";
 import type { LedgerGap } from "./LedgerGap";
 import type { LspServerStatus } from "./LspServerStatus";
+import type { MachineStatus } from "./MachineStatus";
 import type { McpServerHealth } from "./McpServerHealth";
 import type { McpServerStatus } from "./McpServerStatus";
 import type { MemoryHealth } from "./MemoryHealth";
@@ -184,6 +185,11 @@ web: WebStatus,
  * (theseus-102).
  */
 disk: DiskStatus, 
+/**
+ * The machine Theseus runs on, by its name, with all of its memory and its disks: not the one the page is read on. Absent
+ * from a daemon before it.
+ */
+machine?: MachineStatus, 
 /**
  * Whether this daemon's jobs can write the binary it runs, read when
  * health is asked (review 2's consideration 3).

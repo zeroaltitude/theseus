@@ -106,6 +106,20 @@ test('the machine: each fact with a state, and a fact Theseus did not report is 
   assert.deepEqual(machineOf(undefined, fmt), [])
 })
 
+test('the machine is told by its own figures, apart from Theseus\u2019s, with the disk he builds on and its warning', () => {
+  const G = 1024 ** 3
+  const own = { host: 'harbour-light', cores: 64, load: [11.42, 9, 8], memory_total_bytes: 123 * G, memory_available_bytes: 96 * G, disks: [
+    { point: '/home', records: true, state: 'ok', free_bytes: 200 * G, total_bytes: 295 * G }, { point: '/scratch', builds: true, state: 'short', free_bytes: 4 * G, total_bytes: 3500 * G }] }
+  const all = machineOf(health({ machine: own }), fmt)
+  const of = (who: string) => all.filter((f) => f.of === who).map((f) => f.key)
+  assert.deepEqual(of('machine'), ['host_memory', 'load', 'disk:/home', 'disk:/scratch'], 'and not the one disk twice')
+  assert.ok(of('theseus').includes('up') && of('theseus').includes('memory'))
+  const by = Object.fromEntries(all.map((f) => [f.key, f]))
+  assert.equal(by.load.value, '11.4 on 64 cores')
+  assert.match(by['disk:/scratch'].label, /Theseus.s builds/)
+  assert.equal(by['disk:/scratch'].state, 'fault')
+})
+
 test('the range: the smallest window with 25 rows, and the first row for all of it', () => {
   const rows = Array.from({ length: 30 }, (_, i) => row('turn.started', NOW - 3 * 3600_000 + i, i))
   assert.equal(autoRange(rows, NOW), '6h', 'none in the last half hour, 30 in the last six hours')

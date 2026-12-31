@@ -112,6 +112,7 @@ impl Core {
             wakes: self.wakes(None, None).unwrap_or_default(),
             web: self.web_refusals.status(self.cfg.web.dev_origin.as_deref()),
             disk: self.tools.disk.status(),
+            machine: Some(self.machine_status()),
             binary: crate::binary::status(),
             spool: self.spool_status(),
             push: Some(theseus_protocol::PushStatus {

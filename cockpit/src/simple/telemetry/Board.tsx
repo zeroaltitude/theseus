@@ -83,7 +83,7 @@ export default function TelemetryBoard() {
         <SpendPane spend={spend} limit={h?.kernel.spend_limit_usd} total={h?.cost_usd_total} />
         <LatencyPane rows={latency} n={callsIn.length} />
         <HeadroomPane rows={headroom} now={now} />
-        <MachinePane facts={machine} />
+        <MachinePane facts={machine} host={h?.machine?.host} />
         <HoursPane id="t-hours-turns" what="turns" hours={hours} className="sf-double-extra" />
         <NewestPane turns={newest} title={title} runs={runs} now={now} className="sf-double-extra" />
       </div>
@@ -339,28 +339,36 @@ function NewestPane({ turns, title, runs, now, className }: { turns: NewestTurn[
 
 // ---------------------------------------------------------------- the machine
 
-function MachinePane({ facts }: { facts: MachineFact[] }) {
+function MachinePane({ facts, host }: { facts: MachineFact[]; /** the name of the machine: the page may be read on another */ host?: string }) {
   const table: TableSpec<MachineFact> = {
-    caption: 'the machine, as Theseus reports it', rows: facts, rowKey: (r) => r.key,
+    caption: `Theseus and the machine it runs on${host ? `, ${host}` : ''}, as it reports them`, rows: facts, rowKey: (r) => r.key,
     columns: [
+      { key: 'of', label: 'of', cell: (r) => (r.of === 'theseus' ? 'Theseus' : 'the machine') },
       { key: 'what', label: 'what', cell: (r) => r.label },
       { key: 'value', label: 'now', cell: (r) => r.value },
       { key: 'state', label: 'state', cell: (r) => (r.state === 'ok' ? 'fine' : r.state === 'wait' ? 'worth a look' : 'wrong') },
     ],
   }
   return (
-    <ChartPanel id="t-machine" help="simple.telemetry.machine" title="The machine" icon={<Cpu size={13} />} height={140} table={table}
+    <ChartPanel id="t-machine" help="simple.telemetry.machine" title={host ? `The machine: ${host}` : 'The machine'} icon={<Cpu size={13} />} height={250} table={table}
       empty={facts.length ? undefined : 'reading health…'}>
       <div className="sf-machine">
-        {facts.map((f) => (
-          <div key={f.key} className="text-[12.5px]">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-ink-faint">{f.label}</span>
-              <span className="num text-ink" style={f.state === 'ok' ? undefined : { color: `var(--color-${f.state})` }}>{f.value}{f.state === 'ok' ? '' : f.state === 'wait' ? ' · worth a look' : ' · wrong'}</span>
+        {([['theseus', 'Theseus itself'], ['machine', 'The machine it runs on']] as const).map(([of, name]) => (facts.some((f) => f.of === of) ? (
+          <section key={of} aria-label={name}>
+            <h3 className="simple-eyebrow">{name}</h3>
+            <div className="sf-machine-of">
+              {facts.filter((f) => f.of === of).map((f) => (
+                <div key={f.key} className="text-[12.5px]" data-wide={f.key.startsWith('disk') ? '' : undefined}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-ink-faint">{f.label}</span>
+                    <span className="num text-right text-ink" style={f.state === 'ok' ? undefined : { color: `var(--color-${f.state})` }}>{f.value}{f.state === 'ok' ? '' : f.state === 'wait' ? ' · worth a look' : ' · wrong'}</span>
+                  </div>
+                  {f.fraction !== undefined && <Meter fraction={f.fraction} tone={f.state === 'ok' ? 'live' : f.state} />}
+                </div>
+              ))}
             </div>
-            {f.fraction !== undefined && <Meter fraction={f.fraction} tone={f.state === 'ok' ? 'live' : f.state} />}
-          </div>
-        ))}
+          </section>
+        ) : null))}
       </div>
     </ChartPanel>
   )

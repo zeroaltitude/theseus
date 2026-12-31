@@ -54,8 +54,8 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'The three figures are the spend since midnight, in the last hour and in the chosen window, in US dollars. Under them each model has a bar for its share of the window\u2019s spend. The line below says the total since Theseus began and the sum at which a single conversation stops to ask you. The table view gives each model\u2019s calls, tokens and cost.',
     'Spend is the one measure that only grows. A model that is most of the bar is where a cheaper choice would save the most; the Spend and Budgets tabs have the full breakdown.'),
   'simple.telemetry.machine': e(
-    'Show whether the computer Theseus runs on is in good shape.',
-    'Each line is one fact Theseus reports about itself: how long it has run, whether it is taking new work, disk room, memory, whether the store has refused anything, whether its secrets resolved, and the state of its configuration. A line in amber is worth a look; red is wrong. The table view says the same in words.',
+    'Show whether Theseus and the computer it runs on are in good shape.',
+    'The name over it is that computer\u2019s own: it is the one Theseus runs on, which need not be the one you read this on. First come facts about Theseus itself: how long since it last started, whether it is taking new work, the memory it uses, whether the store has refused anything, whether its secrets resolved, and the state of its configuration. Then the computer: its memory, its load beside its cores, and every disk, with the one that holds Theseus\u2019s records and the one it builds on named. A line in amber is worth a look; red is wrong. The table view says the same in words.',
     'Theseus stops writing when the disk is nearly full, and a refused record or an unresolved secret means something it needs is missing. These are the quiet causes behind a failure shown elsewhere.'),
   'simple.config.told': e(
     'Explain the setting you chose: what it does, what Theseus is running with, and how it is changed.',

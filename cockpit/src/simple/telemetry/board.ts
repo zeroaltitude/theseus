@@ -2,7 +2,7 @@
 // reads already return (`health`, `session.list`, `execution.list`, `confirm.list`) and the ledger's `provider.call`
 // rows, which `lib/calls.ts` already reads. Pure, so `npm test` runs it; the panes draw these and their table views
 // list the same rows.
-import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry } from '@protocol'
+import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, MachineStatus } from '@protocol'
 import type { Kind } from '../../lib/kinds.ts'
 import type { ProviderCall } from '../../lib/calls.ts'
 import { totalIn } from '../../lib/calls.ts'
@@ -184,31 +184,53 @@ export function failuresOf(rows: LedgerEntry[]): { kinds: FailureKind[]; recent:
 
 // ---------------------------------------------------------------- the machine
 
-export interface MachineFact { key: string; label: string; value: string; state: 'ok' | 'wait' | 'fault'; fraction?: number }
+export interface MachineFact { key: string; /** of Theseus itself, or of the machine it runs on */ of: 'theseus' | 'machine'; label: string; value: string; state: 'ok' | 'wait' | 'fault'; fraction?: number }
 
-/** The machine's own condition, in the words a person reads: what Theseus reports of its disk, memory, store, secrets and
- *  configuration, each with a state. A fact Theseus did not report is not listed. */
+const DISK_STATE: Readonly<Record<string, MachineFact['state']>> = { ok: 'ok', low: 'wait', short: 'fault', unknown: 'wait' }
+
+/** Room, as it is read at a glance: whole GiB, and TiB for a large disk. */
+const room = (n: number): string => (n >= 1024 ** 4 ? `${(n / 1024 ** 4).toFixed(1)} TiB` : n >= 10 * 1024 ** 3 ? `${Math.round(n / 1024 ** 3)} GiB` : `${(n / 1024 ** 3).toFixed(1)} GiB`)
+
+/** The machine Theseus runs on: its memory, its load by its cores, and each of its disks. */
+function hostFacts(m: MachineStatus | undefined): MachineFact[] {
+  if (!m) return []
+  const out: MachineFact[] = []
+  if (m.memory_total_bytes && m.memory_available_bytes != null) {
+    const free = m.memory_available_bytes / m.memory_total_bytes
+    out.push({ key: 'host_memory', of: 'machine', label: 'Memory free', value: `${room(m.memory_available_bytes)} of ${room(m.memory_total_bytes)}`, state: free < 0.05 ? 'fault' : free < 0.1 ? 'wait' : 'ok', fraction: free })
+  }
+  if (m.load && m.cores) out.push({ key: 'load', of: 'machine', label: 'Load, last minute', value: `${m.load[0].toFixed(1)} on ${m.cores} ${m.cores === 1 ? 'core' : 'cores'}`, state: m.load[1] > m.cores * 1.5 ? 'wait' : 'ok' })
+  for (const d of m.disks ?? []) {
+    const use = [d.records && 'records', d.builds && 'builds'].filter(Boolean).join(' and ')
+    out.push({ key: `disk:${d.point}`, of: 'machine', label: `Disk free on ${d.point}${use ? `, Theseus\u2019s ${use}` : ''}`, value: d.state === 'unknown' ? 'it did not answer' : `${room(d.free_bytes)} of ${room(d.total_bytes)}`, state: DISK_STATE[d.state] ?? 'ok', fraction: d.total_bytes ? d.free_bytes / d.total_bytes : undefined })
+  }
+  return out
+}
+
+/** How it stands, in the words a person reads: Theseus itself (its time since the last start, its memory, store, secrets and
+ *  configuration), and the machine it runs on. Each has a state. A fact it did not report is not listed. */
 export function machineOf(h: Health | undefined, fmt: { bytes: (n: number) => string; uptime: (s: number) => string }): MachineFact[] {
   if (!h) return []
   const out: MachineFact[] = []
-  out.push({ key: 'up', label: 'Running for', value: fmt.uptime(h.uptime_secs), state: 'ok' })
-  out.push({ key: 'accepting', label: 'Taking new work', value: h.kernel.accepting ? 'yes' : 'no, held', state: h.kernel.accepting ? 'ok' : 'wait' })
-  if (h.disk) {
+  out.push({ key: 'up', of: 'theseus', label: 'Running since its last start', value: fmt.uptime(h.uptime_secs), state: 'ok' })
+  out.push({ key: 'accepting', of: 'theseus', label: 'Taking new work', value: h.kernel.accepting ? 'yes' : 'no, held', state: h.kernel.accepting ? 'ok' : 'wait' })
+  // One from before the machine was told says the one disk it knows.
+  if (h.disk && !h.machine) {
     const free = h.disk.total_mb ? h.disk.free_mb / h.disk.total_mb : undefined
     const state = h.disk.free_mb <= h.disk.floor_mb ? 'fault' : h.disk.free_mb <= h.disk.warn_mb ? 'wait' : 'ok'
-    out.push({ key: 'disk', label: 'Disk free', value: `${(h.disk.free_mb / 1024).toFixed(1)} GB of ${(h.disk.total_mb / 1024).toFixed(1)} GB`, state, fraction: free })
+    out.push({ key: 'disk', of: 'machine', label: 'Disk free, Theseus\u2019s records', value: `${fmt.bytes(h.disk.free_mb * 1024 ** 2)} of ${fmt.bytes(h.disk.total_mb * 1024 ** 2)}`, state, fraction: free })
   }
-  if (h.resident) out.push({ key: 'memory', label: 'Memory in use', value: fmt.bytes(h.resident.rss_bytes), state: 'ok' })
+  if (h.resident) out.push({ key: 'memory', of: 'theseus', label: 'Memory in use', value: fmt.bytes(h.resident.rss_bytes), state: 'ok' })
   if (h.store) {
     const refused = h.store.refused_records
-    out.push({ key: 'store', label: 'Store', value: refused ? `${refused} records refused` : 'every record accepted', state: refused ? 'fault' : 'ok' })
+    out.push({ key: 'store', of: 'theseus', label: 'Store', value: refused ? `${refused} records refused` : 'every record accepted', state: refused ? 'fault' : 'ok' })
   }
   if (h.secrets) {
     const failed = h.secrets.failed.length
-    out.push({ key: 'secrets', label: 'Secrets', value: failed ? `${failed} did not resolve` : `${h.secrets.ready.length} ready`, state: failed ? 'fault' : h.secrets.resolving.length ? 'wait' : 'ok' })
+    out.push({ key: 'secrets', of: 'theseus', label: 'Secrets', value: failed ? `${failed} did not resolve` : `${h.secrets.ready.length} ready`, state: failed ? 'fault' : h.secrets.resolving.length ? 'wait' : 'ok' })
   }
-  if (h.config) out.push({ key: 'config', label: 'Configuration', value: h.config.state, state: h.config.state === 'held' ? 'wait' : 'ok' })
-  out.push({ key: 'ledger', label: 'Ledger rows', value: h.ledger_rows.toLocaleString('en-US'), state: 'ok' })
-  out.push({ key: 'errors', label: 'Model errors since start', value: String(h.provider_errors), state: h.provider_errors ? 'wait' : 'ok' })
-  return out
+  if (h.config) out.push({ key: 'config', of: 'theseus', label: 'Configuration', value: h.config.state, state: h.config.state === 'held' ? 'wait' : 'ok' })
+  out.push({ key: 'ledger', of: 'theseus', label: 'Ledger rows', value: h.ledger_rows.toLocaleString('en-US'), state: 'ok' })
+  out.push({ key: 'errors', of: 'theseus', label: 'Model errors since start', value: String(h.provider_errors), state: h.provider_errors ? 'wait' : 'ok' })
+  return [...out, ...hostFacts(h.machine)]
 }
