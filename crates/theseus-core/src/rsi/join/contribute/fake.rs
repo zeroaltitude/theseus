@@ -218,6 +218,9 @@ impl State {
 
     /// `PATCH` of a pull request: its text, and whether it is open.
     fn patch(&mut self, root: &str, number: &str, sent: &Value) -> (u16, String, Value) {
+        if std::mem::take(&mut self.fail_patch) {
+            return (502, String::new(), json!({"message": "Bad Gateway"}));
+        }
         let at = |p: &Value| {
             p["root"] == root && number.parse() == Ok(p["number"].as_u64().unwrap_or(0))
         };
@@ -467,9 +470,6 @@ impl State {
                                "body": sent["body"]});
                 self.pulls.push(p.clone());
                 (201, String::new(), p)
-            }
-            ("PATCH", ["repos", _, _, "pulls", _]) if std::mem::take(&mut self.fail_patch) => {
-                no(502, "Bad Gateway")
             }
             ("PATCH", ["repos", o, n, "pulls", number]) => {
                 self.patch(&format!("{o}/{n}"), number, &sent)
