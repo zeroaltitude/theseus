@@ -23,8 +23,9 @@ His message gets **a call of its own**, beside the turn (`turn/beside_step.rs`).
    told what the turn is doing now, so "what are you doing?" has a true answer.
 3. Its first line, which nobody reads, is `DONE` (his message is answered whole), `MORE` (the work still owes him something) or
    `NONE` (it was thanks or an "ok": nothing is posted).
-4. The words are posted as a reply to his message (`kind: "answer"` in the outbox), and the turn is told of them at its next boundary:
-   his message, the answer as the turn's own words, and a line of the harness that says he has read it and what is still owed.
+4. The words are posted as a reply to his message (`kind: "answer"` in the outbox), with a footer of their own (`theseus_protocol::beside`):
+   the profile and model that wrote them, the call's cost, `still working, 12m so far`, and the turn's inspect link. The turn
+   is told of them at its next boundary: his message, the answer as the turn's own words, and a line of the harness that says he has read it and what is still owed.
 
 | When | What is so |
 |---|---|

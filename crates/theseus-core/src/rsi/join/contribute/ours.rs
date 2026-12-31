@@ -74,6 +74,9 @@ pub struct Joins {
     /// card that names any is main's keel guard's acknowledgement for this commit alone.
     pub protected: String,
     pub installs: Installs,
+    /// No second model read it (`join::unreviewed`): a yes to one that was read is none to this.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
 }
 
 /// How the names end of those who say what may be public, and are no reviewers of the code.
@@ -111,7 +114,7 @@ impl Joins {
             "{}\n{touches}\n{CHECKED}\n\nMerge this fix into main? {}\n\nYes: {at}, once the project's gate has accepted the \
              merge. No: nothing is sent, and you are not asked again. This answer is for this commit only.",
             self.installs.first(),
-            s.title
+            s.asked()
         );
         let ends = match &l.root {
             Some(_) => format!(
@@ -122,7 +125,11 @@ impl Joins {
         };
         let last = format!(
             "{ends}\nOn main it is one signed merge commit, with this message:\n\n{}",
-            message(s, l.root.as_ref().map(|_| "(its number)".to_string()))
+            message(
+                s,
+                l.root.as_ref().map(|_| "(its number)".to_string()),
+                self.unread
+            )
         );
         let yes = match self.installs {
             Installs::Yes => format!("puts it on {to}, merges it into main, and installs it."),
@@ -133,9 +140,13 @@ impl Joins {
 }
 
 /// The message of the merge of `s`, whole.
-fn message(s: &Sending, pull: Option<String>) -> String {
+fn message(s: &Sending, pull: Option<String>, unread: bool) -> String {
+    let read = match unread {
+        true => "no other model reviewed it",
+        false => "another model reviewed it",
+    };
     format!(
-        "{}\n\nTheseus's own change: another model reviewed it, its test fails without it, and the project's gate accepted \
+        "{}\n\nTheseus's own change: {read}, its test fails without it, and the project's gate accepted \
          this merge.",
         title_of_merge(s, pull)
     )
@@ -172,7 +183,9 @@ pub(in crate::rsi::join) enum Still {
 impl Put {
     /// The merge commit's message: nothing in it that was not on the card.
     pub fn message(&self) -> String {
-        message(&self.s, self.c.pull.as_ref().map(|p| p.number.to_string()))
+        let unread = matches!(&self.c.agreed, Some(Ask::Send { joins: Some(j), .. }) if j.unread);
+        let pull = self.c.pull.as_ref().map(|p| p.number.to_string());
+        message(&self.s, pull, unread)
     }
 
     /// The same, of an undo.
@@ -832,6 +845,7 @@ mod tests {
             address: String::new(),
             protected: String::new(),
             installs,
+            unread: false,
         };
         assert!(j(Installs::Yes).words(&l, &s).0.contains("AND installs it"));
         assert!(j(Installs::Asks).words(&l, &s).0.contains("second card"));

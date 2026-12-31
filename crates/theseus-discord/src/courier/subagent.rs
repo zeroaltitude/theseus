@@ -8,6 +8,7 @@
 //! tag, as the reply does.
 
 use serde_json::{json, Value};
+use theseus_protocol::beside::BesideFooter;
 use theseus_protocol::SubagentAnswer;
 
 use super::{render, Buttons, Event, Lane, Plan, SendErr, Write};
@@ -57,20 +58,30 @@ impl Lane {
     }
 
     /// An answer to a message sent into a running turn (build 314, `kind: "answer"`): a reply of its own to that message,
-    /// beside the turn's.
+    /// beside the turn's, with a footer of its own.
     async fn answer_post(&mut self, body: &Value, corr: &str) -> Result<Plan, SendErr> {
         let channel = self.place_channel().await?;
-        Ok(Plan {
-            writes: vec![Write {
-                key: format!("answer:{corr}"),
+        // None from a daemon before it: the words alone, as they were.
+        let footer: Option<BesideFooter> = serde_json::from_value(body["footer"].clone()).ok();
+        let text = body["text"].as_str().unwrap_or("");
+        let parts = render::beside_parts(&format!("answer:{corr}"), text, footer.as_ref());
+        let ping = self.pings(Event::ReplyPart);
+        let mut reply_to = body["reply_to"].as_str().and_then(|s| s.parse().ok());
+        let writes = parts
+            .into_iter()
+            .map(|(key, content)| Write {
+                key,
                 channel,
-                content: body["text"].as_str().unwrap_or("").to_string(),
+                content,
                 buttons: Buttons::Keep,
-                reply_to: body["reply_to"].as_str().and_then(|s| s.parse().ok()),
+                reply_to: reply_to.take(),
                 message: None,
                 mentions: vec![],
-                ping: self.pings(Event::ReplyPart),
-            }],
+                ping,
+            })
+            .collect();
+        Ok(Plan {
+            writes,
             extra: json!({}),
         })
     }

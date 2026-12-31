@@ -33,7 +33,10 @@ pull request names the tests and says that the reviewer answered for each, and n
 
 The answers are for the files as the reviewer read them. When main changed one of those files too, the two merge into
 something nobody has read, so the change goes back to its builder with main in it, as after a conflict
-(`join/keel.rs`, `fits`), and is reviewed again.
+(`join/keel.rs`, `fits`), and is handed in again.
+
+With no review (`rsi/review_choice.rs`) the model that hands the change in answers for each, before its gate, and the card and the
+pull request say that nobody else did. A test it left out is a review.
 
 ## The press is the keel's acknowledgement, for that head
 

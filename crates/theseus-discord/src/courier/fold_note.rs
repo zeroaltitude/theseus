@@ -228,8 +228,9 @@ impl Lane {
 
     /// Write `w` with the mark of a possible copy when the delivery is a
     /// `resend` and `w` is a new message's create; the lane keeps whether it
-    /// did, for the note write that follows (`note_write`).
-    pub(super) fn copy_mark(&mut self, w: &mut Write, resend: bool) {
+    /// did, for the note write that follows (`note_write`). A message of the post in another place is not its own first.
+    pub(super) fn copy_mark(&mut self, a: &Action, w: &mut Write, resend: bool) {
+        self.leave_behind(a, w);
         let append = resend
             && w.buttons != Buttons::V2
             && w.message.is_none()
@@ -255,7 +256,9 @@ impl Lane {
         // A pursuit's line (issue 73): its controls are buttons that hold its task's id (`pursuit_press`), and the
         // owner's ⏸, ▶️ and 🛑 on it act on that task too (`task_react`).
         let mut own = w.clone();
-        if let Some(task) = body_of(a)["pursuit"].as_str() {
+        // One that left his conversation carries none of them (`aside.rs`).
+        let pursuit = body_of(a)["pursuit"].as_str();
+        if let Some(task) = pursuit.filter(|_| !self.is_aside(w.channel)) {
             self.shared.replies.tasks().about(w.key.clone(), task);
             let shown = crate::runtime::pursuit_press::shown(body_of(a));
             if !shown.is_empty() {

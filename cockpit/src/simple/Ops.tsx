@@ -45,6 +45,7 @@ import { KindTile, kindOf } from '@/components/KindTile'
 import { KINDS, type Kind } from '@/lib/kinds'
 import { Col, Columns, FullWidth, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
+import { ChangeStages } from './ChangeStages'
 import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { State } from './work/parts'
@@ -273,6 +274,7 @@ export default function SimpleOps() {
                 </Rows>
               </Panel>
             </div>
+            <div id="ops-changes" className="shrink-0 scroll-mt-2"><ChangeStages now={now} bodyClassName="p-1.5" /></div>
             <Planned stages={tl?.stages} key={`planned:${presses['ops-planned'] ?? 0}`} all={!!presses['ops-planned']} next={next} scheduled={scheduled} paused={paused} pausedPanels={work.pausedGroups.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)} rows={rows} now={now} sel={lit} onPick={pick} n={lines.planned} />
             {!apart && talks}
             {!apart && pinned.map(drawer)}

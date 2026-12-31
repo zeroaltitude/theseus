@@ -337,6 +337,7 @@ fn what_is_sent_of_a_test_only_change_claims_no_failing_test() {
             why: "self: a test repaired",
             item: "",
             by: ("A Builder", "builder@example.org"),
+            unread: false,
             ours: true,
             on: None,
         };

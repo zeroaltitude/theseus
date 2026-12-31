@@ -317,6 +317,7 @@ mod tests {
             reply_turn: None,
             reply_unheld: None,
             task: None,
+            answers: None,
             bot,
             missed: false,
             receipt: Default::default(),

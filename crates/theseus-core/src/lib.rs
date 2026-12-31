@@ -28,6 +28,7 @@ pub mod category_recall;
 pub mod ceiling;
 pub mod census;
 pub mod cgroup;
+pub(crate) mod changes;
 pub mod chat_acts;
 pub mod check;
 pub mod commitments;
@@ -834,6 +835,8 @@ mod tests_task_close;
 mod tests_task_fan_out;
 #[cfg(test)]
 mod tests_task_graph;
+#[cfg(test)]
+mod tests_task_informs;
 #[cfg(test)]
 mod tests_task_join;
 #[cfg(test)]

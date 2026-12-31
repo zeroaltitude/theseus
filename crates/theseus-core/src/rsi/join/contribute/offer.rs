@@ -85,6 +85,19 @@ pub async fn put_up(
             _ => {}
         }
     }
+    // Said before the version is there, so that nobody merges it under words of a review it never had. What the text says
+    // already stays: it may be somebody's by now.
+    if let (Some((hub, root)), Some(there), Some(line)) = (hub, &found, s.unread_line()) {
+        if there.head != s.commit && !there.text.contains(&line) {
+            if !may() {
+                return Ok(Up::Branch(Pushed::Halted));
+            }
+            let text = format!("{}\n\n---\n\n{line}", there.text);
+            if let Err(e) = hub.set_pull(root, there.number, &text, None).await {
+                return Ok(Up::Unknown(e));
+            }
+        }
+    }
     let (pc, sc, to, ask) = (p.clone(), s.clone(), w.to.clone(), may.clone());
     let put = blocking(move || {
         let put = push::push(&pc, &sc, &to, &*ask)?;

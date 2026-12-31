@@ -673,6 +673,31 @@ impl Shared {
         Ok(())
     }
 
+    /// That the task `v` started, and its `thread`: one quiet line, which goes beside the conversation where he alone
+    /// reads.
+    fn tell_started(&self, p: &Parent, v: &WorkView, thread: u64) {
+        // One the owner started to tell nobody has its row on the board, and no line (issue 163).
+        if (v.session_id.as_deref())
+            .is_some_and(|s| theseus_core::task::is_board_only(&self.core.store, s))
+        {
+            return;
+        }
+        let of = (p.session.as_str(), v.id.as_str());
+        let home = self.task_posts.home.instead_of(self, &p.target);
+        let line = pointer(&v.title, thread);
+        self.say_beside(home.as_deref().unwrap_or(&p.target), line, of);
+        // The pointer went to the task home: that it started is told from the DM, where it was asked for
+        // (theseus-h68q6).
+        if home.is_some() {
+            let title = clip(&v.title);
+            let started = format!(
+                "🔔 **{title}** has started · <#{thread}> · `…{}`",
+                board_v2::short(&v.id)
+            );
+            self.say_beside(&p.target, started, of);
+        }
+    }
+
     /// The task's thread, made now: created, listed, started as a place and
     /// linked from the channel.
     async fn make_task_thread(self: &Arc<Self>, p: Parent, mut v: WorkView) {
@@ -755,26 +780,7 @@ impl Shared {
                 if let Some(post) = self.say_pointer(thread, back, &m.session) {
                     self.replies.tasks().expect(format!("note:{post}"), &v.id);
                 }
-                // One quiet line in the channel (or the DM), linking it.
-                let line = pointer(&v.title, thread);
-                let at = self.task_posts.home.instead_of(self, &p.target);
-                // One the owner started to tell nobody has its row on the board, and no line (issue 163).
-                let quiet = (v.session_id.as_deref())
-                    .is_some_and(|s| theseus_core::task::is_board_only(&self.core.store, s));
-                if !quiet {
-                    self.say_to(at.as_deref().unwrap_or(&p.target), line, &p.session);
-                }
-                // The DM's pointer went to the home: the DM, where the task
-                // was asked for, says it started, in one quiet line
-                // (theseus-h68q6: a notified start is seen where it began).
-                if at.is_some() && !quiet {
-                    let started = format!(
-                        "🔔 **{}** has started · <#{thread}> · `…{}`",
-                        clip(&v.title),
-                        board_v2::short(&v.id)
-                    );
-                    self.say_to(&p.target, started, &p.session);
-                }
+                self.tell_started(&p, &v, thread);
                 self.release(&v.id);
                 // The task may have ended while the thread was made.
                 let _ = p.tx.send(PlaceMsg::Tasks);

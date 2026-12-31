@@ -604,6 +604,7 @@ facts![
     rsi_contribute::SelfContributed,
     rsi_contribute::SelfTaken,
     rsi_join::SelfReviewVerdict,
+    rsi_join::SelfNotReviewed<'static>,
     rsi_join::SelfJoined,
     rsi_join::SelfInstalled,
     rsi_join::SelfJoinStopped,

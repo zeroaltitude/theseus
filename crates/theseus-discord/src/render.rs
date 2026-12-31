@@ -29,10 +29,12 @@ use theseus_protocol::{ConfirmRequest, Event, TurnSubmitResult};
 pub(crate) mod answer_v2;
 mod approval;
 mod ask;
+mod beside;
 mod board;
 pub(crate) mod board_v2;
 pub(crate) mod card_v2;
 pub(crate) mod cite;
+pub(crate) mod code;
 mod deferred;
 pub(crate) mod fold;
 mod held;
@@ -59,6 +61,7 @@ pub(crate) mod v2;
 mod wakes;
 pub use approval::strip_ask;
 pub use ask::{details as question_details, needs_you, needs_you_parts};
+pub use beside::beside_parts;
 pub use board::{board, tasks_here, BOARD_HEAD, BOARD_KEY};
 pub use reply::{reply_parts, reply_parts_in, wake_header};
 use step::{render_turn, step_loop, STEP_ROLL};
@@ -140,6 +143,8 @@ pub enum Buttons {
     Fold(fold::FoldButtons),
     /// A folded FYI note (issue 56): Show note, or, open, Hide note, for this post.
     FoldNote(String, bool),
+    /// These, and the button that shows what the card of this question hides, in these words (`render/code.rs`).
+    Code(Box<Buttons>, String, &'static str),
     /// Remove every component.
     Clear,
     /// Components V2 (theseus-2j2ka): the write's `content` is the components as JSON,

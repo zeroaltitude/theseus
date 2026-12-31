@@ -120,7 +120,7 @@ fn the_dm_card_says_what_the_form_costs_and_draws_its_button() {
         ]
     );
     // The V2 card carries the same two answers.
-    let v2 = crate::render::card_v2::waiting("act_0000feed", &card.content, &req.options, None);
+    let v2 = crate::render::card_v2::waiting("act_0000feed", &card.content, &req.options, &[]);
     let ids = crate::render::v2::custom_ids(&v2);
     assert!(ids.iter().any(|i| i.ends_with(":keep_form")), "{ids:?}");
     assert!(ids.iter().any(|i| i.ends_with(":decline")), "{ids:?}");

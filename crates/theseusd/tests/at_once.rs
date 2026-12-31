@@ -4,6 +4,7 @@
 //!   ends; the turn goes on, and does not answer it again;
 //! - a turn that ends without having read the message leaves it to a turn of its own, which knows the answer and, with
 //!   nothing to add, posts nothing;
+//! - each such answer has a footer of its own, once, and the turn's reply keeps its;
 //! - an answer on its way outlives the turn, and a question that waits behind another one's turn is answered beside that;
 //! - a question that comes in while a report's turn runs is answered for itself.
 
@@ -62,6 +63,7 @@ impl Rig {
                 .insert("api_base".into(), model.base.clone().into());
         }
         table(&mut t, "policy").insert("enforcement".into(), "notify".into());
+        table(&mut t, "cockpit").insert("public_url".into(), "http://reef.example:7433".into());
         let discord = table(&mut t, "discord");
         discord.insert("enabled".into(), true.into());
         discord.insert("rest_proxy".into(), fake.addr.clone().into());
@@ -195,6 +197,55 @@ fn a_question_during_a_long_thought_is_answered_in_seconds() {
     assert_eq!(r.rows("turn.answered_beside").len(), 1);
 }
 
+/// The answer ends with one small line that says what wrote it, that the turn still works, and where to look. The turn's
+/// reply has the footer it always had.
+#[test]
+fn an_answer_beside_a_turn_has_a_footer_and_the_turns_reply_keeps_its_own() {
+    let (r, _daemon) = Rig::new(|_| vec![]);
+    r.model.think("Chart the reef", 6_000);
+    r.model
+        .answer_beside("Which boat", "DONE\nThe small one, with the red keel.");
+    r.model
+        .say("write only: Nothing to add.", "Nothing to add.");
+    r.model.say("Chart the reef", "The reef is charted.");
+    let sid = r.session();
+    let first = r.say(&sid, "Chart the reef");
+    r.asked(1);
+    r.answered(&sid, "Which boat is it", "with the red keel");
+    assert!(first.join().unwrap().is_ok());
+    r.wait("the turn's own reply, settled", || {
+        (r.posted("1 loop") > 0).then_some(())
+    });
+    let all = r.fake.messages(DM);
+    let of = |t: &str| {
+        let m = all.iter().find(|m| m.content.contains(t)).unwrap();
+        m.content.lines().map(str::to_string).collect::<Vec<_>>()
+    };
+    let answer = of("with the red keel");
+    assert_eq!(answer.len(), 2, "{answer:?}");
+    let row = &r.rows("turn.answered_beside")[0]["data"];
+    let (model, cost) = (row["model"].as_str().unwrap(), row["cost_usd"].as_f64());
+    let cost = format!("${:.4}", cost.unwrap());
+    let bits: Vec<&str> = answer[1].split(" · ").collect();
+    assert!(bits[0].starts_with("-# "), "{answer:?}");
+    assert_eq!(bits[1..3], [model, &cost], "{answer:?}");
+    assert!(
+        bits[3].starts_with("still working, ") && bits[3].ends_with("s so far"),
+        "{answer:?}"
+    );
+    assert!(
+        bits[4].starts_with("[inspect](<http://reef.example:7433/"),
+        "{answer:?}"
+    );
+    assert_eq!(r.posted("still working"), 1);
+    let reply = of("The reef is charted.");
+    let own = reply.last().unwrap();
+    assert!(
+        own.starts_with("-# ") && own.contains("1 loop"),
+        "{reply:?}"
+    );
+}
+
 /// The turn's last call: it ends without having read his question. The question has a turn of its own that knows the answer
 /// and has nothing to add: he gets one answer, and no empty reply after it.
 #[test]
@@ -251,6 +302,7 @@ fn an_answer_on_its_way_outlives_the_turn() {
         (r.posted("with the red keel") > 0).then_some(())
     });
     assert_eq!(r.posted("with the red keel"), 1);
+    assert_eq!(r.posted("still working"), 0, "the turn had ended by then");
     assert_eq!((r.model.besides().len(), r.model.requests().len()), (1, 2));
 }
 

@@ -255,3 +255,21 @@ async fn a_needs_you_card_with_answers_of_its_own_has_them_as_buttons() {
         "{foot}"
     );
 }
+
+/// A question whose card hides its code waits on the owner as much as any, by its buttons alone: its ping is not held back.
+#[test]
+fn a_card_that_hides_its_code_is_still_a_question() {
+    let write = |buttons| Write {
+        key: "another-key".into(),
+        channel: CHANNEL,
+        content: "a card".into(),
+        buttons,
+        reply_to: None,
+        message: None,
+        mentions: vec![],
+        ping: true,
+    };
+    let code = |b| Buttons::Code(Box::new(b), "q1".into(), "Show code");
+    assert!(asks(&write(code(Buttons::Card("q1".into(), vec![])))));
+    assert!(!asks(&write(code(Buttons::Keep))));
+}

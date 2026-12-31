@@ -33,7 +33,8 @@
 //!   and never a chosen place that outlives a move.
 //! - **Presses and messages there** are the owner's DM place's, as the task
 //!   home's are: a card's press is judged there, `notify here|off|where` work,
-//!   and anything else starts nothing and is answered with one quiet line.
+//!   his reply to a task's report that was moved there reaches the task's conversation (`task_moved.rs`), and
+//!   anything else starts nothing and is answered with one quiet line.
 //!   Everything that needs the owner keeps his DM, whatever is chosen.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -459,7 +460,8 @@ impl Shared {
 
     /// The channel's presses and messages are the owner's DM place's, as the
     /// task home's are. A channel the bindings file binds keeps its own place.
-    pub(super) fn route_notify_channel(&self, place: &mpsc::UnboundedSender<PlaceMsg>) {
+    /// Routed only now, it is read for what he answered there before (`missed.rs`): a connection reads what it knows.
+    pub(super) fn route_notify_channel(self: &Arc<Self>, place: &mpsc::UnboundedSender<PlaceMsg>) {
         let Some(c) = self.task_posts.notify.channel() else {
             return;
         };
@@ -474,9 +476,20 @@ impl Shared {
             .iter()
             .filter_map(|o| o.strip_prefix("discord:")?.parse().ok())
             .collect();
-        let mut r = self.routes.lock().unwrap();
-        r.by_channel.insert(c, place.clone());
-        r.users.entry(c).or_insert(owners);
+        let new = {
+            let mut r = self.routes.lock().unwrap();
+            r.users.entry(c).or_insert(owners);
+            r.by_channel.insert(c, place.clone()).is_none()
+        };
+        if new {
+            self.place_began(c, None);
+        }
+    }
+
+    /// The channel the last run found or made, whether or not it stands yet.
+    pub(super) fn recorded_notify_channel(&self) -> Option<u64> {
+        let r: Option<Record> = self.core.store.get_meta(RECORD_KEY).ok().flatten();
+        r.map(|r| r.channel)
     }
 }
 

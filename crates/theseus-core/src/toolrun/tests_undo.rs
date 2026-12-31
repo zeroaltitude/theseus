@@ -1742,6 +1742,7 @@ async fn the_floor_never_lowers_a_final_verdict_to_a_hold() {
 
 #[path = "tests_undo/others.rs"]
 mod others;
+mod own_builds;
 #[path = "tests_undo/pieces.rs"]
 mod pieces;
 #[path = "tests_undo/probe_in_self_tree.rs"]

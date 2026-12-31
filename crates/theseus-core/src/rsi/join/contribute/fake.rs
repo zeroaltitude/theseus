@@ -38,6 +38,8 @@ pub struct State {
     pub lose_post: bool,
     /// The next pull request is not opened, and nobody knows.
     pub fail_post: bool,
+    /// The next change of a pull request is refused.
+    pub fail_patch: bool,
     /// No comment is taken any more.
     pub locked: bool,
     /// Pull requests may not be opened with this key.
@@ -77,6 +79,7 @@ impl Fake {
             lose_patch: false,
             lose_post: false,
             fail_post: false,
+            fail_patch: false,
             locked: false,
             no_pulls: false,
             down: false,
@@ -215,6 +218,9 @@ impl State {
 
     /// `PATCH` of a pull request: its text, and whether it is open.
     fn patch(&mut self, root: &str, number: &str, sent: &Value) -> (u16, String, Value) {
+        if std::mem::take(&mut self.fail_patch) {
+            return (502, String::new(), json!({"message": "Bad Gateway"}));
+        }
         let at = |p: &Value| {
             p["root"] == root && number.parse() == Ok(p["number"].as_u64().unwrap_or(0))
         };

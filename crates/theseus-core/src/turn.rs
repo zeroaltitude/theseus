@@ -1401,9 +1401,12 @@ impl TurnRunner {
                 if place.as_deref() == Some(target.as_str()) {
                     return Ok(records);
                 }
-                let (post, more) =
-                    self.outbox
-                        .stage(&e.session_id, &e.id, &target, report.post_body())?;
+                let mut body = report.post_body();
+                let said = report.text.as_deref();
+                if crate::task::informs::only(&frames.store, &frames.kernel, e, said) {
+                    body[crate::outbox::ANNOUNCE_KEY] = true.into();
+                }
+                let (post, more) = self.outbox.stage(&e.session_id, &e.id, &target, body)?;
                 records.extend(more);
                 *reported.lock().unwrap() = Some(post);
                 Ok(records)

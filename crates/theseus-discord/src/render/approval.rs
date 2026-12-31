@@ -5,7 +5,7 @@
 
 use theseus_protocol::{owner_proof::ProofStanding, plain::PlainWords, ConfirmRequest};
 
-use super::{clip_middle, post, preview, summarize, CardText, Route, ASK, FLOOR_ASK};
+use super::{clip_middle, code, post, preview, summarize, CardText, Route, ASK, FLOOR_ASK};
 
 /// How a plain approval card opens (a floor call's lock replaces the hand).
 pub const OPEN: &str = "✋ **Approve?** ";
@@ -83,6 +83,11 @@ pub fn card(req: &ConfirmRequest, p: &PlainWords, route: &Route, elsewhere: &str
         .map(|t| format!(" · `…{}`", t.short))
         .unwrap_or_default();
     let line = format!("*{}* wants to {what}{}{task}", p.who, detail(req));
+    // A command too long for the call's own words is behind the button, and the card says that in words.
+    let asks = match code::in_words(req, p) {
+        Some(w) => format!("*{}* wants to {w}{task}", p.who),
+        None => line.clone(),
+    };
     let risk = match (p.risk.as_str(), req.tool.starts_with("fs.")) {
         ("writes", true) => "writes a file",
         (r, _) => r,
@@ -106,13 +111,14 @@ pub fn card(req: &ConfirmRequest, p: &PlainWords, route: &Route, elsewhere: &str
     let footer = super::heldquestion::footer_clause(req);
     // A GitHub act's words, whole (issue 93): above the card when its message cannot hold them.
     let choices = theseus_protocol::work::ask::choices_on(&req.tool, &req.input);
-    let (content, more) = post::fit(req, preview::hunk(req), |hunk| match choices.is_empty() {
+    let hunk = code::note(req).unwrap_or_else(|| preview::hunk(req));
+    let (content, more) = post::fit(req, hunk, |hunk| match choices.is_empty() {
         true => format!(
-            "{open}{line}\nrisk: {risk} · why it asks: {why}{hunk}\n**Approve** runs this one \
+            "{open}{asks}\nrisk: {risk} · why it asks: {why}{hunk}\n**Approve** runs this one \
              call · {clear}**Decline** refuses it; {who} is told and carries on{proof}\n-# \
              {place}{footer}{or}"
         ),
-        false => format!("❓ {line}{hunk}\n{why}\n-# {place}{footer}"),
+        false => format!("❓ {asks}{hunk}\n{why}\n-# {place}{footer}"),
     });
     CardText {
         content,
@@ -191,7 +197,8 @@ pub(super) fn classic(
         e => format!(" · you can also answer {e}"),
     };
     let footer = super::heldquestion::footer_clause(req);
-    let (content, more) = post::fit(req, preview::hunk(req), |hunk| {
+    let hunk = code::note(req).unwrap_or_else(|| preview::hunk(req));
+    let (content, more) = post::fit(req, hunk, |hunk| {
         format!("{head}{hunk}{proof}\n-# {asked_for}{footer}{also}")
     });
     CardText {

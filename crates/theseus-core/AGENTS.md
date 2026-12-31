@@ -737,7 +737,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   never "(no output)": theseus-f7tz), a `proc.run` batch's steps in `toolrun/steps.rs` (each a job
   under the call's one correlation id, the next launched once one exits 0, the turn's wait held across them so
   the drain never settles the call between two; theseus-7gir.3) and its gate in `toolrun/batch.rs` (`judge`: each
-  step as the call alone, the strictest taken), which calls of one response run together in `toolrun/parallel.rs`
+  step as the call alone, the strictest taken; a hold on the removal of an unused build folder under `[judge]
+  build_root` lowered by `toolrun/own_builds.rs`, `docs/design/undo-own-builds.md`: a new kind of file cargo writes at a
+  folder's top is added to its closed list), which calls of one response run together in `toolrun/parallel.rs`
   (theseus-d1hi: reads with reads; writes with writes to other paths; programs with programs; at most `[tools]
   parallel_runs`, `parallel_reads` or `parallel_writes` of a group at once; two programs to one terminal or MCP server,
   naming one file, or sharing an operand (a service, container, host, port, directory: `toolrun/operands.rs`, the rule
@@ -1371,7 +1373,7 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   **The self-join** (theseus-pw1q.9; `rsi/join.rs` and `rsi/join/`, `fact/rsi_join.rs`): `Core::self_join_pass(&Seams)`,
   from its tender (`join/tender.rs`, only with `[self] mode = "act"`: a pass 10 minutes after serving, then every 15),
   asks `rsi::gate` before every phase and writes `self.join.stopped { phase }` on a refusal. Each green
-  `self.branch.built` row is reviewed once per head: the reviewer's model (`[self] reviewer_profile`, `"fable"`, a
+  `self.branch.built` row is reviewed once per head, unless that was chosen against (below): the reviewer's model (`[self] reviewer_profile`, `"fable"`, a
   pin) must differ from the builder's session's last target, and so must the model that answered, the row's `model`
   (else `refused`); the planted revert (`join/planted.rs`, code, not
   the reviewer: the branch's new and changed tests pass at its head, then fail with every non-test path put back as
@@ -1379,7 +1381,9 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   (`join/review.rs`, the claim through `check::render`: the diff, the frozen report, the item's evidence, never the
   builder's transcript), its answer the form it fills in (`verdict.give`, `verdict_form.rs`: a verdict, its reasons,
   and an answer for each test main's guard says was removed or changed; no form, or one that leaves something out, is
-  a no). One `self.review.verdict` row; a reject puts
+  a no). The model that hands a change in may choose no review of that very commit (`review` on `self.propose_change`,
+  `rsi/review_choice.rs`; `join/unreviewed.rs`): the turn alone is left out, the row says `not-reviewed`, the card says why, and
+  no standing yes takes it. Silence is a review. One `self.review.verdict` row; a reject puts
   the backlog item back to `proposed` with the reasons in its evidence, in the row's frame. An accepted head is
   classified (`join/keel.rs`: `CLASSES`, one test a class, plus main's keel guard, a `MANIFEST_FORMAT` line and a
   spend key) and a hit posts a `self_join` card to the owner's DM and holds the head (`numbers.held`). **The join is
@@ -2489,6 +2493,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the node, which `task.list` reads; the rows are `task.arranged` and `task.arrangement_refused`
   (`fact/arrangement.rs`). A scripted `task.create` in a test needs an arrangement whose quote its parent's
   transcript holds once. Tests: `tests_arrangement.rs`, `arrangement::tests`.
+- **Each change and its stage** (`changes/`, `docs/design/change-stages.md`): `work.changes`, a read. `scan` ties a session
+  to the branch its job wrote (the job's row and the branch's reflog, no record of its own), `repo` asks git, `stage::place`
+  is the pure rule, `looped` the self loop's queues and the landings on the owner's word. A stage comes from evidence,
+  never from a report; what the record cannot say is `not_known`. Nothing is fetched, written, or run at start. Tests:
+  `changes/tests.rs` (real repository, jobs and tasks), `tests_stage.rs` (each rule).
 - **Check tasks** (M5 step 28a, theseus-vug.3): `check.rs`. `task.create { check_of, profile? }` opens a task that
   checks another by its claim: `check_of` resolves only among the tasks the calling session started, and a task
   with no report is refused (`task.check_refused`). Its `Arrangement` node carries the checked task's standing

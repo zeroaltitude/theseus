@@ -2,7 +2,7 @@
 // rest, searchable. What he plans is changed here by a press: a task, a milestone and a project by `project.act`
 // (`plan/Acts.tsx`), and which project a conversation files its work under (`work/Filings.tsx`). Opening, choosing and
 // searching write nothing, mark nothing reviewed and ask nobody but Theseus: the reads are `project.list`,
-// `project.show` (the chosen project alone), `project.changes`, `project.attachments`, `project.today`, `task.list` and the
+// `work.changes`, `project.show` (the chosen project alone), `project.changes`, `project.attachments`, `project.today`, `task.list` and the
 // page's one `work.watch`, read again when Theseus says something changed and after a reconnect. A run is acted on on Ops, and
 // every run here leads there.
 //
@@ -12,6 +12,7 @@
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigationType, useSearchParams } from 'react-router'
 import type { ConfirmListResult, PlanPlace, ProjectAttachmentsResult, ProjectListResult, ProjectShowResult, TaskListResult, TodayResult } from '@protocol'
+import { ArrowLeft, GitMerge } from 'lucide-react'
 import { useConn, useRpc } from '@/lib/rpc'
 import { usePref } from '@/lib/usePref'
 import { useTick } from '@/lib/hooks'
@@ -23,8 +24,9 @@ import { Said } from '@/plan/Acts'
 import { usePlanSaid, useChanges } from '@/plan/usePlan'
 import { DragPlan, useHolding, useStill } from '@/plan/Drag'
 import { keepPlaces, rankOf } from '@/lib/plans'
+import { ChangeStages, useChangeStages } from './ChangeStages'
 import { Page, Stat } from './kit'
-import { Col, Columns, type ColumnsHandle } from './frame/Columns'
+import { Col, Columns, FullWidth, type ColumnsHandle } from './frame/Columns'
 import { useFrame } from './frame/useFrame'
 import { bookOf, finishedOf, inboxOf, isReviewed, lastWeek, panelsOnce, searchBook, workingOf } from './work/model'
 import { queueOf } from '@/ops/queue'
@@ -77,6 +79,8 @@ export default function SimpleWork() {
   // His calendar beside his tasks: read again on a push, and every five minutes while the page is looked at.
   const td = useRpc<TodayResult>('project.today', WEEK, 5 * 60_000, { retry: false })
   const day = useStill(td.data)
+  // Each change to Theseus and the stage it is at.
+  const going = useChangeStages().data?.in_flight.length ?? 0
   // What the conversations are called, for where a task came from: the list the first column reads anyway.
   const at = useRpc<ProjectAttachmentsResult>('project.attachments', EVERY, 0)
   const talksBy = useMemo(() => new Map((at.data?.conversations ?? []).map((a) => [a.session, a.title])), [at.data])
@@ -265,6 +269,7 @@ export default function SimpleWork() {
         <Stat n={waiting.length} label={waiting.length === 1 ? 'waits for you' : 'wait for you'} tone={waiting.length ? 'wait' : undefined} onClick={() => onView('waiting')} />
         <Stat n={working.length} label="working" tone={working.length ? 'live' : undefined} onClick={() => onView('working')} title="what works now, in any project; a panel counts once" />
         <Stat n={lately} label="finished in 7 days" onClick={() => onView('finished', true)} title="today and the six days before it, by their end where Theseus gives one, else by their last update" />
+        <Stat n={going} label={going === 1 ? 'change in flight' : 'changes in flight'} tone={going ? 'live' : undefined} onClick={() => onView('changes')} title="changes to Theseus on their way, each at its stage" />
       </>}
       level={level}>
       {old && <div role="status" className="sf-say">Not connected to Theseus. This is what was read at {clock(Math.max(tl.dataUpdatedAt, pl.dataUpdatedAt))}; the page reads again by itself when it is back.</div>}
@@ -274,13 +279,14 @@ export default function SimpleWork() {
       <DragPlan records={drawn} his={stages ?? NOBODY} next={next} projects={projects} looked={project} open={picked ? e?.record?.id : undefined} beside={b?.record?.id} chosen={chosenIds} onDone={c.clear}>
       <Columns page="work" handle={grid} level={level} className={[b && more && 'has-beside', holding && 'is-holding'].filter(Boolean).join(' ') || undefined}>
         <Col id="rail" name="Projects" grip>
-          <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
+          <Rail projects={projects} shelves={shelves} counts={{ today: countOf(day, now), finished: over.length, waiting: waiting.length, changed: changed.length, working: working.length, changes: going, inbox: inbox.n }} project={view ? null : project} view={view} q={q} onQ={onWords} onProject={onProject} onView={onView} onNew={onNew} making={making} now={now} box={box} reading={reading} />
         </Col>
         <Col id="main" name={searching ? 'What was found' : making ? 'A new project' : view ? VIEWS[view].label : 'The project'} grip={arr !== 'tall'}>
           {searching ? <Found q={q} found={found} onProject={onProject} {...common} onBack={phone ? home : back} />
             : making ? <Panel help="simple.work.project" title="New project" className="sf-fill" bodyClassName="sf-scroll"><NewProject onMade={onProject} onClose={home} /><Said ids={['new']} className="wk-said" /></Panel>
             : view === 'finished' ? <Finished all={once} hidden={hide === 'yes' && !week} week={week} onHide={(on) => { setHide(on ? 'yes' : 'no'); go({ week: null }) }} {...common} />
             : view === 'working' ? <Working list={working} {...common} />
+            : view === 'changes' ? <ChangeStages now={now} className="sf-fill" bodyClassName="sf-scroll" actions={<FullWidth id="main" />} icon={<><button type="button" className="sf-back" onClick={back} aria-label="Back to the projects"><ArrowLeft size={15} aria-hidden /></button><span className="sf-hasback"><GitMerge size={14} /></span></>} />
             : view === 'inbox' ? <Inbox drawer={params.get('drawer')} asked={led.n} of={inbox} projects={projects} records={records} now={now} sel={e?.id ?? null} onPick={open} onBack={back} c={c} />
             : view === 'today' ? <Today data={day} error={td.error ? wordsOf(td.error) : undefined} book={book} now={now} sel={e?.id ?? null} onPick={open} onBack={back} onWaiting={() => onView('waiting')} />
             : view === 'changed' ? <Changes list={changed} book={book} talks={talksBy} now={now} onPick={open} onBack={back} />

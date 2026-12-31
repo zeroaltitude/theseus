@@ -17,6 +17,7 @@ pub mod card;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub mod changes;
 pub mod horizon;
 pub mod kinds;
 pub mod panel;

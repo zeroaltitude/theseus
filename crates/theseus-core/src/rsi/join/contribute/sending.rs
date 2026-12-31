@@ -59,6 +59,32 @@ pub fn title_of(why: &str, item: &str) -> String {
     }
 }
 
+/// The most of a sentence that a card shows in a cut title's place.
+const SENTENCE: usize = 400;
+
+/// `title` as a card asks about it: where it was cut, the whole first sentence of what it was cut from, `said`.
+fn whole_title(title: &str, said: &str) -> String {
+    let said = said.lines().next().unwrap_or_default().trim();
+    let cut = title.strip_suffix('…').is_some_and(|t| said.starts_with(t));
+    let end = said.find(". ").map_or(said.len(), |i| i + 1);
+    match cut && said[..end].chars().count() <= SENTENCE {
+        true => said[..end].to_string(),
+        false => title.to_string(),
+    }
+}
+
+/// [`title_of`] a change, for a card of his: its first sentence whole.
+pub fn asked_of(why: &str, item: &str) -> String {
+    whole_title(&title_of(why, item), &said_of(why, item))
+}
+
+impl Sending {
+    /// What it is called on the card that asks about it. What is sent has [`Self::title`], which the card names beside it.
+    pub fn asked(&self) -> String {
+        whole_title(&self.title, &self.text)
+    }
+}
+
 /// How everything Theseus writes on GitHub ends.
 pub const BY: &str = "*— written by Theseus*";
 
@@ -66,6 +92,10 @@ pub const BY: &str = "*— written by Theseus*";
 /// alone and so has no fix to take out (`planted::Outcome::TestOnly`), by nothing a run can show.
 const PROVED: &str = "a test in this change fails, or no longer builds, when the fix is taken out";
 const READ: &str = "it changes tests alone, so it had no fix to take out and no run could prove it";
+/// Who read it before it was sent, or that nobody did (`join::unreviewed`).
+const REVIEWED: &str = "a second model read the change and accepted it";
+const UNREAD: &str =
+    "no second model read the change, because the one that made it decided that it needs no review";
 
 /// The pull request's text: what was wrong and what changed, how it was checked, whose yes it had, who wrote it.
 fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> String {
@@ -73,7 +103,7 @@ fn text_of(said: &str, files: usize, size: &str, base: &str, ours: bool) -> Stri
         "{said}Theseus found this fault in its own work and wrote the fix.\n\n\
          - Size: {files} file(s){size}.\n\
          - Checked before it was sent: {PROVED}; \
-         the project's gate passed on the change; a second model read the change and accepted it.\n\
+         the project's gate passed on the change; {REVIEWED}.\n\
          - Written against {base}.\n\n{yes}\n\n{BY}",
         said = match said {
             "" => String::new(),
@@ -98,6 +128,20 @@ pub fn with_review(s: &Sending, review: &str) -> String {
     }
     let text = s.text.strip_suffix(BY).unwrap_or(&s.text);
     format!("{text}{review}\n\n{BY}")
+}
+
+impl Sending {
+    /// The line that the text of a pull request gets before a version goes on it that no second model read: that text is of
+    /// the version before, and may say that a review accepted it. None for any other sending.
+    pub fn unread_line(&self) -> Option<String> {
+        let unread = self.after.is_some() && self.text.contains(&format!("; {UNREAD}.\n"));
+        unread.then(|| {
+            format!(
+                "The version at commit {}: {UNREAD}. What this text says of a review is of a version before it.",
+                super::super::short(&self.commit)
+            )
+        })
+    }
 }
 
 /// The ref the root's main is kept in, fetched from the root's own address and from nowhere else.
@@ -164,6 +208,8 @@ pub struct Of<'a> {
     pub by: By<'a>,
     /// This Theseus merges it itself: the branch is in the root, and its text says so.
     pub ours: bool,
+    /// No second model read it: its text says so.
+    pub unread: bool,
     /// What was sent of the change before, and is on its pull request.
     pub on: Option<&'a Sending>,
 }
@@ -199,6 +245,10 @@ pub fn make(p: &Place, main: &str, of: &Of<'_>) -> Result<Sending> {
     let text = text_of(&said.unwrap_or_default(), files, &size, short, of.ours);
     let text = match names.lines().all(super::super::planted::is_test_path) {
         true => text.replace(PROVED, READ),
+        false => text,
+    };
+    let text = match of.unread {
+        true => text.replace(REVIEWED, UNREAD),
         false => text,
     };
     // The change's own time, in no zone: a clock would make each asking another commit.
@@ -465,5 +515,32 @@ mod tests {
             added(&two)[1],
             ("what is added to a b".into(), "y\n".into())
         );
+    }
+
+    /// A card asks about a change by its whole first sentence, where its title had to be cut; what is sent keeps its title.
+    #[test]
+    fn a_cut_title_is_asked_about_by_its_whole_sentence() {
+        let first = "Read a chart's name as its path: the two tools that open charts call the same thing by two names, \
+                     and a sailor who mixed them up was refused.";
+        let why = format!("{first} Now the chart opens.");
+        let title = title_of(&why, "tide-1");
+        assert!(
+            title.ends_with('…') && title.chars().count() <= TITLE + 1,
+            "{title}"
+        );
+        assert_eq!(asked_of(&why, "tide-1"), first);
+        let s = Sending {
+            title,
+            text: text_of(&said_of(&why, "tide-1"), 1, "", "main", true),
+            ..Sending::default()
+        };
+        assert_eq!(s.asked(), first);
+        // One that was not cut, and one whose sentence is no sentence, go by their title.
+        assert_eq!(
+            asked_of("Trim the sails. Then rest.", ""),
+            "Trim the sails. Then rest."
+        );
+        let endless = "tide ".repeat(200);
+        assert_eq!(asked_of(&endless, ""), title_of(&endless, ""));
     }
 }

@@ -30,13 +30,23 @@ pub fn may_say(p: &Pursuit, l: &Line<'_>, now_ms: u64) -> bool {
 /// (`exe_…`), which a reaction on it acts on, and is `quiet` unless it waits on
 /// the owner or ends the pursuit.
 pub fn body(p: &Pursuit, l: &Line<'_>) -> serde_json::Value {
-    json!({
+    let mut body = json!({
         "kind": "notice",
         "text": line(p, l),
         "pursuit": p.execution,
         "quiet": l.quiet(),
         "buttons": l.controls(),
-    })
+    });
+    // What waits on him, and an end that is no success, stays in the conversation.
+    let only_tells = match l {
+        Line::Waits(_) => false,
+        Line::Ended(how) => *how == crate::pursuit::ended_words("done"),
+        _ => true,
+    };
+    if only_tells {
+        body[crate::outbox::BESIDE_KEY] = json!(p.execution);
+    }
+    body
 }
 
 fn usd(m: Micros) -> String {
@@ -169,6 +179,30 @@ pub fn stopped(outbox: &Outbox, store: &Store, p: Option<&Pursuit>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A line that only tells him goes beside his conversation. One that waits on him, and one of an end that is no
+    /// success, stays in it.
+    #[test]
+    fn only_a_line_that_asks_nothing_goes_beside_the_conversation() {
+        let p = Pursuit {
+            execution: "exe_tide".into(),
+            ..Default::default()
+        };
+        let ended = |how| Line::Ended(crate::pursuit::ended_words(how));
+        for (l, beside) in [
+            (Line::Opened { asks: false }, true),
+            (Line::Opened { asks: true }, true),
+            (Line::Item, true),
+            (Line::Resumed, true),
+            (ended("done"), true),
+            (Line::Waits("Keep going, or stop?"), false),
+            (ended("failed"), false),
+            (ended("abandoned"), false),
+        ] {
+            let b = body(&p, &l);
+            assert_eq!(b["beside"] == "exe_tide", beside, "{l:?}");
+        }
+    }
 
     #[test]
     fn an_item_line_waits_for_the_pace_and_the_others_do_not() {

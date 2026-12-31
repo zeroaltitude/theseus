@@ -188,3 +188,32 @@ async fn a_hand_overs_report_is_drawn_with_the_icon_and_its_table_fenced() {
         "{said}"
     );
 }
+
+/// An answer given beside a working turn has its footer, in one message, once; one posted by a daemon from before the
+/// footer is its words alone.
+#[tokio::test]
+async fn an_answer_beside_a_turn_is_posted_with_its_footer_once() {
+    let d = tempfile::tempdir().unwrap();
+    let fake = FakeDiscord::start();
+    let mut lane = lane(d.path(), &fake);
+    let core = lane.shared.core.clone();
+    let old = json!({"kind": "answer", "text": "At six.", "turn_id": TURN, "node": "msg_1", "reply_to": null});
+    let mut new = old.clone();
+    new["text"] = json!("Pier four.");
+    new["footer"] = json!({"profile": "opus", "model": "claude-opus-5-6", "cost_usd": 0.0312, "working_ms": 720_000});
+    for body in [old, new] {
+        core.outbox.post(SESSION, "", &lane.target, body).unwrap();
+    }
+    assert!(lane.deliver_posts().await);
+    lane.deliver_posts().await;
+    let all: Vec<_> = (fake.messages(CHANNEL).into_iter())
+        .map(|m| m.content)
+        .collect();
+    assert_eq!(
+        all,
+        [
+            "At six.",
+            "Pier four.\n-# opus · claude-opus-5-6 · $0.0312 · still working, 12m so far"
+        ]
+    );
+}

@@ -85,19 +85,17 @@ self loop* is Theseus building its own `self/*` branches (see [Self-improvement]
 - **The main working tree is the install tree. Nobody develops in it.** It stays on `main`, clean, equal to
   `origin/main`. Never check out another branch there (a hook puts it back), and never build a release there while
   something else edits it.
-- **Coding work is bundled by default** (the owner, 2026-12-12): one batch of issues is one branch, written by one
-  agent at a time, with one signed commit or more per issue, so a stuck item can be reverted out without holding the
-  rest. While writing, run each item's targeted tests and clippy. Before landing, run the whole suite of every crate
-  whose behaviour changed, then **one full gate, one review pass (commit by commit), one build and one install** for
-  the batch. Commit after each item, so a worker cut off loses little and a fresh one continues on the same branch.
-  The keel findings are listed once, when the branch is final, for one signature. A live breakage is the exception:
-  it goes alone. A bundle's branch is `bundle/<build>`; it lands as a train of one (§8).
+- **Work goes in three stages: code, integrate, land** (the owner, 2026-12-30; [§8](#8-land-trains-builds-and-installs)).
+  Many changes are written at once, each on its own branch, and built and tested together. One batch of small related
+  issues may still be one branch, with one signed commit or more per issue, so a stuck item can be reverted out
+  without holding the rest. Commit after each item, so a worker cut off loses little and a fresh one continues on the
+  same branch. A live breakage is the exception: it goes alone.
 - **A lane is a worktree of your own, outside the main tree**, on a branch of your own, with its own build directory:
   the worktree's own `target/`, or a `CARGO_TARGET_DIR` of its own with a `target` symlink to it (the gate runs
   `target/debug/theseus-sim` by a relative path). A shared target directory poisons both trees.
 - **Branch names** follow the issue's label: `fix/<slug>` for a bug, `feat/<slug>` for a feature or enhancement
   (a new pack version included, unless it fixes a wrong judgment), `docs/<slug>` for docs,
-  `bundle/<build>` for a bundle, `land/train-<date>` for a land train's integration branch. Theseus's own branches are `self/<date>-<slug>`, and
+  `integrate/<date>-<n>` for an integration branch, `land/train-<date>` for a land train. Theseus's own branches are `self/<date>-<slug>`, and
   cloud sessions use `cloud/<date>-<slug>`. Name the issue in each commit subject, `(issue N)`.
 - **Branch from a fresh `origin/main`.** Fetch first: the self loop lands on `main` by itself, several times a day.
 - **Check the namespace before you start.** Another session may already hold the work. Look for an open branch, a
@@ -160,13 +158,15 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   `cargo fmt --all -- --check`, `scripts/shape.sh`, `python3 scripts/context-ceiling.py --quiet`, the script tests
   (a warning), the cockpit's lint, tests and types, and the scrub where the scrubber is present. The operator's
   script for it is private. Running those commands by hand is the same check.
-- **A lane's gate** is `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`, on the worker machine. It is green when everything
-  passes except the host's known groups, which the land train reruns on x86.
-- **The order on a lane, with the gate on another machine.** The worker machine takes committed refs only, and the
-  signing key stays on the workstation, so a lane does not chain `gate.sh && git commit` across them. It runs the
-  precheck and the targeted tests, commits signed, sends the committed ref to the worker machine, and gates it
-  there. A red is fixed by a new commit, never by amending a pushed one. `scripts/gate.sh && git commit` is the form
-  for a machine that both gates and signs, as at a land.
+- **What each stage runs** ([§8](#8-land-trains-builds-and-installs)). A coding lane runs `cargo check`, the new tests
+  of its own change, and formatting; a test of a safety rule or a fixed fault is seen to fail without the fix. An
+  integration branch runs the precheck, clippy, and the tests of every area its changes touch, on one fast (debug)
+  build. The full gate runs once, on the tree that lands. No lane runs a whole crate's suite, a release build, the
+  gate, or a comparison run of its own on `main`.
+- **The gate on another machine** takes committed refs only, and the signing key stays on the workstation: commit
+  signed, send the ref, gate it there. A red is fixed by a new commit, never by amending a pushed one.
+  `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh` is the gate without the timing benches. `scripts/gate.sh && git commit` is
+  the form for a machine that both gates and signs, as at a land.
 - **The keel guard on your own range**: `python3 scripts/keel-guard.py --base origin/main` (or the branch's base). It
   must say `ok`, or list only findings already acked ([§7](#7-the-keel-and-the-owners-signed-acknowledgement)).
 - **A red is a finding, never a reason to rerun until green.** Before calling a red "not mine", prove it: it fails
@@ -177,16 +177,25 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   loop's, not a session's: an agent still proves a red as above.)
 - **Size the proof to the change.** A docs-only, comment-only, move-only or tests-only change needs the precheck and
   the docs checks (the context ceiling, the status page), not a live check. A comment or help-text change in Rust
-  still needs a lane gate.
+  still goes through an integration branch.
 - **Goldens are regenerated, never hand-edited**, with the crate's own switch: `THESEUS_GOLDEN=write` in most
   crates, `UPDATE_GOLDEN=1` for the judge's request goldens. On a land train, goldens are regenerated only once, on
   the merged tree.
 
 ## 6. Review, and done judged by impact
 
-- **Every branch that changes behaviour gets an independent review**: a different session from the author's, on a
-  **different model** (by default another provider's). The reviewer reads only: it writes no code and runs nothing
-  that changes the tree, except the mechanical fixes below.
+- **A review is a decision, not a step** (the owner, 2026-12-30: reviews are tactical, not mandatory).
+  The model in charge of the work decides, for each branch, whether an independent review is worth its cost, and says which
+  and why in one line of the branch's report. What to weigh, with no threshold among them:
+  - **skip it** for a change that is trivial, reversible and low in risk, that a strong model made and is happy with;
+  - **have one** for a large volume of code from a cheap, fast model, and for work that is truly novel or risky.
+
+  With nothing said, the branch is reviewed. No review skips the reviewer and nothing else: the proof, the gate, the keel, the
+  scrub and the owner's yes stand as they did. A branch that had none is never called reviewed or accepted, and an earlier
+  review is named with the commit it read.
+- **An independent review** is by a different session from the author's, on a **different model** (by default another
+  provider's). The reviewer reads only: it writes no code and runs nothing that changes the tree, except the mechanical fixes
+  below.
 - **The impact rule** (the owner's, in force since 2026-11-14). A finding is **BLOCKING** only if it is one of these:
   - wrong behaviour a person would meet, or lost data;
   - a safety hole: the sandbox, trust, approvals, the keel, or a secret or a person's name in public;
@@ -199,9 +208,8 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   have a fresh reviewer for round 2 and a third round.
 - **Mechanical fixes don't go back to the builder.** A stale comment, a wrong word, a rename or a list entry that
   follows from the change: the reviewer applies it as one signed commit, or the coordinator fixes it at landing.
-- **No reviewer for move-only, docs-only, comment-only or tests-only changes.** The gate is the proof.
 - **Done is judged by impact, not by rigour.** A branch is done when it does what its issue asked, its tests prove it,
-  its review has no open blocking finding and its gate is green. Polish, an open question with an obvious answer, or
+  its review, where it had one, has no open blocking finding and its gate is green. Polish, an open question with an obvious answer, or
   "it could be more thorough" never holds a branch. The builder decides small choices itself and records them in its
   report under "Choices I made".
 
@@ -223,10 +231,11 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   `LOCKED_FLOW_PREFIXES` in `scripts/keel-guard.py` (read the whole list, not its first screen), and its header
   names every limit it reads. Run `python3 scripts/keel-guard.py --base origin/main` early: it names every
   finding and the trailer each would need.
-- **A changed test is the reviewer's to answer for** (issue 174). The guard names every test a range removes or changes
+- **A changed test is the reviewer's to answer for** (issue 174), and with no review the author's own (§6). The guard names every test a range removes or changes
   (`keel: test: …`) and fails nothing for it. The branch's reviewer is given that list and says of each, by name, whether
   what it held is still held; the answers go in the branch's report, and a "no" is a blocking finding. The self loop's
-  reviewer answers on his form, and the join refuses an accept that leaves one out.
+  reviewer answers on his form, and the join refuses an accept that leaves one out. Where the author answers, the report and
+  the owner's card say that the answers are its own.
 - **First, avoid the finding.** Cut the words, split the file, put new logic in a module the list
   does not hold. Ask only when the change he asked for forces it.
 - **When a finding needs him, stop.** Write `OWNER NEEDED: keel ack` with the guard's exact finding lines, the paths,
@@ -245,13 +254,13 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
   merge it is about to push ([design/self-one-press.md](design/self-one-press.md)).
 - **A builder's branch may take that road too** (build 307). Its builder hands it in (`theseus self hand-in`,
   [design/handed-in.md](design/handed-in.md)); the owner gets one card, and his press with a code stands for his signature on that
-  commit. Theseus then gates, merges and installs it. Hand in once the review is complete and every check but the keel is green, and
+  commit. Theseus then gates, merges and installs it. Hand in once the review, if it has one, is complete and every check but the keel is green, and
   never both hand a branch in and ask for its signature.
 - **Some files take his signature alone**, whatever he pressed: who may sign, the guard and its tests, the scripts that ask for his
   signature, and the code of the proof (`SIGNATURE_ALONE` in `scripts/keel-guard.py`).
 - **The ack comes last, and the gate after it.** The keel guard is the gate's first phase, so no gate goes green while
   a finding is open. Finish the change first: its commits, its targeted tests and the precheck's other checks, and its
-  review. Then ask. The owner's empty ack commit goes on top, its tree holding the exact bytes he is acking, and the
+  review if it has one. Then ask. The owner's empty ack commit goes on top, its tree holding the exact bytes he is acking, and the
   lane gate runs after it. The guard counts an ack only while the acked file is as it was at the ack, so a later edit
   to that file (a review fix included) needs a fresh ack.
 - **A merge can void an ack.** The guard counts an ack only while the file's content equals what was acked. When two
@@ -262,15 +271,23 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 
 ## 8. Land trains, builds and installs
 
-- **Ready, then stop.** A builder whose review is complete and whose lane gate is green writes its report, tells the
-  coordinator the branch and commit, and stops. It never merges to `main`, pushes `main`, installs or restarts
-  anything.
-- **A bundle lands as a train of one**: its branch is already the one merge, so the steps below run on it directly
-  (keel, precheck and scrub; the full gate on the worker machine and the x86 part; `origin/main` merged in again if it
-  moved; fast-forward; one release build).
-- **A land train**: several ready branches as **one merge, one main gate, one build**. The coordinator chooses the
-  branches and their order (a branch others build on goes first) and writes them in the finisher's brief.
-  1. A new branch `land/train-<date>` from a fresh `origin/main`. Each ready branch merged in, signed, `--no-ff`, in a
+The three stages (the owner, 2026-12-30). A Rust build and the whole suite are the slow part, so each runs once for
+many changes, and code that did not change is not tested again for each one.
+
+- **Stage 1, code.** Start as many changes at once as there are, each in its own lane (§3), without long builds or
+  tests (§5 has what a lane does run). A builder commits signed, reports the branch and commit and what it did not
+  run, and stops. It never merges to `main`, pushes `main`, installs or restarts anything. A risky change (secrets,
+  private text, approvals, money, stored data) shows its safety tests failing without the fix here, where that is
+  cheap.
+- **Stage 2, integrate.** Merge 6 to 12 finished branches, signed, `--no-ff`, into a temporary
+  `integrate/<date>-<n>` branch from a fresh `origin/main`. Then one fast build, the precheck, clippy, the tests of
+  every area touched, and an independent review of the changes that need one (§6). A fault is fixed here by a new
+  commit. A change that will not go right is left out and joins a later one: it never holds the rest. Fewer than 6 is
+  fine when they are wanted now.
+- **Stage 3, land.** Several integration branches (or one, when it is wanted now) go to `main` as a **land train: one
+  merge, one full gate, one release build, one install**. The coordinator chooses the branches and their order (a
+  branch others build on goes first). The release build is the long one, so it is made once, of the commit that lands.
+  1. A new branch `land/train-<date>` from a fresh `origin/main`. Each integration branch merged in, signed, `--no-ff`, in a
      stated order. Never rebase, cherry-pick or squash a reviewed branch: what lands must be what was reviewed.
      Conflicts are resolved by what each side meant. `Cargo.lock`, the generated TypeScript and the shape marks are
      regenerated, never hand-merged.
@@ -387,7 +404,7 @@ is published the moment it is pushed. Deleting a branch makes it unreachable, no
   merges) goes on a mid-tier model, and hard work (an unexplained red, a race, a design question, a conflicted
   integration) on the strongest. When unsure, start on the mid-tier model with "stop and report if this needs
   judgment".
-- **Reviewers**: a different model from the author's, by default another provider's ([§6](#6-review-and-done-judged-by-impact)):
+- **Reviewers**, where the work is reviewed: a different model from the author's, by default another provider's ([§6](#6-review-and-done-judged-by-impact)):
   a Codex session reviews a Claude author's branch, and a Claude session a Codex author's.
 - **A Codex-led session** uses Codex workers, at a tier chosen by the task's difficulty.
 - **The coordinator** keeps its own turns for rulings, ambiguous findings, the owner, and the final read before a
@@ -400,6 +417,8 @@ history. Correct it where you meet it.
 
 - **Beads for Theseus work** (retired 2026-11-14): GitHub issues are the record.
 - **Review until a reviewer accepts** (retired 2026-11-14): two rounds under the impact rule.
+- **A review of every branch that changes behaviour** (retired 2026-12-30): the model in charge decides
+  ([§6](#6-review-and-done-judged-by-impact)).
 - **A standing yes for installs; every joined build installed promptly** (retired in December 2026): installs wait for
   the owner's go, one per train, sequenced with the Theseus agent.
 - **Lanes named `lane/<name>` under a shared worktrees directory, joined one at a time under join locks timed to the
@@ -424,7 +443,8 @@ history. Correct it where you meet it.
    `(issue N)`.
 5. Send the committed ref to the worker machine and run the targeted tests there through `scripts/routine-test.sh`.
    Scrub the range, then push your branch only.
-6. Get a review on a different model, apply its blocking fixes, and run the lane gate (after the owner's ack, if a
+6. Decide whether it needs a review ([§6](#6-review-and-done-judged-by-impact)) and say why. If it does, get one on a
+   different model and apply its blocking fixes. Then run the lane gate (after the owner's ack, if a
    keel finding needed one).
 7. Report ready to the coordinator, or to the owner if you are the coordinator. Merging, building and installing
    follow [§8](#8-land-trains-builds-and-installs). An install waits for his go.

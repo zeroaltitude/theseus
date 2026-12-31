@@ -63,6 +63,8 @@ use crate::node::{Body, Node, Origin};
 use crate::session::{title_from, SessionRecord, TargetRef, TaskOf};
 use crate::toolrun::TurnCtx;
 
+pub mod informs;
+
 /// The one `task.*` verb needed now.
 pub const CREATE: &str = "task.create";
 /// `task.wait` (theseus-z9mze.2): the turn's wait on its tasks (`task_wait.rs`).

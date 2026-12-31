@@ -20,6 +20,7 @@
 
 use std::time::Duration;
 
+use theseus_protocol::beside::BesideFooter;
 use tokio::time::Instant as At;
 
 use super::*;
@@ -204,7 +205,7 @@ impl TurnRunner {
             let mut records = vec![row, said.record()?];
             if let Some(target) = self.outbox.target(sid) {
                 let body = json!({"kind": "answer", "text": text, "turn_id": prefix.turn_id, "node": node.id,
-                    "reply_to": req.reply_to});
+                    "reply_to": req.reply_to, "footer": self.beside_footer(sid, &prefix, steer, &made)});
                 let (a, staged) = self
                     .outbox
                     .stage(sid, &made.execution, &target, body)?;
@@ -233,6 +234,26 @@ impl TurnRunner {
         // The surfaces have it from here on; a turn writes it with his message.
         rec.announce(&fact);
         Ok(())
+    }
+
+    /// What stands under the answer, from what its call was. What is not known is left out: a cost where the provider told
+    /// no usage, and that the turn still works where it has ended meanwhile.
+    fn beside_footer(
+        &self,
+        sid: &str,
+        prefix: &Prefix,
+        steer: &Steer,
+        made: &Made,
+    ) -> BesideFooter {
+        let used = made.resp.usage != Default::default();
+        let ran = || prefix.started.elapsed().as_millis() as u64;
+        BesideFooter {
+            profile: prefix.profile.clone(),
+            model: made.resp.model.clone(),
+            cost_usd: used.then(|| micros_to_usd(made.cost)),
+            working_ms: (!steer.ended()).then(ran),
+            inspect_url: self.cfg.cockpit.turn_link(sid, &prefix.turn_id),
+        }
     }
 
     /// The message and its answer, as they stand until a turn writes them.
@@ -594,6 +615,7 @@ impl TurnRunner {
             provider: t.target.provider.clone(),
             profile: t.target.profile.clone(),
             turn_id: t.tc.turn_id.into(),
+            started: t.started,
         };
         Some((steer, Arc::new(prefix)))
     }
@@ -769,6 +791,7 @@ mod tests {
             provider: "anthropic".into(),
             profile: "opus".into(),
             turn_id: "turn_a".into(),
+            started: Instant::now(),
         }
     }
 

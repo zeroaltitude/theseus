@@ -95,6 +95,12 @@ pub struct JudgeConfig {
     /// nothing.
     #[serde(default = "yes")]
     pub reversibility: bool,
+    /// Where Theseus's own cargo build folders are, one directory each. A
+    /// hold on the removal of one directly under it is lifted where code
+    /// finds it to be cargo's output that no running program uses
+    /// (`toolrun::own_builds`). Unset: every such removal is judged alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_root: Option<String>,
     /// `[judge.packs."<pack>"]`, by the pack's name (`loop.v1`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub packs: BTreeMap<String, JudgePackConfig>,
@@ -255,6 +261,7 @@ impl Default for JudgeConfig {
             audit_limit_usd: audit_limit(),
             stop_nudge: true,
             reversibility: true,
+            build_root: None,
             holdout_days: holdout_days(),
             learn: LearnConfig::default(),
             packs: BTreeMap::new(),
@@ -280,6 +287,17 @@ impl JudgeConfig {
             anyhow::bail!(
                 "judge.connect_secs must be at least 1, and judge.total_secs at least connect_secs"
             );
+        }
+        if let Some(root) = &self.build_root {
+            use std::path::{Component, Path};
+            let plain = |c: &Component| matches!(c, Component::RootDir | Component::Normal(_));
+            let p = Path::new(root);
+            if !p.is_absolute() || !p.components().all(|c| plain(&c)) || p.components().count() < 3
+            {
+                anyhow::bail!(
+                    "judge.build_root must be an absolute path at least two directories deep, with no `..`"
+                );
+            }
         }
         let limit = self.limit_usd_per_day;
         if !limit.is_finite() || limit < 0.0 {
@@ -448,6 +466,26 @@ mod tests {
         let mut j = toml::from_str::<JudgeConfig>(text)?;
         j.resolve(&[("jev_api_key".to_string(), "op://v/i/f".to_string())].into());
         Ok(j)
+    }
+
+    /// The build root is a place of its own, unset by default, and its change is the owner's.
+    #[test]
+    fn the_build_root_is_a_deep_absolute_path_and_the_owners() {
+        assert_eq!(JudgeConfig::default().build_root, None);
+        for (root, good) in [
+            ("/srv/builds", true),
+            ("/srv", false),
+            ("/", false),
+            ("", false),
+            ("srv/builds", false),
+            ("/srv/builds/..", false),
+        ] {
+            let j = cfg(&format!("build_root = {root:?}")).unwrap();
+            assert_eq!(j.validate().is_ok(), good, "{root:?}");
+        }
+        let path = ["judge".to_string(), "build_root".to_string()];
+        assert!(crate::config::sensitivity::is_sensitive(&path));
+        assert!(crate::config::sensitivity::GATE_TABLES.contains(&"judge"));
     }
 
     /// Without a key's entry the judge is off, and the template's defaults

@@ -9,7 +9,7 @@
 //!   since they started, whose session's turn runs, queues or waits on the
 //!   owner, or that started within the grace (its turn not begun yet);
 //! - **reviewing**: green branches not joined, held or reviewed at their
-//!   head; **joining**: those whose review passed;
+//!   head; **joining**: those whose review passed, or that had none by choice;
 //! - **later**: branches whose merge was red on main, which are tried again by themselves once main has moved (`join::red`);
 //! - **held**: out of the pipeline, the owner's: parked, set aside, or a mint that asks
 //!   items (`waiting_human`), and branches a join stopped and holds;
@@ -34,6 +34,7 @@ use theseus_protocol::tasks::{TaskRecord, TaskState};
 
 use crate::rpc::Core;
 use crate::rsi::join::contribute::talk::{asked_at, ASKED};
+use crate::rsi::join::unreviewed::{goes_on, WORD};
 use crate::rsi::join::{red, rows_of, unproven_accept};
 use crate::rsi::tree::{self, Place};
 
@@ -56,6 +57,8 @@ pub(crate) struct Entry {
     pub since_ms: Option<u64>,
     pub rejections: u32,
     pub why: Option<String>,
+    /// It joins with no review (`join::unreviewed`).
+    pub unread: bool,
     /// Every rejecting review's note since the last retry, oldest first.
     pub findings: Vec<String>,
     /// A fix of its branch is under way (issue 36): where, and by which model.
@@ -426,7 +429,8 @@ pub(crate) fn spoken_for(store: &crate::store::Store, item: &str) -> Result<Opti
         return Ok(None);
     }
     let waits = match seen.verdicts.get(&key).map(|(v, _)| v.as_str()) {
-        None | Some("accept") => true,
+        None => true,
+        Some(v) if goes_on(v) => true,
         Some("fix") => {
             seen.fixing(&g.branch, "review").is_some()
                 || !(seen.fixes.iter()).any(|f| f.branch == g.branch && f.point == "review")
@@ -497,8 +501,9 @@ fn branches(q: &mut Queues, seen: &Seen, by_id: &HashMap<&str, &TaskRecord>) {
         }
         match verdicts.get(&key).map(|(v, w)| (v.as_str(), w)) {
             None => put(&mut q.reviewing, e),
-            Some(("accept", _)) => {
+            Some((v, _)) if goes_on(v) => {
                 let mut e = e;
+                e.unread = v == WORD;
                 // A join main moved under, as it happens (issue 36, round 2).
                 if let Some(n) = seen.again.get(&key) {
                     e.why = Some(format!(

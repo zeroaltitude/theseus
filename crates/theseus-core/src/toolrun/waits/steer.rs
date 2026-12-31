@@ -59,6 +59,8 @@ pub struct Prefix {
     pub provider: String,
     pub profile: String,
     pub turn_id: String,
+    /// When the turn began.
+    pub started: Instant,
 }
 
 /// What the calls beside a turn need of it, and of each other.
@@ -147,6 +149,11 @@ impl Steer {
                 () = closed => {}
             }
         }
+    }
+
+    /// Whether the turn has ended.
+    pub fn ended(&self) -> bool {
+        self.state.lock().unwrap().closed
     }
 
     /// A message was answered beside the turn, in `node`.

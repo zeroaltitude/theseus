@@ -353,6 +353,7 @@ impl Core {
                     address: put.w.by.1.clone(),
                     protected: String::new(),
                     installs: Installs::No,
+                    unread: false,
                 })),
             })
         };

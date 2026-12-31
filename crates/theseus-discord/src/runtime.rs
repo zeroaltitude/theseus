@@ -59,6 +59,7 @@ mod board;
 pub(crate) use board::accept_buttons;
 pub(crate) mod aws_alerts;
 pub(crate) mod card_question;
+pub(crate) mod code_press;
 pub(crate) mod consent;
 pub(crate) mod content;
 pub(crate) mod defcon;
@@ -104,6 +105,7 @@ pub(crate) mod reply;
 mod reply_turn;
 mod source;
 pub(crate) mod task_home;
+mod task_moved;
 mod task_words;
 pub(crate) use jev::{
     buttons as jev_buttons, labeled_text as jev_labeled_text, notice_text as jev_notice_text,

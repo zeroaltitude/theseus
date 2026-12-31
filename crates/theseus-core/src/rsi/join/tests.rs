@@ -311,6 +311,42 @@ impl Rig {
         builder: &str,
         lines: Option<&crate::rsi::what_why::Lines>,
     ) -> (String, String) {
+        self.seed_chosen(name, files, builder, lines, None)
+    }
+
+    /// [`Self::seed_saying`], handed in with the choice `review`, as `self.propose_change` writes one, of the very head
+    /// where it names no commit.
+    pub(crate) fn seed_chosen(
+        &self,
+        name: &str,
+        files: &[(&str, &str)],
+        builder: &str,
+        lines: Option<&crate::rsi::what_why::Lines>,
+        review: Option<Value>,
+    ) -> (String, String) {
+        let why = "Trim the sails before the wind.";
+        self.seed_whole(name, files, builder, (lines, why), review)
+    }
+
+    /// [`Self::seed_saying`], whose builder said `why`.
+    pub(crate) fn seed_as(
+        &self,
+        name: &str,
+        files: &[(&str, &str)],
+        builder: &str,
+        said: (Option<&crate::rsi::what_why::Lines>, &str),
+    ) -> (String, String) {
+        self.seed_whole(name, files, builder, said, None)
+    }
+
+    fn seed_whole(
+        &self,
+        name: &str,
+        files: &[(&str, &str)],
+        builder: &str,
+        (lines, why): (Option<&crate::rsi::what_why::Lines>, &str),
+        review: Option<Value>,
+    ) -> (String, String) {
         let branch = format!("self/20261014-{name}");
         let wt = self
             .f
@@ -366,6 +402,12 @@ impl Rig {
             format!("# Self branch {branch}\n\n- Gate: green\n\n<!-- REPORT COMPLETE -->\n"),
         )
         .unwrap();
+        let numbers = review.map_or(Value::Null, |mut c| {
+            if c["of"].is_null() {
+                c["of"] = head.as_str().into();
+            }
+            serde_json::json!({ "review": c })
+        });
         self.core.rec(Some(&s.session_id)).record(&SelfBranchBuilt {
             lines,
             item: name,
@@ -376,8 +418,8 @@ impl Rig {
             report: Some(&report.to_string_lossy()),
             cost_usd: 1.5,
             stopped_at: None,
-            why: "Trim the sails before the wind.",
-            numbers: Value::Null,
+            why,
+            numbers,
         });
         (branch, head)
     }

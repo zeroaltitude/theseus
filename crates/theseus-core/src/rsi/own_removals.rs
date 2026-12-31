@@ -139,11 +139,7 @@ impl Own {
     /// one that ends in a `/`: `rm -r` follows a link written that way and empties what it points
     /// at, where `Path` drops the slash and would judge the link itself.
     fn named(&self, operand: &Path) -> bool {
-        if operand.as_os_str().as_bytes().ends_with(b"/")
-            || operand
-                .components()
-                .any(|c| matches!(c, Component::ParentDir))
-        {
+        if !literal(operand) {
             return false;
         }
         match (operand.parent(), operand.file_name()) {
@@ -166,6 +162,26 @@ impl Own {
             .as_deref()
             .is_some_and(|s| paths::within(&p, s))
     }
+}
+
+/// Whether an operand of `rm` can be read as the path it writes: no `..`, and no `/` at its end ([`Own::named`]).
+fn literal(operand: &Path) -> bool {
+    !operand.as_os_str().as_bytes().ends_with(b"/")
+        && !(operand.components()).any(|c| matches!(c, Component::ParentDir))
+}
+
+/// The paths a call removes when it is the system's `rm` as an argv, with no `env`, flags this module knows and
+/// operands it can read; none for any other call.
+pub(crate) fn rm_paths(
+    rt: &ToolRuntime,
+    tool: &dyn Tool,
+    plan: &Plan,
+    input: &Value,
+) -> Option<Vec<PathBuf>> {
+    let cwd = plan.resources.iter().find(|r| r.access == Access::Exec)?;
+    let operands = rm_operands(|| plain_rm_is_the_systems(rt), tool, plan, input)?;
+    let paths: Vec<_> = operands.iter().map(|o| cwd.path.join(o)).collect();
+    paths.iter().all(|p| literal(p)).then_some(paths)
 }
 
 impl Board {

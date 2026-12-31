@@ -27,7 +27,8 @@
 //! before. Nothing here holds a branch for what it touches (issue 111): its
 //! gate judges no keel range, and the join names every protected thing on the
 //! owner's one card. It never merges: self-join does, after an independent
-//! review.
+//! review, unless the model that hands the change in decides against one
+//! ([`super::review_choice`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -38,6 +39,7 @@ use theseus_protocol::rsi::{SelfBranch, SelfBranchesParams, SelfBranchesResult};
 use theseus_tools::{Backend, Plan, Retry, Tool, ToolClass, ToolCtx};
 
 use super::rerun;
+use super::review_choice::{self, Choice};
 use super::tree::{self, GateRun, Place, Tree, Verdict};
 use super::what_why::{self, Lines};
 use super::Gate;
@@ -453,6 +455,7 @@ impl Tool for ProposeChange {
                 "why": {"type": "string", "description": "What the change does and why, in a sentence or two: the commit's subject and the report's why."},
                 "what_changes": {"type": "string", "description": "With the call that builds: the first line of the owner's card. What changes for the owner, in one or two plain sentences (240 characters at most), with no path, id or name from the code. A second model checks that it is true of the diff."},
                 "why_it_matters": {"type": "string", "description": "With `what_changes`: the second line of his card. The impact the change will have for him, in the same plain words and length."},
+                "review": review_choice::schema(),
                 "commit": {"type": "string", "description": "Outside the self loop: the commit or branch of the self repository that holds the change. `item` is then a task's id: this task's own, the owner's, or a backlog item's."},
                 "asked": {"type": "string", "description": "In a conversation: the owner's own message there that asks for this change, quoted exactly."}
             },
@@ -507,6 +510,9 @@ struct Input {
     what_changes: Option<String>,
     #[serde(default)]
     why_it_matters: Option<String>,
+    /// Whether a second model reads the change; left out, one does.
+    #[serde(default)]
+    review: Option<review_choice::Given>,
 }
 
 impl Input {
@@ -555,6 +561,9 @@ fn input_of(v: &Value) -> Result<Input, String> {
         return Err("item and why must not be empty".into());
     }
     i.lines().map_err(|e| format!("Not run: {e}."))?;
+    if let Some(r) = &i.review {
+        r.check().map_err(|e| format!("Not run: {e}."))?;
+    }
     Ok(i)
 }
 
@@ -587,9 +596,38 @@ struct Attempt<'a> {
     asked: Option<super::owner_work::Asked>,
     /// What its card and its report open with, scrubbed; none from a caller that gave none.
     lines: Option<Lines>,
+    /// What was handed in, when it is not this attempt's own commit (`owner_work`).
+    handed: Option<String>,
+    /// Whether a second model is to read it, once the model has said (`review_choice`).
+    choice: Option<Choice>,
 }
 
 impl Attempt<'_> {
+    /// Whether it goes to the owner's card with no second model's reading. A fixer's commit since the choice ends it.
+    fn unread(&self) -> bool {
+        let skips = |c: &Choice| self.head.as_deref().is_some_and(|h| c.skips(h, &[]));
+        self.choice.as_ref().is_some_and(skips)
+    }
+
+    /// Where a green branch is, and who reads it next.
+    fn waits_here(&self) -> String {
+        format!(
+            "The branch stays on this machine: nothing of it is pushed until the owner reads it and says yes at the \
+             join. {}",
+            self.who_reads()
+        )
+    }
+
+    /// Who reads it next, in words for the model that handed it in.
+    fn who_reads(&self) -> &'static str {
+        let none = |c: &Choice| c.decision == review_choice::Decision::NoReview;
+        match (self.unread(), self.choice.as_ref().is_some_and(none)) {
+            (true, _) => "No second model will read it, as you decided, and the owner's card says so with your reason. ",
+            (_, true) => "You decided for no review, but a fixer changed it since, so a second model reads it first. ",
+            _ => "A second model reads it first. ",
+        }
+    }
+
     /// Where the change is worked on after an attempt that did not end green.
     fn next(&self) -> &'static str {
         match self.asked {
@@ -686,6 +724,8 @@ pub async fn propose(
         refused: None,
         asked: None,
         lines: scrubbed_lines(&core, &i)?,
+        handed: None,
+        choice: None,
     };
     run(&core, board, &place, tc, &mut a).await
 }
@@ -748,7 +788,8 @@ async fn for_owner(
     let _one = owner_work::Attempting::at(&item)?;
     owner_work::take(core, tc.session_id, &item, &asked)?;
     let (p, now) = (place.clone(), theseus_protocol::now_unix_ms());
-    let tree = blocking(move || owner_work::tree_of(&p, &item, &head, now))
+    let from = head.clone();
+    let tree = blocking(move || owner_work::tree_of(&p, &item, &from, now))
         .await
         .map_err(|e| format!("Not run: {e}"))?;
     let mut a = Attempt {
@@ -767,6 +808,8 @@ async fn for_owner(
         refused: None,
         asked: Some(asked),
         lines: scrubbed_lines(core, i)?,
+        handed: Some(head),
+        choice: None,
     };
     let said = run(core, board, &place, tc, &mut a).await;
     // A green attempt closed it already.
@@ -917,10 +960,7 @@ async fn attempt(
     // The branch is never pushed from here (issue 53): it stays in `[self] repo`, where the join reads it. Main's
     // scrub of what would leave runs where the push was, so the builder hears of a hit now; the join runs it again
     // before it asks the owner.
-    let mut after = String::from(
-        "The branch stays on this machine: nothing of it is pushed until the owner reads it and says yes at the \
-         join. ",
-    );
+    let mut after = a.waits_here();
     if core.cfg.self_improve.remote.is_some() {
         let (p, t, b) = (place.clone(), a.tree.clone(), a.tree.branch.clone());
         let scrubber = core.tools.scrubber.clone();
@@ -951,7 +991,34 @@ async fn attempt(
     Ok(said(a, &after))
 }
 
-/// The gate's cheap reds (fmt, the test build, clippy) sent back to the builder before the gate
+/// Whether a second model is to read the change, as the model that hands it in says (`review_choice`). An error is what it
+/// has to do first, before a gate is spent; the tree stays as after any other.
+async fn chosen(
+    core: &Arc<Core>,
+    place: &Place,
+    tc: &TurnCtx<'_>,
+    a: &mut Attempt<'_>,
+) -> Result<(), String> {
+    let (Some(given), Some(head)) = (a.i.review.clone(), a.head.clone()) else {
+        return Ok(());
+    };
+    let of = review_choice::Made {
+        handed: a.handed.clone().unwrap_or_else(|| head.clone()),
+        head,
+        by: tc.target.map(|t| t.model.clone()).unwrap_or_default(),
+        session: tc.session_id.to_string(),
+    };
+    let (c, p) = (core.clone(), place.clone());
+    let taken = blocking(move || Ok(review_choice::take(&c, &p, &given, of))).await?;
+    a.choice = Some(taken.map_err(|why| {
+        a.verdict = "undecided";
+        format!("Not run: {why}\n{}", a.next())
+    })?);
+    Ok(())
+}
+
+/// What sends the change back before its gate: a choice of a review that is not whole (`chosen`), and the gate's cheap reds
+/// (fmt, the test build, clippy) sent back to the builder before the gate
 /// (build 263: `precheck`), as the attempt's answer; none when the branch goes to its gate, which
 /// is unchanged.
 async fn prechecked(
@@ -961,6 +1028,9 @@ async fn prechecked(
     tc: &TurnCtx<'_>,
     a: &mut Attempt<'_>,
 ) -> Option<Result<(String, Value), String>> {
+    if let Err(why) = chosen(core, place, tc, a).await {
+        return Some(Err(why));
+    }
     if !board.precheck_on(place) {
         return None;
     }
@@ -1016,6 +1086,7 @@ pub(crate) fn subject_for_tests(item: &str, why: &str) -> String {
         asked: None,
         what_changes: None,
         why_it_matters: None,
+        review: None,
     })
 }
 
@@ -1341,8 +1412,8 @@ fn said(a: &Attempt<'_>, after: &str) -> (String, Value) {
 
 /// Every attempt's one row.
 fn built(tc: &TurnCtx<'_>, a: &Attempt<'_>) {
-    // No commit to gate, or sent back before its gate (`precheck`, its own row): no attempt.
-    if matches!(a.verdict, "empty" | "prechecked") {
+    // No commit to gate, or sent back before its gate (`precheck`, its own row; `chosen`): no attempt.
+    if matches!(a.verdict, "empty" | "prechecked" | "undecided") {
         return;
     }
     let g = a.gate.as_ref();
@@ -1375,6 +1446,9 @@ fn built(tc: &TurnCtx<'_>, a: &Attempt<'_>) {
                 n["owner_asked"] = json!(o.node);
                 // As it is now: the conversation may be on another model by the review.
                 n["builder_model"] = json!(tc.target.map(|t| &t.model));
+            }
+            if let Some(c) = &a.choice {
+                n["review"] = json!(c);
             }
             n
         },
@@ -1435,7 +1509,7 @@ fn write_report(
     );
     let text = format!(
         "# Self branch {branch}\n\n{opening}\n\n\
-         - Item: {item}\n- Issue: {issue}\n- Branch: {branch}\n- Head: {head}\n{asked}\
+         - Item: {item}\n- Issue: {issue}\n- Branch: {branch}\n- Head: {head}\n{asked}{review}\
          - Gate: {verdict}\n- Exit: {exit}\n- Gate seconds: {secs}\n\
          - Judged by: main's scripts/gate.sh, blob {blob}, run through the door\n\
          - Gate log: {log}\n- Change: {files} files, +{added} -{removed}\n\
@@ -1443,7 +1517,11 @@ fn write_report(
          ## What and why\n\n{why}\n\n## Commits\n\n{commits}\n\
          {fix}## The gate's last lines\n\n```text\n{tail}\n```\n\n{COMPLETE}\n",
         branch = a.tree.branch,
-        opening = what_why::report_opening(a.lines.as_ref()),
+        opening = match a.unread() {
+            true => what_why::report_opening_unread(a.lines.as_ref()),
+            false => what_why::report_opening(a.lines.as_ref()),
+        },
+        review = a.choice.as_ref().map(Choice::report).unwrap_or_default(),
         item = a.i.item.trim(),
         asked = a
             .asked

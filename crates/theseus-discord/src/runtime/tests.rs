@@ -762,6 +762,7 @@ async fn stop_keeps_the_places_session_and_new_alone_starts_a_fresh_one() {
         reply_turn: None,
         reply_unheld: None,
         task: None,
+        answers: None,
         bot: false,
         missed: false,
         receipt: Default::default(),
