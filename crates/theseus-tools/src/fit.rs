@@ -12,6 +12,12 @@ use crate::Registry;
 /// The tool a shell call is made to, by its wire name.
 const SHELL: &str = "proc_run";
 
+/// The tool that reads a file on disk, by its path.
+const DISK_READ: &str = "fs_read";
+
+/// The tool that reads a file given to the session, by its `name`.
+const GIVEN_READ: &str = "file_read";
+
 /// A call read as the one it meant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fitted {
@@ -25,8 +31,12 @@ impl Registry {
     /// `bash` or `shell` (no such tool) with a `command` runs as `proc_run`;
     /// a string where `argv`'s array goes is a shell line; and `proc_run`'s
     /// `command` becomes the `["bash", "-c", line]` the gate judges as it
-    /// judges that call. None when the call is as it should be.
+    /// judges that call. `fs_read`'s `name` is its `path`. None when the call
+    /// is as it should be.
     pub fn fit(&self, wire: &str, input: &Value) -> Option<Fitted> {
+        if wire == DISK_READ {
+            return self.fit_read(input);
+        }
         let routed = matches!(wire, "bash" | "shell")
             && self.by_wire(wire).is_none()
             && input.get("command").is_some_and(Value::is_string);
@@ -65,6 +75,36 @@ impl Registry {
             wire: SHELL.into(),
             input: fitted,
             note,
+        })
+    }
+
+    /// `fs_read {name}`: `file_read`'s field on its neighbour, read as the
+    /// path. The note says so, and names `file_read`, since a file given to
+    /// the session may be the one meant. Only when every other field is
+    /// `fs_read`'s own and none is a path, so there is one way to read it.
+    fn fit_read(&self, input: &Value) -> Option<Fitted> {
+        let own = fields_of(&self.by_wire(DISK_READ)?.input_schema());
+        let mut obj = input.as_object()?.clone();
+        let name = obj.remove("name")?;
+        if name.as_str()?.trim().is_empty()
+            || obj.contains_key("path")
+            || !obj.keys().all(|k| own.contains(k))
+        {
+            return None;
+        }
+        obj.insert("path".into(), name);
+        let given = match self.by_wire(GIVEN_READ) {
+            Some(_) => {
+                format!("; a file given to this session is read by its name with {GIVEN_READ}")
+            }
+            None => String::new(),
+        };
+        Some(Fitted {
+            wire: DISK_READ.into(),
+            input: Value::Object(obj),
+            note: Some(format!(
+                "[ran as {DISK_READ} {{path}}: it has no name field{given}]"
+            )),
         })
     }
 
