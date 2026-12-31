@@ -34,6 +34,7 @@ mod board;
 pub(crate) mod board_v2;
 pub(crate) mod card_v2;
 pub(crate) mod cite;
+pub(crate) mod code;
 mod deferred;
 pub(crate) mod fold;
 mod held;
@@ -144,6 +145,8 @@ pub enum Buttons {
     Fold(fold::FoldButtons),
     /// A folded FYI note (issue 56): Show note, or, open, Hide note, for this post.
     FoldNote(String, bool),
+    /// These, and the button that shows what the card of this question hides, in these words (`render/code.rs`).
+    Code(Box<Buttons>, String, &'static str),
     /// Remove every component.
     Clear,
     /// Components V2 (theseus-2j2ka): the write's `content` is the components as JSON,

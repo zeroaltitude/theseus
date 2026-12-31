@@ -264,7 +264,7 @@ fn waits_of(body: &Value) -> Option<&str> {
 /// says how many wait. The ping window does not hold these back.
 fn asks(w: &Write) -> bool {
     matches!(
-        w.buttons,
+        w.buttons.answers(),
         Buttons::Confirm(_)
             | Buttons::GoOn(..)
             | Buttons::Decline(_)
@@ -1979,7 +1979,7 @@ impl Lane {
         // stream's text all come through here. A shape is not a value.
         let mut masked = w.clone();
         masked.content = self.shared.core.exits.text(&w.content).0.into_owned();
-        match &mut masked.buttons {
+        match masked.buttons.answers_mut() {
             Buttons::Ask(_, choices) | Buttons::Card(_, choices) => {
                 for label in choices {
                     *label = self.shared.core.exits.text(label).0.into_owned();
@@ -2404,9 +2404,12 @@ fn card_message(
     let comps = if closed {
         render::card_v2::closed(&text)
     } else {
-        let details = render::settings::cut_short(req)
-            .then(|| (crate::runtime::details_id(question), "Details"));
-        render::card_v2::waiting(question, &text, &req.options, details)
+        render::card_v2::waiting(
+            question,
+            &text,
+            &req.options,
+            &ask::own_buttons(req, question),
+        )
     };
     (
         serde_json::to_string(&comps).unwrap_or_default(),

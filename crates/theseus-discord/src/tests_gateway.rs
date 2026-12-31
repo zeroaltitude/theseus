@@ -1155,6 +1155,7 @@ mod calendar_google;
 mod calendar_refused;
 mod card_question;
 mod cards;
+mod code;
 mod consent;
 mod consent_gate;
 mod consent_overlap;

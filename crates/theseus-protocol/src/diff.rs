@@ -45,6 +45,19 @@ impl ConfirmPreview {
     pub const TEXT: &'static str = "text";
     pub const MAIL: &'static str = "mail";
     pub const POST: &'static str = "post";
+    /// A change of at most this many rows, its `@@` line among them, stays in sight on a card.
+    const SHORT: usize = 3;
+
+    /// Whether a card keeps it behind a button: a command's exact text, and the lines of a change longer than one or so,
+    /// which a card shows no shorter for hiding.
+    pub fn is_code(&self) -> bool {
+        let named = |l: &&str| l.starts_with("--- ") || l.starts_with("+++ ");
+        match self.kind.as_str() {
+            Self::COMMAND => !self.body.trim().is_empty(),
+            Self::DIFF => self.body.lines().filter(|l| !named(l)).count() > Self::SHORT,
+            _ => false,
+        }
+    }
 }
 
 /// A `post` preview's words as a surface shows them (issue 93): every character as it is,

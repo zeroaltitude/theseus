@@ -38,16 +38,19 @@ pub fn buttons(question: &str, options: &[AnswerOption]) -> Vec<Value> {
 }
 
 /// A waiting card: its words and its buttons, and a `last` one of its own,
-/// `(custom_id, label)`: Details, on a card whose text is not all on it.
+/// `(custom_id, label)`: Details, on a card whose text is not all on it, and the one that shows its code.
 pub fn waiting(
     question: &str,
     content: &str,
     options: &[AnswerOption],
-    last: Option<(String, &str)>,
+    last: &[(String, &str)],
 ) -> Vec<Value> {
     let mut inner = vec![text(content)];
     inner.extend(buttons(question, options));
-    inner.extend(last.map(|(id, label)| row(vec![button(id, label, Look::Secondary)])));
+    let own = last
+        .iter()
+        .map(|(id, label)| button(id, label, Look::Secondary));
+    inner.extend((!last.is_empty()).then(|| row(own.collect())));
     vec![container(Some(RED), inner)]
 }
 
@@ -102,7 +105,7 @@ mod tests {
     fn the_buttons_are_the_questions_options_on_wa_ids() {
         let q = question(QuestionKind::Approval, 0);
         let opts = answer_options(&q);
-        let card = waiting(&q.id, "**Approve?** `fs.write` create", &opts, None);
+        let card = waiting(&q.id, "**Approve?** `fs.write` create", &opts, &[]);
         assert_eq!(validate(&card), Ok(()));
         assert_eq!(
             custom_ids(&card),
@@ -114,7 +117,7 @@ mod tests {
     #[test]
     fn an_ask_with_many_choices_draws_one_select_and_stays_valid() {
         let q = question(QuestionKind::Ask, 30);
-        let card = waiting(&q.id, "Which one?", &answer_options(&q), None);
+        let card = waiting(&q.id, "Which one?", &answer_options(&q), &[]);
         assert_eq!(validate(&card), Ok(()));
         assert_eq!(custom_ids(&card), ["ws:abcdef"]);
         assert!(serde_json::to_string(&card)

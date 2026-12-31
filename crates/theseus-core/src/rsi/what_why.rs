@@ -22,6 +22,9 @@ const NOTE: usize = 300;
 /// What a card or a report of a change with no such lines opens with.
 pub const NONE: &str =
     "What and Why: nobody wrote these two lines for this change, so read what it does below.";
+/// The same, of somebody else's change: its reader's words are on the card, as a reader's.
+pub const THEIRS: &str =
+    "What and Why: nobody of this project wrote these two lines for somebody else's change, so read what its reader says below.";
 /// Below the lines that no second model has judged.
 const UNCHECKED: &str =
     "Checked: no. No second model has said whether these two lines are true of the change.";

@@ -111,7 +111,7 @@ impl Joins {
             "{}\n{touches}\n{CHECKED}\n\nMerge this fix into main? {}\n\nYes: {at}, once the project's gate has accepted the \
              merge. No: nothing is sent, and you are not asked again. This answer is for this commit only.",
             self.installs.first(),
-            s.title
+            s.asked()
         );
         let ends = match &l.root {
             Some(_) => format!(

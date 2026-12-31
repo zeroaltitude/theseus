@@ -344,6 +344,35 @@ impl Rooted {
     }
 }
 
+/// An install brings everything since the build that runs: its card names each change, and not the one alone that was joined last.
+#[tokio::test]
+async fn the_card_lists_every_change_since_the_build_that_runs() {
+    let t = rooted(SelfInstall::Ask, Some(true));
+    let runs = t.r.upstream_main();
+    *t.r.core.rsi.pipeline.running.lock().unwrap() = Some(runs);
+    let at = t.r.f.place.state.parent().unwrap().join("other");
+    let up = t.r.f.upstream.to_str().unwrap();
+    git(
+        at.parent().unwrap(),
+        &["clone", "-q", up, at.to_str().unwrap()],
+    );
+    let said = "reef: a rock is marked\n\nA ship struck it. It is on the chart now.";
+    git(&at, &["commit", "-q", "--allow-empty", "-m", said]);
+    git(&at, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
+    crate::rsi::join::tests_notify::item(&t.r, "trim-the-sails", 0);
+    t.join().await;
+    let body = t.cards().remove(0).reason;
+    println!("--- an install's card\n{body}\n---");
+    let list = "What it brings that does not run here yet (2 changes):\n- reef: a rock is marked: A ship struck it.\n- Trim the \
+                sails: Trim the sails before the wind.";
+    assert!(body.ends_with(list), "{body}");
+    // The one that was joined last goes by its task's name, never by its id.
+    assert!(
+        body.contains("Install the change Theseus joined: Trim the sails, "),
+        "{body}"
+    );
+}
+
 /// KEY: "ask" makes the card (after the join, no sooner), the yes stages the programs, runs the helper for the
 /// joined commit, points the unit at the new directory and restarts once; every step is a ledger row, and the pipeline's
 /// words wait for the confirmation.

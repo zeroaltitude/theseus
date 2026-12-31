@@ -875,8 +875,13 @@ fn takes_card(
         others,
         unread,
     );
+    // The one that merges opens as every card of a merge does.
+    let opening = match offers.contains(&Offer::Take) {
+        true => crate::rsi::what_why::THEIRS.into(),
+        false => String::new(),
+    };
     Some(Card {
-        opening: String::new(),
+        opening,
         ask: Ask::Theirs {
             login: login.into(),
             root: root.into(),

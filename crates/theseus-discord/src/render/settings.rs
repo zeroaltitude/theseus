@@ -15,7 +15,7 @@
 use serde_json::Value;
 use theseus_protocol::ConfirmRequest;
 
-use super::{approval, ask, heldquestion, split_text, CardText, Route, PART_LIMIT};
+use super::{approval, ask, code, heldquestion, split_text, CardText, Route, PART_LIMIT};
 
 /// The key prefix of a card's earlier messages: its last carries the buttons
 /// under the card's own key, and its settle leaves these as they are, so the
@@ -145,9 +145,14 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
         true => String::new(),
         false => approval::proof_clause(req),
     };
+    // A merge's and an install's code and long list are behind the card's button (`render/code.rs`).
+    let detail = match code::folds(&req.tool) {
+        true => code::fold(&p.detail).0,
+        false => p.detail.clone(),
+    };
     let text = format!(
         "{}{proof}\n-# {asked_for}{}{also}",
-        md(&p.detail),
+        md(&detail),
         heldquestion::footer_clause(req)
     );
     let mut parts = messages(&text);
@@ -172,6 +177,10 @@ pub fn card(req: &ConfirmRequest, route: &Route, elsewhere: &str) -> CardText {
 pub fn needs_you(body: &Value) -> Option<(Vec<String>, String)> {
     let s = body["settings"].as_object().filter(|s| !s.is_empty())?;
     let detail = s.get("detail")?.as_str().filter(|d| !d.is_empty())?;
+    let detail = match s.get("folds") == Some(&Value::Bool(true)) {
+        true => code::fold(detail).0,
+        false => detail.to_string(),
+    };
     let short = s.get("short").and_then(Value::as_str).unwrap_or("");
     let proof = approval::proof_clause_of(
         s.get("needs_proof") == Some(&Value::Bool(true)),
@@ -194,7 +203,7 @@ pub fn needs_you(body: &Value) -> Option<(Vec<String>, String)> {
     };
     let text = format!(
         "{}{proof}\n-# Needs you{} · {how}",
-        md(detail),
+        md(&detail),
         ask::when_clause(body)
     );
     let mut parts = messages(&text);

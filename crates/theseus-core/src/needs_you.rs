@@ -373,7 +373,7 @@ pub fn card_body(
         _ if press_alone(a) => "\n-# only your press here counts as a yes".to_string(),
         _ => format!("\n-# answer with `theseus answer {short} approve` or `decline`"),
     });
-    json!({
+    let mut body = json!({
         "kind": KIND,
         "question": a.correlation_id,
         "text": text,
@@ -391,7 +391,12 @@ pub fn card_body(
         "settings": settings_of(a, req),
         "floor": req.floor,
         "post": post_of(req),
-    })
+    });
+    // A command, or the lines of a change: the card has a button that shows them.
+    if (req.preview.as_ref()).is_some_and(theseus_protocol::ConfirmPreview::is_code) {
+        body["code"] = json!(true);
+    }
+    body
 }
 
 /// Whether a yes to `a` counts only as his press on its card (`work::ask::press_alone`).
@@ -429,6 +434,11 @@ fn settings_of(a: &Action, req: &ConfirmRequest) -> serde_json::Value {
             // Marked only when it is one, so no other post's body changes.
             if crate::config_change::vault_keep::is_keep(a) {
                 s["keep"] = json!(true);
+            }
+            // A merge or an install: the card keeps its code and a long list behind a button.
+            let own = theseus_protocol::work::ask::OWN_CARD;
+            if [own, crate::rsi::join::root_install::ACK].contains(&req.tool.as_str()) {
+                s["folds"] = json!(true);
             }
             s
         }
