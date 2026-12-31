@@ -27,11 +27,27 @@ async fn a_busy_discord_is_asked_again_who_reads_before_the_repeat() {
         seen(&r, "POST", "failed").iter().any(|s| s.path == at)
     })
     .await;
-    lets_in(&r, BEN, true);
+    opened(&r, "POST", "words of reef").await;
     r.fake.fail_creates_in(LAB, None);
     landed(&r, ANA_DM, "words of reef").await;
     assert!(!carries(&r, LAB, "words of reef"), "{:#?}", r.posted(LAB));
     r.stop();
+}
+
+/// `#lab` is opened to ben while writes there still fail. A request whose read came before that may be on its way: it is
+/// let fail first, so that any later one follows a read that shows him, or his DM has the `words` already.
+async fn opened(r: &Rig, method: &str, words: &str) {
+    lets_in(r, BEN, true);
+    let at = format!("/channels/{LAB}/messages");
+    let failed = || {
+        let all = seen(r, method, "failed").into_iter();
+        all.filter(|s| s.path.starts_with(&at)).count()
+    };
+    let before = failed();
+    until(r, "no request from before is on its way", || {
+        failed() > before || carries(r, ANA_DM, words)
+    })
+    .await;
 }
 
 /// The same of an edit: the first message came back under the nonce, and its new words are not written once another reads.
@@ -39,7 +55,7 @@ async fn a_busy_discord_is_asked_again_who_reads_before_the_repeat() {
 async fn a_busy_edit_is_asked_again_too() {
     let r = lab_rig(closed_lab()).await;
     let r = second_words(r, 429).await;
-    lets_in(&r, BEN, true);
+    opened(&r, "PATCH", "words of the lighthouse").await;
     r.fake.fail_edits_in(LAB, None);
     landed(&r, ANA_DM, "words of the lighthouse").await;
     assert!(!wrote(&r, LAB, "lighthouse"), "{:#?}", r.posted(LAB));
@@ -80,7 +96,7 @@ async fn a_message_in_the_place_it_left_is_not_written_over() {
         shared.announcement_place().is_none()
     })
     .await;
-    lets_in(&r, BEN, true);
+    opened(&r, "PATCH", "words of the lighthouse").await;
     r.fake.fail_edits_in(LAB, None);
     landed(&r, ANA_DM, "words of the lighthouse").await;
     assert!(!wrote(&r, LAB, "lighthouse"), "{:#?}", r.posted(LAB));
