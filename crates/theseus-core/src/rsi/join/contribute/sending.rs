@@ -104,6 +104,20 @@ pub fn with_review(s: &Sending, review: &str) -> String {
     format!("{text}{review}\n\n{BY}")
 }
 
+impl Sending {
+    /// The line that the text of a pull request gets before a version goes on it that no second model read: that text is of
+    /// the version before, and may say that a review accepted it. None for any other sending.
+    pub fn unread_line(&self) -> Option<String> {
+        let unread = self.after.is_some() && self.text.contains(&format!("; {UNREAD}.\n"));
+        unread.then(|| {
+            format!(
+                "The version at commit {}: {UNREAD}. What this text says of a review is of a version before it.",
+                super::super::short(&self.commit)
+            )
+        })
+    }
+}
+
 /// The ref the root's main is kept in, fetched from the root's own address and from nowhere else.
 const ROOT_REF: &str = "refs/theseus/root-main";
 

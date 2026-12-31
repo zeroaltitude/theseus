@@ -82,7 +82,9 @@ private main is kept. A change in use that no longer fits stops the build and is
 
 **No review** (`join/unreviewed.rs`). The model that hands a change in may decide that it needs none. The pull request's text then
 says "The review: none", without the reason, which stays on the card; the merge's message says that no other model reviewed it;
-`Joins::unread` makes a yes to such a card a yes to that. No standing word takes such a change: the send's card asks whatever
+`Joins::unread` makes a yes to such a card a yes to that. A version that goes on an open pull request leaves the text
+there, which may say that a review accepted the version before: a line at its end names the commit nobody read (`Sending::unread_line`),
+put there before the version is, and shown on the card; where GitHub does not take it, the version waits. No standing word takes such a change: the send's card asks whatever
 `keep`, `propose` or "always" say, and so does the use's under `[self] install = "auto"`.
 
 **A standing yes**, for a contributor (`keep`/`propose = "yes"`, or the card's third button, kept in META as `book::Always` for one account, root,

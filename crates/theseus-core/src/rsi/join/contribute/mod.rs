@@ -926,9 +926,15 @@ impl Run<'_> {
             ),
         };
         let first = match on {
-            Some((url, asked)) => format!(
-                "{first}\n\nIt goes on {url}, whose title and text stay as they are.{asked}"
-            ),
+            Some((url, asked)) => {
+                let text = match s.unread_line() {
+                    Some(line) => format!(
+                        "whose title stays as it is. Its text stays too, and gets this line at its end first:\n\n{line}"
+                    ),
+                    None => "whose title and text stay as they are.".into(),
+                };
+                format!("{first}\n\nIt goes on {url}, {text}{asked}")
+            }
             None => first,
         };
         Ok((first, last, yes))

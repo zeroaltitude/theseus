@@ -38,6 +38,8 @@ pub struct State {
     pub lose_post: bool,
     /// The next pull request is not opened, and nobody knows.
     pub fail_post: bool,
+    /// The next change of a pull request is refused.
+    pub fail_patch: bool,
     /// No comment is taken any more.
     pub locked: bool,
     /// Pull requests may not be opened with this key.
@@ -77,6 +79,7 @@ impl Fake {
             lose_patch: false,
             lose_post: false,
             fail_post: false,
+            fail_patch: false,
             locked: false,
             no_pulls: false,
             down: false,
@@ -464,6 +467,9 @@ impl State {
                                "body": sent["body"]});
                 self.pulls.push(p.clone());
                 (201, String::new(), p)
+            }
+            ("PATCH", ["repos", _, _, "pulls", _]) if std::mem::take(&mut self.fail_patch) => {
+                no(502, "Bad Gateway")
             }
             ("PATCH", ["repos", o, n, "pulls", number]) => {
                 self.patch(&format!("{o}/{n}"), number, &sent)

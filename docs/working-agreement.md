@@ -184,7 +184,7 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
 
 ## 6. Review, and done judged by impact
 
-- **A review is a decision, not a step** (the owner, 2026-12-30: "I would like reviews to be tactical not mandatory").
+- **A review is a decision, not a step** (the owner, 2026-12-30: reviews are tactical, not mandatory).
   The model in charge of the work decides, for each branch, whether an independent review is worth its cost, and says which
   and why in one line of the branch's report. What to weigh, with no threshold among them:
   - **skip it** for a change that is trivial, reversible and low in risk, that a strong model made and is happy with;
