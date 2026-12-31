@@ -169,6 +169,12 @@ impl PlaceBits {
         self.0.lock().unwrap().get(key).cloned().unwrap_or_default()
     }
 
+    /// The guild of `channel`: the file's, else, of a channel made here, the one it trusts.
+    pub(crate) fn guild_of(&self, channel: u64) -> Option<String> {
+        let bound = self.get(&format!("channel:{channel}")).guild;
+        bound.or_else(|| self.trusted_guild().map(|g| g.to_string()))
+    }
+
     /// Whether the file binds the place `key` (`channel:<id>`, `dm:<user>`).
     pub(crate) fn has(&self, key: &str) -> bool {
         self.0.lock().unwrap().contains_key(key)

@@ -74,6 +74,22 @@ async fn a_plain_task_is_marked_unless_its_words_ask_or_it_leaves_him_a_task() {
     assert!(!announces(&body), "{body}");
 }
 
+/// KEY: the turn ended well, and its last words ask him behind an address, or tell of work that did not succeed. One that
+/// only names an address with a question mark in it is marked.
+#[tokio::test(flavor = "multi_thread")]
+async fn words_that_ask_behind_an_address_or_tell_of_a_failure_take_the_mark() {
+    for (words, moves) in [
+        ("Merge [this](https://example.org/pull/17)?", false),
+        ("[Is this it](https://example.org/pull/17)?", false),
+        ("Deployment failed. Sign in again and retry.", false),
+        ("See https://example.org/chart?q=1 for the chart.", true),
+    ] {
+        let (_r, body) = reported(move |_| Scripted::text(words)).await;
+        assert_eq!(body["outcome"], "complete", "{words}");
+        assert_eq!(announces(&body), moves, "{words}: {body}");
+    }
+}
+
 /// Each record that says that something waits for him, and a record that is not there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_record_that_waits_for_him_or_is_missing_takes_the_mark() {

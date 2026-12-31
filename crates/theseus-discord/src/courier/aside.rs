@@ -122,7 +122,12 @@ impl Lane {
                     true => "I changed your tasks",
                     false => "That change of your tasks was taken back",
                 };
-                (line.content, line.ping) = (format!("✏️ {said}: <#{to}>"), false);
+                // Its own message, by its link: several changes one after another each have their line here.
+                let at = match self.shared.place_bits.guild_of(c) {
+                    Some(g) => crate::render::cite::jump_link(Some(&g), c, &m.to_string()),
+                    None => format!("<#{c}>"),
+                };
+                (line.content, line.ping) = (format!("✏️ {said}: {at}"), false);
                 Some((detail.key, c, m))
             }
             Ok(None) => None,

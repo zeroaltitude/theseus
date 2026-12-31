@@ -5,8 +5,11 @@
 //! **Only his**: anyone else's reply there is an ordinary message of that channel.
 //!
 //! **Never where others read**: the task hears him only where it answers him alone. The conversation is the first one above
-//! the task, whatever tasks stand between, while it answers in a private place; else the one of the place the post was
-//! for; else his DM's ([`Shared::hears_privately`]). What is said of a reply that went elsewhere, or nowhere, is said in his DM.
+//! the task, whatever tasks stand between, while it answers him alone; else the one of the place the post was for; else his
+//! DM's ([`Shared::hears_privately`]). Each is asked of Discord as his reply comes ([`Shared::is_his_alone`]): a place that
+//! is bound private may be read by others, and one whose readers are not known takes nothing. What is said of a reply that
+//! went elsewhere, or nowhere, is said in an owner's DM, and with none bound no word of it is said where another could read
+//! it ([`Shared::say_to_him`]).
 
 use anyhow::Result;
 use theseus_core::outbox::{self, body_of, target_of};
@@ -20,6 +23,9 @@ use crate::render::{board_v2, clip};
 
 /// The most tasks between a task and its conversation that are walked.
 const DEEPEST: usize = 64;
+
+/// Of what cannot be said, where another may read it.
+const UNSAID: &str = "-# ⚠️ There is something to tell the owner about a reply here, and no place that is shown to be his alone to say it in.";
 
 /// A post that was moved: the task it is about, if it is about one, the session above which his reply is heard, and the
 /// place it was for.
@@ -118,40 +124,39 @@ impl Shared {
         theseus_store::blocking(|| self.moved_post(channel, message)).map_or(true, |m| m.is_some())
     }
 
-    /// The conversation that hears his words about what `of` told him.
-    fn hears_privately(&self, of: &Moved) -> Result<Option<Hears>> {
-        let (store, outbox) = (&self.core.store, &self.core.outbox);
-        let mut at = of.from.clone();
-        let mut above = None;
+    /// The conversation above the session `from`, whatever tasks stand between, and the place it answers in.
+    fn conversation_above(&self, from: &str) -> Result<Option<(String, String)>> {
+        let mut at = from.to_string();
         for _ in 0..DEEPEST {
-            let Some(rec) = store.get_session::<SessionRecord>(&at)? else {
+            let Some(rec) = self.core.store.get_session::<SessionRecord>(&at)? else {
                 break;
             };
             match rec.task {
                 Some(t) => at = t.parent_session,
-                None => {
-                    above = Some(at);
-                    break;
-                }
+                None => return Ok(self.core.outbox.try_target(&at)?.map(|p| (at, p))),
             }
         }
-        let place = match &above {
-            Some(session) => outbox.try_target(session)?,
-            None => None,
-        };
-        let why = match (above, &place) {
-            (Some(session), Some(p)) if self.is_private(p) => {
+        Ok(None)
+    }
+
+    /// The conversation that hears his words about what `of` told him.
+    async fn hears_privately(&self, of: &Moved) -> Result<Option<Hears>> {
+        let why = match theseus_store::blocking(|| self.conversation_above(&of.from))? {
+            Some((session, p)) if self.is_his_alone(&p).await => {
                 return Ok(Some(Hears { session, why: None }))
             }
-            (_, Some(_)) => "others can read where it began",
-            _ => "the one it began in has no place any more",
+            Some(_) => "where it began is not shown to be yours alone",
+            None => "the one it began in has no place any more",
         };
-        for p in [Some(of.place.clone()), self.owner_dm_place()] {
-            let Some(p) = p.filter(|p| self.is_private(p)) else {
-                continue;
-            };
+        for p in [Some(of.place.clone()), self.own_dm_place()] {
+            let Some(p) = p else { continue };
             let key = p.strip_prefix("discord:").unwrap_or(&p);
-            if let Some(session) = outbox.place_session(key)? {
+            let outbox = &self.core.outbox;
+            let session = theseus_store::blocking(|| outbox.place_session(key))?;
+            // It answers there, and not in a place it was taken to since.
+            let session = session.filter(|s| outbox.target(s).is_none_or(|t| t == p));
+            let Some(session) = session else { continue };
+            if self.is_his_alone(&p).await {
                 let why = Some(why);
                 return Ok(Some(Hears { session, why }));
             }
@@ -167,31 +172,22 @@ impl Place {
             return Some(m);
         };
         let (s, channel) = (self.shared.clone(), m.channel.get());
-        let read = tokio::task::spawn_blocking(move || {
-            let of = s.moved_post(channel, answered)?;
-            let to = of.as_ref().map(|of| s.hears_privately(of)).transpose()?;
-            anyhow::Ok(of.zip(to))
-        });
+        let read = tokio::task::spawn_blocking(move || s.moved_post(channel, answered));
         let found = read.await.map_err(anyhow::Error::from).and_then(|r| r);
         match found {
             Ok(None) => return Some(m),
-            Ok(Some((of, Some(to)))) => self.pass_on(m, of, to),
-            Ok(Some((_, None))) => self.not_passed("no conversation of yours could take it"),
+            Ok(Some(of)) => self.pass_on(m, of),
             Err(e) => {
-                self.shared
-                    .board
-                    .error("moved reply", None, format!("{e:#}"));
-                self.not_passed("I could not read which task it is about");
+                let (shared, here) = (self.shared.clone(), self.target.clone());
+                shared.board.error("moved reply", None, format!("{e:#}"));
+                let why = "I could not read which task it is about";
+                tokio::spawn(async move { shared.not_passed(&here, why).await });
             }
         }
         None
     }
 
-    fn not_passed(&self, why: &str) {
-        self.shared.say_in_dm(&self.target, format!("-# ⚠️ Your reply in the notify channel did not reach anyone: {why}. Say it here instead."));
-    }
-
-    fn pass_on(&mut self, m: Inbound, of: Moved, to: Hears) {
+    fn pass_on(&mut self, m: Inbound, of: Moved) {
         self.came_in(&m, Some("task_reply"));
         let (shared, here) = (self.shared.clone(), self.target.clone());
         let author = format!("discord:{}", m.author);
@@ -217,24 +213,44 @@ impl Place {
             };
             let lost = |e: String| format!("-# ⚠️ Your reply about {about} got no answer: {e}");
             // The task itself hears him while it goes on, where it answers him alone.
-            if let Some(t) = of.task.as_ref().filter(|t| shared.takes_his_words(t)) {
+            let live = match &of.task {
+                Some(t) if shared.takes_his_words(t).await => Some(t),
+                _ => None,
+            };
+            if let Some(t) = live {
                 words.session_id = Some(t.session.clone());
                 match shared.submitted(words.clone()).await {
                     Ok(()) => {
-                        let dm = shared.owner_dm_place().unwrap_or(here);
-                        return shared.took(t, &dm, &author);
+                        if let Some(line) = shared.unanswered(t, &author) {
+                            shared.say_to_him(&here, line, &t.session).await;
+                        }
+                        return;
                     }
-                    Err(e) if !e.over => return shared.say_in_dm(&here, lost(e.words)),
+                    Err(e) if !e.over => {
+                        return shared.say_to_him(&here, lost(e.words), "").await;
+                    }
                     Err(_) => {}
                 }
             }
+            let to = match shared.hears_privately(&of).await {
+                Ok(Some(to)) => to,
+                Ok(None) => {
+                    let why = "no conversation of yours could take it";
+                    return shared.not_passed(&here, why).await;
+                }
+                Err(e) => {
+                    shared.board.error("moved reply", None, format!("{e:#}"));
+                    let why = "I could not read which conversation it is for";
+                    return shared.not_passed(&here, why).await;
+                }
+            };
             let named = match &of.task {
                 Some(t) => {
                     let over = shared.over(&t.task).is_some();
                     let why = if over {
                         "the task is over"
                     } else {
-                        "the task answers where others read"
+                        "the task answers where others may read"
                     };
                     theseus_protocol::work::task_redirect_line(
                         &t.title,
@@ -256,7 +272,7 @@ impl Place {
                 }
                 (Err(e), _) => lost(e.words),
             };
-            shared.say_in_dm(&here, line);
+            shared.say_to_him(&here, line, "").await;
         });
     }
 }
@@ -269,13 +285,15 @@ struct NotTaken {
 }
 
 impl Shared {
-    /// Whether the task `t` goes on, and answers in no place that others read.
-    fn takes_his_words(&self, t: &Joined) -> bool {
-        self.over(&t.task).is_none()
-            && match self.core.outbox.try_target(&t.session) {
-                Ok(at) => at.is_none_or(|at| self.is_private(&at)),
-                Err(_) => false,
-            }
+    /// Whether the task `t` goes on, and he alone reads where it answers: in its own place, else where it reports.
+    async fn takes_his_words(&self, t: &Joined) -> bool {
+        if self.over(&t.task).is_some() {
+            return false;
+        }
+        match self.core.outbox.try_target(&t.session) {
+            Ok(Some(at)) => self.is_his_alone(&at).await,
+            _ => false,
+        }
     }
 
     async fn submitted(&self, words: TurnSubmitParams) -> Result<(), NotTaken> {
@@ -295,9 +313,20 @@ impl Shared {
 }
 
 impl Shared {
-    /// Said to him alone: in his DM, else in the place `here`.
-    fn say_in_dm(&self, here: &str, line: String) {
-        let dm = self.owner_dm_place();
-        self.say_to(dm.as_deref().unwrap_or(here), line, "");
+    async fn not_passed(&self, here: &str, why: &str) {
+        let line = format!("-# ⚠️ Your reply in the notify channel did not reach anyone: {why}. Say it in a conversation of yours instead.");
+        self.say_to_him(here, line, "").await;
+    }
+
+    /// Said to him alone, of the session `from`: in an owner's DM, else in the place `here` while that is his alone. Else
+    /// `here` has only that there was something to say.
+    async fn say_to_him(&self, here: &str, line: String, from: &str) {
+        if let Some(dm) = self.own_dm_place() {
+            self.say_to(&dm, line, from);
+        } else if self.is_his_alone(here).await {
+            self.say_to(here, line, from);
+        } else {
+            self.say_to(here, UNSAID.into(), "");
+        }
     }
 }

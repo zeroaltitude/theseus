@@ -3,7 +3,7 @@
 
 use serde_json::{json, Value};
 use theseus_core::provider::Scripted;
-use theseus_sim::fake_discord::Msg;
+use theseus_sim::fake_discord::{Msg, DEFAULT_GUILD};
 
 use super::reports::{closed_lab, connected, dm_holds, lab_rig, lets_in, post, restarted, typed};
 use super::{bindings, carries, guild, landed, rig_in, stage, until, up, NAME};
@@ -12,7 +12,7 @@ use crate::tests_gateway::CY;
 use crate::tests_task_threads::{bound, gate, open_gate, start, threads, ASK, REEF};
 
 /// A pursuit's line as the core writes it (`pursuit_lines::body`).
-fn line(text: &str, beside: bool) -> Value {
+pub(super) fn line(text: &str, beside: bool) -> Value {
     let mut b = json!({"kind": "notice", "text": text, "quiet": true, "pursuit": "exe_tide", "buttons": ["pause", "stop"]});
     if beside {
         b["beside"] = "exe_tide".into();
@@ -20,7 +20,7 @@ fn line(text: &str, beside: bool) -> Value {
     b
 }
 
-fn found(r: &Rig, channel: u64, text: &str) -> Msg {
+pub(super) fn found(r: &Rig, channel: u64, text: &str) -> Msg {
     let mut all = r.posted(channel).into_iter();
     all.find(|m| m.content.contains(text)).unwrap()
 }
@@ -70,14 +70,19 @@ async fn each_line_goes_only_where_he_alone_reads() {
     r.stop();
 }
 
-/// A task that works in its thread, started in his private `#lab`; `#reel` is the notify channel.
+/// A task that works in its thread, started in `#lab`, which he alone reads; `#reel` is the notify channel.
 async fn working(answer: &str) -> (Rig, u64, u64) {
     let answer = answer.to_string();
     let reel = format!("id = \"{REEL}\"\n");
     let binds = bindings(false, "").replace(&reel, &format!("{reel}notify = true\n"));
     let r = rig_in(
-        guild(false),
-        vec![start(&[REEF]), Scripted::text("Started.")],
+        closed_lab(),
+        vec![
+            Scripted::text("Good morning."),
+            start(&[REEF]),
+            Scripted::text("Started."),
+            Scripted::text("Taken in the DM."),
+        ],
         |dir| {
             let say = || Scripted::text(&answer);
             vec![(REEF, vec![gate(dir), say(), say()])]
@@ -89,6 +94,7 @@ async fn working(answer: &str) -> (Rig, u64, u64) {
     .await;
     let notify = REEL;
     connected(&r, 1).await;
+    super::readers::greeted(&r).await;
     r.say((ANA, "ana"), Some(LAB), ASK);
     until(&r, "a thread for the task", || !threads(&r).is_empty()).await;
     let thread = threads(&r).remove(0).id;
@@ -97,14 +103,16 @@ async fn working(answer: &str) -> (Rig, u64, u64) {
 }
 
 /// KEY: that the task began, and a guest's comment on it, are told in the notify channel and not in `#lab`. His reply to
-/// either reaches the task while it works; nobody else's does.
+/// either reaches the task while it works; nobody else's does, and none of his once another reads where it answers.
 #[tokio::test]
 async fn a_start_and_a_comment_leave_and_his_reply_reaches_the_task() {
     let (r, notify, thread) = working("Heard you about the north.").await;
     let link = format!("<#{thread}>");
     landed(&r, notify, &link).await;
+    lets_in(&r, CY, true);
     r.say((CY, "cy"), Some(thread), "a guest was here");
     landed(&r, notify, "a guest was here").await;
+    lets_in(&r, CY, false);
     assert!(!carries(&r, LAB, &link) && !carries(&r, LAB, "a guest was here"));
     let begun = found(&r, notify, &link).id;
     r.fake
@@ -119,8 +127,22 @@ async fn a_start_and_a_comment_leave_and_his_reply_reaches_the_task() {
         all.iter()
             .any(|(_, n)| format!("{:?}", n.body).contains(words))
     };
+    until(&r, "it is with the running turn", || {
+        let steers = &r.core.runner.tools.job_waits.steers;
+        steers.get(&task).is_some_and(|s| s.pending())
+    })
+    .await;
+    // The channel it works under is opened to ben: what he writes now is his DM's.
+    lets_in(&r, BEN, true);
+    r.fake
+        .say_reply(&typed((ANA, "ana"), notify, "leave the wreck out"), &begun)
+        .unwrap();
+    landed(&r, ANA_DM, "Taken in the DM.").await;
+    assert!(dm_holds(&r, "leave the wreck out"));
     open_gate(&r);
     until(&r, "the task has his words", || held("chart the north too")).await;
+    landed(&r, thread, "Heard you about the north.").await;
+    assert!(!held("leave the wreck out") && !carries(&r, thread, "Taken in the DM."));
     let lab = r.core.outbox.place_session(&format!("channel:{LAB}"));
     let lab = r.core.store.session_nodes(&lab.unwrap().unwrap()).unwrap();
     let theirs = |(_, n): &(_, theseus_core::node::Node)| format!("{:?}", n.body);
@@ -160,7 +182,7 @@ async fn changed(more: Vec<Scripted>) -> (Rig, u64) {
 }
 
 /// The change's own message, not the one of the turn's that names the call.
-fn told(r: &Rig, channel: u64) -> Option<Msg> {
+pub(super) fn told(r: &Rig, channel: u64) -> Option<Msg> {
     r.posted(channel)
         .into_iter()
         .find(|m| m.content.starts_with("✏️"))
@@ -181,11 +203,12 @@ async fn a_change_keeps_one_line_with_its_undo_in_his_dm() {
         detail.content.contains("Count the oars") && detail.buttons.is_empty(),
         "{detail:#?}"
     );
+    let its = format!("/{DEFAULT_GUILD}/{notify}/{}", detail.id);
     assert!(
         !line.content.contains("Count the oars") && !line.content.contains('\n'),
         "{line:#?}"
     );
-    assert!(line.content.contains(&format!("<#{notify}>")) && line.silent());
+    assert!(line.content.ends_with(&its) && line.silent());
     let undo = line
         .buttons
         .iter()

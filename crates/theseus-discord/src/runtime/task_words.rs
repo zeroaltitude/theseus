@@ -116,10 +116,15 @@ impl Shared {
     /// The task took the message of `author`, and the turn that heard it has ended. Where no model said a word after it, the
     /// place does.
     pub(super) fn took(&self, to: &Joined, target: &str, author: &str) {
-        let line = self.kept_line(to);
-        if let Some(line) = line.filter(|_| !self.answered(&to.session, author)) {
+        if let Some(line) = self.unanswered(to, author) {
             self.say_to(target, line, &to.session);
         }
+    }
+
+    /// What there is to say to `author`, whose message the task took and no model answered.
+    pub(super) fn unanswered(&self, to: &Joined, author: &str) -> Option<String> {
+        let line = self.kept_line(to);
+        line.filter(|_| !self.answered(&to.session, author))
     }
 
     /// Whether the session holds text of its model's after the last message of `author`. What a turn said before his message

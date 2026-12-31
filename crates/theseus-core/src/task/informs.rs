@@ -42,6 +42,11 @@ const ASKING: &[&str] = &[
     "blocked",
     "needs",
     "sign-off",
+    "must",
+    "manually",
+    "pending",
+    "todo",
+    "unresolved",
 ];
 
 /// The same, of two words.
@@ -61,24 +66,135 @@ const ASKING_PAIRS: &[(&str, &str)] = &[
     ("before", "merging"),
     ("ready", "to"),
     ("ready", "for"),
+    ("should", "be"),
+    ("could", "not"),
+    ("can", "not"),
+    ("not", "yet"),
 ];
 
-/// Whether `text` may ask him something: a question anywhere in it, or a word that speaks to him or of what is left.
+/// Work that did not succeed, though the run that says so ended well. After a word of [`NONE`] it is no failure.
+const FAILED: &[&str] = &[
+    "fail",
+    "fails",
+    "failed",
+    "failing",
+    "failure",
+    "failures",
+    "error",
+    "errors",
+    "errored",
+    "crashed",
+    "aborted",
+    "broken",
+    "stuck",
+    "denied",
+    "refused",
+    "rejected",
+    "incomplete",
+    "unfinished",
+];
+
+/// The same, of a word that nothing before it makes good.
+const UNABLE: &[&str] = &[
+    "unable",
+    "unsuccessful",
+    "unsuccessfully",
+    "cannot",
+    "can't",
+    "couldn't",
+];
+
+const NONE: &[&str] = &["0", "no", "zero", "none", "nothing", "without", "never"];
+
+/// What did not happen, after "not" or a word that ends in "n't".
+const NOT_DONE: &[&str] = &[
+    "able",
+    "answer",
+    "be",
+    "been",
+    "build",
+    "compile",
+    "complete",
+    "completed",
+    "done",
+    "finish",
+    "finished",
+    "fixed",
+    "found",
+    "land",
+    "pass",
+    "possible",
+    "run",
+    "start",
+    "succeed",
+    "successful",
+    "work",
+    "working",
+];
+
+/// A request, where a sentence or a part of one begins with it: "Sign in again and retry."
+const DO_THIS: &[&str] = &[
+    "accept", "add", "answer", "ask", "change", "check", "choose", "click", "confirm", "delete",
+    "enable", "fix", "give", "grant", "install", "log", "make", "merge", "open", "pick", "press",
+    "remove", "reply", "rerun", "restart", "retry", "review", "run", "send", "set", "sign", "tell",
+    "try", "update", "use", "verify",
+];
+
+/// `line` with each address in it taken out, and what stands round it left: `[this](https://reef.example/?q=1)?` is
+/// `[this]( )?`. An address ends at a space, a quote, a bracket it did not open, and before the points that end a sentence.
+fn no_addresses(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(at) = rest.find("://") {
+        let scheme = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
+        out.push_str(rest[..at].trim_end_matches(scheme));
+        out.push(' ');
+        let after = &rest[at + 3..];
+        let mut open = 0;
+        let end = after.find(|c: char| match c {
+            '(' => {
+                open += 1;
+                false
+            }
+            ')' => {
+                open -= 1;
+                open < 0
+            }
+            _ => c.is_whitespace() || "<>[]\"`|".contains(c),
+        });
+        let address = &after[..end.unwrap_or(after.len())];
+        let ends = |c: char| ".,;:!?*_'\u{ff1f}\u{2019}\u{201d}".contains(c);
+        rest = &after[address.trim_end_matches(ends).len()..];
+    }
+    out + rest
+}
+
+/// Whether `text` may ask him something, or tells of work that did not succeed: a question anywhere in it, a word that speaks
+/// to him or of what is left, a failure, or a sentence that begins as a request does.
 fn asks(text: &str) -> bool {
-    let words: Vec<String> = (text.split_whitespace())
-        .filter(|w| !w.contains("://"))
-        .map(|w| w.to_lowercase().replace('\u{2019}', "'"))
-        .collect();
-    let bare = |w: &str| {
-        let w = w.trim_matches(|c: char| !c.is_alphanumeric());
-        w.split('\'').next().unwrap_or(w).to_string()
-    };
-    let bared: Vec<String> = words.iter().map(|w| bare(w)).collect();
-    words.iter().any(|w| w.contains('?'))
-        || bared.iter().any(|w| ASKING.contains(&w.as_str()))
-        || bared
-            .windows(2)
-            .any(|w| ASKING_PAIRS.contains(&(w[0].as_str(), w[1].as_str())))
+    let text = text.to_lowercase().replace('\u{2019}', "'");
+    text.lines().any(|line| {
+        let line = no_addresses(line);
+        // Whether a part of a sentence begins, the word before in it, and whether that said that something is not so.
+        let (mut begins, mut before, mut not) = (true, String::new(), false);
+        line.contains(['?', '\u{ff1f}'])
+            || line.split_whitespace().any(|word| {
+                let whole = word.trim_matches(|c: char| !c.is_alphanumeric());
+                let w = whole.split('\'').next().unwrap_or(whole);
+                let is = |list: &[&str]| list.contains(&w);
+                let found = is(ASKING)
+                    || ASKING_PAIRS.contains(&(before.as_str(), w))
+                    || UNABLE.contains(&whole)
+                    || (is(FAILED) && !NONE.contains(&before.as_str()))
+                    || (not && is(NOT_DONE))
+                    || (begins && is(DO_THIS));
+                // A mark alone (a bullet, a dash) and one after a word begin a part; "no: failed" says no "no failed".
+                begins = whole.is_empty() || word.ends_with(['.', ',', ';', ':', '!', ')', '*']);
+                not = !begins && (whole == "not" || whole.ends_with("n't"));
+                before = if begins { String::new() } else { w.to_string() };
+                found
+            })
+    })
 }
 
 fn leaves_nothing(store: &Store, kernel: &Kernel, session: &str) -> Result<bool> {
@@ -167,10 +283,33 @@ mod tests {
             "The owner has to press Approve first.",
             "I am waiting for the key.",
             "I recommend the second plan.",
+            "Merge [this](https://example.org/pull/17)?",
+            "Merge https://example.org/pull/17?",
+            "Merge <https://example.org/pull/17>?",
+            "[Is it this](https://example.org/a_(b)?q=1)? Or the other",
+            "Deployment failed. Sign in again and retry.",
+            "The deploy did not finish.",
+            "The tests don\u{2019}t pass on the new branch.",
+            "I could not reach the harbour.",
+            "Unable to open the lock.",
+            "2 of 14 failed.",
+            "Did it land: no, failed.",
+            "The chart is drawn.\n- **Restart** the lamp to see it.",
+            "To see it, restart the lamp.",
+            "The key should be rotated.",
         ] {
             assert!(super::asks(t), "{t}");
         }
-        for t in ["Done.", "See https://reef.example/?q=1 for it.", ""] {
+        for t in [
+            "Done.",
+            "See https://reef.example/?q=1 for it.",
+            "See [the chart](https://reef.example/?q=1).",
+            "It is at <https://reef.example/a_(b)?q=1&r=2>.",
+            "Merged as https://reef.example/pull/17. 1,585 passed, 0 failed.",
+            "The gate ran without errors, and nothing failed.",
+            "It was not a leak: the pump runs, and the lamp was retried and is lit.",
+            "",
+        ] {
             assert!(!super::asks(t), "{t}");
         }
     }

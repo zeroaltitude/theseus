@@ -11,6 +11,7 @@ use crate::tests_gateway::{Rig, ANA, ANA_DM, BEN, LAB};
 use crate::tests_task_threads::until;
 
 mod beside;
+mod readers;
 mod reports;
 mod review;
 

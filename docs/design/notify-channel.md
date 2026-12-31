@@ -23,8 +23,8 @@ announcement place:
   started, a guest's comment on it, a pursuit's opening, items, going on and good end, a long turn's count of steps, a
   job it waits for, and a call of the task's that he is told of (an address it read, a key it used);
 - **what was changed of his tasks** (`plan_told`, `"beside": "ses_…"`). Undo counts in his DM alone, so his DM keeps one
-  silent line with the button, "I changed your tasks: #theseus-notify", and the words are in the announcement place. Both
-  are brought up to date when it is changed again or taken back.
+  silent line with the button, "I changed your tasks:" and the link of the message in the announcement place that has the
+  words. Both are brought up to date when it is changed again or taken back.
 
 **What stays:** failures and stops, budgets, approvals, questions, a pursuit that waits, a change that asks him something,
 the note of an act with its own Undo (`told`), a routine's report, everything of his own turns, all of it in a shared
@@ -37,16 +37,18 @@ task's own thread have them always. No press or reaction in the announcement pla
   `"announce": true`. That the run ended well is not enough. The report stays when the task the run was opened for is not
   done by the run's own word (it named what only he can give, or said nothing), when a record above or below it waits for
   him, when it left him a task of his own, or when it or what it started has a question open. It stays too when its words
-  may ask him something: a question anywhere in them, or a word that speaks to him or of what is left to do or decide
-  (`ASKING`). That list is wide and never whole: a plain report that says "you" stays, and a request in words it does not
-  hold moves. What cannot be read stays.
+  may ask him something or tell of work that failed: a question anywhere in them (one inside an address is none, one after it
+  is), a word that speaks to him or of what is left to do or decide (`ASKING`), a failure ("Deployment failed", but not "0
+  failed"), or a sentence that begins as a request does ("Sign in again"). The lists are wide and never whole: a plain
+  report that says "you" stays, and a request in words they do not hold moves. What cannot be read stays.
 - **Only where he alone reads** (`crates/theseus-discord/src/courier/aside.rs`): a plain text channel, bound private, that a
   read of Discord shows only the owners and the bot can view. With a role that sees everything, that takes the bot's
   Server Members intent. **One read stands for one transmission**: Discord's client repeats a request that met a busy
   Discord, and may hold one back for its rate limit, so a repeat, and a request that waited 2 s, has the channel read
   again first. Anything else, and the post is in its own place, with all it had. What is there can be read later by someone who is let in
   later: the read says who can view the channel as the message is written.
-- **Only where his reply is heard**: a channel this daemon hears him in. The channel made for the notices is heard by his
+- **Only where his reply is heard**: a channel this daemon hears him in, by the gate his message meets: each owner is among
+  its `users`. The channel made for the notices is heard by his
   DM's place, so with no DM bound nothing moves there.
 - **Never lost:** refused there, it goes to its own place, also when an earlier send may have landed, so an outage can leave
   a second copy. A Discord that is only away or busy is waited for. A message of it that stands in the place it does not go
@@ -56,8 +58,11 @@ task's own thread have them always. No press or reaction in the announcement pla
 - **His reply** to it (`runtime/task_moved.rs`), also one he wrote while the daemon was down, reaches the task while it goes
   on and answers him alone. Once it is over, it reaches the first conversation above it, whatever tasks stand between; about
   a change of his tasks, the conversation it was changed in. **Never a place that others read**: where that conversation answers in a
-  shared place, or has none any more, the conversation of the post's own private place takes it, or his DM's, and his DM
-  says why. One that could not be passed on is told there too. Anyone else's is an ordinary message of that channel.
+  shared place, or has none any more, the conversation of the post's own place takes it, or his DM's, and his DM
+  says why. That he alone reads a place is asked of Discord as his reply comes, a thread by its channel: a place bound
+  private that others see, a task's channel with a guest in it, and one whose readers cannot be read take nothing. One that
+  could not be passed on is told there too. His DM is an owner's: with none bound it is said in the announcement place, while
+  that is his alone, and else only that there is something to say. Anyone else's is an ordinary message of that channel.
 - **Left open:** a daemon killed in the moment after Discord took a post and before that was recorded does not know the
   message, and sends a second one. His reply to the first is then an ordinary message of the channel, which answers with
   its own line.

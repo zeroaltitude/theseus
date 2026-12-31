@@ -88,7 +88,7 @@ async fn a_message_in_the_place_it_left_is_not_written_over() {
 }
 
 /// The task's record says that `parent` started it.
-fn started_by(r: &Rig, parent: &str) {
+pub(super) fn started_by(r: &Rig, parent: &str) {
     let task = r.core.kernel.tasks(None).unwrap().remove(0).session_id;
     let mut rec: SessionRecord = r.core.store.get_session(&task).unwrap().unwrap();
     rec.task.as_mut().unwrap().parent_session = parent.into();

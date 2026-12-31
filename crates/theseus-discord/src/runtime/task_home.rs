@@ -216,13 +216,19 @@ impl Shared {
     /// The target of the owner's DM place: the first the bindings name whose
     /// user is an owner, else the first of any.
     pub(crate) fn owner_dm_place(&self) -> Option<String> {
+        let any = || self.core.runner.place_rule.owner_dm_places();
+        let first = || any().first().map(|p| format!("discord:{p}"));
+        self.own_dm_place().or_else(first)
+    }
+
+    /// The first DM the bindings name whose user is an owner, and no other's: for words that are his alone.
+    pub(super) fn own_dm_place(&self) -> Option<String> {
         let rule = &self.core.runner.place_rule;
         let owners = rule.owners(&self.core.cfg);
         let dm = rule.owner_dm_places();
-        let theirs = dm
-            .iter()
-            .find(|p| owners.contains(&format!("discord:{}", p.trim_start_matches("dm:"))));
-        theirs.or(dm.first()).map(|p| format!("discord:{p}"))
+        dm.iter()
+            .find(|p| owners.contains(&format!("discord:{}", p.trim_start_matches("dm:"))))
+            .map(|p| format!("discord:{p}"))
     }
 
     /// At the start: the voice channels are read, the recorded home's lane

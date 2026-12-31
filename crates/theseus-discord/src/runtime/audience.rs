@@ -27,29 +27,65 @@ impl Shared {
     /// Why the guild channel `channel` is not shown to be the owners' and the bot's alone, as Discord has it now; none
     /// when it is. What cannot be read shows nothing.
     pub(crate) async fn not_his_alone(&self, channel: u64) -> Option<String> {
-        match tokio::time::timeout(READ_WITHIN, self.others_in(channel)).await {
+        self.others_read(channel, false).await
+    }
+
+    async fn others_read(&self, channel: u64, threads: bool) -> Option<String> {
+        match tokio::time::timeout(READ_WITHIN, self.others_in(channel, threads)).await {
             Ok(Ok(others)) => others,
             Ok(Err(e)) => Some(format!("who can view it could not be read: {e:#}")),
             Err(_) => Some("who can view it could not be read in time".into()),
         }
     }
 
-    /// Whether what he writes in `channel` reaches a place of this daemon's.
+    /// Whether the owners alone read what is said in the place `target`, as Discord has it now: an owner's DM, or a place
+    /// bound private that nobody else can view, a thread by the channel it is in. Its class alone is only a word, and a
+    /// guest he let into a task's channel leaves that word as it is.
+    pub(crate) async fn is_his_alone(&self, target: &str) -> bool {
+        if let Some(user) = target.strip_prefix("discord:dm:") {
+            return user.parse().is_ok_and(|u| self.is_owner(u));
+        }
+        let channel = target.strip_prefix("discord:channel:");
+        let Some(channel) = channel.and_then(|c| c.parse().ok()) else {
+            return false;
+        };
+        if !self.is_private(target) {
+            return false;
+        }
+        let others = self.others_read(channel, true).await;
+        if let Some(why) = &others {
+            tracing::info!(channel, %why, "a reply of his is not taken there");
+        }
+        others.is_none()
+    }
+
+    /// Whether what an owner writes in `channel` reaches a place of this daemon's: by the gate that his message meets
+    /// (`Routes::resolve`), which wants its writer among the channel's `users`. Any owner may be the one who reads there.
     pub(crate) fn is_heard(&self, channel: u64) -> bool {
-        self.routes
-            .lock()
-            .unwrap()
-            .by_channel
-            .contains_key(&channel)
+        let owners = self.owner_ids();
+        let routes = self.routes.lock().unwrap();
+        let hears = |owner: &u64| {
+            let to = routes.resolve(Some(channel), true, Some(*owner));
+            to.is_some_and(|to| to.allowed)
+        };
+        !owners.is_empty() && owners.iter().all(hears)
     }
 
     /// The channel's own overwrites and the guild's roles are enough when they let in nobody else and no role sees
     /// everything; else every member is read.
-    async fn others_in(&self, channel: u64) -> anyhow::Result<Option<String>> {
+    /// With `threads`, a thread is read by its parent, whose viewers are its own.
+    async fn others_in(&self, channel: u64, threads: bool) -> anyhow::Result<Option<String>> {
         anyhow::ensure!(self.bot_id() != 0, "the bot is not known yet");
-        let ch = self.http.channel(Id::new(channel)).await?.model().await?;
-        // A thread's viewers are its parent's, and an announcement channel is followed from other servers.
-        if ch.kind != ChannelType::GuildText {
+        let mut ch = self.http.channel(Id::new(channel)).await?.model().await?;
+        let mut plain = ch.kind == ChannelType::GuildText;
+        if threads && ch.kind.is_thread() {
+            let parent = ch.parent_id;
+            let parent = parent.ok_or_else(|| anyhow::anyhow!("its channel is not named"))?;
+            ch = self.http.channel(parent).await?.model().await?;
+            plain = matches!(ch.kind, ChannelType::GuildText | ChannelType::GuildForum);
+        }
+        // An announcement channel is followed from other servers.
+        if !plain {
             return Ok(Some("it is not a plain text channel".into()));
         }
         let guild = ch
@@ -71,7 +107,7 @@ impl Shared {
             return Ok(None);
         }
         anyhow::ensure!(self.members_intent().await, viewers::NO_INTENT_AUDIENCE);
-        let viewers = self.view(channel).await?.viewers;
+        let viewers = self.view(ch.id.get()).await?.viewers;
         let other = viewers.into_iter().find(|m| !owners.contains(&m.id));
         Ok(other.map(|m| format!("{} can view it", m.name)))
     }
