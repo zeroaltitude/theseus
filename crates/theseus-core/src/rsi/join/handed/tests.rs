@@ -866,7 +866,7 @@ async fn a_stop_after_the_push_is_found_for_what_it_is() {
 }
 
 /// Each guarded branch has a card of its own in his DM, whole and with its question's own words, at once and whatever `dm_cards` says:
-/// in a post for several, or a post of one line, there would be nothing to press. A plain one waits as any question does.
+/// in a post for several, or a post of one line, there would be nothing to press.
 #[tokio::test]
 async fn each_guarded_card_is_posted_by_itself_at_once() {
     for dm_cards in [true, false] {
@@ -882,10 +882,8 @@ async fn each_guarded_card_is_posted_by_itself_at_once() {
             let c = d.builds(name, &[(LIMITS, limit(n).as_str())]);
             d.hands_in(d.file(name, &c, &[LIMITS])).await.unwrap();
         }
-        let c = d.builds("plain", &[("sails.txt", "trimmed\n")]);
-        d.hands_in(d.file("plain", &c, &[])).await.unwrap();
         let now = theseus_protocol::now_unix_ms();
-        assert_eq!(d.r.core.escalate_questions(now), 2, "the plain one waits");
+        assert_eq!(d.r.core.escalate_questions(now), 2);
         let posts: Vec<Value> = (d.r.core.outbox)
             .open_for(crate::outbox::OPERATOR_TARGET)
             .iter()
@@ -911,9 +909,46 @@ async fn each_guarded_card_is_posted_by_itself_at_once() {
         }
         let silent = posts.iter().filter(|p| p["silent"] == true).count();
         assert_eq!(silent, 1, "one of them pings");
-        // Once, and the plain one when its time comes.
-        assert_eq!(d.r.core.escalate_questions(now + 1), 0);
-        assert_eq!(d.r.core.escalate_questions(now + 3_600_000), 1);
+        assert_eq!(d.r.core.escalate_questions(now + 1), 0, "once");
+    }
+}
+
+/// KEY (build 318): a card of Theseus's own that touches nothing guarded is on Discord at once too, with a screen of Theseus open.
+/// That any other question waits for the screen is `tests_m3::ask::a_question_with_a_screen_open_waits_five_minutes`.
+#[tokio::test]
+async fn a_plain_card_of_theseuss_own_is_posted_at_once_with_a_screen_open() {
+    for dm_cards in [true, false] {
+        let d = desk_of(|c| c.notify.dm_cards = dm_cards, true);
+        let core = &d.r.core;
+        core.bind_places(vec![crate::places::BoundPlace {
+            target: "discord:dm:42".into(),
+            name: "DM @owner".into(),
+            private: true,
+            ..Default::default()
+        }]);
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        (core.bus).watch_work("screen", tx, crate::push::WorkScope::default(), true);
+        assert_eq!(core.bus.interactive_watchers(), 1);
+        let c = d.builds("plain", &[("sails.txt", "trimmed\n")]);
+        d.hands_in(d.file("plain", &c, &[])).await.unwrap();
+        let asked = core.confirm_list().unwrap().remove(0);
+        assert_eq!(asked.tool, theseus_protocol::work::ask::OWN_CARD);
+        assert_eq!(asked.input["protected"], "", "nothing guarded");
+        let now = theseus_protocol::now_unix_ms();
+        assert_eq!(core.escalate_questions(now), 1);
+        let posts: Vec<Value> = (core.outbox.open_for(crate::outbox::OPERATOR_TARGET).iter())
+            .map(|a| crate::outbox::body_of(a).clone())
+            .filter(|b| b["kind"] == crate::needs_you::KIND)
+            .collect();
+        assert_eq!(posts.len(), 1, "{posts:#?}");
+        assert_eq!(posts[0]["question"], asked.correlation_id.as_str());
+        assert_eq!(posts[0]["press_alone"], false, "a yes counts on a page too");
+        // A card of its own, whatever `dm_cards` says: a post of one line has nothing to press.
+        assert!(
+            posts[0]["card"].is_object() && posts[0]["questions"].is_null(),
+            "{posts:#?}"
+        );
+        assert_eq!(core.escalate_questions(now + 3_600_000), 0, "once");
     }
 }
 
