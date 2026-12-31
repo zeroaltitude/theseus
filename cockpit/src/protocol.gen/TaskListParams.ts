@@ -41,4 +41,8 @@ limit?: number,
  * Say too why each thing that waits for the owner does (`TaskListResult::needs`). The web console asks this. Those words
  * quote runs and records of every conversation, so no surface that shows them to a chat or a model may.
  */
-needs?: boolean, };
+needs?: boolean, 
+/**
+ * With `needs`: that alone, and no list of tasks. What a page asks that shows only how much waits.
+ */
+bare?: boolean, };

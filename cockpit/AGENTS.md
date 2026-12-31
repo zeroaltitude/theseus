@@ -534,6 +534,9 @@ Inspector, so both Operations pages draw the one component.
   answers to the column (`@container col`). A new page: a `data-page`, a rule for each arrangement, a row in `test/stand-in/pages.ts`.
 - **A number that counts things opens exactly those things**, as many lines as it says; take it from the list. One that opens nothing is no button. Add it to "every number" in `test/simple-pages.test.ts`.
 - **Unsent words belong to the session** (`lib/composing.ts`), never to a composer's own state: a box moves between columns.
+- **What waits for him is one list** (build 318): `task.list {needs:true}` names the entries, `ops/waits.ts` joins them to their
+  questions, runs and tasks, and the number beside Ops, Ops itself and Work (`simple/work/Waits.tsx`) all come from it. Nothing
+  else on a page may count or mark a thing as waiting. `held` says why something of the loop's stands still, where it is opened.
 - **`simple/Work.tsx` reads** `project.list`, `project.show` (the chosen one), `project.attachments`, `task.list`, `work.watch`. `simple/work/model.ts` joins them and says what it cannot know. Its one act is a conversation's project (`components/Filing.tsx`, the control a session's page and Ops's details show too; `lib/filed.ts`): every change names the project it replaces. The acts on a piece of work are on Ops.
 - **The one table of kinds** (project, task, subtask, run, panel, ...) is the protocol's `work/kinds.rs`, written to `protocol.gen/KindTable.ts` for `lib/kinds.ts`: word, shape, colour, and the terminal's and Discord's signs. A row leads with `KindTile`; its state keeps its own circle and word (`State`). No kind's colour may be near a state's.
 - **Look at your change**: `npm run build && npm run look` (pictures at eleven sizes, made-up data, no daemon), `npm run look -- --serve 7476` to open it. `test/simple-pages.test.ts` measures them in Chrome.

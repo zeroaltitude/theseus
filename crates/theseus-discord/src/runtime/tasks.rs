@@ -33,7 +33,7 @@ use std::time::Duration;
 
 use theseus_protocol::work::panel;
 use theseus_protocol::work::shelf::Shelf;
-use theseus_protocol::work::{WorkKind, WorkState, WorkView};
+use theseus_protocol::work::{WorkKind, WorkView};
 use theseus_protocol::{WorkChanged, WorkWatchParams, WorkWatchResult};
 use tokio::sync::{watch, Notify};
 
@@ -121,6 +121,8 @@ pub(crate) struct Tasks {
     tickets: AtomicU64,
     again: Notify,
     counts: watch::Sender<Counts>,
+    /// The board moved: what waits for the owner is counted again (`presence`).
+    moved: watch::Sender<u64>,
     /// Discord refused a V2 message from this bot: the text board takes over.
     v2_refused: AtomicBool,
     /// The status line's task runs.
@@ -142,6 +144,7 @@ impl Default for Tasks {
             tickets: AtomicU64::new(0),
             again: Notify::new(),
             counts: watch::channel(Counts::default()).0,
+            moved: watch::channel(0).0,
             v2_refused: AtomicBool::new(false),
             presence_started: AtomicBool::new(false),
             resend: Notify::new(),
@@ -159,12 +162,11 @@ fn counted(v: &WorkView) -> bool {
     v.kind == WorkKind::Task
 }
 
+/// What runs. How many wait for the owner is the daemon's one list, and is not counted here (`Tasks::set_needs`).
 fn counts_of(m: &Model) -> Counts {
     let mut c = Counts::default();
     for v in m.views.values().filter(|v| counted(v)) {
-        if v.state == WorkState::NeedsYou {
-            c.needs_you += 1;
-        } else if v.state.working() && !crate::render::task_view::waits_to_start(v) {
+        if v.state.working() && !crate::render::task_view::waits_to_start(v) {
             // A task set to start later is scheduled, not running.
             c.running += 1;
         }
@@ -221,6 +223,17 @@ impl Tasks {
         });
     }
 
+    /// How many things wait for the owner, by the daemon's one list (`task.list`'s `needs`): the number that his pages show.
+    pub fn set_needs(&self, n: u32) {
+        self.counts
+            .send_if_modified(|c| std::mem::replace(&mut c.needs_you, n) != n);
+    }
+
+    /// Hears each move of the board.
+    pub fn moves(&self) -> watch::Receiver<u64> {
+        self.moved.subscribe()
+    }
+
     /// The owner's Home conversation (its session) and the place session that
     /// adopts its tasks, or none. True when it changed.
     pub fn set_home(&self, home: Option<(String, String)>) -> bool {
@@ -271,9 +284,11 @@ impl Tasks {
         let sessions = sessions_of(&m, &touched);
         let c = counts_of(&m);
         drop(m);
+        self.moved.send_modify(|n| *n += 1);
         self.counts.send_if_modified(|old| {
             let c = Counts {
                 reminder: old.reminder,
+                needs_you: old.needs_you,
                 ..c
             };
             std::mem::replace(old, c) != c
@@ -300,9 +315,11 @@ impl Tasks {
         let sessions = sessions_of(&m, &touched);
         let n = counts_of(&m);
         drop(m);
+        self.moved.send_modify(|n| *n += 1);
         self.counts.send_if_modified(|old| {
             let n = Counts {
                 reminder: old.reminder,
+                needs_you: old.needs_you,
                 ..n
             };
             std::mem::replace(old, n) != n
@@ -802,7 +819,7 @@ fn project(views: &HashMap<String, WorkView>, roots: &HashSet<String>, now_ms: u
     }
     for v in here().filter(|v| counted(v)) {
         // What waits for the owner is here whatever its age, and no Clear takes it away (issue 155).
-        if panel::needs(v) || v.state == WorkState::NeedsYou && !v.dismissed {
+        if panel::needs(v) {
             p.needs.push(v.clone());
         } else if grouped.contains(v.id.as_str()) {
             continue;
@@ -980,6 +997,7 @@ fn notify_places(shared: &Shared, sessions: HashSet<String>) {
 mod tests {
     use super::*;
     use theseus_protocol::work::Rollup;
+    use theseus_protocol::work::WorkState;
     use theseus_protocol::{Attention, Level};
 
     pub(crate) fn view(
@@ -1199,6 +1217,8 @@ mod tests {
         let mut rx = t.counts();
         let mut ask = view("exe_a", WorkKind::Task, "exe_chat", WorkState::NeedsYou, 3);
         ask.attention.level = Level::NeedsYou;
+        // What waits is the daemon's list, and no count of these views.
+        t.set_needs(1);
         t.changed(changed_of(
             vec![
                 view(

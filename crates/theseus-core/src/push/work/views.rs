@@ -541,13 +541,17 @@ impl WorkBoard {
         v.root = root;
         v.session_id = Some(t.origin.session.clone());
         v.title = line(&t.title, &self.scrubber.cuts());
-        v.state = step_state(t.state);
+        let asks = self.stages.get(&t.id).is_some_and(|s| s.asks);
+        v.state = match asks {
+            true => WorkState::NeedsYou,
+            false => step_state(t.state),
+        };
         // A suspended record (cancelled or out of budget, recoverable) is held,
         // as an owner-paused task is: one attention rule reads both (theseus-g00vv).
-        v.paused = step_paused(t.state);
+        v.paused = step_paused(t.state) && !asks;
         v.started_at_ms = t.created_at_ms;
         v.state_since_ms = t.updated_at_ms;
-        if t.state.is_closed() {
+        if t.state.is_closed() && !asks {
             v.ended_at_ms = Some(t.updated_at_ms);
         }
         if t.state == TaskState::Failed {

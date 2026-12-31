@@ -276,25 +276,5 @@
       }
     ],
     "own": true
-  },
-  "unsaid": {
-    "what": "Unassigned to-do",
-    "why": "It was written down, and nobody said whether you or Theseus should do it.",
-    "suggest": "Let Theseus look into it first: that costs little, and shows what the work would take.",
-    "press": {
-      "act": "look",
-      "word": "Look into it",
-      "does": "Theseus reads what it needs and tells you what it found. It changes nothing."
-    }
-  },
-  "unsaid_flaky": {
-    "what": "Unassigned to-do: a test that sometimes fails",
-    "why": "It was written down, and nobody said whether you or Theseus should do it.",
-    "suggest": "Let Theseus look into it first: that costs little, and shows what the work would take.",
-    "press": {
-      "act": "look",
-      "word": "Look into it",
-      "does": "Theseus reads what it needs and tells you what it found. It changes nothing."
-    }
   }
 }

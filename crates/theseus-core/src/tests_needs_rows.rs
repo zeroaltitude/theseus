@@ -4,6 +4,8 @@
 use serde_json::json;
 
 use super::*;
+use theseus_protocol::stage::{StageFacts, Why};
+use theseus_protocol::tasks::TaskKind;
 
 fn view(id: &str, kind: &str, state: &str, more: serde_json::Value) -> WorkView {
     let mut v = json!({
@@ -24,13 +26,26 @@ fn of(
     records: &[TaskRecord],
     shelves: &[(&str, Shelf)],
 ) -> Vec<NeedsRow> {
-    let shelves = shelves.iter().map(|(i, s)| (i.to_string(), *s)).collect();
     let mask = |t: &str| t.replace("s3cret_key/abc", "[masked]");
+    let shelves = shelves.iter().map(|(i, s)| (i.to_string(), *s)).collect();
+    // How each task stands, by its record alone; a project and a milestone have no such answer.
+    let stages = (records.iter())
+        .filter(|t| t.kind == TaskKind::Item)
+        .map(|t| {
+            let why = Why::of(&StageFacts {
+                state: t.state,
+                why: (t.evidence.last().and_then(|e| e.note.clone())).unwrap_or_default(),
+                ..Default::default()
+            });
+            let mut v = why.view();
+            v.reason = why.reason(&t.title, &mask);
+            (t.id.clone(), v)
+        })
+        .collect();
     rows(
         (confirms, views),
         (records, &[]),
-        (&shelves, &Default::default()),
-        &|_| None,
+        (&shelves, &stages),
         &mask,
     )
 }
@@ -70,8 +85,9 @@ fn a_run_with_a_card_is_told_once_and_a_dismissed_one_not_at_all() {
     );
 }
 
+/// A change to a task is the row of its card, once; one whose card is over waits for nothing (build 318): there was nothing to press.
 #[test]
-fn a_change_whose_question_has_gone_is_a_row_and_one_with_its_card_is_the_cards() {
+fn a_change_is_the_row_of_its_card_and_one_whose_card_is_over_is_none() {
     let record = |card: &str| TaskRecord {
         id: format!("tsk_{card}"),
         title: "Tar the moorings".into(),
@@ -86,16 +102,17 @@ fn a_change_whose_question_has_gone_is_a_row_and_one_with_its_card_is_the_cards(
     let all = [record("act_open"), record("act_gone")];
     let on = [
         ("tsk_act_open", Shelf::NeedsYou),
-        ("tsk_act_gone", Shelf::NeedsYou),
+        ("tsk_act_gone", Shelf::Open),
     ];
     let got = of(&[question("act_open", "ses_by")], &[], &all, &on);
     let ids: Vec<_> = got.iter().map(|r| r.id.as_str()).collect();
-    assert_eq!(ids, ["act_open", "act_gone"]);
-    assert_eq!(got[1].reason.what, "Task change: its question has gone");
+    assert_eq!(ids, ["act_open"]);
 }
 
+/// A task of his that failed is a row, with why and what can be pressed. The project it is in is none beside it, and neither is
+/// a milestone or a task that asks nothing.
 #[test]
-fn a_project_says_that_something_in_it_waits_and_a_failure_with_no_stage_says_why() {
+fn a_task_that_asks_is_a_row_and_what_has_no_answer_is_none() {
     let at = |id: &str, kind, state| TaskRecord {
         id: id.into(),
         title: "Harbour survey".into(),
@@ -103,43 +120,57 @@ fn a_project_says_that_something_in_it_waits_and_a_failure_with_no_stage_says_wh
         state,
         ..Default::default()
     };
-    let mut fell = at("tsk_m", TaskKind::Milestone, TaskState::Failed);
+    let mut fell = at("tsk_f", TaskKind::Item, TaskState::Failed);
     fell.evidence.push(theseus_protocol::tasks::TaskEvidence {
         note: Some("the tide was too high".into()),
         ..serde_json::from_value(json!({"identity": "x", "by": "y", "at_ms": 1})).unwrap()
     });
     let all = [
         at("tsk_p", TaskKind::Project, TaskState::Accepted),
+        at("tsk_m", TaskKind::Milestone, TaskState::Failed),
         fell,
         at("tsk_quiet", TaskKind::Item, TaskState::Accepted),
     ];
-    let got = of(
-        &[],
-        &[],
-        &all,
-        &[
-            ("tsk_p", Shelf::NeedsYou),
-            ("tsk_m", Shelf::NeedsYou),
-            ("tsk_quiet", Shelf::Open),
-        ],
+    let every = ["tsk_p", "tsk_m", "tsk_f", "tsk_quiet"].map(|id| (id, Shelf::NeedsYou));
+    let got = of(&[], &[], &all, &every);
+    let ids: Vec<_> = got.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["tsk_f"]);
+    assert!(
+        got[0].reason.why.contains("he tide was too high"),
+        "{:?}",
+        got[0].reason
     );
-    let said: Vec<_> = got
-        .iter()
-        .map(|r| (r.reason.what.as_str(), r.reason.why.as_str()))
-        .collect();
-    assert_eq!(
-        said,
-        [
-            (
-                "Project: something in it needs you",
-                "A task in this project waits for your answer."
-            ),
-            (
-                "Failed task",
-                "The record of its last try says: \u{201c}The tide was too high\u{201d}"
-            ),
-        ]
-    );
+}
+
+/// KEY (build 318): whatever stands under what needs him, only what has an answer is a row, and each once.
+#[test]
+fn every_row_can_be_answered() {
+    use theseus_protocol::work::waiting::answers_on;
+    let mut views = Vec::new();
+    for kind in [
+        "conversation",
+        "task",
+        "step",
+        "job",
+        "question",
+        "wake",
+        "routine",
+        "watch",
+        "system",
+        "project",
+    ] {
+        for state in ["failed", "needs_you", "waiting", "done"] {
+            views.push(view(&format!("exe_{kind}_{state}"), kind, state, json!({})));
+        }
+    }
+    let got = of(&[], &views, &[], &[]);
+    assert!(got.len() >= 4, "{got:?}");
+    for r in &got {
+        let v = views.iter().find(|v| v.id == r.id).unwrap();
+        assert!(!answers_on(v).is_empty(), "{}", r.id);
+    }
+    let ids: std::collections::BTreeSet<_> = got.iter().map(|r| &r.id).collect();
+    assert_eq!(ids.len(), got.len());
 }
 
 /// An approval tells of its own run and of nothing else in its conversation.
@@ -171,7 +202,11 @@ fn an_approval_does_not_hide_another_runs_failure_in_the_same_conversation() {
         json!({"session_id": "ses_asks"}),
     );
     let views = [views.as_slice(), &[ran, job, other]].concat();
-    let got = of(&[question("act_1", "ses_asks")], &views, &[changed], &[]);
+    let open = [
+        question("act_1", "ses_asks"),
+        question("act_gone", "ses_by"),
+    ];
+    let got = of(&open, &views, &[changed], &[]);
     let ids: Vec<_> = got.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(
         ids,
@@ -184,18 +219,4 @@ fn an_approval_does_not_hide_another_runs_failure_in_the_same_conversation() {
             "rtn_1"
         ]
     );
-}
-
-/// What is suggested for a failed milestone can be pressed: it has no Start, and no stage that would offer one.
-#[test]
-fn a_failed_milestone_is_not_told_to_start() {
-    let fell = TaskRecord {
-        id: "tsk_m".into(),
-        title: "Harbour survey".into(),
-        kind: TaskKind::Milestone,
-        state: TaskState::Failed,
-        ..Default::default()
-    };
-    let got = of(&[], &[], &[fell], &[("tsk_m", Shelf::NeedsYou)]);
-    assert!(got[0].reason.press.is_none(), "{:?}", got[0].reason);
 }

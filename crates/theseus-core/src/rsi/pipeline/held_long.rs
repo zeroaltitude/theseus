@@ -102,6 +102,7 @@ impl Core {
             ("building", &q.building),
             ("reviewing", &q.reviewing),
             ("joining", &q.joining),
+            ("tried again once main has moved", &q.later),
             ("held for the owner", &q.held),
             ("stale", &q.stale),
             ("ended", &q.ended),

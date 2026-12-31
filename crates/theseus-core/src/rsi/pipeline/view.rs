@@ -121,6 +121,11 @@ impl Core {
         out.building = q.building.iter().map(|e| item(e, "building")).collect();
         out.reviewing = q.reviewing.iter().map(|e| item(e, "reviewing")).collect();
         out.joining = q.joining.iter().map(|e| item(e, "joining")).collect();
+        // What was red on main and is tried again by itself stands after them, and says so.
+        out.joining.extend(q.later.iter().map(|e| {
+            let place = q.joining.len() as u32 + e.place;
+            item(&Entry { place, ..e.clone() }, "joining")
+        }));
         out.held = q.held.iter().map(|e| item(e, "held")).collect();
         let now = theseus_protocol::now_unix_ms();
         let today = local_day(now);

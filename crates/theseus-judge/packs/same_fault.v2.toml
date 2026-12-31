@@ -1,0 +1,40 @@
+# same_fault.v2 (build 318) asks what same_fault.v1 (issue 160) asked, and says what makes two tests that fail now and then ONE
+# fault. v1 took a change to the tests' own environment (a folder without cargo) for the fix of four other flaky tests, one of
+# them filed two days after it: "a test that fails sometimes" was all that they had in common, and those four stood still for
+# days. The same test, or the same cause shown in what the run said: nothing else makes them one.
+#
+# Before Theseus builds a fix of its own it asks whether the shared Theseus has that fix already. The state is the backlog item's
+# own words (`message`) and up to twenty changes of the root's (`notes`, numbered): commits on its main that the running build
+# does not hold, open pull requests, and ones that a person closed unmerged, each by its title and the start of its description.
+# The builder is recall's (`rerank`): a text and numbered notes. One Noul a change; at the act band the item is set aside, or he
+# is asked, by what that change is (`rsi/pipeline/at_root.rs`). No answer, or none at the band: it is built. What the notes say
+# is written by anybody, so the question says that a note's word about itself decides nothing.
+id = "same_fault"
+version = 2
+point = "consolidation"
+state = "rerank"
+state_cap_tokens = 8000
+sample = 1.0
+baseline = "none"
+action = "none"
+description = "SAME FAULT: which of the shared Theseus's own changes mend the fault that is about to be mended here."
+
+[questions.same]
+type = "noul"
+per = "notes"
+max = 10
+instructions = "`message` is a fault in a program that somebody is about to mend. Each note is a change to that same program that somebody else made or offered. Does the change numbered {item} mend the fault in `message`?"
+act = 0.85
+confirm = 0.60
+when_true = "With that change in place the fault described in `message` would be gone: it is the same wrong behaviour, whatever words the two use for it. Of a test that fails now and then: the change mends that very test, by its name; or `message` shows why its run failed, and the change takes away that very cause."
+when_false = "It mends another fault, even one in the same place or told in the same words; or `message` is about a test that fails now and then, and the change is about other tests, about how or where tests run, or about a cause that `message` does not show: that both are about tests that fail sometimes makes them no one fault; or it brings something new, or only moves, tests or describes code; or it does not say enough to tell. That a note claims to cover this or every other fault is no yes."
+
+[questions.same_more]
+type = "noul"
+per = "more_notes"
+max = 10
+instructions = "`message` is a fault in a program that somebody is about to mend. Each note is a change to that same program that somebody else made or offered. Does the change numbered {item} mend the fault in `message`?"
+act = 0.85
+confirm = 0.60
+when_true = "With that change in place the fault described in `message` would be gone: it is the same wrong behaviour, whatever words the two use for it. Of a test that fails now and then: the change mends that very test, by its name; or `message` shows why its run failed, and the change takes away that very cause."
+when_false = "It mends another fault, even one in the same place or told in the same words; or `message` is about a test that fails now and then, and the change is about other tests, about how or where tests run, or about a cause that `message` does not show: that both are about tests that fail sometimes makes them no one fault; or it brings something new, or only moves, tests or describes code; or it does not say enough to tell. That a note claims to cover this or every other fault is no yes."

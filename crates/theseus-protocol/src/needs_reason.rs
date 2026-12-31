@@ -33,6 +33,11 @@ const ROOT_BEFORE: [&str; 3] = [
     "a pull request for it was closed without being merged",
 ];
 
+/// Whether an item was parked by this note because of a pull request that had been closed.
+pub fn says_declined(note: &str) -> bool {
+    note.starts_with(ROOT_DECLINED) || note.starts_with(ROOT_BEFORE[2])
+}
+
 /// What the backlog says of an item that the self loop filed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Filed {
@@ -709,12 +714,6 @@ impl Why {
             None => "a task".into(),
         };
         Some(match self {
-            Why::Unsaid => NeedsReason::new(
-                with_about("Unassigned to-do", title, None),
-                "It was written down, and nobody said whether you or Theseus should do it.",
-                "Let Theseus look into it first: that costs little, and shows what the work would take.",
-                Some(NeedsAct::Look),
-            ),
             Why::Stopped => NeedsReason::new(
                 with_about("Stopped run", title, None),
                 "Its run stopped before the task was settled. The record does not say more.",

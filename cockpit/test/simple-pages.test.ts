@@ -283,7 +283,7 @@ test('a line of the Working list that ends shows how it ended for a moment, and 
 
 test('a number opens all it counts, however many, whatever was hidden or filled the page before', { skip, timeout: 120_000 }, async () => {
   const w = made(Date.now(), (more) => {
-    for (let i = 0; i < 70; i++) more.record(`wait${i}`, `Choose stone ${i}`, { state: 'waiting_human' })
+    for (let i = 0; i < 70; i++) more.ask(`wait${i}`, 'ses_talk1', 'The harbour wall', `Which stone goes in row ${i}?`, Date.now() - i * 60_000, ['Granite', 'Slate'])
     for (let i = 0; i < 210; i++) more.task(`end${i}`, `Count the steps ${i}`, { state: 'complete', cost: 0.01, ago: 60_000 + i * 1000, reviewed: i % 7 === 0 })
   })
   const base = answersOf(w)

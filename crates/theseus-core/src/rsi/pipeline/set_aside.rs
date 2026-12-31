@@ -27,6 +27,7 @@ pub(crate) fn items_of(q: &Queues) -> Vec<Item> {
         // A green branch's builder is done: its tree is closed, and review and join never run in a stray.
         (&q.reviewing, false),
         (&q.joining, false),
+        (&q.later, false),
         (&q.held, false),
         (&q.parking, false),
         (&q.ended, false),

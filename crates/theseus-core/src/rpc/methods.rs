@@ -966,17 +966,26 @@ impl Core {
         let beside = self.beside(&records, &|id| shelves.contains_key(id))?;
         // What waits for him is said where it is asked for, and of the whole: one session's list, or one place's, is no such
         // list.
-        let needs = match p.needs && p.session_id.is_none() && p.target.is_none() {
-            true => Some(
-                (self.needs_rows(&records, &tasks, &shelves, &stages)?)
-                    .into_iter()
-                    .map(|r| (r.id, r.reason))
-                    .collect(),
-            ),
-            false => None,
+        let whole = p.needs && p.session_id.is_none() && p.target.is_none();
+        let told = |rows: Vec<crate::needs_rows::NeedsRow>| -> std::collections::BTreeMap<_, _> {
+            rows.into_iter().map(|r| (r.id, r.reason)).collect()
+        };
+        let needs = (whole.then(|| self.needs_rows(&records, &tasks, &shelves, &stages)))
+            .transpose()?
+            .map(told);
+        if whole && p.bare {
+            return Ok(theseus_protocol::TaskListResult {
+                needs,
+                ..Default::default()
+            });
+        }
+        let held = match whole {
+            true => told(self.own_held(&records)?),
+            false => Default::default(),
         };
         Ok(theseus_protocol::TaskListResult {
             needs,
+            held,
             more: beside.more,
             next: beside.next,
             late: beside.late,

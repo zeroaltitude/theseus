@@ -9,7 +9,7 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-export interface Made { /** the questions that wait */ confirms?: ConfirmRequest[]; /** why each thing that waits for him does (`task.list`'s `needs`) */ needs: Record<string, NeedsReason>; /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
+export interface Made { /** the questions that wait */ confirms?: ConfirmRequest[]; /** why each thing that waits for him does (`task.list`'s `needs`) */ needs: Record<string, NeedsReason>; /** why each thing on the self loop's list stands still, which waits for nobody */ held?: Record<string, NeedsReason>; /** his own order, a list for each place: the Inbox and each project */ order: Record<string, string[]>; /** what is open, in the daemon's order */ next: string[]; /** what a task has beside its record */ more: Record<string, PlanMore>; /** what is assumed of a kind of thing */ habits: Habit[]; /** open, and its day is over */ late: string[]; /** the projects Theseus takes the next task of by itself */ takes: Record<string, ProjectInfo['takes']>; projects: ProjectInfo[]; shows: Record<string, ProjectShowResult>; records: TaskRecord[]; tasks: TaskInfo[]; views: WorkView[]; sessions: SessionInfo[]; apart: string[]; shelves: Record<string, Shelf | undefined>; /** how each task of his stands */ stages: Record<string, TaskStage>; /** what Theseus changed, for him to read */ changes: PlanChange[]; /** the projects read from the records again, after an act changed them */ again: () => void }
 
 interface RecordSpec { parent?: string; kind?: TaskKind; state?: TaskState; due?: number; objective?: string; accept?: string[]; deps?: string[]; owner?: string; session?: string; notes?: Array<[number, string]>; self?: boolean; /** a model worded it, in this conversation */ from?: string; project?: string; review?: string; old?: number; touched?: number }
 interface TaskSpec {
@@ -183,9 +183,9 @@ export function whyEach(w: World): void {
   waits('park2', 'Flaky test: theseus_core::outbox::tests::it_sends_once', 'root_offered', true)
   waits('park3', 'A wake is lost when the clock steps back', 'root_declined', true)
   waits('park4', 'Mint a tool: read, then search', 'mint', true)
-  waits('todo1', 'Tar the moorings', 'unsaid', false)
-  waits('todo2', 'Book the slip for the spring', 'unsaid', false)
-  waits('todo3', flaky, 'unsaid_flaky', false)
+  waits('todo1', 'Tar the moorings', 'stopped', false)
+  waits('todo2', 'Book the slip for the spring', 'back', false)
+  waits('todo3', flaky, 'needs', false)
   w.task('fell', 'Redraw the harbour chart', { state: 'failed', cost: 0.4, ago: 2 * HOUR, by: 'theseus', ended: 'the drawings have no known size' })
   const v = w.views.find((x) => x.id === 'exe_fell')!
   v.attention = { ...v.attention, level: 'needs_you', label: 'failed' }

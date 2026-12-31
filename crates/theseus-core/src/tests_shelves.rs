@@ -422,7 +422,8 @@ async fn a_change_of_whose_it_is_reaches_a_board_that_is_open() {
     }
 }
 
-/// What a conversation planned goes with it on a board that is open, to and from Agents, as `task.list` says it.
+/// What a conversation planned goes with it on a board that is open, to and from Agents, as `task.list` says it. It is Theseus's
+/// own and rests: it does not wait for him (build 318).
 #[tokio::test]
 async fn the_steps_a_conversation_planned_go_with_it() {
     let r = quiet_rig();
@@ -441,9 +442,9 @@ async fn the_steps_a_conversation_planned_go_with_it() {
     let open = json!({"session_id": talk, "open": true});
     for (m, want) in [
         ("", Shelf::Agents),
-        (method::SESSION_WATCH, Shelf::NeedsYou),
+        (method::SESSION_WATCH, Shelf::Paused),
         (method::SESSION_UNWATCH, Shelf::Agents),
-        (method::TURN_SUBMIT, Shelf::NeedsYou),
+        (method::TURN_SUBMIT, Shelf::Paused),
     ] {
         match m {
             "" => {}
@@ -732,15 +733,16 @@ async fn what_stands_open_under_an_ended_run_is_closed_once_and_nothing_else() {
     assert_eq!(state("tsk_later"), TaskState::Accepted);
     // What is planned is open, and the project is as urgent as what is under it.
     let shelves = r.core.task_list(Default::default()).unwrap().shelves;
-    for id in [
-        "tsk_his",
-        "tsk_item",
-        "tsk_plan",
-        "tsk_touched",
-        "tsk_project",
+    // Nobody said whose they are. What he wrote stands with him; what a conversation wrote down is Theseus's own, and rests.
+    // Neither waits for him (build 318), and the project is as urgent as what is under it.
+    for (id, on) in [
+        ("tsk_his", Shelf::Open),
+        ("tsk_item", Shelf::Paused),
+        ("tsk_plan", Shelf::Paused),
+        ("tsk_touched", Shelf::Paused),
+        ("tsk_project", Shelf::Paused),
     ] {
-        // Nobody said whose they are, and nobody has touched them for long: he is asked.
-        assert_eq!(shelves.get(id), Some(&Shelf::NeedsYou), "{id}");
+        assert_eq!(shelves.get(id), Some(&on), "{id}");
     }
     assert_eq!(shelves.get("tsk_stands"), None, "its run's card tells it");
 }
@@ -754,8 +756,55 @@ fn told_by(principal: &str) -> TaskOrigin {
     }
 }
 
-/// A planned record that failed, one that waits for a person, and a proposal of anybody's but the self loop's need the owner;
-/// a project is where the most urgent thing under it is, a run of one of its tasks among them.
+/// How `t` stands by its record alone, as the stages say it.
+fn stands(t: &TaskRecord) -> theseus_protocol::stage::TaskStage {
+    use theseus_protocol::stage::{StageFacts, ToDo, Why};
+    Why::of(&StageFacts {
+        state: t.state,
+        whose: ToDo::of(&t.owner),
+        held: t.claim.as_ref().map(|c| c.session.clone()),
+        ..Default::default()
+    })
+    .view()
+}
+
+/// KEY (build 318): whatever state an item of the self loop's own list is in, and whatever its evidence says, it is never listed
+/// under what needs the owner: what the loop wants of him it asks on a card, which is a question of its own.
+#[test]
+fn the_loops_own_list_never_needs_him_by_itself() {
+    let mut loops = planned(
+        "tsk_loop",
+        "Flaky test: the harbour light",
+        None,
+        told_by(crate::rsi::SELF_PRINCIPAL),
+    );
+    loops.origin.session = "self:backlog".into();
+    let part = planned("tsk_part", "part", Some("tsk_loop"), told_by("operator"));
+    for state in TaskState::ALL {
+        for proposal in [None, Some(theseus_protocol::tasks::TaskProposal::default())] {
+            loops.state = state;
+            loops.proposal = proposal;
+            let all = [loops.clone(), part.clone()];
+            for agents in [false, true] {
+                let on = crate::shelves::Records {
+                    all: &crate::shelves::by_id(&all),
+                    agents: &|_| agents,
+                    stages: &Default::default(),
+                    run: &|_| None,
+                }
+                .every();
+                assert!(
+                    on.values().all(|s| *s != Shelf::NeedsYou),
+                    "{state:?}: {on:?}"
+                );
+            }
+        }
+    }
+}
+
+/// A task of his that failed or that an old mark holds asks him, each with its answers; what the self loop holds does not, in any
+/// state, and neither does a project by itself: it is where the most urgent thing under it is, a run of one of its tasks among
+/// them.
 #[test]
 fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs() {
     let at = |id: &str, state, principal: &str| TaskRecord {
@@ -818,25 +867,26 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         quay,
         run("tsk_run", "tsk_coast"),
     ];
+    let stages = all
+        .iter()
+        .filter(|t| t.id != "tsk_loops" && t.kind == TaskKind::Item);
+    let stages = stages.map(|t| (t.id.clone(), stands(t))).collect();
     let shelves = |agents: bool, of_run: Option<Shelf>| {
         let r = crate::shelves::Records {
             all: &crate::shelves::by_id(&all),
             agents: &|_| agents,
-            stages: &Default::default(),
+            stages: &stages,
             run: &|s| (s == "ses_tsk_run").then_some(of_run).flatten(),
         };
         r.every()
     };
     for agents in [false, true] {
         let on = shelves(agents, None);
-        for id in [
-            "tsk_failed",
-            "tsk_asks",
-            "tsk_offered",
-            "tsk_quay",
-            "tsk_offered_project",
-        ] {
+        for id in ["tsk_failed", "tsk_asks", "tsk_offered"] {
             assert_eq!(on.get(id), Some(&Shelf::NeedsYou), "{id}, agents {agents}");
+        }
+        for id in ["tsk_quay", "tsk_offered_project"] {
+            assert_eq!(on.get(id), Some(&Shelf::Quiet), "{id}, agents {agents}");
         }
         assert_eq!(on.get("tsk_loops"), Some(&Shelf::Agents));
         let his = |s| if agents { Shelf::Agents } else { s };
@@ -915,12 +965,10 @@ fn what_his_lists_show_and_what_is_told_him_are_one_set() {
                         }
                         .of(&t);
                         let whose = whose(&t, &|id| by.get(id).copied(), &agents);
-                        // What the loop's list asks him is answered on a card of the loop's own.
-                        let loops = whose == Whose::Agents && shelf == Some(Shelf::NeedsYou);
-                        if loops {
-                            assert_eq!(parent, Some("tsk_loop"), "{t:?}");
-                            continue;
-                        }
+                        assert!(
+                            whose == Whose::His || shelf != Some(Shelf::NeedsYou),
+                            "{t:?}"
+                        );
                         let listed = shelf.is_some_and(|s| s != Shelf::Agents);
                         assert_eq!(listed, whose == Whose::His, "{shelf:?} {whose:?}: {t:?}");
                         *seen.entry(format!("{whose:?}")).or_insert(0) += 1;

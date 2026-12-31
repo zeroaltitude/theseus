@@ -195,7 +195,7 @@ function RowWhole({ r, confirms, past, now, cx }: { r: OpsRow; confirms: readonl
         })}
       </div>
       <div className={r.kind === 'conversation' ? 'font-display text-[15px] font-bold tracking-[0.02em] text-ink' : 'text-[14px] font-semibold text-ink'}>{f.title}</div>
-      {need && <NeedsWhyOf need={need} of={{ run: runOfRow(r), record: r.record?.id, version: r.record?.version, name: `“${f.title}”` }} />}
+      {need && <NeedsWhyOf need={need} of={{ run: runOfRow(r), record: r.record?.id, version: r.record?.version, name: `“${f.title}”` }} view={r.view} />}
       {f.told && <Told t={f.told} by={f.startedBy} />}
       {f.told && <WholeReport r={r} />}
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px]">
@@ -333,7 +333,7 @@ function JobWhole({ r, now, need }: { r: OpsRow; now: number; need?: NeedsReason
   return (
     <div className="flex flex-col gap-2 p-2.5" data-testid="inspector-job">
       <div className="flex items-center gap-1.5"><StatePill state={r.state ?? 'running'} /><span className="num text-[10.5px] text-ink-faint">job · {r.id.slice(-6)}</span></div>
-      {need && <NeedsWhyOf need={need} of={{ run: r.id, name: r.title }} />}
+      {need && <NeedsWhyOf need={need} of={{ run: r.id, name: r.title }} view={r.view} />}
       <Facts lines={jobFacts(r, now)} />
       {jobStoppable(r) && <div className="flex flex-wrap gap-1.5"><ActBtn verb="job_stop" on={on} tone="wait" busy={busy} onClick={stop} title="press twice to stop the job and its tree"><CircleStop size={11} /> {armed ? 'Press again to stop' : 'Stop'}</ActBtn></div>}
       {dismiss && need?.press?.act !== 'dismiss' && <div className="flex flex-wrap gap-1.5"><ActBtn verb="dismiss" on={on} tone="fault" busy={acting === `${r.id}:dismiss`} onClick={() => act('dismiss', `${r.id}:dismiss`, dismiss.method, dismiss.params)} title="you have seen it: it stops asking for you here, and its record stays">d · Dismiss</ActBtn></div>}

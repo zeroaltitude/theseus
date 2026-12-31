@@ -141,7 +141,7 @@ const INBOUND_ALONE: [&str; 35] = [
     "stuck.v1: live",
     "filing.v1: live",
     // Whether the root has a fix already (issue 160): asked before a self build alone.
-    "same_fault.v1: live",
+    "same_fault.v2: live",
     "same_report.v1: live",
     "private.v1: live",
     "todo.v1: live",

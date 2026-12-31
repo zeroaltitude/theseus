@@ -416,6 +416,9 @@ pub struct TaskListParams {
     /// quote runs and records of every conversation, so no surface that shows them to a chat or a model may.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub needs: bool,
+    /// With `needs`: that alone, and no list of tasks. What a page asks that shows only how much waits.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bare: bool,
 }
 
 impl TaskListParams {
@@ -474,6 +477,10 @@ pub struct TaskListResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub needs: Option<std::collections::BTreeMap<String, crate::needs_reason::NeedsReason>>,
+    /// What stands still on the self loop's own list, by its record: why, and what can be done about it where it is opened.
+    /// It waits for nobody, and is counted nowhere. Sent with `needs`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub held: std::collections::BTreeMap<String, crate::needs_reason::NeedsReason>,
 }
 
 /// A task's report and hold, beside its `TaskInfo` (`task.list` with a filter).

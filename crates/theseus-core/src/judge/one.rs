@@ -1,5 +1,5 @@
 //! One question asked while its asker waits: the state and its blob, the day's budget reserved and settled, the call,
-//! and the judgment when it may be acted on. `stuck.v1` (issue 174), `same_fault.v1` (issue 160), `same_report.v1` (issue 180)
+//! and the judgment when it may be acted on. `stuck.v1` (issue 174), `same_fault.v2` (issue 160), `same_report.v1` (issue 180)
 //! and `private.v1` (`private.rs`) are asked this way; when each is asked, and what its answer does, is its asker's.
 
 use std::sync::Arc;
