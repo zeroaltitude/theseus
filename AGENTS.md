@@ -184,21 +184,26 @@ Each traces to the Part III item that taught it.
 
 ## The workflow
 
-- **The main tree and the lanes.** The main working tree stays on `main` and nobody develops in it. Work runs in
-  lanes, a batch of issues bundled in one by default:
-  - a worktree outside the main tree, on `bundle/<build>` (or `fix/`, `feat/`, `docs/<slug>`), from a fresh `origin/main`;
+- **Three stages** (the owner, 2026-12-30; `docs/working-agreement.md` §8), so Rust is built and tested few times:
+  1. **Code** many changes at once, each on its own branch, with `cargo check` and its own new tests: no whole suite,
+     release build or gate.
+  2. **Integrate** 6 to 12 of them in one temporary branch: one fast build, lint, targeted tests, and review where a
+     change needs one.
+  3. **Land** several such branches as one: conflicts, one full gate, one release build, one install.
+- **The main tree and the lanes.** The main working tree stays on `main` and nobody develops in it. A change is
+  written in a lane:
+  - a worktree outside the main tree, on `fix/`, `feat/` or `docs/<slug>`, from a fresh `origin/main`;
   - with its own build directory, never the main tree's `target/` (a shared one poisons both): its own `target/`, or
     its own `CARGO_TARGET_DIR` with a `target` symlink, since the gate runs `target/debug/theseus-sim`;
   - inside its own crate or directory. Shared files change only at a land: `scripts/gate.sh`, `deny.toml`,
     the cockpit's routes (`cockpit/src/main.tsx`) and `cockpit/src/protocol.ts`, the CLI's `main.rs`, and any
     dispatch `match` (except the line adding a lane's crate to the workspace's `members`).
 
-  A lane pushes only its own branch. Reviewed branches land in a land train: plain signed merges, never a rebase,
-  one main gate, one build (`docs/working-agreement.md` §8). Never remove a worktree or branch you did not create.
+  A lane pushes only its own branch. Branches are joined by plain signed merges, never a rebase. Never remove a worktree or branch you did not create.
 - **Before the first push**, scrub the range (head ref first, base second) and read the output, not the exit code: a
   published object stays published (`docs/working-agreement.md` §12). Run the precheck (its §5) before any gate.
-- **The gate.** A lane commits signed after the precheck, then gates that ref on the worker machine with
-  `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`. A land's gate on `main`: `scripts/gate.sh && …`, with benches. The gate takes the shared lock itself, so never wrap it in
+- **The gate** runs once, on the tree that lands: `scripts/gate.sh && …`, with benches. A lane and an integration
+  branch run the precheck and targeted tests, not the gate. The gate takes the shared lock itself, so never wrap it in
   `flock` or `theseus-quiet.sh`. Chain with `&&`, never `;`. Its first phases need no build: the door (when this
   tree's `gate.sh` is not origin/main's, main's copy judges the tree first) and the keel guard (a guarded file, or a
   raised budget, cap or ceiling, or a loosened CI step fails unless a commit signed by the owner's key in
@@ -227,7 +232,7 @@ Each traces to the Part III item that taught it.
 ## This machine
 
 Theseus is edited on one WSL2 workstation, beside the operator's own running daemon and other agents' work. Builds,
-clippy, targeted tests and lane gates run on a worker machine that holds no secret (`docs/working-agreement.md` §4).
+clippy, targeted tests and gates run on a worker machine that holds no secret (`docs/working-agreement.md` §4).
 The scratch daemon's rules and ports, the disk, sccache, and shell traps are in "This machine" in
 `scripts/RELEASES.md`. Run tests only through `scripts/routine-test.sh` or the gate.
 

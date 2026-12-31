@@ -85,19 +85,17 @@ self loop* is Theseus building its own `self/*` branches (see [Self-improvement]
 - **The main working tree is the install tree. Nobody develops in it.** It stays on `main`, clean, equal to
   `origin/main`. Never check out another branch there (a hook puts it back), and never build a release there while
   something else edits it.
-- **Coding work is bundled by default** (the owner, 2026-12-12): one batch of issues is one branch, written by one
-  agent at a time, with one signed commit or more per issue, so a stuck item can be reverted out without holding the
-  rest. While writing, run each item's targeted tests and clippy. Before landing, run the whole suite of every crate
-  whose behaviour changed, then **one full gate, one review pass (commit by commit), one build and one install** for
-  the batch. Commit after each item, so a worker cut off loses little and a fresh one continues on the same branch.
-  The keel findings are listed once, when the branch is final, for one signature. A live breakage is the exception:
-  it goes alone. A bundle's branch is `bundle/<build>`; it lands as a train of one (§8).
+- **Work goes in three stages: code, integrate, land** (the owner, 2026-12-30; [§8](#8-land-trains-builds-and-installs)).
+  Many changes are written at once, each on its own branch, and built and tested together. One batch of small related
+  issues may still be one branch, with one signed commit or more per issue, so a stuck item can be reverted out
+  without holding the rest. Commit after each item, so a worker cut off loses little and a fresh one continues on the
+  same branch. A live breakage is the exception: it goes alone.
 - **A lane is a worktree of your own, outside the main tree**, on a branch of your own, with its own build directory:
   the worktree's own `target/`, or a `CARGO_TARGET_DIR` of its own with a `target` symlink to it (the gate runs
   `target/debug/theseus-sim` by a relative path). A shared target directory poisons both trees.
 - **Branch names** follow the issue's label: `fix/<slug>` for a bug, `feat/<slug>` for a feature or enhancement
   (a new pack version included, unless it fixes a wrong judgment), `docs/<slug>` for docs,
-  `bundle/<build>` for a bundle, `land/train-<date>` for a land train's integration branch. Theseus's own branches are `self/<date>-<slug>`, and
+  `integrate/<date>-<n>` for an integration branch, `land/train-<date>` for a land train. Theseus's own branches are `self/<date>-<slug>`, and
   cloud sessions use `cloud/<date>-<slug>`. Name the issue in each commit subject, `(issue N)`.
 - **Branch from a fresh `origin/main`.** Fetch first: the self loop lands on `main` by itself, several times a day.
 - **Check the namespace before you start.** Another session may already hold the work. Look for an open branch, a
@@ -160,13 +158,15 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   `cargo fmt --all -- --check`, `scripts/shape.sh`, `python3 scripts/context-ceiling.py --quiet`, the script tests
   (a warning), the cockpit's lint, tests and types, and the scrub where the scrubber is present. The operator's
   script for it is private. Running those commands by hand is the same check.
-- **A lane's gate** is `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh`, on the worker machine. It is green when everything
-  passes except the host's known groups, which the land train reruns on x86.
-- **The order on a lane, with the gate on another machine.** The worker machine takes committed refs only, and the
-  signing key stays on the workstation, so a lane does not chain `gate.sh && git commit` across them. It runs the
-  precheck and the targeted tests, commits signed, sends the committed ref to the worker machine, and gates it
-  there. A red is fixed by a new commit, never by amending a pushed one. `scripts/gate.sh && git commit` is the form
-  for a machine that both gates and signs, as at a land.
+- **What each stage runs** ([§8](#8-land-trains-builds-and-installs)). A coding lane runs `cargo check`, the new tests
+  of its own change, and formatting; a test of a safety rule or a fixed fault is seen to fail without the fix. An
+  integration branch runs the precheck, clippy, and the tests of every area its changes touch, on one fast (debug)
+  build. The full gate runs once, on the tree that lands. No lane runs a whole crate's suite, a release build, the
+  gate, or a comparison run of its own on `main`.
+- **The gate on another machine** takes committed refs only, and the signing key stays on the workstation: commit
+  signed, send the ref, gate it there. A red is fixed by a new commit, never by amending a pushed one.
+  `THESEUS_GATE_NO_BENCH=1 scripts/gate.sh` is the gate without the timing benches. `scripts/gate.sh && git commit` is
+  the form for a machine that both gates and signs, as at a land.
 - **The keel guard on your own range**: `python3 scripts/keel-guard.py --base origin/main` (or the branch's base). It
   must say `ok`, or list only findings already acked ([§7](#7-the-keel-and-the-owners-signed-acknowledgement)).
 - **A red is a finding, never a reason to rerun until green.** Before calling a red "not mine", prove it: it fails
@@ -177,7 +177,7 @@ invented names) is in [Proof](development.md#proof-what-every-change-carries). T
   loop's, not a session's: an agent still proves a red as above.)
 - **Size the proof to the change.** A docs-only, comment-only, move-only or tests-only change needs the precheck and
   the docs checks (the context ceiling, the status page), not a live check. A comment or help-text change in Rust
-  still needs a lane gate.
+  still goes through an integration branch.
 - **Goldens are regenerated, never hand-edited**, with the crate's own switch: `THESEUS_GOLDEN=write` in most
   crates, `UPDATE_GOLDEN=1` for the judge's request goldens. On a land train, goldens are regenerated only once, on
   the merged tree.
@@ -262,15 +262,23 @@ The keel is what no agent, Theseus included, may erode alone. `scripts/keel-guar
 
 ## 8. Land trains, builds and installs
 
-- **Ready, then stop.** A builder whose review is complete and whose lane gate is green writes its report, tells the
-  coordinator the branch and commit, and stops. It never merges to `main`, pushes `main`, installs or restarts
-  anything.
-- **A bundle lands as a train of one**: its branch is already the one merge, so the steps below run on it directly
-  (keel, precheck and scrub; the full gate on the worker machine and the x86 part; `origin/main` merged in again if it
-  moved; fast-forward; one release build).
-- **A land train**: several ready branches as **one merge, one main gate, one build**. The coordinator chooses the
-  branches and their order (a branch others build on goes first) and writes them in the finisher's brief.
-  1. A new branch `land/train-<date>` from a fresh `origin/main`. Each ready branch merged in, signed, `--no-ff`, in a
+The three stages (the owner, 2026-12-30). A Rust build and the whole suite are the slow part, so each runs once for
+many changes, and code that did not change is not tested again for each one.
+
+- **Stage 1, code.** Start as many changes at once as there are, each in its own lane (§3), without long builds or
+  tests (§5 has what a lane does run). A builder commits signed, reports the branch and commit and what it did not
+  run, and stops. It never merges to `main`, pushes `main`, installs or restarts anything. A risky change (secrets,
+  private text, approvals, money, stored data) shows its safety tests failing without the fix here, where that is
+  cheap.
+- **Stage 2, integrate.** Merge 6 to 12 finished branches, signed, `--no-ff`, into a temporary
+  `integrate/<date>-<n>` branch from a fresh `origin/main`. Then one fast build, the precheck, clippy, the tests of
+  every area touched, and an independent review of the changes that need one (§6). A fault is fixed here by a new
+  commit. A change that will not go right is left out and joins a later one: it never holds the rest. Fewer than 6 is
+  fine when they are wanted now.
+- **Stage 3, land.** Several integration branches (or one, when it is wanted now) go to `main` as a **land train: one
+  merge, one full gate, one release build, one install**. The coordinator chooses the branches and their order (a
+  branch others build on goes first). The release build is the long one, so it is made once, of the commit that lands.
+  1. A new branch `land/train-<date>` from a fresh `origin/main`. Each integration branch merged in, signed, `--no-ff`, in a
      stated order. Never rebase, cherry-pick or squash a reviewed branch: what lands must be what was reviewed.
      Conflicts are resolved by what each side meant. `Cargo.lock`, the generated TypeScript and the shape marks are
      regenerated, never hand-merged.
