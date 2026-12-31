@@ -29,15 +29,25 @@ pub fn standing_at(
     flag: Flag,
 ) -> anyhow::Result<Vec<Label>> {
     let own = store.transcript(session)?;
-    let call = |n: &Stub| {
-        n.kind == Kind::ToolCall
-            && matches!(&n.node().body, Body::ToolCall { correlation_id: Some(c), .. } if c == correlation_id)
+    // The answer the call's own node names, never the turn that runs it: after his yes a new turn runs the rest of an
+    // older answer's calls.
+    let made_by = |n: &Stub| match (n.kind == Kind::ToolCall).then(|| n.node())?.body {
+        Body::ToolCall {
+            correlation_id: Some(ref c),
+            ref assistant_node,
+            ..
+        } if c == correlation_id => Some(assistant_node.clone()),
+        _ => None,
     };
-    let at = (own.iter().rposition(|(_, n)| call(n))).context("the call's node is not there")?;
-    let turn = (own[at].1.turn_id.clone()).context("the call's node names no turn")?;
-    let answer =
-        answer_of(&own[..at], &turn).context("the answer that made the call is not there")?;
-    Asked::by(&own, &turn, Some(answer)).labels(store, session, &own, flag)
+    let answer = (own.iter().rev())
+        .find_map(|(_, n)| made_by(n))
+        .context("the call's node is not there")?;
+    let at = (own.iter())
+        .rposition(|(_, n)| n.id == answer)
+        .context("the answer that made the call is not there")?;
+    let turn =
+        (own[at].1.turn_id.clone()).context("the answer that made the call names no turn")?;
+    Asked::by(&own, &turn, Some(at)).labels(store, session, &own, flag)
 }
 
 /// [`standing_at`], for the newest request of `turn`: the one its newest answer came to, or, before any, the one its

@@ -281,3 +281,28 @@ async fn an_approved_requests_note_names_what_was_in_front_of_it_when_it_was_mad
     let named = "trying to steer it: someone else's message from `someone's message`.";
     assert!(told[0].contains(named), "{}", told[0]);
 }
+
+/// One answer asks for two calls and the first waits for the owner: the turn that his yes begins runs the second too.
+/// Its card names what was in front of the model when it asked for both.
+#[tokio::test]
+async fn a_call_behind_an_approved_one_is_read_by_the_answer_that_made_it() {
+    let o = rig_req().await;
+    let r = &o.r;
+    let (sid, _) = crate::config_change::tests_hold::with_a_labelled_item(r).await;
+    let c = call(o.server.port, "DELETE", "/v1/things", json!({}));
+    let change = json!({"changes": [{"path": "narrative", "value": true}],
+                        "reason": "the owner asked"});
+    r.batch_next(vec![("http_request", c), ("config_propose", change)]);
+    r.run_turn(&sid).await;
+    let asks = r.asked();
+    assert_eq!(asks.len(), 1, "the first waits: {asks:?}");
+    r.core
+        .confirm_action(&asks[0].correlation_id, true, None, "cli")
+        .unwrap();
+    let _ = r.try_continue(&sid).await.unwrap();
+    let asks = r.asked();
+    assert_eq!(asks.len(), 1, "the change's card: {asks:?}");
+    let card = asks[0].input["question"].as_str().unwrap();
+    assert!(card.contains("trying to steer it"), "{card}");
+    assert!(!card.contains("could not be read"), "{card}");
+}
