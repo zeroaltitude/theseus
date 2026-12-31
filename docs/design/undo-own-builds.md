@@ -46,7 +46,8 @@ names the folder, something in it or a directory it is in:
 - a login's program with no privilege, in no container, whose user a directory on the way refuses, read from the
   permissions at each look. An access list on that directory, or another mount of the disk, is a no.
 
-The decision's record and its notice say how many of each were passed over.
+The decision's record and its notice say how many of each were passed over. A look that has not ended in 30 seconds, or
+in 35 where one read does not come back, leaves the hold.
 
 ## What remains
 

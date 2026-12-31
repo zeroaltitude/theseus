@@ -31,6 +31,8 @@ mod shape;
 
 /// The longest one look may take: past it the folder is not recognised.
 const LOOK: Duration = Duration::from_secs(30);
+/// What it is given beyond that, for one read that does not come back: then nobody waits for it, and the hold stands.
+const STUCK: Duration = Duration::from_secs(5);
 
 /// What the look came to for a call that was held.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -122,9 +124,11 @@ pub(crate) async fn lowered(
     let found = match own_removals::rm_paths(rt, tool, plan, input) {
         Some(paths) => {
             let host = host(&root);
-            tokio::task::spawn_blocking(move || look(&root, &paths, &host))
-                .await
-                .unwrap_or(Look::Other)
+            let looked = tokio::task::spawn_blocking(move || look(&root, &paths, &host));
+            match tokio::time::timeout(LOOK + STUCK, looked).await {
+                Ok(Ok(found)) => found,
+                Ok(Err(_)) | Err(_) => Look::Kept("The look for an unused build folder did not end.".into()),
+            }
         }
         None if names(plan, &root) => Look::Kept(format!(
             "An unused build folder under {} may be removed by a call of its own: `rm` as an argv \

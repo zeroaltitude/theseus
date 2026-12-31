@@ -9,8 +9,9 @@
 //! - **one whose user cannot open the folder**: a login's program with no privilege, in no container, where a
 //!   directory on the way refuses its user. The permissions are read at each look.
 //!
-//! Neither is passed over when its command line names the folder, something in it, or a directory it is in, or when
-//! the folder is mounted for it.
+//! Beside the list, the daemon user's own `systemd --user` passes by its exact unit, and `gpg-agent`, `ssh-agent` and
+//! `op` pass inside a job of Theseus's own too. None of any kind is passed over when its command line names the folder,
+//! something in it, or a directory it is in; nor is the second kind when the folder is mounted for it.
 
 use std::io::{Error, ErrorKind};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -235,7 +236,7 @@ impl Who {
                     caps.push(u64::from_str_radix(v, 16).ok()?)
                 }
                 "Kthread" => w.kernel = v == "1",
-                "State" => state = v.get(..1)?,
+                "State" => state = v.split_whitespace().next()?,
                 "Threads" => threads = v.parse().ok()?,
                 _ => {}
             }
@@ -450,7 +451,7 @@ impl Scan<'_> {
                 }),
             };
             *name == comm
-                && (!job || matches!(by, By::Me))
+                && (!job || (matches!(by, By::Me) && *name != "(sd-pam)"))
                 && uid.is_some()
                 && who.user() == uid
                 && unit.starts_with(starts)

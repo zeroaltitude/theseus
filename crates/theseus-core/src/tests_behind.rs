@@ -783,8 +783,9 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
     (
         "toolrun/reversible.rs",
         "judge_reversibility",
-        2,
-        "the 0d judgment, 300 ms; a group's, 4 s (`judge/call_kind.rs`)",
+        3,
+        "the 0d judgment, 300 ms; a group's, 4 s (`judge/call_kind.rs`); the look at a held build folder, 35 s \
+         (`own_builds::lowered`)",
     ),
     (
         "toolrun/reversible.rs",

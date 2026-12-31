@@ -325,8 +325,9 @@ fn only_direct_children_and_nothing_beside_them_are_recognised() {
 fn a_special_file_in_the_tree_is_not_recognised() {
     let m = Machine::new();
     let pipe = m.heron().join("debug/incremental/heron-1abc/pipe");
-    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
-    assert!(made.unwrap().success());
+    let path = std::ffi::CString::new(pipe.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: `path` is a NUL-terminated string that outlives the call.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
     has(&m.kept(), "pipe is not something cargo");
 }
 
@@ -603,6 +604,20 @@ fn the_daemon_users_own_manager_and_its_jobs_agents_are_passed_over() {
             P {
                 cgroup: job,
                 ..manager(&m)
+            },
+        ),
+        (
+            "a manager's name in a session's scope",
+            P {
+                cgroup: format!("/user.slice/user-{me}.slice/session-4.scope").leak(),
+                ..manager(&m)
+            },
+        ),
+        (
+            "the login helper's name in a job",
+            P {
+                comm: "(sd-pam)",
+                ..agent(&m)
             },
         ),
         (
