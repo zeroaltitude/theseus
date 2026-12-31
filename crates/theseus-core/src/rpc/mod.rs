@@ -342,6 +342,8 @@ pub struct Core {
     pub(crate) card_writes: std::sync::Mutex<()>,
     /// Serializes the complete persona read/check/file/metadata transaction.
     pub(crate) persona_writes: std::sync::Mutex<()>,
+    /// What `work.changes` keeps between its reads.
+    pub(crate) changes: crate::changes::Board,
     #[cfg(test)]
     pub(crate) check_persona_serialization: std::sync::atomic::AtomicBool,
     /// The owner's second proof (issue 22): the authenticator's file, the
@@ -1108,6 +1110,7 @@ impl Core {
             last_sweep: Default::default(),
             card_writes: Default::default(),
             persona_writes: Default::default(),
+            changes: Default::default(),
             #[cfg(test)]
             check_persona_serialization: Default::default(),
             proofs,

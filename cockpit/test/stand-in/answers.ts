@@ -5,6 +5,7 @@ import { refuse, type Answers } from './server.ts'
 import { placeOf } from '../../src/lib/plans.ts'
 import { planned } from './plans.ts'
 import { todayOf } from './today.ts'
+import { changesOf } from './changes.ts'
 import type { Made } from './data.ts'
 import type { Shelf } from '../../src/protocol.gen/index.ts'
 import { DRAWERS } from '../../src/protocol.gen/Shelves.ts'
@@ -76,6 +77,7 @@ export function answersOf(w: Made, now = Date.now()): Answers {
         return { changes: w.changes.filter((c) => q.all || !(c.seen || c.undone || c.told)).filter((c) => !q.session || q.session === c.session).sort((a, b) => b.at_ms - a.at_ms).map((c) => ({ ...c, places: at(c.lines.flatMap((l) => l.ids)) })) }
       }
       case 'task.list': return { tasks: w.tasks, records: w.records, apart: w.apart, shelves: w.shelves, stages: w.stages, next: w.next, more: w.more, late: w.late, needs: p.needs === true && Object.keys(w.needs).length ? { ...w.needs } : undefined, start_usd: 5 }
+      case 'work.changes': return changesOf(now)
       case 'work.watch': return { position: 5000, views: w.views, total: w.views.length }
       case 'work.unwatch': case 'session.watch': case 'session.unwatch': case 'narrative.unwatch': return {}
       case 'executions.watch': return { ...zero, executions }

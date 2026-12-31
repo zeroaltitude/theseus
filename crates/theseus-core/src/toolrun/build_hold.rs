@@ -180,7 +180,7 @@ fn line(waited: Duration, pressure: f64) -> String {
 pub(super) fn builds_in(input: &Value) -> usize {
     let one = |v: &Value| -> bool {
         if let Some(line) = v.get("command").and_then(Value::as_str) {
-            return script_builds(line);
+            return script_runs(line).held();
         }
         let argv: Vec<String> = v
             .get("argv")
@@ -205,9 +205,62 @@ pub(super) fn builds_in(input: &Value) -> usize {
 /// command of its `-c` script (a word that is only an argument of another
 /// command, quoted or not, is no build).
 pub fn is_build(argv: &[String]) -> bool {
-    let words: Vec<&str> = argv.iter().map(String::as_str).collect();
-    command_builds(&words)
+    runs(argv).held()
 }
+
+/// What a command runs, of what compiles or tests: `is_build`'s one reading, kept apart for a surface that names the
+/// two (`changes`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Runs {
+    pub build: bool,
+    pub test: bool,
+    /// The tests are every crate's: the gate, or a run that says so.
+    pub whole: bool,
+    /// The cockpit's build and its tests, which the hold does not count.
+    pub web_build: bool,
+    pub web_test: bool,
+}
+
+impl Runs {
+    fn held(self) -> bool {
+        self.build || self.test
+    }
+
+    fn and(self, o: Self) -> Self {
+        Self {
+            build: self.build || o.build,
+            test: self.test || o.test,
+            whole: self.whole || o.whole,
+            web_build: self.web_build || o.web_build,
+            web_test: self.web_test || o.web_test,
+        }
+    }
+
+    fn one(test: bool) -> Self {
+        Self {
+            build: !test,
+            test,
+            ..Self::default()
+        }
+    }
+}
+
+/// What `argv` runs: [`Runs`].
+pub fn runs(argv: &[String]) -> Runs {
+    let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+    command_runs(&words)
+}
+
+/// Of [`CARGO`], those that run tests; and of [`SCRIPTS`].
+const CARGO_TESTS: [&str; 5] = ["test", "t", "nextest", "bench", "llvm-cov"];
+const SCRIPT_TESTS: [&str; 6] = [
+    "gate.sh",
+    "precheck.sh",
+    "routine-test.sh",
+    "flake-hunt.sh",
+    "repro.sh",
+    "smoke.sh",
+];
 
 /// The cargo subcommands that compile or run a test binary.
 const CARGO: [&str; 14] = [
@@ -273,7 +326,7 @@ fn is_assignment(w: &str) -> bool {
 }
 
 /// Whether the command `words` (its first word the program) is a build.
-fn command_builds(words: &[&str]) -> bool {
+fn command_runs(words: &[&str]) -> Runs {
     // Variable assignments, keywords and wrappers (with their options) before
     // the program.
     let mut at = 0;
@@ -290,7 +343,7 @@ fn command_builds(words: &[&str]) -> bool {
                 .take_while(|a| a.starts_with('-'))
                 .any(|a| a.contains('v') || a.contains('V'))
             {
-                return false;
+                return Runs::default();
             }
             while words.get(at).is_some_and(|a| a.starts_with('-')) {
                 at += 1;
@@ -318,7 +371,7 @@ fn command_builds(words: &[&str]) -> bool {
     }
     let words = &words[at.min(words.len())..];
     let Some(prog) = words.first().map(|a| base(a)) else {
-        return false;
+        return Runs::default();
     };
     match prog {
         "cargo" => {
@@ -328,19 +381,43 @@ fn command_builds(words: &[&str]) -> bool {
                 match *a {
                     "--color" | "--config" | "-C" | "-Z" => drop(rest.next()),
                     a if a.starts_with(['+', '-']) => {}
-                    sub => return CARGO.contains(&sub),
+                    sub if CARGO.contains(&sub) => {
+                        let test = CARGO_TESTS.contains(&sub);
+                        let all = |w: &&str| matches!(*w, "--workspace" | "--all");
+                        return Runs {
+                            whole: test && words.iter().any(all),
+                            ..Runs::one(test)
+                        };
+                    }
+                    _ => return Runs::default(),
                 }
             }
-            false
+            Runs::default()
         }
-        p if SCRIPTS.contains(&p) => true,
-        "sh" | "bash" | "zsh" | "dash" => shell_builds(&words[1..]),
-        _ => false,
+        p if SCRIPTS.contains(&p) => script_named(p),
+        "sh" | "bash" | "zsh" | "dash" => shell_runs(&words[1..]),
+        "npm" | "npx" | "pnpm" | "yarn" => {
+            let says = |w: &str| words[1..].contains(&w);
+            Runs {
+                web_build: says("build"),
+                web_test: ["test", "vitest", "playwright"].iter().any(|w| says(w)),
+                ..Runs::default()
+            }
+        }
+        _ => Runs::default(),
+    }
+}
+
+/// What one of [`SCRIPTS`] runs.
+fn script_named(name: &str) -> Runs {
+    Runs {
+        whole: name == "gate.sh",
+        ..Runs::one(SCRIPT_TESTS.contains(&name))
     }
 }
 
 /// A shell's arguments: its `-c` script, or the script file it is given.
-fn shell_builds(args: &[&str]) -> bool {
+fn shell_runs(args: &[&str]) -> Runs {
     let mut i = 0;
     while let Some(a) = args.get(i) {
         let flags = a
@@ -348,15 +425,19 @@ fn shell_builds(args: &[&str]) -> bool {
             .filter(|f| !f.is_empty() && !f.starts_with('-'));
         match flags {
             Some(f) if f.contains('c') => {
-                return args.get(i + 1).is_some_and(|script| script_builds(script));
+                return args
+                    .get(i + 1)
+                    .map(|script| script_runs(script))
+                    .unwrap_or_default();
             }
             Some(_) => i += 1,
             None if a.starts_with("--") => i += 1,
             // A script file: only these are known to build.
-            None => return SCRIPTS.contains(&base(a)),
+            None if SCRIPTS.contains(&base(a)) => return script_named(base(a)),
+            None => return Runs::default(),
         }
     }
-    false
+    Runs::default()
 }
 
 /// A shell script, one of whose commands is a build. Commands are cut at
@@ -364,7 +445,7 @@ fn shell_builds(args: &[&str]) -> bool {
 /// quoted word, or a word after the command's own, is an argument. A comment
 /// (`#` at the start of a word) and a here-document's body are text, not
 /// commands.
-fn script_builds(script: &str) -> bool {
+fn script_runs(script: &str) -> Runs {
     let chars: Vec<char> = script.chars().collect();
     let mut commands: Vec<Vec<String>> = vec![Vec::new()];
     let (mut word, mut open, mut quote) = (String::new(), false, None::<char>);
@@ -462,9 +543,9 @@ fn script_builds(script: &str) -> bool {
         }
     }
     end(&mut word, &mut open, &mut commands);
-    commands.iter().any(|words| {
+    commands.iter().fold(Runs::default(), |all, words| {
         let w: Vec<&str> = words.iter().map(String::as_str).collect();
-        command_builds(&w)
+        all.and(command_runs(&w))
     })
 }
 
@@ -551,7 +632,7 @@ mod tests {
             let (name, path) = e.map(|e| (e.file_name(), e.path())).unwrap();
             let name = name.to_string_lossy().into_owned();
             if name.ends_with(".sh")
-                && script_builds(&std::fs::read_to_string(path).unwrap())
+                && script_runs(&std::fs::read_to_string(path).unwrap()).held()
                 && !SCRIPTS.contains(&name.as_str())
             {
                 unknown.push(name);

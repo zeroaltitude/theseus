@@ -2501,6 +2501,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   the node, which `task.list` reads; the rows are `task.arranged` and `task.arrangement_refused`
   (`fact/arrangement.rs`). A scripted `task.create` in a test needs an arrangement whose quote its parent's
   transcript holds once. Tests: `tests_arrangement.rs`, `arrangement::tests`.
+- **Each change and its stage** (`changes/`, `docs/design/change-stages.md`): `work.changes`, a read. `scan` ties a session
+  to the branch its job wrote (the job's row and the branch's reflog, no record of its own), `repo` asks git, `stage::place`
+  is the pure rule, `looped` the self loop's queues and the landings on the owner's word. A stage comes from evidence,
+  never from a report; what the record cannot say is `not_known`. Nothing is fetched, written, or run at start. Tests:
+  `changes/tests.rs` (real repository, jobs and tasks), `tests_stage.rs` (each rule).
 - **Check tasks** (M5 step 28a, theseus-vug.3): `check.rs`. `task.create { check_of, profile? }` opens a task that
   checks another by its claim: `check_of` resolves only among the tasks the calling session started, and a task
   with no report is refused (`task.check_refused`). Its `Arrangement` node carries the checked task's standing
