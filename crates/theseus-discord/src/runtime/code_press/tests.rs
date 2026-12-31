@@ -82,9 +82,23 @@ fn the_button_finds_a_row_with_room() {
     }
 }
 
-/// A press by `user` on a card of `req`, whose question reads as it is given: the message after it, and what was answered.
-async fn pressed(user: &str, req: &ConfirmRequest) -> theseus_sim::fake_discord::Reply {
-    let (_dir, _core, fake, shared) = rig();
+/// A press by `user` on a card of `req`, whose question reads as it is given and stands as `state` says by the time the card
+/// is written: all that was sent for it.
+async fn pressed(
+    user: &str,
+    req: &ConfirmRequest,
+    state: theseus_kernel::ActionState,
+) -> Vec<theseus_sim::fake_discord::Reply> {
+    let (_dir, core, fake, shared) = rig();
+    let mut a = core
+        .outbox
+        .to_operator(None, json!({"kind": "notice", "text": "a question"}))
+        .unwrap();
+    a.correlation_id = "run-1".into();
+    a.state = state;
+    let row =
+        theseus_store::NewRecord::json(theseus_store::kinds::ACTION, Some(&a.correlation_id), &a);
+    core.store.append(&[row.unwrap()]).unwrap();
     let rows = beside(
         crate::runtime::confirm_buttons("run-1"),
         "run-1",
@@ -114,15 +128,17 @@ async fn pressed(user: &str, req: &ConfirmRequest) -> theseus_sim::fake_discord:
             .notice_press(&i, "code:o:run-1", "x", Some(origin))
             .await
     );
-    let mut all = fake.replies();
-    assert_eq!(all.len(), 1);
-    all.remove(0)
+    fake.replies()
 }
 
 /// Someone whose answer would not count is told so alone, and shown nothing; so is a press on a question that is over.
 #[tokio::test]
 async fn only_an_owner_is_shown_the_code() {
-    let ok = pressed("code-owner", &request("run-1")).await;
+    let waits = theseus_kernel::ActionState::Planned;
+    let all = pressed("code-owner", &request("run-1"), waits).await;
+    let [ok] = &all[..] else {
+        panic!("one answer: {all:?}")
+    };
     assert!(
         ok.content.as_deref().unwrap().contains("trim --all sails"),
         "{ok:?}"
@@ -135,7 +151,19 @@ async fn only_an_owner_is_shown_the_code() {
         ("code-other", no, NOT_YOURS),
         ("code-late", request("run-2"), OVER),
     ] {
-        let r = pressed(user, &req).await;
-        assert_eq!(r.content.as_deref(), Some(want), "{r:?}");
+        let all = pressed(user, &req, waits).await;
+        let said: Vec<_> = all.iter().map(|r| r.content.as_deref()).collect();
+        assert_eq!(said, [Some(want)], "{all:?}");
     }
+}
+
+/// The question was answered while its card was being written: the card is closed after it, with no button left on it.
+#[tokio::test]
+async fn a_press_that_crossed_the_answer_leaves_no_buttons() {
+    let over = theseus_kernel::ActionState::Succeeded;
+    let all = pressed("code-crossed", &request("run-1"), over).await;
+    let last = all.last().unwrap();
+    assert_eq!((all.len(), last.kind.as_str()), (2, "original"), "{all:?}");
+    assert_eq!(last.content.as_deref(), Some("This question was answered."));
+    assert_eq!(last.components, json!([]), "{last:?}");
 }
