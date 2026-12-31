@@ -267,6 +267,10 @@ enum Cmd {
         /// Search one place, by its key as a line names it.
         #[arg(long)]
         place: Option<String>,
+        /// The agents' own notes, newest first: one agent's by its name, or "*" for every one's;
+        /// alone, or with --when, --from, --to and --words.
+        #[arg(long, value_name = "AGENT")]
+        notes: Option<String>,
         /// Find this exact text in the stored past itself, word for word: every message, attachment,
         /// reply, tool call and result, every match, newest first (no index, no summary).
         #[arg(long)]

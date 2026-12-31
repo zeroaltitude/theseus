@@ -458,7 +458,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   but not compiled. A file over the 64 KB context limit is cut at its headings into `NAME.partN.md`, every part verbatim
   (`split.rs`: the parts joined are the file). A later import whose bytes differ is a new version: the replaced files move
   to `.versions/<n>/`, `import.json` (`Manifest`: agent, version, digests, the drafted card) is rewritten, and the next
-  compile that sees the digests change writes the usual `persona.changed` row. Nothing is edited, summarized or
+  compile that sees the digests change writes the usual `persona.changed` row. **Every night** (build 319, `refresh.rs`,
+  `nightly.rs`, run by `import/notes_sync.rs`) the carried files at the top of the folder follow the agent's own where the
+  settings name it: a newer text asked of `persona_text.v1` first, a file changed here never overwritten, one note with an Undo
+  (`Undo::PersonaFiles`); `docs/design/what-memory-keeps.md`. Nothing is edited, summarized or
   reformatted (`tests.rs`: a CRLF file with curly quotes and no trailing newline comes back identical). **The card** is
   drafted without a model (`card.rs`: the identity file's role line, the agents file's level 1 and 2 headings) and is a
   *draft* while the config's card equals the manifest's draft and the owner has not kept it (`persona edit --confirm-card`

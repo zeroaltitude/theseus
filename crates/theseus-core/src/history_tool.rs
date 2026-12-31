@@ -18,6 +18,8 @@
 //!   import labels it names; with `place: "import"`, `label` (a category), `source` and `include` keep the
 //!   search to those conversations. Each only narrows, an unknown name is refused, and with none of them every
 //!   partition is read (the owner's D4, 2026-12-08). `docs/design/history-filters.md`.
+//! - **The agents' own notes** ([`notes`], build 319): `notes` names an agent (`"*"`: every one) and lists what it wrote
+//!   down, newest first, each with its file; `words` searches them, a span narrows them.
 //! - **A fold** ([`fold`]): `open` takes a fold node's `fld_…` handle, as every compiled view offers it.
 //! - **Narrowing**: `place` (any other place), `label` (its timeline in the touch index: a topic or a thing by
 //!   its id, or one of Jev's four content labels, whose touches each raised label writes), `words` (the words
@@ -75,6 +77,7 @@ pub(crate) mod exclude;
 pub(crate) mod fold;
 pub(crate) mod imports;
 pub(crate) mod mcp;
+pub(crate) mod notes;
 pub(crate) mod open;
 pub(crate) mod page;
 pub(crate) mod raw;
@@ -156,7 +159,7 @@ impl HistoryTool {
     /// The tool, its pages `page` exchanges.
     pub fn new(page: usize) -> Self {
         Self {
-            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; label, source, include narrow it. exclude (any read) drops labels. raw: exact text in every stored message, call and result, word for word, every match (thinking: true adds reasoning); open its raw: handles."),
+            description: format!("Earlier history, {page} exchanges a page. Bare: this place, before what you see; before pages back. With when (or from/to), label or words and no place: every place, newest first; place narrows to one. place \"*\": every place, newest first. label: a category id (person:..., topic:...; look.theseus ontology lists them) or name, alone or with when: what is filed under it; a thing (file:...); or personal, secret, confidential, injection. open reads a line whole, a ses_ session or a fld_ fold. place \"import\" (or \"import:<book>\") with words searches the imported conversations; label, source, include narrow it. notes: an agent's name, or \"*\": the notes it wrote, newest first, or by words. exclude (any read) drops labels. raw: exact text in every stored message, call and result, word for word, every match (thinking: true adds reasoning); open its raw: handles."),
         }
     }
 }
@@ -180,6 +183,7 @@ impl Tool for HistoryTool {
                 "when": {"type": "string"},
                 "from": {"type": "string"},
                 "to": {"type": "string"},
+                "notes": {"type": "string"},
                 "source": {"type": "string"},
                 "include": {"type": "string"},
                 "exclude": {"type": "string"},
@@ -708,7 +712,13 @@ pub(crate) async fn answer_with(
             let cuts = core.tools.scrubber.cuts();
             let (w, sources) = match imported {
                 Some(f) => (
-                    imports::written_page(&p, a, span.as_ref(), f.why.as_deref(), &cuts),
+                    imports::written_page(
+                        &p,
+                        a,
+                        span.as_ref(),
+                        (f.why.as_deref(), f.notes.as_deref()),
+                        &cuts,
+                    ),
                     f.nodes,
                 ),
                 None => (
@@ -853,6 +863,7 @@ pub(crate) async fn read(
 ) -> Result<Read, String> {
     // A filter that would read as nothing narrows nothing, so it is refused, never skipped: that would be a read
     // wider than the one asked for.
+    notes::refuse(a)?;
     imports::refuse_unused(a)?;
     raw::answer::refuse(a)?;
     if let Some(h) = &a.open {
@@ -880,6 +891,21 @@ pub(crate) async fn read(
         return raw::answer::search(core, &lens, (a, needle), (allowance, before, used.looks))
             .map(Read::Raw);
     }
+    // The agents' notes, listed or searched (`notes`): before a label is read as a category's own page.
+    if let Some(asked) = notes::asked(core, a)? {
+        let (page, found) =
+            notes::read(core, a, (asked, &lens), before.as_ref(), used.looks).await?;
+        return Ok(Read::Page {
+            walked: page::Walked {
+                page,
+                resume: None,
+                every: false,
+            },
+            looks: used.looks,
+            resume: None,
+            imported: Some(found),
+        });
+    }
     // A category's id or name as the label: what is filed under it, not a timeline of touches (`category`).
     if let Ok(o) = core.runner.ontology.snapshot(&core.store) {
         if let Some(asked) = category::asked(core, &o, a) {
@@ -896,7 +922,7 @@ pub(crate) async fn read(
     // The imported conversations, searched by words: not a timeline the walk reads (`imports`).
     if let Some(book) = imports::named(a) {
         let (page, found) =
-            imports::read(core, a, (book, &lens), before.as_ref(), used.looks).await?;
+            imports::read(core, a, (book, None, &lens), before.as_ref(), used.looks).await?;
         return Ok(Read::Page {
             walked: page::Walked {
                 page,

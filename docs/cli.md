@@ -139,7 +139,8 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   has more prints the command that reads on (`--before`). `--label` with a category's id or name
   (`--label person:ada`, `--label topic:reefs`; `theseus ontology categories` lists them) prints what is filed
   under it, newest first: the sessions that hold it, imported ones too, and for a person the exchanges they
-  opened; an unknown id names the nearest. `--raw TEXT` searches the stored past word for word, with no summary and
+  opened; an unknown id names the nearest. `--notes AGENT` (`"*"` for every one) lists the agents' own notes, newest
+  first, alone or with a span or `--words`. `--raw TEXT` searches the stored past word for word, with no summary and
   no ranking (issue 110): any case, every match newest first, over messages, replies, whole call inputs and results
   (`--thinking` adds the readable reasoning), the same search as the model's `context.history` `raw`; each match's
   `raw:<turn>` opens that exchange whole with `--open raw:<turn>`. The design: [design/history-raw.md](design/history-raw.md).
@@ -281,7 +282,7 @@ A wake is a turn scheduled for a time; a reminder is a wake that posts a note.
   `theseus import claude-code`; `import list`, `import erase --tag TAG`.
   `theseus import notes DIR` lists an agent's notes directory and writes nothing; `--write` writes the notes, from your
   own terminal only. The folders `[import.notes.folders]` names come in by themselves with the nightly `theseus import
-  sync`. The night after, the judge says which notes are worth keeping at hand.
+  sync`, and the files of a persona carried over from one of them are brought up to date with it. The night after, the judge says which notes are worth keeping at hand.
 - **`retract`**: mark one node wrong: recall never serves it again. `theseus retract NODE`.
 
 ## Threads, places and projects

@@ -49,6 +49,11 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     ("stuck.v1", include_str!("../packs/stuck.v1.toml")),
     // Whether what is about to be public reveals something private.
     ("private.v1", include_str!("../packs/private.v1.toml")),
+    // Whether a line of an agent's own files was planted, asked before the nightly sync takes them.
+    (
+        "persona_text.v1",
+        include_str!("../packs/persona_text.v1.toml"),
+    ),
     // Issue 160: whether the root mended a fault already, asked before a fix of it is built here.
     ("same_fault.v1", include_str!("../packs/same_fault.v1.toml")),
     ("same_fault.v2", include_str!("../packs/same_fault.v2.toml")),

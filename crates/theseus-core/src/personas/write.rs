@@ -338,12 +338,29 @@ impl Core {
         if card.card.is_none() {
             card.card = r.card.clone();
         }
-        let (who, via) = ("persona import".to_string(), "the CLI".to_string());
+        self.write_persona_import(&c, "persona import", "the CLI")
+    }
+}
+
+impl Core {
+    /// The persona `key`'s category names `digest` as its soul's: the nightly
+    /// sync brought the file it speaks from up to date, or its Undo put the
+    /// older text back. The caller holds the persona lock.
+    pub(crate) fn persona_soul_digest(&self, key: &str, digest: &str) -> Result<()> {
+        #[cfg(test)]
+        self.assert_persona_serialized();
+        let mut c = self.persona_category(key)?;
+        let card = c.persona.get_or_insert_with(PersonaCard::default);
+        card.soul_digest = Some(digest.to_string());
+        self.write_persona_import(&c, "persona import", "the nightly sync")
+    }
+
+    fn write_persona_import(&self, c: &Category, who: &str, via: &str) -> Result<()> {
         let set = fact::ontology::CategorySet {
-            category: &c,
+            category: c,
             origin: "import",
-            who: &who,
-            via: &via,
+            who,
+            via,
             undo: None,
         };
         self.runner.ontology.write(

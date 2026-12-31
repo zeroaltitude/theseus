@@ -294,7 +294,7 @@ fn the_addresses_keep_the_code_and_only_the_closed_lists_are_weaker_than_main() 
 #[test]
 fn the_agents_folders_are_the_owners_say() {
     let p = |s: &str| s.split('.').map(str::to_string).collect::<Vec<_>>();
-    for key in ["notes_dir", "sensitivity"] {
+    for key in ["notes_dir", "sensitivity", "also"] {
         let path = p(&format!("import.notes.folders.wren.{key}"));
         assert_eq!(reason(&path).as_deref(), Some(NOTES_REASON));
         assert!(proof_reason(&path, None, None).is_some());

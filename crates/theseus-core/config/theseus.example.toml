@@ -1677,12 +1677,13 @@ resident_mb = 128                         # the index's memory at rest, the mode
 # sync_deadline_mins = 90                 # the wall clock the DAEMON's half of one run may take before it stops where it is and returns what it has (its people step's remainder waits in the state for the next run; passing it is not an error); 1 to 115, and it must stay under the sync unit's own 2 h start timeout or it could never fire -- the client would be killed first and the daemon would carry on
 #
 # The agents' own notes, brought into memory by the same sync: each folder named with its agent,
-# of which MEMORY.md and memory/*.md are read and nothing else. None by default. A changed note
+# of which MEMORY.md and memory/*.md are read, and the *.md of the folders `also` names. None by default. A changed note
 # takes the place of its older text, one whose file is gone stays, one you erased stays out, and
 # what an earlier import already holds is not brought in twice. `theseus import erase --tag
 # notes-sync-<agent>` takes an agent's back (docs/design/what-memory-keeps.md).
 # [import.notes.folders.wren]             # the agent's name
 # notes_dir = "/home/me/agents/wren"      # its folder
+# also = ["refs"]                         # further folders in it to read, each by its plain name (its guides); none when unset
 # sensitivity = "company-confidential"    # the label its notes carry: "personal", "company-confidential", "partner-confidential" or "public"
 #
 # Any other notes are your own act, each time: `theseus import notes DIR` lists a directory and

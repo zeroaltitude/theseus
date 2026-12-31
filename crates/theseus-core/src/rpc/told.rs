@@ -73,6 +73,9 @@ pub(crate) static FAULT_RECEIPT: std::sync::atomic::AtomicBool =
 enum Effect {
     /// It ran.
     Done,
+    /// It ran for a part: the rest has changed again since and stays. The
+    /// note's last line.
+    Partly(String),
     /// The act moved on before the press, so the undo no longer applies and
     /// nothing changed: the note's last line, and the words to say.
     Moved { line: String, message: String },
@@ -210,6 +213,7 @@ impl Core {
         }
         match self.undo_now(&undo, who) {
             Ok(Effect::Done) => {}
+            Ok(Effect::Partly(line)) => return self.receipt(post, who, &text, &line, false),
             Ok(Effect::Moved { line, message }) => {
                 // Nothing changed: the note says so, and loses its Undo. A
                 // mark that is not kept leaves the next press to say it again.
@@ -272,6 +276,10 @@ impl Core {
                 .self_paused()
                 .is_some()
                 .then_some("new self builds are paused"),
+            Undo::PersonaFiles(id) => self
+                .persona_files_back(id)
+                .map_err(RpcFailure::invalid)?
+                .then_some("the files are as they were"),
             #[cfg(test)]
             Undo::Probe(_) => None,
         })
@@ -296,6 +304,23 @@ impl Core {
                         ),
                     })
                 }
+                Err(e) => Err(failure(e)),
+            },
+            // A night's refresh of the personas' files: each older text stands again, and a file changed since stays.
+            Undo::PersonaFiles(id) => match self.persona_files_undo(id) {
+                Ok((_, true)) => Ok(Effect::Moved {
+                    line: "↩️ This Undo no longer applies: the files have changed again since."
+                        .into(),
+                    message: "The files have changed again since this note, so its Undo no longer \
+                              applies, and nothing was changed."
+                        .into(),
+                }),
+                Ok((stayed, _)) if stayed.is_empty() => Ok(Effect::Done),
+                Ok((stayed, _)) => Ok(Effect::Partly(format!(
+                    "↩️ Undone by {}, but for {}: changed again since, so it stays as it is now.",
+                    who.label,
+                    stayed.join(", ")
+                ))),
                 Err(e) => Err(failure(e)),
             },
             #[cfg(test)]
