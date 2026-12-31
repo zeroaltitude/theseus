@@ -13,6 +13,7 @@ pub mod answer;
 pub mod arrangement;
 mod aws;
 pub mod bench;
+pub mod beside;
 pub mod books;
 mod budgets;
 pub mod calendar;

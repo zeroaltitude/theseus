@@ -46,6 +46,7 @@ export type * from './BenchHistoryParams';
 export type * from './BenchHistoryResult';
 export type * from './BenchPhase';
 export type * from './BenchRun';
+export type * from './BesideFooter';
 export type * from './BinaryStatus';
 export type * from './BindingStatus';
 export type * from './BookEpisode';
