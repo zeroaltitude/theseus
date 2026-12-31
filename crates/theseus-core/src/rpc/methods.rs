@@ -63,6 +63,7 @@ impl Core {
         let prof = self.cfg.all_profiles().get(&profile).cloned();
         let totals = self.session_totals();
         let judge = self.runner.judge.health();
+        let disk = self.tools.disk.status();
         HealthResult {
             name: crate::NAME.into(),
             version: crate::VERSION.into(),
@@ -111,7 +112,8 @@ impl Core {
             tightenings: self.tools.tightened.all(),
             wakes: self.wakes(None, None).unwrap_or_default(),
             web: self.web_refusals.status(self.cfg.web.dev_origin.as_deref()),
-            disk: self.tools.disk.status(),
+            machine: crate::machine_status::seen(&disk),
+            disk,
             binary: crate::binary::status(),
             spool: self.spool_status(),
             push: Some(theseus_protocol::PushStatus {

@@ -263,7 +263,9 @@ html.calm .sf-frame *, html.calm .sf-frame *::after { animation: none !important
 .sf-frame:is([data-arr="tall"], [data-arr="compact"], [data-arr="extra"]) .sf-charts > .sf-double, .sf-frame[data-arr="extra"] .sf-charts > .sf-double-extra { grid-column: span 2; }
 .sf-frame[data-arr="extra"] .sf-charts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .sf-figures { display: grid; min-height: 100%; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); align-content: space-evenly; gap: 4px; overflow: auto; }
-.sf-machine { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); align-content: space-evenly; gap: 8px 28px; padding: 0 6px; overflow: auto; }
+.sf-machine { display: grid; height: 100%; align-content: space-evenly; gap: 10px; padding: 0 6px; overflow: auto; }
+.sf-machine-of { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 6px 28px; margin-top: 3px; }
+.sf-machine-of > [data-wide] { grid-column: 1 / -1; }
 .sf-hours { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 4px 6px 2px; }
 .sf-hours > p { font-size: 12.5px; color: var(--color-ink-faint); }
 .sf-hours > p .num { font-size: 15px; font-weight: 600; color: var(--color-ink); }

@@ -430,6 +430,8 @@ export type * from './Looked';
 export type * from './LoopEnded';
 export type * from './LoopStarted';
 export type * from './LspServerStatus';
+export type * from './MachineDisk';
+export type * from './MachineStatus';
 export type * from './McpListResult';
 export type * from './McpLoginBeginParams';
 export type * from './McpLoginBeginResult';
