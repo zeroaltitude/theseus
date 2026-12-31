@@ -350,17 +350,18 @@ async fn an_item_that_steers_is_told_once_to_the_owner_and_once_to_the_model() {
             .filter(|t| t.contains("trying to steer me"))
             .collect()
     };
-    let owed = || -> Option<Vec<crate::content::Label>> {
-        let key = crate::turn::steering_step::owed_key(&sid);
-        c.store.get_meta(&key).unwrap()
+    let owed = || {
+        crate::turn::steering_step::owed_in(&c.store, &sid)
+            .unwrap()
+            .len()
     };
-    assert_eq!(owed().map(|l| l.len()), Some(1), "owed until it is said");
+    assert_eq!(owed(), 1, "owed until it is said");
     let t0 = Instant::now();
     while owner().is_empty() && t0.elapsed() < Duration::from_secs(20) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     go("go on").await.unwrap();
-    assert!(owed().is_none(), "said, and so owed no more");
+    assert_eq!(owed(), 0, "said, and so owed no more");
     // The note is the harness's own words (no item), and stands in what the model was sent.
     assert_eq!(notes(), ["own words"]);
     let sent = |n: usize| serde_json::to_string(&r.fake.requests()[n].messages).unwrap();
@@ -631,11 +632,12 @@ async fn the_labelled_items_in_a_requests_context_are_read_from_the_items() {
 }
 
 /// What the model is owed of an item that steers outlives a restart, and is said once in the next turn; of an item the
-/// owner cleared meanwhile nothing is said.
+/// owner cleared meanwhile nothing is said. When the note cannot be written the turn answers all the same, and the next
+/// one says it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn what_the_model_is_owed_of_a_steering_item_outlives_a_restart() {
     use crate::content::{deterministic, Flag, ItemKind};
-    use crate::turn::steering_step::{owed_key, owed_with, NOTE_AUTHOR};
+    use crate::turn::steering_step::{owed, owed_in, NOTE_AUTHOR};
     let dir = tempfile::tempdir().unwrap();
     let c = crate::tests_small_core::core_in(dir.path());
     let (said, cleared) = (
@@ -648,9 +650,10 @@ async fn what_the_model_is_owed_of_a_steering_item_outlives_a_restart() {
         let kind = ItemKind::PersonMessage;
         let label = deterministic::label(Flag::Injection, &message, kind, "a page".into(), 1);
         let mut item = item_labels::ItemLabels::new(&message, kind, "a page", 1);
-        item_labels::raise(&mut item, label.clone());
-        let owed = owed_with(&c.store, sid, &[label]).unwrap().unwrap();
-        c.store.append(&[item.record().unwrap(), owed]).unwrap();
+        item_labels::raise(&mut item, label);
+        let mut frame = owed(sid, &[&message]).unwrap();
+        frame.push(item.record().unwrap());
+        c.store.append(&frame).unwrap();
         if sid == &cleared {
             c.clear_label(&message, "injection", cli()).unwrap();
         }
@@ -671,13 +674,54 @@ async fn what_the_model_is_owed_of_a_steering_item_outlives_a_restart() {
             .filter(|(_, n)| n.author.as_deref() == Some(NOTE_AUTHOR))
             .count()
     };
+    let owes = |frame: &[theseus_store::NewRecord]| {
+        (frame.iter()).any(|r| r.key.as_deref().is_some_and(|k| k.starts_with("steering.")))
+    };
+    c.store.fail_turn_frame(owes);
+    let answered = crate::test_support::turn(&c, &said, "Go on.").await;
+    assert!(!answered.output.is_empty(), "{answered:?}");
+    assert_eq!(
+        (notes(&said), owed_in(&c.store, &said).unwrap().len()),
+        (0, 1)
+    );
     for (sid, want) in [(&said, 1), (&cleared, 0)] {
         for _ in 0..2 {
             crate::test_support::turn(&c, sid, "Go on.").await;
             assert_eq!(notes(sid), want);
         }
-        let left: Option<serde_json::Value> = c.store.get_meta(&owed_key(sid)).unwrap();
-        assert!(left.is_none(), "{left:?}");
+        let left = owed_in(&c.store, sid).unwrap();
+        assert!(left.is_empty(), "{left:?}");
+    }
+}
+
+/// An exchange laid beside the window counts by the words the renderer kept: a line from another place too long for its
+/// bound stands there as a mark alone, so its message is not in front of the model; within the bound it is.
+#[test]
+fn a_line_too_long_to_show_is_not_in_front_of_the_model() {
+    use crate::view::select::Band;
+    use crate::view::{Form, Reason};
+    let dir = tempfile::tempdir().unwrap();
+    let c = crate::tests_small_core::core_in(dir.path());
+    let text = crate::view::wire_text::TextRenderer {
+        store: &c.store,
+        kernel: None,
+        sessions: None,
+        zone: &crate::recall::stamp::system,
+        since: None,
+    };
+    let long = "The tide table of the harbour. ".repeat(80);
+    for (turn, words, form, shown) in [
+        ("turn_long", long.as_str(), Form::Line, 0),
+        ("turn_short", "The tide turns at four.", Form::Line, 1),
+        ("turn_spoken", long.as_str(), Form::Spoken, 2),
+    ] {
+        let place = ("discord:channel:77", "discord:7");
+        let sid = format!("ses_{turn}");
+        crate::tests_security::history_exchange(&c, &sid, turn, place, words);
+        let p =
+            crate::view::record::tests::piece(place.0, turn, Band::Everywhere, &[Reason::Named]);
+        let laid = text.nodes_laid(&p, form).unwrap();
+        assert_eq!(laid.len(), shown, "{turn}: {laid:?}");
     }
 }
 

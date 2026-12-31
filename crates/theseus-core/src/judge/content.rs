@@ -655,8 +655,14 @@ impl JudgeService {
         let mut frame = item_labels::touches_of(&self.store, raised);
         // The owner's note of each item that seems to steer, staged before the session's lock. One rides the frame
         // only when its label is first written there: with the label, or not at all.
-        let mut notes = self.steering_notes(session, landings);
-        let mut fresh: Vec<Label> = Vec::new();
+        let mut notes = match self.steering_notes(session, landings) {
+            Ok(notes) => notes,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "judge: the note of an item that steers was not made, so nothing was written of it");
+                return;
+            }
+        };
+        let mut fresh: Vec<&str> = Vec::new();
         let written = self.store.with_session(session, |_| {
             // Each item's own record (`item_labels`), in this frame, from the same answer.
             let mut items = item_labels::Pending::default();
@@ -697,21 +703,17 @@ impl JudgeService {
                     let new = (items.of(&self.store, of))
                         .is_some_and(|item| item_labels::raise(item, label.clone()));
                     if new && it.kind.came_in() && label.flag == Flag::Injection {
-                        fresh.push(label.clone());
+                        fresh.push(it.node.as_str());
                     }
                 }
             }
             frame.extend(items.records()?);
-            notes.retain(|(node, _)| fresh.iter().any(|l| l.node.as_ref() == Some(node)));
+            notes.retain(|(node, _)| fresh.iter().any(|n| n == node));
             for (_, (_, records)) in &mut notes {
                 frame.append(records);
             }
             // And the model's, kept until its note is written (`turn/steering_step.rs`).
-            frame.extend(crate::turn::steering_step::owed_with(
-                &self.store,
-                session,
-                &fresh,
-            )?);
+            frame.extend(crate::turn::steering_step::owed(session, &fresh)?);
             self.store.append(&frame)
         });
         match written {
@@ -836,25 +838,26 @@ impl JudgeService {
         }
     }
 
-    /// The owner's note of each item of `landings` that came in and seems to steer Theseus, by its node.
-    fn steering_notes(&self, session: &str, landings: &[Landing]) -> Vec<(String, Staged)> {
+    /// The owner's note of each item of `landings` that came in and seems to steer Theseus, by its node: one an item,
+    /// though a batch may hold two answers of it.
+    fn steering_notes(
+        &self,
+        session: &str,
+        landings: &[Landing],
+    ) -> anyhow::Result<Vec<(String, Staged)>> {
         let teller =
             (self.content.teller.read()).unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(teller) = teller.as_ref() else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        let steers = (landings.iter().filter(|l| l.item.kind.came_in()))
-            .flat_map(|l| l.raised.iter().filter(|x| x.flag == Flag::Injection));
-        let mut out = Vec::new();
-        for label in steers {
-            match (teller.stage)(session, label) {
-                Ok(staged) => out.push((label.node.clone().unwrap_or_default(), staged)),
-                Err(e) => {
-                    tracing::warn!(error = %format!("{e:#}"), "judge: the note of an item that steers was not made");
-                }
+        let mut out: Vec<(String, Staged)> = Vec::new();
+        for l in landings.iter().filter(|l| l.item.kind.came_in()) {
+            let steers = l.raised.iter().find(|x| x.flag == Flag::Injection);
+            if let Some(label) = steers.filter(|_| !out.iter().any(|(n, _)| *n == l.item.node)) {
+                out.push((l.item.node.clone(), (teller.stage)(session, label)?));
             }
         }
-        out
+        Ok(out)
     }
 
     /// The notes that were written with their labels go out.

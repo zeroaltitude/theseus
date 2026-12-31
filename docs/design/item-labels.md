@@ -21,7 +21,7 @@ conversation.
 - **One warning an item.** When something that came in seems to steer, the owner is told once, as an FYI in his notices
   place (`Core::stage_steering`), and the model is told at its next loop boundary (`turn/steering_step.rs`), by the tool and
   the host alone, never by a word of the item. The label, the owner's note and what the model is still owed
-  (`steering.<session>`) are one frame, so a crash or a full disk leaves all of them or none. Nothing is held, asked or refused for it.
+  (`steering.<session>.<node>`) are one frame, so a crash or a full disk leaves all of them or none. Nothing is held, asked or refused for it.
 - **Theseus's own words are not asked whether they steer him** (`content::own_words`): the result of a tool of his own
   that carries no mark of outside text and no words of a tool server (`tools.describe` says in its meta when it does),
   and `proc.list` and `host.info`. A list of tools tells an assistant what to do by

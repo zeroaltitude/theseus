@@ -37,7 +37,7 @@ fn exchanges(place: &str) -> Space {
     }
 }
 
-fn piece(place: &str, id: &str, band: Band, reasons: &[Reason]) -> Piece {
+pub(crate) fn piece(place: &str, id: &str, band: Band, reasons: &[Reason]) -> Piece {
     Piece {
         range: range(exchanges(place), id),
         band,

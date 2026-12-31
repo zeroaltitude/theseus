@@ -4,7 +4,8 @@
 //! carries is not among them, and neither is a result that stands there only as Theseus's own receipt.
 //!
 //! Every item laid is asked for its own record, so nothing is missed for being old or for others being newer. That is a
-//! keyed read an item, some hundreds for a full window: for a card or a notice, not for every call.
+//! few keyed reads an item, over a window's exchanges and every exchange a fold stands for: work for a card or a notice,
+//! never for every call.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -58,12 +59,22 @@ pub fn standing_in(
         }
         front.add(&n.id, &n.session_id)?;
     }
+    // The renderer that laid the pieces beside the window says which of an exchange's words it kept.
+    let text = crate::view::wire_text::TextRenderer {
+        store,
+        kernel: None,
+        sessions: None,
+        zone: &crate::recall::stamp::system,
+        since: None,
+    };
     for s in &view.shown {
         let r = &s.piece.range;
         match &r.space {
             Space::Exchanges { .. } if s.piece.slot != Slot::Here => {
-                for (id, sid) in laid_as_text(store, &r.first.id, s.form)? {
-                    front.add(&id, &sid)?;
+                for id in text.nodes_laid(&s.piece, s.form)? {
+                    if let Some((_, n)) = store.get_node(&id)? {
+                        front.add(&id, &n.session_id)?;
+                    }
                 }
             }
             Space::Folds { .. } => {
@@ -133,21 +144,6 @@ impl<'a> Front<'a> {
 
 fn is_result(n: &Node) -> bool {
     matches!(n.body, Body::ToolResult { .. })
-}
-
-/// The nodes of exchange `turn` whose own text `form` lays, each with its session.
-fn laid_as_text(store: &Store, turn: &str, form: Form) -> anyhow::Result<Vec<(String, String)>> {
-    let Some(ex) = crate::exchange::exchange(store, turn)? else {
-        return Ok(Vec::new());
-    };
-    let nodes: Vec<Node> = (store.transcript(&ex.session_id)?.iter())
-        .filter(|(_, n)| n.turn_id.as_deref() == Some(turn))
-        .map(|(_, n)| (**n).clone())
-        .collect();
-    let laid = crate::view::text::forms::laid(&nodes, form);
-    Ok((laid.into_iter())
-        .map(|id| (id, ex.session_id.clone()))
-        .collect())
 }
 
 /// The nodes the fold `id` was made of, each with its session; each session read once.

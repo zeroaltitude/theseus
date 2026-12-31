@@ -71,11 +71,9 @@ impl Core {
         session_id: &str,
         l: &Label,
     ) -> Result<(theseus_kernel::Action, Vec<NewRecord>)> {
-        let rec = self
-            .store
-            .get_session::<SessionRecord>(session_id)?
-            .ok_or_else(|| anyhow!("no session is named {session_id}"))?;
-        let title = (rec.label.clone().filter(|t| !t.is_empty())).or(rec.title);
+        // The conversation's name is for his ease: a note without it is a note all the same.
+        let rec = self.store.get_session::<SessionRecord>(session_id).ok();
+        let title = (rec.flatten()).and_then(|r| r.label.filter(|t| !t.is_empty()).or(r.title));
         let text = steering_note(
             l,
             &crate::judge::onto::words::in_conversation(title.as_deref()),

@@ -6,14 +6,16 @@
 //! - **Theseus's own words alone**: what kind of item it was, its tool, and of an address only the scheme and the host
 //!   ([`crate::config_change::hold::url_host`]). Nothing of the item's text.
 //! - **It holds nothing.** The note says to read the item as text; every call goes the way it goes without it.
-//! - **Owed until it is written.** What is still to be said stands under `steering.<session>`, written in the frame of
-//!   the label ([`owed_with`]) and deleted in the frame of the note, so a restart between the two loses nothing. A label
-//!   the owner cleared meanwhile is not said.
+//! - **Owed until it is written.** Each item still to be named stands under `steering.<session>.<node>`, written in the
+//!   frame of its label ([`owed`]) and deleted in the frame of the note, so a restart or a failed write between the two
+//!   loses nothing. A label the owner cleared meanwhile is not said.
 
 use anyhow::Result;
 
 use super::{Turn, TurnRunner};
-use crate::content::{ItemKind, Label};
+use theseus_store::{kinds, NewRecord, Store as _};
+
+use crate::content::{Flag, ItemKind, Label};
 use crate::node::Node;
 use crate::store::Store;
 
@@ -68,75 +70,89 @@ pub fn text(labels: &[Label]) -> String {
     )
 }
 
-/// Where what the model is still to be told of `session`'s items stands.
-pub fn owed_key(session: &str) -> String {
-    format!("steering.{session}")
+/// The most owed items one boundary reads; what is over them is said at the next.
+const OWED: usize = 64;
+
+/// Where the items of `session` stand that the model is still to be told of, each under its own key.
+fn owed_prefix(session: &str) -> String {
+    format!("steering.{session}.")
 }
 
-/// The record that adds `fresh` to what is owed in `session`, for the frame that writes those labels; none when there
-/// are none. The caller holds the session's lock.
-pub fn owed_with(
-    store: &Store,
-    session: &str,
-    fresh: &[Label],
-) -> Result<Option<theseus_store::NewRecord>> {
-    if fresh.is_empty() {
-        return Ok(None);
-    }
-    let key = owed_key(session);
-    let mut owed: Vec<Label> = store.get_meta(&key).unwrap_or_default().unwrap_or_default();
-    owed.extend(fresh.iter().cloned());
-    Ok(Some(theseus_store::NewRecord::json(
-        theseus_store::kinds::META,
-        Some(&key),
-        &owed,
-    )?))
+/// The records that say the model is still to be told of `nodes`, for the frame that first writes their labels. Each
+/// item has its own, so adding one reads nothing and can lose no other.
+pub fn owed(session: &str, nodes: &[&str]) -> Result<Vec<NewRecord>> {
+    (nodes.iter())
+        .map(|n| {
+            let key = format!("{}{n}", owed_prefix(session));
+            NewRecord::json(kinds::META, Some(&key), &true)
+        })
+        .collect()
+}
+
+/// The keys of what is owed in `session`, each with its item's node.
+pub fn owed_in(store: &Store, session: &str) -> Result<Vec<(String, String)>> {
+    let prefix = owed_prefix(session);
+    let found = (store.inner()).first_with_prefix(kinds::META, &prefix, OWED)?;
+    Ok((found.into_iter())
+        .filter_map(|r| r.key)
+        .map(|k| (k[prefix.len()..].to_string(), k))
+        .map(|(node, key)| (key, node))
+        .collect())
 }
 
 impl TurnRunner {
-    /// The loop boundary: what the check found since the last one is said to the model, in one note.
-    pub(super) fn steering_in(t: &Turn<'_>) -> Result<()> {
+    /// The loop boundary: what the check found since the last one is said to the model, in one note. A turn never
+    /// fails for it: what could not be read or written is still owed at the next boundary.
+    pub(super) fn steering_in(t: &Turn<'_>) {
         let (store, session) = (t.tc.store, t.tc.session_id);
-        let key = owed_key(session);
-        // One keyed read a loop. One that does not read is passed over: a turn never fails for a note.
-        match store.get_meta::<Vec<Label>>(&key) {
-            Ok(None) => return Ok(()),
-            Ok(Some(_)) => {}
+        let said = match owed_in(store, session) {
+            Ok(owed) if owed.is_empty() => return,
+            Ok(_) => store.with_session(session, |_| said_of(store, session, t.tc.turn_id)),
+            Err(e) => Err(e),
+        };
+        match said {
+            Ok(Some(Some(note))) => t.tc.node_written(&note),
+            Ok(_) => {}
             Err(e) => {
-                tracing::warn!(session, error = %format!("{e:#}"), "what the model is owed of an item that steers does not read");
-                return Ok(());
+                tracing::warn!(session, error = %format!("{e:#}"), "the model was not told of an item that seems to steer; it is owed it still");
             }
         }
-        let node = store.with_session(session, |_| {
-            let owed: Vec<Label> = store.get_meta(&key)?.unwrap_or_default();
-            // One whose record does not read is said: it is not known to be cleared.
-            let stands = |l: &Label| {
-                let node = l.node.as_deref().unwrap_or_default();
-                let on = crate::item_labels::standing(store, node, session, l.flag);
-                !matches!(on, Ok(None))
-            };
-            let labels: Vec<Label> = owed.into_iter().filter(stands).collect();
-            let mut frame = vec![theseus_store::NewRecord::delete_meta(&key)];
-            let node = (!labels.is_empty()).then(|| {
-                Node::relayed(
-                    session,
-                    Some(t.tc.turn_id),
-                    crate::node::Origin::Harness,
-                    NOTE_AUTHOR,
-                    &text(&labels),
-                )
-            });
-            if let Some(n) = &node {
-                frame.push(n.record()?);
-            }
-            store.append(&frame)?;
-            Ok(node)
-        })?;
-        if let Some(n) = node.flatten() {
-            t.tc.node_written(&n);
-        }
-        Ok(())
     }
+}
+
+/// Write the note of what is owed in `session`, and that it is owed no more, in one frame; none when every label was
+/// cleared meanwhile. The caller holds the session's lock.
+fn said_of(store: &Store, session: &str, turn: &str) -> Result<Option<Node>> {
+    let (mut frame, mut labels) = (Vec::new(), Vec::new());
+    for (key, node) in owed_in(store, session)? {
+        match crate::item_labels::standing(store, &node, session, Flag::Injection) {
+            Ok(label) => {
+                labels.extend(label);
+                frame.push(NewRecord::delete_meta(&key));
+            }
+            // It is not known to be cleared, nor what to say of it: owed still.
+            Err(e) => {
+                tracing::warn!(node, error = %format!("{e:#}"), "an item that seemed to steer does not read");
+            }
+        }
+    }
+    if frame.is_empty() {
+        return Ok(None);
+    }
+    let note = (!labels.is_empty()).then(|| {
+        Node::relayed(
+            session,
+            Some(turn),
+            crate::node::Origin::Harness,
+            NOTE_AUTHOR,
+            &text(&labels),
+        )
+    });
+    if let Some(n) = &note {
+        frame.push(n.record()?);
+    }
+    store.append(&frame)?;
+    Ok(note)
 }
 
 #[cfg(test)]
