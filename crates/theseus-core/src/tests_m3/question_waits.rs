@@ -319,7 +319,12 @@ async fn the_list_says_where_the_card_of_a_question_stands() {
         .correlation_id;
     assert!(cards(Surface::Web).await.is_null(), "it is not there yet");
     r.core.outbox.dispatch(&post).unwrap();
-    let made = json!({"messages": [{"channel": "5", "id": "9"}]});
+    // Its words before it, and the note that another place got, are no card.
+    let made = json!({"route": "dm", "messages": [
+        {"key": format!("part:{corr}:0"), "channel": "5", "id": "8"},
+        {"key": format!("confirm:{corr}"), "channel": "5", "id": "9"},
+        {"key": format!("notice:{corr}"), "channel": "7", "id": "10"},
+    ]});
     let (ok, there) = (
         theseus_kernel::Outcome::Succeeded,
         theseus_protocol::outbox::Receipt::Posted,
@@ -333,4 +338,16 @@ async fn the_list_says_where_the_card_of_a_question_stands() {
         cards(Surface::Discord).await.is_null(),
         "a place that may not answer"
     );
+    // A post that made no card, only a note that it is elsewhere, is no way to one.
+    let body = json!({"kind": "card", "question": corr, "text": "may it?"});
+    let again = (r.core.outbox)
+        .post(&sid, &exec, "discord:dm:42", body)
+        .unwrap()
+        .correlation_id;
+    r.core.outbox.dispatch(&again).unwrap();
+    let made = json!({"messages": [{"key": format!("notice:{corr}"), "channel": "7", "id": "11"}]});
+    (r.core.outbox)
+        .settle(&again, ok, there, None, made, "test")
+        .unwrap();
+    assert!(cards(Surface::Web).await.is_null(), "a note is no card");
 }

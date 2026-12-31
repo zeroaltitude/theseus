@@ -127,15 +127,18 @@ html.simple:root .panel.sf-ground { background: none; border-color: transparent;
 html.simple:root .panel > header > span:first-child { display: flex; align-items: center; gap: 6px; flex: none; }
 .op-hint { margin-left: 8px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .op-pane { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; }
-/* An open ask over its conversation: it takes the height it needs and gives way before the conversation is gone. */
+/* An open ask over its conversation: it takes the height it needs and gives way before the conversation is gone. Of its card what
+   there is to read gives way, and nothing else: the way to its card and the answers stay in sight. Where even those do not fit,
+   the card itself scrolls. Several asks stand one under the other, each whole, and scroll together. */
 .op-ask { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-/* Of its card the words give way, and nothing else: the way to its card and the answers stay in sight. */
-.op-ask > div:has(> .ask-card), .op-ask .ask-card, .op-ask .ask-col { display: flex; flex-direction: column; min-height: 0; }
-.op-ask .ask-in { align-items: stretch; min-height: 0; }
-.op-ask .ask-card { flex: 0 1 auto; margin-bottom: 0; }
-.op-ask .ask-col > * { flex: none; max-width: 100%; }
-.op-ask .ask-col > .brass-button { align-self: flex-start; }
-.op-ask .ask-col > .ask-words { flex: 0 1 auto; min-height: 3.5rem; max-height: none; padding: 6px 10px; border-radius: 8px; background: color-mix(in srgb, var(--color-ink) 4%, transparent); }
+.op-ask .ask-card { flex: none; margin-bottom: 0; }
+.op-ask[data-one] div:has(.ask-card), .op-ask[data-one] .ask-card, .op-ask[data-one] .ask-col { display: flex; flex-direction: column; min-height: 0; }
+.op-ask[data-one] .ask-card { flex: 0 1 auto; min-height: 9rem; overflow-y: auto; }
+.op-ask[data-one] div:has(.ask-card) > :not(.ask-card, :has(.ask-card)) { flex: none; }
+.op-ask[data-one] .ask-in { align-items: stretch; flex: 0 1 auto; min-height: 0; }
+.op-ask[data-one] .ask-col > * { flex: none; max-width: 100%; }
+.op-ask[data-one] .ask-col > .brass-button { align-self: flex-start; }
+.op-ask[data-one] .ask-col > .ask-words { flex: 0 1 auto; min-height: 4.5rem; max-height: none; padding: 0 10px 6px; border-radius: 8px; background: color-mix(in srgb, var(--color-ink) 4%, transparent); }
 .op-talk { flex: 1 1 0; min-height: min(9rem, 20%); }
 /* Of two open things, the one the keys act on. */
 html.simple:root .op-pane[data-marked] > .panel { border-color: color-mix(in srgb, var(--color-live) 55%, transparent); }

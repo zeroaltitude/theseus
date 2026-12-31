@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { STAGES } from '../src/simple/frame/arrange.ts'
 import { answersOf } from './stand-in/answers.ts'
-import { longAsk } from './stand-in/asks.ts'
+import { longAsk, manyAsks } from './stand-in/asks.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { big, made } from './stand-in/data.ts'
 import { measure } from './stand-in/measure.ts'
@@ -370,18 +370,55 @@ test('Ops on a phone is its lists, then what is chosen, and back; on a very wide
   await b.until('!document.querySelector("[data-col=beside]")')
 })
 
-test('a long ask on Ops scrolls in its own block, its answers stay in sight, and one that counts on Discord opens that very message', { skip }, async () => {
+/** Whether `el` is drawn whole in the window, and is what a press there meets. */
+const seen = (el: string) => b.eval<boolean>(`(() => { const e = ${el}; if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button, a') === e })()`)
+const decline = (card = '[data-col="open"]') => `[...document.querySelectorAll('${card} button')].find((x) => x.textContent.trim() === 'Decline')`
+
+test('a long ask on Ops scrolls to its last line in its own block, its answers stay in sight, and one that counts on Discord opens that very message', { skip }, async () => {
   const world = answersOf(made())
   const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now()) : world(m, p)))
   try {
     for (const [w, h] of [[1440, 900], [1280, 640], [390, 780]] as const) {
       await b.size(w, h, w < 500)
       await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
-      const seen = (sel: string) => b.eval<boolean>(`(() => { const e = ${sel}; if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button, a') === e })()`)
-      assert.ok(await b.eval<boolean>(`(() => { const e = document.querySelector('[data-col="open"] .ask-words'); e.scrollTop = 1e6; return e.scrollHeight > e.clientHeight + 200 && e.scrollTop > 200 })()`), `its words scroll at ${w} by ${h}`)
-      assert.ok(await seen(`[...document.querySelectorAll('[data-col="open"] button')].find((x) => x.textContent.trim() === 'Decline')`), `its answer is in sight at ${w} by ${h}`)
+      assert.ok(await b.eval<boolean>(`(() => { const e = document.querySelector('[data-col="open"] .ask-words'); e.scrollTop = 1e6; return e.clientHeight > 40 && e.scrollHeight > e.clientHeight + 200 && Math.abs(e.scrollTop + e.clientHeight - e.scrollHeight) < 2 })()`), `its words scroll to their end at ${w} by ${h}`)
+      assert.ok(await seen(decline()), `its answer is in sight at ${w} by ${h}`)
       assert.ok(await seen(`document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`), `the way to its card is in sight at ${w} by ${h}`)
     }
+    // Where there is hardly any room, the answers are a scroll away and not cut off.
+    await b.size(1280, 420)
+    await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
+    await b.eval(`${decline()}.scrollIntoView({ block: 'center' })`)
+    assert.ok(await seen(decline()), 'a low window')
+  } finally { await own.close() }
+})
+
+test('several asks of one conversation are each whole, and every answer of them is reached', { skip }, async () => {
+  const world = answersOf(made())
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? manyAsks('ses_talk1', Date.now()) : world(m, p)))
+  try {
+    await b.size(1280, 720)
+    await b.go(`http://127.0.0.1:${own.port}/?sel=ses_talk1`, '[data-col="open"] .ask-card')
+    assert.equal(await b.eval<number>(`document.querySelectorAll('[data-col="open"] .ask-card').length`), 3)
+    for (const n of [0, 1, 2]) {
+      const el = `[...document.querySelectorAll('[data-col="open"] .ask-card')][${n}].querySelectorAll('button')`
+      const no = `[...${el}].find((x) => x.textContent.trim() === 'Decline')`
+      await b.eval(`${no}.scrollIntoView({ block: 'nearest' })`)
+      assert.ok(await seen(no), `ask ${n + 1}`)
+    }
+  } finally { await own.close() }
+})
+
+test('the way to a card appears once Discord has it, with nothing pressed and nothing else happening', { skip }, async () => {
+  const world = answersOf(made())
+  let posted = false
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now(), 5, posted) : world(m, p)))
+  try {
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
+    assert.equal(await b.eval<boolean>(`!!document.querySelector('[data-col="open"] a[href^="https://discord.com"]')`), false)
+    posted = true
+    await b.until(`!!document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`, 10_000)
   } finally { await own.close() }
 })
 

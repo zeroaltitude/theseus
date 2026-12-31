@@ -37,10 +37,10 @@ export const PRESS_ALONE = 'Approve it on its card in your Discord DM with These
 /** The same beside the button that opens that card. */
 export const PRESS_THERE = 'A yes counts on that card alone. A no counts here too.'
 
-/** The address of a question's card on Discord, as `confirm.list` gives it: only one of Discord's own is made a link. */
+/** The address of a question's card on Discord, as `confirm.list` gives it: only one that names a message there is made a link. */
 export const cardAt = (cards: Readonly<Record<string, string | undefined>> | undefined, id: string): string | undefined => {
   const at = cards?.[id]
-  return at?.startsWith('https://discord.com/channels/') ? at : undefined
+  return at && /^https:\/\/discord\.com\/channels\/(@me|\d+)\/\d+\/\d+$/.test(at) ? at : undefined
 }
 
 /** The buttons: the question's options in order; none when this connection may not answer, and no yes where the daemon would

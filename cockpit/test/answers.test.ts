@@ -131,5 +131,5 @@ test('a card on Discord is opened by the address of its very message, and by not
   assert.equal(cardAt({ act_1: at }, 'act_1'), at)
   assert.equal(cardAt({ act_1: at }, 'act_2'), undefined)
   assert.equal(cardAt(undefined, 'act_1'), undefined)
-  for (const other of ['javascript:alert(1)', 'https://discord.com.example.test/channels/1/2/3', 'http://discord.com/channels/1/2/3']) assert.equal(cardAt({ act_1: other }, 'act_1'), undefined)
+  for (const other of ['javascript:alert(1)', 'https://discord.com.example.test/channels/1/2/3', 'http://discord.com/channels/1/2/3', 'https://discord.com/channels/', 'https://discord.com/channels/1/2/../../x']) assert.equal(cardAt({ act_1: other }, 'act_1'), undefined)
 })

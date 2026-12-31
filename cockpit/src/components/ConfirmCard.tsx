@@ -2,7 +2,7 @@
 // its own above the composer (as the Observatory's transcript did, theseus-vm3n.6). A tool call asks to be approved
 // or declined, with a note the model sees on a decline; a session at its spend
 // limit asks whether its spend may go back to $0. A held post (M4 19c) is the boundaries' to answer, not this card's.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -133,6 +133,15 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
   // One that counts only on Discord leads with the way to that very message: "look for its card" sent him two days back.
   const { data: listed } = useRpc<ConfirmListResult>('confirm.list', undefined, 0, { enabled: past === undefined && pressAlone(c) })
   const there = past === undefined && pressAlone(c) ? cardAt(listed?.cards, c.correlation_id) : undefined
+  // Discord has the card a moment after the question is asked, and nothing is pushed for that: the list is read again until it
+  // is there, and now and then after, since a card may move.
+  const looks = useQueryClient()
+  const alone = past === undefined && pressAlone(c)
+  useEffect(() => {
+    if (!alone) return
+    const t = setInterval(() => void looks.invalidateQueries({ queryKey: ['confirm.list'] }), there ? 30_000 : 3_000)
+    return () => clearInterval(t)
+  }, [alone, there, looks])
   // The card leads with its decision (theseus-hnof.5): what pressing the first button does, in the daemon's own words.
   // It was the fourth line, after the tool, the policy's sentence and the path.
   // A settings question: the daemon's own words, whole, in place of the call's raw arguments.
@@ -167,10 +176,11 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
             {!here && <button onClick={() => nav(`/session/${c.session_id}`)} className="num text-[11px] text-ink-faint hover:text-live">{short(c.session_id)}</button>}
             <span className="num text-[11px] text-ink-faint">asked {ago(c.requested_at_ms, now)}</span>
           </div>
+          {/* All there is to read scrolls in one block of its own, so that the answers under it are always in sight. */}
+          <div className="ask-words mt-2" tabIndex={0} role="region" aria-label="What it asks">
           {c.change && <div className="mt-1.5 text-[12.5px] font-semibold text-wait">{changeQuestion(c.change)}</div>}
           {!budget && !detail && <div className="mt-2"><Preview tool={c.tool} input={c.input} here={here} daemon={c.preview} /></div>}
-          {/* Long words scroll in their own block, so that the answers under them are always in sight. */}
-          <div className="ask-words mt-2 whitespace-pre-wrap break-words text-[12px] text-ink-dim" tabIndex={0} role="region" aria-label="What it asks">{detail || (d && d.why !== c.reason ? <><span className="text-ink-faint">why it asks: </span>{d.why}</> : c.reason)}</div>
+          <div className="mt-2 whitespace-pre-wrap break-words text-[12px] text-ink-dim">{detail || (d && d.why !== c.reason ? <><span className="text-ink-faint">why it asks: </span>{d.why}</> : c.reason)}</div>
           {floorWords(c) && <div className="mt-1 text-[12px] text-ink-dim">{floorWords(c)}</div>}
           {hasWholeText(c) && <WholeText question={c.correlation_id} />}
           {c.resource && <div className="num mt-0.5 text-[11.5px] text-ink-faint">{c.resource}</div>}
@@ -184,6 +194,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
             </div>
           )}
           {past !== undefined && <div className="mt-2 text-[11px] text-ink-faint">asked by {c.by}; the log shows how it was answered after this moment</div>}
+          </div>
           {proof && <div className="mt-2 flex items-center gap-1.5 text-[12px] font-semibold text-wait"><ShieldCheck size={13} />{proof}{goesThrough(c) && '; Approve goes through'}</div>}
           {past === undefined && <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {buttons.map((b) => (
