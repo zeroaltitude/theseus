@@ -81,7 +81,7 @@ impl Shared {
         true
     }
 
-    /// The end of the chain: a pursuit's buttons, and those of a card of what is retired, answered with what took its
+    /// The end of the chain: a card's code, a pursuit's buttons, and those of a card of what is retired, answered with what took its
     /// place.
     async fn notice_press_last(
         &self,
@@ -90,7 +90,9 @@ impl Shared {
         who: &str,
         discord: Option<DiscordOrigin>,
     ) -> bool {
-        if let Some((verb, task)) = super::pursuit_press::parse(custom_id) {
+        if let Some((q, open)) = super::code_press::parse(custom_id) {
+            self.code_press(i, &q, open, discord).await;
+        } else if let Some((verb, task)) = super::pursuit_press::parse(custom_id) {
             self.pursuit_press(i, verb, &task, who, discord).await;
         } else if of_a_standing_record(custom_id) {
             self.respond(

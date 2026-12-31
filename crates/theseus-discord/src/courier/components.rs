@@ -41,6 +41,7 @@ pub(super) fn of(buttons: &Buttons) -> Vec<Component> {
         }
         Buttons::Fold(f) => crate::runtime::fold::buttons(f),
         Buttons::FoldNote(p, open) => crate::runtime::fold::note_buttons(p, *open),
+        Buttons::Code(rest, q, label) => crate::runtime::code_press::beside(of(rest), q, label),
         Buttons::Clear | Buttons::Keep | Buttons::V2 => vec![],
     }
 }

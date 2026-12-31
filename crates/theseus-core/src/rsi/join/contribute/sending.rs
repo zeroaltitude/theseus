@@ -59,6 +59,32 @@ pub fn title_of(why: &str, item: &str) -> String {
     }
 }
 
+/// The most of a sentence that a card shows in a cut title's place.
+const SENTENCE: usize = 400;
+
+/// `title` as a card asks about it: where it was cut, the whole first sentence of what it was cut from, `said`.
+fn whole_title(title: &str, said: &str) -> String {
+    let said = said.lines().next().unwrap_or_default().trim();
+    let cut = title.strip_suffix('…').is_some_and(|t| said.starts_with(t));
+    let end = said.find(". ").map_or(said.len(), |i| i + 1);
+    match cut && said[..end].chars().count() <= SENTENCE {
+        true => said[..end].to_string(),
+        false => title.to_string(),
+    }
+}
+
+/// [`title_of`] a change, for a card of his: its first sentence whole.
+pub fn asked_of(why: &str, item: &str) -> String {
+    whole_title(&title_of(why, item), &said_of(why, item))
+}
+
+impl Sending {
+    /// What it is called on the card that asks about it. What is sent has [`Self::title`], which the card names beside it.
+    pub fn asked(&self) -> String {
+        whole_title(&self.title, &self.text)
+    }
+}
+
 /// How everything Theseus writes on GitHub ends.
 pub const BY: &str = "*— written by Theseus*";
 
@@ -489,5 +515,32 @@ mod tests {
             added(&two)[1],
             ("what is added to a b".into(), "y\n".into())
         );
+    }
+
+    /// A card asks about a change by its whole first sentence, where its title had to be cut; what is sent keeps its title.
+    #[test]
+    fn a_cut_title_is_asked_about_by_its_whole_sentence() {
+        let first = "Read a chart's name as its path: the two tools that open charts call the same thing by two names, \
+                     and a sailor who mixed them up was refused.";
+        let why = format!("{first} Now the chart opens.");
+        let title = title_of(&why, "tide-1");
+        assert!(
+            title.ends_with('…') && title.chars().count() <= TITLE + 1,
+            "{title}"
+        );
+        assert_eq!(asked_of(&why, "tide-1"), first);
+        let s = Sending {
+            title,
+            text: text_of(&said_of(&why, "tide-1"), 1, "", "main", true),
+            ..Sending::default()
+        };
+        assert_eq!(s.asked(), first);
+        // One that was not cut, and one whose sentence is no sentence, go by their title.
+        assert_eq!(
+            asked_of("Trim the sails. Then rest.", ""),
+            "Trim the sails. Then rest."
+        );
+        let endless = "tide ".repeat(200);
+        assert_eq!(asked_of(&endless, ""), title_of(&endless, ""));
     }
 }

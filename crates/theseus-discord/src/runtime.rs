@@ -59,6 +59,7 @@ mod board;
 pub(crate) use board::accept_buttons;
 pub(crate) mod aws_alerts;
 pub(crate) mod card_question;
+pub(crate) mod code_press;
 pub(crate) mod consent;
 pub(crate) mod content;
 pub(crate) mod defcon;

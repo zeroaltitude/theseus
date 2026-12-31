@@ -324,6 +324,29 @@ impl Rig {
         lines: Option<&crate::rsi::what_why::Lines>,
         review: Option<Value>,
     ) -> (String, String) {
+        let why = "Trim the sails before the wind.";
+        self.seed_whole(name, files, builder, (lines, why), review)
+    }
+
+    /// [`Self::seed_saying`], whose builder said `why`.
+    pub(crate) fn seed_as(
+        &self,
+        name: &str,
+        files: &[(&str, &str)],
+        builder: &str,
+        said: (Option<&crate::rsi::what_why::Lines>, &str),
+    ) -> (String, String) {
+        self.seed_whole(name, files, builder, said, None)
+    }
+
+    fn seed_whole(
+        &self,
+        name: &str,
+        files: &[(&str, &str)],
+        builder: &str,
+        (lines, why): (Option<&crate::rsi::what_why::Lines>, &str),
+        review: Option<Value>,
+    ) -> (String, String) {
         let branch = format!("self/20261014-{name}");
         let wt = self
             .f
@@ -395,7 +418,7 @@ impl Rig {
             report: Some(&report.to_string_lossy()),
             cost_usd: 1.5,
             stopped_at: None,
-            why: "Trim the sails before the wind.",
+            why,
             numbers,
         });
         (branch, head)

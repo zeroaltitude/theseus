@@ -198,7 +198,7 @@ pub fn details(req: &theseus_protocol::ConfirmRequest) -> String {
         t.push_str(&when);
     }
     t.push_str(&format!("\n**Id:** `{}`", req.correlation_id));
-    let hunk = super::preview::hunk(req);
+    let hunk = super::code::command_shown(req).unwrap_or_else(|| super::preview::hunk(req));
     // Counted as Discord counts (UTF-16): a post of emoji is twice its characters.
     if !hunk.is_empty() && super::post::units(&t) + super::post::units(&hunk) < 1900 {
         t.push_str(&hunk);

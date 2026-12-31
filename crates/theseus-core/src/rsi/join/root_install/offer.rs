@@ -25,6 +25,9 @@ use crate::turn::OPERATOR;
 /// The meta key of the session the install's questions are planned on.
 const SESSION: &str = "self.install.session";
 
+/// What the list says of the changes an install brings.
+const BRINGS: &str = "What it brings that does not run here yet";
+
 impl Core {
     /// One step of an install, as a ledger row: `what` and `why` in words, `numbers` as the step has them.
     pub(crate) fn root_row(&self, step: &str, merge: &str, what: &str, why: &str, numbers: Value) {
@@ -174,7 +177,10 @@ impl Core {
         }
         // The card waits on the owner: nothing is under way until the answer.
         self.root_install_idle();
-        if let Err(e) = self.ask_root_install(&go) {
+        let (core, p, m) = (self.clone(), place.clone(), go.merge.clone());
+        let brings = blocking(move || Ok(core.install_brings(&p, &m, (BRINGS, 1)))).await;
+        let brings = brings.unwrap_or_else(|e| crate::rsi::changes::unread(&e));
+        if let Err(e) = self.ask_root_install(&go, &brings) {
             self.root_row(
                 "refused",
                 merge,
@@ -282,8 +288,8 @@ impl Core {
     }
 
     /// The card: "Install the change Theseus joined: <title>, <commit8>?", planned on the install's session in one short
-    /// turn that parks it again. Returns the question's id.
-    fn ask_root_install(&self, go: &Go) -> Result<String> {
+    /// turn that parks it again; `brings` is the list of what comes with it. Returns the question's id.
+    fn ask_root_install(&self, go: &Go, brings: &str) -> Result<String> {
         let rec = self.install_session()?;
         let exec = rec
             .execution_id
@@ -293,10 +299,20 @@ impl Core {
             .parent()
             .map_or_else(String::new, |d| d.display().to_string());
         let way = self.built_way(&go.merge)?;
+        // A join names it by its item: the card, by what the item is called.
+        let item = crate::task_graph::get(&self.store, &go.what)?;
+        let named = item.map(|t| Go {
+            what: crate::rsi::backlog::plain_title(&t.title),
+            ..go.clone()
+        });
+        let brings = match brings {
+            "" => String::new(),
+            b => format!("\n\n{b}"),
+        };
         let question = format!(
-            "{}\n\n{}",
+            "{}\n\n{}{brings}",
             self.what_why_of_merge(&go.merge),
-            question_text(go, way, &old)
+            question_text(named.as_ref().unwrap_or(go), way, &old)
         );
         let proposal = Proposal {
             tool: ACK.into(),

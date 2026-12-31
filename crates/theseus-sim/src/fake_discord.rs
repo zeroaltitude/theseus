@@ -175,6 +175,47 @@ impl Msg {
     }
 }
 
+impl State {
+    /// An update in a press's answer is an edit of the pressed message, where a test asked for that.
+    fn updated(&mut self, interaction: Option<&str>, data: &Value) {
+        let on = interaction.and_then(|i| self.pressed_on.get(i));
+        let Some(on) = on.filter(|_| self.applies_updates) else {
+            return;
+        };
+        if let Some(m) = self.messages.iter_mut().find(|m| m.id == *on) {
+            if v2_refusal(m.flags, &data["content"], &data["components"]).is_none() {
+                m.takes(data);
+            }
+        }
+    }
+}
+
+impl Msg {
+    /// An edit's words and components, as Discord takes them: what it leaves out stays.
+    fn takes(&mut self, body: &Value) {
+        if self.flags & IS_COMPONENTS_V2 != 0 {
+            if body["components"].is_array() {
+                let c = v2_text(&body["components"]);
+                if c != self.content {
+                    self.versions.push(c.clone());
+                }
+                self.content = c;
+            }
+        } else if let Some(c) = body["content"].as_str() {
+            if c != self.content {
+                self.versions.push(c.to_string());
+            }
+            self.content = c.to_string();
+        }
+        if body["components"].is_array() {
+            self.components = rows(&body["components"]);
+            self.buttons = buttons(&body["components"]);
+            self.components_json = body["components"].clone();
+        }
+        self.edits += 1;
+    }
+}
+
 /// A button on a message.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Button {
@@ -606,6 +647,10 @@ struct State {
     replies: Vec<Reply>,
     /// Each interaction `press` sent, by id, and its channel.
     pressed: BTreeMap<String, u64>,
+    /// The message each press was on, by its interaction's id.
+    pressed_on: BTreeMap<String, String>,
+    /// Whether an update in a press's answer (type 7) is made on its message (`apply_updates`).
+    applies_updates: bool,
     /// When a test says an interaction arrived (`backdate_interaction`): Discord's rule is that its first
     /// response comes within three seconds, or the interaction is unknown (10062) and the person sees
     /// "Something went wrong". An interaction not named here is never late.
@@ -896,6 +941,12 @@ impl FakeDiscord {
             return m;
         }
         self.state.lock().unwrap().mode.unwrap_or(Mode::Up)
+    }
+
+    /// From now on, an update in a press's answer (type 7) edits the message that was pressed, as Discord does.
+    /// Off unless a test asks: else the message shows only the edits that were sent for it.
+    pub fn apply_updates(&self) {
+        self.state.lock().unwrap().applies_updates = true;
     }
 
     /// Every message in `channel`, in the order they were created.
@@ -1231,6 +1282,7 @@ impl FakeDiscord {
             st.next_id += 1;
             let iid = st.next_id;
             st.pressed.insert(iid.to_string(), channel);
+            st.pressed_on.insert(iid.to_string(), msg.id.clone());
             (msg, Where { channel, guild }, iid)
         };
         let button = msg
@@ -1826,26 +1878,7 @@ impl FakeDiscord {
                         refused = Some("IS_COMPONENTS_V2 cannot be removed".into());
                         return m.clone();
                     }
-                    if v2 {
-                        if body["components"].is_array() {
-                            let c = v2_text(&body["components"]);
-                            if c != m.content {
-                                m.versions.push(c.clone());
-                            }
-                            m.content = c;
-                        }
-                    } else if let Some(c) = body["content"].as_str() {
-                        if c != m.content {
-                            m.versions.push(c.to_string());
-                        }
-                        m.content = c.to_string();
-                    }
-                    if body["components"].is_array() {
-                        m.components = rows(&body["components"]);
-                        m.buttons = buttons(&body["components"]);
-                        m.components_json = body["components"].clone();
-                    }
-                    m.edits += 1;
+                    m.takes(body);
                     m.clone()
                 })
         };
@@ -2126,6 +2159,9 @@ impl FakeDiscord {
         let content = r.content.clone().unwrap_or_default();
         {
             let mut st = self.state.lock().unwrap();
+            if r.response_type == Some(7) {
+                st.updated(interaction, data);
+            }
             if kind == "callback"
                 && matches!(r.response_type, Some(4 | 7))
                 && data["components"].is_array()

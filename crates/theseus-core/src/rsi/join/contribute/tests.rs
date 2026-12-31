@@ -1495,3 +1495,39 @@ async fn a_report_that_was_cut_is_not_sent_twice() {
     );
     assert!(p.book().reports[0].step.settled());
 }
+
+/// The card that asks to use a fix here asks about it by its whole first sentence, and lists the fixes that are in use
+/// already and come along.
+#[tokio::test]
+async fn the_use_card_says_the_whole_sentence_and_lists_what_comes_along() {
+    let p = port(|_| {}).await;
+    p.r.seed("trim-the-sails", PROVED, SONNET);
+    p.pass().await;
+    let first = p.card("use").reason;
+    assert!(!first.contains("The fixes you use already"), "{first}");
+    p.answer("use", true);
+    p.pass().await;
+    p.runs_the_build();
+    p.told();
+    p.answer("send", false);
+    p.pass().await;
+
+    let two = [
+        ("fix.sh", "echo coiled\n"),
+        ("tests/coil.sh", "[ \"$(bash fix.sh)\" = coiled ]\n"),
+    ];
+    let whole = "Coil every rope the moment the sail it belongs to is down, so that nobody who walks the deck in the dark \
+                 trips over one that was left lying.";
+    let why = format!("{whole} The deck is clear.");
+    p.r.seed_as("coil-the-ropes", &two, SONNET, (None, &why));
+    p.pass().await;
+    let c = p.card("use").reason;
+    println!("--- a use card\n{c}\n---");
+    assert!(c.contains(&format!("\n\n{whole}\n\n")), "{c}");
+    assert!(
+        c.contains(
+            "The fixes you use already, which it keeps (1 change):\n- Trim the sails before the wind."
+        ),
+        "{c}"
+    );
+}

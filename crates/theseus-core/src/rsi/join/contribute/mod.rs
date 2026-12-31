@@ -37,6 +37,7 @@ use crate::config::self_improve::SelfInstall;
 use crate::fact::rsi_contribute::SelfContributed;
 use crate::fact::rsi_join::TestSaid;
 use crate::rpc::Core;
+use crate::rsi::changes::{listed, Brought};
 use crate::rsi::launch::Launcher;
 use crate::rsi::tree::{self, Verdict};
 
@@ -85,6 +86,11 @@ pub(in crate::rsi) fn undoing(m: &str) -> String {
 const STOPPED: &str = "you stopped it";
 /// The most changed lines a card shows whole.
 const SHOWN_LINES: usize = 200;
+/// What the list says of the changes a yes installs beside the one it asks about.
+const WITH_IT: &str = "Installing it also brings what main has and does not run here yet";
+/// What stands before the change's own lines on a card, down to where they begin. The last thing on the card that begins so
+/// is the change: each of its lines begins with a sign of its own, and what comes after it is the merge's message.
+pub const CHANGE_WHOLE: &str = "The change, whole:\n\n```diff\n";
 
 /// What a verdict's row says of the tests its change removes or changes.
 fn tests_of(row: Option<&Value>) -> Answers {
@@ -964,7 +970,7 @@ impl Run<'_> {
         let whole = diff.lines().count() <= SHOWN_LINES;
         let (first, last, yes) = self.first_words(l, (s, login), joins.as_deref())?;
         let shown = match whole {
-            true => format!("The change, whole:\n\n```diff\n{diff}\n```"),
+            true => format!("{CHANGE_WHOLE}{diff}\n```"),
             false => format!(
                 "The change is long. Read it whole with:\n\ngit --no-replace-objects -C {} diff --no-ext-diff \
                  --no-textconv {} {}",
@@ -989,6 +995,26 @@ impl Run<'_> {
             ),
             _ => format!("{first}\n\nTests it removes or changes, and why the review says each is right:{tests}"),
         };
+        // A yes that installs brings in what main has gained since the build that runs, too.
+        let brings = match joins.as_ref().map(|j| j.installs) {
+            Some(ours::Installs::Yes) => {
+                let (core, p, r) = (
+                    self.core.clone(),
+                    self.place.clone(),
+                    remote_of(&self.core.cfg),
+                );
+                let brings = blocking(move || {
+                    let main = git::main_of(&p, &r)?;
+                    Ok(core.install_brings(&p, &main, (WITH_IT, 0)))
+                });
+                brings.await?
+            }
+            _ => String::new(),
+        };
+        let first = match brings.as_str() {
+            "" => first,
+            b => format!("{first}\n\n{b}"),
+        };
         let question = format!(
             "{first}\n\nWhat is sent is exactly this, and nothing else.\n\nTitle: {}\n\n{body}\n\n---\n\nAs: {by}\nBranch: {} \
              (commit {})\n{names}\n\n{shown}{last}",
@@ -1000,7 +1026,7 @@ impl Run<'_> {
             branch: c.branch.clone(),
             head: c.head.clone(),
             item: c.item.clone(),
-            title: s.title.clone(),
+            title: s.asked(),
             opening: self.core.what_why_of(&c.branch, &c.head),
             question,
             protected: joins
@@ -1220,7 +1246,38 @@ impl Run<'_> {
         }
     }
 
+    /// The fixes that are in use already and come along with `c`, for its card.
+    fn along_with(&self, c: &Change) -> String {
+        let used = match self.core.contribute_line(Some(&c.head)) {
+            Ok(used) => used,
+            Err(e) => return format!("\n\n{}", crate::rsi::changes::unread(&e)),
+        };
+        let one = |u: &Change| {
+            let item = crate::task_graph::get(&self.core.store, &u.item);
+            let item = item
+                .ok()
+                .flatten()
+                .map(|t| crate::rsi::backlog::plain_title(&t.title));
+            Brought {
+                name: item.unwrap_or_else(|| u.title.clone()),
+                does: u.title.clone(),
+            }
+        };
+        match used.iter().map(one).collect::<Vec<_>>().as_slice() {
+            [] => String::new(),
+            all => format!(
+                "\n\n{}",
+                listed("The fixes you use already, which it keeps", all)
+            ),
+        }
+    }
+
     async fn use_card(&self, c: &Change, protected: &str) -> Card {
+        let along = self.along_with(c);
+        let title = match sending::title_of(&self.b.why, &self.b.item) == c.title {
+            true => sending::asked_of(&self.b.why, &self.b.item),
+            false => c.title.clone(),
+        };
         let asks = self.core.cfg.self_improve.install.asks();
         let helper = match (self.core.root_install_applies().await, asks) {
             (true, true) => " The administrator's helper asks once more before it installs.",
@@ -1239,9 +1296,8 @@ impl Run<'_> {
         let question = format!(
             "Use this fix in your own Theseus now?\n\nYes: Theseus is built from the shared Theseus of today with this fix \
              and the ones you use already, checked, and restarts on it.{helper} No: it is not used here, and you are not \
-             asked again.{touches}\n\n{}\n\nIts test fails without it, and {read}. To read \
+             asked again.{touches}\n\n{title}{along}\n\nIts test fails without it, and {read}. To read \
              it:\n\ngit -C {} log --reverse --patch --stat origin/main..{}",
-            c.title,
             self.place.repo.display(),
             c.head
         );
@@ -1252,7 +1308,7 @@ impl Run<'_> {
             branch: c.branch.clone(),
             head: c.head.clone(),
             item: c.item.clone(),
-            title: c.title.clone(),
+            title,
             opening: self.core.what_why_of(&c.branch, &c.head),
             question,
             protected: protected.to_string(),

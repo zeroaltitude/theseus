@@ -11,6 +11,7 @@ use super::{Book, Handed, Offered, Step};
 use crate::approval::{Answerer, Refusal, Surface};
 use crate::rpc::Core;
 use crate::rsi::backlog::BadItem;
+use crate::rsi::changes;
 use crate::rsi::join::contribute::card::{Ask, Card};
 use crate::rsi::join::contribute::ours::Installs;
 use crate::rsi::join::contribute::road::Road;
@@ -332,6 +333,22 @@ impl Core {
         self.handed_ask_held(h)
     }
 
+    /// The changes in the branch `h`, for its card: none listed where it is one.
+    fn handed_goes_in(&self, h: &Handed) -> String {
+        let read = || {
+            let repo = self.cfg.self_improve.repo.as_deref();
+            let place = self.tools.self_pr.place(repo.context("there is no clone")?);
+            let main = git::main_of(&place, &remote_of(&self.cfg))?;
+            self.changes_in(&place, &main, &h.offered.commit)
+        };
+        // Its git and its reads are for a thread that may wait.
+        match theseus_store::blocking(read) {
+            Ok(all) if all.len() < 2 => String::new(),
+            Ok(all) => format!("\n\n{}", changes::listed("What goes in with it", &all)),
+            Err(e) => format!("\n\n{}", changes::unread(&e)),
+        }
+    }
+
     fn handed_ask_held(&self, h: &Handed) -> Result<()> {
         let now = Book::read(&self.store)?
             .of(h.offered.id)
@@ -339,7 +356,7 @@ impl Core {
         if now.as_ref() != Some(&h.step) {
             return Ok(());
         }
-        let card = card(h);
+        let card = card(h, &self.handed_goes_in(h));
         let q = match self.contribute_asked(&card)? {
             Some(q) => q,
             None => self.contribute_ask(&card)?,
@@ -703,8 +720,8 @@ fn quoted(s: &str) -> String {
 /// The most changed tests a card names.
 const TESTS: usize = 12;
 
-/// The card about `h`.
-pub(super) fn card(h: &Handed) -> Card {
+/// The card about `h`, with the list of what `goes_in`.
+pub(super) fn card(h: &Handed, goes_in: &str) -> Card {
     let o = &h.offered;
     let touches = match (h.protected.trim().is_empty(), o.signed) {
         (true, _) => "It changes nothing guarded.".to_string(),
@@ -746,7 +763,7 @@ pub(super) fn card(h: &Handed) -> Card {
         Installs::No => "It is not installed by this yes.",
     };
     let question = format!(
-        "Merge a builder's finished branch into main?\n\n{}\nHanded in by {}: branch {}, commit {}.\n\nWhat it does, in \
+        "Merge a builder's finished branch into main?\n\n{}\nHanded in by {}: branch {}, commit {}.{goes_in}\n\nWhat it does, in \
          the builder's words:\n{}\n\n{touches}{words}\n\nTests, as the builder says:\n{}\n\nReview, as the builder \
          says:\n{}\n\n{tests}\n\nAfter your yes Theseus merges exactly this commit with main, runs the project's whole gate on \
          the merge, and moves main only if that is green. {then} If main has changed one of the same guarded files or tests by \

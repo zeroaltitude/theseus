@@ -19,8 +19,33 @@ use crate::runtime::reply::answer;
 /// The buttons of a confirm card: an `owner_ask`'s options, a layer-1
 /// change's Accept and Decline, a decline alone when the daemon offers no yes
 /// (a secret to keep takes a value, and no button carries one), else Approve and
-/// Decline.
+/// Decline; and, where the card hides its code, the button that shows it.
 pub(crate) fn card_buttons(req: &theseus_protocol::ConfirmRequest, q: &str) -> Buttons {
+    with_code(answer_buttons(req, q), crate::render::code::of(req), q)
+}
+
+/// `buttons`, and the one that shows what the card hides, if it hides anything.
+fn with_code(buttons: Buttons, hidden: Option<crate::render::code::Hidden>, q: &str) -> Buttons {
+    match hidden {
+        Some(h) => Buttons::Code(Box::new(buttons), q.to_string(), h.label(false)),
+        None => buttons,
+    }
+}
+
+/// The buttons of a V2 card that answer nothing, `(custom_id, label)`: Details, and the one that shows its code.
+pub(super) fn own_buttons(
+    req: &theseus_protocol::ConfirmRequest,
+    q: &str,
+) -> Vec<(String, &'static str)> {
+    let details =
+        crate::render::settings::cut_short(req).then(|| (crate::runtime::details_id(q), "Details"));
+    let code = crate::render::code::of(req)
+        .map(|h| (crate::runtime::code_press::id(q, true), h.label(false)));
+    details.into_iter().chain(code).collect()
+}
+
+/// The buttons that answer.
+fn answer_buttons(req: &theseus_protocol::ConfirmRequest, q: &str) -> Buttons {
     if theseus_protocol::work::ask::by_number(&req.tool, &req.input) {
         return Buttons::Ask(
             q.to_string(),
@@ -144,15 +169,19 @@ impl Lane {
             .collect();
         // A question the daemon offers no yes to (a secret to keep) has a Decline alone.
         let no_yes = body["settings"]["no_yes"] == true;
+        let buttons = match (no_yes, form.is_some()) {
+            (true, true) => Buttons::KeepForm(q.to_string()),
+            (true, false) => Buttons::Decline(q.to_string()),
+            (false, _) => Buttons::Card(q.to_string(), Vec::new()),
+        };
+        let folds = body["settings"]["folds"] == true;
+        let detail = body["settings"]["detail"].as_str().filter(|_| folds);
+        let hidden = detail.and_then(|d| crate::render::code::fold(d).1);
         writes.push(Write {
             key,
             channel,
             content: last,
-            buttons: match (no_yes, form.is_some()) {
-                (true, true) => Buttons::KeepForm(q.to_string()),
-                (true, false) => Buttons::Decline(q.to_string()),
-                (false, _) => Buttons::Card(q.to_string(), Vec::new()),
-            },
+            buttons: with_code(buttons, hidden, q),
             reply_to: None,
             message: None,
             mentions: vec![],
@@ -228,6 +257,11 @@ impl Lane {
             (true, _) => Buttons::Card(q.clone(), choices.clone()),
             (false, true) => Buttons::Keep,
             (false, false) => Buttons::Ask(q.clone(), choices.clone()),
+        };
+        // The post has no preview in it: what its card would hide is the question's own.
+        let buttons = match card && body["code"] == true {
+            true => Buttons::Code(Box::new(buttons), q.clone(), crate::render::code::SHOW),
+            false => buttons,
         };
         let key = format!("confirm:{q}");
         if card {
