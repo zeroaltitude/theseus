@@ -3,7 +3,7 @@
 //! `theseusd job-wrapper`, stops its whole tree at a cancel and at its
 //! deadline, a `setsid` descendant included, and says how it knows. A wrapper
 //! from before 18a is stopped by its process group, as before, and one that
-//! never answers is killed with its group, the cancel uncertain. A SIGTERM
+//! never answers outlives the kill of its group, the cancel uncertain. A SIGTERM
 //! any of the wrapper's threads takes wakes its wait at once (7.1). Each case
 //! ends with a scan of `/proc` for its own marker, so a process the stop
 //! missed fails it.
@@ -42,7 +42,7 @@ const CASES: &[Case] = &[
         run: older_wrapper_by_group,
     },
     Case {
-        name: "a_wrapper_that_never_answers_is_killed_with_its_group_and_uncertain",
+        name: "a_wrapper_that_never_answers_loses_its_group_and_stays_and_is_uncertain",
         run: deaf_wrapper_uncertain,
     },
     Case {
@@ -449,16 +449,22 @@ fn older_wrapper_by_group() -> Result<(), String> {
 }
 
 /// A wrapper that catches SIGTERM and never answers: past the grace and the
-/// answer's wait, its group is killed, and the cancel is uncertain, with why.
+/// answer's wait, the rest of its group is killed, and the cancel is uncertain,
+/// with why. The wrapper is not killed while something of its job, in a session
+/// of its own, runs on: its exit is what says that nothing does.
 fn deaf_wrapper_uncertain() -> Result<(), String> {
     let (rig, marker) = (Rig::new(), &marker_of(4));
     let wrapper = rig.start(
         "act_deaf",
-        &format!("echo $$ > main.pid; exec sleep {marker}"),
+        &format!(
+            "setsid sleep {marker} > /dev/null 2>&1 < /dev/null & echo $! > own-session.pid; \
+             echo $$ > main.pid; exec sleep {marker}"
+        ),
         60_000,
         Some("deaf"),
     );
-    rig.sleeper("main.pid")?;
+    let main = rig.sleeper("main.pid")?;
+    let own_session = rig.sleeper("own-session.pid")?;
     wait_for("the handler", || {
         job::catches_sigterm(wrapper).then_some(())
     })?;
@@ -476,10 +482,22 @@ fn deaf_wrapper_uncertain() -> Result<(), String> {
     // starved process one SIGKILL away from gone. Wait for it, at most 500 ms
     // (job's KILL_WAIT), and then scan as before.
     let stop = Instant::now();
-    while !with_marker(marker).is_empty() && stop.elapsed() < Duration::from_millis(500) {
+    let runs = |pid: u32| with_marker(marker).contains(&pid);
+    while runs(main) && stop.elapsed() < Duration::from_millis(500) {
         std::thread::sleep(Duration::from_millis(5));
     }
+    let left = (runs(main), runs(own_session));
+    let stays = job::wrapper_alive(wrapper, "act_deaf");
+    // What is left ends, and the wrapper with it.
+    unsafe { libc::kill(own_session as i32, libc::SIGKILL) };
+    let status = reaped(wrapper)?;
     none_left(marker)?;
+    check(left == (false, true), || {
+        format!("the group's own ended, the other session's did not: {left:?}")
+    })?;
+    check(stays, || {
+        format!("the wrapper was ended over what its job left: {status}")
+    })?;
     check(!v.verified(), || format!("uncertain: {v:?}"))?;
     check(
         v.why
@@ -488,10 +506,8 @@ fn deaf_wrapper_uncertain() -> Result<(), String> {
         || format!("why: {v:?}"),
     )?;
     check(took >= grace + job::ANSWER_WAIT, || format!("{took:?}"))?;
-    let status = reaped(wrapper)?;
-    check(status.signal() == Some(libc::SIGKILL), || {
-        format!("killed with its group: {status}")
-    })
+    check(v.survivors == Some(0), || format!("of its group: {v:?}"))?;
+    check(status.success(), || format!("it left by itself: {status}"))
 }
 
 /// A SIGTERM that is not a cancel (the job's own `kill $PPID`, a hand

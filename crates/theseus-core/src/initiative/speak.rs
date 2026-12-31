@@ -198,12 +198,14 @@ impl Core {
                 break;
             };
             let today = self.initiative_spent_today().saturating_add(spent);
-            if today.saturating_add(need) > line {
+            let after = today.saturating_add(need);
+            let stop = self.runner.day_stop(line);
+            if after > stop {
                 self.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {
                         rule: crate::rule_notice::Rule::D6,
-                        limit_usd: self.cfg.initiative.day_usd,
+                        limit_usd: micros_to_usd(stop),
                         spent_usd: micros_to_usd(today),
                         next_usd: micros_to_usd(need),
                         scope: &crate::rule_notice::today(),
@@ -215,6 +217,15 @@ impl Core {
             let Ok(hold) = self.runner.day_hold(need, "initiative") else {
                 break;
             };
+            // Only of a call that is made: one the day's ceiling refuses goes nowhere.
+            self.outbox.notify_over(crate::rule_notice::Over {
+                what: "Today's writing of Theseus's own notes",
+                scope: &crate::rule_notice::today(),
+                key: "[initiative] day_usd",
+                line,
+                spent: after,
+                stop,
+            });
             let started_ms = theseus_protocol::now_unix_ms();
             let mut quiet = |_: crate::provider::Delta<'_>| {};
             let answered = provider.stream_message(&request, &mut quiet).await;

@@ -34,6 +34,8 @@ pub(crate) struct Model {
     pub(crate) delay_ms: AtomicU64,
     call: Mutex<Option<Value>>,
     pub(crate) text: Mutex<String>,
+    /// What each answer is billed at; none: the stand-in's own.
+    usage: Mutex<Option<theseus_protocol::Usage>>,
 }
 
 fn answers_a_call(req: &ProviderRequest) -> bool {
@@ -66,6 +68,13 @@ impl Provider for Model {
                     }
                     Scripted::text(&self.text.lock().unwrap().clone())
                 }
+            };
+            let answer = match self.usage.lock().unwrap().clone() {
+                Some(usage) => Scripted::Billed {
+                    usage,
+                    then: Box::new(answer),
+                },
+                None => answer,
             };
             FakeProvider::scripted(vec![answer])
                 .stream_message(req, on_delta)
@@ -106,6 +115,7 @@ fn rig_with(tune: impl FnOnce(&mut Config)) -> Rig {
         delay_ms: AtomicU64::new(0),
         call: Mutex::default(),
         text: Mutex::new("Tide at 06:12.".into()),
+        usage: Mutex::default(),
     });
     let core = Core::build(crate::rpc::Parts::for_tests(cfg, model.clone(), store)).unwrap();
     core.bind_places(vec![crate::places::BoundPlace {
@@ -369,6 +379,7 @@ fn routine_and_due(
         manual: false,
         now_ms: now,
         limit_micros: spec.month_micros,
+        stop_micros: spec.month_micros,
         spent_micros: 0,
         available_micros: spec.month_micros,
         available_after_reset_micros: spec.month_micros,
@@ -502,6 +513,58 @@ fn rule_posts(r: &Rig) -> Vec<String> {
         .collect()
 }
 
+/// Past the month's own money a run goes on, and the owner is told at the month and at each multiple of it, once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_run_past_its_month_goes_on_and_he_is_told() {
+    let r = rig();
+    made(&r.core, json!({"month_usd": 1.0, "budget_usd": 0.5})).await;
+    let now = r.core.kernel.now_ms();
+    let this_month = theseus_kernel::cron::month_key(&r.core.kernel.config().zone, now);
+    let (spec, mut due) = routine_and_due(&r, &this_month);
+    due.stop_micros = 5 * spec.month_micros;
+    let mut told = Vec::new();
+    for spent in [0, 500_000, 1_000_000, 1_500_000, 4_500_000] {
+        due.spent_micros = spent;
+        due.available_micros = due.stop_micros - spent;
+        for _ in 0..2 {
+            let (p, _) = plan(&env(&r), &spec, &due).unwrap();
+            assert!(matches!(p, RoutinePlan::Run(_)), "{spent}");
+        }
+        told.push(rule_posts(&r).len());
+    }
+    assert_eq!(told, [0, 1, 1, 2, 3], "{:#?}", rule_posts(&r));
+    (due.spent_micros, due.available_micros) = (4_600_000, 400_000);
+    let (p, _) = plan(&env(&r), &spec, &due).unwrap();
+    assert!(matches!(p, RoutinePlan::Skip { why: "budget", .. }));
+}
+
+/// A run that spends past its carve takes the month past its own money: he is told as it does, not when the next run is due.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_month_passed_while_a_run_goes_is_told_then() {
+    let r = rig();
+    let made = made(&r.core, json!({"month_usd": 1.0, "budget_usd": 0.5})).await;
+    *r.model.usage.lock().unwrap() = Some(theseus_protocol::Usage {
+        input_tokens: 1_000,
+        output_tokens: 150_000,
+        ..Default::default()
+    });
+    let id = made["id"].as_str().unwrap();
+    rpc(&r.core, "routine.run_now", json!({ "id": id }))
+        .await
+        .unwrap();
+    until("the run's report", 30, || reports(&r.core).len() == 1).await;
+    let listed = rpc(&r.core, "routine.list", json!({})).await.unwrap();
+    let spent = listed["routines"][0]["month_spent_usd"].as_f64().unwrap();
+    assert!((1.0..2.0).contains(&spent), "${spent}");
+    let told = rule_posts(&r);
+    assert_eq!(told.len(), 1, "{told:#?}");
+    assert!(
+        told[0].contains("Tide check's month has reached its $1"),
+        "{}",
+        told[0]
+    );
+}
+
 /// Rule D14 (theseus-3i6d1): a spent month tells the owner which rule skipped the run, once: where it reports to his own
 /// messages it says it there itself (issue 163).
 #[tokio::test(flavor = "multi_thread")]
@@ -610,8 +673,9 @@ async fn a_routine_the_model_sets_up_waits_on_one_card_and_is_listed_in_its_comm
         card.reason
     );
     assert!(
-        card.reason
-            .contains("up to $0.50 a run, $10 a month · posts to your DM"),
+        card.reason.contains(
+            "told past $0.50 a run or $10 a month, and it stops at $5 and $100 · posts to your DM"
+        ),
         "{}",
         card.reason
     );
@@ -1009,15 +1073,56 @@ fn the_example_config_documents_both_routine_ceilings_with_their_defaults() {
 /// The words a spent month says: whose figure it is, not "the" limit (theseus-tclcj).
 #[test]
 fn a_spent_month_says_the_figure_is_the_routines_own() {
-    let text = crate::routine::month_spent_text("Digest", 1.0, 0.2, 0.5, "ab12");
+    let text = crate::routine::month_spent_text("Digest", (1.0, 1.0), 0.2, 0.5, "ab12");
     assert!(
         text.contains("$0.20 of its own $1.00 a month is left, and a run may cost up to $0.50"),
         "{text}"
     );
     assert!(!text.contains("this month's $1.00 is spent"), "{text}");
+    let text = crate::routine::month_spent_text("Digest", (1.0, 10.0), 0.2, 0.5, "ab12");
+    assert!(
+        text.contains("$0.20 of the $10.00 where its own $1.00 a month stops is left"),
+        "{text}"
+    );
     let rule = crate::rule_notice::Rule::D14.spec();
     assert!(!rule.key.contains("default_"), "{}", rule.key);
     assert!(rule.key.contains("routine update"), "{}", rule.key);
+}
+
+/// The card's yes allows what the kernel then holds the routine to: the multiple of its figures where they only tell, the
+/// figures where they stop, and no stop at all with the multiple 0.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_creation_card_says_where_the_spending_stops() {
+    use crate::config::SpendLimitMode::{Ask, Notify};
+    for (mode, multiple, says) in [
+        (
+            Notify,
+            5,
+            "you are told past $0.50 a run or $10 a month, and it stops at $2.50 and $50 ·",
+        ),
+        (
+            Notify,
+            0,
+            "you are told past $0.50 a run or $10 a month, and neither stops it ·",
+        ),
+        (Ask, 5, "up to $0.50 a run, $10 a month ·"),
+    ] {
+        let r = rig_with(|c| {
+            c.kernel.spend_limit_mode = mode;
+            c.kernel.spend_limit_hard_multiple = multiple;
+        });
+        let s = crate::tests_task_graph::session(&r.core);
+        *r.model.call.lock().unwrap() = Some(json!({
+            "title": "Morning digest", "schedule": "weekdays 08:00", "brief": BRIEF,
+        }));
+        let _ = crate::tests_task_graph::turn(&r.core, &s, "set up a morning digest for me").await;
+        let asked = r.core.confirm_list().unwrap();
+        assert!(
+            asked[0].reason.contains(says),
+            "{mode:?} {multiple}: {}",
+            asked[0].reason
+        );
+    }
 }
 
 /// The creation card says the dollars are the routine's own, once, in both
@@ -1025,7 +1130,11 @@ fn a_spent_month_says_the_figure_is_the_routines_own() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_card_spells_the_budget_once() {
     let r = rig();
-    let words = crate::routine::budget_words(0.5, 10.0);
+    let words = crate::routine::budget_words(crate::routine::Money {
+        run_usd: 0.5,
+        month_usd: 10.0,
+        times: 10,
+    });
     assert!(words.contains("not a system cap"), "{words}");
     let new = crate::routine::NewRoutine {
         title: "Tide check".into(),
@@ -1035,7 +1144,7 @@ async fn the_card_spells_the_budget_once() {
     };
     let cfg = crate::config::RoutinesConfig::default();
     let prepared = crate::routine::prepare(&r.core.kernel, &cfg, &new, "owner", None).unwrap();
-    let card = prepared.card(&r.core.kernel.config().zone);
+    let card = prepared.card(&r.core.kernel.config().zone, 10);
     assert_eq!(card.matches(&words).count(), 1, "{card}");
     assert_eq!(card.matches("a run").count(), 1, "{card}");
 }

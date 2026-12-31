@@ -634,7 +634,10 @@ fn a_deleted_packs_name_points_at_the_pack_file_and_its_file_still_loads() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_replay_past_its_limit_is_refused_with_the_numbers() {
     let jev = scripted_fake();
-    let r = rig(texts(0), &jev, |c| c.judge.replay_limit_usd = 0.000_01);
+    let r = rig(texts(0), &jev, |c| {
+        c.judge.replay_limit_usd = 0.000_01;
+        c.kernel.spend_limit_hard_multiple = 1;
+    });
     let c = &r.core;
     let report = seeded(c);
     let e = c
@@ -644,7 +647,9 @@ async fn a_replay_past_its_limit_is_refused_with_the_numbers() {
         .to_string();
     assert!(
         e.contains("over 4 judgments would reserve $")
-            && e.contains("past [judge] replay_limit_usd ($0.00001); nothing was sent"),
+            && e.contains(
+                "past where [judge] replay_limit_usd stops it ($0.00001); nothing was sent"
+            ),
         "{e}"
     );
     assert!(jev.seen().is_empty());
@@ -1086,4 +1091,37 @@ async fn the_archived_security_v1_is_the_text_its_judgments_recorded() {
         e.contains("security.v1 is already recorded under another text"),
         "{e}"
     );
+}
+
+/// Between its line and its stop a replay is made, and the owner is told once that it passed the line; past the stop it
+/// is refused, and he is told that.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_replay_past_its_line_goes_on_and_he_is_told() {
+    let jev = scripted_fake();
+    let probe = rig(texts(0), &jev, |_| {});
+    let report = seeded(&probe.core);
+    let whole = (probe.core.judge_replay(params(&report), "cli").await).unwrap();
+    for (times, over) in [(10, 2.5), (2, 2.5), (0, 2.5)] {
+        let r = rig(texts(0), &jev, |c| {
+            c.judge.replay_limit_usd = whole.estimate_usd / over;
+            c.kernel.spend_limit_hard_multiple = times;
+        });
+        let c = &r.core;
+        let report = seeded(c);
+        let ran = c.judge_replay(params(&report), "cli").await;
+        let told: Vec<String> = crate::tests_day_ceiling::posts(c, "spend_ceiling")
+            .iter()
+            .map(|b| b["text"].as_str().unwrap().to_string())
+            .filter(|t| t.contains("[judge] replay_limit_usd"))
+            .collect();
+        assert_eq!(told.len(), 1, "{times}: {told:#?}");
+        match times {
+            2 => assert!(ran.is_err() && told[0].contains("rule D11"), "{told:?}"),
+            _ => {
+                let ran = ran.unwrap();
+                assert_eq!(ran.called, whole.called, "{ran:?}");
+                assert!(told[0].contains("1 to 2 times"), "{}", told[0]);
+            }
+        }
+    }
 }

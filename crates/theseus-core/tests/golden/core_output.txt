@@ -1027,7 +1027,7 @@ narrate session session=ses_#103 turn=turn_#110 The turn ends the execution's wa
 
 -- the parent's turn reads the report
 result: # loops, # tool calls, stop no_tool_calls, awaiting -, output "It counted to three."
-frame: ledger · ledger · ledger · execution exe_#2 · node msg_#115 · edge derived_from|msg_#115|msg_#113 · meta wake.target.ses_#1 · ledger
+frame: ledger · ledger · ledger · execution exe_#2 · node msg_#115 · edge derived_from|msg_#115|msg_#113 · meta cause.msg_#115 · meta wake.target.ses_#1 · ledger
   ledger {"at_unix_ms":#,"kind":"turn.started","session_id":"ses_#1","turn_id":"turn_#116","data":{"author":"test","continuation":false,"execution_id":"exe_#2","input_chars":#,"kernel_turn":#,"model":"claude-sonnet-#-#","profile":"sonnet","provider":"anthropic"},"chain":"#.<sha#>"}
   ledger scope=ses_#1 {"at_unix_ms":#,"kind":"execution.queued","session_id":"ses_#1","data":{"execution_id":"exe_#2","why":"input"},"chain":"#.<sha#>"}
   ledger scope=ses_#1 {"at_unix_ms":#,"kind":"execution.running","session_id":"ses_#1","data":{"execution_id":"exe_#2","queued_results":#,"resumed":false,"turn":#},"chain":"#.<sha#>"}
@@ -1115,7 +1115,7 @@ frame: ledger · node tcl_#129 · ledger · ledger · action act_#130 · executi
   ledger {"at_unix_ms":#,"kind":"tool.notified","session_id":"ses_#122","turn_id":"turn_#125","data":{"correlation_id":"act_#130","granted":null,"input":{"after":"#s","note":"check the build"},"kind":"notify","rule":"wake.at — notify (enforcement = notify)","session_id":"ses_#122","setting":"enforcement = notify","summary":"wake in #s: check the build","tool":"wake.at","tool_use_id":"k#","turn_id":"turn_#125"},"chain":"#.<sha#>"}
   ledger scope=ses_#122 {"at_unix_ms":#,"kind":"action.authorized","session_id":"ses_#122","data":{"confirmed":false,"correlation_id":"act_#130"},"chain":"#.<sha#>"}
   ledger scope=ses_#122 {"at_unix_ms":#,"kind":"action.dispatched","session_id":"ses_#122","data":{"correlation_id":"act_#130","deadline_at_ms":#,"execution_id":"exe_#123","external_op_id":null,"tool":"wake.at"},"chain":"#.<sha#>"}
-frame: execution exe_#123 · ledger
+frame: execution exe_#123 · ledger · meta cause.wak_#130
   ledger scope=ses_#122 {"at_unix_ms":#,"kind":"wake.set","session_id":"ses_#122","data":{"by":"act_#130","due_at_ms":#,"execution_id":"exe_#123","in_ms":#,"note":"check the build","pending":#,"wake_id":"wak_#130"},"chain":"#.<sha#>"}
 frame: completion act_#130 · action act_#130 · execution exe_#123 · ledger · node trs_#131
   ledger scope=ses_#122 {"at_unix_ms":#,"kind":"action.succeeded","session_id":"ses_#122","data":{"correlation_id":"act_#130","cost_usd":null,"duration_ms":#,"execution_id":"exe_#123","execution_state":"running","outcome":"succeeded","producer":"harness:wake.at"},"chain":"#.<sha#>"}
@@ -1208,7 +1208,7 @@ frame: execution exe_#123 · ledger
   ledger scope=ses_#122 {"at_unix_ms":#,"kind":"execution.queued","session_id":"ses_#122","data":{"execution_id":"exe_#123","wakes":["wak_#130"],"why":"wake"},"chain":"#.<sha#>"}
 frame: execution exe_#123 · ledger
   ledger scope=ses_#122 {"at_unix_ms":#,"kind":"execution.running","session_id":"ses_#122","data":{"execution_id":"exe_#123","queued_results":#,"resumed":true,"turn":#},"chain":"#.<sha#>"}
-frame: ledger · execution exe_#123 · node msg_#135 · meta wake.target.ses_#122 · ledger
+frame: ledger · execution exe_#123 · node msg_#135 · meta cause.msg_#135 · meta wake.target.ses_#122 · ledger
   ledger {"at_unix_ms":#,"kind":"turn.started","session_id":"ses_#122","turn_id":"turn_#136","data":{"author":"harness","continuation":true,"execution_id":"exe_#123","input_chars":null,"kernel_turn":#,"model":"claude-sonnet-#-#","profile":"sonnet","provider":"anthropic"},"chain":"#.<sha#>"}
   ledger scope=ses_#122 {"at_unix_ms":#,"kind":"wake.fired","session_id":"ses_#122","data":{"due_at_ms":#,"execution_id":"exe_#123","late_ms":#,"set_at_ms":#,"turn":#,"wake_id":"wak_#130","while_down":false},"chain":"#.<sha#>"}
 frame: meta exchange.turn_#136 · meta touch.place:discord:dm:##turn_#136 · meta view.cmp_#137 · meta view_turn.turn_#136#cmp_#137 · meta view_tally.cmp_#137 · compilation cmp_#137 · ledger · ledger · ledger · ledger · action act_#138 · execution exe_#123 · ledger

@@ -230,6 +230,44 @@ fn a_session_narrows_the_watch_to_its_root() {
     );
 }
 
+/// A change that comes while the first board is drawn is told: the board reads the drawers he keeps open, and what the
+/// daemon sends before that answer was dropped.
+#[test]
+fn a_change_that_comes_while_the_board_is_drawn_is_told() {
+    let started = view(json!({
+        "id": "exe_buoy", "session_id": "ses_buoy5a877c", "title": "Buoy survey",
+        "position": 11
+    }));
+    let dir = tempfile::tempdir().unwrap();
+    let sock = dir.path().join("sock");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let daemon = std::thread::spawn(move || {
+        let (s, _) = listener.accept().unwrap();
+        let mut reader = BufReader::new(&s);
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            let req: Value = serde_json::from_str(&line).unwrap();
+            line.clear();
+            let first = req["method"] == "work.watch";
+            let result = if first { snapshot() } else { json!({}) };
+            // The change comes between the drawer's question and its answer, and nothing after it.
+            if !first {
+                let n = changed(vec![started.clone()], 11);
+                (&s).write_all(format!("{n}\n").as_bytes()).unwrap();
+            }
+            let answer = json!({"jsonrpc": "2.0", "id": req["id"], "result": result});
+            (&s).write_all(format!("{answer}\n").as_bytes()).unwrap();
+            if !first {
+                return;
+            }
+        }
+    });
+    let out = theseus(&sock, &["tasks", "--watch"]).output().unwrap();
+    daemon.join().unwrap();
+    let out = String::from_utf8_lossy(&out.stdout);
+    assert!(out.contains("◐ started: Buoy survey (5a877c)"), "{out}");
+}
+
 /// `--watch` is a screen a person looks at, and says each task event: a new
 /// task started, a question asked, a report, a failure.
 #[test]

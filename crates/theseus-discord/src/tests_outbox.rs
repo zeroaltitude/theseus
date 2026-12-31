@@ -1194,6 +1194,47 @@ async fn an_operators_notice_falls_back_only_to_a_place_this_daemon_binds() {
     .await;
 }
 
+/// A post for the owner's DM alone (a key made ready from the vault): with no DM that takes
+/// approvals it is refused, and its session's own channel, which this daemon binds and others read,
+/// does not get it, where another notice of the same session does.
+#[tokio::test]
+async fn a_notice_for_the_dm_alone_never_falls_back_to_a_channel() {
+    let d = tempfile::tempdir().unwrap();
+    let fake = FakeDiscord::start();
+    let core = core_at(d.path(), &fake, vec![], |c| c.discord.live_board = false);
+    let path = d.path().join("bindings.toml");
+    let bindings = format!(
+        "guild_id = \"{GUILD}\"\n[[channel]]\nid = \"{CHANNEL}\"\nname = \"harbor\"\n\
+         users = [\"{USER}\"]\nmention_only = false\n"
+    );
+    std::fs::write(&path, bindings).unwrap();
+    open_at_bind(&core);
+    tokio::spawn(crate::run(core.clone(), core.cfg.discord.clone(), path));
+    let f = fake.clone();
+    until("the channel's bind notice", 10, move || {
+        f.messages(CHANNEL).len() == 1
+    })
+    .await;
+    let place = format!("channel:{CHANNEL}");
+    let bound = core.outbox.place_session(&place).unwrap().unwrap();
+    let notice = |body| core.outbox.to_operator(Some(&bound), body).unwrap();
+    notice(
+        serde_json::json!({"kind": "notice", "text": "a key was made ready",
+        theseus_core::outbox::DM_ALONE_KEY: true}),
+    );
+    notice(serde_json::json!({"kind": "notice", "text": "another notice"}));
+    let f = fake.clone();
+    until("the other notice", 10, move || {
+        f.messages(CHANNEL).len() == 2
+    })
+    .await;
+    assert_eq!(core.outbox.status("discord").failed, 1);
+    let why = refused_rows(&core)[0]["detail"]["error"].to_string();
+    assert!(why.contains("goes nowhere else"), "{why}");
+    let said = fake.messages(CHANNEL);
+    assert!(said.iter().all(|m| !m.content.contains("made ready")));
+}
+
 /// A hands group's one line (step 40 part 2): each `hands` post of a group
 /// is under its group's key, so its later states edit the one message,
 /// never a line per hand; another group gets a message of its own.

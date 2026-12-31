@@ -1378,6 +1378,8 @@ impl crate::toolrun::JobLauncher for CountingLauncher {
 /// spawn.
 struct HeldLaunch {
     held: Arc<Held>,
+    /// Whether what it starts sits out a stop's grace.
+    deaf: bool,
     started: std::sync::Mutex<Vec<crate::peer::Standin>>,
 }
 
@@ -1390,6 +1392,11 @@ impl crate::toolrun::JobLauncher for HeldLaunch {
     ) -> anyhow::Result<u32> {
         self.held.hold();
         let s = crate::peer::Standin::start(&args.correlation_id);
+        if self.deaf {
+            // Stopped, its processes take a SIGTERM only once they go on.
+            // SAFETY: a signal to the stand-in's own group.
+            unsafe { libc::kill(-(s.wrapper as i32), libc::SIGSTOP) };
+        }
         spool.write_pid(&args.correlation_id, s.wrapper)?;
         let pid = s.wrapper;
         self.started.lock().unwrap().push(s);
@@ -1522,6 +1529,7 @@ async fn a_stop_during_a_jobs_launch_stops_it_once_its_pid_is_written() {
     let (held, mut there, go) = Held::new();
     let launcher = Arc::new(HeldLaunch {
         held,
+        deaf: false,
         started: Default::default(),
     });
     let l = launcher.clone();
@@ -1596,6 +1604,67 @@ async fn a_stop_during_a_jobs_launch_stops_it_once_its_pid_is_written() {
         "{text}"
     );
     assert!(!text.contains("killed"), "{text}");
+}
+
+/// A message that waits while such a launch goes on does not take the job's stop with it: the wait that gives way to a
+/// message held the stop too, so the stop was dropped before its verdict and the call answered as one that was not
+/// started, though its process had been.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_does_not_cut_short_the_stop_of_a_job_told_at_its_launch() {
+    let (held, mut there, go) = Held::new();
+    let launcher = Arc::new(HeldLaunch {
+        held,
+        deaf: true,
+        started: Default::default(),
+    });
+    let l = launcher.clone();
+    let r = rig_parts(
+        vec![
+            Scripted::tools("", &[("t1", "proc_run", json!({"argv": ["sleep", "60"]}))]),
+            Scripted::text("Done."),
+            Scripted::text("Done."),
+        ],
+        |cfg| {
+            cfg.policy.tools.insert("proc.run".into(), Posture::Open);
+        },
+        |p| p.launcher = l,
+    );
+    let core = r.core.clone();
+    let first = tokio::spawn(async move { turn(&core, None, "sleep a minute").await });
+    there.recv().await.unwrap();
+    let job = the_job(&r.core);
+    r.core
+        .stop_execution(&job.execution_id, "test")
+        .await
+        .unwrap();
+    let (core, sid) = (r.core.clone(), job.session_id.clone());
+    let second = tokio::spawn(async move { turn(&core, Some(&sid), "and now?").await });
+    let steer = r.core.tools.job_waits.steers.watch(&job.session_id);
+    let t0 = std::time::Instant::now();
+    while !steer.pending() {
+        assert!(
+            t0.elapsed() < Duration::from_secs(20),
+            "the message waits for the turn"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Past what a launch may keep a message waiting.
+    tokio::time::sleep(crate::toolrun::behind::GIVE_WAY).await;
+    go.send(()).unwrap();
+    for t in [first, second] {
+        tokio::time::timeout(Duration::from_secs(30), t)
+            .await
+            .expect("the turn ended")
+            .unwrap();
+    }
+    let rows = ledgered(&r, "job.stopped_at_launch");
+    assert_eq!(rows.len(), 1, "the stop went to its end: {rows:?}");
+    assert_eq!(rows[0]["gone"], true);
+    let said = results(&r.core, &job.session_id);
+    assert!(
+        said.iter().all(|(_, t)| !t.contains("Not started")),
+        "{said:?}"
+    );
 }
 
 // ---------------------------------------------------------------- a job's raw output at its edges (theseus-667d, theseus-z3de)

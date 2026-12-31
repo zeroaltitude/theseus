@@ -357,11 +357,12 @@ async fn write(conn: &mut Conn, json: bool, cmd: RoutineCmd) -> Result<()> {
 }
 
 /// `routine a41d04 (Morning digest) made: ...`: what `routine add` prints. The
-/// two figures are the routine's own budget, as the card says, not a system cap.
+/// two figures are the routine's own budget, not a system cap; where the spending
+/// stops is the daemon's setting (`[kernel] spend_limit_hard_multiple`).
 pub fn made_line(i: &RoutineInfo) -> String {
     format!(
         "routine {} ({}) made: {}, next {}{}; its own budget, not a system cap: \
-         up to {} a run, {} a month; `theseus routine runs {}`",
+         {} a run, {} a month; `theseus routine runs {}`",
         i.short,
         i.title,
         i.series,
@@ -513,7 +514,7 @@ mod tests {
     fn a_made_routine_says_whose_budget_the_figures_are() {
         let l = made_line(&info());
         assert!(
-            l.contains("its own budget, not a system cap: up to $0.50 a run, $10.00 a month"),
+            l.contains("its own budget, not a system cap: $0.50 a run, $10.00 a month"),
             "{l}"
         );
         assert!(!l.contains("a run and"), "{l}");

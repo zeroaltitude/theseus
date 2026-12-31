@@ -475,15 +475,42 @@ fn dollars(usd: f64) -> String {
     }
 }
 
+/// A routine's own figures, and how many times each a run and a month stop at.
+#[derive(Debug, Clone, Copy)]
+pub struct Money {
+    pub run_usd: f64,
+    pub month_usd: f64,
+    /// 1: at the figures themselves; 0: never ([`stop_times`]).
+    pub times: u64,
+}
+
+/// How many times its own figures a routine may spend: the hard multiple under
+/// a limit that notifies, else once.
+pub fn stop_times(c: &theseus_kernel::KernelConfig) -> u64 {
+    match c.spend_limit_notify {
+        true => c.spend_hard_multiple,
+        false => 1,
+    }
+}
+
 /// The routine's own budget as a card spells it: figures the routine carries
 /// (the model's, else the defaults), bounded only by `[routines] max_run_usd`
-/// and `max_month_usd`, so never read as a system cap.
-pub(crate) fn budget_words(run_usd: f64, month_usd: f64) -> String {
-    format!(
-        "its own budget, not a system cap: up to {} a run, {} a month",
-        dollars(run_usd),
-        dollars(month_usd)
-    )
+/// and `max_month_usd`, so never read as a system cap. Where they only tell,
+/// the card says so, and where the spending stops: that is what a yes allows.
+pub(crate) fn budget_words(m: Money) -> String {
+    let own = "its own budget, not a system cap:";
+    let (run, month) = (dollars(m.run_usd), dollars(m.month_usd));
+    match m.times {
+        1 => format!("{own} up to {run} a run, {month} a month"),
+        0 => {
+            format!("{own} you are told past {run} a run or {month} a month, and neither stops it")
+        }
+        n => format!(
+            "{own} you are told past {run} a run or {month} a month, and it stops at {} and {}",
+            dollars(m.run_usd * n as f64),
+            dollars(m.month_usd * n as f64)
+        ),
+    }
 }
 
 impl Prepared {
@@ -492,8 +519,7 @@ impl Prepared {
         n: &NewRoutine,
         repeat: &theseus_kernel::Repeat,
         next: &[u64],
-        run_usd: f64,
-        month_usd: f64,
+        money: Money,
         zone: &TimeZone,
         bounds: &Bounds,
     ) -> String {
@@ -506,7 +532,7 @@ impl Prepared {
                 start_ms: bounds.start_ms,
                 next,
                 stop: bounds.stop.as_ref(),
-                usd: (run_usd, month_usd),
+                money,
                 delivery: &deliver_words(to, speak),
                 trust: &trust_words(&n.grant),
             },
@@ -515,9 +541,9 @@ impl Prepared {
     }
 
     /// `Create routine "Morning digest": weekdays at 08:00 (next: Fri 08:00,
-    /// Mon 08:00, Tue 08:00) · its own budget, not a system cap: up to $0.50 a run, $10 a month ·
-    /// posts to your DM`
-    pub fn card(&self, zone: &TimeZone) -> String {
+    /// Mon 08:00, Tue 08:00) · its own budget, not a system cap: you are told past $0.50 a run or
+    /// $10 a month, and it stops at $2.50 and $50 · posts to your DM`
+    pub fn card(&self, zone: &TimeZone, times: u64) -> String {
         let s = &self.spec;
         card_text(
             &CardParts {
@@ -526,7 +552,11 @@ impl Prepared {
                 start_ms: s.start_ms,
                 next: &self.next,
                 stop: s.stop.as_ref(),
-                usd: (micros_to_usd(s.run_micros), micros_to_usd(s.month_micros)),
+                money: Money {
+                    run_usd: micros_to_usd(s.run_micros),
+                    month_usd: micros_to_usd(s.month_micros),
+                    times,
+                },
                 delivery: &deliver_words(&s.deliver_to, s.speak),
                 trust: &trust_words(&self.grant),
             },
@@ -544,7 +574,7 @@ struct CardParts<'a> {
     start_ms: Option<u64>,
     next: &'a [u64],
     stop: Option<&'a RoutineStop>,
-    usd: (f64, f64),
+    money: Money,
     delivery: &'a str,
     trust: &'a str,
 }
@@ -559,7 +589,7 @@ fn card_text(c: &CardParts<'_>, zone: &TimeZone) -> String {
             .map_or(String::new(), |m| format!(" from {}", when(zone, m))),
         next.join(", "),
         stop_words(c.stop),
-        budget_words(c.usd.0, c.usd.1),
+        budget_words(c.money),
         c.delivery,
         c.trust,
     )
@@ -1101,20 +1131,22 @@ fn held_back(
         }
         return skipped("overlap", None, spec.clone()).map(Some);
     }
-    // The month's money: a run is carved whole from what the month has left.
+    // The month's money: a run is carved whole from what is left before the month stops.
     let want = wanted(spec, due);
     let avail = match reset {
         true => due.available_after_reset_micros,
         false => due.available_micros,
     };
     if avail >= want {
+        month_over(env, spec, due, avail - want);
         return Ok(None);
     }
     if due.manual {
         bail!(
-            "{}'s month has ${:.2} left and a run is carved at ${:.2}: raise the month with \
+            "{}'s month stops at ${:.2}, with ${:.2} left, and a run is carved at ${:.2}: raise the month with \
              `routine update`",
             spec.title,
+            micros_to_usd(due.stop_micros),
             micros_to_usd(avail),
             micros_to_usd(want)
         );
@@ -1123,7 +1155,7 @@ fn held_back(
     let tell = !std::mem::replace(&mut next.month_told, true);
     // The owner hears of a skipped run with the rule and the figure
     // (theseus-3i6d1), D14; the figure is what the month holds spent plus this run's carve.
-    let month_usd = micros_to_usd(spec.month_micros);
+    let stop_usd = micros_to_usd(due.stop_micros);
     // Said once (issue 163): a routine that reports to his direct messages says it there itself, below.
     let at_home = (env.target.as_deref()).is_some_and(|t| t.starts_with("discord:dm:"));
     let rule_tells = |n: crate::rule_notice::Notice<'_>| {
@@ -1133,8 +1165,8 @@ fn held_back(
     };
     rule_tells(crate::rule_notice::Notice {
         rule: crate::rule_notice::Rule::D14,
-        limit_usd: month_usd,
-        spent_usd: month_usd - micros_to_usd(avail),
+        limit_usd: stop_usd,
+        spent_usd: stop_usd - micros_to_usd(avail),
         next_usd: micros_to_usd(want),
         scope: &format!("{}:{}", spec.session_id, spec.month),
         name: &spec.title,
@@ -1146,7 +1178,7 @@ fn held_back(
         execution_id: spec.execution_id.clone(),
         target,
         body: json!({"kind": "notice", "text": month_spent_text(
-            &spec.title, micros_to_usd(spec.month_micros), micros_to_usd(avail), micros_to_usd(want), &short(&spec.session_id))}),
+            &spec.title, (micros_to_usd(spec.month_micros), stop_usd), micros_to_usd(avail), micros_to_usd(want), &short(&spec.session_id))}),
         retry_class: RetryClass::IdempotentWithKey {
             key: NONCE_KEY.into(),
         },
@@ -1154,22 +1186,82 @@ fn held_back(
     skipped("budget", post, next).map(Some)
 }
 
+/// A run goes on past the month's own money: the owner is told once at the month and once at each multiple of it. `left` is
+/// what is left before the stop once this run is carved.
+fn month_over(env: &Env<'_>, spec: &RoutineSpec, due: &RoutineDue, left: u64) {
+    let now = month_key(&env.kernel.config().zone, due.now_ms);
+    let held = match due.stop_micros {
+        // Never stops: what is left says nothing of what is held.
+        u64::MAX => match spec.month == now {
+            true => due.spent_micros.saturating_add(wanted(spec, due)),
+            false => wanted(spec, due),
+        },
+        stop => stop.saturating_sub(left),
+    };
+    tell_month(env.outbox, spec, &now, held, due.stop_micros);
+}
+
+/// A call of `run`, or of a task below it, was paid: when that took its
+/// routine's month past its own money, or a further multiple of it, the owner
+/// is told now, and not when the next run is due. Nothing for any other task.
+pub(crate) fn month_checked(
+    (kernel, store, outbox): (&Kernel, &Store, &Outbox),
+    run: &Execution,
+) -> Result<()> {
+    let mut top = run.clone();
+    while let (Some(p), SessionKind::Task) = (top.parent.clone(), top.kind) {
+        let Some(above) = kernel.execution(&p)? else {
+            return Ok(());
+        };
+        top = above;
+    }
+    let spent = top.budget.spent_micros;
+    if !kernel.is_routine(&top) || spent < top.budget.limit_micros {
+        return Ok(());
+    }
+    if let Some(spec) = spec_of(store, &top.session_id) {
+        tell_month(outbox, &spec, &spec.month, spent, kernel.month_stop(&top));
+    }
+    Ok(())
+}
+
+fn tell_month(outbox: &Outbox, spec: &RoutineSpec, month: &str, held: u64, stop: u64) {
+    outbox.notify_over(crate::rule_notice::Over {
+        what: &format!("{}'s month", spec.title),
+        scope: &format!("{}:{month}", spec.session_id),
+        key: &format!(
+            "theseus routine update {} --month <usd>",
+            short(&spec.session_id)
+        ),
+        line: spec.month_micros,
+        spent: held,
+        stop,
+    });
+}
+
 /// A routine's month spent (theseus-x8b9k).
 pub(crate) fn month_spent_text(
     title: &str,
-    month_usd: f64,
+    (month_usd, stop_usd): (f64, f64),
     left_usd: f64,
     run_usd: f64,
     id: &str,
 ) -> String {
     use crate::owner_note::money;
+    let of = match stop_usd > month_usd {
+        true => format!(
+            "the {} where its own {} a month stops",
+            money(stop_usd),
+            money(month_usd)
+        ),
+        false => format!("its own {} a month", money(month_usd)),
+    };
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Action,
         &format!("{title} does not run again until the 1st"),
         &format!(
-            "{} of its own {} a month is left, and a run may cost up to {}. To have it run sooner, give it more a month.",
+            "{} of {of} is left, and a run may cost up to {}. To have it run sooner, give it more a month.",
             money(left_usd),
-            money(month_usd),
             money(run_usd)
         ),
         "",

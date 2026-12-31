@@ -92,7 +92,7 @@ first: it counts the exchanges it would ask and prices their worst case, and ask
   budget, which holds on the daemon's day ceiling, and settles at its price. The
   line is `[judge] limit_usd_per_day` (`judge/spend.rs`), and a call past it
   is still made, with a `judge.over_line` row and a word to the owner at the line and at each multiple of it; the run
-  stops at ten times the line, or sooner at the daemon's day ceiling or the run's cap.
+  stops at `[kernel] spend_limit_hard_multiple` times the line (0: nowhere), or sooner at the daemon's day ceiling or the run's cap.
   Paced by the machine's quiet; the daemon's stop ends it between two exchanges, and a rerun goes on.
 
 ## Picture labels per exchange (`names::pictures`)

@@ -17,7 +17,7 @@ impl ToolRuntime {
     /// recorded. `None`: no group covers it, and the raise goes ahead; when the call's judgment allows one, its card
     /// may offer a group (`Board::offer`).
     ///
-    /// Nothing is asked, and `None` comes back, for a call that is not a program's, a call some other layer already
+    /// Nothing is asked, and `None` comes back, for a call that is not a program's, a command as root, a call some other layer already
     /// makes wait (the raise changes nothing, and no group lowers another layer's word), the explain probe (no
     /// session), and a session the `injection` flag marks. Every failure of the judgment is `None` too.
     pub(crate) async fn grouped(
@@ -30,7 +30,11 @@ impl ToolRuntime {
         d: &Decision,
     ) -> Option<Decision> {
         let session = at.session?;
-        if tool.backend() != Backend::Job || d.posture == Posture::Approve || d.floor {
+        if tool.backend() != Backend::Job
+            || tool.name() == crate::sudo::TOOL
+            || d.posture == Posture::Approve
+            || d.floor
+        {
             return None;
         }
         if flagged(at) {

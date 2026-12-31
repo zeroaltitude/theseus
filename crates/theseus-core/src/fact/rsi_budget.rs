@@ -64,6 +64,29 @@ impl Fact for BudgetSettled<'_> {
     }
 }
 
+/// A budget line passed, at one multiple of it: the work goes on.
+pub struct BudgetOver<'a> {
+    pub branch: Option<&'a str>,
+    /// `branch` or `day`.
+    pub line: &'a str,
+    pub line_usd: f64,
+    pub spent_usd: f64,
+    pub multiple: u64,
+}
+
+impl Fact for BudgetOver<'_> {
+    const KIND: Option<LedgerKind> = Some(LedgerKind::SelfBudgetOver);
+
+    fn row(&self) -> Value {
+        json!({"branch": self.branch, "line": self.line, "line_usd": self.line_usd,
+               "spent_usd": self.spent_usd, "multiple": self.multiple,
+               "what": format!("{} passed the self budget's {} line, ${:.2}, and goes on", on(self.branch), self.line, self.line_usd),
+               "why": format!("${:.2} is spent or reserved", self.spent_usd),
+               "numbers": {"line_usd": self.line_usd, "spent_usd": self.spent_usd},
+               "undo": null})
+    }
+}
+
 /// A self step stopped at a budget line.
 pub struct BudgetStopped<'a> {
     pub branch: Option<&'a str>,

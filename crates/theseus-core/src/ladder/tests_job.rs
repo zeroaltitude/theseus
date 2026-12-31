@@ -146,7 +146,7 @@ async fn a_cap_is_the_smaller_of_its_own_and_the_days_line_unless_given_leave() 
     let today = crate::judge::spend::local_day(theseus_protocol::now_unix_ms());
     let spent = Day {
         day: today.clone(),
-        spent_usd: super::DAY_USD - 0.02,
+        spent_usd: super::DAY_USD * 10.0 - 0.02,
         reserved: Vec::new(),
     };
     core.store.put_meta(DAY_KEY, &spent).unwrap();
@@ -339,4 +339,90 @@ async fn a_correction_the_judge_named_is_kept_above_the_first_level() {
     let mut other = j;
     other.pack = "loop.v3".into();
     assert!(super::correction_record(&other, Some(&turn)).is_none());
+}
+
+/// A dry run weighs the build against what the day really leaves: past the
+/// line and under the stop, no leave to pass it is asked for.
+#[tokio::test]
+async fn a_dry_run_past_the_line_counts_to_the_stop() {
+    let (_d, core, _) = core(&[]);
+    let sid = session(&core);
+    for i in 0..10 {
+        exchange_at(&core.store, &sid, PLACE, 1_000 + i, false);
+    }
+    let spent = Day {
+        day: crate::judge::spend::local_day(theseus_protocol::now_unix_ms()),
+        spent_usd: super::DAY_USD,
+        reserved: Vec::new(),
+    };
+    core.store.put_meta(DAY_KEY, &spent).unwrap();
+    let w = Fake {
+        cost: 0.01,
+        ..Fake::default()
+    };
+    let dry = core
+        .ladder_build_with(&w, PLACE, true, money(None, false))
+        .await
+        .unwrap();
+    assert!(!dry.needs_over_day_line, "{dry:?}");
+    assert!((dry.day_left_usd - super::DAY_USD * 9.0).abs() < 1e-9);
+}
+
+/// What the day's summaries cost is in the day's total once a restart reads it back, with a call that was out then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_restart_counts_the_days_summaries() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (_d, core, _) = core(&["Read gauge 7 and found it 2 mm high."]);
+    let sid = session(&core);
+    let turn = exchange_at(&core.store, &sid, PLACE, 1_000, false);
+    let end = ExchangeEnd {
+        session_id: sid.clone(),
+        execution_id: String::new(),
+        turn_id: turn.clone(),
+    };
+    core.runner.judge.ladder_at_exchange_end(&end, false);
+    until_line(&core, &turn).await.expect("the line is written");
+    let (live, restarted) = crate::tests_day_ceiling::live_and_restarted(&core);
+    assert!(live > 0);
+    assert_eq!(restarted, live);
+    DayPurse::new(&core.store, None, false)
+        .reserve(0.25)
+        .unwrap();
+    let (_, restarted) = crate::tests_day_ceiling::live_and_restarted(&core);
+    assert_eq!(restarted, live + 250_000);
+}
+
+/// Two exchanges that end at once, with room for one summary's worst case: one call holds the day's account until it
+/// is settled, so the second sees what it left.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_summaries_at_once_share_the_days_account() {
+    let _clock = crate::test_support::pin_mid_period();
+    let (_d, core, _) = core(&[]);
+    let sid = session(&core);
+    let turns = [1_000, 2_000].map(|at| exchange_at(&core.store, &sid, PLACE, at, false));
+    let day = Day {
+        day: crate::judge::spend::local_day(theseus_protocol::now_unix_ms()),
+        spent_usd: super::DAY_USD - 0.015,
+        ..Day::default()
+    };
+    core.store.put_meta(DAY_KEY, &day).unwrap();
+    let w = Fake {
+        cost: 0.01,
+        ..Fake::default()
+    };
+    let purses = [0, 1].map(|_| DayPurse::new(&core.store, None, false));
+    let (a, b) = tokio::join!(
+        did::write(&core.store, &w, &turns[0], &purses[0]),
+        did::write(&core.store, &w, &turns[1], &purses[1])
+    );
+    let wrote = |o: &Outcome| matches!(o, Outcome::Written(_));
+    assert_eq!(
+        [a.unwrap(), b.unwrap()].iter().filter(|o| wrote(o)).count(),
+        1
+    );
+    let kept: Day = core.store.get_meta(DAY_KEY).unwrap().unwrap();
+    assert!(
+        (kept.spent_usd - day.spent_usd - 0.01).abs() < 1e-9,
+        "{kept:?}"
+    );
 }

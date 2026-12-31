@@ -185,7 +185,16 @@ impl JudgeService {
         if need > left {
             // The owner is told once a day (theseus-3i6d1, D9).
             if let Some(core) = self.core() {
-                let limit_usd = core.cfg.ontology.sweep_usd_per_day;
+                let line = usd_to_micros(core.cfg.ontology.sweep_usd_per_day);
+                let stop = core.runner.day_stop(line);
+                let limit_usd = theseus_kernel::micros_to_usd(stop);
+                // The sweep's own word first: its mark outlives a restart, and the rule's does not.
+                core.runner.sweep_heads_up(
+                    crate::sweep_notice::SweepId::Ontology,
+                    line,
+                    stop.saturating_sub(left),
+                    need,
+                );
                 core.outbox.notify_rule(
                     None,
                     crate::rule_notice::Notice {
@@ -355,7 +364,7 @@ impl Core {
         offered.retain(|cluster, _| asked.contains_key(&format!("kind-name {cluster}")));
         same.retain(|(a, b)| asked.contains_key(&format!("kind {a} {b}")));
         let before = mark.spent_usd;
-        let cap = usd_to_micros((cap_usd - before).max(0.0));
+        let cap = usd_to_micros((self.runner.day_stop_usd(cap_usd) - before).max(0.0));
         Ok(Some(Run {
             core: self,
             now_ms,
@@ -468,11 +477,14 @@ impl Run<'_> {
         if let Err(e) = self.keep() {
             tracing::warn!(error = %format!("{e:#}"), "ontology: the sweep's day mark was not written");
         }
+        // Every paid question, a judgment's or a class's, comes through here.
+        self.heads_up(0);
     }
 
-    /// A question's worst case would pass the day's cap: the sweep's stop,
-    /// told to the owner once (`sweep_notice`).
-    pub(super) fn stopping(&self, need: Micros) {
+    /// The owner hears where the day stands (`sweep_notice`): after each paid
+    /// question (`need` 0), and when the next one's worst case, `need`, would
+    /// pass the stop.
+    pub(super) fn heads_up(&self, need: Micros) {
         let cap = usd_to_micros(self.core.runner.cfg.ontology.sweep_usd_per_day);
         let spent = usd_to_micros(self.before).saturating_add(self.spent);
         self.core
@@ -529,7 +541,7 @@ impl Run<'_> {
                     }
                 }
                 Asked::Over(need) => {
-                    self.stopping(need);
+                    self.heads_up(need);
                     tracing::info!(
                         need,
                         "ontology: the sweep's day cap would pass; no more pairs"
@@ -591,7 +603,7 @@ impl Run<'_> {
                     }
                 }
                 Asked::Over(need) => {
-                    self.stopping(need);
+                    self.heads_up(need);
                     tracing::info!(
                         need,
                         "ontology: the sweep's day cap would pass; no more splits"

@@ -23,12 +23,15 @@ export class Browser {
 
   private constructor(child: ChildProcess, dir: string) { this.child = child; this.dir = dir }
 
-  /** Chrome, ready to drive; a start that fails leaves nothing running. */
+  /** Chrome, ready to drive; a start that fails leaves nothing running. Nor does a test that is killed: the two pipes
+   * (fds 3 and 4, DevTools' other door) carry nothing, and Chrome ends itself when the process that holds them does. */
   static async open(): Promise<Browser> {
     const at = chromeAt()
     if (!at) throw new Error('no Chrome on this machine')
     const dir = mkdtempSync(join(tmpdir(), 'theseus-look-'))
-    const child = spawn(at, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-extensions', '--disable-background-networking', '--hide-scrollbars', '--force-color-profile=srgb', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    const child = spawn(at, ['--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', '--disable-extensions', '--disable-background-networking', '--hide-scrollbars', '--force-color-profile=srgb', '--remote-debugging-port=0', '--remote-debugging-pipe', `--user-data-dir=${dir}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'] })
+    // Its end closes them under us, which is no error of the test's.
+    for (const p of [child.stdio[3], child.stdio[4]]) p?.on('error', () => {})
     const b = new Browser(child, dir)
     try { return await b.start(child) } catch (e) { b.kill(); throw e }
   }

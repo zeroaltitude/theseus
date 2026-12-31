@@ -1,0 +1,7 @@
+$ theseus --json ledger -k tool.notified --call act_1
+--- requests
+ledger.tail ledger.tail
+--- stdout
+{"rows":[{"at_unix_ms":1759300000100,"data":{"correlation_id":"act_1","tool":"proc.sudo"},"kind":"tool.notified","position":2038,"session_id":"ses_q7f3k2","turn_id":"turn_m4p8z1"}],"total":2048}
+--- stderr
+--- exit 0

@@ -94,6 +94,10 @@ const BARE: &[(&str, &str)] = &[
         "test-only: which git is on the path, asked of a shell and waited for",
     ),
     (
+        "theseus-core/src/scrub/lent.rs",
+        "test-only: the shells whose quoting the scrub reads, asked to print a value and waited for",
+    ),
+    (
         "theseus-core/src/rsi/join/handed/tests.rs",
         "test-only: `ssh-keygen` for a throwaway key, waited for",
     ),
@@ -251,7 +255,15 @@ const BARE: &[(&str, &str)] = &[
         "test-only: a sleep stands in for what a task's closed terminal left running, killed and \
          waited for by the test; no serve path's sweep runs in it",
     ),
+    (
+        "theseus-kernel/src/cgroup.rs",
+        "test-only: a process outside the cgroup, killed and waited for; no serve path's sweep runs in the test",
+    ),
     ("theseus-kernel/src/job_wait.rs", "test-only: a pidfd wait"),
+    (
+        "theseus-kernel/src/own_view.rs",
+        "test-only: a shell and its sleep, killed and waited for; no serve path's sweep runs in the test",
+    ),
     ("theseus-kernel/src/spool.rs", "test-only"),
     ("theseus-kernel/src/tests_enosys.rs", "test-only"),
     ("theseus-kernel/src/tests_gone.rs", "test-only"),
@@ -268,6 +280,11 @@ const BARE: &[(&str, &str)] = &[
         "theseus-core/src/signing/tests.rs",
         "test-only: a stand-in agent (`sh -c 'sleep N; :'`) whose command line the vetting reads, \
          killed and waited for at the test's end; no serve path's sweep runs in the test",
+    ),
+    (
+        "theseus-core/src/signing/tests_before.rs",
+        "test-only: the stand-in for a job's wrapper, killed and waited for when dropped; no serve path's sweep \
+         runs in the test",
     ),
     (
         "theseus-core/src/tests_signing.rs",

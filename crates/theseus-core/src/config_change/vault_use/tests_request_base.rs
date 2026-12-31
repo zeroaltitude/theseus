@@ -10,7 +10,8 @@ use serde_json::json;
 
 use super::tests_once_exits::leaves;
 use super::tests_request::{
-    call, last, notes, read_vault, rig_req, rig_typed, serve, Req, RUNS_ON_WORDS, VALUE,
+    call, last, notes, read_vault, rig_req, rig_req_with, rig_typed, serve, Req, RUNS_ON_WORDS,
+    VALUE,
 };
 use crate::config::WebToolsConfig;
 use crate::content::OutsideMode;
@@ -141,4 +142,124 @@ async fn a_key_theseus_holds_at_run_time_is_not_sent() {
     assert_eq!(status, ResultStatus::Error, "{text}");
     assert!(text.contains(RUNS_ON_WORDS), "{text}");
     assert!(o.server.seen().is_empty());
+}
+
+/// A configured secret under a name that looks like one a run form's hold has, or with a `:`, is
+/// still a key Theseus runs on: its value, copied into another item, is not sent. So is one held
+/// under a run-time name, though the settings have an entry of a like name.
+#[tokio::test]
+async fn a_settings_name_with_a_colon_hides_no_key() {
+    for name in [
+        "vault-use:mine",
+        "vault-used:0",
+        "vault-used:mine",
+        "main:model",
+    ] {
+        let o = rig_req_with(OutsideMode::default(), true, move |c| {
+            c.secrets
+                .insert(name.into(), "op://Dock/Other/credential".into());
+            c.model.api_key_secret = name.into();
+        })
+        .await;
+        o.r.core
+            .secrets
+            .hold(name, crate::secrets::Secret::new(VALUE.into()));
+        let sid = o.r.session();
+        let c = call(o.server.port, "GET", "/v1/things", json!({}));
+        o.r.steps(&sid, vec![("http_request", c)]).await;
+        let (status, text) = last(&o.r, &sid, "p1");
+        assert_eq!(status, ResultStatus::Error, "{name}: {text}");
+        assert!(text.contains(RUNS_ON_WORDS), "{name}: {text}");
+        assert!(o.server.seen().is_empty(), "{name}");
+    }
+}
+
+/// A settings file that is there and cannot be read may give the item to anything: not sent.
+#[tokio::test]
+async fn an_unreadable_settings_file_sends_nothing() {
+    for what in ["gone", "malformed"] {
+        let o = rig_req().await;
+        let file = o.r.core.tools.config_change.file.clone().unwrap();
+        match what {
+            "gone" => std::fs::remove_file(&file).unwrap(),
+            _ => std::fs::write(&file, "[github\n").unwrap(),
+        }
+        let sid = o.r.session();
+        let c = call(o.server.port, "GET", "/v1/things", json!({}));
+        o.r.steps(&sid, vec![("http_request", c)]).await;
+        let (status, text) = last(&o.r, &sid, "p1");
+        assert_eq!(status, ResultStatus::Error, "{what}: {text}");
+        assert!(o.server.seen().is_empty(), "{what}");
+    }
+}
+
+/// The owner's yes covers what was there when he gave it: a flag raised, or outside text written,
+/// after it stops the request, with nothing read from the vault.
+#[tokio::test]
+async fn a_yes_does_not_cover_what_came_after_it() {
+    for later in ["nothing", "a flag", "outside text"] {
+        let o = rig_req().await;
+        let r = &o.r;
+        let sid = r.session();
+        let c = call(o.server.port, "DELETE", "/v1/things", json!({}));
+        r.steps(&sid, vec![("http_request", c)]).await;
+        let asks = r.asked();
+        assert_eq!(asks.len(), 1, "{asks:?}");
+        r.core
+            .confirm_action(&asks[0].correlation_id, true, None, "cli")
+            .unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        match later {
+            "a flag" => {
+                let mut f = crate::content::ContentFlags::default();
+                f.raise(crate::content::deterministic::label(
+                    crate::content::Flag::Injection,
+                    "nod_test",
+                    crate::content::ItemKind::ToolResult,
+                    "a page".into(),
+                    theseus_protocol::now_unix_ms(),
+                ));
+                r.core
+                    .store
+                    .update_session(&sid, |rec: &mut crate::session::SessionRecord| {
+                        rec.data = Some(Box::new(f));
+                        Ok(vec![])
+                    })
+                    .unwrap();
+            }
+            "outside text" => {
+                let nodes = r.core.store.session_nodes(&sid).unwrap();
+                let turn = nodes.iter().rev().find_map(|(_, n)| n.turn_id.clone());
+                let body = crate::node::Body::ToolResult {
+                    tool_use_id: "tu_page".into(),
+                    tool: "http.fetch".into(),
+                    status: ResultStatus::Ok,
+                    is_error: false,
+                    content: "a page's words".into(),
+                    correlation_id: None,
+                    bytes_total: 0,
+                    truncated: false,
+                    full_ref: None,
+                    duration_ms: None,
+                    late: false,
+                    meta: serde_json::Value::Null,
+                    image: None,
+                    external: Some(theseus_tools::External {
+                        url: "https://example.invalid/tides".into(),
+                    }),
+                    payload: None,
+                    parts: Vec::new(),
+                };
+                let n = crate::node::Node::tool_result(&sid, turn.as_deref(), Some(0), body);
+                r.core.store.append(&[n.record().unwrap()]).unwrap();
+            }
+            _ => {}
+        }
+        r.try_continue(&sid).await.unwrap();
+        let (status, text) = last(r, &sid, "p1");
+        let ran = later == "nothing";
+        assert_eq!(status == ResultStatus::Ok, ran, "{later}: {text}");
+        assert_eq!(read_vault(&o), ran, "{later}");
+        assert_eq!(o.server.seen().len(), usize::from(ran), "{later}");
+    }
 }

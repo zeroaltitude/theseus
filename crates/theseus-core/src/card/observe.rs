@@ -35,12 +35,14 @@
 //!   `card.observed` row are written together, so a crash between the call
 //!   and the frame loses the call and nothing else: the mark is unmoved and
 //!   the next due point reads the same lines again. A call that fails writes
-//!   nothing.
+//!   its cost and nothing else.
+//! - **The money** is the card's day account, the proposals' too
+//!   (`money.rs`): the call's worst case is held there before it is made, in a
+//!   frame of its own, and what it cost is booked in the frame above.
 //! - **The sweep** ([`sweep`], nightly, called first by the live pass)
 //!   reads each such session's lines past its mark, due or not, so the end of
 //!   the day's last conversation is not lost. Its rows say `sweep`.
 
-use crate::sweep_notice::SweepId;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -50,10 +52,11 @@ use theseus_protocol::{CardObservation, CARD_OBSERVE_MARK_PREFIX};
 use theseus_store::{blocking, kinds, NewRecord};
 
 use self::extract::OwnerLine;
+use super::money::Cost;
 use super::state::{self, State};
 use crate::fact::card::CardObserved;
 use crate::judge::exchange_end::{due, is_human, ExchangeEnd, Mark};
-use crate::judge::{spend, JudgeService};
+use crate::judge::JudgeService;
 use crate::node::{Body, Node};
 use crate::rpc::Core;
 use crate::scrub::safe;
@@ -62,6 +65,8 @@ use crate::session::SessionRecord;
 pub mod extract;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_money;
 
 /// A sweep reads the sessions active in this long, and, for a session with
 /// no mark, the lines written in it.
@@ -91,7 +96,7 @@ pub enum Seen {
     Passed,
     /// The call was not made: its reason.
     Stopped(String),
-    /// The call failed: nothing was written.
+    /// The call failed: only its cost was written.
     Failed(String),
     /// The call was made and its frame written.
     Done(Report),
@@ -105,10 +110,7 @@ struct Read {
 
 /// What `observe_ask` came back with.
 enum Asked {
-    Answer(
-        Box<crate::provider::ModelResponse>,
-        theseus_judge::price::Micros,
-    ),
+    Answer(Box<crate::provider::ModelResponse>, Cost),
     Not(Seen),
 }
 
@@ -248,11 +250,10 @@ impl Core {
         now: u64,
     ) -> Result<Seen> {
         let (records, earlier) = blocking(|| self.observe_context(sid))?;
-        let (r, cost) = match self.observe_ask(lines, &records, now).await? {
+        let (r, cost) = match self.observe_ask(lines, &records).await? {
             Asked::Answer(r, cost) => (r, cost),
             Asked::Not(seen) => return Ok(seen),
         };
-        let today = spend::local_day(now);
         // A cut answer's tool input is partial, and one with no call holds
         // nothing: either is an answer that found nothing.
         let parsed = match crate::provider::hit_cap(r.stop_reason.as_deref()) {
@@ -281,7 +282,7 @@ impl Core {
             returned,
             kept: observations.len() as u32,
             restated: kept.restated,
-            cost_usd: micros_to_usd(cost),
+            cost_usd: micros_to_usd(cost.micros),
         };
         let f = CardObserved {
             session: sid,
@@ -300,8 +301,7 @@ impl Core {
         }
         frame.push(mark);
         frame.push(crate::fact::row(&f, Some(sid), None)?);
-        let spend = Some((today.as_str(), report.cost_usd));
-        self.observe_frame(frame, spend).await?;
+        self.observe_frame(frame, &cost).await?;
         self.rec(Some(sid)).announce(&f);
         Ok(Seen::Done(report))
     }
@@ -319,14 +319,9 @@ impl Core {
         Ok((records, earlier))
     }
 
-    /// The model call: scrubbed, through the session's marks, reserved on the
-    /// card's day line and the day ceiling first.
-    async fn observe_ask(
-        &self,
-        lines: &[OwnerLine],
-        records: &[String],
-        now: u64,
-    ) -> Result<Asked> {
+    /// The model call: scrubbed, through the session's marks, held on the
+    /// card's day and the day ceiling first. One that failed is booked here.
+    async fn observe_ask(&self, lines: &[OwnerLine], records: &[String]) -> Result<Asked> {
         let (target, provider, _) = self.observe_model(lines.len() as u32).await?;
         let scrubber = self.tools.scrubber.clone();
         let how = self.runner.catalog.forcing(&target.model);
@@ -338,22 +333,9 @@ impl Core {
                 target.model
             ))));
         };
-        let st = blocking(|| State::read(&self.store))?;
-        let left = (self.cfg.card.day_usd - st.spent_on(&spend::local_day(now))).max(0.0);
-        self.runner.sweep_heads_up(
-            SweepId::Card,
-            theseus_kernel::usd_to_micros(self.cfg.card.day_usd),
-            theseus_kernel::usd_to_micros(st.spent_on(&spend::local_day(now))),
-            need,
-        );
-        if micros_to_usd(need) > left {
-            return Ok(Asked::Not(Seen::Stopped(format!(
-                "budget: ${left:.2} of [card] day_usd is left, under a call's worst case"
-            ))));
-        }
-        let hold = match self.runner.day_hold(need, "card") {
+        let hold = match self.card_hold(need).await? {
             Ok(h) => h,
-            Err(why) => return Ok(Asked::Not(Seen::Stopped(format!("budget: {why}")))),
+            Err(why) => return Ok(Asked::Not(Seen::Stopped(why))),
         };
         let started_ms = theseus_protocol::now_unix_ms();
         let mut quiet = |_: crate::provider::Delta<'_>| {};
@@ -361,11 +343,18 @@ impl Core {
         let cost = answered.as_ref().map_or(need, |r| {
             self.runner.priced(r, &target.model, need, started_ms)
         });
-        hold.settle(cost);
-        Ok(match answered {
-            Ok(r) => Asked::Answer(Box::new(r), cost),
-            Err(e) => Asked::Not(Seen::Failed(format!("{e:#}"))),
-        })
+        let cost = hold.cost(&self.runner, cost);
+        match answered {
+            Ok(r) => Ok(Asked::Answer(Box::new(r), cost)),
+            Err(e) => {
+                self.card_state(|st| {
+                    cost.book(st);
+                    Ok((Some(Vec::new()), ()))
+                })
+                .await?;
+                Ok(Asked::Not(Seen::Failed(format!("{e:#}"))))
+            }
+        }
     }
 
     /// The blocking half: the mark, the records after it, whether a live
@@ -436,19 +425,19 @@ impl Core {
     }
 
     /// One frame, written between turns (the memory pass's writer handshake):
-    /// `frame`, and the day's spend on the card's state when `spend` says.
-    async fn observe_frame(
-        &self,
-        mut frame: Vec<NewRecord>,
-        spend: Option<(&str, f64)>,
-    ) -> Result<()> {
+    /// `frame`, and the call's cost on the card's state (read again under the
+    /// card lock, as every writer of it does).
+    async fn observe_frame(&self, frame: Vec<NewRecord>, cost: &Cost) -> Result<()> {
+        let mut frame = cost.rowed(&self.runner, frame)?;
         let w = self.runner.pass.writing().await;
         let written = blocking(|| -> Result<()> {
-            if let Some((day, usd)) = spend {
-                let mut st = State::read(&self.store)?;
-                st.spend(day, usd);
-                frame.push(st.record()?);
-            }
+            let _g = self
+                .card_writes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut st = State::read(&self.store)?;
+            cost.book(&mut st);
+            frame.push(st.record()?);
             self.store.append(&frame)?;
             Ok(())
         });
