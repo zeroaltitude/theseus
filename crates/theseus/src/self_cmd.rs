@@ -127,7 +127,8 @@ pub enum SelfCmd {
     /// Hand in a finished, reviewed branch: Theseus looks at it and puts it before the owner as one card. Anyone's; it proves
     /// nothing, and only the owner's press merges it. FILE is one JSON file (`-` reads standard input) with `name`, `commit`,
     /// `title`, `what`, `guarded` (each guarded file as {path, words}), `tests`, `review`, `report`, and the commits as `bundle`
-    /// (a git bundle in base64) or the pushed `branch`. `docs/design/handed-in.md` shows one.
+    /// (a git bundle in base64) or the pushed `branch`; with `what_changes` and `why_it_matters`, the two plain lines the card
+    /// opens with. `docs/design/handed-in.md` shows one.
     #[command(name = "hand-in")]
     HandIn {
         /// The JSON file, or `-`.

@@ -36,4 +36,9 @@ id?: string,
 /**
  * The newest this many.
  */
-limit?: number, };
+limit?: number, 
+/**
+ * Say too why each thing that waits for the owner does (`TaskListResult::needs`). The web console asks this. Those words
+ * quote runs and records of every conversation, so no surface that shows them to a chat or a model may.
+ */
+needs?: boolean, };

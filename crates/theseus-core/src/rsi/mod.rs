@@ -121,6 +121,7 @@ pub mod tree_main;
 pub mod trees_lock;
 pub mod turns;
 pub mod watch;
+pub mod what_why;
 
 use std::sync::{Mutex, PoisonError, RwLock};
 

@@ -1350,6 +1350,7 @@ mod tests {
     #[test]
     fn a_verdict_is_what_the_form_says_and_none_is_no_pass() {
         let form = |v: &str, why: &[&str]| Form {
+            lines: None,
             verdict: v.into(),
             reasons: why.iter().map(|w| (*w).to_string()).collect(),
             checked: None,

@@ -20,6 +20,7 @@ fn second_night(gate: &str, numbers: Value) -> (usize, usize, Vec<String>) {
         .find(|i| i.cause == "turn.failed:timeout")
         .unwrap();
     c.rec(None).record(&SelfBranchBuilt {
+        lines: None,
         item: &item.id,
         issue: "theseus-sail1",
         branch: "self/20261026-trim",

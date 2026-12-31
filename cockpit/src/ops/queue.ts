@@ -10,6 +10,7 @@
 //   it): retry, dismiss or open. Under the time machine it is an execution that ended failed, blocked or out of budget.
 // The cursor is an item's key, never an index: a new item slides in where its age puts it and the cursor stays on the
 // item it was on (`keepCursor`).
+import { usd } from '../lib/figures.ts'
 import type { ConfirmRequest, ExecutionInfo, TaskInfo, TaskRecord, WorkView } from '@protocol'
 import { deadlineOf } from '../lib/heldquestion.ts'
 import { fullName } from '../lib/panel.ts'
@@ -43,6 +44,9 @@ export interface QueueInput {
   records?: readonly TaskRecord[]
   /** `task.list`'s tasks: a failure the board holds no view of is still one to dismiss (issue 155). */
   tasks?: readonly TaskInfo[]
+  /** What waits for him, by the daemon's one list (`task.list`'s `needs`): a failure and a
+   *  question of the board's that it does not name wait no more. Absent (the past, an unread list), nothing is left out. */
+  needs?: Readonly<Record<string, unknown>>
   /** Under the time machine: the executions as they stood (the board holds no views then). */
   executions?: readonly ExecutionInfo[]
   /** The time machine shows the past (`world != null`). Absent, it is guessed from the views, as before the page passed it. */
@@ -78,6 +82,7 @@ function confirmKind(c: ConfirmRequest): ItemKind {
 export function queueOf(q: QueueInput): QueueItem[] {
   const title = q.titleOf ?? ((s: string) => s.slice(-6))
   const out: QueueItem[] = []
+  const waits = (id: string) => !q.needs || !!q.needs[id]
   const asked = new Set<string>()
   // An `owner_ask` is in the list too: its board view carries the choices, and it is a question, not an approval.
   const choosing = new Map(q.views.flatMap((v) => (v.kind === 'question' && v.question?.kind === 'ask' ? [[v.question.id, v] as const] : [])))
@@ -87,7 +92,7 @@ export function queueOf(q: QueueInput): QueueItem[] {
     const kind = ask ? 'question' : confirmKind(c)
     out.push({
       key: `q:${c.correlation_id}`, kind, since: c.requested_at_ms, owner: c.task ? `task ${c.task.title ?? c.task.short}` : title(c.session_id),
-      title: ask?.question?.prompt ?? c.plain?.what ?? (kind === 'budget' ? 'Reset its spend to $0 and go on' : kind === 'change' ? 'Accept the task change' : `Approve ${c.tool}`),
+      title: ask?.question?.prompt ?? c.plain?.what ?? (kind === 'budget' ? c.budget?.go_on_usd != null ? `Go on, up to ${usd(c.budget.go_on_usd)}` : 'Reset its spend to $0 and go on' : kind === 'change' ? 'Accept the task change' : `Approve ${c.tool}`),
       sessionId: c.session_id, expiresAt: deadlineOf(c) || undefined, confirm: c, view: ask,
     })
   }
@@ -102,13 +107,13 @@ export function queueOf(q: QueueInput): QueueItem[] {
   }
   for (const v of q.views) {
     if (v.kind === 'question' && v.question) {
-      if (asked.has(v.question.id) || v.question.kind !== 'ask') continue
+      if (asked.has(v.question.id) || v.question.kind !== 'ask' || !waits(v.question.id)) continue
       asked.add(v.question.id)
       out.push({
         key: `q:${v.question.id}`, kind: 'question', since: v.attention.since_ms || v.question.asked_at_ms, owner: v.session_id ? title(v.session_id) : v.root,
         title: v.question.prompt, sessionId: v.session_id, expiresAt: v.question.expires_at_ms, view: v,
       })
-    } else if (isFailure(v) && v.attention.level === 'needs_you') {
+    } else if (isFailure(v) && v.attention.level === 'needs_you' && waits(v.id)) {
       out.push({
         key: `f:${v.id}`, kind: 'failure', since: v.attention.since_ms || v.state_since_ms, owner: fullName(v) || (v.session_id ? title(v.session_id) : v.id),
         title: v.report?.reason ?? v.attention.label ?? 'it failed', sessionId: v.session_id, view: v,
@@ -117,7 +122,7 @@ export function queueOf(q: QueueInput): QueueItem[] {
   }
   const viewed = new Set(q.views.map((v) => v.id))
   for (const t of q.past ? [] : q.tasks ?? []) {
-    if (viewed.has(t.execution_id) || !FAILED_EXEC.includes(t.state) || t.attention?.level !== 'needs_you') continue
+    if (viewed.has(t.execution_id) || !FAILED_EXEC.includes(t.state) || t.attention?.level !== 'needs_you' || !waits(t.execution_id)) continue
     out.push({
       key: `f:${t.execution_id}`, kind: 'failure', since: t.attention.since_ms || t.updated_at_ms, owner: fullName({ title: t.title ?? `task ${t.short}`, panel: t.panel }),
       title: t.ended_reason ?? t.attention.label ?? 'it failed', sessionId: t.task_id, task: t,
@@ -203,8 +208,13 @@ export const grantKey = (c: Pick<ConfirmRequest, 'grant_offer'>): 'a' | 'e' | nu
 export type Answer =
   | { verb: 'approve' | 'grant' }
   | { verb: 'decline'; note?: string }
+  /** A task's raise: its No ends the task (`noOf`). Only what says so before the press sends it. */
+  | { verb: 'stop' }
   | { verb: 'choice'; n: number; note?: string }
   | { verb: 'retry' | 'dismiss' }
+
+/** A budget question's own No, where it is not a plain decline: a task's raise is stopped, and the task ends. */
+export const noOf = (i: QueueItem) => (i.confirm?.budget ? i.confirm.options?.find((o) => o.id === 'stop') : undefined)
 
 /** One answer to an item as the one protocol call that makes it, with the question to confirm first where the page
  *  asks one; null when the item has no such answer (a retry of a conversation). Every question is `work.answer`, as every surface answers it. */
@@ -219,8 +229,11 @@ export function answerOf(i: QueueItem, a: Answer): { method: string; params: Rec
     case 'grant':
       return i.confirm?.grant_offer && !settingsQuestion(i.confirm) ? { method: 'work.answer', params: { question_id: qid, option: 'approve_grant' } } : null
     case 'decline':
-      if (!qid || i.kind === 'question') return null
+      // One whose No ends the task takes no decline, from here or from a list of several.
+      if (!qid || i.kind === 'question' || noOf(i)) return null
       return { method: 'work.answer', params: { question_id: qid, option: 'decline', note: a.note?.trim() || undefined } }
+    case 'stop':
+      return qid && noOf(i) ? { method: 'work.answer', params: { question_id: qid, option: 'stop' } } : null
     case 'choice': {
       if (wholeCardOnly(i)) return null
       const option = a.n === 0 ? 'choice:other' : choiceOption(i, a.n)

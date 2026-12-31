@@ -127,7 +127,8 @@ async fn a_fault_with_a_pull_request_is_not_built_a_second_time() {
     let l = looks(&["Set the sails right"], None).await;
     l.pull(3, "open", "Paint the hull");
     l.pull(4, "open", "Set the sails right");
-    l.is_not_built("a pull request for it is open").await;
+    l.is_not_built("an open pull request looked like a fix for the same problem")
+        .await;
     assert!(l.p.told().contains("/pull/4") && !l.p.told().contains("/pull/3"));
     let l = looks(&["Set the sails right"], None).await;
     l.pull(4, "closed", "Set the sails right");

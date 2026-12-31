@@ -43,6 +43,7 @@ fn base_red(c: &Core, branch: &str, test: &str) {
 fn built(c: &Core, branch: &str, gate: &str) {
     let item = branch.trim_start_matches("self/20261209-");
     let row = SelfBranchBuilt {
+        lines: None,
         item,
         issue: "recorded",
         branch,

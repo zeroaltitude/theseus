@@ -62,6 +62,51 @@ fn ready_values(board: &SecretBoard, values: &mut Vec<(Zeroizing<String>, String
     settled
 }
 
+/// Whether `text` holds a ready value of a board alive in the process that is too short to be masked ([`MIN_VALUE`]): what
+/// shows `text` where it need not leaves it out instead.
+pub fn holds_unmaskable(text: &str) -> bool {
+    SecretBoard::live().iter().any(|board| {
+        (board.states().values()).any(|s| match s {
+            SecretState::Ready(v) => {
+                let v = v.expose().trim();
+                !v.is_empty() && v.len() < MIN_VALUE && text.contains(v)
+            }
+            SecretState::Resolving | SecretState::Failed(_) => false,
+        })
+    })
+}
+
+/// `text` with every copy of a value [`holds_unmaskable`] finds in it written as `[left out]`: for a message that is sent all
+/// the same, checked whole once it is rendered.
+pub fn leave_unmaskable_out(text: &str) -> String {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for board in SecretBoard::live() {
+        for s in board.states().values() {
+            let SecretState::Ready(v) = s else { continue };
+            let v = v.expose().trim();
+            if v.is_empty() || v.len() >= MIN_VALUE {
+                continue;
+            }
+            // Every start, so that copies that overlap are all taken.
+            let starts = text.char_indices().map(|(at, _)| at);
+            spans.extend(
+                (starts.filter(|&at| text[at..].starts_with(v))).map(|at| (at, at + v.len())),
+            );
+        }
+    }
+    spans.sort_unstable();
+    let (mut out, mut done) = (String::new(), 0);
+    for (from, to) in spans {
+        if from >= done {
+            out.push_str(&text[done..from]);
+            out.push_str("[left out]");
+        }
+        done = done.max(to);
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
 impl Cuts {
     /// Knows the ready values of every [`SecretBoard`] alive in the process,
     /// for a cut with no scrubber at hand (`scrub::safe`); settled only when
@@ -94,6 +139,11 @@ impl Cuts {
             boards: Vec::new(),
             settled: true,
         }
+    }
+
+    /// No value is still loading: a mask reads every value there will be.
+    pub fn settled(&self) -> bool {
+        self.settled
     }
 
     /// The spans the known values take in `text`, sorted, overlapping ones

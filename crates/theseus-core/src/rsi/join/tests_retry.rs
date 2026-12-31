@@ -367,6 +367,7 @@ async fn a_head_on_main_with_no_retry_is_not_closed_by_the_loop() {
     r.core
         .rec(None)
         .record(&crate::fact::rsi_join::SelfReviewVerdict {
+            lines: None,
             item: id.clone(),
             branch: branch.clone(),
             head: head.clone(),

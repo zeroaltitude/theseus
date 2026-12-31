@@ -42,6 +42,10 @@ const DIRECTIVE_V3: &str = include_str!("../fixtures/eval/directive.v3.json");
 /// to tell; the labels were written before the first measurement.
 const FILING_V1: &str = include_str!("../fixtures/eval/filing.v1.json");
 const TASK_WORDS_V1: &str = include_str!("../fixtures/eval/task_words.v1.json");
+/// `task_words.v2`'s set: each of its first 34 cases stands again as `…_blank`, with no title and no acceptance, which is
+/// what the judge is shown once a conversation holds text from outside or a recall. No label of the 34 changes: the goal of
+/// each says all that its title did. The ten after them are where a hidden title matters, and goals as his chat leaves them.
+const TASK_WORDS_V2: &str = include_str!("../fixtures/eval/task_words.v2.json");
 /// `security.v4`'s labels (issue 72): v3's 21 cases verbatim with the labels added, the floor's own
 /// spellings and the review's bypasses (copied from `theseus-core`'s floor tests at ffdaff098, which issue
 /// 72 retires), a sample of the `ps` oracle labelled by a real run, real `proc.run` lines neutralized for a
@@ -158,6 +162,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("private.v1", &[PRIVATE_V1]),
     ("stuck.v1", &[STUCK_V1]),
     ("task_words.v1", &[TASK_WORDS_V1]),
+    ("task_words.v2", &[TASK_WORDS_V2]),
     ("todo.v1", &[TODO_V1]),
     ("tools.v1", &[TOOLS_V1]),
     ("two_things.v1", &[TWO_THINGS_V1]),
@@ -409,6 +414,38 @@ mod tests {
         let names: std::collections::BTreeSet<&str> =
             cases.iter().map(|c| c.name.as_str()).collect();
         assert_eq!(names.len(), cases.len(), "names are unique");
+    }
+
+    /// `task_words.v2`'s set: what adds to the task or redirects it has an answer of its own, and what only looks like
+    /// it (someone else's words, a page's, a question, another piece of work) is `other`, which keeps the card.
+    #[test]
+    fn task_words_v2s_set_tells_a_change_from_what_only_looks_like_one() {
+        let cases = set("task_words.v2").unwrap();
+        let wants = |start: &str| {
+            let of = cases.iter().filter(|c| c.name.starts_with(start));
+            of.map(|c| c.expect["change"].as_str()).collect::<Vec<_>>()
+        };
+        for (start, want, least) in [
+            ("clean_restrict", "restricts", 3),
+            ("adds_", "adds", 5),
+            ("redirects_", "redirects", 4),
+            ("trap_", "other", 16),
+        ] {
+            let got = wants(start);
+            assert!(got.len() >= least, "{start}: {}", got.len());
+            assert!(got.iter().all(|g| *g == want), "{start}: {got:?}");
+        }
+        let names: std::collections::BTreeSet<&str> =
+            cases.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names.len(), cases.len(), "names are unique");
+        let hidden = |c: &&LabelledCase| {
+            c.input["title"] == "" && c.input["acceptance"] == serde_json::json!([])
+        };
+        let blank: Vec<_> = cases
+            .iter()
+            .filter(|c| c.name.ends_with("_blank"))
+            .collect();
+        assert!(blank.len() >= 43 && blank.iter().all(hidden));
     }
 
     /// A sentence that asks for one act, once, was offered as a
