@@ -106,6 +106,34 @@ impl FakeDiscord {
         };
     }
 
+    /// A message edit in `channel` answers `status` and changes nothing, until `None` lets edits there through again.
+    pub fn fail_edits_in(&self, channel: u64, status: Option<u16>) {
+        let mut st = self.state.lock().unwrap();
+        match status {
+            Some(s) => st.fail_edits.insert(channel, s),
+            None => st.fail_edits.remove(&channel),
+        };
+    }
+
+    pub(super) fn edit_fails(&self, channel: &str) -> Option<u16> {
+        let c: u64 = channel.parse().ok()?;
+        self.state.lock().unwrap().fail_edits.get(&c).copied()
+    }
+
+    pub(super) fn refuse_edit(
+        &self,
+        stream: TcpStream,
+        route: &str,
+        status: u16,
+    ) -> std::io::Result<()> {
+        self.record(seen("PATCH", route, "failed"));
+        reply(
+            stream,
+            status,
+            &json!({"message": "Refused (fake)", "code": 0}),
+        )
+    }
+
     /// The status a message create in `channel` answers, when
     /// `fail_creates_in` set one.
     pub(super) fn create_fails(&self, channel: &str) -> Option<u16> {

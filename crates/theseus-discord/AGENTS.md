@@ -17,6 +17,9 @@ Key modules: `runtime.rs`, `courier.rs`, `render.rs`. Read by: theseusd.
 - `src/runtime.rs`: the gateway loop and the places (a text channel or a DM, each backed by one session), with the
   slash commands and the confirm buttons. `Routes::resolve` finds a message's or an interaction's place.
 - `src/courier.rs`: durable delivery, the binding's side: one lane per place, and one for the operator's notices.
+- `src/courier/aside.rs` and `src/runtime/task_moved.rs`: what a task says of itself leaves his DM and private channels for
+  the notify channel, plain, and his reply there finds its way back (`docs/design/notify-channel.md`). A new note that
+  only tells him of a task says so with `outbox::BESIDE_KEY`; every request that writes one goes through `Lane::sent`.
 - `src/render/wakes.rs` (theseus-lherl): `/wakes`, each wake's title, a series' weekdays and end.
 - `src/render/preview.rs` (theseus-z6au): an edit's approval card carries its hunk, the question's `preview`, as a
   ```` ```diff ```` block of at most 800 characters with a marker where it was cut. The tool lines are unchanged:

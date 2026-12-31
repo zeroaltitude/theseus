@@ -834,6 +834,8 @@ mod tests_task_fan_out;
 #[cfg(test)]
 mod tests_task_graph;
 #[cfg(test)]
+mod tests_task_informs;
+#[cfg(test)]
 mod tests_task_join;
 #[cfg(test)]
 mod tests_task_layers;

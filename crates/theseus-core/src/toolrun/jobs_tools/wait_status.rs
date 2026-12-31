@@ -42,7 +42,12 @@ pub(super) fn post(core: &Core, f: &Found, clock: &Clock, silence: &Silence) {
     // A job's last line can carry a secret: nothing leaves unscrubbed.
     let (text, _) = core.tools.scrubber.scrub(&line);
     let a = &f.action;
-    let body = json!({"kind": "notice", "text": text});
+    let mut body = json!({"kind": "notice", "text": text});
+    // A task's goes beside the conversation. A record that cannot be read keeps it where it was.
+    let rec = (core.store).get_session::<crate::session::SessionRecord>(&a.session_id);
+    if rec.ok().flatten().is_some_and(|r| r.task.is_some()) {
+        body[crate::outbox::BESIDE_KEY] = json!(a.execution_id);
+    }
     if let Err(e) = core.outbox.post_for(&a.session_id, &a.execution_id, body) {
         tracing::warn!(job = %f.name, "job_wait: the status line was not posted: {e:#}");
     }

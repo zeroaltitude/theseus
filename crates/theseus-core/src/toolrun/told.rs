@@ -77,6 +77,15 @@ pub(crate) fn words(rt: &ToolRuntime, session: &str, g: &Gated) -> Option<String
     ))
 }
 
+/// Where the note says it belongs. One born of his turn is the conversation's, in his DM (issue 100); a task's, by its
+/// work, goes beside it.
+fn whose(task: Option<&str>) -> (&'static str, serde_json::Value) {
+    match task {
+        None => (crate::outbox::ANNOUNCE_KEY, json!(false)),
+        Some(work) => (crate::outbox::BESIDE_KEY, json!(work)),
+    }
+}
+
 impl ToolRuntime {
     /// Tell the owner of a call that runs unasked ([`words`]): one notice to the operator, staged
     /// as the call starts. A note that cannot be written is logged, and the call runs all the same.
@@ -84,15 +93,29 @@ impl ToolRuntime {
         let Some(text) = words(self, tc.session_id, g) else {
             return;
         };
-        let posted = tc
-            .outbox
-            // Born of his turn: the conversation's, in his DM (issue 100).
-            .to_operator(
-                Some(tc.session_id),
-                json!({"kind": "notice", "text": text, crate::outbox::ANNOUNCE_KEY: false}),
-            );
+        let (key, whose) = whose(tc.task.map(|_| tc.execution_id));
+        let posted = tc.outbox.to_operator(
+            Some(tc.session_id),
+            json!({"kind": "notice", "text": text, (key): whose}),
+        );
         if let Err(e) = posted {
             tracing::warn!(tool = tool.name(), error = %format!("{e:#}"), "the owner's note of a told call was not written");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::outbox::{beside, conversational};
+
+    #[test]
+    fn a_tasks_note_goes_beside_and_a_conversations_stays() {
+        let post = |task| {
+            let (key, whose) = super::whose(task);
+            serde_json::json!({"kind": "notice", (key): whose})
+        };
+        let (task, his) = (post(Some("exe_reef")), post(None));
+        assert_eq!(beside(&task), Some("exe_reef"));
+        assert!(beside(&his).is_none() && conversational(&his));
     }
 }

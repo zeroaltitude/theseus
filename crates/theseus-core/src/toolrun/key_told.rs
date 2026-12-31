@@ -74,10 +74,10 @@ impl ToolRuntime {
             if !first_time(tc.session_id, &key) {
                 continue;
             }
-            // Unattended: no `"announce": false`, so the FYI goes to the notices place (issue 100).
+            // Unattended: beside his conversation (issue 100), and only where he alone reads.
             let posted = tc.outbox.to_operator(
                 Some(tc.session_id),
-                json!({"kind": "notice", "text": words(tc.session_id, &key)}),
+                json!({"kind": "notice", "text": words(tc.session_id, &key), crate::outbox::BESIDE_KEY: tc.execution_id}),
             );
             if let Err(e) = posted {
                 tracing::warn!(tool = tool.name(), error = %format!("{e:#}"), "the owner's note of a key's use was not written");

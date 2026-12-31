@@ -72,7 +72,7 @@ impl Provider for Model {
 
 /// The store in `dir` as a kill leaves it now: its log and its manifest. The
 /// index is made again from the log.
-pub(super) fn killed(dir: &Path) -> tempfile::TempDir {
+pub(crate) fn killed(dir: &Path) -> tempfile::TempDir {
     let to = tempfile::tempdir().unwrap();
     let (from, store) = (dir.join("store"), to.path().join("store"));
     std::fs::create_dir_all(store.join("wal")).unwrap();

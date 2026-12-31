@@ -190,6 +190,32 @@ fn status_off(c: &mut Config) {
     c.tools.job_wait_status = false;
 }
 
+/// The line of a task's job goes beside the conversation, for the task; a conversation's own has no such mark.
+#[tokio::test(start_paused = true)]
+async fn a_tasks_status_line_goes_beside_the_conversation() {
+    for task in [false, true] {
+        let r = rig(script(1500), beat(600));
+        let s = r.session();
+        bind(&r, &s);
+        if task {
+            let mut rec = s.clone();
+            rec.task = Some(
+                serde_json::from_value(json!({"parent_session": "ses_quay", "parent_execution": "exe_quay", "by": "act_1"}))
+                    .unwrap(),
+            );
+            r.core.store.put_session(&rec.session_id, &rec).unwrap();
+        }
+        let turn = r.submit(&s, "search it");
+        r.until_calls(2).await;
+        print(&r, &the_job(&r), "round 1\n");
+        turn.await.unwrap();
+        let posts = r.core.outbox.open_for(PLACE);
+        let line = posts.iter().find(|a| crate::outbox::kind_of(a) == "notice");
+        let beside = crate::outbox::beside(crate::outbox::body_of(line.unwrap()));
+        assert_eq!(beside.is_some_and(|b| b.starts_with("exe_")), task);
+    }
+}
+
 /// The key test: a silent job's beat posts one plain line to the place, from
 /// facts alone, and the model's requests and results are as they were.
 #[tokio::test(start_paused = true)]

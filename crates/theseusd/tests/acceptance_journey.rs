@@ -956,7 +956,7 @@ impl Journey {
         r.mark("6 pause and resume");
     }
 
-    /// Step 7, end: both tasks report. The DM gets "📋 title is done" with the report, and the
+    /// Step 7, end: both tasks report. The notify channel gets "📋 title is done" with the report, and the
     /// forum post ends with its done name and a tag other than its first.
     fn end(&mut self) {
         let (r, quay, gulls) = (&self.r, &self.quay, &self.gulls);
@@ -966,7 +966,15 @@ impl Journey {
         });
         let report = r.latest(&format!("**{QUAY}** is done")).unwrap();
         let quay_text = report.versions[0].clone();
-        assert_eq!(report.channel, DM.to_string(), "step 7: reported to the DM");
+        // A report that asks nothing leaves the DM, which reads like a conversation.
+        let notify = (r.fake.made_channels().into_iter())
+            .find(|c| c.name == "theseus-notify")
+            .map(|c| c.id.to_string());
+        assert_eq!(
+            Some(report.channel.clone()),
+            notify,
+            "step 7: reported to notify"
+        );
         assert!(
             report.versions[0].contains(&format!("`…{quay}`"))
                 && report.versions[0].contains("Quay surveyed: four berths."),
@@ -978,9 +986,9 @@ impl Journey {
         assert!(report.versions[0].contains(&format!("`…{gulls}`")));
         let post_card = r.card(&r.post(quay).unwrap());
         self.captures.extend([
-            ("the quay task's report in the DM", quay_text),
+            ("the quay task's report in notify", quay_text),
             (
-                "the gulls task's report in the DM",
+                "the gulls task's report in notify",
                 report.versions[0].clone(),
             ),
             ("the quay task's forum card at the end", post_card),

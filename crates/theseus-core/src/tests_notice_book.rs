@@ -66,7 +66,11 @@ fn turns() -> Vec<(&'static str, String)> {
         ("a pursuit past its budget", past_budget()),
         (
             "a long turn",
-            loops_notice("*Chart the reef*", 50, 50, "sonnet", "ses_reef"),
+            loops_notice("*Chart the reef*", (50, 50), "sonnet", ("ses_reef", true)),
+        ),
+        (
+            "a long turn of a conversation",
+            loops_notice("This conversation", (50, 50), "sonnet", ("ses_reef", false)),
         ),
         (
             "a turn that repeats itself",

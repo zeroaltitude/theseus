@@ -163,6 +163,7 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
 ///   stop no work of his (the AWS month warning, the Google upkeep note, a
 ///   background sweep's rule notice, a routine's dropped call). The day
 ///   ceiling's stop does not set it: it can stop work, so it stays in his DM.
+///   A task's report sets it when it only informs him (`task::informs`).
 /// - `"announce": false`: conversational, so it stays in the owner's DM
 ///   whatever its kind or its head says. Used for an FYI born of a turn or a
 ///   press of his (a vault key used, a call held, his veto done), which an
@@ -170,6 +171,17 @@ pub const ANNOUNCEMENT_KINDS: &[&str] = &[
 /// - absent: the kind decides ([`ANNOUNCEMENT_KINDS`]), and for an informing
 ///   kind the head (the Discord binding's `notices::informs`).
 pub const ANNOUNCE_KEY: &str = "announce";
+
+/// The body key of a note that only tells him of a task, or of what was changed of his tasks. A binding may write it
+/// beside his conversation (the notify channel), where he alone reads: plain, with no control on it. Its value names whom
+/// his reply to it is for: the task, by its work (`exe_…`), or the conversation it is about (`ses_…`).
+pub const BESIDE_KEY: &str = "beside";
+
+/// Whom a reply to the post is for, when it may be written beside his conversation ([`BESIDE_KEY`]).
+#[must_use]
+pub fn beside(body: &Value) -> Option<&str> {
+    body[BESIDE_KEY].as_str().filter(|s| !s.is_empty())
+}
 
 /// A notice's own closed line, one line without the FYI, where the Discord binding folds it: for a
 /// note that stands in a card's place, whose fact is seen without a press.

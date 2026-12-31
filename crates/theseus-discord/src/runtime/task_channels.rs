@@ -634,10 +634,10 @@ impl Shared {
             Why::Steps | Why::Long => origin,
         };
         self.say_pointer(channel, first, &session);
-        self.say_to(
+        self.say_beside(
             &p.target,
             format!("📺 <#{channel}> · {}", clip(&v.title)),
-            &p.session,
+            (&p.session, &v.id),
         );
         self.remember_place(&m, &p.target, 0);
         if let Some(old) = from {
