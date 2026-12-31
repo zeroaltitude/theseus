@@ -193,3 +193,27 @@ fn a_long_list_says_how_many_it_leaves_out() {
         "{text}"
     );
 }
+
+/// The card that merges a fix asks about it by its whole first sentence, though the title that is sent is cut; and the post
+/// of it that goes to his direct messages says that it folds.
+#[tokio::test]
+async fn a_merge_card_asks_by_the_whole_sentence_and_its_post_folds() {
+    let r = rig_with(SelfMode::Act, |c| {
+        c.self_improve.install = SelfInstall::Auto
+    });
+    let whole = "Coil every rope the moment the sail it belongs to is down, so that nobody who walks the deck in the dark \
+                 trips over one that was left lying.";
+    let why = format!("{whole} The deck is clear.");
+    r.seed_as("coil-the-ropes", PROVED, SONNET, (None, &why));
+    r.core.self_join_pass(&r.seams()).await.unwrap();
+    let c = cards(&r.core).remove(0);
+    assert!(
+        c.reason
+            .contains(&format!("Merge this fix into main? {whole}\n\nYes: ")),
+        "{}",
+        c.reason
+    );
+    let a = r.core.kernel.action(&c.correlation_id).unwrap().unwrap();
+    let post = crate::needs_you::card_body(&a, &c, "Theseus", None);
+    assert_eq!(post["settings"]["folds"], true, "{post}");
+}

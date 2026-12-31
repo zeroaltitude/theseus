@@ -674,6 +674,16 @@ mod exit_tests_r4 {
         assert!(req.input.to_string().contains(value));
         assert_eq!(req.reason, value);
         assert_eq!(req.resource.as_deref(), Some(value));
+        // A post of a command says that its card has the code behind a button; one of anything else does not.
+        for (kind, says) in [("command", json!(true)), ("text", json!(null))] {
+            let mut req = req.clone();
+            req.preview = Some(theseus_protocol::ConfirmPreview {
+                kind: kind.into(),
+                body: "trim --all sails".into(),
+                ..Default::default()
+            });
+            assert_eq!(card_body(&action, &req, "harbour", None)["code"], says);
+        }
         core.post_needs_you(&[(action, req)], true).unwrap();
         let bodies: Vec<_> = core
             .kernel

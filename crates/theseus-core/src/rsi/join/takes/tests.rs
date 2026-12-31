@@ -347,6 +347,9 @@ async fn what_somebody_offers_is_read_once_and_put_before_him() {
     y.looks(now).await;
     let c = y.card();
     assert_eq!(labels(&c), ["Take it", "Ask", "Decline", "Later"]);
+    // It merges, so it opens as every card of a merge does: nobody here wrote the two lines, and none are made up.
+    let opening = format!("{}\n\n", crate::rsi::what_why::THEIRS);
+    assert!(c.reason.starts_with(&opening), "{}", c.reason);
     for want in [
         "offers a change",
         "#12 `Trim the sails` by `passer`, for the first time here",
