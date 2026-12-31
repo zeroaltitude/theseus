@@ -6,14 +6,14 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { motion } from 'motion/react'
 import { useQueryClient } from '@tanstack/react-query'
-import { CircleCheck, OctagonX, ShieldCheck, Zap } from 'lucide-react'
-import type { ConfigWholeResult, ConfirmPreview, ConfirmRequest } from '@protocol'
-import { call } from '@/lib/rpc'
+import { ArrowUpRight, CircleCheck, OctagonX, ShieldCheck, Zap } from 'lucide-react'
+import type { ConfigWholeResult, ConfirmListResult, ConfirmPreview, ConfirmRequest } from '@protocol'
+import { call, useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { decisionWords, diffLines, mailLines, previewFor } from '@/lib/toolwords'
 import { ago, cn, ms, short, usd } from '@/lib/format'
 import { changeQuestion } from '@/lib/taskgraph'
-import { answerParams, buttonsOf, goesThrough, hasWholeText, isKeep, keepNeedsCode, keepParams, needsCode, PRESS_ALONE, pressAlone, proofLine } from '@/lib/answers'
+import { answerParams, buttonsOf, cardAt, goesThrough, hasWholeText, isKeep, keepNeedsCode, keepParams, needsCode, PRESS_ALONE, PRESS_THERE, pressAlone, proofLine } from '@/lib/answers'
 import { deadlineOf, floorWords, waitedLabel } from '@/lib/heldquestion'
 import { JsonView } from './JsonView'
 import { Btn, Pill } from './ui'
@@ -130,6 +130,9 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
     return ok
   }
   const proof = proofLine(c)
+  // One that counts only on Discord leads with the way to that very message: "look for its card" sent him two days back.
+  const { data: listed } = useRpc<ConfirmListResult>('confirm.list', undefined, 0, { enabled: past === undefined && pressAlone(c) })
+  const there = past === undefined && pressAlone(c) ? cardAt(listed?.cards, c.correlation_id) : undefined
   // The card leads with its decision (theseus-hnof.5): what pressing the first button does, in the daemon's own words.
   // It was the fourth line, after the tool, the policy's sentence and the path.
   // A settings question: the daemon's own words, whole, in place of the call's raw arguments.
@@ -143,11 +146,11 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
     : detail ? c.plain!.what : c.change ? lowerFirst(changeQuestion(c.change).split('? ')[0]) : d!.what
   return (
     <motion.div layout initial={{ opacity: 0, y: -8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, x: 40 }}
-      className="mb-3 overflow-hidden rounded-xl bg-wait/[0.05] ring-1 ring-wait/30">
+      className="ask-card mb-3 overflow-hidden rounded-xl bg-wait/[0.05] ring-1 ring-wait/30">
       {span > 0 && left !== null && <div className="h-0.5 bg-wait/20"><div className="h-full bg-wait transition-[width] duration-1000" style={{ width: `${Math.max(0, Math.min(100, (left / span) * 100))}%` }} /></div>}
-      <div className="flex items-start gap-3 p-3">
+      <div className="ask-in flex items-start gap-3 p-3">
         <Zap size={16} className="mt-1 shrink-0 text-wait" />
-        <div className="min-w-0 flex-1">
+        <div className="ask-col min-w-0 flex-1">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1 text-[15px] font-semibold leading-snug text-ink" title={c.reason}>
               <span className="text-wait">{verb}:</span>{' '}<span className={cn(d && 'num text-[14px]')}>{what}</span>
@@ -155,6 +158,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
             {left !== null && deadline ? <span className="num shrink-0 pt-0.5 text-[11.5px] text-ink-dim">{left > 0 ? `${ms(left)} left` : 'expired'}</span>
               : waited ? <span className="num shrink-0 pt-0.5 text-[11.5px] text-ink-dim" title="held, not cancelled: it waits until you answer">{waited}</span> : null}
           </div>
+          {there && <a href={there} target="_blank" rel="noreferrer" className="brass-button mt-2 w-fit" title="Opens the message of this very card in your direct messages with Theseus">Open its card on Discord <ArrowUpRight size={13} aria-hidden /></a>}
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <span className="num text-[12px] font-semibold text-tool">{budget ? 'budget' : detail ? 'settings' : c.tool}</span>
             {budget && <span className="text-[12px] text-ink-dim">this session reached its spend limit</span>}
@@ -165,7 +169,8 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
           </div>
           {c.change && <div className="mt-1.5 text-[12.5px] font-semibold text-wait">{changeQuestion(c.change)}</div>}
           {!budget && !detail && <div className="mt-2"><Preview tool={c.tool} input={c.input} here={here} daemon={c.preview} /></div>}
-          <div className="mt-2 whitespace-pre-wrap break-words text-[12px] text-ink-dim">{detail || (d && d.why !== c.reason ? <><span className="text-ink-faint">why it asks: </span>{d.why}</> : c.reason)}</div>
+          {/* Long words scroll in their own block, so that the answers under them are always in sight. */}
+          <div className="ask-words mt-2 whitespace-pre-wrap break-words text-[12px] text-ink-dim" tabIndex={0} role="region" aria-label="What it asks">{detail || (d && d.why !== c.reason ? <><span className="text-ink-faint">why it asks: </span>{d.why}</> : c.reason)}</div>
           {floorWords(c) && <div className="mt-1 text-[12px] text-ink-dim">{floorWords(c)}</div>}
           {hasWholeText(c) && <WholeText question={c.correlation_id} />}
           {c.resource && <div className="num mt-0.5 text-[11.5px] text-ink-faint">{c.resource}</div>}
@@ -187,7 +192,7 @@ export function ConfirmCard({ c, past, here }: { c: ConfirmRequest; past?: numbe
               </Btn>
             ))}
             {buttons.length === 0 && <span className="text-[11.5px] text-wait">this connection may not answer it: answer from the CLI (theseus answer {short(c.correlation_id)}), or a private place</span>}
-            {pressAlone(c) && <span className="text-[11.5px] text-wait">{PRESS_ALONE}</span>}
+            {pressAlone(c) && <span className="text-[11.5px] text-wait">{there ? PRESS_THERE : PRESS_ALONE}</span>}
             {keep && <input type="password" value={value} onChange={(e) => setValue(e.target.value)} placeholder="the secret's value (it goes to the daemon alone)" autoComplete="new-password" spellCheck={false} aria-label="the secret's value"
               className="num w-72 rounded-md bg-white/5 px-2.5 py-1.5 text-[12px] text-ink outline-none ring-1 ring-line placeholder:text-ink-faint focus:ring-live/40" />}
             {keep && <Btn tone="ok" busy={busy === 'keep'} title="Keep it in the vault: the daemon writes it with its own account and reads it back" onClick={keepIt}><CircleCheck size={13} /> Keep it</Btn>}

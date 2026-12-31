@@ -203,7 +203,7 @@ impl Core {
     }
 
     /// The way to the card of `question`, when Discord has it: one tap.
-    fn card_link(&self, question: &str) -> Option<String> {
+    pub(super) fn card_link(&self, question: &str) -> Option<String> {
         let (target, detail) = self.outbox.card_posted(question)?;
         let m = detail["messages"].as_array()?.last()?.clone();
         let (channel, id) = (m["channel"].as_str()?, m["id"].as_str()?);

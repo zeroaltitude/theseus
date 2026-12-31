@@ -288,3 +288,49 @@ async fn a_cancelled_questions_reminder_says_it_is_over() {
     r.core.expire_questions(planned + ttl + 1_000);
     assert_eq!(over(&r), 1);
 }
+
+/// The list says where a question's card stands on Discord, to who may answer it: the address of that very message, once it is
+/// posted. A place that may not answer is told of none.
+#[tokio::test]
+async fn the_list_says_where_the_card_of_a_question_stands() {
+    use crate::approval::Surface;
+    let (r, sid, corr, ..) = write_waits().await;
+    bind_dm(&r);
+    let cards = |from: Surface| {
+        let core = r.core.clone();
+        async move {
+            let who = surface("a#1", from);
+            let list = rpc_as(
+                &core,
+                who,
+                theseus_protocol::method::CONFIRM_LIST,
+                json!({}),
+            );
+            let list = list.await.unwrap();
+            assert_eq!(list["confirms"].as_array().unwrap().len(), 1);
+            list["cards"].clone()
+        }
+    };
+    let exec = r.core.kernel.action(&corr).unwrap().unwrap().execution_id;
+    let body = json!({"kind": "card", "question": corr, "text": "may it?"});
+    let post = (r.core.outbox)
+        .post(&sid, &exec, "discord:dm:42", body)
+        .unwrap()
+        .correlation_id;
+    assert!(cards(Surface::Web).await.is_null(), "it is not there yet");
+    r.core.outbox.dispatch(&post).unwrap();
+    let made = json!({"messages": [{"channel": "5", "id": "9"}]});
+    let (ok, there) = (
+        theseus_kernel::Outcome::Succeeded,
+        theseus_protocol::outbox::Receipt::Posted,
+    );
+    (r.core.outbox)
+        .settle(&post, ok, there, None, made, "test")
+        .unwrap();
+    let at = "https://discord.com/channels/@me/5/9";
+    assert_eq!(cards(Surface::Web).await[&corr], at);
+    assert!(
+        cards(Surface::Discord).await.is_null(),
+        "a place that may not answer"
+    );
+}

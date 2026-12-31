@@ -465,15 +465,15 @@ function Detail({ stages, item, row, session, rows, records, confirms, now, tab,
       actions={<>{tabs}{onKeep && <button type="button" className="sf-icon" onClick={onKeep} aria-label="Keep it beside the next one" title="Keep it beside the next one you open"><Columns2 size={14} aria-hidden /></button>}{onClose && <button type="button" className="sf-icon" onClick={onClose} aria-label="Close it" title="Close it"><X size={14} aria-hidden /></button>}<FullWidth id={onClose ? 'beside' : 'open'} /></>} bodyClassName="flex min-h-0 flex-col overflow-hidden">
       {!item && !row && !session && <Empty>Choose anything on the left to watch it and to guide it.</Empty>}
       {item && (
-        <div className="shrink-0 border-b border-line p-3">
+        <div className="op-ask border-b border-line p-3">
           <div className="simple-eyebrow mb-1">Needs you · {itemNames(item).owner}</div>
           <Answers i={item} whole note={note} onNote={onNote} past={null} />
         </div>
       )}
       {(item || row || session) && shown === 'talk' && sid && (
         <>
-          {!item && mine.length > 0 && <div className="flex shrink-0 flex-col gap-2 border-b border-line p-3">{mine.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</div>}
-          <div className="min-h-0 flex-1"><JoinPane key={sid} sessionId={sid} session={row?.session ?? session} onMenu={onMenu} /></div>
+          {!item && mine.length > 0 && <div className="op-ask flex flex-col gap-2 border-b border-line p-3">{mine.map((c) => <ConfirmCard key={c.correlation_id} c={c} here />)}</div>}
+          <div className="op-talk"><JoinPane key={sid} sessionId={sid} session={row?.session ?? session} onMenu={onMenu} /></div>
         </>
       )}
       {row && shown === 'details' && (

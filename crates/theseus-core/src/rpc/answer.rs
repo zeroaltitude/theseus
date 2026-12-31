@@ -184,7 +184,10 @@ impl Core {
                     || crate::rsi::join::contribute::card::is(&c.tool));
             c.may_answer = Some(may && !agent_barred);
         }
-        Ok(theseus_protocol::ConfirmListResult { confirms })
+        let cards = (confirms.iter().filter(|_| may))
+            .filter_map(|c| Some((c.correlation_id.clone(), self.card_link(&c.correlation_id)?)))
+            .collect();
+        Ok(theseus_protocol::ConfirmListResult { confirms, cards })
     }
 
     /// The kind of question an action is.

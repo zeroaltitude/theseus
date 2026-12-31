@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { STAGES } from '../src/simple/frame/arrange.ts'
 import { answersOf } from './stand-in/answers.ts'
+import { longAsk } from './stand-in/asks.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { big, made } from './stand-in/data.ts'
 import { measure } from './stand-in/measure.ts'
@@ -367,6 +368,21 @@ test('Ops on a phone is its lists, then what is chosen, and back; on a very wide
   assert.ok(await b.eval<boolean>('!document.querySelector("[data-col=details]")'))
   await b.click('[data-col="beside"] [aria-label="Close it"]')
   await b.until('!document.querySelector("[data-col=beside]")')
+})
+
+test('a long ask on Ops scrolls in its own block, its answers stay in sight, and one that counts on Discord opens that very message', { skip }, async () => {
+  const world = answersOf(made())
+  const own = await standIn(DIST, (m, p) => (m === 'confirm.list' ? longAsk('ses_talk1', Date.now()) : world(m, p)))
+  try {
+    for (const [w, h] of [[1440, 900], [1280, 640], [390, 780]] as const) {
+      await b.size(w, h, w < 500)
+      await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
+      const seen = (sel: string) => b.eval<boolean>(`(() => { const e = ${sel}; if (!e) return false; const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('button, a') === e })()`)
+      assert.ok(await b.eval<boolean>(`(() => { const e = document.querySelector('[data-col="open"] .ask-words'); e.scrollTop = 1e6; return e.scrollHeight > e.clientHeight + 200 && e.scrollTop > 200 })()`), `its words scroll at ${w} by ${h}`)
+      assert.ok(await seen(`[...document.querySelectorAll('[data-col="open"] button')].find((x) => x.textContent.trim() === 'Decline')`), `its answer is in sight at ${w} by ${h}`)
+      assert.ok(await seen(`document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`), `the way to its card is in sight at ${w} by ${h}`)
+    }
+  } finally { await own.close() }
 })
 
 test('on Ops the keys act on what is looked at, words typed outlive the pane, and Escape and the numbers bring the lists back', { skip }, async () => {

@@ -188,6 +188,8 @@
   .hdr-pop { box-shadow: 0 18px 44px -14px rgb(0 0 0 / 0.95), 0 0 0 1px rgb(0 0 0 / 0.5), 0 0 22px -8px rgb(34 211 238 / 0.3); }
 
   /* Brass controls. */
+  /* What an ask says, however long: it scrolls in its own block, and its answers stand under it in sight. */
+  .ask-words { max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
   .brass-button {
     display: inline-flex;
     align-items: center;

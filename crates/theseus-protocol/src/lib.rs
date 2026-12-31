@@ -1218,6 +1218,10 @@ pub struct BudgetAsk {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct ConfirmListResult {
     pub confirms: Vec<ConfirmRequest>,
+    /// Where the card of each stands on Discord, by its question's id: the address of that very message, which the owner
+    /// opens to answer there. Only for a connection that may answer; none for a question whose card is not posted.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub cards: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
