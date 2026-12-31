@@ -194,7 +194,8 @@ fn an_unused_build_folder_is_recognised() {
 
 #[test]
 fn a_folder_that_is_not_cargos_output_is_not_recognised() {
-    let cases: [(&str, fn(&Path), &str); 9] = [
+    type Change = fn(&Path);
+    let cases: [(&str, Change, &str); 9] = [
         (
             "no record",
             |h| std::fs::remove_file(h.join(".rustc_info.json")).unwrap(),
@@ -420,16 +421,20 @@ fn a_program_that_uses_the_folder_holds_it() {
         );
         std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
     }
-    // A program it runs from.
+}
+
+/// Its own file is in the folder; and a folder whose name only starts alike is another's.
+#[test]
+fn a_program_run_from_the_folder_holds_it_and_one_of_a_like_name_does_not() {
+    let m = Machine::new();
     m.runs(m.p(9));
     let exe = m.host.proc.join("9/exe");
     std::fs::remove_file(&exe).unwrap();
     symlink(m.heron().join("debug/heron"), &exe).unwrap();
     has(&m.kept(), "it runs from it");
     std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
-    // A folder whose name only starts alike is another's.
     m.runs(P {
-        environ: format!("CARGO_TARGET_DIR={}-two\0", h.display()),
+        environ: format!("CARGO_TARGET_DIR={}-two\0", m.heron().display()),
         ..m.p(9)
     });
     m.unused();
