@@ -412,24 +412,35 @@ impl PlaceRule {
         };
         let mut places = vec![local("cli", "CLI"), local("web", "web")];
         let trusted = self.trusted_guilds.read().unwrap().clone();
-        for b in self.bound.read().unwrap().iter() {
-            let (others, unchecked) = match &b.viewed {
+        // Copied out, and the lock let go, before `class` reads it again: a
+        // second read by the thread that holds one waits behind a writer that
+        // queued between them, which waits on the first, and neither ever moves.
+        let bound: Vec<(BoundPlace, Option<Viewed>)> = self
+            .bound
+            .read()
+            .unwrap()
+            .iter()
+            .map(|b| (b.place.clone(), b.viewed.clone()))
+            .collect();
+        for (place, viewed) in bound {
+            let (others, unchecked) = match &viewed {
                 Some(Viewed::Others(o)) => (Some(o.clone()), None),
                 Some(Viewed::Unread(why)) => (None, Some(why.clone())),
                 None => (None, None),
             };
-            let class = self.class(cfg, Some(&b.place.target));
+            let class = self.class(cfg, Some(&place.target));
+            let trusted_guild = place.guild.as_ref().is_some_and(|g| trusted.contains(g))
+                && class == PlaceClass::Private
+                && place.target.starts_with("discord:channel:");
             places.push(PlaceInfo {
-                place: b.place.target.clone(),
-                name: b.place.name.clone(),
+                place: place.target,
+                name: place.name,
                 class,
                 others,
                 unchecked,
-                trusted_guild: b.place.guild.as_ref().is_some_and(|g| trusted.contains(g))
-                    && class == PlaceClass::Private
-                    && b.place.target.starts_with("discord:channel:"),
-                guild: b.place.guild.clone(),
-                ceiling: b.place.ceiling.clone().filter(|c| !c.is_empty()),
+                trusted_guild,
+                guild: place.guild,
+                ceiling: place.ceiling.filter(|c| !c.is_empty()),
             });
         }
         PlacesHealth {

@@ -640,6 +640,8 @@ mod tests_personas;
 #[cfg(test)]
 mod tests_places;
 #[cfg(test)]
+mod tests_places_lock;
+#[cfg(test)]
 mod tests_plain_cuts;
 #[cfg(test)]
 mod tests_plan_doors;
