@@ -570,3 +570,38 @@ async fn his_change_after_a_stop_stays_and_so_does_the_older_text() {
     let kept = c.dir().join(".versions/1/AGENTS.md");
     assert_eq!(std::fs::read_to_string(kept).unwrap(), AGENTS);
 }
+
+/// Stopped after the file was written, and brought over again by hand before the next night: the older text is still there.
+#[tokio::test]
+async fn an_import_by_hand_after_a_stop_leaves_the_older_text() {
+    let c = Coast::new();
+    let newer = format!("{AGENTS}One.\n");
+    c.agents("AGENTS.md", &newer);
+    let mut m = c.record();
+    let begun = refresh::begin(
+        &c.dir(),
+        &mut m,
+        &[refresh::Newer {
+            rel: "AGENTS.md".into(),
+            held: run::digest(AGENTS.as_bytes()),
+            digest: run::digest(newer.as_bytes()),
+            text: newer.clone(),
+            added: 1,
+            removed: 0,
+        }],
+    );
+    assert_eq!(begun.unwrap().len(), 1);
+    put(&c.dir(), "AGENTS.md", &newer);
+    let p = PersonaImportParams {
+        from: c.agent.path().display().to_string(),
+        name: "wren".into(),
+        ..Default::default()
+    };
+    let core = c.core();
+    let r = core
+        .persona_import(&p, core.persona_look(&p).unwrap())
+        .unwrap();
+    assert_eq!(r.version, 3);
+    let kept = c.dir().join(".versions/1/AGENTS.md");
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), AGENTS);
+}

@@ -297,6 +297,14 @@ pub(super) fn swap(to: &Path, text: &[u8], expect: &str) -> Result<bool> {
         // His, written since the look. Should this fail, it lies beside, and the error names it.
         exchange(&tmp, to)
             .with_context(|| format!("what stood in {} is {}", to.display(), tmp.display()))?;
+        if digest_at(&tmp) != Some(digest(text)) {
+            // He wrote again in that moment: nothing of his is thrown away.
+            bail!(
+                "{} was written while it was put back: {} is his too",
+                to.display(),
+                tmp.display()
+            );
+        }
     }
     std::fs::remove_file(&tmp)?;
     Ok(went)
@@ -334,9 +342,10 @@ pub fn settle(dir: &Path, m: &mut Manifest) -> Result<()> {
     Ok(())
 }
 
-/// Take `newer` into `dir` as one more version, each older text kept beside. `m` is the record as it is now; a file changed
-/// here since the look is passed over.
-pub fn take(dir: &Path, m: &mut Manifest, newer: &[Newer]) -> Result<Vec<Change>> {
+/// The first half of [`take`], up to where a file is touched: each older text of `newer` in the folder of the version it
+/// belongs to, and the record written with the changes and that version used up, so that nobody writes in that folder again,
+/// an import made by hand after a stop included.
+pub(super) fn begin(dir: &Path, m: &mut Manifest, newer: &[Newer]) -> Result<Vec<Change>> {
     let (mut begun, n) = (Vec::new(), m.version);
     for f in newer {
         let Ok(was) = std::fs::read(dir.join(&f.rel)) else {
@@ -347,7 +356,7 @@ pub fn take(dir: &Path, m: &mut Manifest, newer: &[Newer]) -> Result<Vec<Change>
         }
         let older = kept(dir, n, &f.rel);
         std::fs::rename(beside(&older, &was)?, &older)?;
-        let c = Change {
+        begun.push(Change {
             persona: m.name.clone(),
             rel: f.rel.clone(),
             old: f.held.clone(),
@@ -355,25 +364,34 @@ pub fn take(dir: &Path, m: &mut Manifest, newer: &[Newer]) -> Result<Vec<Change>
             version: n,
             added: f.added,
             removed: f.removed,
-        };
-        begun.push((c, f));
+        });
     }
-    if begun.is_empty() {
-        return Ok(Vec::new());
+    if !begun.is_empty() {
+        m.untold.extend(begun.iter().cloned());
+        m.version = n + 1;
+        m.write(dir)?;
     }
-    m.untold.extend(begun.iter().map(|(c, _)| c.clone()));
-    m.write(dir)?;
+    Ok(begun)
+}
+
+/// Take `newer` into `dir` as one more version, each older text kept beside. `m` is the record as it is now; a file changed
+/// here since the look is passed over.
+pub fn take(dir: &Path, m: &mut Manifest, newer: &[Newer]) -> Result<Vec<Change>> {
     let mut done = Vec::new();
-    for (c, f) in begun {
-        if swap(&dir.join(&f.rel), f.text.as_bytes(), &f.held)? {
-            set_digest(m, &f.rel, &f.digest, f.text.len() as u64);
-            done.push(c);
+    let begun = begin(dir, m, newer)?;
+    for c in &begun {
+        let text = newer.iter().find(|f| f.rel == c.rel);
+        let text = &text.context("a change is of a text looked at")?.text;
+        if swap(&dir.join(&c.rel), text.as_bytes(), &c.old)? {
+            set_digest(m, &c.rel, &c.new, text.len() as u64);
+            done.push(c.clone());
         } else {
-            m.untold.retain(|u| *u != c);
+            m.untold.retain(|u| u != c);
         }
     }
-    m.version = n + 1;
-    m.write(dir)?;
+    if !begun.is_empty() {
+        m.write(dir)?;
+    }
     Ok(done)
 }
 
