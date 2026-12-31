@@ -16,7 +16,7 @@
 //!   unknown, its whole reservation held, as the kernel holds every unknown cost.
 //! - **Outside text, always, once the task is found.** The answer is a model's testimony, never the owner's
 //!   word: its result is marked External, as a fetched page is, so every act gate
-//!   reads it as one (`judged::outside_admitted` keeps the card of a change made after it in the same
+//!   reads it as one (`judged::outside_since` keeps the card of a change made after it in the same
 //!   exchange). So is every failure from then on (a provider's error, a timeout, a refusal of the call):
 //!   it rides the failure's `external` meta, which the runtime reads as it reads a result's mark. Each says
 //!   in the harness's own words whether an answer came, and lays the answer, or the provider's words, inside

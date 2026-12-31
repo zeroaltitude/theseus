@@ -136,7 +136,7 @@ const INBOUND_ALONE: [&str; 35] = [
     // What a program call does beyond this machine (issue 98): asked at a program call's start and undo's raise.
     "call_kind.v1: live",
     "allow_said.v1: live",
-    "task_words.v1: live",
+    "task_words.v2: live",
     // Whether a turn goes in circles (issue 174): asked at a stall, and no turn here has one.
     "stuck.v1: live",
     "filing.v1: live",

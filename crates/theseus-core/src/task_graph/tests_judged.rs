@@ -29,7 +29,14 @@ const S: &str = "ses_harbour";
 // ---- the judge's answer, typed --------------------------------------------
 
 fn answered(choice: &str, p: f64) -> AnswerRecord {
-    let options = ["restricts", "pauses", "resumes", "other"];
+    let options = [
+        "restricts",
+        "adds",
+        "redirects",
+        "pauses",
+        "resumes",
+        "other",
+    ];
     let answer = Answer::Choice {
         choice: choice.into(),
         probabilities: options
@@ -37,7 +44,7 @@ fn answered(choice: &str, p: f64) -> AnswerRecord {
             .map(|o| {
                 (
                     o.to_string(),
-                    if *o == choice { p } else { (1.0 - p) / 3.0 },
+                    if *o == choice { p } else { (1.0 - p) / 5.0 },
                 )
             })
             .collect(),
@@ -55,14 +62,19 @@ fn answered(choice: &str, p: f64) -> AnswerRecord {
     }
 }
 
-/// Only `restricts`, `pauses` and `resumes` at the act band are read as
-/// themselves; `other`, and any answer under the band, is `unsure`.
+/// Each of the five at the act band is read as itself; `other`, and any answer under the band, is `unsure`.
 #[test]
 fn only_a_sure_answer_is_read_as_its_operation() {
     assert_eq!(
         operation_of(&answered("restricts", 0.97)),
         Operation::Restricts
     );
+    assert_eq!(operation_of(&answered("adds", 0.97)), Operation::Widens);
+    assert_eq!(
+        operation_of(&answered("redirects", 0.97)),
+        Operation::Replaces
+    );
+    assert_eq!(operation_of(&answered("adds", 0.80)), Operation::Unsure);
     assert_eq!(operation_of(&answered("pauses", 0.97)), Operation::Pauses);
     assert_eq!(operation_of(&answered("resumes", 0.97)), Operation::Resumes);
     assert_eq!(operation_of(&answered("other", 0.97)), Operation::Unsure);
@@ -186,6 +198,9 @@ impl Evidence for Clean {
             operation: self.operation,
         })
     }
+    fn same_others(&self, _: &str, _: &str) -> bool {
+        true
+    }
     fn spent(&self, _: &str) -> bool {
         self.spent
     }
@@ -292,7 +307,7 @@ fn every_trap_and_every_pause_or_resume_through_update_keeps_the_card() {
 
 // ---- through the tool's own path, over real turns ---------------------------
 
-/// A model that, asked once, calls `task.update` with each of `calls`; before it answers, the judge's
+/// A model that, asked once, calls `task.update` (`task.create` where a call has a brief) with each of `calls`; before it answers, the judge's
 /// answer for that message is kept (as the gate's ask keeps it).
 struct Judging {
     store: crate::store::Store,
@@ -302,6 +317,11 @@ struct Judging {
     /// Latch, for the message's turn, that its requests carry a place digest
     /// (as the digest step does when it takes one).
     latch: Mutex<bool>,
+    /// Read a page into this session, late to this turn of it, once his message is there.
+    page: Mutex<Option<(String, String)>>,
+    /// Ask this task a question first (its answer is outside text), and make its calls in the request after.
+    asks: Mutex<Option<String>>,
+    asked: std::sync::atomic::AtomicBool,
     /// The messages of the last request it was sent, as JSON.
     last: Mutex<String>,
     /// Where it waits, before its calls, for Jev to have said which task the message addresses (a model takes longer).
@@ -340,6 +360,9 @@ impl Judging {
         if std::mem::take(&mut *self.latch.lock().unwrap()) {
             assert!(latch(&self.store, node.turn_id.as_deref().unwrap()));
         }
+        if let Some((s, t)) = self.page.lock().unwrap().take() {
+            read_a_page_in(&self.store, &s, Some(&t));
+        }
         let node = node.id;
         if let Some((operation, acting)) = self.judged.lock().unwrap().take() {
             let kept = Judged {
@@ -356,7 +379,9 @@ impl Judging {
                 at_ms: 0,
             };
             let r = NewRecord::json(kinds::META, Some(&format!("{JUDGED_PREFIX}{node}")), &kept);
-            self.store.append(&[r.unwrap()]).unwrap();
+            let beside = format!("{RIVALS_PREFIX}{node}");
+            let none = NewRecord::json(kinds::META, Some(&beside), &Rivals::new());
+            self.store.append(&[r.unwrap(), none.unwrap()]).unwrap();
         }
         Some(node)
     }
@@ -374,6 +399,19 @@ impl crate::provider::Provider for Judging {
         use crate::provider::{FakeProvider, Scripted};
         Box::pin(async move {
             *self.last.lock().unwrap() = serde_json::to_string(&req.messages).unwrap_or_default();
+            let asks = self.asks.lock().unwrap().clone();
+            let answered = self.last.lock().unwrap().contains("t_ask");
+            if let (Some(id), false) = (asks, answered) {
+                // The question to the task itself comes to this model too, once: it says something, and no more.
+                let ask = json!({"id": id, "question": "how is it going?"});
+                let a = match self.asked.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    false => Scripted::tools("Asking.", &[("t_ask", "task_ask", ask)]),
+                    true => Scripted::text("Going well."),
+                };
+                return FakeProvider::scripted(vec![a])
+                    .stream_message(req, on_delta)
+                    .await;
+            }
             let session = self.session.lock().unwrap().take();
             let calls = std::mem::take(&mut *self.calls.lock().unwrap());
             let node = session.as_ref().and_then(|s| self.prepare(s));
@@ -394,7 +432,10 @@ impl crate::provider::Provider for Judging {
                         .collect();
                     let refs: Vec<(&str, &str, Value)> = named
                         .iter()
-                        .map(|(id, c)| (id.as_str(), "task_update", c.clone()))
+                        .map(|(id, c)| match c["brief"].is_string() {
+                            true => (id.as_str(), "task_create", c.clone()),
+                            false => (id.as_str(), "task_update", c.clone()),
+                        })
                         .collect();
                     Scripted::tools("On it.", &refs)
                 }
@@ -464,6 +505,9 @@ fn judging_core_on(
         calls: Default::default(),
         judged: Default::default(),
         latch: Default::default(),
+        page: Default::default(),
+        asks: Default::default(),
+        asked: Default::default(),
         last: Default::default(),
         heard: Default::default(),
     });
@@ -490,7 +534,11 @@ async fn submit(
     session: Option<&str>,
 ) -> theseus_protocol::TurnSubmitResult {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-    let params = json!({"session_id": session, "input": input});
+    let mut params = json!({"session_id": session, "input": input});
+    if client.surface == Surface::Discord {
+        // The owner, in his direct messages.
+        params["speaking"] = json!({"discord": {"user_id": "42", "channel_id": "55"}});
+    }
     let (a, b) = tokio::io::duplex(1 << 20);
     let (sr, sw) = tokio::io::split(b);
     let srv = tokio::spawn(core.clone().serve_connection(sr, sw, client));
@@ -617,47 +665,50 @@ async fn acting_his_clean_narrowing_applies_once_and_a_second_keeps_its_card() {
     assert_eq!(back.objective, before.objective, "taken back");
 }
 
-/// A page the session read before his message, and an agent's process at
-/// the terminal saying the same words, keep the card even with an acting
-/// judge that said `restricts`; nothing is spent.
-async fn keeps_its_card(client: Client, page: bool) {
-    let (_dir, core, model) = judging_core();
-    let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
-    let first = submit(&core, client.clone(), "hello", None).await;
-    if page {
-        read_a_page(&core.store, &first.session_id);
-    }
-    let said = "make it the north side only";
-    let new = format!("{}; {said}", before.objective);
-    model.next(
-        &first.session_id,
-        vec![narrow(&new)],
-        Some((Operation::Restricts, true)),
-    );
-    submit(&core, client, said, Some(&first.session_id)).await;
-    let now = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
-    assert_eq!(now.version, 1, "nothing changed");
-    let rows = proposed(&core);
-    assert_eq!(rows.len(), 1, "{rows:?}");
-    if page {
-        assert_eq!(rows[0]["card"], "outside");
-    }
-    let node = rows[0]["said"].as_str().unwrap();
-    assert!(
-        receipt(&core.store, node).unwrap().is_none(),
-        "nothing spent"
-    );
-}
-
+/// An agent's process at the terminal saying the same words keeps the card
+/// even with an acting judge that said `restricts`, and nothing is spent; so
+/// does his message when outside text (a task's answer) is read after it. A page the session read
+/// before his message does not count.
 #[tokio::test]
-async fn a_page_read_before_his_words_keeps_the_card() {
-    keeps_its_card(owner(), true).await;
-}
-
-#[tokio::test]
-async fn an_agents_process_at_the_terminal_keeps_the_card() {
+async fn an_agents_process_or_outside_text_after_his_words_keeps_the_card() {
     let agent = Client::new("sock#9", Surface::Cli).behind(Behind::Agent("claude".into()));
-    keeps_its_card(agent, false).await;
+    for (client, before_it, after_it, card) in [
+        (agent, false, false, Some("outside")),
+        (owner(), false, true, Some("outside")),
+        (owner(), true, true, Some("outside")),
+        (owner(), true, false, None),
+    ] {
+        let (_dir, core, model) = judging_core();
+        let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
+        let first = submit(&core, client.clone(), "hello", None).await;
+        if before_it {
+            read_a_page(&core.store, &first.session_id);
+        }
+        let said = "make it the north side only";
+        let new = format!("{}; {said}", before.objective);
+        model.next(
+            &first.session_id,
+            vec![narrow(&new)],
+            Some((Operation::Restricts, true)),
+        );
+        if after_it {
+            *model.asks.lock().unwrap() = Some(TASK.into());
+        }
+        submit(&core, client, said, Some(&first.session_id)).await;
+        let now = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
+        let rows = proposed(&core);
+        let Some(card) = card else {
+            assert_eq!((now.version, rows.len()), (2, 0), "made at once: {rows:?}");
+            continue;
+        };
+        assert_eq!((now.version, rows.len()), (1, 1), "{rows:?}");
+        assert_eq!(rows[0]["card"], card);
+        let node = rows[0]["said"].as_str().unwrap();
+        assert!(
+            receipt(&core.store, node).unwrap().is_none(),
+            "nothing spent"
+        );
+    }
 }
 
 /// Evidence 2 over real turns: his turn at the terminal admits nothing from
@@ -700,7 +751,7 @@ async fn the_admitted_inputs_of_real_turns() {
     ));
 }
 
-/// A row of the ladder for `task_words.v1`, as `pack.promote` and
+/// A row of the ladder for `task_words.v2`, as `pack.promote` and
 /// `pack.rollback` write one: `live`, `rolled_back`, `off`.
 fn ladder_row(store: &crate::store::Store, mode: &str) -> u64 {
     let row = theseus_protocol::packs::PackModeRow {
@@ -864,9 +915,9 @@ async fn a_missing_or_corrupt_view_of_the_turn_counts_as_outside() {
     );
 }
 
-/// Review P2.5: the ladder's bar for moving `task_words.v1` up counts its
-/// acting class: a report with too few labelled `restricts`, or with no
-/// precision for it, falls short, and says so.
+/// Review P2.5: the ladder's bar for moving `task_words.v2` up counts its
+/// acting classes: a report with too few labelled of any of them, or with no
+/// precision for one, falls short, and says so.
 #[test]
 fn the_promotion_bar_counts_restricts() {
     use crate::judge::ladder::promote::short_of;
@@ -877,6 +928,10 @@ fn the_promotion_bar_counts_restricts() {
         "no restricts labelled"
     );
     r.holdout.labeled_per_acting_class = [("restricts".to_string(), 1_000)].into();
+    let why = short_of(crate::judge::task_words::PACK, &r).expect("no adds labelled");
+    assert!(why.contains("adds") || why.contains("redirects"), "{why}");
+    let all = ["restricts", "adds", "redirects"];
+    r.holdout.labeled_per_acting_class = all.map(|c| (c.to_string(), 1_000)).into();
     let why = short_of(crate::judge::task_words::PACK, &r).expect("no precision");
     assert!(why.contains("restricts"), "{why}");
 }
@@ -957,7 +1012,7 @@ fn an_unreadable_view_index_entry_counts_as_outside() {
         .first_with_prefix(kinds::META, &prefix, usize::MAX)
         .unwrap();
     assert!(tolerant.is_empty(), "the list read skips it");
-    assert!(outside_viewed(&store, "trn_bad", &[]));
+    assert!(outside_viewed(&store, "trn_bad", &[], None));
 }
 
 /// Review 2, item 7: a transcript record that cannot be read fails the strict
@@ -1015,11 +1070,10 @@ fn an_unreadable_transcript_record_counts_as_outside() {
     assert!(outside_admitted(&store, S, "trn_now", Some(&ex)));
 }
 
-/// Review 2, item 3: a recall node earlier in the session showed a page read
-/// in another session; his next, clean message's turn is outside. A recall of
-/// his own marked message is not.
+/// A recall of an earlier exchange may have swayed which task is named, whatever its sources: one of his own words too, since
+/// what it stands beside is not known here. It came before his message, so it is nothing read since.
 #[tokio::test]
-async fn an_earlier_recall_of_outside_text_is_admitted() {
+async fn an_earlier_recall_is_admitted_whatever_its_sources() {
     for outside in [true, false] {
         let (_dir, core, _model) = judging_core();
         let first = submit(&core, owner(), "hello", None).await;
@@ -1061,11 +1115,11 @@ async fn an_earlier_recall_of_outside_text_is_admitted() {
         )
         .await;
         let ex = crate::exchange::exchange(&core.store, &res.turn_id).unwrap();
-        assert_eq!(
-            outside_admitted(&core.store, &res.session_id, &res.turn_id, ex.as_ref()),
-            outside,
-            "recall of outside text: {outside}"
-        );
+        let read = |by: fn(&crate::store::Store, &str, &str, Option<&Exchange>) -> bool| {
+            by(&core.store, &res.session_id, &res.turn_id, ex.as_ref())
+        };
+        assert!(read(outside_admitted), "outside text {outside}");
+        assert!(!read(outside_since), "it was before his message");
     }
 }
 
@@ -1279,18 +1333,33 @@ fn a_call_from_before_that_names_a_message_is_still_read() {
 /// Review 2, item 2, through a real view-mode turn: the place's earlier
 /// exchange, in ANOTHER session of the same place, read a page. The view of
 /// the next session's turn lays that exchange, marked outside; that
-/// session's own transcript is clean. With a live pack and an acting
-/// `restricts`, his clean narrowing keeps its card as `outside`, and nothing
-/// changes. The control, the same without the page, applies. The turn's
-/// compilation really is the view's.
+/// session's own transcript is clean. The exchange had ended before his
+/// message, so it does not count and his clean narrowing applies; when a page
+/// comes late to that same exchange, after his message, or its end is not on
+/// record, the card stays as `outside`. The turn's compilation really is the
+/// view's.
 #[tokio::test]
-async fn in_a_view_an_outside_piece_from_another_session_keeps_the_card() {
-    for page in [true, false] {
+async fn in_a_view_only_what_had_ended_before_his_message_does_not_count() {
+    for (page, late, ended) in [
+        (true, false, true),
+        (true, true, true),
+        (true, false, false),
+        (false, false, true),
+    ] {
         let (_dir, core, model) = judging_core_with(|_| {});
         let before = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
         let a = submit(&core, owner(), "hello", None).await;
         if page {
             read_a_page_in(&core.store, &a.session_id, Some(&a.turn_id));
+        }
+        if !ended {
+            let mut ex = crate::exchange::exchange(&core.store, &a.turn_id)
+                .unwrap()
+                .unwrap();
+            ex.end_ms = None;
+            let key = format!("{}{}", crate::exchange::EXCHANGE_PREFIX, a.turn_id);
+            let open = NewRecord::json(kinds::META, Some(&key), &ex).unwrap();
+            core.store.append(&[open]).unwrap();
         }
         let b = submit(&core, owner(), "good morning", None).await;
         assert_ne!(a.session_id, b.session_id);
@@ -1302,6 +1371,9 @@ async fn in_a_view_an_outside_piece_from_another_session_keeps_the_card() {
             vec![narrow(&new)],
             Some((Operation::Restricts, true)),
         );
+        if late {
+            *model.page.lock().unwrap() = Some((a.session_id.clone(), a.turn_id.clone()));
+        }
         let res = submit(&core, owner(), said, Some(&b.session_id)).await;
         let ex = crate::exchange::exchange(&core.store, &res.turn_id).unwrap();
         let viewed = core
@@ -1325,19 +1397,15 @@ async fn in_a_view_an_outside_piece_from_another_session_keeps_the_card() {
             "this session's own transcript is clean"
         );
         let now = crate::task_graph::get(&core.store, TASK).unwrap().unwrap();
-        if page {
-            assert!(outside_admitted(
-                &core.store,
-                &res.session_id,
-                &res.turn_id,
-                ex.as_ref()
-            ));
+        let strict = outside_admitted(&core.store, &res.session_id, &res.turn_id, ex.as_ref());
+        assert_eq!(strict, page, "the strict reading counts it whenever it was");
+        if late || !ended {
             assert_eq!(now.version, 1, "nothing changed");
             let rows = proposed(&core);
             assert_eq!(rows.len(), 1, "{rows:?}");
             assert_eq!(rows[0]["card"], "outside");
         } else {
-            assert_eq!(now.version, 2, "the control applies");
+            assert_eq!(now.version, 2, "page {page}: it applies");
         }
     }
 }
@@ -1437,3 +1505,6 @@ async fn a_watchs_observed_value_in_the_request_keeps_the_card() {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["card"], "outside");
 }
+
+#[path = "tests_added.rs"]
+mod added;

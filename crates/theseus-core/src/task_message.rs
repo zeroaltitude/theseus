@@ -14,7 +14,7 @@
 //!   it has ended. One that its budget or a failure ends over an unread message tells the sender so ([`unread`]), and so
 //!   does its report, after a cancel too. The sender is answered once that frame is synced, so a crash loses no message it was told was sent.
 //! - **Outside text, always.** The node is a relayed message of origin `agent`, author `message:<sender>`: every
-//!   act gate counts it as outside text (`judged::outside_admitted`), and Jev's content judgment reads it as an item
+//!   act gate counts it as outside text (`judged::outside_admitted`; for his own words added to a task, from the exchange it came in, `judged::outside_since`), and Jev's content judgment reads it as an item
 //!   (its author is no harness author), injection included. Its words sit inside the outside fence `task.ask`'s
 //!   answers use, after one line in the harness's own words naming the sender.
 //! - **It changes nothing but the transcript.** The receiver's record, budget, tools, arrangement, model and

@@ -990,6 +990,7 @@ impl Run<'_> {
             head: c.head.clone(),
             item: c.item.clone(),
             title: s.title.clone(),
+            opening: self.core.what_why_of(&c.branch, &c.head),
             question,
             protected: joins
                 .as_ref()
@@ -1236,6 +1237,7 @@ impl Run<'_> {
             head: c.head.clone(),
             item: c.item.clone(),
             title: c.title.clone(),
+            opening: self.core.what_why_of(&c.branch, &c.head),
             question,
             protected: protected.to_string(),
             yes: "builds it into your Theseus and restarts on it.".into(),
@@ -1607,6 +1609,7 @@ impl Core {
                     head: c.head.clone(),
                     item: c.item.clone(),
                     title: c.title.clone(),
+                    opening: self.what_why_of(&c.branch, &c.head),
                     question: format!(
                         "{} did not take this fix. Go on using it here?\n\n{}\n\nWhy is on GitHub: {}\n\nYes: your \
                          Theseus keeps it. No: it is left out at the next build.",

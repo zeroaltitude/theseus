@@ -791,7 +791,8 @@ pass did not re-estimate v1.1's date. v1 was cut on October 18, after the last f
   with no switch left: the nightly replay with its report and setting; the topic, the model and the effort on a turn whose
   model the owner chose; topic suggestions; how a turn ended, asked after it; classifications made at run time; the
   persona, for a message that names one; two leftovers of memory's trial mode. Decides now: whether work splits, wherever
-  it is asked; and whether the owner's own words narrow a task, which then changes with no card, told and with Undo. A
+  it is asked; and whether the owner's own words narrow a task (since 2026-12-28 also add to it or redirect it), which then changes with
+  no card, told and with Undo. A
   judgment is on or off, and off is not asked: a file that says `shadow` loads and is told what it means now.
   `[judge] limit_usd_per_day` is the budget's name (`shadow_limit_usd_per_day` loads as it). Until the ladder is read
   after a start, nothing is asked. What went: `docs/design/retired-judge-questions.md`. No store format change.

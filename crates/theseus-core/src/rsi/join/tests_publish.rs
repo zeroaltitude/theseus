@@ -342,6 +342,7 @@ async fn a_moved_head_voids_the_yes() {
     r.core
         .rec(Some(&builder.session_id))
         .record(&SelfBranchBuilt {
+            lines: None,
             item: "trim-the-sails",
             issue: "theseus-sail1",
             branch: &branch,

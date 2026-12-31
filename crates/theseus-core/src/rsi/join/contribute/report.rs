@@ -597,6 +597,7 @@ fn branch_of(item: &str) -> String {
 /// The card that offers to tell the root.
 fn report_card((login, root): (&str, &str), item: &str, title: &str, text: &str) -> Card {
     Card {
+opening: String::new(),
         ask: Ask::Report {
             login: login.into(),
             root: root.into(),
@@ -621,6 +622,7 @@ fn report_card((login, root): (&str, &str), item: &str, title: &str, text: &str)
 fn me_too((login, root): (&str, &str), item: &str, title: &str, e: &Entry) -> Card {
     use crate::rsi::join::takes::quoted;
     Card {
+opening: String::new(),
         ask: Ask::MeToo {
             login: login.into(),
             root: root.into(),

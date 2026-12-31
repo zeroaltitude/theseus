@@ -1,4 +1,4 @@
-//! `task_words.v1` (issue 44, decision 6): one question of one message of
+//! `task_words.v2` (issue 44, decision 6): one question of one message of
 //! the operator's, *what does it ask of the one task it addresses?* The
 //! shape is `allow_said`'s: one `Ask`, the day's budget reserved and settled,
 //! the judgment scoped to this pack. When it is asked, and what is made of
@@ -13,7 +13,7 @@ use super::{spend, JudgeService, ScrubWith};
 use crate::config::PackMode;
 
 /// The pack.
-pub const PACK: &str = "task_words.v1";
+pub const PACK: &str = "task_words.v2";
 /// The one question.
 pub const CHANGE: &str = "change";
 
@@ -34,7 +34,7 @@ impl JudgeService {
         task: (&str, u64),
         input: TaskWordsInput,
     ) -> Option<(Judgment, bool)> {
-        // The version standing in task_words.v1's place (issue 118).
+        // The version standing in task_words.v2's place (issue 118).
         let name = self.placed(PACK, session);
         if self.mode_for(&name, session).mode == PackMode::Off {
             return None;
@@ -89,6 +89,11 @@ impl JudgeService {
     /// The classify pack's `addressed_task` answer for the message `node`: from
     /// the judgments landed and not yet written, else from the ledger. None
     /// when neither holds one, which is the card.
+    ///
+    /// An answer from the confirm bar (0.60) on counts, not only one at the act bar (0.90). How often it is `none` for a
+    /// correction sent just after a task starts ("not in that channel, make a new one") is not measured: of the 22 labelled
+    /// `classify.v6` cases two are about a live task, one that names the task and one that is not for it, and none has this
+    /// shape. A `none` there is a card he need not have had.
     pub(crate) fn addressed_task(&self, session: &str, node: &str) -> Option<String> {
         let landed = self
             .queue

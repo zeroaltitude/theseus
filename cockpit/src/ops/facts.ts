@@ -1,7 +1,7 @@
 // What each Operations card shows, field by field (theseus-jid7t.3). The cards render these and nothing else, so the
 // parity test (test/ops-parity.test.ts) can hold every field the old pages showed to a function that makes it. Pure:
 // it imports only the protocol's types and other pure modules.
-import type { ConfirmRequest, Started } from '@protocol'
+import type { ConfirmRequest, NeedsReason, Started } from '@protocol'
 import { progressLine } from '../lib/progressLine.ts'
 import { ago, until, usd, when } from '../lib/figures.ts'
 import { fullName } from '../lib/panel.ts'
@@ -158,11 +158,12 @@ function linksOf(r: OpsRow, living: boolean): CardLink[] {
  *  how long (theseus-emqbm). */
 export interface WaitingFacts { key: string; glyph: string; kind: string; title: string; why: string; age: string; href?: string }
 
-export function waitingFacts(r: OpsRow, now: number): WaitingFacts {
+/** `need`: why it waits, as the daemon tells it; without it (an older daemon, the past), what the card itself shows. */
+export function waitingFacts(r: OpsRow, now: number, need?: NeedsReason): WaitingFacts {
   const rec = r.record?.state
   const pending = r.task?.info?.pending_confirms ?? 0
-  const why = rec === 'blocked' ? 'its record is blocked'
-    : rec === 'waiting_human' ? 'its record waits on a person'
+  const why = need ? need.why : rec === 'blocked' ? 'it is marked as blocked'
+    : rec === 'waiting_human' ? 'it waits for you, and gives no reason here'
     : rec === 'proposed' ? 'proposed: it waits for your yes'
     : rec === 'failed' && !r.sessionId ? 'it failed'
     : pending > 0 ? `${pending} ${pending === 1 ? 'question' : 'questions'} pending, none in the list`

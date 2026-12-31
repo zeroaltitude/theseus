@@ -26,6 +26,7 @@ import { cn, stamp } from '@/lib/format'
 import { fullKey, parseFull, writeFull } from '@/lib/fullgraph'
 import { parseAddress, writeAddress, type Address, type Bucket, type FilterKey, type Lens } from '@/ops/address'
 import { alive, allCounters, boardRows, chipChoices, columnsOf, contextOf, DONE_PAGE, laneRows, shown, spendToday, unaskedCards, type OpsRow, othersRow, rowGroups, toReview } from '@/ops/board'
+import { waitingOf } from '@/ops/needs'
 import { answerOf, asksWord, comingUp, grantKey, itemFor, keepCursor, queueOf, step, arrived, type Answer, type QueueItem } from '@/ops/queue'
 import { G_MS, keyName, pressTwice, resolve, SEQUENCES, typingIn, type Ctx, type Verb } from '@/ops/keys'
 import { stepNode, viewsOf, type Graph } from '@/ops/graph'
@@ -90,7 +91,7 @@ export default function Ops() {
   const past = world?.t ?? null
   const now = past ?? tick
   const { board } = useWorkBoard()
-  const { data: tl } = useRpc<TaskListResult>('task.list', {}, 3000)
+  const { data: tl } = useRpc<TaskListResult>('task.list', { needs: true }, 3000)
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 1500)
   const { data: sl } = useRpc<SessionListResult>('session.list', undefined, 5000)
   const history = useHistoryRows()
@@ -116,8 +117,8 @@ export default function Ops() {
   const lines = useMemo(() => Object.fromEntries(ended.flatMap((r, i) => (read[i]?.data ? [[r.id, read[i].data as string]] : []))), [ended, read])
 
   const queue = useMemo(() => queueOf({
-    confirms, views, records: world ? [] : records, executions: world?.executions, past: !!world, titleOf, tasks: world ? NONE : tasks,
-  }), [confirms, views, records, tasks, world, titleOf])
+    confirms, views, records: world ? [] : records, executions: world?.executions, past: !!world, titleOf, tasks: world ? NONE : tasks, needs: world ? undefined : tl?.needs,
+  }), [confirms, views, records, tasks, world, titleOf, tl?.needs])
   // The one work set (ops/board.ts): every card once, with its asks mapped to it. The counters, the Board, the Graph,
   // the selection and the filters all read these rows and no others.
   const rows = useMemo(() => boardRows({ views, tasks, sessions, records, lines, queue, now, past: !!world }), [views, tasks, sessions, records, lines, queue, now, world])
@@ -137,7 +138,7 @@ export default function Ops() {
   // header counts its asks.
   const counts = useMemo(() => allCounters(rows, now, spend.usd), [rows, now, spend.usd])
   // The cards the counter counts that no queue item names: the panel lists them too, so it glows for them as for an ask.
-  const waiting = useMemo(() => unaskedCards(rows), [rows])
+  const waiting = useMemo(() => waitingOf(unaskedCards(rows), rows, queue, world ? undefined : tl?.needs), [rows, queue, world, tl?.needs])
 
   // The selection (ops-graph): in memory, shared by the Graph and the Board, the bulk bar and the palette.
   const picked = useSelection((s) => s.ids)
@@ -363,6 +364,7 @@ export default function Ops() {
       // ⌘A and ctrl+a pick everything shown on the Graph and the Board; any other chord is the browser's.
       if (e.altKey || ((e.metaKey || e.ctrlKey) && (keyName(e) !== 'mod+a' || !live.current.picks))) return
       if (typingIn(e.target as HTMLElement | null)) return
+      if ((e.target as HTMLElement | null)?.closest?.('[data-own-keys]')) return // a form that asks once more has the keys
       const { handlers: h, ctxs: c, focusItem: fi, keysOpen: ko, modal: mo } = live.current
       if (mo) return // a sheet or a menu has the keys
       if (ko && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); h.keys('?'); return }
@@ -391,7 +393,7 @@ export default function Ops() {
   const n = a.lens === 'timeline' && tlr ? tlr.n : vis.rows.length
   const of = a.lens === 'timeline' && tlr ? tlr.of : vis.of
 
-  const inspectorCx = { records, rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
+  const inspectorCx = { records, stages: tl?.stages, needs: tl?.needs, rows, onMenu: (m: 'model' | 'mode', sid: string) => setMenu({ kind: m, sid }), onParent: (sid: string) => pick(sid), onJoin: (id: string) => set({ join: id }), joined: a.join }
 
   // What the palette sees: the focused card, all that are visible, and the picked ones (ops-graph's selection).
   const feed = useMemo(() => ({
@@ -411,7 +413,7 @@ export default function Ops() {
   useEffect(() => { publish(feed as never); return () => publish(null) }, [feed, publish])
 
   const queuePanel = (
-    <Queue items={queue} waiting={waiting} onRow={(id) => pick(id)} cursor={item?.key ?? null} onCursor={(k) => pick(k)} open={open} note={note} onNote={setNote} past={past} now={now}
+    <Queue needs={tl?.needs} items={queue} waiting={waiting} onRow={(id) => pick(id)} cursor={item?.key ?? null} onCursor={(k) => pick(k)} open={open} note={note} onNote={setNote} past={past} now={now}
       coming={world ? [] : comingUp(Object.values(board.views), tick)} events={world ? [] : comingEvents(cal.calendars, tick, a.redact)} arrivedKeys={fresh} />
   )
   const joined = a.join ?? null

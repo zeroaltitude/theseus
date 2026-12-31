@@ -120,7 +120,7 @@ pub enum StartedBy {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Started {
     pub by: StartedBy,
-    /// The agent's program (`claude`), for an agent's.
+    /// The agent's program (`claude`), for an agent's; `mail watch` for a task that one of the owner's watches started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub name: Option<String>,

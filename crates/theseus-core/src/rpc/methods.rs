@@ -954,7 +954,19 @@ impl Core {
         }
         let (shelves, stages) = self.record_shelves(&records, &tasks);
         let beside = self.beside(&records, &|id| shelves.contains_key(id))?;
+        // What waits for him is said where it is asked for, and of the whole: one session's list, or one place's, is no such
+        // list.
+        let needs = match p.needs && p.session_id.is_none() && p.target.is_none() {
+            true => Some(
+                (self.needs_rows(&records, &tasks, &shelves, &stages)?)
+                    .into_iter()
+                    .map(|r| (r.id, r.reason))
+                    .collect(),
+            ),
+            false => None,
+        };
         Ok(theseus_protocol::TaskListResult {
+            needs,
             more: beside.more,
             next: beside.next,
             late: beside.late,

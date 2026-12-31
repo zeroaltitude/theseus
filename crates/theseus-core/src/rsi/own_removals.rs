@@ -182,12 +182,14 @@ impl Board {
     }
 
     /// The tests the review in `session` must answer for, by the names its form gives them.
-    pub(crate) fn review_owes(&self, session: &str, tests: Vec<String>) {
+    /// What the review in `session` must answer for: the `tests` its form names, and, with `lines`, the two lines the card
+    /// opens with.
+    pub(crate) fn review_owes(&self, session: &str, tests: Vec<String>, lines: bool) {
         let mut owed = self.owed.lock().unwrap_or_else(PoisonError::into_inner);
-        owed.insert(session.to_string(), tests);
+        owed.insert(session.to_string(), (tests, lines));
     }
 
-    pub(crate) fn answers_owed(&self, session: &str) -> Vec<String> {
+    pub(crate) fn answers_owed(&self, session: &str) -> (Vec<String>, bool) {
         let owed = self.owed.lock().unwrap_or_else(PoisonError::into_inner);
         owed.get(session).cloned().unwrap_or_default()
     }

@@ -23,6 +23,8 @@ pub(super) const MARKS: &str = "plan.marks:";
 pub(super) const THESEUS_DOES: &str = "Theseus's to do";
 /// Whose words, when they are his.
 pub const HIS: &str = "owner";
+/// The most of his own words, added to a task, that the line about it shows, in characters.
+const HIS_WORDS_SHOWN: usize = 160;
 
 /// What a plan's act may change in a record, and whose words it holds: an undo gives back these and nothing else, and only
 /// in a task that is as the act left it.
@@ -145,6 +147,23 @@ impl Side {
         }
     }
 
+    /// What he said himself that `now` has after the goal as it was, when that is all that changed of the goal: said of
+    /// it, in the words of its line.
+    fn his_words_after(&self, now: &Self) -> Option<String> {
+        let his = now.marks.objective.as_deref() == Some(HIS);
+        let more = (now.objective.strip_prefix(&self.objective)).filter(|_| his)?;
+        let more = more.strip_prefix(';').unwrap_or(more);
+        let from = now.objective.len() - more.len();
+        (!more.trim().is_empty()).then(|| his_words(GOAL, &now.objective, from))
+    }
+
+    /// The same of what done means: a line of his more, and every other as it was.
+    fn his_line_after(&self, now: &Self) -> Option<String> {
+        let his = now.marks.acceptance.as_deref() == Some(HIS);
+        let (line, kept) = now.acceptance.split_last().filter(|_| his)?;
+        (kept == self.acceptance).then(|| his_words(DONE, line, 0))
+    }
+
     /// What became of a task between `self` and `now`, in the words of its own line (`“A” is …`); none for nothing.
     /// `place` says where a parent's id is.
     pub(super) fn became(
@@ -203,9 +222,13 @@ impl Side {
             (now.due_at_ms, now.whose() == Some(THESEUS_DOES)),
             now.state == TaskState::Suspended,
         ));
+        let (his, line) = (self.his_words_after(now), self.his_line_after(now));
+        let goal = his.is_none() && self.objective != now.objective;
+        let done = line.is_none() && self.acceptance != now.acceptance;
+        out.extend(his.into_iter().chain(line));
         let others: Vec<&str> = [
-            ("what it is for", self.objective != now.objective),
-            ("what done means", self.acceptance != now.acceptance),
+            (GOAL, goal),
+            (DONE, done),
             ("what it waits for", self.deps != now.deps),
             ("its notes", self.more.notes != now.more.notes),
             ("its links", self.more.links != now.more.links),
@@ -226,6 +249,36 @@ impl Side {
             (false, Some(wont)) => Some(format!("{}, and {wont}", out.join(", "))),
         }
     }
+}
+
+const GOAL: &str = "what it is for";
+const DONE: &str = "what done means";
+
+/// That his own words, `whole` from its byte `from` on, were added to `what`, and the words: masked as he wrote them, and only
+/// then put on one line and cut, since a value whose whitespace has changed is one that no later mask knows. While a value is
+/// still loading no mask knows it at all, and one too short is never masked: then the words are left out, wherever in
+/// `whole` or in the line shown it is.
+fn his_words(what: &str, whole: &str, from: usize) -> String {
+    let said = format!("changed by your own words, added to {what}");
+    let cuts = crate::scrub::Cuts::live();
+    if !cuts.settled() || crate::scrub::holds_unmaskable(whole) {
+        return said;
+    }
+    // From after a value that began before his words, if one does.
+    let words = cuts.mask(&whole[cuts.after(whole, from)..]);
+    let line: Vec<&str> = words.text().split_whitespace().collect();
+    let line = line.join(" ");
+    // One line can hold a short value that his line breaks kept apart.
+    if crate::scrub::holds_unmaskable(&line) {
+        return said;
+    }
+    let cut = crate::scrub::safe::head_marked(&line, HIS_WORDS_SHOWN);
+    let shown = format!("{said}: \u{201c}{cut}\u{201d}");
+    // The cut's ellipsis, and the quotes, can end a short value: the excerpt is checked as it is shown.
+    if crate::scrub::holds_unmaskable(&shown) {
+        return said;
+    }
+    shown
 }
 
 /// `2026-12-25`, by the daemon's clock.

@@ -56,6 +56,9 @@ export function recordFacts(rec: TaskRecord | undefined, now: number): RecordFac
   if (rec.claim) lines.push({ label: 'claim', value: `${rec.claim.by} until ${clock(rec.claim.until_ms)}${rec.claim.until_ms < now ? ' (lapsed)' : ''}`, tone: rec.claim.until_ms < now ? 'wait' : undefined })
   if (rec.deps.length) lines.push({ label: 'waits on', value: rec.deps.join(', ') })
   if (rec.evidence.length) lines.push({ label: 'evidence', value: `${rec.evidence.length} · the last ${ago(rec.evidence[rec.evidence.length - 1].at_ms, now)} by ${rec.evidence[rec.evidence.length - 1].by}` })
+  // Where the self loop saw what looked like a fix for it: "Needs you" says that the record names it.
+  const seen = [...rec.evidence].reverse().find((e) => e.identity.startsWith('at-root:'))
+  if (seen) lines.push({ label: 'looked like a fix', value: seen.identity.slice('at-root:'.length) })
   return { lines, objective: rec.objective, acceptance: rec.acceptance, waiting: rec.proposal ? { by: rec.proposal.by, card: rec.proposal.card } : undefined }
 }
 

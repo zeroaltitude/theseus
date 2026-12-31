@@ -100,6 +100,7 @@ impl Core {
             ));
         }
         let q = self.contribute_ask(&Card {
+opening: String::new(),
             ask: Ask::Setup {
                 id: plan.id,
             },

@@ -143,7 +143,7 @@ pub const WIRED: &[&str] = &[
     call_kind::PACK,
     // Whether his message says to run the held call the model decided it means (S43-1).
     allow_said::PACK,
-    // Whether his own words only narrow a task (issues 44 and 176): such a change needs no card.
+    // Whether his own words change the one task they are about (issues 44 and 176): such a change needs no card.
     task_words::PACK,
     // Whether a turn whose checks keep failing is getting anywhere (issue 174).
     stuck::PACK,
