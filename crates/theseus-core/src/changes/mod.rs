@@ -66,6 +66,7 @@ struct Repo {
 }
 
 fn short(c: &str) -> &str {
+    // plain cut: a commit id is git's own hex, never a secret
     c.get(..12).unwrap_or(c)
 }
 
