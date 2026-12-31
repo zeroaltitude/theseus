@@ -155,7 +155,14 @@ pub const OLD_OWN_CARD: &str = "self.publish.ack";
 /// every other yes by this, and each surface says by it where a yes counts.
 pub fn press_alone(tool: &str, input: &Value) -> bool {
     let protected = input["protected"].as_str().unwrap_or_default();
-    matches!(tool, OWN_CARD | OLD_OWN_CARD) && !protected.trim().is_empty()
+    card_at_once(tool) && !protected.trim().is_empty()
+}
+
+/// Whether `tool`'s question is a card of Theseus's own, whose card on Discord is posted at once, screen or no screen (build 318).
+/// The guarded ones among them have to be ([`press_alone`]: no screen can answer them), and he looks for any of them there: they
+/// are the ones that a change of Theseus waits for. Every other question has the wait of `[notify]` first.
+pub fn card_at_once(tool: &str) -> bool {
+    matches!(tool, OWN_CARD | OLD_OWN_CARD)
 }
 
 /// [`press_alone`] of a question as the board and the digest have it.
@@ -362,6 +369,11 @@ mod tests {
         let guarded = json!({"protected": "The gate: scripts/gate.sh"});
         assert!(press_alone(OWN_CARD, &guarded));
         assert!(press_alone(OLD_OWN_CARD, &guarded), "one from before");
+        assert!(
+            card_at_once(OWN_CARD) && card_at_once(OLD_OWN_CARD),
+            "guarded or not"
+        );
+        assert!(!card_at_once(OWNER_ASK) && !card_at_once("proc.run"));
         assert!(!press_alone("proc.run", &guarded));
         for plain in [json!({"protected": " \n"}), json!({}), json!(null)] {
             assert!(!press_alone(OWN_CARD, &plain), "{plain}");

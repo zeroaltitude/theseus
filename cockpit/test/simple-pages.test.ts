@@ -417,8 +417,12 @@ test('the way to a card appears once Discord has it, with nothing pressed and no
     await b.size(1440, 900)
     await b.go(`http://127.0.0.1:${own.port}/?sel=q:act_harbourlight`, '[data-col="open"] .ask-words')
     assert.equal(await b.eval<boolean>(`!!document.querySelector('[data-col="open"] a[href^="https://discord.com"]')`), false)
+    const said = () => b.eval<string>(`document.querySelector('[data-col="open"] .ask-card').innerText`)
+    assert.match(await said(), /Discord has not confirmed its card yet/)
+    assert.doesNotMatch(await said(), /Approve it on its card/, 'nobody is sent to look for what is not there')
     posted = true
     await b.until(`!!document.querySelector('[data-col="open"] a[href="https://discord.com/channels/@me/5/9"]')`, 10_000)
+    assert.doesNotMatch(await said(), /not confirmed/)
   } finally { await own.close() }
 })
 

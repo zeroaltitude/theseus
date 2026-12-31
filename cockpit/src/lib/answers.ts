@@ -1,7 +1,7 @@
 // A question's answers as the cockpit draws them (theseus-ds5os): the buttons come from the question's own `options`
 // (the daemon words them once, `answer_options`), and none is drawn for a connection the place rule would refuse
 // (`may_answer`). Every answer goes through `work.answer`. Pure: no DOM.
-import type { AnswerOption, ConfirmRequest } from '@protocol'
+import type { AnswerOption, ConfirmListResult, ConfirmRequest } from '@protocol'
 
 export type Tone = 'ok' | 'wait' | 'fault'
 
@@ -36,6 +36,14 @@ export const pressAlone = (c: Pick<ConfirmRequest, 'tool' | 'input'>): boolean =
 export const PRESS_ALONE = 'Approve it on its card in your Discord DM with Theseus: a yes counts nowhere else. A no counts here too.'
 /** The same beside the button that opens that card. */
 export const PRESS_THERE = 'A yes counts on that card alone. A no counts here too.'
+
+/** The same while Discord has not confirmed that card: there is nothing to open yet, and nobody is sent to look for it. */
+export const PRESS_SOON = 'Discord has not confirmed its card yet; the button that opens it comes here when it has. A yes counts on that card alone. A no counts here too.'
+
+/** Whether the daemon's list, as this connection has it, holds the question for it to answer and knows no card of it: only then is
+ *  that said. A question of a history says nothing of who may answer it. */
+export const cardPending = (listed: Pick<ConfirmListResult, 'confirms' | 'cards'> | undefined, id: string): boolean =>
+  !!listed?.confirms.some((c) => c.correlation_id === id && c.may_answer === true) && !cardAt(listed.cards, id)
 
 /** The address of a question's card on Discord, as `confirm.list` gives it: only one that names a message there is made a link. */
 export const cardAt = (cards: Readonly<Record<string, string | undefined>> | undefined, id: string): string | undefined => {
