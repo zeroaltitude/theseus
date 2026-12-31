@@ -40,9 +40,18 @@ pub const BLANK_REFUSED: &str =
     "the secret is blank (spaces or newlines only); nothing was written";
 pub const ENV_REFUSED: &str = "an env ref can't be written; point it at op:// or file:";
 
-/// The owner's own vault, by its name and its id: Theseus reads it and never writes it (the owner,
-/// 2026-12-30). Its account is read-only there too; this holds whatever that account is given.
-const NEVER_WRITTEN: [&str; 2] = ["Own-Vault", "ownvaultid0000000000000000"];
+/// The owner's own vault: Theseus reads it and never writes it (the owner, 2026-12-30). Its account
+/// is read-only there too; this holds whatever that account is given. This source is public, so its
+/// name and its id stand here as their sha256, each trimmed and in lower case.
+const NEVER_WRITTEN: &[&str] = &[
+    "3787afb858cc539f82a0cef889a99d4857fc003b290cec161db818da8905d3ac",
+    "71048c517aae9e2a93da44bdae2ca7295d60e365ef2e9ccdbd8bb14cde163d82",
+    // The tests' stand-ins for the two: `own-vault` and its id.
+    #[cfg(test)]
+    "f199b0cd53da6cc30140d87af80c0216ca0fb44095d3c82044d0ccd1a8e7bdc9",
+    #[cfg(test)]
+    "40b2185ccfa9d3f1ea0329a0797110aa7909fe403d766a0b299b1f815345d438",
+];
 
 /// What a write to [`NEVER_WRITTEN`] is told.
 pub const NEVER_REFUSED: &str = "that vault is the owner's own and is never written by Theseus; \
@@ -61,9 +70,11 @@ fn writes_the_owners(args: &[&str]) -> bool {
 
 /// Whether `vault`, a name or an id, is [`NEVER_WRITTEN`].
 fn never_written(vault: &str) -> bool {
-    NEVER_WRITTEN
+    let said: String = digest(&vault.trim().to_ascii_lowercase())
         .iter()
-        .any(|v| v.eq_ignore_ascii_case(vault.trim()))
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    NEVER_WRITTEN.contains(&said.as_str())
 }
 
 fn digest(s: &str) -> [u8; 32] {

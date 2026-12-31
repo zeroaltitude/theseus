@@ -155,8 +155,9 @@ Theseus's vault account can see, and the note and the rows. An item that must no
 **What is not loosened.** Using a secret in the settings (`name`) changes the settings, and keeps its card. `http.request` sends
 a key out, and keeps its asks and its refusal of keys Theseus runs on. The signing door and every outward act keep theirs.
 
-**The owner's own vault is never written.** `secrets/write.rs` refuses every write to the vault `Own-Vault`, by its name or
-its id, before any command runs, whatever its account is given. A keep in another vault keeps its card (`vault-keep.md`).
+**The owner's own vault is never written.** `secrets/write.rs` refuses every write to it, by its name or its id
+(kept there as fingerprints, since the source is public), before any command runs, whatever its account is given. A keep in
+another vault keeps its card (`vault-keep.md`).
 
 A request the daemon itself makes carrying a key (no program) is not this form: it is `http.request` (issue 65,
 `key-request.md`), which reads, holds and masks the value as this form does and sends it in one HTTPS request.
