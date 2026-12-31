@@ -175,6 +175,10 @@ export const EXPLAINERS: Record<string, Explainer> = {
     'Show what Theseus is working on right now.',
     'One row is one task or conversation that is running; a job it started is shown inside it, under Details, unless nothing running carries it, and then it has a row of its own. Under the title: what it is, what it is doing at this moment, the model it runs on, and when it last changed. A small amber number means it has asked you something. Click a row to watch it and to talk to it.',
     'If a row has not changed for a long time, or is doing something you did not expect, open it and steer it before it spends more.'),
+  'simple.changes': k(
+    'Show every change to Theseus that is on its way, and the stage each is at.',
+    'One row is one change: its name, its stage, how long it has been there, and what it waits on. The bar is how far it is on the way from working to live. Ready waits for somebody to land it; integrating is built and tested in a bundle with others; merged is on main and not yet running; live is in the build that runs now. What finished in the last day is below. Click a row to open the work behind it.',
+    'A stage is read from git, the jobs and the running build, never from what a model says of itself. Where the record cannot tell, the row says not known, and why.'),
   'simple.ops.planned': k(
     'Show what waits: tasks that are yours to do, what has a time, and what is blocked or paused, each with what ends the wait.',
     'The first are the tasks that wait for nothing but a person; the line under each says how it stands and where it is. On the clock is work with a time set: wakes, routines, watches and deferred starts, soonest first. Paused is work you or Theseus put on hold.',

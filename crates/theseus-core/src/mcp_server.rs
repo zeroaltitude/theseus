@@ -411,6 +411,7 @@ mod tests {
         method::WORK_AGENDA,
         method::WORK_DIGEST,
         method::WORK_LOOK,
+        method::WORK_CHANGES,
         method::WORK_PEEK,
         method::JOB_STOP,
         method::ACTION_OUTPUT,
