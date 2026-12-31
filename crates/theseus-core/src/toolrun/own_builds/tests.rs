@@ -320,6 +320,16 @@ fn only_direct_children_and_nothing_beside_them_are_recognised() {
     }
 }
 
+/// A named pipe is nothing cargo makes.
+#[test]
+fn a_special_file_in_the_tree_is_not_recognised() {
+    let m = Machine::new();
+    let pipe = m.heron().join("debug/incremental/heron-1abc/pipe");
+    let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+    assert!(made.unwrap().success());
+    has(&m.kept(), "pipe is not something cargo");
+}
+
 /// KEY: a program that uses the folder holds it, in each way it can.
 #[test]
 fn a_program_that_uses_the_folder_holds_it() {
@@ -552,6 +562,102 @@ fn a_program_that_cannot_be_looked_into_holds_it_unless_listed() {
         ..m.p(11)
     }));
     has(&m.unused(), "4 listed programs");
+}
+
+/// The daemon user's own programs that cannot be read: its service manager, which holds a capability the daemon has
+/// not, and the listed names inside a job, whose user namespace maps that one user to itself.
+#[test]
+fn the_daemon_users_own_manager_and_its_jobs_agents_are_passed_over() {
+    let m = Machine::new();
+    let me = m.host.me;
+    let hidden = |p: P| P { open: false, ..p };
+    let home: &str = format!("/user.slice/user-{me}.slice/user@{me}.service").leak();
+    let init: &str = format!("{home}/init.scope").leak();
+    let job: &str = format!("{home}/app.slice/theseusd.service/jobs/act_1").leak();
+    let own: &str = format!("{me} {me} 1\n").leak();
+    let wake = "0000000800000000";
+    let manager = |m: &Machine| {
+        hidden(P {
+            comm: "systemd",
+            caps: wake,
+            cgroup: init,
+            ..m.p(9)
+        })
+    };
+    let agent = |m: &Machine| {
+        hidden(P {
+            comm: "gpg-agent",
+            cgroup: job,
+            uid_map: own,
+            ..m.p(9)
+        })
+    };
+    for p in [manager(&m), agent(&m)] {
+        m.runs(p);
+        has(&m.unused(), "2 listed programs");
+        std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
+    }
+    for (what, p) in [
+        (
+            "a manager's name in a job",
+            P {
+                cgroup: job,
+                ..manager(&m)
+            },
+        ),
+        (
+            "a manager with another capability",
+            P {
+                caps: "0000000800000002",
+                ..manager(&m)
+            },
+        ),
+        (
+            "a manager in a namespace",
+            P {
+                uid_map: own,
+                ..manager(&m)
+            },
+        ),
+        (
+            "a manager whose command line names the root",
+            P {
+                cmdline: format!("systemd\0{}\0", m.root.display()),
+                ..manager(&m)
+            },
+        ),
+        (
+            "an agent that is root in its namespace",
+            P {
+                uid_map: format!("0 {me} 1\n").leak(),
+                ..agent(&m)
+            },
+        ),
+        (
+            "a system service's name in a job",
+            P {
+                comm: "cron",
+                uid: 0,
+                cgroup: "/system.slice/cron.service",
+                ..agent(&m)
+            },
+        ),
+        (
+            "a name not listed in a job",
+            P {
+                comm: "osprey",
+                ..agent(&m)
+            },
+        ),
+    ] {
+        m.runs(p);
+        let said = m.kept();
+        assert!(
+            said.contains("(process 9) cannot be looked into"),
+            "{what}: {said}"
+        );
+        std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
+    }
 }
 
 /// A listed program whose command line names the folder, something in it, or a directory it is in.
