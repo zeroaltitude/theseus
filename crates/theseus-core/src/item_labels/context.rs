@@ -18,7 +18,8 @@ use crate::view::{record, Form, Slot, Space};
 
 /// The labels of `flag` that stand on items in the context of `turn`'s newest request, each once:
 ///
-/// - what this turn itself took in and read, and the notes and the brief written into its conversation before it;
+/// - what this turn itself took in and read, up to the model's newest answer in it (a result that a call of that very
+///   answer brought is in no request yet), and the notes and the brief written into its conversation before it;
 /// - the window's items, and those of an exchange laid as text, each in the form it was laid in;
 /// - what a summary (a fold) was made of;
 /// - a recalled item.
@@ -32,7 +33,12 @@ pub fn standing_in(
 ) -> anyhow::Result<Vec<Label>> {
     let own = store.transcript(session)?;
     let mut front = Front::new(store, session, &own, flag);
-    let Some(view) = record::newest(store, turn)? else {
+    let (views, unread) = record::of_turn_unread(store, turn)?;
+    anyhow::ensure!(
+        unread.is_empty(),
+        "a view of the turn does not read: {unread:?}"
+    );
+    let Some(view) = views.last() else {
         front.own(turn, &HashSet::new())?;
         return Ok(front.out);
     };
@@ -115,10 +121,14 @@ impl<'a> Front<'a> {
         }
     }
 
-    /// The turn's own nodes, and the notes the request lays between its exchanges (`window`'s, by turn).
+    /// The turn's own nodes that its newest request held, and the notes the request lays between its exchanges
+    /// (`window`'s, by turn). The model's newest answer ends them: what a call of it brought came after the request.
     fn own(&mut self, turn: &str, window: &HashSet<&str>) -> anyhow::Result<()> {
         let notes = crate::compiler::view::between::notes(self.own, turn, window);
-        for (_, n) in self.own {
+        let ours = |n: &crate::stub::Stub| n.turn_id.as_deref() == Some(turn);
+        let answer = (self.own.iter())
+            .rposition(|(_, n)| ours(n) && n.kind == crate::stub::Kind::AssistantMessage);
+        for (_, n) in &self.own[..answer.unwrap_or(self.own.len())] {
             if n.turn_id.as_deref() == Some(turn) || notes.contains(&n.id) {
                 self.add(&n.id, &n.session_id)?;
             }

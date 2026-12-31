@@ -10,7 +10,7 @@ use theseus_protocol::{ItemLabelsView, SessionKind};
 
 use crate::exchange::{self, Exchange, Opener};
 use crate::item_labels;
-use crate::node::Body;
+use crate::node::{Body, Node};
 use crate::rpc::Core;
 use crate::session::SessionRecord;
 use crate::tests_inbound::inbound_only;
@@ -692,6 +692,55 @@ async fn what_the_model_is_owed_of_a_steering_item_outlives_a_restart() {
         let left = owed_in(&c.store, sid).unwrap();
         assert!(left.is_empty(), "{left:?}");
     }
+}
+
+/// A result is in front of the model from the request after it: what a call of the model's newest answer brought is not
+/// among the labelled items yet, and is once the model has answered again. What the turn began with always is.
+#[test]
+fn a_result_of_the_newest_answer_is_not_yet_in_front_of_the_model() {
+    use crate::content::{deterministic, Flag, ItemKind};
+    use item_labels::context::standing_in;
+    let dir = tempfile::tempdir().unwrap();
+    let c = crate::tests_small_core::core_in(dir.path());
+    let sid = crate::tests_small_core::session(&c);
+    let turn = Some("turn_one");
+    let write = |n: &Node| c.store.append(&[n.record().unwrap()]).unwrap();
+    let label = |n: &Node, kind| {
+        let l = deterministic::label(Flag::Injection, &n.id, kind, "a page".into(), 1);
+        (c.runner.judge).land_deterministic(&sid, vec![(l, 1)]);
+    };
+    let answer = |li: u32| {
+        let body = Body::AssistantMessage {
+            blocks: vec![serde_json::json!({"type": "text", "text": "Reading."})],
+            model: "m".into(),
+            provider: "p".into(),
+            stop_reason: None,
+            usage: Default::default(),
+            cost_usd: None,
+            catalog_version: None,
+            request_id: None,
+            correlation_id: None,
+            compilation_id: None,
+            request_digest: None,
+            effort: None,
+        };
+        Node::assistant(&sid, "turn_one", li, body)
+    };
+    let named = || -> Vec<Option<String>> {
+        let found = standing_in(&c.store, &sid, "turn_one", Flag::Injection).unwrap();
+        found.into_iter().map(|l| l.node).collect()
+    };
+    let asked = Node::user(&sid, turn, "someone", "Read the page.");
+    write(&asked);
+    label(&asked, ItemKind::PersonMessage);
+    assert_eq!(named(), [Some(asked.id.clone())], "before any answer");
+    write(&answer(0));
+    let page = Node::user(&sid, turn, "someone", "The page's words.");
+    write(&page);
+    label(&page, ItemKind::FetchedPage);
+    assert_eq!(named(), [Some(asked.id.clone())], "in no request yet");
+    write(&answer(1));
+    assert_eq!(named(), [Some(asked.id), Some(page.id)]);
 }
 
 /// An exchange laid beside the window counts by the words the renderer kept: a line from another place too long for its

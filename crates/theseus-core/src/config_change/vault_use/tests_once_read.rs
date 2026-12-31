@@ -123,6 +123,32 @@ async fn an_item_that_steers_is_named_in_the_note_and_never_asked() {
     }
 }
 
+/// A view of the turn that does not read is not taken for a clean one: the key is given, and the note says that what
+/// stands in front of the model could not be read.
+#[tokio::test]
+async fn a_note_says_when_the_labels_could_not_be_read() {
+    let o = rig_once();
+    let sid = o.r.session();
+    let store = o.r.core.store.clone();
+    let session = sid.clone();
+    o.r.after_the_first_step(move || {
+        let nodes = store.session_nodes(&session).unwrap();
+        let turn = (nodes.iter().rev()).find_map(|(_, n)| n.turn_id.clone());
+        let view = crate::view::record::newest(&store, &turn.unwrap());
+        let view = view.unwrap().expect("the turn's view");
+        let key = format!("{}{}", crate::view::record::VIEW_PREFIX, view.compilation);
+        store.put_meta(&key, &json!("not a view")).unwrap();
+    });
+    let read = guest(&o.r);
+    o.r.steps(&sid, vec![read, form(), script_run()]).await;
+    assert_eq!(counted(&o), [full()]);
+    assert!(
+        notes(&o.r)[0].contains("could not be read"),
+        "{:?}",
+        notes(&o.r)
+    );
+}
+
 /// Another participant's input that reached the daemon after the gate and is not in the record yet:
 /// the key is not handed over at the spawn, the run goes on without it, and its row says why.
 #[tokio::test]
