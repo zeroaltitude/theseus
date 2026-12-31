@@ -22,7 +22,8 @@
 //! its agent; none by default (`crate::import::notes_sync`). Naming one is the owner's standing say for that folder, so
 //! any change here takes his yes on the settings card (`sensitivity::reason`).
 //!
-//! - `notes_dir`: the agent's folder, of which `MEMORY.md` and `memory/*.md` are read and nothing else.
+//! - `notes_dir`: the agent's folder, of which `MEMORY.md` and `memory/*.md` are read.
+//! - `also`: further folders in it whose `*.md` are read the same way (`["refs"]`, its guides); none when unset.
 //! - `sensitivity`: the label its notes carry, one of the episode format's; `company-confidential` when unset.
 //!
 //! Any other directory's notes are something the owner does, each time (issue 127): `theseus import notes DIR` previews
@@ -95,6 +96,33 @@ pub struct NotesFolder {
     pub notes_dir: String,
     #[serde(default = "default_sensitivity")]
     pub sensitivity: String,
+    /// Further folders in `notes_dir`, each by its plain name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
+}
+
+/// The most folders one agent's `also` names.
+const MAX_ALSO: usize = 8;
+
+/// `also` is plain names of folders directly in the agent's, each once, and not the one that is read anyway.
+fn check_also(agent: &str, also: &[String]) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    if also.len() > MAX_ALSO {
+        bail!("[import.notes.folders.{agent}] also names at most {MAX_ALSO} folders");
+    }
+    for name in also {
+        let plain = !name.is_empty()
+            && !name.starts_with('.')
+            && name.trim() == name
+            && !name.contains(['/', '\\', '\0']);
+        if !plain || name == crate::import::notes_dir::NOTES_IN || !seen.insert(name) {
+            bail!(
+                "[import.notes.folders.{agent}] also names folders directly in notes_dir, each by its plain name and once \
+                 (memory is read anyway), not {name:?}"
+            );
+        }
+    }
+    Ok(())
 }
 
 fn default_sensitivity() -> String {
@@ -132,6 +160,7 @@ impl NotesImportConfig {
                     "[import.notes.folders.{agent}] notes_dir is another agent's folder too: {dir}"
                 );
             }
+            check_also(agent, &f.also)?;
             let known = crate::import::episode::SENSITIVITIES;
             if !known.contains(&f.sensitivity.as_str()) {
                 bail!(
@@ -284,13 +313,15 @@ mod tests {
         let read = |t: &str| toml::from_str::<ImportConfig>(t).map_err(anyhow::Error::from);
         let c = read(
             "[notes.folders.wren]\nnotes_dir = \"~/agents/wren\"\n\
-             [notes.folders.finch]\nnotes_dir = \"/srv/finch\"\nsensitivity = \"personal\"\n",
+             [notes.folders.finch]\nnotes_dir = \"/srv/finch\"\nsensitivity = \"personal\"\nalso = [\"refs\"]\n",
         )
         .unwrap();
         c.validate().unwrap();
         assert!(!c.is_default());
         assert_eq!(c.notes.folders["wren"].sensitivity, "company-confidential");
         assert_eq!(c.notes.folders["finch"].sensitivity, "personal");
+        assert!(c.notes.folders["wren"].also.is_empty());
+        assert_eq!(c.notes.folders["finch"].also, ["refs"]);
         for (bad, why) in [
             (
                 "[notes.folders.wren]\nnotes_dir = \"agents/wren\"\n",
@@ -311,6 +342,22 @@ mod tests {
             (
                 "[notes.folders.wren]\nsensitivity = \"personal\"\n",
                 "notes_dir",
+            ),
+            (
+                "[notes.folders.wren]\nnotes_dir = \"/a\"\nalso = [\"../b\"]\n",
+                "plain name",
+            ),
+            (
+                "[notes.folders.wren]\nnotes_dir = \"/a\"\nalso = [\".git\"]\n",
+                "plain name",
+            ),
+            (
+                "[notes.folders.wren]\nnotes_dir = \"/a\"\nalso = [\"memory\"]\n",
+                "read anyway",
+            ),
+            (
+                "[notes.folders.wren]\nnotes_dir = \"/a\"\nalso = [\"refs\", \"refs\"]\n",
+                "once",
             ),
             (
                 "[notes.folders.wren]\nnotes_dir = \"/a\"\nevery = 1\n",

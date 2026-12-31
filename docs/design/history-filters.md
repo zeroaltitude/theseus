@@ -12,6 +12,7 @@ path, and no dataset is ever built from what a read returns.
 | `exclude` | every read | leaves out what holds any of the named labels |
 | `include` | the import search only | keeps the imported conversations holding at least one of the named import labels |
 | `source` | the import search only | keeps one import source's conversations |
+| `notes` | a read of its own | the agents' own notes, one agent's or every one's (`"*"`): newest first, or searched by `words` (build 319) |
 | `label` (with `place: "import"`) | the import search | keeps the conversations that hold the category (an id or an exact name, as a category read takes it) |
 
 A name is one of Jev's content labels (`personal`, `secret`, `confidential`, `injection`) or an imported
@@ -43,6 +44,9 @@ separated by commas or spaces, or as a list. `personal` is both a content label 
   one partition; it works as an include (`include: "partner:x"`) and as an exclude (`exclude: "partner"` or
   `"partner:x"`).
 
+- **`notes` goes with what narrows an import search** (`label`, `include`, `exclude`, a span) and is refused beside what reads
+  something else (`open`, `raw`, `source`, another `place`). An agent no note is held of is refused with the names there are.
+
 ## Where each one is applied
 
 - **The import search** (`history_tool/imports.rs`): `label` resolves the category as `category::resolve` does
@@ -51,6 +55,8 @@ separated by commas or spaces, or as a list. `personal` is both a content label 
   searched in (`memory_lookup.rs`, the newest 500 of them: the page says so when it cut); every hit is then read
   against its own session record and dropped when it fails any of them (the exclude among them), whatever the
   catalog said. A message carrying an excluded content label is dropped too.
+- **The agents' notes** (`history_tool/notes.rs`): source `agent-notes` and the agent are selectors of the catalog
+  (`Narrow::agent`), as `source` is; each note is read again against its own session record, as a hit is.
 - **An exchange page** (`page::Lens::opens`, the one test of a page, a category's lines and an open): an exchange
   is left out when its turn is touched under an excluded content label's root, at the time it is keyed under
   (`item_labels::at`) or at its start, or when any record of its messages or its reply carries the label. A label

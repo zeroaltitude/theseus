@@ -619,6 +619,10 @@ pub struct HistoryReadParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub to: Option<String>,
+    /// The agents' own notes, one agent's by its name or every one's (`*`): newest first, or searched by `words`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub notes: Option<String>,
     /// The MCP client's name, for the `memory.read` row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

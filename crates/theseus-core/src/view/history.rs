@@ -47,6 +47,9 @@ pub struct HistoryArgs {
     /// A span's end, read as `when` is (its end, not included); with `from` or alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// The agents' own notes: one agent's by its name, `"*"` every agent's; newest first, or searched by `words`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
     /// With `place: "import"`: one import source's conversations only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,

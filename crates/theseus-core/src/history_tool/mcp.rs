@@ -262,6 +262,7 @@ async fn read_history(
         when: p.when.clone(),
         from: p.from.clone(),
         to: p.to.clone(),
+        notes: p.notes.clone(),
         raw: p.raw.clone(),
         thinking: p.thinking,
         // An MCP client's read is not narrowed: no default exclusion (the owner's D4).
@@ -274,7 +275,7 @@ async fn read_history(
         None => None,
     };
     // Only a bare page needs an anchor: one that narrows (a span, words) reads every place.
-    let narrows = [&p.words, &p.when, &p.from, &p.to, &p.raw]
+    let narrows = [&p.words, &p.when, &p.from, &p.to, &p.raw, &p.notes]
         .into_iter()
         .any(|s| some(s).is_some());
     let needs_none = some(&p.open).is_some() || some(&p.label).is_some() || narrows;

@@ -30,6 +30,7 @@ mod handles;
 mod kept;
 mod keys;
 mod labels;
+mod notes;
 mod parts;
 mod self_wide;
 mod unread_tags;

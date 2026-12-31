@@ -46,6 +46,11 @@ pub enum Undo {
     /// pause's reason, a phrase of the caller's own, never the model's words.
     #[serde(rename = "self.pause")]
     SelfPause(String),
+    /// The personas' files as they were before a night's sync brought them up
+    /// to date (build 319), by that night's record
+    /// (`persona_import::nightly`). No method of its own.
+    #[serde(rename = "persona.files")]
+    PersonaFiles(String),
     /// An undo with no method of its own, for the tests: its arm in
     /// `rpc::told` counts the times it ran.
     #[cfg(test)]
@@ -60,6 +65,7 @@ impl Undo {
         match self {
             Undo::SelfDrop(_) => method::SELF_DROP,
             Undo::SelfPause(_) => method::SELF_PAUSE,
+            Undo::PersonaFiles(_) => method::TOLD_UNDO,
             #[cfg(test)]
             Undo::Probe(_) => method::TOLD_UNDO,
         }
@@ -73,6 +79,7 @@ impl Undo {
             Undo::SelfPause(why) => {
                 json!({"clear": false, "why": why, "author": author, "discord": discord})
             }
+            Undo::PersonaFiles(id) => json!({"id": id, "author": author}),
             #[cfg(test)]
             Undo::Probe(id) => json!({"id": id, "author": author}),
         }
@@ -84,6 +91,7 @@ impl Undo {
         match self {
             Undo::SelfDrop(id) => format!("theseus self drop {id}"),
             Undo::SelfPause(why) => format!("theseus self pause {why}"),
+            Undo::PersonaFiles(_) => by_door(),
             #[cfg(test)]
             Undo::Probe(_) => by_door(),
         }
@@ -127,16 +135,35 @@ pub fn stage(
     body: &str,
     undo: &Undo,
 ) -> Result<(Action, Vec<NewRecord>)> {
+    // An act done in his turn, with its Undo: the conversation's, in his DM (issue 100).
+    staged(outbox, session, (title, by, body), undo, false)
+}
+
+/// [`stage`], of an act no turn of his did: a timed one's note goes where announcements go (issue 100).
+pub fn stage_timed(
+    outbox: &Outbox,
+    words: (&str, &str, &str),
+    undo: &Undo,
+) -> Result<(Action, Vec<NewRecord>)> {
+    staged(outbox, None, words, undo, true)
+}
+
+fn staged(
+    outbox: &Outbox,
+    session: Option<&str>,
+    (title, by, body): (&str, &str, &str),
+    undo: &Undo,
+    announce: bool,
+) -> Result<(Action, Vec<NewRecord>)> {
     let undo_line = format!("Undo: `{}`", undo.command());
     let body = match body.trim_end() {
         "" => undo_line,
         b => format!("{b}\n{undo_line}"),
     };
     let text = note(Kind::Fyi, title, by, &body);
-    // An act done in his turn, with its Undo: the conversation's, in his DM (issue 100).
     outbox.stage_to_operator(
         session,
-        json!({"kind": "told", "text": text, "undo": undo, crate::outbox::ANNOUNCE_KEY: false}),
+        json!({"kind": "told", "text": text, "undo": undo, crate::outbox::ANNOUNCE_KEY: announce}),
     )
 }
 

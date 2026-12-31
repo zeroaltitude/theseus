@@ -176,6 +176,7 @@ pub fn import(
             .collect(),
         card_draft: draft,
         card_confirmed: confirmed,
+        ..Manifest::default()
     };
     manifest
         .write(&dir)

@@ -92,6 +92,7 @@ impl Core {
             files: result.files.len(),
             unchanged: result.unchanged,
             feedback: result.feedback.len(),
+            refreshed: false,
         };
         let row = crate::fact::row(&fact, None, None)?;
         theseus_store::blocking(|| self.store.append(&[row]))?;

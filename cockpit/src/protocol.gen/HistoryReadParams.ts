@@ -29,6 +29,10 @@ open?: string,
  */
 when?: string, from?: string, to?: string, 
 /**
+ * The agents' own notes, one agent's by its name or every one's (`*`): newest first, or searched by `words`.
+ */
+notes?: string, 
+/**
  * The MCP client's name, for the `memory.read` row.
  */
 client?: string, 

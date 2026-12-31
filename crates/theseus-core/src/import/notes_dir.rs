@@ -62,6 +62,8 @@ pub struct Walked {
     pub secret_name: u32,
     /// Past [`MAX_NOTES`]: the walk stopped there.
     pub cut: bool,
+    /// The folders asked for by name that are not there ([`agent_notes`]'s `also`).
+    pub missing: Vec<String>,
 }
 
 /// Whether a file of this name is taken to hold a key: it is left out by its name alone.
@@ -223,17 +225,57 @@ fn read_note(top: &File, rel: String, out: &mut Walked) -> bool {
     true
 }
 
+/// One file asked for by its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum One {
+    /// Nothing of that name is there.
+    Gone,
+    /// It is there and is no text to take: a link, no file, not UTF-8, empty, or over [`MAX_BYTES`].
+    Unread,
+    Text(String),
+}
+
+/// The file `rel` under the open root `top`, read as a note is.
+pub fn read_one(top: &File, rel: &str) -> One {
+    if let Err(e) = open_rel(top, rel) {
+        return match e.kind() {
+            std::io::ErrorKind::NotFound => One::Gone,
+            _ => One::Unread,
+        };
+    }
+    let mut out = Walked::default();
+    read_note(top, rel.to_string(), &mut out);
+    (out.notes.pop()).map_or(One::Unread, |n| One::Text(n.text))
+}
+
 /// The file at the top of an agent's folder that [`agent_notes`] takes.
 pub const TOP_NOTE: &str = "MEMORY.md";
 /// The folder in an agent's folder whose own `*.md` files [`agent_notes`] takes, and nothing below it.
 pub const NOTES_IN: &str = "memory";
 
-/// An agent's own notes in its open folder `top`: [`TOP_NOTE`] and [`NOTES_IN`]`/*.md`, and nothing else of the folder.
+/// The `*.md` files directly in the folder `name` of the open `top`, by their paths under it.
+fn md_in(top: &File, name: &str, found: &mut Vec<String>) -> std::io::Result<()> {
+    let dir = open_in(top, name, true)?;
+    for e in std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))? {
+        let Ok(file) = e?.file_name().into_string() else {
+            continue;
+        };
+        // A folder, a link or a pipe of such a name is refused where it is opened (`read_note`).
+        if file.ends_with(".md") && !file.starts_with('.') {
+            found.push(format!("{name}/{file}"));
+        }
+    }
+    Ok(())
+}
+
+/// An agent's own notes in its open folder `top`: [`TOP_NOTE`] and [`NOTES_IN`]`/*.md`, the `*.md` files of the folders
+/// `also` names, and nothing else of the folder. One of `also` that is not there is named in the walk (`missing`).
 /// `guarded` names the paths (under `top`) that are not read, whatever they hold: they count as unreadable. Beside what
 /// was read, every such file's path, so a note that is there and could not be read is not taken for one that went.
 /// Neither of the two there is an error: that folder is no agent's. None once `stopping`, asked before each file.
 pub fn agent_notes(
     top: &File,
+    also: &[String],
     guarded: impl Fn(&str) -> bool,
     stopping: impl Fn() -> bool,
 ) -> std::io::Result<Option<(Walked, Vec<String>)>> {
@@ -245,24 +287,23 @@ pub fn agent_notes(
         found.push(TOP_NOTE.to_string());
     }
     if there(NOTES_IN) {
-        let dir = open_in(top, NOTES_IN, true)?;
-        for e in std::fs::read_dir(format!("/proc/self/fd/{}", dir.as_raw_fd()))? {
-            let Ok(name) = e?.file_name().into_string() else {
-                continue;
-            };
-            // A folder, a link or a pipe of such a name is refused where it is opened (`read_note`).
-            if name.ends_with(".md") && !name.starts_with('.') {
-                found.push(format!("{NOTES_IN}/{name}"));
-            }
-        }
+        md_in(top, NOTES_IN, &mut found)?;
     } else if found.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::NotFound,
             format!("it holds neither {TOP_NOTE} nor a folder {NOTES_IN}"),
         ));
     }
-    found.sort();
     let mut out = Walked::default();
+    for name in also {
+        // Also one that is a link, or cannot be listed: the agent's other notes come in all the same.
+        let mut its = Vec::new();
+        match md_in(top, name, &mut its) {
+            Ok(()) => found.append(&mut its),
+            Err(_) => out.missing.push(name.clone()),
+        }
+    }
+    found.sort();
     for rel in &found {
         if stopping() {
             return Ok(None);
@@ -434,6 +475,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let p = |s: &str| dir.path().join(s);
         std::fs::create_dir_all(p("memory/deep")).unwrap();
+        std::fs::create_dir_all(p("refs/old")).unwrap();
         for (at, text) in [
             ("MEMORY.md", "Top.\n"),
             ("NOTES.md", "Not it.\n"),
@@ -441,12 +483,14 @@ mod tests {
             ("memory/b.md", " \n"),
             ("memory/c.md", "Guarded.\n"),
             ("memory/deep/d.md", "Below.\n"),
+            ("refs/lantern.md", "How we work on it.\n"),
+            ("refs/old/x.md", "Below.\n"),
         ] {
             std::fs::write(p(at), text).unwrap();
         }
         let (top, _) = open_root(dir.path()).unwrap();
         let guarded = |rel: &str| rel == "memory/c.md";
-        let (w, there) = agent_notes(&top, guarded, || false).unwrap().unwrap();
+        let (w, there) = agent_notes(&top, &[], guarded, || false).unwrap().unwrap();
         let rels: Vec<&str> = w.notes.iter().map(|n| n.rel.as_str()).collect();
         assert_eq!(rels, ["MEMORY.md", "memory/a.md"]);
         assert_eq!((w.empty, w.unreadable), (1, 1));
@@ -454,7 +498,15 @@ mod tests {
             there,
             ["MEMORY.md", "memory/a.md", "memory/b.md", "memory/c.md"]
         );
-        assert!(agent_notes(&top, guarded, || true).unwrap().is_none());
+        assert!(agent_notes(&top, &[], guarded, || true).unwrap().is_none());
+        // A folder it is told to read as well, and one that is not there.
+        let also = ["refs".to_string(), "plans".to_string()];
+        let (w, there) = agent_notes(&top, &also, guarded, || false)
+            .unwrap()
+            .unwrap();
+        assert_eq!(w.notes.last().unwrap().rel, "refs/lantern.md");
+        assert_eq!((w.notes.len(), there.len()), (3, 5));
+        assert_eq!(w.missing, ["plans"]);
     }
 
     /// The episode the daemon builds reads as an episode, its hash the pipeline's, its id over its text.

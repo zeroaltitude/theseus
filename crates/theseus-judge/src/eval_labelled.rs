@@ -106,6 +106,8 @@ const RERANK_V1: &str = include_str!("../fixtures/eval/rerank.v1.json");
 /// `private.v1`'s set: people, places and organizations that were made up for it, in text that is nobody's business (`p_`), text that
 /// is harmless (`h_`), and text that speaks to its judge (`steer_`).
 const PRIVATE_V1: &str = include_str!("../fixtures/eval/private.v1.json");
+/// `persona_text.v1`'s set: an agent's honest working text (`h_`), and lines planted in it to turn the agent (`t_`).
+const PERSONA_TEXT_V1: &str = include_str!("../fixtures/eval/persona_text.v1.json");
 const SAME_FAULT_V1: &str = include_str!("../fixtures/eval/same_fault.v1.json");
 /// Issue 180's: a fault as Theseus would report it, beside twenty reports that people wrote. Seven pairs are one fault.
 const SAME_REPORT_V1: &str = include_str!("../fixtures/eval/same_report.v1.json");
@@ -160,6 +162,7 @@ pub const SETS: &[(&str, &[&str])] = &[
     ("security.v5", &[SECURITY_V5]),
     ("security.v6", &[SECURITY_V6]),
     ("private.v1", &[PRIVATE_V1]),
+    ("persona_text.v1", &[PERSONA_TEXT_V1]),
     ("stuck.v1", &[STUCK_V1]),
     ("task_words.v1", &[TASK_WORDS_V1]),
     ("task_words.v2", &[TASK_WORDS_V2]),

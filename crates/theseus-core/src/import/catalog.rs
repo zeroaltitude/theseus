@@ -268,6 +268,14 @@ impl Catalog {
     }
 }
 
+/// One agent's episodes of a source: how many, and the newest.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OfAgent {
+    pub agent: Option<String>,
+    pub count: u64,
+    pub newest: ImportedEpisode,
+}
+
 impl Catalog {
     /// The episodes whose place's name `is` takes, whole.
     pub fn placed(&self, is: impl Fn(&str) -> bool) -> Vec<ImportedEpisode> {
@@ -276,6 +284,33 @@ impl Catalog {
             .filter(|i| named(&self.rows[*i]))
             .map(|i| self.episode(i))
             .collect()
+    }
+
+    /// Every agent `source`'s episodes name, with how many each has in `span` (unix ms, both ends in it) and its newest: the
+    /// agent with the newest one first. An erased episode is none.
+    pub fn by_agent(&self, source: &str, span: (Option<u64>, Option<u64>)) -> Vec<OfAgent> {
+        let mut out: Vec<OfAgent> = Vec::new();
+        let Some(source) = self.dict.get(D_SOURCE, source) else {
+            return out;
+        };
+        for i in &self.orders[0] {
+            let r = &self.rows[*i as usize];
+            let within =
+                span.0.is_none_or(|f| r.end_ms >= f) && span.1.is_none_or(|t| r.start_ms <= t);
+            if r.erased || !within || r.keys[1] != Some(source) {
+                continue;
+            }
+            let agent = self.texts.name(r.texts[0]);
+            match out.iter_mut().find(|o| o.agent == agent) {
+                Some(o) => o.count += 1,
+                None => out.push(OfAgent {
+                    agent,
+                    count: 1,
+                    newest: self.episode(*i as usize),
+                }),
+            }
+        }
+        out
     }
 
     /// What it holds, estimated (theseus-9lxe): each row and the text it
@@ -730,14 +765,23 @@ impl LabelTerm {
 #[derive(Debug, Clone, Default)]
 pub struct Narrow {
     pub include: Vec<LabelTerm>,
+    /// One agent's sessions, by its name in any case.
+    pub agent: Option<String>,
 }
 
 impl Narrow {
     pub fn is_empty(&self) -> bool {
-        self.include.is_empty()
+        self.include.is_empty() && self.agent.is_none()
     }
 
     fn admits(&self, cat: &Catalog, r: &Row) -> bool {
+        if let Some(a) = &self.agent {
+            let his =
+                r.texts[0].is_some_and(|n| cat.texts.names[n as usize].eq_ignore_ascii_case(a));
+            if !his {
+                return false;
+            }
+        }
         let sens = r.keys[3].map_or("", |n| cat.dict.names[D_SENS][n as usize].as_str());
         let partner = r.texts[2].map(|n| &*cat.texts.names[n as usize]);
         self.include.is_empty()

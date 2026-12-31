@@ -16,6 +16,9 @@
 //!   feedback (a note whose frontmatter says `type: feedback`, or the bullets
 //!   under a `## Feedback` heading) are listed for the owner. None is a rule
 //!   until he adds it to the persona's file or to his own instruction file.
+//! - **Every night** (`refresh`, `nightly`) the carried files follow the
+//!   agent's own, where the settings name its folder: what the owner changed
+//!   here, took back, or what reads as planted stays out, and he is told.
 //!
 //! Pure parts (`split`, `card`, `feedback`) take text and return text; `run`
 //! touches the disk. Tests: `tests.rs` over the invented workspaces in
@@ -24,11 +27,15 @@
 pub mod card;
 pub mod feedback;
 pub mod manifest;
+pub mod nightly;
+pub mod refresh;
 pub mod run;
 pub mod split;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_refresh;
 
 pub use manifest::Manifest;
 pub use run::import;

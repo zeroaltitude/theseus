@@ -29,6 +29,7 @@ fn rig(folders: &[(&str, &Path, &str)]) -> Rig {
             let f = NotesFolder {
                 notes_dir: dir.display().to_string(),
                 sensitivity: label.to_string(),
+                also: Vec::new(),
             };
             (agent.to_string(), f)
         })
@@ -194,6 +195,7 @@ async fn a_run_cut_between_two_frames_leaves_each_note_whole() {
         agent: "wren".into(),
         dir: wren.path().to_path_buf(),
         sensitivity: "company-confidential".into(),
+        also: Vec::new(),
     };
     let none = Cuts::none();
     let at = &mut At::new(&c.store, &c.episodes);
@@ -234,6 +236,7 @@ async fn a_run_may_be_stopped_at_every_point_of_its_reads() {
         agent: "wren".into(),
         dir: wren.path().to_path_buf(),
         sensitivity: "company-confidential".into(),
+        also: Vec::new(),
     };
     let none = Cuts::none();
     let mut stops = 0;
@@ -271,6 +274,7 @@ async fn a_run_that_waited_reads_the_files_after_its_wait() {
         agent: "wren".into(),
         dir: wren.path().to_path_buf(),
         sensitivity: "company-confidential".into(),
+        also: Vec::new(),
     };
     std::thread::scope(|s| {
         let turn = write::ONE.lock().unwrap();
@@ -309,6 +313,51 @@ async fn a_note_whose_file_is_gone_stays() {
     );
 }
 
+/// A folder named beside `memory/` is read by the same rules: its notes with the agent and its label, a changed one in the
+/// older one's place, one named like a key left out, nothing below it, and one whose file went kept. A folder named that is not
+/// there is said, and the rest comes in.
+#[tokio::test]
+async fn a_folder_named_beside_memory_follows_the_same_rules() {
+    let wren = folder(&[
+        ("memory/a.md", "Mended the net.\n"),
+        ("refs/lantern.md", "Run the gate first.\n"),
+        ("refs/quill.md", "Small commits.\n"),
+        ("refs/token-list.md", "Not read.\n"),
+        ("refs/old/x.md", "Below.\n"),
+        ("plans/p.md", "Not asked for.\n"),
+    ]);
+    let named = NotesFolder {
+        notes_dir: wren.path().display().to_string(),
+        sensitivity: "personal".into(),
+        also: vec!["refs".into(), "charts".into()],
+    };
+    let r = rig_with(MemoryMode::Live, move |c| {
+        c.import.notes.folders = [("wren".to_string(), named)].into();
+    });
+    let c = &r.core;
+    let first = run(c).await;
+    let got = &first.agents["wren"];
+    assert_eq!((got.new, got.left_out), (3, 1));
+    let warned = first.warning().unwrap();
+    assert!(
+        warned.contains("wren: its folder charts is not there"),
+        "{warned}"
+    );
+    put(&wren, "refs/lantern.md", "Run the gate last.\n");
+    std::fs::remove_file(wren.path().join("refs/quill.md")).unwrap();
+    let got = run(c).await.agents["wren"].clone();
+    assert_eq!((got.changed, got.same, got.gone), (1, 1, 1));
+    assert_eq!(
+        texts(c, "wren"),
+        pairs(&[
+            ("memory/a.md", "Mended the net.\n"),
+            ("refs/lantern.md", "Run the gate last.\n"),
+            ("refs/quill.md", "Small commits.\n"),
+        ])
+    );
+    assert!((held(c, "wren").iter()).all(|(i, _)| i.labels.sensitivity == "personal"));
+}
+
 /// What the owner erased stays out, changed or not; a note he has not seen comes in.
 #[tokio::test]
 async fn a_note_the_owner_erased_stays_out() {
@@ -334,6 +383,7 @@ async fn a_changed_label_is_carried_to_every_note() {
         agent: "wren".into(),
         dir: wren.path().to_path_buf(),
         sensitivity: "company-confidential".into(),
+        also: Vec::new(),
     };
     let none = Cuts::none();
     let at = &mut At::new(&c.store, &c.episodes);
@@ -466,6 +516,7 @@ async fn what_must_not_be_read_is_not_and_one_agents_trouble_is_its_own() {
         agent: "tern".into(),
         dir: wren.path().to_path_buf(),
         sensitivity: "personal".into(),
+        also: Vec::new(),
     };
     let floor = [wren
         .path()
