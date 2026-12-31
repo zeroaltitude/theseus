@@ -1,5 +1,8 @@
-# route.v25: DRAFT, not live, not embedded (proposal of 2026-12-31). route.v24 with Sonnet's, Opus's and Fable's descriptions and three
-# sentences of the instructions changed; every other word is v24's.
+# route.v25 (build 322; the owner, 2026-12-31: most code on Sonnet, design on Opus). route.v24 with the descriptions of
+# Sonnet, Opus and Fable and three sentences of the instructions changed: a build is Sonnet's however long its order is or
+# however much it touches, design and judgement are Opus's, and Fable is for where Opus failed or the person asks. Every
+# other word, the bars, `no_match` and the rollback rules are v24's (`packs/retired/route.v24.toml`, whose header has the
+# history). The numbers are in docs/design/model-and-effort.md.
 id = "route"
 version = 25
 point = "inbound"

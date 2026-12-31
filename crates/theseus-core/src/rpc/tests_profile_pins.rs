@@ -714,6 +714,37 @@ fn a_failed_after_read_still_says_what_was_cleared_and_what_failed() {
     assert!(e.message.contains("disk"), "{}", e.message);
 }
 
+/// A model that answers `START` with two tasks, one on a named profile and one on none.
+fn starts_two(req: &crate::provider::ProviderRequest) -> crate::provider::Scripted {
+    use crate::provider::Scripted;
+    use crate::tests_tasks::{answers_a_call, arranged, first_user, last_user};
+
+    if first_user(req).contains("CHILD") {
+        return Scripted::text("done");
+    }
+    if answers_a_call(req) {
+        return Scripted::text("Started it.");
+    }
+    match last_user(req).as_str() {
+        l if l.starts_with("START") => Scripted::tools(
+            "Starting it.",
+            &[
+                (
+                    "t_fixed",
+                    "task_create",
+                    json!({"brief": "CHILD: count", "profile": "opus", "arrangement": arranged()}),
+                ),
+                (
+                    "t_free",
+                    "task_create",
+                    json!({"brief": "CHILD: sort", "arrangement": arranged()}),
+                ),
+            ],
+        ),
+        _ => Scripted::text("ok"),
+    }
+}
+
 /// N6: the predicate against what the real paths write, not what we believe they write. A `task.start
 /// --profile` (deferred, so it sleeps), a `task.start` with no profile and a model's two `task.create`s, one on a
 /// named profile and one on none (each child held at the gate, so it runs), are made by their own code; `pins` must
@@ -722,40 +753,9 @@ fn a_failed_after_read_still_says_what_was_cleared_and_what_failed() {
 /// `last_target`, this goes red.
 #[tokio::test]
 async fn the_read_matches_what_task_start_and_task_create_really_write() {
-    use crate::provider::Scripted;
-    use crate::tests_tasks::{
-        answers_a_call, arranged, first_user, last_user, parent_session, rig, ASK,
-    };
+    use crate::tests_tasks::{parent_session, rig, ASK};
     use theseus_protocol::task_start::TaskStartParams;
-    let r = rig(
-        |req| {
-            if first_user(req).contains("CHILD") {
-                return Scripted::text("done");
-            }
-            if answers_a_call(req) {
-                return Scripted::text("Started it.");
-            }
-            match last_user(req).as_str() {
-                l if l.starts_with("START") => Scripted::tools(
-                    "Starting it.",
-                    &[
-                        (
-                            "t_fixed",
-                            "task_create",
-                            json!({"brief": "CHILD: count", "profile": "opus", "arrangement": arranged()}),
-                        ),
-                        (
-                            "t_free",
-                            "task_create",
-                            json!({"brief": "CHILD: sort", "arrangement": arranged()}),
-                        ),
-                    ],
-                ),
-                _ => Scripted::text("ok"),
-            }
-        },
-        |_| {},
-    );
+    let r = rig(starts_two, |_| {});
     let core = &r.core;
     *r.model.hold.lock().unwrap() = Some("CHILD".into());
     let later = core.kernel.now_ms() + 86_400_000;
