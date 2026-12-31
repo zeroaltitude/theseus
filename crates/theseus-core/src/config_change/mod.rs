@@ -297,13 +297,13 @@ pub(crate) fn outside_text(tc: &TurnCtx<'_>) -> bool {
 }
 
 /// What a card that asks the owner anyway warns him of ([`card::care_lines`]): [`outside_text`], and whether an item in
-/// the context of this very request carries an `injection` label (`item_labels::context`, build 316). It holds nothing
+/// the context of the very request that brought the call `correlation_id` carries an `injection` label (`item_labels::context`, build 316). It holds nothing
 /// and asks nothing.
-pub(crate) fn care_of(tc: &TurnCtx<'_>) -> (bool, card::Steer) {
-    let steering = crate::item_labels::context::standing_in(
+pub(crate) fn care_of(tc: &TurnCtx<'_>, correlation_id: &str) -> (bool, card::Steer) {
+    let steering = crate::item_labels::context::standing_at(
         tc.store,
         tc.session_id,
-        tc.turn_id,
+        correlation_id,
         crate::content::Flag::Injection,
     );
     let steered = match steering {
@@ -404,7 +404,7 @@ pub fn restart(
     if reason.is_empty() {
         return Err("give a reason in the owner's words, one line".into());
     }
-    let (outside, steered) = care_of(tc);
+    let (outside, steered) = care_of(tc, correlation_id);
     let question = card::restart_question(&card::RestartFacts {
         // The asking turn is one of them, and ends as this returns.
         running: rt.admission.load().0.saturating_sub(1),
@@ -661,7 +661,7 @@ pub(crate) fn put_using(
     let long = too_big(&settings)?;
     let (base_cfg, sens) = sensitive_for(changes, &settings, secret, base)?;
     let needs = needs_of(secret, &sens, &settings);
-    let (outside, steered) = care_of(tc);
+    let (outside, steered) = care_of(tc, correlation_id);
     let facts = card::Facts {
         settings: &settings,
         outside_text: outside,

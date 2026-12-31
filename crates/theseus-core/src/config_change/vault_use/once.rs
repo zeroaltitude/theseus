@@ -475,6 +475,7 @@ pub(super) async fn run(
         "vault": {"vault": names[0], "item": names[1], "field": names[2]}});
     // The note stands in the card's place: written before the key can be used, or no key.
     let what = Told {
+        call: correlation_id,
         names: &names,
         program: &program,
         variable: &variable,
@@ -571,6 +572,8 @@ pub(crate) fn hand_over(
 
 /// What the owner is told of.
 struct Told<'a> {
+    /// The run form's call.
+    call: &'a str,
     /// The vault, the item and the field.
     names: &'a [String; 3],
     program: &'a str,
@@ -589,6 +592,7 @@ fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> R
         variable,
         reason,
         mask,
+        ..
     } = what;
     let own = match service {
         Service::Not => String::new(),
@@ -610,7 +614,7 @@ fn tell(tc: &TurnCtx<'_>, what: &Told<'_>, service: &Service, ready: Value) -> R
         false => "",
     };
     // Each source is masked as it came, before it is cut.
-    let steer = steering::said(tc, &|s| mask.clean(s));
+    let steer = steering::said(tc, what.call, &|s| mask.clean(s));
     let closed = format!(
         "a key was made ready for one run: \"{}\", for {}{}",
         clean(item),

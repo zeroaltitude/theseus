@@ -258,3 +258,26 @@ async fn a_yes_does_not_cover_what_came_after_it() {
         assert_eq!(o.server.seen().len(), usize::from(ran), "{later}");
     }
 }
+
+/// A request that waited for the owner's yes runs in a turn of its own. The note of the key's use names the item that
+/// was in front of the model when it asked, not what stands there now.
+#[tokio::test]
+async fn an_approved_requests_note_names_what_was_in_front_of_it_when_it_was_made() {
+    let o = rig_req().await;
+    let r = &o.r;
+    let (sid, _) = crate::config_change::tests_hold::with_a_labelled_item(r).await;
+    let c = call(o.server.port, "DELETE", "/v1/things", json!({}));
+    r.steps(&sid, vec![("http_request", c)]).await;
+    let asks = r.asked();
+    assert_eq!(asks.len(), 1, "a DELETE asks: {asks:?}");
+    r.core
+        .confirm_action(&asks[0].correlation_id, true, None, "cli")
+        .unwrap();
+    r.try_continue(&sid).await.unwrap();
+    let (status, text) = last(r, &sid, "p1");
+    assert_eq!(status, ResultStatus::Ok, "{text}");
+    let told = super::tests_request::notes(r);
+    assert_eq!(told.len(), 1, "{told:?}");
+    let named = "trying to steer it: someone else's message from `someone's message`.";
+    assert!(told[0].contains(named), "{}", told[0]);
+}

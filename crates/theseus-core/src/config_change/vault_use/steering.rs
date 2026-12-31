@@ -10,13 +10,17 @@ use crate::toolrun::TurnCtx;
 const NAMED: usize = 3;
 const SOURCE: usize = 120;
 
-/// The sentence of the note, with a space after it: each item by its kind and where it came from, never its words.
+/// The sentence of the note of the call `correlation_id`, with a space after it: each item by its kind and where it came from, never its words.
 /// Empty when none is labelled. `mask` takes the lent value out of a source before it is cut.
-pub(super) fn said(tc: &TurnCtx<'_>, mask: &dyn Fn(&str) -> String) -> String {
-    let found = crate::item_labels::context::standing_in(
+pub(super) fn said(
+    tc: &TurnCtx<'_>,
+    correlation_id: &str,
+    mask: &dyn Fn(&str) -> String,
+) -> String {
+    let found = crate::item_labels::context::standing_at(
         tc.store,
         tc.session_id,
-        tc.turn_id,
+        correlation_id,
         Flag::Injection,
     );
     match found {

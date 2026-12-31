@@ -123,7 +123,7 @@ second proof, nothing written to the settings, no restart. The model makes two c
 9. **The owner is told, and a row is kept, before the key can be used.** One FYI note, with Theseus's reason in its own words,
    the item, the field and the vault as the vault listed them, the program's file name, the variable, the conversation or task, and, when so, that
    the conversation had read text from outside, and **each item in front of the model that the check says steers it**, by its
-   kind and where it came from, never its words (`vault_use/steering.rs`: `item_labels::context::standing_in`, so an item that
+   kind and where it came from, never its words (`vault_use/steering.rs`: `item_labels::context::standing_at`, so an item that
    is no longer in the context, or whose label he cleared, is not named). With it, in one frame, a `vault.lent` row (`state: ready`). At the
    spawn a second row (`state: handed`): the item, the program, its arguments, the variable, the reason and the run's
    `correlation_id`. **A row that cannot be written gives no key.** A

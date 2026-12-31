@@ -695,11 +695,12 @@ async fn what_the_model_is_owed_of_a_steering_item_outlives_a_restart() {
 }
 
 /// A result is in front of the model from the request after it: what a call of the model's newest answer brought is not
-/// among the labelled items yet, and is once the model has answered again. What the turn began with always is.
+/// among the labelled items yet, and is once the model has answered again. What the turn began with always is. A call that
+/// is still running when later steps have read more names what stood in front of the model when it was made.
 #[test]
 fn a_result_of_the_newest_answer_is_not_yet_in_front_of_the_model() {
     use crate::content::{deterministic, Flag, ItemKind};
-    use item_labels::context::standing_in;
+    use item_labels::context::{standing_at, standing_in};
     let dir = tempfile::tempdir().unwrap();
     let c = crate::tests_small_core::core_in(dir.path());
     let sid = crate::tests_small_core::session(&c);
@@ -726,6 +727,22 @@ fn a_result_of_the_newest_answer_is_not_yet_in_front_of_the_model() {
         };
         Node::assistant(&sid, "turn_one", li, body)
     };
+    let call = |id: &str, of: &Node| {
+        let body = Body::ToolCall {
+            tool_use_id: format!("use_{id}"),
+            tool: "http.request".into(),
+            wire_name: "http_request".into(),
+            input: serde_json::Value::Null,
+            assistant_node: of.id.clone(),
+            correlation_id: Some(id.into()),
+            gate: None,
+        };
+        Node::tool_call(&sid, turn, Some(0), body)
+    };
+    let at = |id: &str| -> Vec<Option<String>> {
+        let found = standing_at(&c.store, &sid, id, Flag::Injection).unwrap();
+        found.into_iter().map(|l| l.node).collect()
+    };
     let named = || -> Vec<Option<String>> {
         let found = standing_in(&c.store, &sid, "turn_one", Flag::Injection).unwrap();
         found.into_iter().map(|l| l.node).collect()
@@ -734,13 +751,22 @@ fn a_result_of_the_newest_answer_is_not_yet_in_front_of_the_model() {
     write(&asked);
     label(&asked, ItemKind::PersonMessage);
     assert_eq!(named(), [Some(asked.id.clone())], "before any answer");
-    write(&answer(0));
+    let first = answer(0);
+    write(&first);
+    write(&call("act_first", &first));
     let page = Node::user(&sid, turn, "someone", "The page's words.");
     write(&page);
     label(&page, ItemKind::FetchedPage);
     assert_eq!(named(), [Some(asked.id.clone())], "in no request yet");
-    write(&answer(1));
-    assert_eq!(named(), [Some(asked.id), Some(page.id)]);
+    let second = answer(1);
+    write(&second);
+    write(&call("act_second", &second));
+    let both = [Some(asked.id.clone()), Some(page.id)];
+    assert_eq!(named(), both);
+    assert_eq!(at("act_first"), [Some(asked.id)], "still running");
+    assert_eq!(at("act_second"), both);
+    let gone = standing_at(&c.store, &sid, "act_none", Flag::Injection);
+    assert!(gone.is_err(), "a call that is not there is not clean");
 }
 
 /// An exchange laid beside the window counts by the words the renderer kept: a line from another place too long for its

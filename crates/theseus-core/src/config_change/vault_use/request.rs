@@ -262,13 +262,18 @@ pub async fn run(
         ),
     });
     if !was_told {
-        tell(tc, &c, &checked, &mask);
+        tell((tc, correlation_id), &c, &checked, &mask);
     }
     Ok((mask.scrub(&text).0, masked(meta, &mask)))
 }
 
 /// The owner's one note for this item and host in this span.
-fn tell(tc: &TurnCtx<'_>, c: &Checked, checked: &super::Checked, mask: &Scrubber) {
+fn tell(
+    (tc, correlation_id): (&TurnCtx<'_>, &str),
+    c: &Checked,
+    checked: &super::Checked,
+    mask: &Scrubber,
+) {
     let short = crate::narrative::short(tc.session_id);
     let said = crate::owner_note::note(
         crate::owner_note::Kind::Fyi,
@@ -279,7 +284,7 @@ fn tell(tc: &TurnCtx<'_>, c: &Checked, checked: &super::Checked, mask: &Scrubber
         ),
         &format!(
             "{}It went in one request, and nothing was written to the settings.",
-            super::steering::said(tc, &|s| mask.scrub(s).0)
+            super::steering::said(tc, correlation_id, &|s| mask.scrub(s).0)
         ),
         "To stop it being used at all, take it out of what Theseus's vault account can see.",
     );

@@ -555,7 +555,7 @@ fn put(
     marker: Value,
 ) -> Result<(String, Value), String> {
     let (base, digest, settings) = candidate;
-    let (outside, steered) = super::care_of(tc);
+    let (outside, steered) = super::care_of(tc, correlation_id);
     let proposal = Proposal {
         tool: ACK.into(),
         args: json!({
@@ -679,7 +679,7 @@ pub async fn attach(
         // An earlier trial's list is not this server's.
         g.board.take_listed(&spec.name);
     }
-    let (outside, steered) = super::care_of(tc);
+    let (outside, steered) = super::care_of(tc, correlation_id);
     let facts = |server| Facts {
         name: &spec.name,
         server,
@@ -749,7 +749,7 @@ pub fn detach(
     // loaded by asking stops now.
     let restart = g.board.is_configured(&i.name);
     let reason = super::card::reason_line(i.reason.as_deref().unwrap_or_default());
-    let (outside, steered) = super::care_of(tc);
+    let (outside, steered) = super::care_of(tc, correlation_id);
     let question = card::detach(&card::Detach {
         name: &i.name,
         server: &server,

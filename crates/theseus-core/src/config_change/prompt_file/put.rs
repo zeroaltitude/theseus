@@ -160,7 +160,7 @@ pub fn put_file(
     correlation_id: &str,
     a: Ask<'_>,
 ) -> Result<(String, Value), String> {
-    let (outside, steered) = crate::config_change::care_of(tc);
+    let (outside, steered) = crate::config_change::care_of(tc, correlation_id);
     let by = By {
         asked_by: json!({
             "session_id": tc.session_id,

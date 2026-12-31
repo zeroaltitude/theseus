@@ -31,8 +31,9 @@ conversation.
   searches filter by label (`label:<flag>` touches).
 - **A card that goes to the owner anyway** (a settings change, a restart, a vault item, a tool server, an instruction
   file) says when an item in the context of that very request seems to steer (`config_change::care_of`). The label brings
-  no card of its own. `item_labels::context::standing_in(store, session, turn, flag)` is that list, for any notice that
-  should name the item, read from what the request was built of: the turn's own items up to the model's newest answer (what a call of that answer brought is in no request yet), its brief, the window and the
+  no card of its own. `item_labels::context::standing_at(store, session, call, flag)` is that list, for any notice that
+  should name the item, read from what the request was built of: the turn's own items up to the answer that made the call (which may run later, behind other steps or after his yes, and
+  names no more for that), its brief, the window and the
   exchanges laid as text, each in the form it was laid in, what a fold was made of, and what was recalled. A result that
   stands there as its one-line receipt is not among them. An error is not "none", and a card says that instead.
 - **Clearing.** `content.clear {node, flag}`: `theseus content clear NODE FLAG`, Clear beside the item in the web UI, or `/trust` for

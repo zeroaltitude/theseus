@@ -272,7 +272,7 @@ pub async fn run(
     // The card is the form the value is given in; it takes no second proof, for a new item or a
     // replaced value alike (the owner, 2026-11-25: "the form to ask for it, yes, the 2fa, no").
     let needs = proof_seam::Needs::Card;
-    let (outside, steered) = care_of(tc);
+    let (outside, steered) = care_of(tc, correlation_id);
     let q = question(&t, outside, steered, &purpose);
     let proposal = Proposal {
         tool: ACK.into(),
