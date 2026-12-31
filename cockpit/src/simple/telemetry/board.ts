@@ -186,6 +186,8 @@ export function failuresOf(rows: LedgerEntry[]): { kinds: FailureKind[]; recent:
 
 export interface MachineFact { key: string; /** of Theseus itself, or of the machine it runs on */ of: 'theseus' | 'machine'; label: string; value: string; state: 'ok' | 'wait' | 'fault'; fraction?: number }
 
+/** The state dir's own disk, in the daemon's words for it (`DiskStatus.state`). */
+const LEGACY: Readonly<Record<string, MachineFact['state']>> = { ok: 'ok', low: 'wait', below_floor: 'fault', unknown: 'wait' }
 const DISK_STATE: Readonly<Record<string, MachineFact['state']>> = { ok: 'ok', low: 'wait', short: 'fault', unknown: 'wait' }
 
 /** Room, as it is read at a glance: whole GiB, and TiB for a large disk. */
@@ -199,11 +201,12 @@ function hostFacts(m: MachineStatus | undefined): MachineFact[] {
     const free = m.memory_available_bytes / m.memory_total_bytes
     out.push({ key: 'host_memory', of: 'machine', label: 'Memory free', value: `${room(m.memory_available_bytes)} of ${room(m.memory_total_bytes)}`, state: free < 0.05 ? 'fault' : free < 0.1 ? 'wait' : 'ok', fraction: free })
   }
-  if (m.load && m.cores) out.push({ key: 'load', of: 'machine', label: 'Load, last minute', value: `${m.load[0].toFixed(1)} on ${m.cores} ${m.cores === 1 ? 'core' : 'cores'}`, state: m.load[1] > m.cores * 1.5 ? 'wait' : 'ok' })
+  if (m.load && m.cores) out.push({ key: 'load', of: 'machine', label: 'Load, last 5 minutes', value: `${m.load[1].toFixed(1)} on ${m.cores} ${m.cores === 1 ? 'core' : 'cores'}`, state: m.load[1] > m.cores * 1.5 ? 'wait' : 'ok' })
   for (const d of m.disks ?? []) {
     const use = [d.records && 'records', d.builds && 'builds'].filter(Boolean).join(' and ')
     out.push({ key: `disk:${d.point}`, of: 'machine', label: `Disk free on ${d.point}${use ? `, Theseus\u2019s ${use}` : ''}`, value: d.state === 'unknown' ? 'it did not answer' : `${room(d.free_bytes)} of ${room(d.total_bytes)}`, state: DISK_STATE[d.state] ?? 'ok', fraction: d.total_bytes ? d.free_bytes / d.total_bytes : undefined })
   }
+  if (m.more_disks) out.push({ key: 'more_disks', of: 'machine', label: 'More disks, not shown', value: String(m.more_disks), state: 'ok' })
   return out
 }
 
@@ -214,11 +217,10 @@ export function machineOf(h: Health | undefined, fmt: { bytes: (n: number) => st
   const out: MachineFact[] = []
   out.push({ key: 'up', of: 'theseus', label: 'Running since its last start', value: fmt.uptime(h.uptime_secs), state: 'ok' })
   out.push({ key: 'accepting', of: 'theseus', label: 'Taking new work', value: h.kernel.accepting ? 'yes' : 'no, held', state: h.kernel.accepting ? 'ok' : 'wait' })
-  // One from before the machine was told says the one disk it knows.
+  // Before the machine has been told, the one disk that is known.
   if (h.disk && !h.machine) {
-    const free = h.disk.total_mb ? h.disk.free_mb / h.disk.total_mb : undefined
-    const state = h.disk.free_mb <= h.disk.floor_mb ? 'fault' : h.disk.free_mb <= h.disk.warn_mb ? 'wait' : 'ok'
-    out.push({ key: 'disk', of: 'machine', label: 'Disk free, Theseus\u2019s records', value: `${fmt.bytes(h.disk.free_mb * 1024 ** 2)} of ${fmt.bytes(h.disk.total_mb * 1024 ** 2)}`, state, fraction: free })
+    const known = h.disk.state !== 'unknown' && h.disk.total_mb > 0
+    out.push({ key: 'disk', of: 'machine', label: 'Disk free, Theseus\u2019s records', value: known ? `${room(h.disk.free_mb * 1024 ** 2)} of ${room(h.disk.total_mb * 1024 ** 2)}` : 'it could not be read', state: LEGACY[h.disk.state] ?? 'ok', fraction: known ? h.disk.free_mb / h.disk.total_mb : undefined })
   }
   if (h.resident) out.push({ key: 'memory', of: 'theseus', label: 'Memory in use', value: fmt.bytes(h.resident.rss_bytes), state: 'ok' })
   if (h.store) {

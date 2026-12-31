@@ -98,8 +98,10 @@ test('the machine: each fact with a state, and a fact Theseus did not report is 
   assert.equal(m.disk.fraction, 0.2)
   assert.equal(m.memory.value, '3.0 GB')
   assert.equal(m.errors.state, 'wait')
-  const low = Object.fromEntries(machineOf(health({ disk: { free_mb: 900, total_mb: 1000, warn_mb: 5, floor_mb: 1000 }, store: { refused_records: 3 }, secrets: { ready: [], resolving: [], failed: [{ name: 'k', error: 'x' }] }, resident: undefined }), fmt).map((x) => [x.key, x]))
-  assert.equal(low.disk.state, 'fault', 'at or under the floor')
+  const low = Object.fromEntries(machineOf(health({ disk: { state: 'below_floor', free_mb: 900, total_mb: 1000, warn_mb: 5, floor_mb: 1000 }, store: { refused_records: 3 }, secrets: { ready: [], resolving: [], failed: [{ name: 'k', error: 'x' }] }, resident: undefined }), fmt).map((x) => [x.key, x]))
+  assert.equal(low.disk.state, 'fault', 'as the daemon says it')
+  const gone = machineOf(health({ disk: { state: 'unknown', free_mb: 0, total_mb: 0, warn_mb: 5, floor_mb: 1 } }), fmt).find((x) => x.key === 'disk')!
+  assert.deepEqual([gone.value, gone.state, gone.fraction], ['it could not be read', 'wait', undefined])
   assert.equal(low.store.value, '3 records refused')
   assert.equal(low.secrets.state, 'fault')
   assert.equal(low.memory, undefined)
@@ -108,11 +110,11 @@ test('the machine: each fact with a state, and a fact Theseus did not report is 
 
 test('the machine is told by its own figures, apart from Theseus\u2019s, with the disk he builds on and its warning', () => {
   const G = 1024 ** 3
-  const own = { host: 'harbour-light', cores: 64, load: [11.42, 9, 8], memory_total_bytes: 123 * G, memory_available_bytes: 96 * G, disks: [
+  const own = { host: 'harbour-light', cores: 64, load: [9, 11.42, 8], more_disks: 2, memory_total_bytes: 123 * G, memory_available_bytes: 96 * G, disks: [
     { point: '/home', records: true, state: 'ok', free_bytes: 200 * G, total_bytes: 295 * G }, { point: '/scratch', builds: true, state: 'short', free_bytes: 4 * G, total_bytes: 3500 * G }] }
   const all = machineOf(health({ machine: own }), fmt)
   const of = (who: string) => all.filter((f) => f.of === who).map((f) => f.key)
-  assert.deepEqual(of('machine'), ['host_memory', 'load', 'disk:/home', 'disk:/scratch'], 'and not the one disk twice')
+  assert.deepEqual(of('machine'), ['host_memory', 'load', 'disk:/home', 'disk:/scratch', 'more_disks'], 'and not the one disk twice')
   assert.ok(of('theseus').includes('up') && of('theseus').includes('memory'))
   const by = Object.fromEntries(all.map((f) => [f.key, f]))
   assert.equal(by.load.value, '11.4 on 64 cores')

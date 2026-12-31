@@ -187,7 +187,7 @@ web: WebStatus,
 disk: DiskStatus, 
 /**
  * The machine Theseus runs on, by its name, with all of its memory and its disks: not the one the page is read on. Absent
- * from a daemon before it.
+ * from a daemon before it, and until it has been read once after a start.
  */
 machine?: MachineStatus, 
 /**

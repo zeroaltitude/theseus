@@ -138,7 +138,7 @@ pub struct HealthResult {
     #[serde(default)]
     pub disk: DiskStatus,
     /// The machine Theseus runs on, by its name, with all of its memory and its disks: not the one the page is read on. Absent
-    /// from a daemon before it.
+    /// from a daemon before it, and until it has been read once after a start.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub machine: Option<MachineStatus>,
@@ -456,6 +456,9 @@ pub struct MachineStatus {
     /// Its disks, the ones Theseus works on first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disks: Vec<MachineDisk>,
+    /// How many more there are than those.
+    #[serde(default)]
+    pub more_disks: u32,
 }
 
 /// One disk of the machine.

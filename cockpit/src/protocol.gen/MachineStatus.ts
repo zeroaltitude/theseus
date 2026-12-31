@@ -20,4 +20,8 @@ memory_available_bytes?: number,
 /**
  * Its disks, the ones Theseus works on first.
  */
-disks?: Array<MachineDisk>, };
+disks?: Array<MachineDisk>, 
+/**
+ * How many more there are than those.
+ */
+more_disks: number, };
