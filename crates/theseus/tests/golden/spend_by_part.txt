@@ -1,0 +1,13 @@
+$ theseus budgets --by part
+--- requests
+ledger.spend {"by":"part"}
+--- stdout
+spend by part over the whole record · what it was for: places, work and upkeep
+                                                  spent   turns  sessions
+place  · The terminal                           $1.0000       8         2
+work   · 3 smaller                              $0.7500       8         2
+upkeep · Judging                                $0.2500      40         0
+total: $1.7500 over 16 turns in 4 sessions
+beside the turns, upkeep and speech: $0.2500; everything: $2.0000
+--- stderr
+--- exit 0

@@ -1,5 +1,5 @@
 //! `theseus budgets --by AXIS [--since T] [--until T] [--session S]` (issue 86): what the sessions' own turns
-//! cost in a window, grouped by `day`, `place`, `session`, `model`, `person` or `topic`. One daemon read
+//! cost in a window, grouped by `day`, `place`, `session`, `model`, `person`, `topic` or `part`. One daemon read
 //! (`ledger.spend`), the one the agent's `look.theseus spend` and the cockpit use, so their figures are these to the
 //! cent; its total is the sum of the sessions' lifetime costs that `theseus budgets` lists.
 //!
@@ -16,7 +16,7 @@ use crate::cmd::output;
 /// The flags of `theseus budgets` that read spend instead of the open executions.
 #[derive(Args, Debug, Default)]
 pub struct SpendArgs {
-    /// Group what the sessions' turns cost: day, place, session, model, person or topic (live spend; imported
+    /// Group what the sessions' turns cost: day, place, session, model, person, topic or part (live spend; imported
     /// sessions have no cost recorded). `--since` or `--until` alone groups by day.
     #[arg(long, value_name = "AXIS")]
     pub by: Option<String>,
@@ -88,10 +88,12 @@ pub fn table(r: &LedgerSpendResult) -> String {
         (None, Some(u)) => format!("until {}", render::fmt_time(u)),
         (None, None) => "over the whole record".into(),
     };
-    let mut out = format!(
-        "spend by {} {span} · the sessions' own turns: imported sessions have no cost recorded (never zero); Jev's judgments are on Jev's day budget\n",
-        r.by
-    );
+    let part = r.by == "part";
+    let what = match part {
+        true => "what it was for: places, work and upkeep",
+        false => "the sessions' own turns: imported sessions have no cost recorded (never zero); Jev's judgments are on Jev's day budget",
+    };
+    let mut out = format!("spend by {} {span} · {what}\n", r.by);
     if r.groups.is_empty() {
         out.push_str("no turns\n");
     } else {
@@ -101,9 +103,10 @@ pub fn table(r: &LedgerSpendResult) -> String {
         ));
     }
     for g in &r.groups {
-        let name = match g.key == g.label {
-            true => g.label.clone(),
-            false => format!("{} ({})", g.label, g.key),
+        let name = match &g.part {
+            Some(p) => format!("{p:<6} · {}", g.label),
+            None if g.key == g.label => g.label.clone(),
+            None => format!("{} ({})", g.label, g.key),
         };
         let held = g.held.map_or(String::new(), |h| {
             format!("  holds {h} in all (imported: no cost recorded)")
@@ -131,6 +134,14 @@ pub fn table(r: &LedgerSpendResult) -> String {
             n => format!(" · {n} with no known cost"),
         }
     ));
+    match r.beside_usd {
+        Some(b) => out.push_str(&format!(
+            "beside the turns, upkeep and speech: ${b:.4}; everything: ${:.4}\n",
+            r.total_usd + b
+        )),
+        None if part => out.push_str("upkeep and speech are not in it: they are still being counted, or one session was asked for\n"),
+        None => {}
+    }
     if r.overlaps {
         out.push_str("a session counts under each topic it holds, so the groups can add to more than the total\n");
     }
