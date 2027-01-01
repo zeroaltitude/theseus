@@ -150,7 +150,7 @@ async fn a_place_is_listed_once_with_his_or_theseuss_last_line_and_a_stale_one_i
         (DM, "ses_d", 9000),
         By::Him("discord"),
         words("hi"),
-        Some("First.\n\n**Done.**\n```"),
+        Some("First.\n\n# Done.\n```"),
     );
     // A wake's own words are the harness's: a turn of it that said nothing leaves the place as it was.
     let wake = Node::relayed("ses_d", None, Origin::Harness, "wake:1", "wake up");
@@ -189,7 +189,7 @@ async fn a_place_is_listed_once_with_his_or_theseuss_last_line_and_a_stale_one_i
         [
             "The terminal ses_3 he: It is built.",
             "The web ses_2 you: two",
-            "DM @ana ses_d he: **Done.**"
+            "DM @ana ses_d he: Done."
         ]
     );
 }
