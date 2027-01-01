@@ -199,14 +199,15 @@ async fn while_it_holds_he_hears_how_it_stands_and_gets_the_card_he_asks_for() {
     let mut r = rig_of(("owner_ask", question), 1.5, 1);
     let (parent, task) = started(&mut r).await;
     let target = r.core.outbox.target(&parent).unwrap();
+    let out = || r.core.outbox.open_for(&target).len();
+    let before = out();
     let hold = r.core.steer_words("pause everything", &him()).await;
     assert!(hold.is_some());
     r.model.gate.add_permits(1);
     let waits = || r.core.pending_confirms(&task.session_id).unwrap();
     until("the task asks", || !waits().is_empty()).await;
     let q = waits()[0].correlation_id.clone();
-    let out = || r.core.outbox.open_for(&target).len();
-    assert_eq!(out(), 0, "the card waits for the resume");
+    assert_eq!(out(), before, "the card waits for the resume");
 
     let now = r.core.work_now().await;
     assert!(now.starts_with("**Everything is paused since "), "{now}");
@@ -217,7 +218,7 @@ async fn while_it_holds_he_hears_how_it_stands_and_gets_the_card_he_asks_for() {
     );
     assert!(now.contains("**Waits for you: 1 "), "{now}");
     assert!(r.core.outbox.bring_card(&q, &target, 0).unwrap());
-    assert_eq!(out(), 1, "the card he asked for is out");
+    assert_eq!(out(), before + 1, "the card he asked for is out");
 
     r.core.steer_words("resume", &him()).await.unwrap();
     let now = r.core.work_now().await;
