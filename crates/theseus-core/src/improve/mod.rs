@@ -194,12 +194,31 @@ fn off(p: &Place, remote: &str) -> Option<String> {
         anyhow::ensure!(o.status.success(), "the remote takes no push");
         Ok(())
     };
-    let why = may().err()?;
+    let Some(why) = may().err() else {
+        return others(p);
+    };
     Some(format!(
         "{} cannot be pushed to ({}). It needs a repository you may push to: your own fork, or the right to push to this one",
         p.repo.display(),
         one_line(&format!("{why:#}"), 160)
     ))
+}
+
+/// Why the clone is another Theseus's to improve: one that runs on a copy of his settings names the same clone. The first that may push
+/// writes its state directory into it.
+fn others(p: &Place) -> Option<String> {
+    const KEY: &str = "theseus.improves";
+    let own = p.state.to_string_lossy();
+    let git = |args: &[&str]| p.git_ok(&p.repo, &[&["config", "--local"], args].concat());
+    match git(&["--get", KEY]) {
+        Ok(of) if of == own => None,
+        Ok(of) => Some(format!(
+            "{} belongs to the Theseus of {of}. If that is gone: git -C {} config --unset {KEY}",
+            p.repo.display(),
+            p.repo.display()
+        )),
+        Err(_) => git(&[KEY, &own]).err().map(|e| format!("{e:#}")),
+    }
 }
 
 /// The project this one was made from, where the clone names it and it has gone on.

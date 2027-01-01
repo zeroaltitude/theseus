@@ -302,3 +302,19 @@ async fn switched_off_what_is_under_way_ends() {
     model.gate.add_permits(9);
     crate::test_support::until_within("cancel", 30, || state() == ExecState::Cancelled).await;
 }
+
+/// A second Theseus on a copy of his settings names the same clone, and leaves it alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_clone_is_improved_by_one_theseus() {
+    let (y, ..) = day(None, |c| {
+        let clone = std::path::PathBuf::from(c.landing.repo.as_ref().unwrap());
+        git(
+            &clone,
+            &["config", "theseus.improves", "/home/other/.theseus"],
+        );
+    });
+    let said = "belongs to the Theseus of /home/other/.theseus";
+    let no = || y.core.improves_health().is_some_and(|h| h.contains(said));
+    crate::test_support::until_within("word of it", 30, no).await;
+    assert_eq!(read(&y.core.store).unwrap().runs, []);
+}

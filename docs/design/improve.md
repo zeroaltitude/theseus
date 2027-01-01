@@ -21,6 +21,8 @@ improve_day_usd = 30.0   # the most that a day of it may cost
 ```
 
 - **Switched off,** a task that is under way is cancelled at the next start, and lands no more.
+- **One Theseus to a clone.** The first that may push writes its state directory into the clone's git settings (`theseus.improves`).
+  Another one with a copy of the same settings is off, and says whose the clone is. `theseusd --scratch` is always off.
 
 ## The day
 
