@@ -302,6 +302,7 @@ impl Core {
         steers.hold(|s| self.runner.task_paused(s));
         self.outbox.look_again();
         self.admission.notify_waiters();
+        self.landing.look_again();
     }
 
     /// Whether the driver leaves `e` where it is: a held task, whatever woke it; while everything is held a conversation

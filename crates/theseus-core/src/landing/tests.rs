@@ -83,6 +83,14 @@ fn program(at: &Path, text: &str) {
 }
 
 pub(crate) fn yard(edit: impl FnOnce(&mut crate::Config)) -> Yard {
+    yard_with(edit, |_| {})
+}
+
+/// [`yard`], with a say over the parts its core is built from.
+pub(crate) fn yard_with(
+    edit: impl FnOnce(&mut crate::Config),
+    parts: impl FnOnce(&mut crate::rpc::Parts),
+) -> Yard {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let (upstream, repo, at) = (root.join("up.git"), root.join("clone"), root.join("at"));
@@ -134,6 +142,7 @@ pub(crate) fn yard(edit: impl FnOnce(&mut crate::Config)) -> Yard {
     let r = crate::tests_task_graph::rig_parts(dir, tweak, |p| {
         let board = crate::scrub::Scrubber::from_board(p.secrets.clone());
         p.scrubber = Arc::new(board);
+        parts(p);
     });
     let core = r.core.clone();
     private_by_id(&core);

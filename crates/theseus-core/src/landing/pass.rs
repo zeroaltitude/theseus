@@ -1,5 +1,6 @@
 //! What a landing goes through, one at a time, from its commit to the program that runs. The module's doc has the steps.
 
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use crate::owner_proof::door::{self, Guarded};
 use crate::owner_proof::press::Pressed;
 use crate::rpc::Core;
 
-/// How long the pass rests before it looks again at what it waits for: the lock, Jev, a hold, the new daemon's word.
+/// How long the pass rests before it looks again at what it waits for: the lock, Jev, the new daemon's word.
 const EVERY: Duration = Duration::from_secs(60);
 /// How long an install may take from its restart to a word of it: twice what the restart's own script waits before it goes back.
 const UNHEARD: Duration = Duration::from_secs(15 * 60);
@@ -30,6 +31,10 @@ const TRIES: u32 = 3;
 pub struct Board {
     /// One pass at a time.
     one: tokio::sync::Mutex<()>,
+    /// Whether somebody carries on with them.
+    on: AtomicBool,
+    /// There is more to do, or what one waited for may be over.
+    more: Arc<tokio::sync::Notify>,
     /// The machine an install is made on.
     pub machine: super::install::Seam,
 }
@@ -38,6 +43,11 @@ impl Board {
     /// Whether a landing is at work now.
     pub fn runs(&self) -> bool {
         self.one.try_lock().is_err()
+    }
+
+    /// Look at once, and not after the rest.
+    pub fn look_again(&self) {
+        self.more.notify_one();
     }
 }
 
@@ -66,25 +76,33 @@ enum There {
 impl Core {
     /// Carry on with every landing until none has anything left to do: begun by a call, and by a start.
     pub fn landings_go_on(self: &Arc<Self>) {
-        let core = Arc::downgrade(self);
+        self.landing.look_again();
+        if self.landing.on.swap(true, SeqCst) {
+            return;
+        }
+        let (core, more) = (Arc::downgrade(self), self.landing.more.clone());
         tokio::spawn(async move {
             while let Some(c) = core.upgrade() {
-                let Ok(one) = c.landing.one.try_lock() else {
-                    return;
-                };
+                let one = c.landing.one.lock().await;
                 let left = c.landing_pass().await;
                 drop(one);
                 match left {
-                    // One that was called for just now found this pass still at work.
-                    Ok(0) if c.landings_left().is_ok_and(|all| all.is_empty()) => return,
-                    Ok(0) => continue,
+                    Ok(0) => {
+                        c.landing.on.store(false, SeqCst);
+                        // One that was called for just now took this for still at work.
+                        let more = c.landings_left().is_ok_and(|all| !all.is_empty());
+                        if !more || c.landing.on.swap(true, SeqCst) {
+                            return;
+                        }
+                        continue;
+                    }
                     Ok(_) => {}
                     Err(e) => {
                         tracing::warn!(error = %format!("{e:#}"), "the landings did not go on; tried again")
                     }
                 }
                 drop(c);
-                tokio::time::sleep(EVERY).await;
+                let _ = tokio::time::timeout(EVERY, more.notified()).await;
             }
         });
     }

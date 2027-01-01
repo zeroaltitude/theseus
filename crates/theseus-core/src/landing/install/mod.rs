@@ -26,6 +26,8 @@ mod tests;
 #[cfg(test)]
 mod tests_dropin;
 #[cfg(test)]
+mod tests_his_day;
+#[cfg(test)]
 mod tests_stage;
 #[cfg(test)]
 mod tests_start;
