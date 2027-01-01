@@ -15,6 +15,7 @@ export { usdShort }
 /** A tag's words: an oar says its tool and how it went; a message says who wrote it, and a model call its model, only
  *  where that changes along its ship (`keelTags`). */
 function tagText(l: Light, i: number, results: Map<string, number>, keel: Map<number, string>): string | null {
+  if (l.plain) return null
   if (l.kind === 'call') return oarTag(l.tool, outcome(l, !!l.toolUseId && results.has(l.toolUseId)))
   return keel.get(i) ?? null
 }
@@ -161,10 +162,12 @@ export class LabelLayer {
         const w = sizeOf(el).w
         // Every second port is named below its ring, so that their names stand clear of each other.
         const low = f.port && m.formations.filter((q) => q.port).indexOf(f) % 2 ? 2 * rpx + 28 : 0
-        const r = { x0: p.x - w / 2 - 6, y0: p.y - 30 + low, x1: p.x + w / 2 + 6, y1: p.y - 6 + low }
+        // A convoy's name ends with its ring, clear of the ports beside it.
+        const x = f.port ? p.x : p.x + rpx - w / 2
+        const r = { x0: x - w / 2 - 6, y0: p.y - 30 + low, x1: x + w / 2 + 6, y1: p.y - 6 + low }
         if (taken.some((t) => overlaps(t, r))) show = false
         else {
-          el.style.transform = `translate(${p.x}px, ${p.y - 8 + low}px) translate(-50%, -100%)`
+          el.style.transform = `translate(${x}px, ${p.y - 8 + low}px) translate(-50%, -100%)`
           taken.push(r)
         }
       }

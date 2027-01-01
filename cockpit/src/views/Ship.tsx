@@ -133,9 +133,6 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
     const made = tryBuild(() => new ShipEngine(host.current!, { calm: useCalm.getState().calm, bench: benchMode, scale: pin, swell }))
     if ('failed' in made) { onFail(made.failed); return }
     const e = made.engine
-    // The title above, the watch at the right, and the instruments below cover the canvas's edges: a fit keeps the
-    // fleet between them.
-    e.insets = window.innerWidth < 768 ? { top: 84, right: 0, bottom: 0, left: 0 } : { top: 140, right: 310, bottom: 176, left: window.innerWidth < 1280 ? 28 : 262 }
     labels.current = new LabelLayer(labelsRoot.current!)
     setEngine(e)
     window.__ship = { stats: e.stats, lights: 0, vessels: 0, mountedAt }
@@ -148,6 +145,12 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
     }
   }, [benchMode, pin, swell, onFail])
 
+  // The title above, the watch or an open panel at the right, and the instruments below cover the canvas's edges.
+  const panel = ['open', 'b', 'plank', 'call', 'msg'].some((k) => params.has(k))
+  useEffect(() => {
+    const W = window.innerWidth
+    engine?.setInsets(W < 768 ? { top: 84, right: 0, bottom: 30, left: 0 } : { top: 140, right: panel ? Math.min(640, W * 0.48) : 310, bottom: 176, left: W < 1280 ? 28 : 262 })
+  }, [engine, panel])
   useEffect(() => { engine?.setCalm(calm) }, [engine, calm])
   const lit = keyPinned ?? keyPreview
   useEffect(() => {
@@ -332,8 +335,8 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
       engine.flyToBench(bi)
       return
     }
-    const call = [...b.lights].reverse().map((i) => m.lights[i]).find((l) => l.kind === 'call' && (l.toolUseId || l.correlationId))
-    const msg = [...b.lights].reverse().map((i) => m.lights[i]).find((l) => l.kind === 'model')
+    const call = [...b.lights].reverse().map((i) => m.lights[i]).find((l) => l.kind === 'call' && !l.plain && (l.toolUseId || l.correlationId))
+    const msg = [...b.lights].reverse().map((i) => m.lights[i]).find((l) => l.kind === 'model' && !l.plain)
     setParams((p) => {
       p.set('s', v.id); p.set('b', b.turnId)
       if (call) p.set('call', (call.toolUseId ?? call.correlationId)!)
@@ -449,7 +452,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
       {touring && engine && model && root && <Tour key={news ? 'news' : 'tour'} engine={engine} model={model} host={root} news={news} onClose={closeTour} />}
 
       {model && data.deck && <ShipList model={model} set={setParams} />}
-      {model && data.deck && !inspector && <ShipPanel params={params} set={setParams} model={model} deck={data.deck} />}
+      {model && data.deck && !inspector && <ShipPanel params={params} set={setParams} model={model} deck={data.deck} h={h} />}
       {session && <CallInspector sessionId={session} />}
       {session && <ModelInspector sessionId={session} />}
     </div>

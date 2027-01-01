@@ -36,6 +36,8 @@ export interface Light {
   l1?: boolean
   /** A job that runs now: a turning gear. */
   running?: boolean
+  /** Drawn from its turn's row: nobody has read what it was, so it is its bench to a press. */
+  plain?: boolean
   /** A call that waits for the operator's answer (confirm.list names its correlation id): its blade is amber. */
   waiting?: boolean
   /** Its turn's bench, an index into `ShipModel.benches`; -1 for a node with no turn. */
@@ -92,9 +94,6 @@ export interface Vessel {
   benches: number[]
   /** The bench of the turn running now, or -1. */
   activeBench: number
-  /** Planks: one per turn (up to 36 drawn), gold for the turns of the last hour. */
-  planks: number
-  goldPlanks: number
   /** Live, quiet or retired (theseus-emqx): at sea, at anchor in the roads, or laid up in harbour. */
   life: SessionState
   retired?: SessionRetired
@@ -320,7 +319,6 @@ export function buildModel(input: ShipInput): ShipModel {
     const pending = Math.max(s.pending_confirms ?? 0, pendingBySession.get(s.session_id) ?? 0)
     const state = e?.state ?? s.execution_state ?? 'idle'
     const attention = s.attention ?? e?.attention
-    const recentTurns = new Set(nodes.filter((n) => n.turn_id && n.at_unix_ms > now - 3_600_000).map((n) => n.turn_id))
     byId.set(s.session_id, vessels.length)
     vessels.push({
       id: s.session_id,
@@ -351,8 +349,6 @@ export function buildModel(input: ShipInput): ShipModel {
       born: input.bornSessions.get(s.session_id) ?? 0,
       benches: [],
       activeBench: -1,
-      planks: Math.max(1, s.turns),
-      goldPlanks: recentTurns.size,
       life: s.state ?? 'live',
       ...(s.retired ? { retired: s.retired } : {}),
       ...(s.superseded_by ? { supersededBy: s.superseded_by } : {}),

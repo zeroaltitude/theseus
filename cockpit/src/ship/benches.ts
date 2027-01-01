@@ -150,10 +150,10 @@ export function shipModel(d: Deck, input: Omit<ShipInput, 'sessions' | 'nodes' |
 }
 
 /** Each bench told by its row, whose numbers may be more than is drawn, and numbered as the daemon counts its vessel's
- *  turns; and no plain light names a call. */
+ *  turns; and what is drawn from a row says so. */
 function tell(m: ShipModel, deck: ShipDeckResult, sessionOf: Map<string | undefined, string>): void {
   const by = new Map(deck.turns.map((t) => [t.turn_id, t]))
-  for (const l of m.lights) if (l.id.startsWith(PLAIN)) l.toolUseId = undefined
+  for (const l of m.lights) l.plain = l.id.startsWith(PLAIN)
   for (const v of m.vessels) {
     const ended = v.benches.filter((b) => by.has(m.benches[b].turnId)).length
     v.benches.forEach((bi, i) => {

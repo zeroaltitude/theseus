@@ -155,7 +155,7 @@ test('the questions waiting say what they would do, how long they waited, and th
   // ses_g needs you because of its budget question: counted once, as the question.
   assert.equal(w.waiting.others, 1)
   assert.equal(w.waiting.value, '4')
-  assert.equal(w.waiting.caption, 'waiting for your answer: 2 approvals, 1 budget question and 1 session that needs you')
+  assert.equal(w.waiting.caption, 'waiting for your answer: 2 approvals, 1 budget question and 1 task that needs you')
   assert.deepEqual(w.waiting.lines.map((l) => [l.tag, l.text, l.detail, l.flag]), [
     ['extend.ack', 'create /tmp/x/notes.md', 'waited 16m · expired · What changed in the tide tables', 'expired'],
     ['extend.ack', 'create …/harbour/log.md (38 bytes)', 'waited 5m · 10m left · What changed in the tide tables', undefined],

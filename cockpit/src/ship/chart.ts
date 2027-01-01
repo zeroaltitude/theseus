@@ -50,7 +50,7 @@ export function chart(vessels: Vessel[], benches: Bench[], ports: Port[]): Forma
     const b = port.lit && her ? benches.findLast((x) => x.place === port.key) : undefined
     rings.push({
       key: `port:${port.key}`, label: port.name, members: [], port, radius: port.lit ? 4.6 : 3.4,
-      x: -half * 1.05 + half * 2.25 * t, z: -27 - Math.sin(t * Math.PI) * 4,
+      x: -half * 0.68 + half * 1.9 * t, z: -27 - Math.sin(t * Math.PI) * 4,
       ...(b && her ? { to: { x: b.x, z: -her.beam * 0.42 } } : {}),
     })
   })

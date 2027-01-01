@@ -2,12 +2,14 @@
 //! the newest booked turns back from the ledger's end, and the tasks by their index: never the whole ledger.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
+use serde_json::Value;
 use theseus_kernel::ExecState;
 use theseus_protocol::ship::{DeckBoat, DeckTurn, ShipDeckParams, ShipDeckResult};
-use theseus_protocol::{now_unix_ms, LedgerEntry, LedgerTailParams, SessionListParams};
+use theseus_protocol::{error_code, now_unix_ms, LedgerEntry, LedgerTailParams, SessionListParams};
 
-use super::server::RpcFailure;
+use super::server::{parse, reply, Conn, RpcFailure};
 use super::Core;
 use crate::part::{Belongs, Sorter};
 
@@ -41,6 +43,21 @@ fn turn_of(r: LedgerEntry, place: Option<String>) -> Option<DeckTurn> {
 }
 
 impl Core {
+    /// Her places are his private ones too, so only his own surfaces read it, as `place.list` leaves them out.
+    pub(super) async fn rpc_ship(
+        self: Arc<Self>,
+        params: Value,
+        conn: Conn<'_>,
+    ) -> Result<Value, RpcFailure> {
+        if !conn.surface.reads_private() {
+            let why = "the Ship is read from your own terminal or the web UI";
+            return Err(RpcFailure::new(error_code::REFUSED, why));
+        }
+        let p: ShipDeckParams = parse(params)?;
+        let read = super::import::blocking(move || Ok(self.ship_deck(&p)));
+        reply(read.await??)
+    }
+
     pub(super) fn ship_deck(&self, p: &ShipDeckParams) -> Result<ShipDeckResult, RpcFailure> {
         let now = p.at_ms.unwrap_or_else(now_unix_ms);
         let mut sorter = Sorter::new(self);

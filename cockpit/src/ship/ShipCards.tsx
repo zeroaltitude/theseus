@@ -20,6 +20,8 @@ declare const __FIRST_SHIP__: number | null
 
 const TONE = { live: 'text-live', wait: 'text-wait', fault: 'text-fault', ok: 'text-ok', idle: 'text-ink-dim' } as const
 const DAY_MS = 86_400_000
+/** "Jan 1 06:35". */
+const when = (at: number) => stamp(at).slice(0, -3)
 
 const Row = ({ name, children, tone }: { name?: string; children: React.ReactNode; tone?: string }) => (
   <><dt className="text-ink-faint">{name}</dt><dd className={cn('min-w-0', tone ?? 'text-ink')}>{children}</dd></>
@@ -82,7 +84,7 @@ function Hers({ v, model, deck, today, then }: CardProps) {
         {today && !today.building && <Row name="today">{usdShort(sum(today, 'place', 'usd'))} talking · {usdShort(sum(today, 'work', 'usd'))} on boats · {usdShort(sum(today, 'upkeep', 'usd'))} upkeep</Row>}
         {(on?.profile ?? last?.model) && <Row name="model">{[on?.profile, last?.model?.replace(/^claude-/, '')].filter(Boolean).join(' · ')}</Row>}
         <Row name="boats">{out.length} out{asks > 0 && <span className="text-wait"> · {asks} {asks === 1 ? 'asks' : 'ask'} you</span>} · {deck.back_day} back today</Row>
-        {model.planks[0] && <Row name="planks" tone="text-money">{fresh} new this week <span className="text-ink-faint">· the last {stamp(model.planks[0].at)}</span></Row>}
+        {model.planks[0] && <Row name="planks" tone="text-money">{fresh} new this week <span className="text-ink-faint">· the last {when(model.planks[0].at)}</span></Row>}
         {__FIRST_SHIP__ !== null && <Row tone="text-ink-faint"><span title="Of the lines of the first daemon, of 25 September 2026, those that no change has taken out since, as git counts lines">{__FIRST_SHIP__}% of the first ship is still aboard</span></Row>}
       </dl>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -115,7 +117,7 @@ function Boats({ v, set }: CardProps) {
 }
 
 /** The panel at the right: a talk (`open`), a turn (`b`), or a plank (`plank`). */
-export function ShipPanel({ params, set, model, deck }: { params: URLSearchParams; set: SetURLSearchParams; model: ShipModel; deck: ShipDeckResult }) {
+export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchParams; set: SetURLSearchParams; model: ShipModel; deck: ShipDeckResult; h?: Health }) {
   const close = () => set((p) => { for (const k of ['open', 'b', 'n', 'plank']) p.delete(k); return p }, { replace: true })
   const head = (kind: string, name: string) => <div className="min-w-0"><div className="ship-engraved text-[10px]">{kind}</div><h2 className="truncate font-display text-[15px] font-semibold text-ivory">{name}</h2></div>
   const plank = model.planks.find((x) => String(x.id) === params.get('plank'))
@@ -124,30 +126,31 @@ export function ShipPanel({ params, set, model, deck }: { params: URLSearchParam
   if (plank) return (
     <Drawer onClose={close} head={head('a plank · a change to himself', plank.title)}>
       <dl className="num grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-b border-line px-4 py-3 text-[12px]">
-        <Row name="aboard since">{stamp(plank.at)}</Row>
+        <Row name="aboard since">{when(plank.at)}</Row>
         {plank.commit && <Row name="commit" tone="text-ink-dim">{plank.commit.slice(0, 12)}</Row>}
         {plank.review && <Row name="review" tone="text-ink-dim">{plank.review}</Row>}
         {!plank.session && <Row tone="text-ink-faint">The ledger names no work of his for it.</Row>}
       </dl>
-      {plank.session && <div className="op-talk min-h-0 flex-1"><JoinPane key={plank.session} sessionId={plank.session} /></div>}
+      {plank.session && <div className="ship-talk"><JoinPane key={plank.session} sessionId={plank.session} /></div>}
     </Drawer>
   )
-  if (turn) return <TurnPanel turn={turn} head={head(turn.place === undefined ? 'a turn' : `a turn in ${deck.places[turn.place] ?? turn.place}`, `${stamp(turn.at_ms - turn.ms)}`)} onClose={close} />
+  if (turn) return <TurnPanel turn={turn} h={h} head={head(turn.place === undefined ? 'a turn' : `a turn in ${deck.places[turn.place] ?? turn.place}`, when(turn.at_ms - turn.ms))} onClose={close} />
   if (!talk) return null
   const v = model.vessels[model.byId.get(talk) ?? -1]
   const name = model.formations.find((f) => f.port?.session === talk)?.label ?? model.names?.get(talk) ?? v?.title ?? short(talk)
   return (
     <Drawer onClose={close} head={head(v?.kind === 'task' ? 'task' : 'place', name)}>
-      <div className="op-talk min-h-0 flex-1"><JoinPane key={talk} sessionId={talk} session={deck.sessions.find((s) => s.session_id === talk)} /></div>
+      <div className="ship-talk"><JoinPane key={talk} sessionId={talk} session={deck.sessions.find((s) => s.session_id === talk)} /></div>
     </Drawer>
   )
 }
 
-function TurnPanel({ turn: t, head, onClose }: { turn: ShipDeckResult['turns'][number]; head: React.ReactNode; onClose: () => void }) {
+function TurnPanel({ turn: t, h, head, onClose }: { turn: ShipDeckResult['turns'][number]; h?: Health; head: React.ReactNode; onClose: () => void }) {
   // The same read as its lights' (useShipData.ts).
   const { data } = useRpc<SessionHistoryResult>('session.history', { session_id: t.session_id, n: 200, before: t.position + 1 }, 0)
   const nodes = useMemo(() => (data?.nodes ?? []).filter((n) => n.turn_id === t.turn_id), [data, t.turn_id])
   const rows = useMemo(() => new Map(), [])
+  const tightened = useMemo(() => new Map((h?.tightenings ?? []).map((x) => [x.tool, x])), [h])
   return (
     <Drawer onClose={onClose} head={head}>
       <div className="num flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-[11.5px] text-ink-dim">
@@ -157,7 +160,7 @@ function TurnPanel({ turn: t, head, onClose }: { turn: ShipDeckResult['turns'][n
         <Link className="text-live" to={contextHref(t.session_id, t.turn_id)}>Its context</Link>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        {nodes.length ? <Transcript nodes={nodes} turns={rows} deck={t.session_id} partial /> : <p className="p-3 text-[12px] text-ink-faint">{data ? 'Nothing of it is among the nodes read.' : 'Reading…'}</p>}
+        {nodes.length ? <Transcript nodes={nodes} turns={rows} tightened={tightened} deck={t.session_id} partial /> : <p className="p-3 text-[12px] text-ink-faint">{data ? 'Nothing of it is among the nodes read.' : 'Reading…'}</p>}
       </div>
     </Drawer>
   )
@@ -173,8 +176,8 @@ export function Crew({ h, model }: { h?: Health; model: ShipModel | null }) {
       <div className="ship-engraved text-[10px]">The crew · upkeep</div>
       {line('the lookout', h?.judge && (h.judge.paused ? 'rests: its day’s limit' : `${h.judge.calls_today.toLocaleString('en-US')} judged today`), !!h?.judge?.in_flight)}
       {line('the hold', h?.memory && `${h.memory.nodes.toLocaleString('en-US')} memories`)}
-      {line('cargo', h && (sync ? (sync.error ? 'the last import failed' : `${(sync.sessions_new + sync.sessions_appended).toLocaleString('en-US')} taken in ${stamp(sync.at_ms)}`) : 'nothing to take in'))}
-      {line('the shipwright', plank && `new plank ${stamp(plank.at)}`)}
+      {line('cargo', h && (sync ? (sync.error ? 'the last import failed' : `${(sync.sessions_new + sync.sessions_appended).toLocaleString('en-US')} taken in ${when(sync.at_ms)}`) : 'nothing to take in'))}
+      {line('the shipwright', plank && `new plank ${when(plank.at)}`)}
     </div>
   )
 }
@@ -191,7 +194,7 @@ export function ShipList({ model, set }: { model: ShipModel; set: SetURLSearchPa
     ['Boats out', boats(true)],
     ['Ports', model.formations.flatMap((f) => (f.port ? [row(f.key, f.label, f.port.lit ? 'talking' : ago(f.port.at, model.now), f.port.lit ? 'text-live' : 'text-ink-faint', () => go('open', f.port!.session))] : []))],
     ['Back, with their reports', boats(false)],
-    ['New planks', model.planks.slice(0, 5).map((p) => row(String(p.id), p.title, stamp(p.at), 'text-money', () => go('plank', String(p.id))))],
+    ['New planks', model.planks.slice(0, 5).map((p) => row(String(p.id), p.title, when(p.at), 'text-money', () => go('plank', String(p.id))))],
   ]
   return (
     <div data-ship-ui className="ship-list">

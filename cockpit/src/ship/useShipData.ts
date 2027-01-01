@@ -258,6 +258,7 @@ export function useShipLive(near: { session: string; position: number } | undefi
           break
         }
         case 'events.lost':
+          for (const id of watched.current.keys()) readSession(id, 0)
           void queries.invalidateQueries()
           break
       }

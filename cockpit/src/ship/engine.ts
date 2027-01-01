@@ -62,6 +62,8 @@ const OAR_LOOK = {
   external: [1.0, 0.47, 0.74],
   pending: [0.55, 0.78, 0.9],
   waiting: [1.0, 0.75, 0.2],
+  /** Wood: how it ended is not read. */
+  plain: [0.62, 0.48, 0.27],
 } as const satisfies Record<string, readonly [number, number, number]>
 
 /** The hull's half-width at a local x (the hull shader's `halfWidth`, the galley's plan), less a little for the rail. */
@@ -89,7 +91,7 @@ function plankAt(v: { length: number; beam: number }, k: number): { x0: number; 
 /** The pennants' colours, by the ports' order; a place past them flies the last one. */
 const PENNANTS = ['#22d3ee', '#a78bfa', '#34d399', '#f0abfc', '#d6a548', '#60a5fa', '#fb923c', '#94a3b8'] as const
 export const pennantOf = (m: ShipModel, place: string): string => {
-  const keys = m.formations.flatMap((f) => (f.port ? [f.port.key] : [])).sort()
+  const keys = m.formations.flatMap((f) => (f.port ? [f.port.key] : [])).sort((a, b) => Number(b.includes(':dm:')) - Number(a.includes(':dm:')) || a.localeCompare(b))
   const i = keys.indexOf(place)
   return PENNANTS[i < 0 ? PENNANTS.length - 1 : i]
 }
@@ -507,7 +509,7 @@ export class ShipEngine {
     const sw = Math.max(120, W - ins.left - ins.right)
     const sh = Math.max(120, H - ins.top - ins.bottom)
     const d = Math.max((v.length * 1.35) / (2 * tanH * this.camera.aspect) * (W / sw), ((v.beam + 2 * oarReach(v.beam)) * 2.6) / (2 * tanH) * (H / sh))
-    this.flyTo(v.x, v.z + d * 0.04, d, animate, true)
+    this.flyTo(v.x + this.aside(d), v.z + d * 0.04, d, animate, true)
     this.follow = { kind: 'vessel', id: v.id }
   }
 
@@ -550,8 +552,20 @@ export class ShipEngine {
     const tanH = Math.tan(THREE.MathUtils.degToRad(FOV / 2))
     const reach = v.beam + 2 * oarReach(v.beam)
     const d = Math.max(this.minDist * 2.2, Math.max((b.half * 2 + 6) / (2 * tanH * this.camera.aspect), (reach * 1.6) / (2 * tanH)))
-    this.flyTo(v.x + b.x * c, v.z + b.x * s, d, animate, true)
+    this.flyTo(v.x + b.x * c + this.aside(d), v.z + b.x * s, d, animate, true)
     this.follow = { kind: 'bench', id: `${v.id} ${b.turnId}` }
+  }
+
+  /** What covers the canvas's edges changed (a panel opened, or went): what is followed moves clear of it. */
+  setInsets(i: ShipEngine['insets']) {
+    this.insets = i
+    this.refollow()
+  }
+
+  /** How far, in world units at distance `d`, the middle of the clear area is from the canvas's. */
+  private aside(d: number): number {
+    const perUnit = this.container.clientHeight / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * d)
+    return (this.insets.right - this.insets.left) / 2 / perUnit
   }
 
   /** Keep what the camera follows in view after the model changed. */
@@ -698,7 +712,7 @@ export class ShipEngine {
       const fl = this.secs(v.flareAt)
       this.vdata[o2] = fl
       this.vdata[o2 + 1] = v.streaming ? 1 : 0
-      this.vdata[o2 + 2] = v.planks > 0 ? Math.min(1, v.goldPlanks / v.planks) : 0
+      this.vdata[o2 + 2] = 0
       this.vdata[o2 + 3] = hashSeed(v.id)
       // A lantern that lights while the page watches swells once (motion `waiting`); one lit before stands lit.
       const rigWas = wasRig.get(v.id)
@@ -821,7 +835,7 @@ export class ShipEngine {
       const tipZ = r ? r.lz : side * (v.beam * 0.5 + oarReach(v.beam))
       const pending = !r
       const failed = !!r?.failed || (!r && !!l.failed)
-      const c = l.waiting ? OAR_LOOK.waiting : r?.external ? OAR_LOOK.external : failed ? OAR_LOOK.failed : pending ? OAR_LOOK.pending : OAR_LOOK.ok
+      const c = l.plain ? OAR_LOOK.plain : l.waiting ? OAR_LOOK.waiting : r?.external ? OAR_LOOK.external : failed ? OAR_LOOK.failed : pending ? OAR_LOOK.pending : OAR_LOOK.ok
       const bench = l.bench >= 0 ? m.benches[l.bench] : undefined
       const rowing = !!bench && l.bench === v.activeBench
       const flags = (rowing ? 1 : 0) + (failed ? 2 : 0) + (pending ? 4 : 0) + (l.waiting ? 8 : 0) + (r?.external ? 16 : 0)
@@ -1178,7 +1192,7 @@ export class ShipEngine {
         }
       }
     }
-    if (best >= 0) return { kind: 'light', light: best }
+    if (best >= 0) return m.lights[best].plain ? { kind: 'bench', bench: m.lights[best].bench } : { kind: 'light', light: best }
     if (!sea) return null
     const port = m.formations.findIndex((f) => f.port && Math.hypot(sea.x - f.x, sea.z - f.z) <= f.radius * 1.15)
     if (port >= 0) return { kind: 'port', port }
