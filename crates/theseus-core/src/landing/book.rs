@@ -46,6 +46,8 @@ pub struct Landing {
     pub cleared: Option<String>,
     /// Where nobody could say whether it may be public: the owner hears them with its end.
     pub unsure: Vec<String>,
+    /// Whoever called in his DM was told that it gets no turn once this is live.
+    pub quiet: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

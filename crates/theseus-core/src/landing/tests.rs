@@ -6,7 +6,9 @@ use std::process::Command;
 use std::sync::Arc;
 
 use serde_json::Value;
-use theseus_kernel::{wake_id, Authority, NewWake, Proposal, RetryClass, SessionKind};
+use theseus_kernel::{
+    wake_id, Authority, ExecState, NewWake, Proposal, RetryClass, SessionKind, Wake,
+};
 
 use super::book::{self, Landing, Step};
 use super::{Place, LAND};
@@ -531,6 +533,56 @@ async fn in_his_own_dm_he_reads_one_message() {
     assert!(
         last.contains("✅ Live: Trim the sails") && last.contains("He read this line here"),
         "{last}"
+    );
+}
+
+/// Behind a card that waits for him no turn of the DM begins, so the daemon's own line says what is not live. And a landing
+/// under way from before, whose caller was promised a turn for its end, gets it: that turn tells him, once.
+#[tokio::test]
+async fn behind_an_open_card_the_line_itself_is_told_and_a_promised_turn_is_kept() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.calls("owner");
+    y.core.outbox.bind_place("dm:42", &l.session).unwrap();
+    y.core.land(l.clone(), y.at.clone()).await.unwrap();
+    let waits = |state, wake| {
+        let edit = |e: &mut theseus_kernel::Execution| {
+            (e.state, e.wake) = (state, wake);
+            Ok(((), vec![]))
+        };
+        y.core.kernel.edit_task(&l.execution, edit).unwrap();
+    };
+    let card = Wake::Confirm {
+        confirm_id: "act_card".into(),
+    };
+    waits(ExecState::Waiting, Some(card));
+    assert_eq!(y.pass().await, 0);
+    let told = y.told();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].starts_with("⚠️ On main, not live: Trim the sails."));
+    assert!(
+        y.heard(&l).ends_with("He has been told."),
+        "{}",
+        y.heard(&l)
+    );
+
+    waits(ExecState::Waiting, Some(Wake::Input));
+    y.builds("oars", &[("oars.txt", "long\n")]);
+    let l = y.calls("owner");
+    y.core.land(l.clone(), y.at.clone()).await.unwrap();
+    let before = |l: &mut Landing| {
+        (l.step, l.merge, l.quiet) = (Step::Merged, Some(l.commit.clone()), false);
+    };
+    book::of(&y.core.store, &l.call, before).unwrap();
+    let serves = y.one().commit;
+    (y.core.landings_go_live(&[y.one()], Some(&serves)))
+        .await
+        .unwrap();
+    assert_eq!(y.told().len(), 1, "{:?}", y.told());
+    let heard = y.heard(&l);
+    assert!(
+        heard.starts_with("✅ Live: ") && heard.contains("He has not been told"),
+        "{heard}"
     );
 }
 
