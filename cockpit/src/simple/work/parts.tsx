@@ -11,7 +11,7 @@ import type { Panel } from './outline'
 
 /** Each pill's tone, and how far on the way to live it is. */
 const LOOK: Readonly<Record<Pill, { tone: string; step?: number }>> = {
-  coding: { tone: 'live', step: 1 }, testing: { tone: 'live', step: 2 }, in_review: { tone: 'think', step: 3 }, landing: { tone: 'live', step: 4 }, live: { tone: 'ok', step: 5 },
+  coding: { tone: 'live', step: 1 }, testing: { tone: 'live', step: 2 }, in_review: { tone: 'think', step: 3 }, landing: { tone: 'live', step: 4 }, live: { tone: 'ok', step: 5 }, not_landed: { tone: 'wait', step: 3 },
   working: { tone: 'live' }, not_started: { tone: 'idle' }, waiting_for_you: { tone: 'wait' }, waits_for: { tone: 'think' }, paused: { tone: 'idle' }, stuck: { tone: 'fault' }, done: { tone: 'ok' }, wont_do: { tone: 'idle' },
 }
 const STEPS = 5

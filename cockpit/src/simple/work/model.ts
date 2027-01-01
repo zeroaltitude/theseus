@@ -52,6 +52,8 @@ export interface Entry {
   beside?: string
   /** The conversation it is, or that called for this landing: its session. */
   talk?: string
+  /** The worktree of finished work that nobody landed. */
+  tree?: string
   /** It has a task: Ops can open it, and its session has a page. */
   task?: TaskInfo
   record?: TaskRecord
@@ -162,15 +164,18 @@ export interface BookInput {
   late?: readonly string[]
   /** What works now, and how far it is: the daemon's one answer (`task.list`'s `at_work`). */
   working?: readonly AtWork[]
+  /** Finished runs whose work nobody landed, each with its worktree (`task.list`'s `not_landed`). */
+  notLanded?: readonly AtWork[]
   /** What the conversations are called, by their session. */
   talksBy?: ReadonlyMap<string, string>
   now?: number
 }
 
 /** Every piece of work, once, the last touched first. A task with no record and a record with no task are both kept. */
-export function bookOf({ tasks, records, views, projects = [], involved = [], shelves = {}, stages = {}, more = {}, late = [], working = [], talksBy = new Map(), open = new Set(), now = Date.now() }: BookInput): Book {
+export function bookOf({ tasks, records, views, projects = [], involved = [], shelves = {}, stages = {}, more = {}, late = [], working = [], notLanded = [], talksBy = new Map(), open = new Set(), now = Date.now() }: BookInput): Book {
   const isLate = new Set(late)
-  const far = new Map(working.map((w) => [w.id, w.pill]))
+  const far = new Map([...notLanded, ...working].map((w) => [w.id, w.pill]))
+  const trees = new Map(notLanded.map((w) => [w.id, w.beside]))
   const ends = new Map(involved.map((t) => [t.task_id, t.ended_at_ms]))
   const reviews = new Set(projects.flatMap((p) => (p.review ? [p.review] : [])))
   const viewOf = new Map(views.filter((v) => v.kind === 'task' && v.session_id).map((v) => [v.session_id as string, v]))
@@ -195,7 +200,7 @@ export function bookOf({ tasks, records, views, projects = [], involved = [], sh
     const pill = far.get(t.task_id)
     const stand = pill === 'landing' ? 'working' : standOfTask(t, v)
     add({
-      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, pill: ((stand === 'working' || stand === 'ready') && pill) || (stand === 'scheduled' && t.starts_at_ms == null ? 'not_started' : PILL_OF[stand]), kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
+      id: t.task_id, title: v?.title || t.title || r?.title || `run ${t.short}`, stand, tree: trees.get(t.task_id), pill: ((stand === 'working' || stand === 'ready' || pill === 'not_landed') && pill) || (stand === 'scheduled' && t.starts_at_ms == null ? 'not_started' : PILL_OF[stand]), kind: v?.panel ?? t.panel ? 'role' : reviews.has(t.parent_session_id) ? 'review' : 'run', task: t, record: r, view: v, project: projectOf(r), place: r?.parent && records_.has(r.parent) ? placeOf(r.parent, records_) : undefined, line: lineOf(stand, t, v),
       ...starterOf(t, v, r), startedMs: v?.started_at_ms || t.created_at_ms, endedMs: isOver(stand) ? v?.ended_at_ms ?? ends.get(t.task_id) : undefined,
       updatedMs: t.updated_at_ms, costUsd: t.cost_usd, waits: r && asked(r, open) ? CHANGE : undefined, shelf: v?.shelf ?? t.shelf, reviewedMs: v?.cleared_at_ms ?? t.cleared_at_ms,
     })
@@ -255,7 +260,8 @@ export function bookOf({ tasks, records, views, projects = [], involved = [], sh
       continue
     }
     const above = r.parent ? records_.get(r.parent) : undefined
-    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' ? 'subtask' : 'task', stand, pill, beside, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
+    const tree = trees.get(stage?.run ?? '')
+    add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' ? 'subtask' : 'task', stand, pill: tree ? 'not_landed' : pill, beside, tree, reviewedMs: runs.get(stage?.run ?? '')?.reviewedMs, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
   // A conversation at work is work like any other, and so is what it lands; one at rest is in no list, and is only opened.
   const talkOf = (id: string, v: WorkView | undefined): Entry => ({ id, talk: id, title: called(id) || 'A conversation', kind: 'conversation', stand: 'open', view: v, line: 'nothing works in it now', starter: 'unknown', startedMs: v?.state_since_ms, updatedMs: v?.at_ms ?? now })
@@ -283,8 +289,12 @@ export const nameOf = (e: Entry): string => named({ title: e.title, panel: e.vie
 /** When it finished, or was last touched where the daemon gives no end. */
 export const overAt = (e: Entry): { at: number; ended: boolean } => (e.endedMs != null ? { at: e.endedMs, ended: true } : { at: e.updatedMs, ended: false })
 
-/** Finished work, the newest first by its end where it has one, else by its last update; a role goes with its panel. */
-export const finishedOf = (b: Book): Entry[] => b.entries.filter((e) => isOver(e.stand)).sort((x, y) => overAt(y).at - overAt(x).at || (x.id < y.id ? -1 : 1))
+/** Finished work, the newest first by its end where it has one, else by its last update; a role goes with its panel, and the run of a
+ *  planned task with that task. */
+export const finishedOf = (b: Book): Entry[] => b.entries.filter((e) => {
+  const up = e.task && e.record?.parent ? b.byRecord.get(e.record.parent) : undefined
+  return isOver(e.stand) && !(up && !up.task && (up.kind === 'task' || up.kind === 'subtask') && isOver(up.stand))
+}).sort((x, y) => overAt(y).at - overAt(x).at || (x.id < y.id ? -1 : 1))
 
 /** Every finished run of the panel an entry is a role of; itself where it is in none. */
 const together = (e: Entry, b: Book): Entry[] => { const p = b.panelOf.get(e.id); return p ? p.roles.flatMap((r) => [r.newest, ...r.earlier]).map((t) => t.entry).filter((x) => isOver(x.stand)) : [e] }
@@ -402,7 +412,7 @@ export function searchBook(b: Book, projects: readonly ProjectInfo[], q: string,
  *  daemon would clear nothing: it still works, it failed and he has not dismissed that, it is marked already, or it is a
  *  task that no run was at (which ends in its drawer by itself). */
 export function toReview(e: Entry, b: Book): string[] {
-  const all = b.panelOf.get(e.id)?.roles.flatMap((r) => [r.newest, ...r.earlier]).map((t) => t.entry) ?? [e]
+  const all = b.panelOf.get(e.id)?.roles.flatMap((r) => [r.newest, ...r.earlier]).map((t) => t.entry) ?? [e.task ? e : b.byId.get(e.stage?.run ?? '') ?? e]
   if (!all.every((x) => isOver(x.stand) && x.shelf !== 'needs_you')) return []
   return all.flatMap((x) => (x.task && x.reviewedMs == null ? [x.task.execution_id] : []))
 }

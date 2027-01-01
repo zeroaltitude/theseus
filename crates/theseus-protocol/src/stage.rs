@@ -106,6 +106,8 @@ pub enum Pill {
     InReview,
     Landing,
     Live,
+    /// It has ended, and no landing took it in (`theseus_core::unlanded`): no question to him, and not done either.
+    NotLanded,
     Working,
     #[default]
     NotStarted,
@@ -119,12 +121,13 @@ pub enum Pill {
 }
 
 impl Pill {
-    pub const ALL: [Pill; 13] = [
+    pub const ALL: [Pill; 14] = [
         Pill::Coding,
         Pill::Testing,
         Pill::InReview,
         Pill::Landing,
         Pill::Live,
+        Pill::NotLanded,
         Pill::Working,
         Pill::NotStarted,
         Pill::WaitingForYou,
@@ -142,6 +145,7 @@ impl Pill {
             Pill::InReview => "In review",
             Pill::Landing => "Landing",
             Pill::Live => "Live",
+            Pill::NotLanded => "Not landed",
             Pill::Working => "Working",
             Pill::NotStarted => "Not started",
             Pill::WaitingForYou => "Waiting for you",

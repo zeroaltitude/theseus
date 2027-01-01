@@ -16,6 +16,7 @@ import { Found } from '@/plan/Help'
 import { Links, useMore } from '@/plan/More'
 import { PRIORITY_WORD } from '@/lib/planmore'
 import { FullWidth } from '../frame/Columns'
+import { Land } from './Land'
 import { useReviewed } from './useReviewed'
 import { besideOf, dayWords, daysTo, isOver, nameOf, overAt, PILL_OF, pillWords, starterFact, toReview, type Book, type Entry } from './model'
 import { opsHref } from './ops'
@@ -58,6 +59,7 @@ export function ItemPane({ id, e, book, projects, now, onPick, onBeside, onProje
           <p className="wk-doors">
             {(e.task || !e.record) && <Link to={opsHref(e.talk ?? e.id)} className="brass-button" title="Its controls are there: answer, steer, pause, stop, run again">{e.talk ? 'Open the conversation in Ops' : 'Open on Ops'} <ArrowUpRight size={13} aria-hidden /></Link>}
             {(e.task || e.talk) && <Link to={`/session/${e.talk ?? e.id}`} className="brass-button"><MessagesSquare size={13} aria-hidden /> Its session</Link>}
+            {e.tree && <Land title={nameOf(e)} id={e.task ? e.id : e.stage?.run ?? e.id} tree={e.tree} />}
             <Reviewed of={toReview(e, book)} />
           </p>
           {e.record && !e.task && <TaskActs key={e.id} r={e.record} stage={e.stage} projects={projects} records={records} need={need} />}

@@ -8,5 +8,5 @@ export const DROP = { act: "Won't do", past: "won't be done", state: "won't do",
 // The stages of a task, and its first buttons.
 export const STAGE_WORD: Readonly<Record<Stage, string>> = { in_progress: "In progress", ready: "Ready", blocked: "Blocked", scheduled: "Scheduled", paused: "Paused", with_you: "Yours", done: "Done", failed: "Failed", wont_do: "Won't do" }
 // The word on a task's pill.
-export const PILL_WORD: Readonly<Record<Pill, string>> = { coding: "Coding", testing: "Testing", in_review: "In review", landing: "Landing", live: "Live", working: "Working", not_started: "Not started", waiting_for_you: "Waiting for you", waits_for: "Waits for", paused: "Paused", stuck: "Stuck", done: "Done", wont_do: "Won't do" }
+export const PILL_WORD: Readonly<Record<Pill, string>> = { coding: "Coding", testing: "Testing", in_review: "In review", landing: "Landing", live: "Live", not_landed: "Not landed", working: "Working", not_started: "Not started", waiting_for_you: "Waiting for you", waits_for: "Waits for", paused: "Paused", stuck: "Stuck", done: "Done", wont_do: "Won't do" }
 export const OFFER_WORD: Readonly<Record<StageOffer, string>> = { start: "Have Theseus do it", look: "Look into it", mine: "I'll do it", remind: "Remind me", done: "Done", pause: "Pause", resume: "Resume", drop: "Won't do" }

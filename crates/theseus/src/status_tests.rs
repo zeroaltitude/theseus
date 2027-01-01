@@ -514,3 +514,14 @@ fn a_landing_under_way_is_counted_and_listed() {
     assert!(lines[0].contains("◐ 2 working"), "{lines:?}");
     assert_eq!(lines[1], "◐ Mend the pier  landing");
 }
+
+/// Finished work that nobody landed is counted in the first line; none, and the line is as it was; the short line never says it.
+#[test]
+fn the_first_line_counts_what_nobody_landed() {
+    let b = five();
+    let mut s = b.summary(T0, 0, &HashMap::new());
+    assert!(!header_line(&s, T0, &hm).contains('⚓'));
+    s.not_landed = 2;
+    assert!(header_line(&s, T0, &hm).contains(" · ⚓ 2 not landed"));
+    assert_eq!(short_line(&s), "●1 ◐2 ✗1");
+}

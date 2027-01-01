@@ -34,6 +34,11 @@ stages?: { [key in string]: TaskStage },
  */
 at_work?: Array<AtWork>, 
 /**
+ * Finished work on Theseus himself that nobody landed, newest first: each run with its worktree (`beside`). Told where `needs` is,
+ * and nothing that waits for him.
+ */
+not_landed?: Array<AtWork>, 
+/**
  * The budget "Have Theseus do it" gives where he says nothing else, in dollars.
  */
 start_usd?: number, 
