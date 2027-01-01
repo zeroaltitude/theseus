@@ -939,6 +939,8 @@ mod tests_wait_cost;
 #[cfg(test)]
 mod tests_waiting_split;
 #[cfg(test)]
+mod tests_wake_note;
+#[cfg(test)]
 mod tests_wake_route;
 #[cfg(test)]
 mod tests_wakes;

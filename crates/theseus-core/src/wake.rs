@@ -60,8 +60,12 @@ pub const NAMES: [&str; 4] = [
     crate::wake_tools::MOVE,
     crate::watch_tool::WATCH,
 ];
-/// The longest note a wake takes, in characters.
+/// The longest note a reminder for the owner takes, in characters: it is posted
+/// to them as a message, and a chat message holds about this much.
 pub const MAX_NOTE_CHARS: usize = 2_000;
+/// The longest note the model's own check-in takes, in characters. It is only
+/// the input of a turn, so no message bounds it.
+pub const MAX_CHECK_NOTE_CHARS: usize = 4_000;
 /// The soonest a wake may be set for, from now. The latest is `[kernel]
 /// max_wake_ahead_days` (365), `KernelConfig::wakes.max_ahead_ms`.
 pub const MIN_AHEAD_MS: u64 = 1_000;
@@ -159,16 +163,23 @@ fn input_of(input: &Value) -> Result<Input, String> {
     if i.note.trim().is_empty() {
         return Err("the note is empty: say what the wake's turn should do".into());
     }
+    let (purpose, _) = purpose_of(&i)?;
+    let (max, what) = if purpose.is_check() {
+        (MAX_CHECK_NOTE_CHARS, "a wake")
+    } else {
+        (MAX_NOTE_CHARS, "a reminder for the owner")
+    };
     let n = i.note.chars().count();
-    if n > MAX_NOTE_CHARS {
+    if n > max {
         return Err(format!(
-            "the note is {n} characters, over the {MAX_NOTE_CHARS} a wake takes"
+            "the note is {n} characters, over the {max} {what} takes: shorten it by at least {}, \
+             or keep the detail in a file and name the file in the note",
+            n - max
         ));
     }
     if i.every.is_none() && (i.days.is_some() || i.until.is_some()) {
         return Err("`days` and `until` belong to a repeating wake: give `every` too".into());
     }
-    purpose_of(&i)?;
     match (&i.at, &i.after) {
         (Some(_), Some(_)) => Err("give `at` or `after`, not both".into()),
         (None, None) if i.every.is_none() => {
@@ -406,7 +417,10 @@ impl Tool for WakeAt {
                 },
                 "note": {
                     "type": "string",
-                    "description": "The wake's turn's input: what to do or check then."
+                    "description": format!(
+                        "The wake's turn's input: what to do or check then. At most \
+                         {MAX_CHECK_NOTE_CHARS} characters, or {MAX_NOTE_CHARS} with for = owner."
+                    )
                 }
             },
             "required": ["note"],
@@ -1217,7 +1231,7 @@ mod tests {
         assert!(err(json!({"note": "n"})).contains("give `after`"));
         assert!(err(json!({"after": "1m", "at": "x", "note": "n"})).contains("not both"));
         assert!(err(json!({"after": "1m", "note": " "})).contains("note is empty"));
-        assert!(err(json!({"after": "1m", "note": "x".repeat(2_001)})).contains("2001 characters"));
+        assert!(err(json!({"after": "1m", "note": "x".repeat(4_001)})).contains("4001 characters"));
         assert!(err(json!({"after": "366d", "note": "n"})).contains("at most 365 days"));
         assert!(err(json!({"after": "0s", "note": "n"})).contains("at least 1 s"));
         let past = err(json!({"at": "2026-09-30T13:00:00-07:00", "note": "n"}));
