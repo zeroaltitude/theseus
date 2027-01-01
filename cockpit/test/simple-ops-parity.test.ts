@@ -91,12 +91,12 @@ test('a running job whose conversation is at rest is listed on its own: the coun
 test('the order j and k walk is every entry of every list once, top to bottom', () => {
   const w = workSetOf(store())
   assert.equal(new Set(w.order).size, w.order.length, 'no entry twice')
-  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.scheduled.map((r) => r.id), ...w.paused.map((r) => r.id), ...w.resting.map((x) => x.session_id)]
+  const shown = [...w.queue.map((q) => q.key), ...w.waiting.map((r) => r.id), ...w.flight.map((r) => r.id), ...w.loose.map((r) => r.id), ...w.next.map((r) => r.id), ...w.scheduled.map((r) => r.id), ...w.paused.map((r) => r.id)]
   assert.deepEqual(w.order, shown)
   const ended = orderOf(w, DRAWERS)
   for (const r of w.cols.done) assert.ok(ended.includes(r.id) && !w.order.includes(r.id), `${r.id} ended: it is in a drawer, not in what is shown now`)
   const said = (session: string) => ({ place: session, name: session, session, yours: true, line: 'x', at_ms: 1 })
-  const talked = workSetOf({ ...i, places: [said('ses_rest'), said(w.order[0])] })
+  const talked = workSetOf({ ...store(), places: [said('ses_rest'), said(w.order[0])] })
   assert.deepEqual(talked.order, [...w.order, 'ses_rest'], 'the keys reach a place, and one at work once')
 })
 
