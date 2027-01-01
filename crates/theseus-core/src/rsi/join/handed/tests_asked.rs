@@ -370,6 +370,10 @@ async fn a_hold_stops_it_before_the_push_and_the_resume_lets_it_land() {
     assert_eq!(d.main(), main);
     assert!(d.r.posts().is_empty(), "{:?}", d.r.posts());
     d.r.core.kernel.hold_all(None);
-    d.goes_on(0).await;
+    assert_eq!(d.goes_on(0).await, 1);
     assert_ne!(d.main(), main);
+    // Main has moved: what is left of it ends, whatever is held now.
+    d.r.core.kernel.hold_all(Some(2));
+    assert_eq!(d.goes_on(0).await, 0);
+    assert_eq!(d.r.posts().len(), 1);
 }
