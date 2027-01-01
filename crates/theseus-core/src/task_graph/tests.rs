@@ -395,3 +395,31 @@ fn the_models_words_on_abandoning_name_the_notify_posture() {
         );
     }
 }
+
+/// A run's ids and the short forms surfaces show name its task; a miss says
+/// what to give instead.
+#[test]
+fn a_runs_id_or_a_shown_short_name_names_its_task() {
+    let mut t = task(
+        "tsk_0000lantern",
+        "ses_lighthouse",
+        None,
+        TaskState::Accepted,
+    );
+    t.session = Some("ses_0000beacon".into());
+    let all = vec![t];
+    for name in [
+        "ses_0000beacon",
+        "exe_0000beacon",
+        "task beacon",
+        "tsk_…lantern",
+        "…beacon",
+    ] {
+        assert_eq!(resolve(&all, name).unwrap().id, "tsk_0000lantern", "{name}");
+    }
+    let miss = resolve(&all, "exe_0000harbour").unwrap_err();
+    assert!(
+        miss.contains("no task is named") && miss.contains("tsk_"),
+        "{miss}"
+    );
+}

@@ -1782,13 +1782,10 @@ fn wake_word(w: &theseus_kernel::Wake) -> String {
 #[error("{0}")]
 pub struct NoSuchTask(pub String);
 
-/// The task a person means by `name`: its id, its execution's id, or the end
-/// of either (`a1b2c3`, `…a1b2c3`), when exactly one task matches.
+/// The task a person means by `name`: its session's, execution's or task
+/// record's id, or the end of one (`a1b2c3`, `…a1b2c3`), when exactly one task matches.
 pub fn resolve<'a>(tasks: &'a [Execution], name: &str) -> Result<&'a Execution, String> {
-    let n = name
-        .trim()
-        .trim_start_matches('…')
-        .trim_start_matches("task ");
+    let n = crate::task_graph::bare(name);
     if n.len() < 4 {
         return Err(format!(
             "`{name}` is too short to name a task: give at least four characters of its id"
@@ -1796,14 +1793,20 @@ pub fn resolve<'a>(tasks: &'a [Execution], name: &str) -> Result<&'a Execution, 
     }
     let exact: Vec<&Execution> = tasks
         .iter()
-        .filter(|e| e.session_id == n || e.id == n)
+        .filter(|e| {
+            e.session_id == n || e.id == n || crate::task_graph::of_session(&e.session_id) == n
+        })
         .collect();
     if let [one] = exact.as_slice() {
         return Ok(one);
     }
     let ends: Vec<&Execution> = tasks
         .iter()
-        .filter(|e| e.session_id.ends_with(n) || e.id.ends_with(n))
+        .filter(|e| {
+            e.session_id.ends_with(n)
+                || e.id.ends_with(n)
+                || crate::task_graph::of_session(&e.session_id).ends_with(n)
+        })
         .collect();
     match ends.as_slice() {
         [one] => Ok(one),

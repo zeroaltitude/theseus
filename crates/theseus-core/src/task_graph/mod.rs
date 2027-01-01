@@ -237,22 +237,46 @@ pub fn all_shown(store: &Store, kernel: &theseus_kernel::Kernel) -> Result<Vec<T
     Ok(all(store)?.into_iter().map(|r| shown(kernel, r)).collect())
 }
 
-/// The task a model or a person means by `name`: its id, or the end of it
-/// (at least four characters), when exactly one task matches.
+/// A task's name without the words surfaces put around it: `task a1b2c3`,
+/// `…a1b2c3` and `tsk_…a1b2c3` are all `a1b2c3`.
+pub(crate) fn bare(name: &str) -> &str {
+    let n = name.trim();
+    let n = n.strip_prefix("task ").unwrap_or(n).trim();
+    n.rsplit_once('…').map_or(n, |(_, end)| end)
+}
+
+/// The task a model or a person means by `name`: its id, its run's session or
+/// execution id, or the end of one of them (at least four characters), when
+/// exactly one task matches.
 pub fn resolve<'a>(tasks: &'a [TaskRecord], name: &str) -> Result<&'a TaskRecord, String> {
-    let n = name.trim().trim_start_matches('…');
+    let n = bare(name);
     if let Some(t) = tasks.iter().find(|t| t.id == n) {
         return Ok(t);
+    }
+    let run =
+        |t: &TaskRecord| t.session.as_deref() == Some(n) || execution_of(t).as_deref() == Some(n);
+    if let [one] = tasks.iter().filter(|t| run(t)).collect::<Vec<_>>()[..] {
+        return Ok(one);
     }
     if n.len() < 4 {
         return Err(format!(
             "`{name}` is too short to name a task: give at least four characters of its id"
         ));
     }
-    let ends: Vec<&TaskRecord> = tasks.iter().filter(|t| t.id.ends_with(n)).collect();
+    let ends: Vec<&TaskRecord> = tasks
+        .iter()
+        .filter(|t| {
+            t.id.ends_with(n)
+                || t.session.as_deref().is_some_and(|s| s.ends_with(n))
+                || execution_of(t).is_some_and(|e| e.ends_with(n))
+        })
+        .collect();
     match ends.as_slice() {
         [one] => Ok(one),
-        [] => Err(format!("no task is named `{name}`")),
+        [] => Err(format!(
+            "no task is named `{name}`: give a task's id (tsk_…) from the task graph. A conversation's \
+             and a run's short ids look like a task's, and only a task's run stands for its task"
+        )),
         many => Err(format!(
             "`{name}` names {} tasks ({}): give more of its id",
             many.len(),

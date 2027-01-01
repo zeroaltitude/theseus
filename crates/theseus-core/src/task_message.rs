@@ -330,6 +330,30 @@ fn reachable(tc: &TurnCtx<'_>) -> Result<Vec<Execution>, String> {
     Ok(out)
 }
 
+/// Why `to` is none of `mine`, and what may be named instead. Only a private place is told that another
+/// conversation has such a task.
+fn unreached(tc: &TurnCtx<'_>, mine: &[Execution], to: &str, why: &str) -> String {
+    let elsewhere = tc.class == crate::places::PlaceClass::Private
+        && (tc.kernel.tasks(None)).is_ok_and(|all| crate::task::resolve(&all, to).is_ok());
+    let running: Vec<String> = mine
+        .iter()
+        .filter(|e| !e.state.is_terminal() && e.session_id != tc.session_id)
+        .map(|e| crate::task::short(&e.session_id))
+        .collect();
+    format!(
+        "Not sent: {why} among the tasks this session may message: those it started, and those it shares a \
+         parent with.{} {}",
+        match elsewhere {
+            true => " A task has that name, but it is out of this session's scope.",
+            false => "",
+        },
+        match running.is_empty() {
+            true => "None of them is running.".to_string(),
+            false => format!("Running: {}.", running.join(", ")),
+        }
+    )
+}
+
 /// Resolve `to` and judge whether this turn's session may message it. Its "no" is a refusal, the model's
 /// to read and answer; a store that cannot be read is a fault, and stays unmarked.
 pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, ToolFailure> {
@@ -346,20 +370,8 @@ pub(crate) fn receiver(tc: &TurnCtx<'_>, to: &str) -> Result<Receiver, ToolFailu
                 "Not sent: the role {to} has no task this session may message."
             ))
         })?,
-        None => {
-            let by_record = mine
-                .iter()
-                .find(|e| crate::task_graph::of_session(&e.session_id) == to);
-            match by_record {
-                Some(e) => e,
-                None => crate::task::resolve(&mine, to).map_err(|m| {
-                    ToolFailure::refusal(format!(
-                        "Not sent: {m} among the tasks this session may message: those it started, \
-                         and those it shares a parent with."
-                    ))
-                })?,
-            }
-        }
+        None => crate::task::resolve(&mine, to)
+            .map_err(|m| ToolFailure::refusal(unreached(tc, &mine, to, &m)))?,
     };
     if e.session_id == tc.session_id {
         return Err(ToolFailure::refusal(
