@@ -18,9 +18,10 @@ fn names(q: &ProviderRequest) -> Vec<String> {
         .collect()
 }
 
-const READ_WIRES: [&str; 3] = ["fs_grep", "fs_list", "fs_read"];
+/// The read set where no language server is set up.
+const READ_WIRES: [&str; 4] = ["context_history", "fs_grep", "fs_list", "fs_read"];
 
-/// Jev says the reply only reads and picks Haiku: the call Haiku gets offers fs.grep, fs.list and fs.read alone.
+/// Jev says the reply only reads and picks Haiku: the call Haiku gets offers the read set alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_reply_that_only_reads_is_offered_the_read_set_on_a_switch() {
     let jev = FakeJev::start().unwrap();
@@ -52,7 +53,7 @@ async fn a_reply_that_only_reads_on_a_cold_stay_is_offered_the_read_set() {
     turn(&r.core, None, "Delete the old logs folder.", None).await;
     let sent = r.claude.requests();
     assert!(
-        sent[0].tools.len() > 3,
+        sent[0].tools.len() > READ_WIRES.len(),
         "the whole set: {}",
         sent[0].tools.len()
     );

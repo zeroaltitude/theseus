@@ -239,6 +239,28 @@ pub fn coding_call(tool: &str, input: &Value) -> bool {
     }
 }
 
+/// Whether one call, a tool's wire or dotted name and its input, reads code: a code file read, searched or looked at in
+/// git. It makes no coding place (nothing was written or built), but the work is about code, so the code tools that only
+/// read are offered from then on (`tools_defer::board::Board::reading`). A search of a folder that names no kind of
+/// file says nothing.
+pub fn reading_call(tool: &str, input: &Value) -> bool {
+    let code = |key: &str| {
+        (input.get(key).and_then(Value::as_str)).is_some_and(|p| code_file(Path::new(p)))
+    };
+    match tool.replace('_', ".").as_str() {
+        "fs.read" => code("path"),
+        "fs.grep" => code("path") || code("glob"),
+        "fs.glob" => code("pattern"),
+        "git.log" | "git.show" => code("file"),
+        "git.diff" => (input.get("paths").and_then(Value::as_array))
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|p| code_file(Path::new(p))),
+        _ => false,
+    }
+}
+
 /// Whether a session whose calls are `calls` (each its tool's name and
 /// input) works in a coding place.
 pub fn is_coding_place<'a>(calls: impl IntoIterator<Item = (&'a str, &'a Value)>) -> bool {
@@ -318,6 +340,30 @@ mod tests {
             "cat a.rs",
         ] {
             assert!(!build_command(&argv(c)), "{c}");
+        }
+    }
+
+    #[test]
+    fn a_call_that_reads_code_is_told_from_one_that_reads_prose() {
+        for (tool, input) in [
+            ("fs_read", json!({"path": "src/a.rs"})),
+            ("fs_grep", json!({"pattern": "x", "glob": "*.rs"})),
+            ("fs.grep", json!({"pattern": "x", "path": "a.py"})),
+            ("fs_glob", json!({"pattern": "src/**/*.ts"})),
+            ("git_show", json!({"rev": "HEAD", "file": "a.go"})),
+            ("git_diff", json!({"paths": ["notes.md", "a.rs"]})),
+        ] {
+            assert!(reading_call(tool, &input), "{tool} {input}");
+            assert!(!coding_call(tool, &input), "{tool} {input}");
+        }
+        for (tool, input) in [
+            ("fs_read", json!({"path": "notes.md"})),
+            ("fs_grep", json!({"pattern": "a.rs", "path": "docs"})),
+            ("fs_glob", json!({"pattern": "**/*.md"})),
+            ("git_diff", json!({})),
+            ("fs_write", json!({"path": "a.rs"})),
+        ] {
+            assert!(!reading_call(tool, &input), "{tool} {input}");
         }
     }
 
