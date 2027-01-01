@@ -10,10 +10,10 @@ import { short, usd } from '@/lib/format'
 import { useTick } from '@/lib/hooks'
 import { progressLine } from '@/lib/progressLine'
 import { Btn, Pill, StatePill } from '@/components/ui'
-import { joinable, type TaskContext } from '@/lib/taskpage'
+import { joinable, wayBack, type TaskContext } from '@/lib/taskpage'
 import { named } from '@/lib/panel'
 
-export function TaskHeader({ s, task, view, askedIn, parentTitle, lastTurn, tabs = [] }: { s: SessionInfo; task: TaskContext; view?: WorkView; /** the place it was asked for in */ askedIn?: string; parentTitle?: string; lastTurn?: string; tabs?: WorkView[] }) {
+export function TaskHeader({ s, task, view, place, parentTitle, lastTurn, tabs = [] }: { s: SessionInfo; task: TaskContext; view?: WorkView; /** the place it hangs under */ place?: string; parentTitle?: string; lastTurn?: string; tabs?: WorkView[] }) {
   const [busy, setBusy] = useState(false)
   const live = view ? joinable(view) : !task.ended
   const stop = async () => {
@@ -31,7 +31,7 @@ export function TaskHeader({ s, task, view, askedIn, parentTitle, lastTurn, tabs
   return (
     <div className="panel flex flex-wrap items-center gap-x-4 gap-y-1.5 px-4 py-2.5" data-testid="task-header">
       <Link to={`/session/${task.parent}`} className="inline-flex items-center gap-1.5 text-[12px] text-live hover:underline">
-        <ArrowLeft size={13} /> {askedIn ? `asked in ${askedIn.replace(/^The /, 'the ')}` : `back to ${parentTitle || short(task.parent)}`}
+        <ArrowLeft size={13} /> {wayBack(s, place, parentTitle || short(task.parent))}
       </Link>
       <span className="min-w-0 truncate text-[13px] font-medium text-ink">⚙ {task.title}</span>
       <StatePill state={view?.state ?? s.execution_state} />

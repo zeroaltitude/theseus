@@ -34,6 +34,8 @@ use crate::view::{sources_store::author_of, Author};
 
 /// META: when the last thing a night has sorted was taken in.
 pub const SORTED_TO: &str = "memory.sorted_to";
+/// META: when a night last came to its end with everything asked about (349).
+const SORTED_AT: &str = "memory.sorted_at";
 /// The first night looks back this far.
 const FIRST_MS: u64 = 86_400_000;
 
@@ -143,7 +145,22 @@ impl Core {
             written?;
             rest = &rest[done..];
         }
+        if !out.stopped {
+            let at = NewRecord::json(
+                kinds::META,
+                Some(SORTED_AT),
+                &theseus_protocol::now_unix_ms(),
+            )?;
+            let _between = self.runner.pass.writing().await;
+            theseus_store::blocking(|| self.store.append(&[at]))?;
+        }
         Ok(out)
+    }
+
+    /// When memory was last sorted to the end, for health. Before the first such night: up to when what it took in is sorted.
+    pub(crate) fn sorted_ms(&self) -> Option<u64> {
+        let mark = |key| self.store.get_meta::<u64>(key).ok().flatten();
+        theseus_store::blocking(|| mark(SORTED_AT).or_else(|| mark(SORTED_TO)))
     }
 
     /// Who said it, as the judge reads it.
@@ -171,9 +188,8 @@ impl Core {
             ..Page::default()
         };
         let mut out = Vec::new();
-        // None while the index's shape is built: the next night then.
         let Some(page) = self.store.inner().page(&page)? else {
-            return Ok(out);
+            anyhow::bail!("the index's shape is being built: the next night then");
         };
         for r in &page.records {
             let r: LedgerRow = r.decode()?;

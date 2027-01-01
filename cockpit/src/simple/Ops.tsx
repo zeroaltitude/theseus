@@ -233,7 +233,7 @@ export default function SimpleOps() {
   )
   const up = health && upkeepLine(health, now)
   const upkeep = up && (
-    <Link to="/telemetry?v=system" className="ops-unseen" data-testid="ops-upkeep" title="What Theseus does to stay himself: judging, memory, and taking in what you gave him. This opens Systems.">
+    <Link to="/telemetry?v=system" className="ops-unseen" data-testid="ops-upkeep" title="What Theseus does to stay himself: judging, memory, taking in what you gave him, and his backup. This opens Systems.">
       <HeartPulse size={14} className="shrink-0" aria-hidden /> <span><b className="mr-1.5">Upkeep</b> <span className={up.tone === 'fault' ? 'text-fault' : up.tone === 'wait' ? 'text-wait' : 'text-ink-dim'}>{up.words}</span></span>
     </Link>
   )

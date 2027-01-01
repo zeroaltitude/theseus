@@ -175,8 +175,7 @@ function SessionDeck({ id }: { id: string }) {
   const tabs = taskView ? panelTabs(board.views, taskView) : []
   const task = s ? taskContext(s, taskView) : null
   const { data: parentHist } = useRpc<SessionHistory>('session.history', { session_id: task?.parent ?? '', n: 1 }, 30_000, { enabled: !!task })
-  // Where it was asked for, by the place's name; else what the work it came from is called.
-  const askedIn = usePlaceName(parentHist?.session)
+  const under = usePlaceName(parentHist?.session)
   const exec = el?.executions.find((e) => e.execution_id === s?.execution_id) ?? el?.executions.find((e) => e.session_id === id)
 
   // The columns (GitHub issue 158): what is around it, the conversation, how it ran, and on a wide screen what it holds
@@ -193,7 +192,7 @@ function SessionDeck({ id }: { id: string }) {
   const inspected = { turns, traces, comps: comps?.compilations ?? [], rows, calls, session: s, nodes, whole: own.whole, past: asOf !== null }
   return (
     <div data-step={step} className="flex h-full min-h-0 flex-col gap-[var(--gap)]">
-      {task && <TaskHeader s={s} task={task} view={taskView} askedIn={askedIn} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
+      {task && <TaskHeader s={s} task={task} view={taskView} place={under} parentTitle={parentHist?.session.title || parentHist?.session.label || undefined} lastTurn={turns[turns.length - 1]?.turn_id} tabs={tabs} />}
       <Header s={s} exec={exec} kind={s.kind === 'task' ? near?.kind ?? 'run' : 'conversation'} onBack={() => nav('/fleet')} />
       {asOf !== null && <div className="num px-1 text-[11.5px] text-wait">as of {clock(asOf)}: the transcript and the rows beside it stop here; the header and the box are as of now</div>}
       <div role="tablist" aria-label="What to show of it" className={cn('sf-steps', around && 'has-side')}>

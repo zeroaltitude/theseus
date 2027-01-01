@@ -260,12 +260,9 @@ impl Core {
     /// Health's memory block: the mode and arm, the last recalls, and the last night's sort.
     pub fn memory_health(&self) -> theseus_protocol::memory::MemoryHealth {
         let memory = &self.runner.memory;
-        let night = theseus_store::blocking(|| {
-            (self.store).get_meta::<serde_json::Value>(crate::consolidate::LAST_RUN)
-        });
         theseus_protocol::memory::MemoryHealth {
             recalls: memory.outcomes(),
-            sorted_ms: night.ok().flatten().and_then(|v| v["at_unix_ms"].as_u64()),
+            sorted_ms: self.sorted_ms(),
             ..memory.health()
         }
     }
