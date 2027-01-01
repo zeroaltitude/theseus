@@ -43,6 +43,9 @@ pub enum Cause {
     Sent(String, String),
     /// His own hand.
     His,
+    /// A project he gave, or his standing wish that Theseus improves himself: enough to land what came of it ([`given`]), and his
+    /// own request for nothing else.
+    Given,
     /// Nothing of its own: what the turn came from stands elsewhere (a task's first turn, in the call that opened it).
     Opened,
     /// Someone not shown to be the owner had a hand in it.
@@ -151,6 +154,7 @@ pub fn of_task(store: &Store, node: &str, session: &str) -> anyhow::Result<Optio
 /// Where a node says its turn came from.
 enum From {
     Owner,
+    Given,
     Turn(String),
     Sent(String, String),
     /// Another's, or not shown to be anyone's.
@@ -161,7 +165,12 @@ enum From {
 /// lie between it and his message. A task's first turn is the doing of the turn whose call opened the
 /// task (`TaskOf::by`), in its parent's conversation, and so on up.
 pub fn owners(store: &Store, session: &str, turn: &str) -> bool {
-    walk(store, session, turn).is_some()
+    walk(store, session, turn, false).is_some()
+}
+
+/// [`owners`], where a project he gave and his standing wish count as he does (issue 334).
+pub fn given(store: &Store, session: &str, turn: &str) -> bool {
+    walk(store, session, turn, true).is_some()
 }
 
 /// Whether the call `call` was made in a turn of `session` that is the owner's own doing.
@@ -171,8 +180,8 @@ pub fn owners_call(store: &Store, session: &str, call: &str) -> bool {
     )
 }
 
-/// The walk of [`owners`]: `Some` once every end of it is his, `None` at the first that is not shown to be.
-fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
+/// The walk of [`owners`] and [`given`]: `Some` once every end of it is his, `None` at the first that is not shown to be.
+fn walk(store: &Store, session: &str, turn: &str, given: bool) -> Option<()> {
     let mut read: HashMap<String, Transcript> = HashMap::new();
     let mut seen = HashSet::new();
     let mut todo = vec![(session.to_string(), turn.to_string())];
@@ -191,6 +200,7 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
             for f in from(store, nodes, at, n) {
                 match f {
                     From::Owner => came = true,
+                    From::Given if given => came = true,
                     From::Turn(o) if o == turn => {}
                     From::Turn(o) => {
                         came = true;
@@ -200,7 +210,7 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
                         came = true;
                         todo.push((session, turn));
                     }
-                    From::Unshown => return None,
+                    From::Given | From::Unshown => return None,
                 }
             }
         }
@@ -225,9 +235,10 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
                 let parents = store.transcript(&task.parent_session).ok()?;
                 match opener(store, &parents, task.by) {
                     From::Owner => continue,
+                    From::Given if given => continue,
                     From::Turn(o) => (task.parent_session, o),
                     From::Sent(session, o) => (session, o),
-                    From::Unshown => return None,
+                    From::Given | From::Unshown => return None,
                 }
             }
         });
@@ -285,6 +296,7 @@ fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
                 Cause::Call(c) => opener(store, nodes, c),
                 Cause::Sent(session, turn) => From::Sent(session, turn),
                 Cause::His => From::Owner,
+                Cause::Given => From::Given,
                 Cause::Unshown => From::Unshown,
             };
             causes.into_iter().map(from).collect()
@@ -315,6 +327,7 @@ fn opener(store: &Store, nodes: &Transcript, by: String) -> From {
     let by = first_call(store, by);
     match kept(store, &by).as_slice() {
         [Cause::His] => From::Owner,
+        [Cause::Given] => From::Given,
         [Cause::Sent(session, turn)] => From::Sent(session.clone(), turn.clone()),
         _ => made_in(nodes, &by),
     }

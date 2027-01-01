@@ -1,5 +1,5 @@
-//! `work.land`: the one way finished work on Theseus himself goes live. The owner's request is the authority for it, so the call asks
-//! nobody; it is refused in a turn that is not shown to be that request's work.
+//! `work.land`: the one way finished work on Theseus himself goes live. The owner's word is the authority for it, so the call asks
+//! nobody; it is refused in a turn that is not shown to be that word's work ([`his_word`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use theseus_tools::{
 use super::book::{self, Landing};
 use super::{blocking, public, short, Place};
 use crate::exchange::cause::{self, Cause};
+use crate::places::PlaceClass;
 use crate::rpc::Core;
 use crate::toolrun::TurnCtx;
 
@@ -50,7 +51,7 @@ impl Tool for Land {
     }
 
     fn description(&self) -> &str {
-        "Land finished work on Theseus himself that the owner asked for: the commit checked out in `dir` is merged with main, the \
+        "Land finished work on Theseus himself that the owner asked for, or that a project he gave you or your own daily look led to: the commit checked out in `dir` is merged with main, the \
          whole suite runs once on the merge, main is pushed, the new build is installed and its health checked, and it goes back by \
          itself when it is not healthy. His request covers all of it: nobody is asked, and he is told in one line once the new \
          program serves. Commit first; run only the tests of what you changed. Where main moved it is merged and tested again by \
@@ -127,7 +128,7 @@ fn begun(
 ) -> Result<(Arc<Core>, Landing, Args), String> {
     let core = core.ok_or("the daemon is not ready")?;
     let a: Args = theseus_tools::parse(input)?;
-    if !crate::config_change::wall::his(tc) {
+    if !his_word(tc) {
         return Err("this turn is not shown to be work that the owner asked for. Say what is ready, and he has it landed".into());
     }
     let plain = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -160,6 +161,22 @@ fn begun(
     cause::set_wake(tc, id, wake, Cause::Call(id.into()))
         .map_err(|e| format!("the word of how it goes could not be provided for: {e:#}"))?;
     Ok((core, l, a))
+}
+
+/// Whether the owner's word stands behind landing what this turn made: his request; or the work of a project he gave and of his
+/// standing wish that Theseus improves himself (`cause::given`). Those two are his word for this alone: what is guarded still needs
+/// his request or his signature (`owner_proof::press`), and no other wall reads them.
+fn his_word(tc: &TurnCtx<'_>) -> bool {
+    let operators = || {
+        let e = tc.kernel.execution(tc.execution_id).ok().flatten();
+        e.is_some_and(|e| e.authority.principal == crate::turn::OPERATOR)
+    };
+    crate::config_change::wall::his(tc)
+        || (tc.class == PlaceClass::Private
+            && operators()
+            && crate::sudo::agents_input(tc).is_none()
+            && !tc.others_turn()
+            && cause::given(tc.store, tc.session_id, tc.turn_id))
 }
 
 impl Core {
