@@ -20,6 +20,7 @@ improve = true           # false turns it off
 improve_day_usd = 30.0   # the most that a day of it may cost
 ```
 
+- **Switched off,** a task that is under way is cancelled at the next start, and lands no more.
 
 ## The day
 

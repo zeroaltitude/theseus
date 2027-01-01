@@ -270,3 +270,35 @@ async fn a_clone_that_cannot_be_pushed_to_is_off() {
     assert!(b.runs.is_empty() && !b.told && b.day.is_empty(), "{b:?}");
     assert!(model.requests.lock().unwrap().is_empty());
 }
+
+/// KEY (review): switched off, what was under way lands no more, and it is cancelled.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switched_off_what_is_under_way_ends() {
+    let (y, model, mut entered) = day(Some(("sails.txt", "trimmed")), |c| {
+        c.landing.improve = false
+    });
+    let (core, main) = (&y.core, y.main());
+    let opens = |brief: &str| {
+        let (what, now) = (("Trim the sails", brief, 5_000_000), core.kernel.now_ms());
+        let b = Book { ..Book::default() };
+        let put = |b: &mut Book, s: String| b.look = Some(s);
+        core.improve_opens(b, (what, "They hang.", now), false, put)
+            .unwrap();
+        let run = read(&core.store).unwrap().look.unwrap();
+        move || core.run_of(&run).unwrap().unwrap().state
+    };
+    let state = opens("Mend this in yourself");
+    crate::test_support::until_within("end", 30, || state().is_terminal()).await;
+    assert!(book::read(&core.store).unwrap().is_empty() && y.main() == main);
+    let said = json!(model.requests.lock().unwrap().last().unwrap().messages).to_string();
+    assert!(
+        said.contains("not shown to be work that the owner asked for"),
+        "{said}"
+    );
+    *model.hold.lock().unwrap() = Some("Mend this in yourself".into());
+    let state = opens("Mend this in yourself, too");
+    entered.recv().await.unwrap();
+    core.improve_ends().await.unwrap();
+    model.gate.add_permits(9);
+    crate::test_support::until_within("cancel", 30, || state() == ExecState::Cancelled).await;
+}

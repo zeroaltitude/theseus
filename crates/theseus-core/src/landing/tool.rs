@@ -132,7 +132,7 @@ fn begun(
     let core = core.ok_or("the daemon is not ready")?;
     let a: Args = theseus_tools::parse(input)?;
     let asked_for = crate::config_change::wall::his(tc);
-    if !asked_for && !given(tc) {
+    if !asked_for && !given(&core, tc) {
         return Err("this turn is not shown to be work that the owner asked for. Say what is ready, and he has it landed".into());
     }
     let plain = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -173,12 +173,15 @@ fn begun(
 /// Whether the turn is the work of a project the owner gave, or of his standing wish that Theseus improves himself (`cause::given`):
 /// his word for landing alone. What is guarded still needs his request or his signature (`owner_proof::press`), no other wall reads
 /// it, and it does not hold for work that read something which seems to steer it ([`steered`]).
-fn given(tc: &TurnCtx<'_>) -> bool {
+fn given(core: &Core, tc: &TurnCtx<'_>) -> bool {
     let Some(e) = tc.kernel.execution(tc.execution_id).ok().flatten() else {
         return false;
     };
     tc.class == PlaceClass::Private
         && e.authority.principal == crate::turn::OPERATOR
+        // Switched off, what was under way lands no more.
+        && (core.cfg.landing.improve
+            || crate::improve::is_its(tc.store, tc.kernel, &e).is_ok_and(|its| !its))
         && crate::sudo::agents_input(tc).is_none()
         && !tc.others_turn()
         && cause::given(tc.store, tc.session_id, tc.turn_id)

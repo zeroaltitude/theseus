@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use theseus_kernel::{usd, usd_to_micros, ExecState, Execution, Micros};
+use theseus_kernel::{usd, usd_to_micros, ExecState, Execution, Kernel, Micros};
 use theseus_protocol::today::one_line;
 use theseus_store::{kinds, NewRecord};
 
@@ -34,6 +34,7 @@ const DAY_MS: u64 = 86_400_000;
 /// How often the work is looked at, and how often a clone that could not be pushed to is asked again.
 const EVERY_MS: u64 = 60_000;
 const OFF_MS: u64 = 3_600_000;
+const NEVER_MS: u64 = 3_650 * DAY_MS;
 /// The most that the look itself may cost, and the least that a task is begun with.
 const LOOK: Micros = 2_000_000;
 const LEAST: Micros = 1_000_000;
@@ -140,6 +141,22 @@ fn record(b: &Book) -> Result<NewRecord> {
 /// Whether the run in `session` is one of these and has spent what it may: no call is made past it.
 pub fn spent(store: &Store, session: &str, spent: Micros) -> bool {
     read(store).is_ok_and(|b| (b.runs.iter()).any(|r| r.session == session && spent >= r.limit))
+}
+
+/// The book, where `e` is one of its tasks or below one.
+fn of(store: &Store, kernel: &Kernel, e: &Execution) -> Result<Option<Book>> {
+    let b = read(store)?;
+    let is = |s: &str| b.runs.iter().any(|r| r.session == s);
+    let all = match b.runs.is_empty() {
+        true => vec![],
+        false => crate::named_sum::chain(kernel, e),
+    };
+    Ok(all.iter().any(|x| is(&x.session_id)).then_some(b))
+}
+
+/// Whether `e` is work on himself.
+pub(crate) fn is_its(store: &Store, kernel: &Kernel, e: &Execution) -> Result<bool> {
+    Ok(of(store, kernel, e)?.is_some())
 }
 
 /// Whether something that `session` read is marked as trying to steer him, or does not read.
@@ -291,7 +308,7 @@ impl Core {
     pub(crate) fn improve_if_due(self: &Arc<Self>) {
         let b = &self.improve;
         let wanted = self.cfg.landing.improve && self.cfg.landing.repo.is_some();
-        if !wanted || self.cfg.lacks.is_some() || self.kernel.now_ms() < b.next_ms.load(SeqCst) {
+        if self.cfg.lacks.is_some() || self.kernel.now_ms() < b.next_ms.load(SeqCst) {
             return;
         }
         if b.busy.swap(true, SeqCst) {
@@ -299,13 +316,28 @@ impl Core {
         }
         let core = self.clone();
         tokio::spawn(async move {
-            let rest = core.improve_once().await.unwrap_or_else(|e| {
+            let rest = match wanted {
+                true => core.improve_once().await,
+                false => core.improve_ends().await,
+            };
+            let rest = rest.unwrap_or_else(|e| {
                 tracing::warn!(error = %format!("{e:#}"), "the work on Theseus himself did not go on; tried again in an hour");
                 OFF_MS
             });
             (core.improve.next_ms).store(core.kernel.now_ms() + rest, SeqCst);
             core.improve.busy.store(false, SeqCst);
         });
+    }
+
+    /// It is switched off: what is under way ends, and a landing of it that waits is called off with its task.
+    async fn improve_ends(&self) -> Result<u64> {
+        for r in read(&self.store)?.runs {
+            let open = self.run_of(&r.session)?;
+            if let Some(e) = open.filter(|e| !e.state.is_terminal()) {
+                self.cancel_if_open(&e.id, "[landing] improve").await?;
+            }
+        }
+        Ok(NEVER_MS)
     }
 
     /// One step of it, and for how long it rests then.
