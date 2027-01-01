@@ -45,12 +45,12 @@ async fn a_conversation_at_work_is_listed_and_so_is_its_landing() {
     turn(&r.core, &s, "go on").await;
     let tests = (s.clone(), Pill::Testing, None);
     for _ in 0..100 {
-        if at_work(&r.core) == [tests.clone()] {
+        if at_work(&r.core) == std::slice::from_ref(&tests) {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert_eq!(at_work(&r.core), [tests.clone()]);
+    assert_eq!(at_work(&r.core), std::slice::from_ref(&tests));
 
     lands(&r.core, &s, "act_1", Step::Waits);
     let pier = Some("Mend the pier".to_string());

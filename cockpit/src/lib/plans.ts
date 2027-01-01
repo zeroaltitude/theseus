@@ -32,8 +32,6 @@ export const placeWords = (p: Pick<PlanPlace, 'words' | 'drawer'>): string => {
   return p.drawer ? `from ${inbox ? 'the ' : ''}${p.words}` : inbox ? p.words : `in ${p.words}`
 }
 
-/** How a task that was begun and that nobody is on stands, in words (`TaskRecord::stands`). */
-export const LEFT = 'Started, nobody on it'
 /** Who had it last, by session, and since when nobody has: of a task that was begun and that nobody holds now; null for any
  *  other (`TaskRecord::left`, held to the same cases). */
 export function leftBy(r: Pick<TaskRecord, 'state' | 'claim' | 'evidence' | 'origin' | 'updated_at_ms'>): { session: string; at: number } | null {

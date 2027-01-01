@@ -187,7 +187,7 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
     if (look) return r
     if (!['undo', 'seen'].includes(act.do)) { r.undo = `und_${++n}`; undos.set(r.undo, before) }
     w.again()
-    for (const [id, m] of Object.entries(w.more)) if (m?.given && w.stages[id] && !['done', 'wont_do', 'paused'].includes(w.stages[id].stage)) w.stages[id] = { ...w.stages[id], stage: 'in_progress', line: `In progress, with ${m.given.panel ? 'the panel ' : ''}“${m.given.name}”`, asks: false, unsaid: false, offers: ['mine', 'start', 'done', 'drop'] }
+    for (const [id, m] of Object.entries(w.more)) if (m?.given && w.stages[id] && !['done', 'wont_do', 'paused'].includes(w.stages[id].stage)) w.stages[id] = { ...w.stages[id], stage: 'in_progress', pill: 'working', beside: `with ${m.given.panel ? 'the panel ' : ''}“${m.given.name}”`, line: `In progress, with ${m.given.panel ? 'the panel ' : ''}“${m.given.name}”`, asks: false, unsaid: false, offers: ['mine', 'start', 'done', 'drop'] }
     for (const [id, line] of helps) if (w.stages[id]) w.stages[id] = { ...w.stages[id], helps: line }
     return r
   }

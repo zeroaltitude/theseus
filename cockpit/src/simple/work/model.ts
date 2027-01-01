@@ -257,13 +257,15 @@ export function bookOf({ tasks, records, views, projects = [], involved = [], sh
     const above = r.parent ? records_.get(r.parent) : undefined
     add({ id: r.id, title: r.title, kind: above && above.kind !== 'project' && above.kind !== 'milestone' ? 'subtask' : 'task', stand, pill, beside, by, record: r, project: projectOf(r), place: placeOf(r.parent, records_, r, shelves[r.id]), line, waits, shelf: shelves[r.id], had, stage, more: more[r.id], late: isLate.has(r.id), from: fromOf(r), ...starterOf(undefined, undefined, r), startedMs: r.created_at_ms, updatedMs: r.updated_at_ms })
   }
-  // A conversation at work is work like any other, and so is what it lands; one at rest is only opened.
-  for (const [id, v] of talks) {
-    const pill = far.get(id)
-    const e: Entry = { id, talk: id, title: called(id) || 'A conversation', kind: 'conversation', stand: pill ? 'working' : 'open', pill, view: v, line: pill ? v.doing?.label ?? v.attention.label : 'nothing works in it now', starter: 'unknown', startedMs: v.state_since_ms, updatedMs: v.at_ms }
-    if (pill) entries.push(e); else holders.push(e)
+  // A conversation at work is work like any other, and so is what it lands; one at rest is in no list, and is only opened.
+  const talkOf = (id: string, v: WorkView | undefined): Entry => ({ id, talk: id, title: called(id) || 'A conversation', kind: 'conversation', stand: 'open', view: v, line: 'nothing works in it now', starter: 'unknown', startedMs: v?.state_since_ms, updatedMs: v?.at_ms ?? now })
+  for (const w of working) {
+    if (runs.has(w.id)) continue
+    const v = talks.get(w.session)
+    const at = { stand: 'working', pill: w.pill, beside: w.beside } as const
+    entries.push(w.title ? { ...talkOf(w.session, v), ...at, id: w.id, title: w.title, kind: 'task', line: `from ${called(w.session) ?? 'a conversation'}`, startedMs: w.since_ms } : { ...talkOf(w.session, v), ...at, line: v?.doing?.label ?? v?.attention.label })
   }
-  for (const w of working) if (w.title) entries.push({ id: w.id, talk: w.session, title: w.title, kind: 'task', stand: 'working', pill: w.pill, beside: w.beside, line: `from ${called(w.session) ?? 'a conversation'}`, starter: 'unknown', startedMs: w.since_ms, updatedMs: w.since_ms ?? now })
+  for (const [id, v] of talks) if (!far.has(id)) holders.push(talkOf(id, v))
   entries.sort((a, b) => b.updatedMs - a.updatedMs || (a.id < b.id ? -1 : 1))
   const panels = panelGroups(entries.filter((e) => e.view?.panel ?? e.task?.panel).map((e) => ({
     id: e.id, title: e.title, panel: e.view?.panel ?? e.task?.panel, state: e.task?.state, needs: e.stand === 'needs', works: e.stand === 'working' || e.stand === 'ready' || e.stand === 'scheduled' || e.stand === 'paused',
