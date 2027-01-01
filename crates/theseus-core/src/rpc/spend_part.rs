@@ -29,6 +29,10 @@ impl Names {
             key: key.clone(),
             label,
             part: key.split(':').next().map(str::to_string),
+            // A task opens itself, and never its reviewer; a routine, its conversation.
+            open: (key.strip_prefix("work:"))
+                .filter(|s| s.starts_with("ses_"))
+                .map(str::to_string),
             ..Default::default()
         });
         g.usd = micros(g.usd + usd);
@@ -47,10 +51,16 @@ impl Names {
         g
     }
 
-    /// The costliest first in the parts' order, and the names past `shown` as one in each part.
+    /// The costliest first in the parts' order, and the names past `shown` as one in each part. Upkeep's few stay.
     fn shown(mut self, shown: usize) -> Vec<SpendGroup> {
-        let mut all: Vec<SpendGroup> = self.0.drain().map(|(_, g)| g).collect();
-        all.sort_by(|a, b| b.usd.total_cmp(&a.usd).then_with(|| a.key.cmp(&b.key)));
+        let all = self.0.drain().map(|(_, g)| g);
+        let (mut upkeep, mut all): (Vec<_>, Vec<_>) =
+            all.partition(|g| g.key.starts_with("upkeep:"));
+        let costliest = |a: &SpendGroup, b: &SpendGroup| {
+            b.usd.total_cmp(&a.usd).then_with(|| a.key.cmp(&b.key))
+        };
+        all.sort_by(costliest);
+        upkeep.sort_by(costliest);
         for g in all.split_off(shown.min(all.len())) {
             let part = g.part.unwrap_or_default();
             for f in &g.flows {
@@ -65,7 +75,7 @@ impl Names {
                 rest.label = format!("{n} smaller");
             }
         }
-        all.extend(self.0.into_values());
+        all.extend(self.0.into_values().chain(upkeep));
         all.sort_by_key(|g| PARTS.iter().position(|p| g.part.as_deref() == Some(p)));
         all
     }
@@ -95,7 +105,7 @@ impl Core {
             let g = names.add(of, model, usd, 1, &t.usage);
             g.turns += 1;
             g.sessions += u64::from(first);
-            if g.key != "work:self-before" {
+            if g.key.starts_with("place:") {
                 g.open = Some(t.session.clone());
             }
         }
