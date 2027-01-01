@@ -36,7 +36,7 @@ export function LogBox({ talk, later, colour, past, tightened, onSent }: BoxProp
   const place = health.places?.places.find((p) => `place:${p.place}` === talk.key)
   const why = shutWhy(talk, session, !!place, past)
   if (why) return <p className="lg-shut">{why}</p>
-  const shared = place?.class === 'shared'
+  const shared = place?.class === 'shared' || !!place?.others?.length
   return (
     <>
       {drafts.length > 0 && <Transcript nodes={[]} turns={NONE} drafts={drafts} tightened={tightened} deck={sid} partial bare />}

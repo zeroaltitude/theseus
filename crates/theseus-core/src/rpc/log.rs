@@ -79,7 +79,7 @@ impl Core {
                 if p.after.is_some_and(|a| r.position <= a) {
                     break 'back;
                 }
-                let Some(cut) = self.told(&r, &mut seen)? else {
+                let Some(cut) = self.log_row(&r, &mut seen)? else {
                     continue;
                 };
                 out.older = Some((r.position, r.at_unix_ms));
@@ -213,7 +213,7 @@ impl Core {
 
     /// Whether the turn of `r`, which is read newest first, was cut off; none where `r` is the start of one whose end was read,
     /// or is another read's, or that goes on.
-    fn told(
+    fn log_row(
         &self,
         r: &LedgerEntry,
         seen: &mut HashSet<Option<String>>,
@@ -254,7 +254,7 @@ impl Core {
             let (rows, _) = self.newest_rows(&TOLD, Some(&session), at, 2 * BACK, ALWAYS)?;
             let mut seen = HashSet::new();
             for r in rows.into_iter().rev() {
-                let Some(cut) = self.told(&r, &mut seen)? else {
+                let Some(cut) = self.log_row(&r, &mut seen)? else {
                     continue;
                 };
                 let Some(turn) = turn_of(r, None) else {

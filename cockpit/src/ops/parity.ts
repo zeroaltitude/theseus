@@ -75,7 +75,7 @@ export const PARITY: readonly ParityRow[] = [
   { id: 'B2', group: '1e', datum: 'b w r d a filters, /', home: 'here', at: [[KEYS, "verb: 'filter_needs'"], [KEYS, "verb: 'search'"]] },
   { id: 'B3', group: '1e', datum: 'tab / ⇧tab', home: 'here', at: [[KEYS, "verb: 'next'"], [KEYS, "verb: 'prev'"]] },
   { id: 'B4', group: '1e', datum: 'y t n, 1-6, a e', home: 'here', at: [[KEYS, "verb: 'approve'"], [KEYS, "verb: 'choice'"], [KEYS, "verb: 'grant'"]] },
-  { id: 'B5', group: '1e', datum: 'enter open, i type to the session, ⇧tab its mode', home: 'here', at: [[KEYS, "verb: 'inspect'"], [KEYS, "verb: 'compose'"], [KEYS, "verb: 'mode_menu'"], ['src/ops/JoinPane.tsx', 'composerStep('], ['src/ops/JoinPane.tsx', "e.key === 'Tab' && e.shiftKey"]] },
+  { id: 'B5', group: '1e', datum: 'enter open, i type to the session, ⇧tab its mode', home: 'here', at: [[KEYS, "verb: 'inspect'"], [KEYS, "verb: 'compose'"], [KEYS, "verb: 'mode_menu'"], ['src/ops/Composer.tsx', 'composerStep('], ['src/ops/Composer.tsx', "e.key === 'Tab' && e.shiftKey"]] },
   { id: 'B6', group: '1e', datum: 's ×2, S, c ×2', home: 'here', at: [[KEYS, "verb: 'stop'"], [KEYS, "verb: 'stop_all'"], [KEYS, "verb: 'cancel'"]] },
   { id: 'B7', group: '1e', datum: 'N new task', home: 'here', at: [[KEYS, "verb: 'new_task'"]] },
   { id: 'B8', group: '1e', datum: 'P pause or resume', home: 'here', at: [[KEYS, "verb: 'pause'"]] },
