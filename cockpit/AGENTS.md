@@ -249,7 +249,7 @@ build.
     the page's one `VerbMenu`; the palette opens over the selection while cards are picked.
   - **Leftovers** (theseus-vhtuv): the calendar hook's answer drops to `EMPTY` when it has no span (`heldRead`, `ops/calendarread.ts`); `layout()` decides an opening in its one cap step (`cantOpen` only when the opening is the cause); a refused Ask hold is said as a toast, and the deck mounts the same `<Toast />`.
 - The time machine: `src/components/TimeMachine.tsx` (the ship's log, at every page's foot), `src/lib/history.ts`
-  (the ledger's newest day, read back from its end and followed; more on request), `src/lib/timemachine.ts` (the fold, its
+  (the whole ledger, read once with `ledger.tail`'s `after` and followed), `src/lib/timemachine.ts` (the fold, its
   checkpoints, and the log's axis), `src/lib/marks.ts` (the marks: a start whose build differs from the one before
   it is an install), and `src/lib/world.ts` (`useWorld()`: the lists as of the moment).
 - `src/ship/`: the Ship's parts. `model.ts` (the graph as a fleet, and its layout: pure, no three.js), `engine.ts`
@@ -265,7 +265,7 @@ build.
   and then while the sea is heard: its gaps, call and scheduler, pure, and its voice; theseus-7mow), `foghorn.ts` and
   `foghornsound.ts` (rarer still, a ship's foghorn far off, kept 30 s clear of a gull and of a ping, both ways; not the
   failure `horn` cue; theseus-7mow), `instruments.tsx` (the brass gauges), `Minimap.tsx`, `useShipData.ts` (the reads and
-  pushes it composes) over `readplan.ts` (what it draws: the newest twenty of a state and every busy one, "Load all" for the rest, benches from `turn.ended` rows by `benches.ts`; the Ship opens on Live whatever `?st=` says; pure, `test/ship-readplan.test.ts`), `flares.ts` (a failure flares its ship once, whichever of its push, its execution's change and
+  pushes it composes) over `readplan.ts` (what it reads: the live ships at open, the newest twenty of a state at rest, "Load all" for the rest, four at a time; the Ship opens on Live whatever `?st=` says; pure, `test/ship-readplan.test.ts`), `flares.ts` (a failure flares its ship once, whichever of its push, its execution's change and
   its ledger row tells the page first; pure, theseus-1skt), and `synth.ts` (a seeded 10,000-node fleet for measuring).
 - Session states (theseus-emqx): `src/lib/sessionState.ts` (pure: the daemon's rule line for line, the filter's
   address `?st=` with Live the default, its counts, the sessions it shows with the visitors, the palette's order, and
