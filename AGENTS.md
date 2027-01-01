@@ -199,7 +199,8 @@ paid once for a bundle. It holds for whoever runs the round, Theseus or another 
 Then one release build and **one install for the round**, the health check, and one message to the owner.
 
 - **When coding ends:** no new branches come, or six are done, or the first one done has waited four hours. What is not done
-  then joins the next round. A branch has a copy off its machine from its first commit.
+  then joins the next round. A branch has a copy off its machine from its first commit, in a private repository: what
+  nobody has judged for privacy yet is never pushed to the public one.
 - **The bundling plan:** as few and as big bundles as can be, whose branches do not conflict in a way that matters. Look for
   conflicts of meaning too: does one take away what another uses? A bundle stays small enough to be read in one review, about
   5,000 changed lines without tests. What is risky (permissions, stored data, money, privacy) has a bundle of its own.
