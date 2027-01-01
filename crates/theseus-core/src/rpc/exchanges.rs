@@ -32,6 +32,13 @@ pub(super) const OWN: &[&str] = &[
     method::PLACE_LIST,
 ];
 
+/// Those of them that are not kept to his own surfaces here.
+const OWN_RULE: [&str; 3] = [
+    method::EXCHANGE_REPORT,
+    method::EXCHANGE_TOPICS,
+    method::PLACE_LIST,
+];
+
 impl Core {
     /// A submission's mark (issue 44), made from what `turn.submit` knows of
     /// its sender before it runs: whether `places::owner_in_person_of` holds
@@ -92,12 +99,7 @@ impl Core {
         // report is a read, and every surface reads it. `exchange.topics`
         // asks its own, narrower one, and ledgers it. `place.list` leaves his
         // private places out.
-        let own_rule = [
-            method::EXCHANGE_REPORT,
-            method::EXCHANGE_TOPICS,
-            method::PLACE_LIST,
-        ];
-        if !own_rule.contains(&name) && !conn.surface.reads_private() {
+        if !OWN_RULE.contains(&name) && !conn.surface.reads_private() {
             return Err(RpcFailure::new(
                 error_code::REFUSED,
                 "the exchange ledger is read from your own terminal or the web UI",
@@ -170,8 +172,8 @@ impl Core {
                 })
             }
             method::PLACE_LIST => {
-                let (core, private) = (self.clone(), conn.surface.reads_private());
-                let read = super::import::blocking(move || core.place_list(private));
+                let private = conn.surface.reads_private();
+                let read = super::import::blocking(move || self.place_list(private));
                 serde_json::to_value(read.await?)
             }
             method::EXCHANGE_GISTS => return self.exchange_gists(params, conn).await,

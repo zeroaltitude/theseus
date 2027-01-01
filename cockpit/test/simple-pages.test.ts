@@ -103,11 +103,9 @@ test('the Work page writes nothing and asks nobody else: opened, chosen, searche
 
 test('a conversation’s project is seen and changed in place, on Work and on its own page, from what was shown', { skip }, async () => {
   await b.size(1440, 900)
-  await b.go(url('/work'), '.wk-filing')
+  await b.go(url('/work'), '.wk-place')
   s.asked.length = 0
-  const row = `[...document.querySelectorAll('.wk-filing')].find((e) => e.textContent.includes('in A tide table'))`
-  const under = await b.eval<string>(`${row}.querySelector('.wk-filing-t').textContent`)
-  await b.eval(`${row}.querySelector('button').click()`)
+  await b.eval(`document.querySelector('.wk-place').click()`)
   await b.until(`document.querySelector('[data-testid="filing"]')`)
   const said = () => b.eval<string>(`document.querySelector('[data-testid="filing"] [role="status"]')?.textContent ?? ''`)
   const press = (w: string) => b.eval(`[...document.querySelectorAll('[data-testid="filing"] button')].find((e) => e.textContent.includes(${JSON.stringify(w)})).click()`)
@@ -126,7 +124,6 @@ test('a conversation’s project is seen and changed in place, on Work and on it
   assert.deepEqual([...new Set(s.asked.map((a) => a.method))].filter((m) => !READS.has(m)), ['project.attach'])
   await b.go(url(`/session/${sent[0].session}`), '[data-testid="filing"]')
   assert.match(await b.eval<string>(`document.querySelector('[data-testid="filing"]').textContent`), /^Project: .*shore birds/)
-  assert.ok(under.length > 0)
   // Changed from somewhere else while this page is open: it is told, and shows it.
   s.answers('project.attach', { session: sent[0].session, project: 'none', was: 'tsk_birds' })
   s.push('session.project', { session_id: sent[0].session, by: 'the CLI' })

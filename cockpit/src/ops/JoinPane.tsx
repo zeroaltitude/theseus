@@ -140,7 +140,7 @@ export function JoinPane({ sessionId, compact = false, session, focus = false, o
           {sid && onMenu && <button onClick={() => onMenu('model', sid)} disabled={!on('model_menu')} title="m: the model menu (outside the box)" className="rounded px-1.5 text-[11px] text-model ring-1 ring-line hover:text-ink">◇ model</button>}
           {sid && onMenu && <button onClick={() => onMenu('mode', sid)} disabled={!on('mode_menu')} title="M: the mode menu (outside the box)" className="rounded px-1.5 text-[11px] text-ink-dim ring-1 ring-line hover:text-ink">mode</button>}
           {sid && <Link to={`/session/${sid}`} className="ml-auto text-[11px] text-live hover:underline">open the deck</Link>}
-          {sid && session?.kind === 'conversation' && <FilingOf sessionId={sid} className="basis-full pb-0.5" />}
+          {sid && session?.kind === 'conversation' && <FilingOf sessionId={sid} className="basis-full pb-0.5" label="New work from here goes to" />}
         </div>
       )}
       {/* The transcript gets `deck` because this page draws no model or tool drawer (theseus-gi8o2): without it an

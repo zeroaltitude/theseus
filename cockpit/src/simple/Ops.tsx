@@ -16,7 +16,7 @@ import { DEFCON_HREF } from '@/lib/defcon'
 import { useTick } from '@/lib/hooks'
 import { keepsWords } from '@/lib/composing'
 import { useKept } from './ops/useKept'
-import { DRAWERS, SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
+import { SHELF_NAME, SHELF_SAYS, readDrawers, toggled, writeDrawers } from '@/lib/shelf'
 import { useHistoryRows } from '@/lib/history'
 import { useWorkBoard } from '@/lib/workwatch'
 import { ago, cn, short, usd } from '@/lib/format'
@@ -49,10 +49,11 @@ import { Page, Stat } from './kit'
 import type { Stand } from './work/model'
 import { opsHref } from './work/ops'
 import { State } from './work/parts'
+import { Places, usePlaces } from './work/Places'
 import './work/work.css'
 import { INBOX, isEnded, LEFT, leftBy, placeOf, placeWords } from '@/lib/plans'
 import { DragPlan, Grip, useLine, useStill } from '@/plan/Drag'
-import { workSetOf, defaultSel, orderOf, selectedOf, type Drawer, type WorkSet } from './ops/workset'
+import { DRAWERS, workSetOf, defaultSel, orderOf, selectedOf, type Drawer, type WorkSet } from './ops/workset'
 import { useOpsKeys } from './ops/useOpsKeys'
 import { KeysHelp } from './ops/KeysHelp'
 
@@ -111,14 +112,15 @@ export default function SimpleOps() {
   const records = tl?.records ?? NONE
   const sessions = sl?.sessions ?? NONE
   const confirms = cl?.confirms ?? NONE
+  const places = usePlaces().data?.places ?? NONE
 
   // The one work set (`./ops/workset.ts`): the Operations page's steps, so a number here is the number there.
-  const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, history.rows, now])
-  const { queue, rows, waiting, next, resting } = work
+  const work = useMemo(() => workSetOf({ views, tasks, sessions, records, shelves: tl?.shelves, needs: tl?.needs, next: tl?.next, confirms, places, history: history.rows, now }), [views, tasks, sessions, records, tl?.shelves, tl?.needs, tl?.next, confirms, places, history.rows, now])
+  const { queue, rows, waiting, next } = work
   const spend = { usd: work.spendUsd }
 
   // What is open beside the lists: the address's choice, else the first thing that waits, else the newest work in
-  // flight, else the conversation last spoken in.
+  // flight, else the place last spoken in.
   const sel = asked ?? defaultSel(work)
   const { item, row, session } = selectedOf(work, sessions, sel)
   // Where a task can be dropped: every open project, and the milestones of the one the open task is in.
@@ -135,8 +137,9 @@ export default function SimpleOps() {
   const paneAsked: PaneTab = pane === 'details' || pane === 'talk' ? pane : row?.kind === 'task' && row.bucket === 'ended' ? 'details' : 'talk'
   // What is shown now, or the drawers he opened (issue 166): in the address, so the choice holds for this visit and a link
   // reopens it. One he always wants he keeps open: it stands beside what is shown now, here and on every other surface.
-  const { pinned, pin } = useKept()
-  const open = useMemo(() => readDrawers(params.get('show')), [params])
+  const { pinned: kept_, pin } = useKept()
+  const pinned = kept_.filter((d) => DRAWERS.includes(d))
+  const open = useMemo(() => readDrawers(params.get('show')).filter((d) => DRAWERS.includes(d)), [params])
   const show = (d: readonly Shelf[]) => set({ show: writeDrawers(d) || null })
   // From the address as it is, not as it was last drawn: two quick presses open two.
   const flip = (d: Shelf) => show(toggled(readDrawers(new URLSearchParams(window.location.search).get('show')), d))
@@ -144,7 +147,7 @@ export default function SimpleOps() {
   const { liveGroups: live, flight, scheduled, paused } = work
   const { unseen } = work
   // The numbers at the top are the lines of the lists they open: a panel is one line, and an ask is one.
-  const lines = { needs: queue.length + waiting.length, flight: live.length + flight.length + work.loose.length, planned: work.planned, talk: resting.length }
+  const lines = { needs: queue.length + waiting.length, flight: live.length + flight.length + work.loose.length, planned: work.planned }
 
   // A note for each ask: two can be open at once, and each keeps its own words.
   const [notes, setNotes] = useState<Readonly<Record<string, string>>>({})
@@ -213,8 +216,8 @@ export default function SimpleOps() {
     sub={[x.started?.others && startedWords(x.started), x.profile ?? x.model, `${x.turns} ${x.turns === 1 ? 'turn' : 'turns'}`, ago(x.last_active_ms, now)].filter(Boolean).join(' · ')} />
   const talks = (
     <div id="ops-talk" className="shrink-0 scroll-mt-2">
-      <Panel help="simple.ops.conversations" icon={<MessagesSquare size={14} />} bodyClassName="p-1.5" title={counted('Conversations', resting.length)}>
-        <Rows empty={ready ? 'You have been in no conversation these last days.' : 'Reading the board…'} short>{resting.map(ofTalk)}</Rows>
+      <Panel help="simple.places" icon={<MessagesSquare size={14} />} bodyClassName="p-1.5" title="Places">
+        <Places now={now} at={(p) => p.session === lit} onPick={(p) => pick(p.session)} />
       </Panel>
     </div>
   )
@@ -279,7 +282,7 @@ export default function SimpleOps() {
             {!apart && pinned.map(drawer)}
           </>}
         </div></Col>
-        {apart && <Col id="later" name="Conversations, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
+        {apart && <Col id="later" name="Places, and the drawers you keep open" grip={arr === 'extra'}><div className="sf-scroll sf-stack">{talks}{!open.length && pinned.map(drawer)}</div></Col>}
         <Col id="open" name="What is open" grip={splits}>
           <Detail stages={tl?.stages} needs={tl?.needs} item={item} row={row} session={session} rows={rows} records={records} confirms={confirms} now={now} tab={splits ? 'talk' : paneAsked} onTab={splits ? undefined : (pane) => set({ pane })}
             note={noteOf(item?.key)} onNote={(n) => { if (item) putNote(item.key, n) }} onMenu={onMenu} onPick={pick} onBack={() => pick(null)} onHere={() => setAt('open')} marked={!!second && !beside} onKeep={arr === 'extra' && sel && sel !== besideId ? () => set({ beside: sel }) : undefined} />
@@ -308,7 +311,7 @@ const talkStand = (x: SessionInfo): { stand: Stand; word?: string } => (x.pendin
 function Drawers({ work, open, onNow, onFlip }: { work: Readonly<Partial<Record<Shelf, Drawer>>>; open: readonly Shelf[]; onNow: () => void; onFlip: (d: Shelf) => void }) {
   return (
     <div id="ops-drawers" className="ops-drawers" role="group" aria-label="What to show" data-testid="ops-drawers">
-      <button type="button" aria-pressed={open.length === 0} onClick={onNow} title="what matters now: what waits for you, works, is planned, and your conversations of these days">Now</button>
+      <button type="button" aria-pressed={open.length === 0} onClick={onNow} title="what matters now: what waits for you, works, is planned, and the places you talk in">Now</button>
       {DRAWERS.map((d) => { const x = work[d]; return (
         <button key={d} type="button" aria-pressed={open.includes(d)} onClick={() => onFlip(d)} title={SHELF_SAYS[d]} data-drawer={d}>
           {SHELF_NAME[d]} <span className="num">{x?.n ?? 0}</span>{!!x?.working && <em>{x.working} working</em>}

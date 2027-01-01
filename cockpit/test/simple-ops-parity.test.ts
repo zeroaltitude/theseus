@@ -105,7 +105,7 @@ test('each page still runs the steps this test runs: the simple page one work se
   assert.match(ops, /const counts = useMemo\(\(\) => allCounters\(rows, now, spend\.usd\)/)
   assert.match(ops, /const waiting = useMemo\(\(\) => waitingOf\(unaskedCards\(rows\), rows, queue/)
   const mine = src('simple/Ops.tsx')
-  assert.match(mine, /workSetOf\(\{ views, tasks, sessions, records, shelves: tl\?\.shelves, needs: tl\?\.needs, next: tl\?\.next, confirms, history: history\.rows, now \}\)/)
+  assert.match(mine, /workSetOf\(\{ views, tasks, sessions, records, shelves: tl\?\.shelves, needs: tl\?\.needs, next: tl\?\.next, confirms, places, history: history\.rows, now \}\)/)
   const code = mine.replace(/\/\/.*$/gm, '')
   for (const own of ['boardRows(', 'queueOf(', 'columnsOf(', 'allCounters(', 'spendToday(', 'unaskedCards(']) assert.ok(!code.includes(own), `the simple page builds no work set of its own: ${own}`)
   const set = src('simple/ops/workset.ts')

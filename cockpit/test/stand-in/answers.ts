@@ -34,6 +34,14 @@ export function answersOf(w: Made, now = Date.now()): Answers {
     switch (method) {
       case 'project.list': return { projects: p.all ? w.projects : w.projects.filter((x) => !['done', 'abandoned', 'failed'].includes(x.state)) }
       case 'project.show': return w.shows[String(p.id)] ?? refuse()
+      case 'place.list': {
+        const said = [
+          ['discord:dm:1', 'DM @ana', 'ses_talk1', false, 'The table is printed. Shall I send it to the harbour office?'],
+          ['web', 'The web', 'ses_talk2', true, 'Which lens is the lighter one, and what does each weigh with its frame on?'],
+          ['discord:channel:7', '#harbour', 'ses_talk3', true, 'a picture'],
+        ] as const
+        return { places: said.map(([place, name, session, yours, line]) => ({ place, name, session, yours, line, at_ms: w.sessions.find((x) => x.session_id === session)?.last_active_ms ?? now })) }
+      }
       case 'project.attachments': {
         const all = w.sessions.filter((s) => (p.session ? s.session_id === p.session : s.kind === 'conversation')).sort((a, b) => b.last_active_ms - a.last_active_ms)
         return all.length || !p.session ? { conversations: all.map(filed) } : refuse()
