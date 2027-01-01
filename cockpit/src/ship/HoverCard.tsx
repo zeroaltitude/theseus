@@ -57,7 +57,7 @@ function PortBody({ p, now }: { p: Port; now: number }) {
 function PlankBody({ p }: { p: Plank }) {
   return (
     <>
-      <Head noun={SHAPES.planks.noun} sea="a change to himself" right={`since ${stamp(p.at).slice(0, -3)}`} />
+      <Head noun={SHAPES.planks.noun} sea="change to himself" right={`since ${stamp(p.at).slice(0, -3)}`} />
       <div className="mt-0.5 font-display text-[13px] font-semibold leading-snug text-ivory">{p.title}</div>
       <div className="mt-1 text-[10.5px] text-ink-faint">click for {p.session ? 'the work it came from' : 'what is known of it'}</div>
     </>

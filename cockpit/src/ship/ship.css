@@ -50,6 +50,8 @@ html.calm .sonar-box, .calm .sonar-box { display: none; }
 .ship-talk { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .ship-talk > * { flex: 1; min-height: 0; }
 .ship-list { display: none; }
+@media (max-width: 1439px) { .ship-console { left: 292px; translate: none; } }
+@media (max-width: 1179px) { .ship-crew { display: none; } }
 @media (max-width: 767px) {
   .ship-root > :is(.ship-console, .ship-key-slot, .ship-depth-slot, .ship-porthole-slot, .ship-card-slot), .ship-root .ship-slide, .ship-root .ship-slide-tab, .ship-tools, .ship-labels { display: none; }
   .ship-root > .ship-chart { bottom: auto; height: 46%; }

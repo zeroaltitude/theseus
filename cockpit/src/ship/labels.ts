@@ -149,8 +149,8 @@ export class LabelLayer {
     for (const c of top) if (c.px >= 3e6) placePlate(c)
 
     // Places: on their ring's north side, while the ring is a size worth naming (from about 50 px across, so a small
-    // screen's fleet still names its harbours); the biggest first, and none over another.
-    const order = [...m.formations].sort((a, b) => b.members.length - a.members.length || a.key.localeCompare(b.key))
+    // screen's fleet still names its ports); where he talks now first, and none over another.
+    const order = [...m.formations].sort((a, b) => Number(!!b.port?.lit) - Number(!!a.port?.lit) || b.members.length - a.members.length || a.key.localeCompare(b.key))
     for (const f of order) {
       const el = this.forms.get(f.key)!
       const ppu = e.pixelsPerUnit(f.x, f.z)

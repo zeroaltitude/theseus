@@ -1149,6 +1149,14 @@ export class ShipEngine {
     if (!m) return null
     const sea = this.seaPoint(px, py)
     // Lights, on vessels big enough on screen.
+    // Her planks come before the oars that cross them: an oar is pressed outside the hull.
+    const her = m.vessels.findIndex((v) => v.kind !== 'task')
+    const v = m.vessels[her]
+    if (sea && v && this.pixelsPerUnit(this.cur[her * 3], this.cur[her * 3 + 2]) * v.length > 260) {
+      const { x, z } = this.aboard(her, sea)
+      const plank = m.planks.findIndex((_, k) => { const p = plankAt(v, k); return x >= p.x0 && x <= p.x1 && Math.abs(z - p.z(x, 0.5)) < halfWidthAt(v, x) * 0.14 })
+      if (plank >= 0) return { kind: 'plank', plank }
+    }
     let best = -1
     let bestD = 11
     const big = new Set<number>()
@@ -1199,18 +1207,8 @@ export class ShipEngine {
     // A bench (a turn): on the deck of a vessel drawn big, between its thwarts.
     for (const i of big) {
       const v = m.vessels[i]
-      const dx = sea.x - this.cur[i * 3]
-      const dz = sea.z - this.cur[i * 3 + 2]
-      const hd = this.cur[i * 3 + 1]
-      const c = Math.cos(-hd)
-      const s2 = Math.sin(-hd)
-      const lx = dx * c - dz * s2
-      const lz = dx * s2 + dz * c
+      const { x: lx, z: lz } = this.aboard(i, sea)
       if (Math.abs(lx) > v.length / 2 || Math.abs(lz) > halfWidthAt(v, lx) * 1.15) continue
-      if (v.kind !== 'task') {
-        const plank = m.planks.findIndex((_, k) => { const p = plankAt(v, k); return lx >= p.x0 && lx <= p.x1 && Math.abs(lz - p.z(lx, 0.5)) < halfWidthAt(v, lx) * 0.14 })
-        if (plank >= 0) return { kind: 'plank', plank }
-      }
       for (const bi of v.benches) {
         const b = m.benches[bi]
         if (Math.abs(lx - b.x) <= b.half) return { kind: 'bench', bench: bi }
@@ -1219,13 +1217,7 @@ export class ShipEngine {
     let hit = -1
     let area = Infinity
     m.vessels.forEach((v, i) => {
-      const dx = sea.x - this.cur[i * 3]
-      const dz = sea.z - this.cur[i * 3 + 2]
-      const hd = this.cur[i * 3 + 1]
-      const c = Math.cos(-hd)
-      const s = Math.sin(-hd)
-      const lx = dx * c - dz * s
-      const lz = dx * s + dz * c
+      const { x: lx, z: lz } = this.aboard(i, sea)
       const ppu = this.pixelsPerUnit(this.cur[i * 3], this.cur[i * 3 + 2])
       const slack = 10 / Math.max(ppu, 1e-3)
       if (Math.abs(lx) <= v.length / 2 + slack && Math.abs(lz) <= v.beam / 2 + oarReach(v.beam) + slack) {
@@ -1234,6 +1226,15 @@ export class ShipEngine {
       }
     })
     return hit >= 0 ? { kind: 'vessel', vessel: hit } : null
+  }
+
+  /** A point of the sea in a vessel's own axes: along its keel, and across. */
+  private aboard(i: number, sea: { x: number; z: number }) {
+    const dx = sea.x - this.cur[i * 3]
+    const dz = sea.z - this.cur[i * 3 + 2]
+    const c = Math.cos(-this.cur[i * 3 + 1])
+    const s = Math.sin(-this.cur[i * 3 + 1])
+    return { x: dx * c - dz * s, z: dx * s + dz * c }
   }
 
   /** A light's world position now (its vessel's current slot). */
