@@ -4,4 +4,4 @@
  * The word on a task's pill, wherever a page lists it. What is at work says how far it is where the record does
  * (`theseus_core::work_phase`): the first five, for work that changes code; where it says no more, `Working`.
  */
-export type Pill = "coding" | "testing" | "in_review" | "landing" | "live" | "working" | "not_started" | "waiting_for_you" | "waits_for" | "paused" | "stuck" | "done" | "wont_do";
+export type Pill = "coding" | "testing" | "in_review" | "landing" | "live" | "not_landed" | "working" | "not_started" | "waiting_for_you" | "waits_for" | "paused" | "stuck" | "done" | "wont_do";
