@@ -410,7 +410,7 @@ test('a planned task and its run finish as one entry, which says where nobody la
   const m = w.done()
   m.stages = { tsk_plan: { stage: 'done', pill: 'done', line: '', offers: [], run: 'ses_run' } }
   const left = (...ids: string[]) => bookOf({ tasks: m.tasks, records: m.records, views: m.views, stages: m.stages, now: NOW, notLanded: ids.map((id) => ({ id, session: id, pill: 'not_landed', beside: '/work/pier' })) })
-  const seen = (b: Book) => finishedOf(b).map((e) => [e.id, e.pill, e.tree]).sort()
+  const seen = (b: Book) => finishedOf(b).map((e) => [e.id, e.pill, e.left?.beside]).sort()
   assert.deepEqual(seen(left()), [['ses_alone', 'done', undefined], ['tsk_plan', 'done', undefined]])
   const b = left('ses_run', 'ses_alone')
   assert.deepEqual(seen(b), [['ses_alone', 'not_landed', '/work/pier'], ['tsk_plan', 'not_landed', '/work/pier']])

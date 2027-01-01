@@ -522,6 +522,14 @@ fn the_first_line_counts_what_nobody_landed() {
     let mut s = b.summary(T0, 0, &HashMap::new());
     assert!(!header_line(&s, T0, &hm).contains('⚓'));
     s.not_landed = 2;
-    assert!(header_line(&s, T0, &hm).contains(" · ⚓ 2 not landed"));
+    let clean = header_line(&s, T0, &hm);
+    assert!(
+        clean.contains(" · ⚓ 2 not landed")
+            && !clean.contains("steered")
+            && !clean.contains("guarded")
+    );
+    (s.left_steered, s.left_guarded) = (1, 2);
+    assert!(header_line(&s, T0, &hm)
+        .contains("⚓ 2 not landed · ⚓ 1 maybe steered · ⚓ 2 guarded files"));
     assert_eq!(short_line(&s), "●1 ◐2 ✗1");
 }

@@ -219,7 +219,10 @@ async fn count_needs(conn: &mut Conn, short: bool, sum: &mut Summary) {
     if !short {
         if let Some(l) = needs_listed(conn).await {
             sum.needs_you = l.needs_count().unwrap_or(sum.needs_you);
-            sum.not_landed = l.not_landed.len() as u32;
+            let n = |of: fn(&AtWork) -> bool| l.not_landed.iter().filter(|w| of(w)).count() as u32;
+            sum.not_landed = n(|_| true);
+            sum.left_steered = n(|w| w.steered);
+            sum.left_guarded = n(|w| !w.guarded.is_empty());
         }
         sum.landings = landings(conn).await;
     }
@@ -309,6 +312,8 @@ fn short_summary_with(r: &StatusShortResult, new: u32, shown: &HashMap<String, u
         working: r.working,
         landings: r.landings.clone(),
         not_landed: 0,
+        left_steered: 0,
+        left_guarded: 0,
         failed: unseen,
         failed_seen: r.failed.len() as u32 - unseen,
         new,
@@ -462,6 +467,8 @@ impl Board {
             system: None,
             landings: Vec::new(),
             not_landed: 0,
+            left_steered: 0,
+            left_guarded: 0,
             next_due_ms: self.due.0,
             routines_failed: self.due.1,
             promises_unkept: 0,
@@ -515,6 +522,9 @@ pub struct Summary {
     pub landings: Vec<String>,
     /// Finished work on Theseus himself that nobody landed.
     pub not_landed: u32,
+    /// Of these: what read something that may be trying to steer Theseus or could not be judged, and what changes guarded files.
+    pub left_steered: u32,
+    pub left_guarded: u32,
     /// Failures not shown since they failed: the ✗.
     pub failed: u32,
     /// Failures a client has shown since (theseus-lweh's review): still on the
@@ -590,6 +600,8 @@ pub fn header_line(s: &Summary, now_ms: u64, hm: &dyn Fn(u64) -> String) -> Stri
         ("▶ {} pursuing", s.pursuing),
         ("✗ {} failed", s.failed),
         ("⚓ {} not landed", s.not_landed),
+        ("⚓ {} maybe steered", s.left_steered),
+        ("⚓ {} guarded files", s.left_guarded),
         ("◆ {} new", s.new),
     ] {
         if n > 0 {

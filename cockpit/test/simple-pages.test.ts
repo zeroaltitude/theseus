@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import type { AtWork } from '../src/protocol.gen/AtWork.ts'
 import { STAGES } from '../src/simple/frame/arrange.ts'
 import { answersOf } from './stand-in/answers.ts'
 import { longAsk, manyAsks } from './stand-in/asks.ts'
@@ -596,25 +597,46 @@ test('on Ops a row that is pressed takes the keys, Escape keeps a typed answer, 
   } finally { await own.close() }
 })
 
-test('what nobody landed stands first in Finished, and one press has Theseus land it', { skip }, async () => {
-  const world = answersOf(made(Date.now()))
-  const own = await standIn(DIST, (m, p) => (m === 'task.list' ? { ...(world(m, p) as object), not_landed: [{ id: 'ses_rope', session: 'ses_rope', pill: 'not_landed', beside: '/work/rope' }] } : m === 'task.start' ? { task_id: 'ses_new' } : world(m, p)))
-  const at = `http://127.0.0.1:${own.port}`
-  try {
-    await b.size(1920, 1080)
-    await b.go(`${at}/work`, '[data-col="main"] [data-id]')
+test('what nobody landed stands first in Finished, says what a press would pass, and one press has Theseus land the commit he sees', { skip }, async () => {
+  const w = made(Date.now())
+  const world = answersOf(w)
+  const clean: AtWork = { id: 'ses_rope', session: 'ses_rope', pill: 'not_landed', beside: '/work/rope', commit: 'c0ffee' }
+  let left = clean
+  const own = await standIn(DIST, (m, p) => (m === 'task.list' ? { ...(world(m, p) as object), not_landed: [left] } : m === 'task.start' ? { task_id: 'ses_new' } : world(m, p)))
+  const button = '[...document.querySelectorAll("[data-col=item] button")].find((x) => x.textContent.includes("Have Theseus land it"))'
+  const open = async () => {
+    await b.go(`http://127.0.0.1:${own.port}/work`, '[data-col="main"] [data-id]')
     await b.click('.wk-views button:last-child')
     await b.until('!!document.querySelector(".wk-span[aria-label=\'Not landed\'] .wk-card")')
+    await b.click('.wk-span[aria-label="Not landed"] .wk-card')
+    await b.until(`!!${button}`)
+    return b.eval<string>('document.querySelector(".wk-passes")?.innerText ?? ""')
+  }
+  const sent = () => own.asked.filter((a) => a.method === 'task.start').map((a) => a.params as { title: string; brief: string })
+  try {
+    await b.size(1920, 1080)
+    assert.equal(await open(), '', 'a clean one shows nothing')
     assert.equal(await b.eval('document.querySelector("[data-col=main] .wk-span").getAttribute("aria-label")'), 'Not landed')
     assert.equal(await b.eval('document.querySelectorAll("[data-col=main] .wk-card[data-id=ses_rope]").length'), 1, 'and in no other part')
-    await b.click('.wk-span[aria-label="Not landed"] .wk-card')
-    const button = '[...document.querySelectorAll("[data-col=item] button")].find((x) => x.textContent.includes("Have Theseus land it"))'
-    await b.until(`!!${button}`)
+    left = { ...clean, steered: true }
+    const marked = await open()
+    assert.ok(/trying to steer Theseus/.test(marked) && !/guarded/.test(marked), marked)
+    left = { ...clean, guarded: ['scripts/gate.sh'] }
+    const guarded = await open()
+    assert.ok(guarded.includes('It changes guarded files: scripts/gate.sh') && !/steer/.test(guarded), guarded)
     await b.eval(`${button}.click()`)
     await b.until(`${button}.disabled`)
-    const sent = own.asked.filter((a) => a.method === 'task.start').map((a) => a.params as { title: string; brief: string })
-    assert.equal(sent.length, 1)
-    assert.ok(sent[0].title.startsWith('Land: ') && sent[0].brief.includes('/work/rope') && sent[0].brief.includes('ses_rope'), sent[0].brief)
+    assert.equal(sent().length, 1)
+    const { title, brief } = sent()[0]
+    assert.ok(title.startsWith('Land: '))
+    for (const word of ['c0ffee', '/work/rope', 'ses_rope', 'guarded files']) assert.ok(brief.includes(word), brief)
+    assert.ok(!brief.includes(title.slice(6)), 'the title is no word of his')
+    // Its task is open: a second press is none, also once the page is read anew.
+    const at = Date.now()
+    w.records.push({ ...w.records.find((r) => r.session)!, id: 'tsk_land', session: 'ses_land', title, objective: brief, state: 'in_progress', parent: undefined, updated_at_ms: at })
+    w.tasks.push({ ...w.tasks.find((t) => t.state === 'running')!, task_id: 'ses_land', execution_id: 'exe_land', title, updated_at_ms: at })
+    await open()
+    assert.equal(await b.eval(`${button}.disabled`), true)
   } finally { await own.close() }
 })
 

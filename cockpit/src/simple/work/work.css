@@ -150,6 +150,7 @@ html.light .wk-today { color: #8a6407; }
 .wk-open { padding: 18px 20px 28px; animation: sf-fade 150ms ease-out; }
 .wk-open-h h2 { font-size: 21px; font-weight: 650; line-height: 1.24; letter-spacing: -0.018em; text-wrap: balance; overflow-wrap: anywhere; color: var(--color-ink); }
 .wk-state { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 7px; font-size: 13px; color: var(--color-ink-faint); }
+.wk-passes { margin-top: 9px; padding: 8px 11px; border-radius: 9px; font-size: 13px; line-height: 1.45; color: var(--color-ink); background: color-mix(in oklab, var(--color-wait) 12%, transparent); overflow-wrap: anywhere; }
 .wk-state-w { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
 .wk-doors { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .wk-doors .brass-button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; }
