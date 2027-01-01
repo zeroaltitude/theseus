@@ -1,7 +1,7 @@
 // A question's buttons from its options (`src/lib/answers.ts`, theseus-ds5os), run by `npm test`.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { answerParams, buttonsOf, hasWholeText, isKeep, isSettingsChange, keepNeedsCode, keepParams, mayAnswer, needsCode, proofLine } from '../src/lib/answers.ts'
+import { answerParams, buttonsOf, hasWholeText, isKeep, isSettingsChange, keepNeedsCode, keepParams, mayAnswer, needsCode, paused, proofLine } from '../src/lib/answers.ts'
 
 const opt = (id: string, label: string, takes_note = false, style = 'plain') => ({ id, label, style, takes_note, effect: `${id} does it` })
 const ask = (o: Record<string, unknown> = {}) => ({ correlation_id: 'act_7f3a9c', session_id: 'ses_a', execution_id: 'exe_a', tool: 'fs.write', input: {}, reason: 'write', by: 'operator', requested_at_ms: 0, expires_at_ms: 0, floor: false, ...o }) as any
@@ -110,4 +110,11 @@ test('a keep card offers a decline alone, and its field sends what the daemon ta
   const fixture = JSON.parse(readFileSync(new URL('./fixtures/keep_answer.json', import.meta.url), 'utf8'))
   const sent = keepParams(card({ proof: { code_needed: true, line: '' } }), 'INVENTED-COCKPIT-VALUE-5531', '123456')
   assert.deepEqual(sent, fixture)
+})
+
+test('a burn-rate pause is told apart from a spend limit: a yes resumes it and resets nothing', () => {
+  const budget = { spent_usd: 12, limit_usd: 100, needed_usd: 1, lifetime_usd: 12 }
+  assert.equal(paused(ask({ budget, input: { paused: true } })), true)
+  assert.equal(paused(ask({ budget })), false)
+  assert.equal(paused(ask({ input: { paused: true } })), false)
 })
