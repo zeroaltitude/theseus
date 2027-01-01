@@ -222,6 +222,27 @@ fn a_loops_first_text_and_its_whole_answer_go_out_at_once() {
         .is_empty());
 }
 
+/// A burn-rate pause's card says a yes resumes, never that it resets.
+#[test]
+fn a_paused_sessions_card_says_its_spend_stays() {
+    let q = json!({"correlation_id": "act_p", "session_id": "s", "execution_id": "e", "tool": "budget.reset",
+        "input": {"spent_usd": 12.0, "limit_usd": 100.0, "paused": true}, "by": "operator", "requested_at_ms": 1, "expires_at_ms": 0,
+        "reason": "Paused. Resume it?",
+        "budget": {"spent_usd": 12.0, "limit_usd": 100.0, "needed_usd": 1.0, "lifetime_usd": 20.0}});
+    let card = card(&request(q), &Route::Here, ELSEWHERE);
+    assert!(
+        card.content
+            .contains("its spend and limit stay as they are"),
+        "{}",
+        card.content
+    );
+    assert!(!card.content.contains("reset"), "{}", card.content);
+    assert_eq!(
+        card.line,
+        "resume after the burn-rate pause (spend $12, unchanged)"
+    );
+}
+
 /// A session at its spend limit asks with its own message and buttons
 /// (theseus-0sg); approve says the spend was reset, decline says it keeps
 /// waiting, and a new message replaces the question.

@@ -83,6 +83,10 @@ pub fn lines(
                 ),
             ));
             let (does, keys) = match (b.go_on_usd, c.task.is_some()) {
+                _ if theseus_protocol::answer::paused(&c.input) => (
+                    "  approve resumes it; its spend and limit stay as they are".to_string(),
+                    "  [y] go on  [n] stay paused",
+                ),
                 (None, _) => (
                     "  approve resets its spend to $0".to_string(),
                     "  [y] reset and continue  [n] keep waiting",
@@ -151,14 +155,11 @@ pub fn lines(
         Question::Brief(p) if p.budget => {
             out.push((
                 Tag::Ask,
-                "$ budget: the session reached its spend limit".to_string(),
+                "$ budget: the session waits on its spending".to_string(),
             ));
-            out.push((Tag::Dim, "  approve resets its spend to $0".to_string()));
+            out.push((Tag::Dim, "  reading the whole question…".to_string()));
             push_refusal(&mut out, refused);
-            out.push((
-                Tag::Plain,
-                "  [y] reset and continue  [n] keep waiting".to_string(),
-            ));
+            out.push((Tag::Plain, "  [y] approve  [n] decline".to_string()));
         }
         Question::Brief(p) => {
             out.push((Tag::Ask, format!("⏸ confirm {}: {}", p.tool, p.reason)));

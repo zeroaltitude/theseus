@@ -1532,6 +1532,28 @@ async fn a_budget_question_says_what_approving_does() {
         .any(|l| l.contains("[y] reset and continue  [n] keep waiting")));
 }
 
+#[test]
+fn a_paused_sessions_question_says_its_spend_stays() {
+    let mut q = question("ses_p", "cor_p", "Paused. Resume it?", 1);
+    q.tool = "budget.reset".into();
+    q.input = json!({"paused": true});
+    q.budget = Some(BudgetAsk {
+        spent_usd: 12.0,
+        limit_usd: 100.0,
+        ..BudgetAsk::default()
+    });
+    let text: Vec<String> = crate::card::lines(crate::board::Question::Whole(&q), 0, None, 0)
+        .into_iter()
+        .map(|(_, l)| l)
+        .collect();
+    let text = text.join("\n");
+    assert!(
+        text.contains("its spend and limit stay as they are"),
+        "{text}"
+    );
+    assert!(!text.contains("reset"), "{text}");
+}
+
 // ---------------------------------------------------------------- 10e
 
 /// A notice waits out its second and is checked against the latest view: a
