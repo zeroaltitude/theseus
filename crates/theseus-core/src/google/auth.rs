@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use theseus_google::oauth::{self, AuthError, Code, Loopback, Pkce};
-use theseus_google::{scopes, Service};
+use theseus_google::scopes;
 use theseus_protocol::google::{
     GoogleAuthBeginResult, GoogleAuthFinishParams, GoogleAuthFinishResult, GoogleRevokeResult,
 };

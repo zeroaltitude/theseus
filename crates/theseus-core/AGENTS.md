@@ -658,12 +658,10 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
   `rpc/thread_move.rs` and `thread_grow.rs` are gone with their tests, and `[threads] working_set_grows` and
   `bench_clock` are retired keys. `/move` and `chat.move_to_thread` move nothing (`chat_move_to_thread` survives only as
   a name the deferral step knows, `turn/defer_step.rs`).
-- **Threads kept warm** (theseus-ytt8, T9; `keep_warm_threads.rs`): removed 2026-11-22. No thread is kept warm
+- **Threads kept warm** (theseus-ytt8, T9): removed 2026-11-22. No thread is kept warm
   between turns: the view builds each turn's request afresh, and since 2026-11-22 nothing is read again during a
   wait either. `[threads] keep_warm_hours` and `[cache] threads_keep_warm_hours` are retired keys (a file naming
-  them loads with a warning). What stays is the day's numbers (`ThreadCacheStats`, `stats_of` over the day's
-  `provider.call` and `keep_warm` rows), on `thread show`/`list` and health's `threads.cache`; the fields of the old
-  reads are still sent, as zero, for a cockpit page left open since the upgrade. Tests: `keep_warm_threads::tests`.
+  them loads with a warning).
   **Merge and split** (theseus-vt9k; `thread_join.rs`, `thread_split.rs`, `rpc/thread_join.rs`; no store format change:
   the fields were T1's, the one new key is a META record). `thread.merge {from, into}` is one frame: B's record (A's card
   quoted at its end under `merged from «a», <date>:`, at most six lines while B has lines of its own, A's working set

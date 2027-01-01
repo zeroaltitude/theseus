@@ -244,8 +244,6 @@ pub struct TurnRunner {
     pub effort_refusals: effort_step::EffortRefusals,
     /// A task wait's room, and the sticky effort's last request (`last_request`).
     pub last_request: crate::last_request::LastRequest,
-    /// A minute's copy of the day's thread cache numbers (theseus-ytt8).
-    pub(crate) cache_numbers: crate::keep_warm_threads::CacheNumbers,
     /// The self budget's account (theseus-pw1q.3).
     pub self_budget: crate::rsi::budget::Budget,
     /// What the harness made of the owner's yes, staged at `turn.submit` for

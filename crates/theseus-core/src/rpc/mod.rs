@@ -1032,7 +1032,6 @@ impl Core {
             defcon: Default::default(),
             plans_heard: Default::default(),
             last_request: Default::default(),
-            cache_numbers: Default::default(),
             judge,
             // Read at a routed session's first turn, never on the start path.
             live_switched: Default::default(),

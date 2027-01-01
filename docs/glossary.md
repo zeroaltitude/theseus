@@ -90,8 +90,8 @@ SESSION` lists the labelled items, `theseus content clear NODE FLAG` clears one.
 ## K
 
 **keep-warm**: retired (2026-11-22). A small request that re-read a cached prefix so it would not expire, between turns
-and, last, during a long wait; nothing is sent again now. An older build's `keep_warm` ledger rows are still counted
-(`crates/theseus-core/src/keep_warm_threads.rs`), and `[cache] keep_warm_every_minutes` loads with a warning.
+and, last, during a long wait; nothing is sent again now.
+`[cache] keep_warm_every_minutes` loads with a warning.
 
 ## M
 

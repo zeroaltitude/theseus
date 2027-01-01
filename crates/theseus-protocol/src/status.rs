@@ -7,9 +7,9 @@ use serde_json::Value;
 
 use crate::{
     cred, defer, extend, features, google, import, index, is_zero, judge, lsp, mcp, mcp_server,
-    memory, notice, resident, rsi, sandbox, thread_cache, voice, warm, AwsBudgetStatus,
-    AwsDurabilityStatus, AwsGuardDutyStatus, AwsHandsStatus, BinaryStatus, Build, CancelCount,
-    CrashStatus, DayCeilingBudget, GuildInfo, LedgerGap, OutboxStatus, PlaceCeiling, PlacesHealth,
+    memory, notice, resident, rsi, sandbox, voice, warm, AwsBudgetStatus, AwsDurabilityStatus,
+    AwsGuardDutyStatus, AwsHandsStatus, BinaryStatus, Build, CancelCount, CrashStatus,
+    DayCeilingBudget, GuildInfo, LedgerGap, OutboxStatus, PlaceCeiling, PlacesHealth,
     PromptCacheHealth, PushStatus, SecretsStatus, StoreStatus, TasksHealth, TenderStatus,
     TerminalInfo, TerminalLeft, Tightening, Usage, WakeInfo,
 };
@@ -249,10 +249,6 @@ pub struct HealthResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub cache: Option<PromptCacheHealth>,
-    /// Threads' keep-warm window and the day's cold-resume numbers (theseus-ytt8).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(test, ts(optional))]
-    pub threads: Option<thread_cache::ThreadsHealth>,
     /// Which killer features are on (theseus-is8t): health's first line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

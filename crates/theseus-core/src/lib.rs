@@ -80,7 +80,6 @@ pub mod item_labels;
 pub(crate) mod job_model;
 pub mod jobs_left;
 pub mod judge;
-pub mod keep_warm_threads;
 pub mod ladder;
 pub mod last_request;
 pub mod learning;

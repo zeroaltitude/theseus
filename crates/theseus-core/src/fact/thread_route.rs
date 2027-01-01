@@ -12,7 +12,6 @@
 
 use serde_json::{json, Value};
 use theseus_protocol::thread_route::RouteHow;
-use theseus_protocol::threads::slug_ok;
 use theseus_protocol::LedgerKind;
 use theseus_protocol::NarrativePart::Session;
 
