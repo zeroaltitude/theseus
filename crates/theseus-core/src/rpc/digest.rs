@@ -719,7 +719,7 @@ fn ring_raws(read: &WorkDigestRead) -> Vec<Raw> {
     for v in &read.cancelled {
         out.push(Raw {
             kind: DigestKind::Cancelled,
-            at_ms: v.at_ms,
+            at_ms: v.ended_at_ms.unwrap_or(v.at_ms),
             work: v.work_ref(),
             root: v.root.clone(),
             report: None,

@@ -6,6 +6,9 @@ use std::time::Duration;
 use serde_json::json;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+use theseus_protocol::work::card::StartedBy;
+use theseus_protocol::work::shelf::Shelf;
+
 use super::*;
 use crate::approval::Answerer;
 use crate::landing::tests::{git, yard_with, Yard, LIMITS};
@@ -138,6 +141,20 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
     assert!(line.starts_with(want) && !line.contains('\n'), "{line}");
     let health = core.improves_health().unwrap();
     assert_eq!(health, "improves himself: yes, for at most $30 a day");
+    // To him they are tasks like any other, found by Theseus himself; the look says what it found in words.
+    let all = core.tasks(None, None).unwrap();
+    for t in &all {
+        let started = t.started.clone().unwrap();
+        assert_eq!((started.by, started.others), (StartedBy::Theseus, false));
+        assert_eq!(t.shelf, Some(Shelf::Done), "{t:?}");
+    }
+    let look = all.iter().find(|t| t.title.as_deref() == Some(LOOKS));
+    let words = "I found one thing to mend in myself, and mend it: Trim the sails";
+    let (look, record) = (look.unwrap(), crate::task_graph::of_session);
+    assert_eq!(look.card.as_ref().unwrap().outcome, words);
+    let record = crate::task_graph::get(&core.store, &record(&look.task_id)).unwrap();
+    assert_eq!(core.report_text(record.as_ref(), None).unwrap(), words);
+    assert_eq!(in_words("Another task", "[]".into()), "[]");
 }
 
 /// KEY: while the owner holds everything, nothing of it is begun; and it goes on when he lets it.
@@ -399,6 +416,13 @@ async fn no_call_is_made_past_the_days_money() {
         ..crate::session::SessionRecord::with_id(child.session_id.clone(), child.kind, None)
     };
     y.core.store.put_session(&child.session_id, &rec).unwrap();
+    // It and what it started are at work like his other tasks, and no agent's.
+    for e in [&look(), &child] {
+        assert!(!crate::started::with_agents(
+            (&*y.core).into(),
+            &e.session_id
+        ));
+    }
     assert!(y.core.runner.task_paused(&child.session_id));
     assert!(y.core.kernel.pending_confirms().unwrap().is_empty());
 }
