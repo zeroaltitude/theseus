@@ -450,6 +450,10 @@ pub struct TaskListResult {
     /// How each of the same stands (issue 167), by its id: its stage, its line and its first answers.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub stages: std::collections::BTreeMap<String, crate::stage::TaskStage>,
+    /// What works now, and how far it is: the runs in flight, a conversation in which a turn or a job runs, and what is
+    /// landing. Told where `needs` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub at_work: Vec<crate::stage::AtWork>,
     /// The budget "Have Theseus do it" gives where he says nothing else, in dollars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]

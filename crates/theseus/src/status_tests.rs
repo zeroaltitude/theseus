@@ -499,3 +499,16 @@ fn displayed_positions_include_only_the_rendered_rows() {
     assert_eq!(shown.len(), 20);
     assert_eq!(shown.last().unwrap().position, 20);
 }
+
+/// A landing under way is work: in the counts of both forms, and a line of its own.
+#[test]
+fn a_landing_under_way_is_counted_and_listed() {
+    let r = StatusShortResult {
+        working: 1,
+        landings: vec!["Mend the pier".into()],
+        ..Default::default()
+    };
+    assert_eq!(short_line(&short_summary(&r)), "◐2");
+    let lines = with_landings(vec!["head".into(), "row".into()], &r.landings);
+    assert_eq!(lines, ["head", "◐ Mend the pier  landing", "row"]);
+}

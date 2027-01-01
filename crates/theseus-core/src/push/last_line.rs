@@ -25,6 +25,11 @@ impl Push {
         self.work.lock().unwrap().running_jobs()
     }
 
+    /// The sessions in which a job runs now, and whether one of them builds or tests.
+    pub(crate) fn sessions_with_jobs(&self) -> std::collections::HashMap<String, bool> {
+        self.work.lock().unwrap().sessions_with_jobs()
+    }
+
     /// The usual time of a job's program, as the board's view of it says.
     pub fn job_usual_ms(&self, id: &str) -> Option<u64> {
         self.work.lock().unwrap().usual_of(id)

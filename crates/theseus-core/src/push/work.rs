@@ -494,6 +494,18 @@ impl WorkBoard {
             .collect()
     }
 
+    /// The sessions of those, and whether one of its jobs builds or tests.
+    pub(super) fn sessions_with_jobs(&self) -> HashMap<String, bool> {
+        let mut out = HashMap::new();
+        for (id, session) in &self.running {
+            let r = (self.acts.get(id))
+                .map(|a| crate::toolrun::build_hold::runs(&a.argv))
+                .unwrap_or_default();
+            *out.entry(session.clone()).or_insert(false) |= r.build || r.web;
+        }
+        out
+    }
+
     /// The usual time of a job's program, from its view.
     pub(super) fn usual_of(&self, id: &str) -> Option<u64> {
         self.views.get(id)?.eta.map(|e| e.usual_ms)

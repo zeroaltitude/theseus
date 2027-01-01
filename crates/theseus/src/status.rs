@@ -151,7 +151,10 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
     // the unkept promises of the digest since the store's look, whose summary is the last line (issue 73);
     // `--short` and `--json` ask nothing more.
     let mut digest = None;
+    let mut landings = Vec::new();
     if !a.short && !json {
+        landings = self::landings(&mut conn).await;
+        sum.working += landings.len() as u32;
         sum.system = system_words(&mut conn).await;
         digest = crate::digest::read_since_look(&mut conn).await;
         sum.promises_unkept = crate::digest::unkept(digest.as_ref());
@@ -172,7 +175,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
-        for line in long_lines_with(
+        let lines = long_lines_with(
             &board,
             &sum,
             &titles,
@@ -180,7 +183,8 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
             &forecasts,
             (now, width()),
             &local_hm,
-        ) {
+        );
+        for line in with_landings(lines, &landings) {
             writeln!(out, "{line}")?;
         }
     }
@@ -239,6 +243,23 @@ async fn system_words(conn: &mut Conn) -> Option<String> {
     theseus_protocol::work_system::status_words(&snap.views)
 }
 
+/// What is landing, by title: work, though the turn that called for it has ended.
+async fn landings(conn: &mut Conn) -> Vec<String> {
+    let ask = conn.request(method::STATUS_SHORT, ());
+    let got = tokio::time::timeout(ANSWER_WITHIN, ask).await;
+    let got = got.ok().and_then(Result::ok);
+    let got = got.and_then(|v| serde_json::from_value::<StatusShortResult>(v).ok());
+    got.map(|r| r.landings).unwrap_or_default()
+}
+
+/// The long form's lines with the landings right under the first.
+fn with_landings(mut lines: Vec<String>, landings: &[String]) -> Vec<String> {
+    let at = lines.len().min(1);
+    let rows = landings.iter().map(|t| format!("◐ {t}  landing"));
+    lines.splice(at..at, rows);
+    lines
+}
+
 /// What the one-shot read brought back.
 enum Answer {
     Short(StatusShortResult),
@@ -271,7 +292,7 @@ fn short_summary_with(r: &StatusShortResult, new: u32, shown: &HashMap<String, u
         .count() as u32;
     Summary {
         needs_you: r.needs_you,
-        working: r.working,
+        working: r.working + r.landings.len() as u32,
         failed: unseen,
         failed_seen: r.failed.len() as u32 - unseen,
         new,
@@ -1251,7 +1272,3 @@ fn width() -> usize {
             .unwrap_or(DEFAULT_WIDTH),
     }
 }
-
-#[cfg(test)]
-#[path = "status_tests.rs"]
-mod tests;

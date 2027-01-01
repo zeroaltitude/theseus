@@ -104,6 +104,24 @@ fn whatever_is_true_of_a_task_something_moves_it() {
     }
 }
 
+/// KEY: the pill and the stage say one thing: what has ended reads so, what asks him waits for him or is stuck, and the line
+/// of a chat is made of the same words.
+#[test]
+fn a_pill_says_what_the_stage_says() {
+    for why in rows() {
+        let (v, p) = (why.view(), why.pill());
+        let ended = matches!(p, Pill::Done | Pill::WontDo) || why.stage() == Stage::Failed;
+        assert_eq!(ended, v.stage.has_ended(), "{why:?}");
+        let waits = matches!(p, Pill::WaitingForYou | Pill::Stuck);
+        assert!(!v.asks || waits, "{why:?}");
+        assert!(p != Pill::WaitingForYou || v.asks, "{why:?}");
+        assert!(!v.beside.contains("nobody is on it"), "{why:?}");
+        let told = matches!(why, Why::His | Why::DatePassed(_)) || v.line.contains(&v.beside);
+        assert!(told, "{} / {}", v.line, v.beside);
+    }
+    assert_eq!(Why::Noted.line(), Pill::NotStarted.word());
+}
+
 /// Every stage is reached, and from every stage that has not ended an end is reached.
 #[test]
 fn every_stage_is_reached_and_ends() {
@@ -270,7 +288,7 @@ fn page() -> String {
          and nothing outside them: *working* goes on until it has ended, *waiting* names what ends the wait, *ended* stays as it \
          is unless it is opened again.\n\n\
          ## Where a task stands, and what moves it\n\n\
-         | family | stage | its line | what moves it on |\n|---|---|---|---|\n",
+         | family | stage | its line | its pill | what moves it on |\n|---|---|---|---|---|\n",
     );
     for why in rows() {
         let family = match why.stage().family() {
@@ -280,8 +298,16 @@ fn page() -> String {
         };
         let moves = why.mover().map_or("he opens it again", Mover::words);
         let (stage, line) = (why.stage().word(), why.line());
-        out.push_str(&format!("| {family} | {stage} | {line} | {moves} |\n"));
+        let pill = why.pill().word();
+        out.push_str(&format!(
+            "| {family} | {stage} | {line} | {pill} | {moves} |\n"
+        ));
     }
+    out.push_str(
+        "\nThe pill of what is at work says how far it is, where the record does: the first of Landing (the landings' book), \
+         Testing (a job that builds or tests), In review (a check task), Live (the book again), Coding (its edits changed a \
+         file of a git checkout).\n",
+    );
     out.push_str(
         "\n## Every step\n\nWhat is not here cannot happen: the one place that changes what the owner plans refuses it.\n\n\
          | from | to | what fires it | whose act |\n|---|---|---|---|\n",

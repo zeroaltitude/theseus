@@ -95,6 +95,65 @@ impl Stage {
     }
 }
 
+/// The word on a task's pill, wherever a page lists it. What is at work says how far it is where the record does
+/// (`theseus_core::work_phase`): the first five, for work that changes code; where it says no more, `Working`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum Pill {
+    Coding,
+    Testing,
+    InReview,
+    Landing,
+    Live,
+    Working,
+    #[default]
+    NotStarted,
+    WaitingForYou,
+    /// What for stands beside it: another task, or a time.
+    WaitsFor,
+    Paused,
+    Stuck,
+    Done,
+    WontDo,
+}
+
+impl Pill {
+    pub const ALL: [Pill; 13] = [
+        Pill::Coding,
+        Pill::Testing,
+        Pill::InReview,
+        Pill::Landing,
+        Pill::Live,
+        Pill::Working,
+        Pill::NotStarted,
+        Pill::WaitingForYou,
+        Pill::WaitsFor,
+        Pill::Paused,
+        Pill::Stuck,
+        Pill::Done,
+        Pill::WontDo,
+    ];
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Pill::Coding => "Coding",
+            Pill::Testing => "Testing",
+            Pill::InReview => "In review",
+            Pill::Landing => "Landing",
+            Pill::Live => "Live",
+            Pill::Working => "Working",
+            Pill::NotStarted => "Not started",
+            Pill::WaitingForYou => "Waiting for you",
+            Pill::WaitsFor => "Waits for",
+            Pill::Paused => "Paused",
+            Pill::Stuck => "Stuck",
+            Pill::Done => "Done",
+            Pill::WontDo => DROP.name,
+        }
+    }
+}
+
 /// Whose a task is to do (`TaskRecord::owner`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ToDo {
@@ -399,41 +458,85 @@ impl Why {
         self.mover() == Some(Mover::HeIsAsked)
     }
 
-    /// What its line says, whole.
-    pub fn line(&self) -> String {
-        let word = self.stage().word();
-        let with = |sep: &str, what: &str| match what.is_empty() {
-            true => word.to_string(),
-            false => format!("{word}{sep}{what}"),
-        };
+    /// The word on its pill, before what the record says of a run at work.
+    pub fn pill(&self) -> Pill {
         match self {
-            Why::Ended(_, why) => with(": ", why),
-            Why::Paused(since) => with(" since ", since),
-            Why::RunWorks | Why::His => word.into(),
-            Why::Held(by) if by.is_empty() => word.into(),
-            Why::Held(by) => format!("{word}, in {}", quoted(by)),
-            Why::With(who) => format!("{word}, with {who}"),
-            Why::OwnList(of) if of.is_empty() => format!("{word}, on a conversation's list"),
-            Why::OwnList(of) => format!("{word}, on the list of {}", quoted(of)),
-            Why::Queued => format!("{word}, it starts as soon as a place is free"),
-            Why::Starting => format!("{word}, it starts now"),
-            Why::Turn(of) => format!("{word}, Theseus takes it in its turn in {}", quoted(of)),
-            Why::Spent(of) => format!("{word}: the budget of {} is used up", quoted(of)),
-            Why::RunAsks => format!("{word}: it asks you something"),
-            Why::ChangeWaits => format!("{word}: a change to it waits for your yes"),
-            Why::Marked => format!("{word}: it is marked so, and nobody works on it"),
-            Why::WaitsFor(title) => format!("{word} by {}", quoted(title)),
-            Why::DeadWait(title, how) => {
-                format!("{word}: {} {how}. Go on without it?", quoted(title))
-            }
-            Why::Needs(what) => format!("{word}: it needs {what}"),
+            Why::Ended(Stage::Done, _) => Pill::Done,
+            Why::Ended(Stage::WontDo, _) => Pill::WontDo,
+            Why::Ended(..) | Why::Marked | Why::Stopped | Why::Spent(_) => Pill::Stuck,
+            Why::Paused(_) => Pill::Paused,
+            Why::RunWorks | Why::Held(_) | Why::With(_) | Why::OwnList(_) => Pill::Working,
+            Why::WaitsFor(_) | Why::Asleep(_) | Why::Dated(_) => Pill::WaitsFor,
+            Why::RunAsks
+            | Why::ChangeWaits
+            | Why::DeadWait(..)
+            | Why::Needs(_)
+            | Why::Back
+            | Why::AsksFirst(_) => Pill::WaitingForYou,
+            Why::Queued
+            | Why::Starting
+            | Why::Turn(_)
+            | Why::Unsaid
+            | Why::Noted
+            | Why::His
+            | Why::DatePassed(_) => Pill::NotStarted,
+        }
+    }
+
+    /// What stands beside its word: why, with whom, until when.
+    pub fn beside(&self) -> String {
+        match self {
+            Why::Paused(since) if !since.is_empty() => format!("since {since}"),
+            Why::Ended(_, why) | Why::Paused(why) => why.clone(),
+            Why::RunWorks | Why::Noted => String::new(),
+            Why::His => "yours".into(),
+            Why::Held(by) if by.is_empty() => String::new(),
+            Why::Held(by) => format!("in {}", quoted(by)),
+            Why::With(who) => format!("with {who}"),
+            Why::OwnList(of) if of.is_empty() => "on a conversation's list".into(),
+            Why::OwnList(of) => format!("on the list of {}", quoted(of)),
+            Why::Queued => "it starts as soon as a place is free".into(),
+            Why::Starting => "it starts now".into(),
+            Why::Turn(of) => format!("Theseus takes it in its turn in {}", quoted(of)),
+            Why::Spent(of) => format!("the budget of {} is used up", quoted(of)),
+            Why::RunAsks => "it asks you something".into(),
+            Why::ChangeWaits => "a change to it waits for your yes".into(),
+            Why::Marked => "it is marked so, and nobody works on it".into(),
+            Why::WaitsFor(title) => quoted(title),
+            Why::DeadWait(title, how) => format!("{} {how}. Go on without it?", quoted(title)),
+            Why::Needs(what) => format!("it needs {what}"),
             Why::Stopped => "Its run was stopped. Go on with it?".into(),
             Why::Back => "Theseus is back: is it done?".into(),
             Why::AsksFirst(asks) => asks.clone(),
             Why::Unsaid => "Yours to do, or Theseus's?".into(),
-            Why::Noted => "Theseus's own, and nobody is on it".into(),
             Why::Asleep(at) | Why::Dated(at) => at.clone(),
+            Why::DatePassed(at) => format!("yours since {at}"),
+        }
+    }
+
+    /// What its line says, whole, where there is no pill (a chat, a terminal).
+    pub fn line(&self) -> String {
+        let (word, said) = (self.stage().word(), self.beside());
+        match self {
+            Why::Noted => Pill::NotStarted.word().into(),
+            Why::His => word.into(),
             Why::DatePassed(at) => format!("{word} since {at}"),
+            _ if said.is_empty() => word.into(),
+            Why::Paused(_) => format!("{word} {said}"),
+            Why::WaitsFor(_) => format!("{word} by {said}"),
+            Why::Stopped
+            | Why::Back
+            | Why::AsksFirst(_)
+            | Why::Unsaid
+            | Why::Asleep(_)
+            | Why::Dated(_) => said,
+            Why::Held(_)
+            | Why::With(_)
+            | Why::OwnList(_)
+            | Why::Queued
+            | Why::Starting
+            | Why::Turn(_) => format!("{word}, {said}"),
+            _ => format!("{word}: {said}"),
         }
     }
 
@@ -470,6 +573,8 @@ impl Why {
     pub fn view(&self) -> TaskStage {
         TaskStage {
             stage: self.stage(),
+            pill: self.pill(),
+            beside: self.beside(),
             line: self.line(),
             asks: self.asks(),
             unsaid: *self == Why::Unsaid,
@@ -534,6 +639,11 @@ impl StageOffer {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TaskStage {
     pub stage: Stage,
+    /// The word on its pill, and what stands beside that.
+    #[serde(default)]
+    pub pill: Pill,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub beside: String,
     /// Its line, whole: `Ready, 2nd in line`, `Blocked by “Chart the moorings”`.
     pub line: String,
     /// It stands under what waits for him.
@@ -562,6 +672,26 @@ pub struct TaskStage {
     #[serde(skip)]
     #[cfg_attr(test, ts(skip))]
     pub reason: Option<crate::needs_reason::NeedsReason>,
+}
+
+/// A thing at work now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+pub struct AtWork {
+    /// Its session's id; a landing that a conversation called for has its own.
+    pub id: String,
+    pub session: String,
+    pub pill: Pill,
+    /// A landing's: what it changes, why it stands still where it does, and since when it is under way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub beside: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub since_ms: Option<u64>,
 }
 
 impl TaskStage {

@@ -28,6 +28,8 @@ fn task(id: &str, due: Option<u64>) -> TaskRecord {
 fn stage(stage: Stage, asks: bool, run: bool) -> TaskStage {
     TaskStage {
         stage,
+        pill: Default::default(),
+        beside: String::new(),
         line: format!("line of {}", stage.word()),
         asks,
         unsaid: false,
