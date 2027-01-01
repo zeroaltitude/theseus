@@ -117,13 +117,13 @@ impl Core {
             return Ok(None);
         };
         let (name, short) = (
-            self.named(std::slice::from_ref(&e)),
+            self.names_of(std::slice::from_ref(&e)),
             crate::task::short(&e.session_id),
         );
-        let mut all = self.live(Some(&e.id))?;
+        let mut all = self.live_tasks(Some(&e.id))?;
         let with = match all.is_empty() {
             true => String::new(),
-            false => format!(", with what it started: {}", self.named(&all)),
+            false => format!(", with what it started: {}", self.names_of(&all)),
         };
         let paused = self.runner.task_paused(&e.session_id);
         Ok(Some(match ask.act {
@@ -169,8 +169,8 @@ impl Core {
         self.may_steer(who)?;
         let _one = self.store.lock_task(KEY);
         let was = self.work_held();
-        let (alone, rest): (Vec<Execution>, Vec<Execution>) =
-            (self.live(None)?.into_iter()).partition(|e| self.runner.held_itself(&e.session_id));
+        let (alone, rest): (Vec<Execution>, Vec<Execution>) = (self.live_tasks(None)?.into_iter())
+            .partition(|e| self.runner.held_itself(&e.session_id));
         let now = self.kernel.now_ms();
         if on {
             if !was.on {
@@ -183,7 +183,7 @@ impl Core {
             }
             let held = match rest.is_empty() {
                 true => "No task was running.".to_string(),
-                false => format!("Held: {}.", self.named(&rest)),
+                false => format!("Held: {}.", self.names_of(&rest)),
             };
             let ends = self.finishing(&self.kernel.open_executions()?, asking);
             return Ok(Some(format!(
@@ -213,11 +213,11 @@ impl Core {
         }
         let goes = match go.is_empty() {
             true => "nothing was running".into(),
-            false => self.named(&go),
+            false => self.names_of(&go),
         };
         let mut out = format!("▶️ Going on: {goes}.");
         if !still.is_empty() {
-            let still = self.named(&still);
+            let still = self.names_of(&still);
             out += &format!(
                 "\nStill paused, each by itself: {still}. `resume <task>` lets one go on."
             );
@@ -298,7 +298,7 @@ impl Core {
     }
 
     /// The tasks that have not ended, below `under` where it is given, the oldest first.
-    fn live(&self, under: Option<&str>) -> Result<Vec<Execution>> {
+    fn live_tasks(&self, under: Option<&str>) -> Result<Vec<Execution>> {
         let mut all = match under {
             Some(id) => self.kernel.task_tree(id)?,
             None => self.kernel.open_executions()?,
@@ -310,7 +310,7 @@ impl Core {
 
     /// The running task he means by `name`: its id or the end of it, or its whole title.
     fn task_meant(&self, name: &str) -> Result<Option<Execution>> {
-        let mut live = self.live(None)?;
+        let mut live = self.live_tasks(None)?;
         if let Ok(e) = crate::task::resolve(&live, name) {
             return Ok(Some(e.clone()));
         }
@@ -325,7 +325,7 @@ impl Core {
         title.unwrap_or_else(|| "no title".into())
     }
 
-    fn named(&self, all: &[Execution]) -> String {
+    fn names_of(&self, all: &[Execution]) -> String {
         let short = |e: &Execution| crate::task::short(&e.session_id);
         let one = |e: &Execution| format!("\"{}\" (`{}`)", self.title(e), short(e));
         let first: Vec<String> = all.iter().take(10).map(one).collect();
@@ -360,7 +360,7 @@ impl Core {
         if !jobs.is_empty() {
             let n = jobs.len();
             jobs.dedup_by(|a, b| a.id == b.id);
-            says.push(format!("{n} job(s) of {}", self.named(&jobs)));
+            says.push(format!("{n} job(s) of {}", self.names_of(&jobs)));
         }
         if self.rsi.pipeline.joins.try_lock().is_err() {
             says.push("a self-improvement review or join that had begun".into());
@@ -437,7 +437,7 @@ impl Tool for HoldTool {
 pub fn run(core: Option<Arc<Core>>, tc: &TurnCtx<'_>, input: &Value) -> AsyncMediaRun {
     let ask = match wall::refusal(tc) {
         Some(why) => Err(wall::words(why, TOOL, DO)),
-        None if tc.sink.agent.is_some() || !tc.owners_doing() => Err(format!(
+        None if tc.task.is_some() || tc.sink.agent.is_some() || !tc.owners_doing() => Err(format!(
             "{TOOL} can {DO} only where the owner himself asked for it"
         )),
         None => HoldTool::ask(input),

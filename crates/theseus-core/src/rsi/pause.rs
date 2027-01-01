@@ -61,7 +61,7 @@ impl Core {
     }
 
     /// Why no new self build starts, if none does: the pause, or his hold of everything.
-    pub(crate) fn self_held(&self) -> Option<String> {
+    pub(crate) fn no_self_build(&self) -> Option<String> {
         let all = || (self.kernel.held_since()).map(|_| "the owner holds everything".to_string());
         self.self_paused().map(|p| p.words()).or_else(all)
     }

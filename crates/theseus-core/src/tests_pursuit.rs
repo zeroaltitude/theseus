@@ -670,9 +670,9 @@ async fn a_spent_budget_stops_the_calls_and_the_owners_resume_adds_ten_dollars()
     );
 }
 
-/// Build 307: the card that lets it go on from his chat says the new budget, and does nothing when that is another one by then.
+/// "resume" is no answer to a question about money: it gives a pursuit nothing more to spend (issue 325).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_resume_card_says_the_budget_his_yes_gives() {
+async fn a_plain_resume_raises_no_budget() {
     let r = rig(true, |_| {});
     said_yes(&r, "spend").await;
     let p = pursuits(&r).pop().unwrap();
@@ -681,23 +681,12 @@ async fn the_resume_card_says_the_budget_his_yes_gives() {
         read().state == State::WaitingHuman && r.core.runner.task_paused(&p.session)
     })
     .await;
-    let act = crate::owner_acts::ACTS
-        .iter()
-        .find(|a| a.tool == "task.resume")
-        .unwrap();
-    let card = (act.look)(&r.core, &json!({"task": p.session})).unwrap();
-    let to = exec(&r, &p).budget.spent_micros.max(4_000_000) + 10_000_000;
-    assert_eq!(card.facts["raise"], json!(to), "{}", card.body);
-    let says = format!(
-        "your yes sets its budget to {}",
-        crate::owner_acts::dollars(to)
-    );
-    assert!(card.body.contains(&says), "{}", card.body);
-    let why = (r.core.task_let_go(&p.session, &cli(), Some(to - 1))).unwrap_err();
-    assert!(why.contains("changed since the card was made"), "{why}");
-    assert!(r.core.runner.task_paused(&p.session), "nothing was done");
-    r.core.task_let_go(&p.session, &cli(), Some(to)).unwrap();
-    assert_eq!(read().budget_micros, to);
+    let was = read().budget_micros;
+    let ask = format!("resume {}", p.short());
+    let said = r.core.steer_words(&ask, &cli()).await.unwrap();
+    assert!(said.contains("waits on your answer"), "{said}");
+    assert!(r.core.runner.task_paused(&p.session));
+    assert_eq!(read().budget_micros, was);
 }
 
 fn exec(r: &Rig, p: &Pursuit) -> theseus_kernel::Execution {

@@ -789,7 +789,7 @@ impl Core {
             cfg.min_free_gb,
         );
         // A pause holds every new build, whatever room there is (`super::pause`).
-        if let Some(why) = self.self_held() {
+        if let Some(why) = self.no_self_build() {
             return (room, Some(("paused".into(), why)));
         }
         if let Some(b) = self.runner.self_budget.view() {
