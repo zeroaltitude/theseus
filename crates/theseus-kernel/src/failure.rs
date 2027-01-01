@@ -49,9 +49,26 @@ pub fn stamp(data: &mut Value, c: &Completion) {
     if let Some(f) = classify(c.detail.as_ref()) {
         data["failure"] = json!(f);
     }
+    // The program a job ran, which its wrapper named: a test runner's exit is read apart from a shell's.
+    if let Some(p) = c.detail.as_ref().and_then(|d| d["program"].as_str()) {
+        data["program"] = json!(p);
+    }
     if let Some(why) = error_of(c.detail.as_ref()) {
         data["detail"] = json!({ "error": why });
     }
+}
+
+/// A job's completion detail as its wrapper begins it: the program it runs, where that has a plain name.
+pub fn begun(argv: &[String]) -> Value {
+    program(argv).map_or_else(|| json!({}), |p| json!({ "program": p }))
+}
+
+/// The name of the program `argv` runs, without its folder: a short plain token, or nothing. It goes into rows that
+/// are read without the call's own words, so no argument and no other text is ever part of it.
+fn program(argv: &[String]) -> Option<&str> {
+    let name = argv.first()?.rsplit('/').next()?;
+    let plain = |c: char| c.is_ascii_alphanumeric() || "._+-".contains(c);
+    (!name.is_empty() && name.len() <= 32 && name.chars().all(plain)).then_some(name)
 }
 
 /// The most of a failure's words a row keeps.
@@ -93,6 +110,23 @@ mod tests {
         assert_eq!(classify(Some(&p)), Some("spawn"));
         let l1 = json!({"sandbox": {"error": {"stage": "clone", "error": "EPERM"}}});
         assert_eq!(classify(Some(&l1)), Some("spawn"));
+    }
+
+    #[test]
+    fn a_program_is_a_plain_name_and_goes_into_the_row() {
+        let argv = |a: &str| [a.to_string(), "--secret-looking".into()];
+        assert_eq!(program(&argv("/usr/bin/cargo")), Some("cargo"));
+        assert_eq!(program(&argv("say these words")), None);
+        assert_eq!(program(&argv(&"x".repeat(33))), None);
+        assert_eq!(program(&[]), None);
+        let c: Completion = serde_json::from_value(json!({
+            "correlation_id": "c", "outcome": Outcome::Failed, "started_at_ms": 1, "finished_at_ms": 2,
+            "producer": "wrapper", "detail": {"exit_code": 101, "program": "cargo"},
+        }))
+        .unwrap();
+        let mut row = json!({});
+        stamp(&mut row, &c);
+        assert_eq!(row, json!({"failure": "exit", "program": "cargo"}));
     }
 
     #[test]
