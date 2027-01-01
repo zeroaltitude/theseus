@@ -163,7 +163,7 @@ function tell(m: ShipModel, deck: ShipDeckResult, sessionOf: Map<string | undefi
       if (!t) {
         b.session = sessionOf.get(b.turnId)
         b.place = deck.now[b.session ?? '']?.replace(/^place:|^work:.*/, '') || undefined
-        b.running = b.unbooked = true
+        b.running = true
         return
       }
       Object.assign(b, { session: t.session_id, place: t.place, models: t.loops, calls: t.calls, cost: t.usd, at: t.at_ms - t.ms, end: t.at_ms, failed: Math.max(b.failed, t.failed ? 1 : 0), model: t.model ?? b.model })

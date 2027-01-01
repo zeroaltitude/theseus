@@ -1,6 +1,6 @@
 // What a press on the chart opens (344). Her own card stands at the left, as does a boat's facts; what was said, a turn
 // and a plank open in the panel at the right. Every number here is the daemon's own count, never of what is drawn.
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, type SetURLSearchParams } from 'react-router'
 import { Telescope } from 'lucide-react'
 import type { Health, LedgerSpendResult, SessionHistoryResult, ShipDeckResult } from '@protocol'
@@ -120,10 +120,15 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
   const close = () => set((p) => { for (const k of ['open', 'b', 'n', 'plank']) p.delete(k); return p }, { replace: true })
   const head = (kind: string, name: string) => <div className="min-w-0"><div className="ship-engraved text-[10px]">{kind}</div><h2 className="truncate font-display text-[15px] font-semibold text-ivory">{name}</h2></div>
   const plank = model.planks.find((x) => String(x.id) === params.get('plank'))
-  const turn = deck.turns.find((t) => t.turn_id === params.get('b'))
-  // A turn that runs has no row yet: what is said in it is in its talk.
-  const runs = turn ? undefined : model.benches.find((b) => b.turnId === params.get('b'))?.session
-  const talk = plank?.session ?? runs ?? params.get('open')
+  const id = params.get('b')
+  const row = deck.turns.find((t) => t.turn_id === id)
+  // A turn that runs has no row yet, so its talk opens, and stays when the turn ends: he may be writing in it.
+  const [runs, hold] = useState<{ id: string; session: string }>()
+  const session = id && !row ? model.benches.find((b) => b.turnId === id)?.session : undefined
+  if (id && session && runs?.id !== id) hold({ id, session })
+  const held = runs && runs.id === id ? runs.session : session
+  const turn = held ? undefined : row
+  const talk = plank?.session ?? held ?? params.get('open')
   if (plank) return (
     <Drawer onClose={close} head={head('a plank · a change to himself', plank.title)}>
       <dl className="num grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-b border-line px-4 py-3 text-[12px]">

@@ -241,9 +241,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
           engine.flyToVessel(hit.vessel)
         } else if (hit.kind === 'bench') {
           const b = m.benches[hit.bench]
-          // One that runs opens its talk, which stays open when the turn ends; he may be writing in it.
-          const [k, to] = b.unbooked && b.session ? ['open', b.session] : ['b', b.turnId]
-          setParams((p) => { for (const x of ['n', 'b', 'call', 'msg', 'plank', 'open']) p.delete(x); p.set('s', m.vessels[b.vessel].id); p.set(k, to); return p }, { replace: true })
+          setParams((p) => { p.set('s', m.vessels[b.vessel].id); p.set('b', b.turnId); for (const k of ['n', 'call', 'msg', 'plank', 'open']) p.delete(k); return p }, { replace: true })
           engine.flyToBench(hit.bench)
         } else if (hit.kind === 'port' || hit.kind === 'plank') {
           const [k, to] = hit.kind === 'port' ? ['open', m.formations[hit.port].port!.session] : ['plank', String(m.planks[hit.plank].id)]

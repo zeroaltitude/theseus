@@ -43,8 +43,7 @@ test('a turn that runs has its bench from its nodes; one read in part is told by
   const d = deck({ now: { dm: 'place:d:1' } })
   const m = draw(d, { read: [node(90, 'dm', 'user_message', NOW), node(20, 'web', 'assistant_message', NOW - 1e7)] })
   const last = m.benches[m.vessels[0].benches.at(-1)!]
-  assert.deepEqual([last.turnId, last.running, last.unbooked, last.place, last.session], ['t9', true, true, 'd:1', 'dm'])
-  assert.ok(m.vessels[0].benches.slice(0, -1).every((b) => !m.benches[b].unbooked), 'an ended turn opens as itself')
+  assert.deepEqual([last.turnId, last.running, last.place, last.session], ['t9', true, 'd:1', 'dm'])
   assert.equal(m.vessels[0].rig, 'sail')
   assert.ok(m.lights.filter((l) => l.turnId === 't2').every((l) => l.id.startsWith('row:')))
 })

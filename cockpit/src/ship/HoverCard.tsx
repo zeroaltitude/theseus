@@ -114,7 +114,7 @@ function LightBody({ l, model }: { l: Light; model: ShipModel }) {
       <div className="num mt-0.5 text-[12.5px] text-ivory">{head}{l.cost !== undefined ? <span className="text-money"> · {usdShort(l.cost)}</span> : null}</div>
       {l.preview && <div className="mt-0.5 line-clamp-3 text-[11.5px] leading-snug text-ink-dim">{l.preview}</div>}
       {b && <div className="num mt-1 text-[10.5px] text-ink-faint">{whereOf(b, v, model)}</div>}
-      <div className="mt-1 text-[10.5px] text-ink-faint">{l.kind === 'model' ? 'click for the model-call inspector' : 'click to put its turn on the card'}</div>
+      <div className="mt-1 text-[10.5px] text-ink-faint">{l.kind === 'model' ? 'click for the model-call inspector' : 'click to open its turn'}</div>
     </>
   )
 }

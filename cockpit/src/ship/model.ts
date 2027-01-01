@@ -146,8 +146,6 @@ export interface Bench {
   waiting: boolean
   /** Its lights, indices into `ShipModel.lights`. */
   lights: number[]
-  /** It runs, and no row tells it yet. */
-  unbooked?: boolean
   /** The session it ran in, and the port its words came from. */
   session?: string
   place?: string
