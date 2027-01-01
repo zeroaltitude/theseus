@@ -17,7 +17,6 @@ use theseus_protocol::{
 
 use super::server::{Conn, RpcFailure};
 use super::{Core, META_LIVE_PROFILE};
-use crate::approval::Refusal;
 use crate::approval::{Answerer, Surface};
 use crate::bus::EventSink;
 use crate::ledger::LedgerRow;
@@ -1943,14 +1942,7 @@ impl Core {
                 },
             ),
         }
-        .map_err(|e| match e.downcast::<Refusal>() {
-            Ok(r) => RpcFailure {
-                code: error_code::REFUSED,
-                message: r.to_string(),
-                data: json!({"who": r.who, "via": r.via, "why": r.why}),
-            },
-            Err(e) => RpcFailure::invalid(e),
-        })
+        .map_err(super::confirms::answer_failure)
     }
 
     pub(crate) fn tool_list(&self) -> theseus_protocol::ToolListResult {

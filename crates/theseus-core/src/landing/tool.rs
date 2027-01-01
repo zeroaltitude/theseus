@@ -12,13 +12,15 @@ use theseus_tools::{
     AsyncMediaRun, Backend, Plan, Retry, Tool, ToolClass, ToolCtx, ToolFailure, ToolOutput,
 };
 
-use super::book::{self, Landing, Step};
+use super::book::{self, Landing};
 use super::{blocking, public, short, Place};
 use crate::exchange::cause::{self, Cause};
 use crate::rpc::Core;
 use crate::toolrun::TurnCtx;
 
 pub const LAND: &str = "work.land";
+/// How long its wake waits for a word of it. A landing may wait for days, as while all work is paused, and each ends with a word.
+const HEARD: u64 = 30 * 86_400_000;
 /// How long the title may be.
 const TITLE: usize = 120;
 
@@ -145,10 +147,10 @@ fn begun(
         ..Landing::default()
     };
     if let Some(q) = &a.agreed {
-        l.cleared = Some(public::agreed(tc, q).map_err(|e| format!("{e:#}"))?);
+        l.cleared = Some(public::agreed(tc, q, &l.title).map_err(|e| format!("{e:#}"))?);
     }
     let wake = NewWake {
-        due_at_ms: l.at_ms + 12 * 3_600_000,
+        due_at_ms: l.at_ms + HEARD.min(tc.kernel.config().wakes.max_ahead_ms),
         note: format!(
             "nothing was heard yet of landing \"{}\": look.work says how it stands",
             l.title
@@ -227,12 +229,7 @@ impl Core {
             l.title,
             short(&l.commit)
         );
-        book::update(&self.store, |all| {
-            all.push(Landing {
-                step: Step::Waits,
-                ..l
-            })
-        })?;
+        book::add(&self.store, l)?;
         Ok(said)
     }
 }

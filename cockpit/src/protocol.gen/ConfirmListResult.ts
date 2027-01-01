@@ -5,9 +5,4 @@ import type { ConfirmRequest } from "./ConfirmRequest";
  * `confirm.list`: the questions of every session parked on one, the most
  * recently active session first.
  */
-export type ConfirmListResult = { confirms: Array<ConfirmRequest>, 
-/**
- * Where the card of each stands on Discord, by its question's id: the address of that very message, which the owner
- * opens to answer there. Only for a connection that may answer; none for a question whose card is not posted.
- */
-cards?: { [key in string]: string }, };
+export type ConfirmListResult = { confirms: Array<ConfirmRequest>, };

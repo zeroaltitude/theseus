@@ -5,6 +5,7 @@
 use anyhow::{bail, ensure, Result};
 use theseus_judge::builders::{PrivateInput, PrivatePart, PRIVATE_PIECE};
 
+use super::book::Landing;
 use super::{blocking, short, Place};
 use crate::ask;
 use crate::judge::private::{Said, Silent};
@@ -33,25 +34,39 @@ fn parts(p: &Place, main: &str, commit: &str, title: &str) -> Result<Vec<(String
     let of = |args: &[&str]| p.git_ok(&p.repo, args);
     let mut all = vec![("its title".to_string(), title.to_string())];
     all.push(("its messages".into(), of(&["log", "--format=%B", &range])?));
-    // Each commit's own lines: main keeps every one, also what a later one takes out again.
+    // Each commit's own lines: main keeps every one, also what a later one takes out again, and what a merge has of its own.
     let diff = of(&[
         "-c",
         "core.quotePath=false",
         "log",
         "--format=",
         "-p",
+        "--cc",
         "-U0",
         "--no-color",
         "--no-ext-diff",
         "--no-renames",
         &range,
     ])?;
-    let mut file = String::new();
+    all.extend(added(&diff));
+    Ok(all)
+}
+
+/// The paths of `diff`, and the lines it adds under each. A merge's lines begin with a sign for each parent, and are its own where all
+/// of them say so.
+fn added(diff: &str) -> Vec<(String, String)> {
+    let mut all: Vec<(String, String)> = vec![];
+    let (mut file, mut signs) = (String::new(), 0);
     for line in diff.lines() {
-        if let Some(f) = line.strip_prefix("+++ b/") {
+        let ats = line.bytes().take_while(|b| *b == b'@').count();
+        if line.starts_with("diff --") {
+            signs = 0;
+        } else if ats > 1 {
+            signs = ats - 1;
+        } else if let (0, Some(f)) = (signs, line.strip_prefix("+++ b/")) {
             file = f.to_string();
             all.push((file.clone(), file.clone()));
-        } else if let Some(new) = line.strip_prefix('+').filter(|_| !line.starts_with("+++ ")) {
+        } else if let (1.., Some(new)) = (signs, line.strip_prefix(&"+".repeat(signs))) {
             match all.last_mut().filter(|(at, _)| *at == file) {
                 Some((_, text)) => {
                     text.push('\n');
@@ -61,10 +76,7 @@ fn parts(p: &Place, main: &str, commit: &str, title: &str) -> Result<Vec<(String
             }
         }
     }
-    Ok(all
-        .into_iter()
-        .flat_map(|(at, text)| cut(&text).into_iter().map(move |t| (at.clone(), t)))
-        .collect())
+    all
 }
 
 /// How long `s` is as Jev is shown it: a sign of its own may take six.
@@ -111,14 +123,9 @@ fn questions(parts: Vec<(String, String)>) -> Vec<PrivateInput> {
 }
 
 impl Core {
-    /// Whether `commit` may be public as it would stand on `main`.
-    pub(super) async fn landing_public(
-        &self,
-        p: &Place,
-        main: &str,
-        commit: &str,
-        title: &str,
-    ) -> Result<Found> {
+    /// Whether the commit of `l` may be public as it would stand on `main`. What was cleared before is looked at for secrets alone.
+    pub(super) async fn landing_public(&self, p: &Place, main: &str, l: &Landing) -> Result<Found> {
+        let (commit, title) = (&l.commit, &l.title);
         let (place, m, c, t) = (
             p.clone(),
             main.to_string(),
@@ -133,9 +140,13 @@ impl Core {
                 let at = scrubber.scrub(at).0;
                 bail!("it holds a secret of the vault's, in {at}: take it out of every commit, and change that secret");
             }
-            Ok(parts)
+            let cuts = |(at, text): (String, String)| cut(&text).into_iter().map(move |t| (at.clone(), t));
+            Ok(parts.into_iter().flat_map(cuts).collect())
         })
         .await?;
+        if l.cleared.as_ref() == Some(commit) {
+            return Ok(Found::Nothing);
+        }
         let judge = &self.runner.judge;
         let basis = match judge.private_basis() {
             Ok(b) => b,
@@ -175,8 +186,8 @@ fn asks(commit: &str, title: &str, kind: &str, at: &str) -> String {
     )
 }
 
-/// The commit that his yes to the question `id` was for, by its first twelve characters.
-pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str) -> Result<String> {
+/// The commit that his yes to the question `id` was for, by its first twelve characters: under `title`, which is public too.
+pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str, title: &str) -> Result<String> {
     let a = tc
         .kernel
         .action(id)?
@@ -191,6 +202,10 @@ pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str) -> Result<String> {
         yes.as_deref() == Some(PUBLISH),
         "he did not answer that question with \"{PUBLISH}\""
     );
+    ensure!(
+        asked.question.contains(title),
+        "that question does not name the title \"{title}\""
+    );
     let hex = |w: &&str| w.len() == 12 && w.bytes().all(|b| b.is_ascii_hexdigit());
     let named = asked
         .question
@@ -204,6 +219,18 @@ pub(super) fn agreed(tc: &TurnCtx<'_>, id: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_merge_has_of_its_own_is_read_too() {
+        let diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1,2 @@\n-old\n+new\n+++ b/no path\n\n\
+                    diff --cc a.txt\n--- a/a.txt\n+++ b/a.txt\n@@@ -1,2 -1,2 +1,3 @@@\n+ mine\n +theirs\n++both\n";
+        let of = |p: &str, t: &str| (p.to_string(), t.to_string());
+        let want = [
+            of("a.txt", "a.txt\nnew\n++ b/no path"),
+            of("a.txt", "a.txt\nboth"),
+        ];
+        assert_eq!(added(diff), want);
+    }
 
     #[test]
     fn a_long_text_is_asked_about_whole_in_pieces_that_fit() {

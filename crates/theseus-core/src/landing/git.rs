@@ -10,7 +10,7 @@ use theseus_kernel::children::{self, Kind};
 
 use super::{said, tree_git, Place};
 
-/// The longest one git may take that talks to the remote.
+/// The longest one git may take that talks to the remote, or signs.
 const WITHIN: Duration = Duration::from_secs(180);
 
 /// `c` to its end, or killed past [`WITHIN`] with every helper it started: a remote that stops answering holds no lock.
@@ -43,6 +43,12 @@ pub fn fetch(p: &Place, remote: &str) -> Result<()> {
 pub fn main_of(p: &Place, remote: &str) -> Result<String> {
     let main = format!("refs/remotes/{remote}/main^{{commit}}");
     p.git_ok(&p.repo, &["rev-parse", "--verify", &main])
+}
+
+/// Whether the clone has `commit`.
+pub fn has(p: &Place, commit: &str) -> bool {
+    let args = ["cat-file", "-e", &format!("{commit}^{{commit}}")];
+    p.git(&p.repo, &args).is_ok_and(|o| o.status.success())
 }
 
 /// Whether `main` holds `commit`.
@@ -158,7 +164,8 @@ pub fn sign(p: &Place) -> Result<String> {
         "--no-verify",
         "-S",
     ];
-    p.git_ok(&p.tree(), &args)?;
+    // A key that asks somebody for its passphrase holds the lock no longer than a remote may.
+    said(&args, &within(p.git_command(&p.tree(), &args)?)?)?;
     let merge = p.git_ok(&p.tree(), &["rev-parse", "HEAD"])?;
     if !signed(p, &merge)? {
         bail!("the merge {merge} carries no signature after signing");

@@ -236,7 +236,7 @@ async fn a_needs_you_card_with_answers_of_its_own_has_them_as_buttons() {
         "It rings once. ".repeat(200)
     );
     let body = json!({"kind": "needs_you", "question": "act_01J00000000000000000ne3e", "card": card, "choices": choices,
-        "by_press": true, "asked_by": "x", "prompt": "decide", "settings": null, "post": words});
+        "asked_by": "x", "prompt": "decide", "settings": null, "post": words});
     let a = core.outbox.to_operator(None, body).unwrap();
     let plan = lane.plan(&a).await.unwrap();
     let (last, parts) = plan.writes.split_last().expect("writes");
@@ -251,7 +251,9 @@ async fn a_needs_you_card_with_answers_of_its_own_has_them_as_buttons() {
     );
     let foot = &last.content;
     assert!(
-        foot.contains("· tap one") && !foot.contains("Approve") && !foot.contains("vault"),
+        foot.contains("· tap, or reply with its number")
+            && !foot.contains("Approve")
+            && !foot.contains("vault"),
         "{foot}"
     );
 }

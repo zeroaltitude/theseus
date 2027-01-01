@@ -16,8 +16,6 @@
 //! process of the daemon's own user: the command's session (`setsid`), its tree, and a mark every
 //! process of it carries in its environment ([`MARK`]); a process that left all three and cleared its
 //! environment is not found there.
-//!
-//! The run's mark ([`MARK`]) is the caller's when it gives one.
 
 use std::fs::File;
 use std::os::fd::AsFd;
@@ -53,26 +51,10 @@ fn mark() -> String {
     )
 }
 
-/// The mark `env` gives a run as [`MARK`], when it gives one that names nothing but itself: no
-/// `=`, no NUL, no `/` (it names the run's cgroup), at most 200 bytes.
-fn given_mark(env: &[(String, String)]) -> Option<String> {
-    env.iter()
-        .rev()
-        .find(|(k, _)| k == MARK)
-        .map(|(_, v)| v.clone())
-        .filter(|v| {
-            !v.is_empty()
-                && v.len() <= 200
-                && !v.contains(['=', '\0', '/'])
-                && v != "."
-                && v != ".."
-        })
-}
-
 /// The cgroup a run of `mark` is in, where the daemon's is delegated: its name under the daemon's
 /// jobs' cgroup.
-pub fn cgroup_name(mark: &str) -> String {
-    format!("self-{mark}")
+fn cgroup_name(mark: &str) -> String {
+    format!("own-{mark}")
 }
 
 /// One run: its mark, and its cgroup where the daemon's is delegated.
@@ -83,11 +65,9 @@ struct Run {
 
 impl Run {
     /// A run of its own mark, in a cgroup of its own when the daemon's is delegated; an error when
-    /// the cgroup cannot be made where it should be. The mark is the one `env` gives as [`MARK`]
-    /// when it gives one (issue 99: the daemon's watch names the run by it, finds its processes by
-    /// it and its cgroup, `self-<mark>`), and a fresh one otherwise.
-    fn new(env: &[(String, String)]) -> Result<Self, String> {
-        let mark = given_mark(env).unwrap_or_else(mark);
+    /// the cgroup cannot be made where it should be.
+    fn new() -> Result<Self, String> {
+        let mark = mark();
         let cg = match crate::cgroup::ready_jobs() {
             Some(jobs) => Some(
                 crate::cgroup::Job::make(jobs, &cgroup_name(&mark))
@@ -202,7 +182,7 @@ struct Ended {
 fn wait(child: &mut Child, patience: &mut Patience, run: &Run) -> Result<Ended, String> {
     let pid = child.id();
     let pidfd = crate::job_wait::pidfd(pid);
-    let _listed = crate::own_runs::hold("self-build", pid);
+    let _listed = crate::own_runs::hold("landing", pid);
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -379,7 +359,7 @@ pub fn run_logged(
     let mut patience = Patience::silence(limit_ms, Instant::now(), move || {
         sized.metadata().map_or(0, |m| m.len())
     });
-    let owned = match Run::new(&env) {
+    let owned = match Run::new() {
         Ok(r) => r,
         Err(why) => return failed(why),
     };

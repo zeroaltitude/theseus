@@ -197,8 +197,6 @@ fn a_start_with_the_judge_on_builds_nothing_of_it() {
             "task_words.v2: live",
             "stuck.v1: live",
             "filing.v1: live",
-            "same_fault.v2: live",
-            "same_report.v1: live",
             "private.v1: live",
             "persona_text.v1: live",
             "todo.v1: live",

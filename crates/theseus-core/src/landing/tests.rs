@@ -126,10 +126,14 @@ pub(crate) fn yard(edit: impl FnOnce(&mut crate::Config)) -> Yard {
         git(&repo, &["config", k, v]);
     }
     let named = to(&repo);
-    let r = crate::tests_task_graph::rig_on(dir, |c| {
+    let tweak = |c: &mut crate::Config| {
         c.landing.repo = Some(named);
         c.index.enabled = false;
         edit(c);
+    };
+    let r = crate::tests_task_graph::rig_parts(dir, tweak, |p| {
+        let board = crate::scrub::Scrubber::from_board(p.secrets.clone());
+        p.scrubber = Arc::new(board);
     });
     let core = r.core.clone();
     private_by_id(&core);
@@ -379,6 +383,7 @@ async fn a_hold_stops_it_before_the_merge_and_it_goes_on_after() {
     let main = y.main();
     assert_eq!(y.pass().await, 1);
     assert_eq!(y.main(), main);
+    assert_eq!(y.one().waits.as_deref(), Some("all work is paused"));
     y.core.steer_words("resume", &him).await.unwrap();
     assert_eq!(y.pass().await, 0);
     assert_ne!(y.main(), main);
@@ -467,6 +472,22 @@ async fn what_may_be_private_is_his_to_let_go() {
     y.core.land(l, y.at.clone()).await.unwrap();
     assert_eq!(y.pass().await, 0);
     assert_ne!(y.main(), main);
+    // A value of his vault's is looked for whatever he said, and is not repeated.
+    let value = "harbour-light-7731";
+    let held = crate::secrets::Secret::new(value.into());
+    y.core.secrets.hold("lamp", held);
+    let long = "~".repeat((theseus_judge::builders::PRIVATE_PIECE - 500) / 2 - 9) + value;
+    let (main, s) = (y.main(), y.builds("lamp", &[("lamp.txt", &long)]));
+    let mut l = y.calls("owner");
+    l.cleared = Some(super::short(&s).into());
+    y.core.land(l.clone(), y.at.clone()).await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    let heard = y.heard(&l);
+    assert!(
+        heard.contains("a secret of the vault's, in lamp.txt"),
+        "{heard}"
+    );
+    assert!(!heard.contains(value) && y.main() == main, "{heard}");
     // A yes to another commit is none.
     y.builds("oars", &[("more.txt", &id)]);
     let mut l = y.calls("owner");
@@ -483,11 +504,14 @@ async fn a_stop_after_the_push_goes_on_from_main() {
     let l = y.lands().await.unwrap();
     assert_eq!(y.pass().await, 0);
     let (main, done) = (y.main(), y.one());
+    let rows = || crate::test_support::rows(&y.core, "self.joined").len();
+    let before = rows();
     book::of(&y.core.store, &l.call, |l| l.step = Step::Waits).unwrap();
     y.main_has(&[("oars.txt", "long\n")]);
     assert_eq!(y.pass().await, 0);
     assert_eq!((y.one().merge, y.one().step), (done.merge, done.step));
     assert_eq!(y.one().merge, Some(main));
+    assert_eq!(rows(), before + 1, "and its row is written then");
 }
 
 /// Whoever lands by hand holds the lock: it waits, and goes on once that is let go.
@@ -501,6 +525,8 @@ async fn it_waits_for_whoever_lands_by_hand() {
     std::fs::write(at.join("owner"), "train 7\nstarted: now\n").unwrap();
     assert_eq!(y.pass().await, 1);
     assert_eq!(y.main(), main);
+    let why = y.one().waits.unwrap();
+    assert!(why.contains("train 7"), "{why}");
     std::fs::write(at.join("owner"), "train 7\ndone: joined\n").unwrap();
     assert_eq!(y.pass().await, 0);
     assert_ne!(y.main(), main);
@@ -522,4 +548,51 @@ async fn his_word_is_for_one_landing_that_waits() {
     })
     .unwrap();
     assert!(of(&l.call).is_err(), "merged already");
+}
+
+/// One that cannot go on holds no other back.
+#[tokio::test]
+async fn one_whose_commit_is_gone_holds_no_other_back() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let gone = y.lands().await.unwrap();
+    let lost = |l: &mut Landing| l.commit = "f".repeat(40);
+    book::of(&y.core.store, &gone.call, lost).unwrap();
+    let main = y.main();
+    y.builds("oars", &[("oars.txt", "long\n")]);
+    y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert!(y.heard(&gone).contains("does not have its commit"));
+    assert_ne!(y.main(), main);
+}
+
+/// One that cannot be looked at is tried again, and after an hour its caller hears why. It can be called off all the while.
+#[tokio::test]
+async fn one_that_cannot_be_looked_at_is_over_after_an_hour() {
+    let y = yard(|_| {});
+    y.builds("sails", &[("sails.txt", "trimmed\n")]);
+    let l = y.lands().await.unwrap();
+    git(&y.place.repo, &["remote", "set-url", "origin", "/nowhere"]);
+    assert_eq!(y.pass().await, 1);
+    let first = y.one();
+    assert!(
+        first.failing_ms.is_some() && first.waits.is_some(),
+        "{first:?}"
+    );
+    assert_eq!(y.pass().await, 1);
+    assert_eq!(y.one(), first, "written once");
+    book::of(&y.core.store, &l.call, |l| l.failing_ms = Some(1)).unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert!(
+        y.heard(&l).contains("could not go on for an hour"),
+        "{}",
+        y.heard(&l)
+    );
+    let l = y.lands().await.unwrap();
+    assert_eq!(y.pass().await, 1);
+    (y.core.kernel)
+        .cancel_wake(&l.execution, &wake_id(&l.call), LAND)
+        .unwrap();
+    assert_eq!(y.pass().await, 0);
+    assert_eq!(y.one().step, Step::Stopped("it was called off".into()));
 }

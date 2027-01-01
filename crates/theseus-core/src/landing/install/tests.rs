@@ -290,6 +290,27 @@ async fn a_healthy_new_build_confirms_itself() {
     assert!(t.steps().contains(&"verified".to_string()));
 }
 
+/// KEY: while a program is on trial nothing it holds is live, whichever landing it was installed for: it may yet go back.
+#[tokio::test]
+async fn nothing_is_live_while_a_program_is_on_trial() {
+    use crate::landing::book::{self, Step};
+    let t = rooted(FakeHelper::default(), FakeUnits::new(OLD, false));
+    for name in ["sails", "oars"] {
+        t.y.builds(name, &[(&format!("{name}.txt"), "x\n")]);
+        t.y.lands().await.unwrap();
+    }
+    assert_eq!(t.y.pass().await, 2);
+    let (core, newest) = (&t.y.core, t.y.main());
+    let all = || book::read(&core.store).unwrap();
+    core.landings_go_live(&all(), Some(&newest)).await.unwrap();
+    assert!(all().iter().all(|l| l.step == Step::Merged), "{:?}", all());
+    let mut p = core.root_pending().unwrap();
+    p.stage = Stage::Confirmed;
+    core.root_save(&p).unwrap();
+    core.landings_go_live(&all(), Some(&newest)).await.unwrap();
+    assert!(all().iter().all(|l| l.step == Step::Live), "{:?}", all());
+}
+
 /// A new build that does not answer healthy gives no word, and what runs after the script went back says so.
 #[tokio::test]
 async fn the_build_before_says_that_it_was_put_back() {
@@ -467,8 +488,8 @@ fn the_restart_script_quotes_what_it_embeds() {
 
 /// The word that an install's restart looks for is inside a path the floor holds, so a tool's write there waits for the owner as the
 /// store's own files do.
-#[test]
-fn the_word_is_on_the_floor() {
+#[tokio::test]
+async fn the_word_is_on_the_floor() {
     let y = yard(|_| {});
     let at = theseus_tools::paths::canonical_best_effort(&signal(&y.core.cfg));
     let floor = &y.core.tools.ctx.floor;

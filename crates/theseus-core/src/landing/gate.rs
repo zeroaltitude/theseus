@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
 use theseus_kernel::{machine_run, own_runs};
 
 use super::{git, Place};
@@ -34,7 +35,7 @@ pub enum Judged {
     Stopped,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Green {
     pub secs: u64,
     /// Which of main's gates it was: its blob.

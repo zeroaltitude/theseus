@@ -25,26 +25,21 @@ fn read(path: &Path) -> ConfirmRequest {
 }
 
 /// An approval says who, what, why, the risk and what Yes and No do, in
-/// words: an earlier run's report is "its own report from the 05:12 run",
-/// never an elided path or a raw id.
+/// words, never an elided path or a raw id.
 #[test]
 fn an_approval_says_who_what_why_risk_and_yes_no() {
     let state = tempfile::tempdir().unwrap();
     let state = state.path().canonicalize().unwrap();
-    std::fs::create_dir_all(state.join("self/reports")).unwrap();
-    let report = state.join("self/reports/self-20261020-tsk-01a1593f784974cf92a4a4666c968b67.md");
+    let report = state.join("projects/harbour/notes.md");
+    std::fs::create_dir_all(report.parent().unwrap()).unwrap();
     std::fs::write(&report, "r\n").unwrap();
     let p = plain(
         &read(&report),
         &gloss(&state, Some("I want to see what the last run concluded.")),
     );
     assert_eq!(p.who, "The tides task: calls from harness fail");
-    assert!(
-        p.what.starts_with("read its own report from the "),
-        "{}",
-        p.what
-    );
-    assert!(p.what.ends_with(" run"), "{}", p.what);
+    assert!(p.what.starts_with("read "), "{}", p.what);
+    assert!(p.what.contains("notes.md"), "{}", p.what);
     assert_eq!(p.why, "I want to see what the last run concluded.");
     assert_eq!(p.risk, "read-only");
     assert_eq!(p.yes, "runs this one call.");
@@ -53,14 +48,6 @@ fn an_approval_says_who_what_why_risk_and_yes_no() {
     for raw in ["tsk-", "ses_", "…", "enforcement", "act_0000feed"] {
         assert!(!all.contains(raw), "{raw} in {all}");
     }
-    // Another run's report is told apart from its own.
-    let other = state.join("self/reports/self-20261020-tsk-0f00ba5e.md");
-    std::fs::write(&other, "r\n").unwrap();
-    let said = what_of(&read(&other), &gloss(&state, None));
-    assert!(
-        said.starts_with("read another self-repair run's report"),
-        "{said}"
-    );
 }
 
 /// The places a model looks at in a guess are named for what they hold.

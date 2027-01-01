@@ -215,7 +215,7 @@ fn a_commit_on_its_way_is_read_from_git_before_anything_else() {
         assert!(blind.note.unwrap().contains("not known: no stamp"));
     }
     let f = Found {
-        landing: Some(Landing::Pushing),
+        landing: Some(Landing::Pushing(None)),
         ..done()
     };
     assert_eq!(stage(&f), Stage::Merging);

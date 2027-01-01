@@ -1928,7 +1928,7 @@ fn a_retired_versions_rollback_rules_are_its_files() {
         .collect();
     assert_eq!(
         format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&all)),
-        "bf64f119b10ac50b03f69e6268b75d48426ba431589b99cc9b5602e0e23d8203",
+        "f24d8fe798a010966df4c16b1ad1b7ba5aae5b2bb44b60352f7a8d60a1bca44a",
         "a version was retired (add its rules to what is frozen), or an archived file's rules changed: {all}"
     );
     assert!(crate::pack::retired_rollback("route.v26").is_none());

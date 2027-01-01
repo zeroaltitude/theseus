@@ -276,6 +276,9 @@ async fn a_fork_is_with_who_made_it() {
         principal: "self".into(),
         ..Default::default()
     };
+    // A session of Theseus's own from before build 326, whose runs were ended long ago.
+    let ended = crate::task_graph::own_list::runs_ended(&r.core);
+    ended.await.unwrap();
     let opened = r
         .core
         .open_session_as(SessionOpenParams::default(), selfs, None);
@@ -805,8 +808,6 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_x", TaskState::Accepted, "operator").stands(Shelf::Open),
         "yours"
     );
-    let mut filed = at("tsk_loops", TaskState::Proposed, "self");
-    filed.origin.session = "self:backlog".into();
     let run = |id: &str, project: &str| TaskRecord {
         session: Some(format!("ses_{id}")),
         parent: Some(project.into()),
@@ -816,7 +817,6 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         at("tsk_failed", TaskState::Failed, "operator"),
         at("tsk_asks", TaskState::WaitingHuman, "operator"),
         at("tsk_offered", TaskState::Proposed, "operator"),
-        filed,
         // Written in a conversation that carries the loop's principal: the loop's own, or a fork the owner made of one.
         at("tsk_fork", TaskState::Accepted, "self"),
         at("tsk_fork_failed", TaskState::Failed, "self"),
@@ -828,9 +828,7 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         quay,
         run("tsk_run", "tsk_coast"),
     ];
-    let stages = all
-        .iter()
-        .filter(|t| t.id != "tsk_loops" && t.kind == TaskKind::Item);
+    let stages = all.iter().filter(|t| t.kind == TaskKind::Item);
     let stages = stages.map(|t| (t.id.clone(), stands(t))).collect();
     let shelves = |agents: bool, of_run: Option<Shelf>| {
         let r = crate::shelves::Records {
@@ -849,10 +847,9 @@ fn a_record_that_waits_for_him_is_never_put_away_and_a_project_follows_its_runs(
         for id in ["tsk_quay", "tsk_offered_project"] {
             assert_eq!(on.get(id), Some(&Shelf::Quiet), "{id}, agents {agents}");
         }
-        assert_eq!(on.get("tsk_loops"), Some(&Shelf::Agents));
         let his = |s| if agents { Shelf::Agents } else { s };
         assert_eq!(on.get("tsk_fork"), Some(&his(Shelf::Open)));
-        assert_eq!(on.get("tsk_fork_failed"), Some(&his(Shelf::NeedsYou)));
+        assert_eq!(on.get("tsk_fork_failed"), Some(&Shelf::NeedsYou));
         assert_eq!(on.get("tsk_taken"), Some(&Shelf::Open), "agents {agents}");
         assert_eq!(on.get("tsk_run"), None, "its run is listed");
     }

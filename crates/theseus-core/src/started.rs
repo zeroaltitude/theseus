@@ -197,7 +197,7 @@ fn is_connection(principal: &str) -> bool {
 }
 
 /// Whether the session is a fork: its execution's principal is its source's, and says nothing of who made it.
-fn is_fork(store: &Store, session: &str) -> bool {
+pub(crate) fn is_fork(store: &Store, session: &str) -> bool {
     let rec = store.get_session::<SessionRecord>(session);
     matches!(rec, Ok(Some(r)) if r.forked_from.is_some())
 }

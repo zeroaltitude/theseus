@@ -25,7 +25,7 @@ pub const BOUND: Duration = Duration::from_secs(60);
 struct Timing {
     /// How often it looks.
     look: Duration,
-    /// When it asks the own runs to end though tasks are still alive.
+    /// When it asks the daemon's own runs to end though tasks are still alive.
     ask_anyway: Duration,
     /// When it first says what the stop waits for.
     first_say: Duration,
@@ -236,7 +236,7 @@ mod tests {
         let w = Watch::start(
             FAST,
             || 0,
-            || vec![run("self-build", 4242)],
+            || vec![run("landing", 4242)],
             || {},
             move |waited, what| s.lock().unwrap().push((waited, what)),
         );
@@ -246,7 +246,7 @@ mod tests {
         w.done();
         let said = said.lock().unwrap().clone();
         assert!(said.len() >= 2, "{said:?}");
-        assert_eq!(said[0].1, "the self-build run (job 4242)");
+        assert_eq!(said[0].1, "the landing run (job 4242)");
         assert!(said[0].0 >= FAST.first_say, "{said:?}");
         assert!(said[1].0 >= FAST.first_say + FAST.say_every, "{said:?}");
         assert!(said.len() <= 4, "said too often: {said:?}");
@@ -257,8 +257,8 @@ mod tests {
     fn a_wait_with_no_run_names_the_pool() {
         assert_eq!(waiting_for(&[]), "work on the runtime's blocking threads");
         assert_eq!(
-            waiting_for(&[run("self-build", 7), run("watch", 9)]),
-            "the self-build run (job 7), the watch run (job 9)"
+            waiting_for(&[run("landing", 7), run("watch", 9)]),
+            "the landing run (job 7), the watch run (job 9)"
         );
     }
 }

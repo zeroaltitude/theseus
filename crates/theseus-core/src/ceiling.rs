@@ -62,10 +62,8 @@ impl Ceiling {
         })
     }
 
-    /// Whether this ceiling offers the tool `name`: its family, or its MCP
-    /// server, is listed, or nothing is. A ceiling made in code may also
-    /// list a tool by its whole name; a bindings file cannot
-    /// (`check_entry`).
+    /// Whether this ceiling offers the tool `name`: its family, its MCP
+    /// server or its own name is listed, or nothing is.
     pub fn offers(&self, name: &str) -> bool {
         let Some(tools) = &self.tools else {
             return true;

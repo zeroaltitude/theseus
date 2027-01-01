@@ -1,10 +1,10 @@
 //! The changes that reached main through the daemon, from the landings' book and rows. What a branch here already shows is not shown twice.
 
-use theseus_protocol::work::changes::{ChangeRow, ChangeStage as Stage};
+use theseus_protocol::work::changes::ChangeRow;
 
 use super::repo::{self, Known};
 use super::scan::{Landed, Seen};
-use super::stage::{self, Held, Landing, Placed};
+use super::stage::{self, Held, Landing};
 use super::{row, Read};
 use crate::landing::book::{self, Step};
 use crate::landing::Place;
@@ -26,7 +26,7 @@ impl Book {
     pub fn read(store: &Store) -> Self {
         let entry = |l: book::Landing| {
             let landing = match l.step {
-                Step::Waits => Landing::Pushing,
+                Step::Waits => Landing::Pushing(l.waits),
                 Step::Stopped(why) => Landing::Stopped(why),
                 _ => return None,
             };
@@ -90,10 +90,13 @@ impl Read<'_> {
                             && !x.stage.is_over()
                 })
             };
-            if e.landing != Landing::Pushing || rows.iter().any(shown) {
+            let Landing::Pushing(why) = &e.landing else {
+                continue;
+            };
+            if rows.iter().any(shown) {
                 continue;
             }
-            let p = Placed::at(Stage::Merging, None);
+            let p = stage::merging(why.as_deref());
             rows.push(ChangeRow {
                 session_id: e.session.clone(),
                 commit: Some(e.commit.clone()),

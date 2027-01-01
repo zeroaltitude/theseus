@@ -226,12 +226,11 @@ The phases run in this order, and the first failure stops the gate:
   - One test at a time, never a blanket retry.
   - No retry is hidden: the gate prints and logs every test that passed only on a retry.
   - A flaky test that is not on the list fails the gate.
-- **The flake hunt: no test may fail by chance.** `scripts/flake-hunt.sh N [--load] [--threads T] [--view]` runs the
+- **The flake hunt: no test may fail by chance.** `scripts/flake-hunt.sh N [--load] [--threads T]` runs the
   gate's own suite command N whole times and counts, per test, the runs it failed in. Run it on a build host, never on
   the owner's machine: a run is minutes of every core. Before a release, ten of each:
-  `scripts/flake-hunt.sh 10 --load` (twice the cores in CPU burners beside the suite),
-  `scripts/flake-hunt.sh 10 --threads 96` (the suite crowding itself) and
-  `scripts/flake-hunt.sh 10 --view` (inside a sandbox's view).
+  `scripts/flake-hunt.sh 10 --load` (twice the cores in CPU burners beside the suite) and
+  `scripts/flake-hunt.sh 10 --threads 96` (the suite crowding itself).
   - Every failed test is printed with its own output and kept under `target/flake-hunt/`, with a table at the end. A
     test that fails once in ten runs is a finding: fix its cause (a real clock, a shared port or path, an order
     dependence); never add a retry for it.

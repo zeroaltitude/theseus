@@ -27,7 +27,7 @@ static RUNNING: Mutex<Vec<Run>> = Mutex::new(Vec::new());
 /// One run going now: what it is, and its init's pid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Run {
-    /// Its kind, as its caller names it (`self-build`, `watch`, `replay`).
+    /// Its kind, as its caller names it (`landing`, `watch`, `replay`).
     pub kind: String,
     /// Its init's pid, in the daemon's pid namespace.
     pub pid: u32,
@@ -126,14 +126,14 @@ mod tests {
     /// A run is listed while held, by its kind and its init, and gone once its guard drops.
     #[test]
     fn a_run_is_listed_while_it_is_held() {
-        let a = hold("self-build", 4242);
+        let a = hold("landing", 4242);
         assert!(running().contains(&Run {
-            kind: "self-build".into(),
+            kind: "landing".into(),
             pid: 4242
         }));
         assert_eq!(
             running().last().map(Run::words).as_deref(),
-            Some("the self-build run (job 4242)")
+            Some("the landing run (job 4242)")
         );
         drop(a);
         assert!(!running().iter().any(|r| r.pid == 4242));

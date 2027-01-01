@@ -27,8 +27,6 @@ pub enum Rule {
     A4,
     /// Jev's day budget.
     D1,
-    /// Minting a tool.
-    D4,
     /// Sealing an item: the sealed sets are gone (issue 124), the row stays in
     /// the spending table (`EXEMPT`).
     D5,
@@ -108,13 +106,6 @@ pub const RULES: &[Spec] = &[
         "Theseus stopped its small judgments for today",
         TOMORROW,
         "[judge] limit_usd_per_day",
-    ),
-    s(
-        Rule::D4,
-        "D4",
-        "Theseus stopped making a tool: {}",
-        "What one new tool may cost is used up. Nothing waits for you.",
-        "[self.mint] usd",
     ),
     s(
         Rule::D5,
@@ -246,7 +237,6 @@ impl Rule {
         matches!(
             self,
             Rule::D1
-                | Rule::D4
                 | Rule::D5
                 | Rule::D6
                 | Rule::D7
@@ -787,7 +777,7 @@ mod tests {
     fn every_rule_is_routed() {
         assert_eq!(
             RULES.len(),
-            19,
+            16,
             "the table has every id of the spending table"
         );
         let mut seen = BTreeSet::new();
@@ -967,14 +957,14 @@ mod tests {
             "{t}"
         );
         let used = text(&Notice {
-            rule: Rule::D4,
+            rule: Rule::D18,
             limit_usd: 1.0,
             spent_usd: 1.0,
             name: "tide-check",
             ..Notice::default()
         });
         assert!(
-            used.contains("$1.00 of $1.00 is spent.\nWhat one new tool may cost is used up."),
+            used.contains("$1.00 of $1.00 is spent.\nThe others are not affected."),
             "{used}"
         );
     }

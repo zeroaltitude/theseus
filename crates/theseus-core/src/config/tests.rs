@@ -203,7 +203,7 @@ fn example_template_uncommented_still_parses() {
     // code.read and code.replace, lsp.implementations and lsp.calls (issue 136); and the five Rex
     // tools (issue 138: the acts' lines are the owner's own, approve or notify); and task.message and task.panel
     // (issue 148).
-    assert_eq!(cfg.policy.tools.len(), 94);
+    assert_eq!(cfg.policy.tools.len(), 93);
     assert_eq!(cfg.policy.tools["rex.type"], Posture::Approve);
     assert_eq!(cfg.policy.tools["rex.read"], Posture::Notify);
     assert_eq!(cfg.policy.tools["proc.sudo"], Posture::Notify);

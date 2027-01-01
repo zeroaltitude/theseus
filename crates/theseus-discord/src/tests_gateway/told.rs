@@ -183,6 +183,8 @@ async fn noticed_rig(notify: bool) -> Rig {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_told_note_stays_in_the_dm_whether_or_not_a_notices_place_is_bound() {
     for notify in [true, false] {
+        // Each round has an act of its own to take back.
+        theseus_core::rpc::told::PROBED.lock().unwrap().clear();
         let r = noticed_rig(notify).await;
         let post = told_of(&r);
         let custom = format!("told:undo:{post}");

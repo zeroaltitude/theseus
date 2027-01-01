@@ -4,6 +4,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use theseus_store::{kinds, NewRecord};
 
+use super::gate::Green;
 use crate::store::Store;
 
 const KEY: &str = "landing.book";
@@ -29,6 +30,14 @@ pub struct Landing {
     pub step: Step,
     /// The merge that main is about to be moved to, or was: written before the push.
     pub merge: Option<String>,
+    /// When main took it.
+    pub merged_ms: u64,
+    /// What main's gate said of that merge.
+    pub green: Option<Green>,
+    /// Why it stands still, where it does.
+    pub waits: Option<String>,
+    /// Since when it cannot even be looked at.
+    pub failing_ms: Option<u64>,
     /// The guarded files it changes: the owner hears them with its end.
     pub guarded: Vec<String>,
     /// The commit whose every line Jev found fit to be public, or that the owner said yes to in spite of a finding.
@@ -63,26 +72,49 @@ pub fn read(store: &Store) -> Result<Vec<Landing>> {
     Ok(store.get_meta(KEY)?.unwrap_or_default())
 }
 
-/// Change the book as it stands now.
-pub fn update(store: &Store, change: impl FnOnce(&mut Vec<Landing>)) -> Result<()> {
+/// Change the book as it stands now, in one frame with the records that `change` gives.
+fn write(
+    store: &Store,
+    change: impl FnOnce(&mut Vec<Landing>) -> Result<Vec<NewRecord>>,
+) -> Result<()> {
     let _one = (WRITES.lock()).unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut all = read(store)?;
-    change(&mut all);
+    let mut records = change(&mut all)?;
     let mut drop = (all.iter().filter(|l| !l.goes_on()).count()).saturating_sub(KEPT);
     all.retain(|l| {
         let goes = drop > 0 && !l.goes_on();
         drop -= usize::from(goes);
         !goes
     });
-    store.append(&[NewRecord::json(kinds::META, Some(KEY), &all)?])?;
+    records.push(NewRecord::json(kinds::META, Some(KEY), &all)?);
+    store.append(&records)?;
     Ok(())
+}
+
+/// Put `l` into the book.
+pub fn add(store: &Store, l: Landing) -> Result<()> {
+    write(store, |all| {
+        all.push(l);
+        Ok(vec![])
+    })
 }
 
 /// Change what the book has of the landing that `call` asked for.
 pub fn of(store: &Store, call: &str, change: impl FnOnce(&mut Landing)) -> Result<()> {
-    update(store, |all| {
-        if let Some(l) = all.iter_mut().find(|l| l.call == call) {
-            change(l);
-        }
+    with(store, call, |l| {
+        change(l);
+        Ok(vec![])
+    })
+}
+
+/// The same, in one frame with the records that `change` gives.
+pub fn with(
+    store: &Store,
+    call: &str,
+    change: impl FnOnce(&mut Landing) -> Result<Vec<NewRecord>>,
+) -> Result<()> {
+    write(store, |all| match all.iter_mut().find(|l| l.call == call) {
+        Some(l) => change(l),
+        None => Ok(vec![]),
     })
 }

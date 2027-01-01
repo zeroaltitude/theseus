@@ -107,10 +107,10 @@ mod tests {
         };
         // Somebody lands by hand.
         assert_eq!(
-            left("tabitha: train 7\nstarted: now\n").unwrap_err(),
-            "tabitha: train 7"
+            left("builder: train 7\nstarted: now\n").unwrap_err(),
+            "builder: train 7"
         );
-        assert!(left("tabitha: train 7\ndone: joined\n").is_ok());
+        assert!(left("builder: train 7\ndone: joined\n").is_ok());
         // A Theseus that is gone, and this one from before a restart in place.
         assert!(left("theseusd lands oars\npid: 4194399\n").is_ok());
         assert!(left(&format!(

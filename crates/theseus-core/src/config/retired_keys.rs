@@ -248,7 +248,27 @@ pub fn strip(doc: &mut toml::Table) -> Vec<Ignored> {
             }
         }
     }
+    unlist(doc, &mut out);
     out
+}
+
+/// Take the names of tools that are gone out of each profile's own list of tools too, where one that is no tool is an error.
+fn unlist(doc: &mut toml::Table, out: &mut Vec<Ignored>) {
+    let Some(profiles) = table_at(doc, "profiles") else {
+        return;
+    };
+    for (name, p) in profiles.iter_mut() {
+        let Some(tools) = p.get_mut("tools").and_then(toml::Value::as_array_mut) else {
+            continue;
+        };
+        for k in RETIRED.iter().filter(|k| k.section == "policy.tools") {
+            let all = tools.len();
+            tools.retain(|t| t.as_str() != Some(k.key));
+            if tools.len() < all {
+                out.push(ignored(&format!("profiles.{name}.tools"), k.key, k.why));
+            }
+        }
+    }
 }
 
 /// The table at the dotted `path` of `doc` (`policy.tools`), when each step is one; `doc` itself for an empty

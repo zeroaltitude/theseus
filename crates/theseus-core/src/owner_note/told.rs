@@ -296,7 +296,7 @@ mod tests {
     async fn a_note_with_a_cut_undo_refuses_to_decode() {
         let dir = tempfile::tempdir().unwrap();
         let core = crate::tests_small_core::core_in(dir.path());
-        for gone in ["wake.cancel", "routine.delete", "self.drop"] {
+        for gone in ["wake.cancel", "routine.delete"] {
             let (a, frame) = core
                 .outbox
                 .stage_to_operator(
@@ -308,7 +308,7 @@ mod tests {
             core.store.append(&frame).unwrap();
             core.outbox.posted(&a);
             let e = of(&core.kernel, &a.correlation_id).unwrap_err();
-            assert!(e.to_string().contains(gone), "{e}");
+            assert!(e.to_string().contains("so is its Undo"), "{gone}: {e}");
         }
     }
 

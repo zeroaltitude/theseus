@@ -12,7 +12,6 @@
 //! FAST: one map lookup for a whole id, one scan of the open questions for
 //! an end; nothing on the turn's path.
 
-use serde_json::json;
 use theseus_kernel::{Action, BUDGET_TOOL};
 use theseus_protocol::answer::{approves, reminder_options, WorkAnswerParams, WorkAnswerResult};
 use theseus_protocol::work::{answer_options, AnswerOption, QuestionKind, WorkKind, WorkRef};
@@ -20,7 +19,7 @@ use theseus_protocol::{error_code, wakes, ConfirmRequest, WakeNameParams, WakeSn
 
 use super::server::{Conn, RpcFailure};
 use super::Core;
-use crate::approval::{Answerer, Refusal};
+use crate::approval::Answerer;
 
 /// The fewest characters of an id that name a question.
 const SHORTEST: usize = 4;
@@ -182,10 +181,7 @@ impl Core {
                     || c.tool == crate::config_change::ACK);
             c.may_answer = Some(may && !agent_barred);
         }
-        let cards = (confirms.iter().filter(|c| c.may_answer == Some(true)))
-            .filter_map(|c| Some((c.correlation_id.clone(), self.card_link(&c.correlation_id)?)))
-            .collect();
-        Ok(theseus_protocol::ConfirmListResult { confirms, cards })
+        Ok(theseus_protocol::ConfirmListResult { confirms })
     }
 
     /// The kind of question an action is.
@@ -381,14 +377,7 @@ impl Core {
                     ..Default::default()
                 },
             )
-            .map_err(|e| match e.downcast::<Refusal>() {
-                Ok(r) => RpcFailure {
-                    code: error_code::REFUSED,
-                    message: r.to_string(),
-                    data: json!({"who": r.who, "via": r.via, "why": r.why}),
-                },
-                Err(e) => RpcFailure::invalid(e),
-            })?;
+            .map_err(super::confirms::answer_failure)?;
         let resumes = done
             .resumes
             .then(|| self.work_ref_of(&done.execution_id, &done.session_id));
@@ -447,14 +436,7 @@ impl Core {
         };
         let done = self
             .confirm_granting(&a.correlation_id, p.note.as_deref(), who, &answer)
-            .map_err(|e| match e.downcast::<Refusal>() {
-                Ok(r) => RpcFailure {
-                    code: error_code::REFUSED,
-                    message: r.to_string(),
-                    data: json!({"who": r.who, "via": r.via, "why": r.why}),
-                },
-                Err(e) => RpcFailure::invalid(e),
-            })?;
+            .map_err(super::confirms::answer_failure)?;
         let resumes = done
             .resumes
             .then(|| self.work_ref_of(&done.execution_id, &done.session_id));
@@ -526,14 +508,7 @@ impl Core {
                     on_card: false,
                 },
             )
-            .map_err(|e| match e.downcast::<Refusal>() {
-                Ok(r) => RpcFailure {
-                    code: error_code::REFUSED,
-                    message: r.to_string(),
-                    data: json!({"who": r.who, "via": r.via, "why": r.why}),
-                },
-                Err(e) => RpcFailure::invalid(e),
-            })?;
+            .map_err(super::confirms::answer_failure)?;
         let resumes = done
             .resumes
             .then(|| self.work_ref_of(&done.execution_id, &done.session_id));

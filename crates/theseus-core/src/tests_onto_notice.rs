@@ -7,7 +7,6 @@ use theseus_judge::fake::FakeJev;
 
 use crate::judge::onto::words::{self, Asked};
 use crate::owner_note::is_headed;
-use crate::tests_judge::kinds;
 use crate::tests_onto::{bound, cards, rig, said};
 
 const WORDS_NEVER_SAID: [&str; 6] = ["Jev", "tagged", "filed", "categor", "resource", "kind:"];
@@ -140,37 +139,6 @@ async fn the_card_of_a_mint_names_the_conversation_by_its_title() {
     );
     assert!(text.contains("\nLantern Ledger\n"), "{text}");
     plain(text);
-}
-
-/// A message Theseus writes to itself (an instruction to a
-/// task of its own) is never filed: the same message, from a person, is.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_message_theseus_wrote_to_itself_is_never_filed() {
-    let jev = FakeJev::start().unwrap();
-    jev.script_onto("topic", "new", 0.9);
-    jev.script_onto("topic_name", "n1", 0.9);
-    let r = rig(jev);
-    let own = bound(&r.core);
-    crate::tests_route::turn_by(
-        &r.core,
-        Some(&own),
-        "let's plan the Lantern Ledger migration",
-        "self:backlog",
-    )
-    .await;
-    let judge = r.core.runner.judge.clone();
-    tokio::task::spawn_blocking(move || judge.flush_sink())
-        .await
-        .unwrap();
-    let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
-    assert!(o.member_list(&own, "topic").is_none(), "nothing was filed");
-    assert!(cards(&r.core).is_empty(), "nothing was said");
-    assert!(kinds(&r.core.store, "onto.filed").is_empty());
-
-    let person = bound(&r.core);
-    said(&r, &person, "let's plan the Lantern Ledger migration").await;
-    let o = r.core.runner.ontology.snapshot(&r.core.store).unwrap();
-    assert!(o.member_list(&person, "topic").is_some(), "a person's is");
 }
 
 /// The title's last space within the cut is inside a known value: the

@@ -804,7 +804,7 @@ async fn an_older_card_cannot_approve_a_replaced_manifest() {
         .unwrap();
     let result = r
         .core
-        .answer_extension(&action, super::answer::Answer::Ack, "test", "cli", None);
+        .answer_extension(&action, super::answer::Answer::Ack, "test", "cli");
     assert!(
         result.is_err(),
         "an older card cannot approve a different proposal"
@@ -839,7 +839,7 @@ async fn replaced_cards_can_close_without_changing_the_current_proposal() {
             super::answer::Answer::Decline(None)
         };
         r.core
-            .answer_extension(&action, answer, "test", "cli", None)
+            .answer_extension(&action, answer, "test", "cli")
             .expect("old question can close");
         assert_eq!(
             r.core
@@ -861,7 +861,7 @@ async fn replaced_cards_can_close_without_changing_the_current_proposal() {
             .unwrap()
             .unwrap();
         r.core
-            .answer_extension(&action, super::answer::Answer::Ack, "test", "cli", None)
+            .answer_extension(&action, super::answer::Answer::Ack, "test", "cli")
             .unwrap();
         assert_eq!(r.manifests()[0].state, "acked");
     }
@@ -887,7 +887,7 @@ async fn a_missing_manifest_allows_decline_and_expiry_but_not_approval() {
             .unwrap();
         assert!(r
             .core
-            .answer_extension(&action, super::answer::Answer::Ack, "test", "cli", None)
+            .answer_extension(&action, super::answer::Answer::Ack, "test", "cli")
             .is_err());
         let answer = if expired {
             super::answer::Answer::Expired("expired")
@@ -895,7 +895,7 @@ async fn a_missing_manifest_allows_decline_and_expiry_but_not_approval() {
             super::answer::Answer::Decline(None)
         };
         r.core
-            .answer_extension(&action, answer, "test", "cli", None)
+            .answer_extension(&action, answer, "test", "cli")
             .unwrap();
         assert_eq!(
             r.core

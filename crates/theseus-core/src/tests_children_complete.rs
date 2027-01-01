@@ -115,6 +115,12 @@ const BARE: &[(&str, &str)] = &[
         "test-only: runs the test binary to see a long panic message cut in \
          its crash file",
     ),
+    ("theseus-core/src/landing/tests.rs", "test-only"),
+    ("theseus-core/src/landing/install/tests.rs", "test-only"),
+    (
+        "theseus-core/src/landing/install/tests_dropin.rs",
+        "test-only: runs bash, and on a box with a user manager systemd-run, to read what systemd was given",
+    ),
     (
         "theseus-core/src/blobs.rs",
         "test-only: a writer killed mid-batch",

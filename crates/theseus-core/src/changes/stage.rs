@@ -59,7 +59,8 @@ pub struct Bundle {
 /// How far its landing came, by the landing's own book.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Landing {
-    Pushing,
+    /// On its way to main, and why it stands still, where it does.
+    Pushing(Option<String>),
     Stopped(String),
 }
 
@@ -135,6 +136,15 @@ pub fn landed(live: &Held, installing: Option<Option<u64>>, main: &Held) -> Opti
     })
 }
 
+/// On its way to main.
+pub fn merging(why: Option<&str>) -> Placed {
+    let p = Placed::at(Stage::Merging, None);
+    match why {
+        Some(why) => p.note(format!("It waits: {why}.")),
+        None => p,
+    }
+}
+
 /// In a bundle: what runs on the bundle is what happens to the change.
 fn bundled(b: &Bundle) -> Placed {
     let with = match b.others {
@@ -181,8 +191,8 @@ fn waiting(w: &Worker) -> Option<(Waits, String)> {
 pub fn place(f: &Found) -> Option<Placed> {
     let committed = f.commits.last().copied();
     if committed.is_some() {
-        if f.landing == Some(Landing::Pushing) && !matches!(f.live, Held::Yes(_)) {
-            return Some(Placed::at(Stage::Merging, None));
+        if let (Some(Landing::Pushing(why)), false) = (&f.landing, matches!(f.live, Held::Yes(_))) {
+            return Some(merging(why.as_deref()));
         }
         if let Some(p) = landed(&f.live, f.installing, &f.main) {
             return Some(p);

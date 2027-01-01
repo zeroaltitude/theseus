@@ -485,3 +485,19 @@ fn a_settings_file_that_names_the_injection_mode_still_loads() {
         assert!(said[0].contains("nothing is refused"), "{}", said[0]);
     }
 }
+
+/// A profile's own list that names a tool that is gone loads too: the name is taken out, and said.
+#[test]
+fn a_profiles_list_of_tools_loses_the_name_of_a_tool_that_is_gone() {
+    let text = "[profiles.quick]\nprovider = \"anthropic\"\nmodel = \"claude-haiku-5-5\"\n\
+                tools = [\"fs.read\", \"self.evidence\"]\n";
+    let (cfg, warnings) = parse(text).unwrap();
+    let tools = cfg.profiles["quick"].tools.clone().unwrap();
+    assert_eq!(tools, ["fs.read"]);
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.starts_with("profiles.quick.tools.self.evidence is retired")),
+        "{warnings:?}"
+    );
+}

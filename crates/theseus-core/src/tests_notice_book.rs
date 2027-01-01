@@ -158,7 +158,7 @@ fn every_notice_says_first_what_happened_in_plain_words() {
         .map(|(n, t)| (n.to_string(), t))
         .collect();
     book.extend(rules());
-    assert!(book.len() > 65, "{}", book.len());
+    assert!(book.len() > 45, "{}", book.len());
     let mut bad = Vec::new();
     for (name, text) in &book {
         let head: String = text.lines().take(2).collect::<Vec<_>>().join("\n");

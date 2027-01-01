@@ -82,7 +82,7 @@ fn a_name_that_is_no_setting_says_so() {
     assert!(said.contains("it was retired: no security"), "{said}");
     let said = read(FILE, &["landing.repo"]);
     assert!(
-        said.contains("not set, and it has no default value") && !said.contains("no such setting"),
+        said.contains("landing.repo: not set") && !said.contains("no such setting"),
         "{said}"
     );
 }

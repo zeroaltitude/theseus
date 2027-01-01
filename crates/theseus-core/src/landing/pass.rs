@@ -8,7 +8,7 @@ use serde_json::json;
 use theseus_kernel::{wake_id, ExecState};
 
 use super::book::{self, Landing, Step};
-use super::gate::{self, Green, Judged};
+use super::gate::{self, Judged};
 use super::install::Stage;
 use super::public::Found;
 use super::{blocking, git, lock, remote_of, short, signers, Place, LAND};
@@ -20,6 +20,8 @@ use crate::rpc::Core;
 const EVERY: Duration = Duration::from_secs(60);
 /// How long an install may take from its restart to a word of it: twice what the restart's own script waits before it goes back.
 const UNHEARD: Duration = Duration::from_secs(15 * 60);
+/// How long a landing may fail to be looked at before whoever called hears it.
+const GIVES_UP: Duration = Duration::from_secs(3600);
 /// How often main may move under one landing before it gives way to the next pass.
 const TRIES: u32 = 3;
 
@@ -46,8 +48,19 @@ enum Try {
     /// Main moved: once more.
     Moved,
     /// Something it waits for: the next pass tries again.
-    Later,
+    Later(String),
     Stopped(String),
+}
+
+/// What main has of a landing.
+enum There {
+    /// The merge that was made for it.
+    Ours(String),
+    /// Its commit, by another way: main as it is.
+    Theirs(String),
+    No,
+    /// The clone does not know its commit.
+    Gone,
 }
 
 impl Core {
@@ -56,42 +69,78 @@ impl Core {
         let core = Arc::downgrade(self);
         tokio::spawn(async move {
             while let Some(c) = core.upgrade() {
-                let Ok(_one) = c.landing.one.try_lock() else {
+                let Ok(one) = c.landing.one.try_lock() else {
                     return;
                 };
-                match c.landing_pass().await {
-                    Ok(0) => return,
+                let left = c.landing_pass().await;
+                drop(one);
+                match left {
+                    // One that was called for just now found this pass still at work.
+                    Ok(0) if c.landings_left().is_ok_and(|all| all.is_empty()) => return,
+                    Ok(0) => continue,
                     Ok(_) => {}
                     Err(e) => {
-                        tracing::warn!(error = %format!("{e:#}"), "a landing did not go on; tried again")
+                        tracing::warn!(error = %format!("{e:#}"), "the landings did not go on; tried again")
                     }
                 }
-                drop(_one);
                 drop(c);
                 tokio::time::sleep(EVERY).await;
             }
         });
     }
 
+    /// Every landing that is not over, by when it was called for.
+    fn landings_left(&self) -> Result<Vec<Landing>> {
+        let mut all = book::read(&self.store)?;
+        all.retain(Landing::goes_on);
+        Ok(all)
+    }
+
     /// Every landing as far as it goes now. How many are left.
     pub(crate) async fn landing_pass(self: &Arc<Self>) -> Result<usize> {
-        let open = |c: &Self| -> Result<Vec<Landing>> {
-            let mut all = book::read(&c.store)?;
-            all.retain(Landing::goes_on);
-            Ok(all)
-        };
-        for l in open(self)?.iter().filter(|l| l.step == Step::Waits) {
-            self.landing_merges(l).await?;
+        let all = self.landings_left()?;
+        for l in all.iter().filter(|l| l.step == Step::Waits) {
+            // One that cannot be looked at holds no other back.
+            if let Err(e) = self.landing_merges(l).await {
+                self.landing_fails(l, &format!("{e:#}"))?;
+            }
         }
-        // Then one install for all that main has of them.
-        let merged: Vec<Landing> = open(self)?
-            .into_iter()
-            .filter(|l| l.step == Step::Merged)
-            .collect();
+        // Then one install for all that main has of them. The newest holds the others, since each was merged onto main.
+        let mut merged = self.landings_left()?;
+        merged.retain(|l| l.step == Step::Merged);
+        merged.sort_by_key(|l| l.merged_ms);
         if !merged.is_empty() {
-            self.landings_go_live(&merged).await?;
+            let running = crate::build().commit;
+            self.landings_go_live(&merged, running.as_deref()).await?;
         }
-        Ok(open(self)?.len())
+        Ok(self.landings_left()?.len())
+    }
+
+    /// `l` could not be looked at: tried again for an hour, and then over. One that may be on main already is tried until it is known.
+    fn landing_fails(&self, l: &Landing, why: &str) -> Result<()> {
+        let now = self.kernel.now_ms();
+        let Some(since) = l.failing_ms else {
+            tracing::warn!(title = %l.title, why, "a landing cannot go on; tried again");
+            return book::of(&self.store, &l.call, |l| {
+                (l.failing_ms, l.waits) = (Some(now), Some(why.into()));
+            });
+        };
+        match l.merge.is_none() && now.saturating_sub(since) > GIVES_UP.as_millis() as u64 {
+            true => {
+                let why = format!("it could not go on for an hour: {why}");
+                self.landing_ends(l, Step::Stopped(why))
+            }
+            false => self.landing_waits(l, why),
+        }
+    }
+
+    /// Keep why `l` stands still, for whoever asks.
+    fn landing_waits(&self, l: &Landing, why: &str) -> Result<()> {
+        if l.waits.as_deref() == Some(why) {
+            return Ok(());
+        }
+        tracing::info!(title = %l.title, why, "a landing waits");
+        book::of(&self.store, &l.call, |l| l.waits = Some(why.into()))
     }
 
     /// Merge `l` into main, or say why not.
@@ -102,28 +151,48 @@ impl Core {
             git::fetch(&at, &r)?;
             let main = git::main_of(&at, &r)?;
             // A stop came after the push, or its answer was lost.
-            let by_us = of
-                .merge
-                .as_ref()
-                .map_or(Ok(false), |m| git::holds(&at, &main, m))?;
-            Ok(match by_us || git::holds(&at, &main, &of.commit)? {
-                true => Some(of.merge.filter(|_| by_us).unwrap_or(main)),
-                false => None,
+            if let Some(m) = of.merge.filter(|m| git::has(&at, m)) {
+                if git::holds(&at, &main, &m)? {
+                    return Ok(There::Ours(m));
+                }
+            }
+            Ok(match git::has(&at, &of.commit) {
+                false => There::Gone,
+                true if git::holds(&at, &main, &of.commit)? => There::Theirs(main),
+                true => There::No,
             })
         });
-        if let Some(merge) = there.await? {
-            return book::of(&self.store, &l.call, |l| {
-                (l.step, l.merge) = (Step::Merged, Some(merge))
-            });
+        match there.await {
+            Ok(There::Ours(merge)) => return self.landing_merged(l, &merge),
+            Ok(There::Theirs(main)) => {
+                return book::of(&self.store, &l.call, |l| {
+                    (l.step, l.merge) = (Step::Merged, Some(main));
+                    (l.merged_ms, l.waits) = (self.kernel.now_ms(), None);
+                })
+            }
+            Ok(There::Gone) => {
+                let why = "the clone that lands does not have its commit any more";
+                return self.landing_ends(l, Step::Stopped(why.into()));
+            }
+            Ok(There::No) if l.failing_ms.is_some() => {
+                book::of(&self.store, &l.call, |l| l.failing_ms = None)?;
+            }
+            Ok(There::No) => {}
+            // What was never pushed can be called off, whatever is wrong.
+            Err(_) if l.merge.is_none() && self.landing_called_off(l)? => {}
+            Err(e) => return Err(e),
         }
         if self.landing_called_off(l)? {
             return self.landing_ends(l, Step::Stopped("it was called off".into()));
         }
         if self.kernel.held_since().is_some() {
-            return Ok(());
+            return self.landing_waits(l, "all work is paused");
         }
-        let Ok(_held) = lock::take(&lock::dir(&self.cfg), &l.title)? else {
-            return Ok(());
+        let _held = match lock::take(&lock::dir(&self.cfg), &l.title)? {
+            Ok(held) => held,
+            Err(who) => {
+                return self.landing_waits(l, &format!("the lock on main is held by \"{who}\""))
+            }
         };
         for _ in 0..TRIES {
             // What an earlier try made of it is what this one begins with.
@@ -133,20 +202,20 @@ impl Core {
             let Some(now) = now else { return Ok(()) };
             let done = self.landing_tries(&now, &p, &remote).await;
             let at = p.clone();
-            blocking(move || git::close(&at)).await?;
+            if let Err(e) = blocking(move || git::close(&at)).await {
+                tracing::warn!(error = %format!("{e:#}"), "a landing's tree was not taken away; the next one does it");
+            }
             // What went wrong is the caller's to hear: a pass that tried it again by itself would run a gate for an hour each time.
             match done.unwrap_or_else(|e| Try::Stopped(format!("{e:#}"))) {
                 Try::Moved => {}
-                Try::Later => return Ok(()),
+                Try::Later(why) => return self.landing_waits(&now, &why),
                 Try::Stopped(why) => return self.landing_ends(&now, Step::Stopped(why)),
-                Try::Merged(merge) => {
-                    return book::of(&self.store, &l.call, |l| {
-                        (l.step, l.merge) = (Step::Merged, Some(merge))
-                    });
-                }
+                Try::Merged(merge) => return self.landing_merged(l, &merge),
             }
         }
-        Ok(())
+        book::of(&self.store, &l.call, |l| {
+            l.waits = Some("main moved each time it was ready".into());
+        })
     }
 
     /// One try under the lock: main of now, the merge, what may be public, the gate, the signature, the push.
@@ -165,22 +234,29 @@ impl Core {
             Ok(m) => m,
             Err(why) => return Ok(Try::Stopped(why)),
         };
-        book::of(&self.store, &l.call, |l| {
+        let now = Landing {
             // Main merged into it clears nothing away: what he or Jev let go was the commit's own.
-            l.cleared = l.cleared.take().map(|_| m.commit.clone());
-            l.commit.clone_from(&m.commit);
-            l.guarded.clone_from(&m.guarded);
-        })?;
-        if l.cleared.as_ref() != Some(&l.commit) {
-            match self.landing_public(p, &m.main, &m.commit, &l.title).await? {
-                Found::Nothing => {
-                    book::of(&self.store, &l.call, |l| l.cleared = Some(m.commit.clone()))?
-                }
-                Found::Ask(why) => return Ok(Try::Stopped(why)),
-                Found::Later(why) => {
-                    tracing::info!(title = %l.title, why, "a landing waits for Jev");
-                    return Ok(Try::Later);
-                }
+            cleared: l.cleared.as_ref().map(|_| m.commit.clone()),
+            commit: m.commit.clone(),
+            guarded: m.guarded.clone(),
+            ..l.clone()
+        };
+        if now != *l {
+            let (commit, guarded) = (now.commit.clone(), now.guarded.clone());
+            book::of(&self.store, &l.call, |l| {
+                l.cleared = l.cleared.take().map(|_| commit.clone());
+                (l.commit, l.guarded) = (commit, guarded);
+            })?;
+        }
+        match self.landing_public(p, &m.main, &now).await? {
+            Found::Nothing => book::of(&self.store, &l.call, |l| {
+                (l.cleared, l.waits) = (Some(m.commit.clone()), None);
+            })?,
+            Found::Ask(why) => return Ok(Try::Stopped(why)),
+            Found::Later(why) => {
+                return Ok(Try::Later(format!(
+                    "Jev is to say whether it may be public: {why}"
+                )))
             }
         }
         // His request is his word on what is guarded in it, for as long as the record shows that it led here.
@@ -208,7 +284,7 @@ impl Core {
         let green = match judged.await? {
             Judged::Green(g) => g,
             Judged::Red(why) => return Ok(Try::Stopped(why)),
-            Judged::Stopped => return Ok(Try::Later),
+            Judged::Stopped => return Ok(Try::Later("Theseus stopped while its tests ran".into())),
         };
         if self.landing_called_off(l)? {
             return Ok(Try::Stopped("it was called off".into()));
@@ -227,55 +303,77 @@ impl Core {
             Err(why) => return Ok(Try::Stopped(why)),
         };
         // Before the push: a stop right after it finds the merge on main and goes on from there.
-        book::of(&self.store, &l.call, |l| l.merge = Some(merge.clone()))?;
+        book::of(&self.store, &l.call, |l| {
+            (l.merge, l.green) = (Some(merge.clone()), Some(green));
+        })?;
         let (at, r) = (p.clone(), remote.to_string());
         let pushed = blocking(move || door::push_main(&at, (&r, &git::address(&at, &r)?), &judged));
         Ok(match pushed.await? {
-            git::Pushed::Done => {
-                self.landing_row(l, &merge, &green);
-                Try::Merged(merge)
+            git::Pushed::Done => Try::Merged(merge),
+            git::Pushed::Moved(_) => {
+                // That merge never was on main.
+                book::of(&self.store, &l.call, |l| l.merge = None)?;
+                Try::Moved
             }
-            git::Pushed::Moved(_) => Try::Moved,
             git::Pushed::Unknown(why) => {
-                tracing::warn!(title = %l.title, %why, "whether main took a landing is not known yet");
-                Try::Later
+                Try::Later(format!("whether main took it is not known yet: {why}"))
             }
         })
     }
 
-    /// The row that main took it.
-    fn landing_row(&self, l: &Landing, merge: &str, green: &Green) {
-        self.rec(Some(&l.session))
-            .record(&crate::fact::landing::Landed {
+    /// Main took `merge` of `l`: its step and its row, in one frame, so that no stop leaves one without the other.
+    fn landing_merged(&self, l: &Landing, merge: &str) -> Result<()> {
+        let rec = self.rec(Some(&l.session));
+        let mut row = None;
+        book::with(&self.store, &l.call, |l| {
+            l.step = Step::Merged;
+            (l.merge, l.waits) = (Some(merge.into()), None);
+            l.merged_ms = self.kernel.now_ms();
+            let green = l.green.clone().unwrap_or_default();
+            let fact = crate::fact::landing::Landed {
                 head: l.commit.clone(),
                 merge: merge.into(),
                 title: l.title.clone(),
                 review: l.review.clone(),
-                gate: green.gate.clone(),
+                gate: green.gate,
                 secs: green.secs,
-                again: green.again.clone(),
-            });
+                again: green.again,
+            };
+            let record = rec.row(&fact)?;
+            row = Some(fact);
+            Ok(vec![record])
+        })?;
+        if let Some(fact) = row {
+            rec.announce(&fact);
+        }
+        Ok(())
     }
 
-    /// Main holds each of `all`: told once the running program does too, or that it will not.
-    async fn landings_go_live(self: &Arc<Self>, all: &[Landing]) -> Result<()> {
-        let (p, remote) = (self.landing_place()?, remote_of(&self.cfg).to_string());
-        // A program on trial may yet go back.
-        let on_trial = self.installing().map(|i| i.merge);
+    /// Main holds each of `all`: told once the program that runs, built from `running`, does too, or that it will not.
+    pub(super) async fn landings_go_live(
+        self: &Arc<Self>,
+        all: &[Landing],
+        running: Option<&str>,
+    ) -> Result<()> {
+        let Ok(p) = self.landing_place() else {
+            let why = "there is no [landing] repo in the settings any more";
+            let mut each = all.iter();
+            return each.try_for_each(|l| self.landing_ends(l, Step::NotLive(why.into())));
+        };
+        let remote = remote_of(&self.cfg).to_string();
+        // A program on trial may yet go back, whatever it holds.
+        let on_trial = self.installing().is_some();
         let mut left = vec![];
         for l in all {
             let merge = l.merge.clone().unwrap_or_default();
             let (at, r, m) = (p.clone(), remote.clone(), merge.clone());
-            let runs = blocking(move || {
-                let running = crate::build().commit;
-                Ok(running.is_some_and(|c| git::runs(&at, &r, &c, &m)))
-            });
-            match on_trial.as_ref() != Some(&merge) && runs.await? {
+            let running = running.map(str::to_string);
+            let runs = blocking(move || Ok(running.is_some_and(|c| git::runs(&at, &r, &c, &m))));
+            match !on_trial && runs.await? {
                 true => self.landing_ends(l, Step::Live)?,
                 false => left.push((l, merge)),
             }
         }
-        // The newest holds the others, since each was merged onto main.
         let Some((_, newest)) = left.last() else {
             return Ok(());
         };
@@ -289,10 +387,12 @@ impl Core {
         match self.root_pending() {
             Some(i) if matches!(i.stage, Stage::Restarting | Stage::Started) => {
                 let since = theseus_protocol::now_unix_ms().saturating_sub(i.requested_ms);
-                match since > UNHEARD.as_millis() as u64 {
-                    true => not_live("nothing was heard of the restart onto it"),
-                    false => Ok(()),
+                if since <= UNHEARD.as_millis() as u64 {
+                    return Ok(());
                 }
+                let why = "nothing was heard of the restart onto it";
+                self.install_unheard(i, why);
+                not_live(why)
             }
             // It was tried, and it is not what runs.
             Some(i) if i.merge == *newest => not_live(i.why.as_deref().unwrap_or(
@@ -321,7 +421,6 @@ impl Core {
             ),
             Step::Waits | Step::Merged => return Ok(()),
         };
-        book::of(&self.store, &l.call, |l| l.step = step)?;
         let words = match his {
             true => format!("{line} He has been told."),
             false => line.clone(),
@@ -330,10 +429,21 @@ impl Core {
             .kernel
             .word_wake(&l.execution, &wake_id(&l.call), &words, LAND)
             .unwrap_or(false);
-        // A landing that failed after its task had ended is told to him: nobody else is there to hear it.
-        if his || !heard {
-            self.outbox
-                .to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?;
+        let mut told = None;
+        book::with(&self.store, &l.call, |l| {
+            (l.step, l.waits) = (step, None);
+            // A landing that failed after its task had ended is told to him: nobody else is there to hear it.
+            if !his && heard {
+                return Ok(vec![]);
+            }
+            let (post, records) = self
+                .outbox
+                .stage_to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?;
+            told = Some(post);
+            Ok(records)
+        })?;
+        if let Some(post) = told {
+            self.outbox.posted(&post);
         }
         Ok(())
     }
@@ -369,7 +479,7 @@ fn merged(p: &Place, main: &str, commit: &str, title: &str) -> Result<Result<Mer
             )))
         }
     };
-    if !guarded.is_empty() && signers::signs(p, main)? != Some(true) {
+    if !guarded.is_empty() && signers::signs(p, main)? == Some(false) {
         return Ok(Err(signers::NOT_LISTED.into()));
     }
     let mut commit = commit.to_string();

@@ -670,7 +670,7 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
     (
         "toolrun/behind.rs",
         "waited",
-        9,
+        8,
         "the call's own task: `outlast` waits for it",
     ),
     (
@@ -749,7 +749,7 @@ const WAITS: &[(&str, &str, usize, &str)] = &[
     (
         "toolrun/job.rs",
         "hold",
-        3,
+        1,
         "gives way to a message at once",
     ),
     (

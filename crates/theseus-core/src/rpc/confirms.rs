@@ -6,8 +6,9 @@ use std::collections::BTreeMap;
 use anyhow::Result;
 use serde_json::json;
 use theseus_protocol::work::QuestionKind;
-use theseus_protocol::{ConfirmRequest, GateDecision, PendingConfirm};
+use theseus_protocol::{error_code, ConfirmRequest, GateDecision, PendingConfirm};
 
+use super::server::RpcFailure;
 use super::Core;
 use crate::approval::{Answerer, Refusal};
 use crate::fact;
@@ -67,6 +68,43 @@ pub struct Rides<'a> {
     /// And the words are a person's reply to the question's own card in Discord,
     /// never the model's answer tool (`judge_typed_settings`).
     pub on_card: bool,
+}
+
+/// A repeat approval: the earlier one is in force.
+#[derive(Debug)]
+pub(crate) struct AlreadyApproved(String);
+
+impl std::fmt::Display for AlreadyApproved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is already approved: nothing more was recorded",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for AlreadyApproved {}
+
+/// The failure a surface gets for `e`: a refusal with its reasons, a repeat approval marked
+/// `already_approved`, or an invalid request.
+pub(super) fn answer_failure(e: anyhow::Error) -> RpcFailure {
+    let e = match e.downcast::<Refusal>() {
+        Ok(r) => {
+            return RpcFailure {
+                code: error_code::REFUSED,
+                message: r.to_string(),
+                data: serde_json::json!({"who": r.who, "via": r.via, "why": r.why}),
+            }
+        }
+        Err(e) => e,
+    };
+    let approved = e.is::<AlreadyApproved>();
+    let mut failure = RpcFailure::invalid(e);
+    if approved {
+        failure.data = serde_json::json!({"already_approved": true});
+    }
+    failure
 }
 
 /// Why a question that no answer can help any more goes by itself (`wake::moot_at`).
@@ -453,6 +491,33 @@ impl Core {
         // And typing into a Rex pane (issue 83).
         self.judge_rex_card(&who, &a, approve)?;
         let by = who.label.as_str();
+        // A hold's yes is the owner's word for that one hold (issue 28): kept for the call
+        // before the wake can start the continuation that runs it. The guard drops it unless the
+        // confirm is bound below: an error, a panic unwinding through the frame, or an early
+        // return all let go of it.
+        // DEFCON's acknowledgement keeps its yes the same way (issue 102): the row names who pressed.
+        let keeps_yes = a.tool == crate::profile_tool::HOLD
+            || a.tool == crate::defcon::ack_tool::TOOL
+            || a.tool == crate::learning::backfill_tool::TOOL
+            || a.tool == crate::import::notes_tool::TOOL
+            || crate::owner_acts::of(&a.tool).is_some();
+        let board = &self.tools.profile;
+        // Turn a repeat approval away ahead of the proof gate, which would use up its code. The
+        // state cannot tell alone: a call is `Planned` until it runs, approved or not.
+        if approve {
+            if let Some(c) = &a.confirm {
+                // This is carried out as it is answered: no confirmation's end opens it again.
+                let settled_here = a.tool == crate::config_change::ACK;
+                let holds = !c.expired(self.kernel.now_ms())
+                    && (!keeps_yes || board.has_yes(correlation_id));
+                // One that was declined or stopped since is no longer approved.
+                let gone = a.state == theseus_kernel::ActionState::Cancelled;
+                let waits = a.state == theseus_kernel::ActionState::Planned;
+                if !gone && (!waits || settled_here || holds) {
+                    return Err(AlreadyApproved(correlation_id.to_string()).into());
+                }
+            }
+        }
         if a.state != theseus_kernel::ActionState::Planned {
             anyhow::bail!(
                 "action {correlation_id} is {}, not waiting for confirmation",
@@ -507,7 +572,7 @@ impl Core {
                 true => crate::extend::answer::Answer::Ack,
                 false => crate::extend::answer::Answer::Decline(note),
             };
-            let done = self.answer_extension(&a, answer, by, &via, None)?;
+            let done = self.answer_extension(&a, answer, by, &via)?;
             self.admission.notify_waiters();
             return Ok(done);
         }
@@ -574,17 +639,6 @@ impl Core {
             .flatten();
         let task_rec = self.session_rec(&a.session_id);
         let mut declined = None;
-        // A hold's yes is the owner's word for that one hold (issue 28): kept for the call
-        // before the wake can start the continuation that runs it. The guard drops it unless the
-        // confirm is bound below: an error, a panic unwinding through the frame, or an early
-        // return all let go of it.
-        // DEFCON's acknowledgement keeps its yes the same way (issue 102): the row names who pressed.
-        let keeps_yes = a.tool == crate::profile_tool::HOLD
-            || a.tool == crate::defcon::ack_tool::TOOL
-            || a.tool == crate::learning::backfill_tool::TOOL
-            || a.tool == crate::import::notes_tool::TOOL
-            || crate::owner_acts::of(&a.tool).is_some();
-        let board = &self.tools.profile;
         let mut held_yes = None;
         let mut went_on = false;
         let woke = self.kernel.frame(&[&a.execution_id], |k| {
@@ -602,8 +656,8 @@ impl Core {
                     // the clock the call will be held to.
                     let first = k.action(correlation_id)?.and_then(|a| a.confirm);
                     let holds = first.is_some_and(|c| !c.expired(k.now_ms()));
-                    if keeps_yes && holds && board.has_yes(correlation_id) {
-                        anyhow::bail!("{correlation_id} is already approved, and about to run");
+                    if holds && (!keeps_yes || board.has_yes(correlation_id)) {
+                        return Err(AlreadyApproved(correlation_id.to_string()).into());
                     }
                     let until = k.bind_confirm(correlation_id, OPERATOR, p)?.confirm;
                     if keeps_yes {
@@ -811,7 +865,7 @@ impl Core {
         if a.tool == crate::extend::ACK {
             let why = format!("nobody answered within {}", fact::answer::within(ttl_ms));
             let answer = crate::extend::answer::Answer::Expired(&why);
-            self.answer_extension(a, answer, EXPIRY, EXPIRY, None)?;
+            self.answer_extension(a, answer, EXPIRY, EXPIRY)?;
             return Ok(());
         }
         if a.tool == super::packs::PROMOTE {
@@ -1194,9 +1248,13 @@ impl Core {
         }
     }
 
-    /// What the driver sees to at a start before its first continuation: the tasks he had stopped end first (build 306).
+    /// What the driver sees to at a start before its first continuation: the tasks he had stopped end first (build 306), and what
+    /// the loop of before build 326 left at work.
     pub(crate) async fn before_any_step(self: &std::sync::Arc<Self>) {
         self.stops_left().await;
+        if let Err(e) = crate::task_graph::own_list::runs_ended(self).await {
+            tracing::warn!(error = %format!("{e:#}"), "the runs of the old loop were not ended; the next start goes on");
+        }
         self.plans_settled().await;
     }
 

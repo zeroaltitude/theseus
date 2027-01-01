@@ -1,6 +1,7 @@
 //! The list that Theseus once kept of his own faults, apart from the owner's tasks (build 326). Work on himself is work like any other,
 //! so nothing keeps that list apart any more, and what stood on it would read as open tasks of the owner's. Once for a store
-//! (`once.rs`) each of them is closed, with a note of why. Nothing is deleted.
+//! (`once.rs`) each of them is closed, with a note of why. What was at work on them is ended before ([`runs_ended`]). Nothing is
+//! deleted.
 
 use theseus_protocol::tasks::{TaskEvidence, TaskState};
 
@@ -38,6 +39,64 @@ pub(crate) fn end(take: &crate::once::Take) -> anyhow::Result<serde_json::Value>
     Ok(serde_json::json!({"outcome": "closed", "tasks": records.len()}))
 }
 
+/// The mark that [`runs_ended`] is through.
+const ENDED: &str = "once.own_runs_ended";
+/// The questions that only the loop asked, which no page shows and no answer reaches any more.
+const CARDS: [&str; 3] = [
+    "self.contribute.ack",
+    "self.publish.ack",
+    "self.install.ack",
+];
+
+/// End the runs the loop had open and the cards it had out: at a start, before the driver lets a run take another step. Once for a
+/// store. A conversation that the owner forked from one of them is his, and goes on.
+pub(crate) async fn runs_ended(core: &std::sync::Arc<crate::Core>) -> anyhow::Result<()> {
+    if core.store.get_meta::<serde_json::Value>(ENDED)?.is_some() {
+        return Ok(());
+    }
+    let by = "theseus";
+    let (mut runs, mut cards, mut left) = (0, 0, None);
+    for e in core.kernel.open_executions()? {
+        if e.authority.principal == "self" && !his_fork(core, &e) {
+            // One that cannot be ended leaves no other at work.
+            match core.cancel_execution(&e.id, by).await {
+                Ok(_) => runs += 1,
+                Err(e) => left = Some(e),
+            }
+        }
+    }
+    for a in core.kernel.pending_confirms()? {
+        if CARDS.contains(&a.tool.as_str()) {
+            match core.kernel.decline_action(&a.correlation_id, by, WHY) {
+                Ok(_) => cards += 1,
+                Err(e) => left = Some(e),
+            }
+            let how = crate::outbox::Closed::new("withdrawn", None);
+            core.outbox.closed(&a.correlation_id, how)?;
+            core.wait_over(&a.correlation_id);
+        }
+    }
+    if let Some(e) = left {
+        return Err(e);
+    }
+    let said = serde_json::json!({"runs": runs, "cards": cards});
+    let mark = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(ENDED), &said)?;
+    core.store.append(&[mark])?;
+    Ok(())
+}
+
+/// Whether `e` is a conversation that the owner forked from one of them, or hangs under one.
+fn his_fork(core: &crate::Core, e: &theseus_kernel::Execution) -> bool {
+    let mut at = Some(e.clone());
+    while let Some(e) = at {
+        if crate::started::is_fork(&core.store, &e.session_id) {
+            return true;
+        }
+        at = (e.parent.as_deref()).and_then(|id| core.kernel.execution(id).ok().flatten());
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use theseus_protocol::tasks::TaskRecord;
@@ -47,8 +106,8 @@ mod tests {
     use crate::tests_task_graph::rig;
 
     /// What stood open on that list is closed with a note, what was over stays as it was, and a task of the owner's is not touched.
-    #[test]
-    fn what_was_open_on_the_old_list_is_closed_with_a_note() {
+    #[tokio::test]
+    async fn what_was_open_on_the_old_list_is_closed_with_a_note() {
         let r = rig();
         let of = |id: &str, parent: Option<&str>, state| TaskRecord {
             id: id.into(),
@@ -89,5 +148,40 @@ mod tests {
             .unwrap();
         crate::once::run_all(&r.core).unwrap();
         assert_eq!(r.task("tsk_asks").state, TaskState::Proposed);
+    }
+    /// What the loop had at work ends before anything goes on, and its card waits for nobody; the owner's own goes on.
+    #[tokio::test]
+    async fn what_the_loop_left_at_work_is_ended_once() {
+        use theseus_kernel::{Authority, Proposal, RetryClass, SessionKind};
+        let r = rig();
+        let k = &r.core.kernel;
+        let opened = |session: &str, principal: &str| {
+            let who = Authority {
+                principal: principal.into(),
+                ..Authority::default()
+            };
+            let kind = SessionKind::Conversation;
+            k.open_execution(session, kind, who, None, None).unwrap().id
+        };
+        let (own, his) = (
+            opened("ses_own", "self"),
+            opened("ses_his", crate::turn::OPERATOR),
+        );
+        let guard = k.admit_input(&his).unwrap();
+        let card = Proposal {
+            tool: CARDS[0].into(),
+            args: serde_json::Value::Null,
+            resource: None,
+            policy_context: serde_json::Value::Null,
+        };
+        let once = RetryClass::NonRepeatable;
+        k.plan_confirm(&guard, &card, once, None).unwrap();
+        runs_ended(&r.core).await.unwrap();
+        let over = |id: &str| k.execution(id).unwrap().unwrap().state.is_terminal();
+        assert_eq!((over(&own), over(&his)), (true, false));
+        assert!(k.pending_confirms().unwrap().is_empty());
+        let later = opened("ses_later", "self");
+        runs_ended(&r.core).await.unwrap();
+        assert!(!over(&later), "once for a store");
     }
 }

@@ -116,7 +116,9 @@ hand ([setup.md](../setup.md)).
 | It conflicts, the gate is red, the guard says no, or something may be private | the caller, who mends it and lands again. Main is as it was |
 | The same, and the caller's task has ended | the owner, since nobody else is there to hear it |
 
-The status lists what landed today, and what is finished and not live. Logs are under `self/gates/` in the state directory; a red
+The status lists what landed today, what is finished and not live, and why one waits: all work is paused, somebody holds the lock,
+or Jev has not answered. One that waits, or cannot go on, holds no other back.
+One that cannot even be looked at for an hour, as when the remote does not answer, is over, and its caller hears why. Logs are under `self/gates/` in the state directory; a red
 gate's message names its log. Each landing on main is a row in the ledger, and so is each step of an install (`self.root_install`).
 
 ## How to call it off
@@ -171,6 +173,9 @@ A stop loses nothing. The next start reads the book and goes on.
 - **During the build of an install:** it is built again.
 - **During the restart:** a unit of its own waits for the new daemon and goes back without it. If nothing is heard for 15
   minutes, the owner is told that the change is on main and not live.
+- **While a new program is on trial, the owner is not told that anything it holds is live.** It may yet go back.
+- **A reboot during that trial** has no way back: the unit that waits is gone. If the new program does not start then, somebody has to
+  point the service at the build before by hand ([root-install.md](../root-install.md)).
 - **A build that went back is not tried again.** Mend it and land the mend; that install holds both.
 - **A lock left by somebody else** has to be released by hand: add a last line `done:` to its `owner` file, once you are sure that
   nobody is landing.

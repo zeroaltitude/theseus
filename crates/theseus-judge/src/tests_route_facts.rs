@@ -210,26 +210,6 @@ fn each_jobs_message_says_its_work() {
         s.contains("3 sources") && s.contains("the tide tables"),
         "{s}"
     );
-    let b = m(ks[2].clone());
-    assert!(
-        b.contains("retry the flaky fetch with a shorter wait"),
-        "{b}"
-    );
-    let r = m(ks[3].clone());
-    assert!(r.contains("adds a retry to fetch.rs"), "{r}");
-}
-
-/// The reviewer's state names the builder's model beside the task's, so the
-/// pack can see who wrote the change.
-#[test]
-fn the_reviewers_state_names_the_builders_model() {
-    let mut f = facts();
-    f.task_models = Vec::new();
-    let ji = job_input(&job_in(kinds()[3].clone(), f));
-    assert_eq!(
-        ji.route.unwrap().task_models,
-        vec!["claude-sonnet-5-5".to_string()]
-    );
 }
 
 /// No job floors `restricted_models` since the restricted-origin rule was

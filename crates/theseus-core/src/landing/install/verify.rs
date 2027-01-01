@@ -23,6 +23,12 @@ impl Core {
         self.store.get_meta::<Pending>(KEY).ok().flatten()
     }
 
+    /// Nothing was heard of the restart onto it: the next install does not wait for it.
+    pub(crate) fn install_unheard(&self, mut p: Pending, why: &str) {
+        (p.stage, p.why) = (Stage::RolledBack, Some(why.into()));
+        self.root_kept(&p);
+    }
+
     pub(super) fn root_save(&self, p: &Pending) -> anyhow::Result<()> {
         self.store.put_meta(KEY, p)
     }

@@ -26,14 +26,14 @@
 //!   processes are capped by `RLIMIT_NPROC`, so a daemon that runs as root,
 //!   whom Linux exempts from it, gets no L1 job at all (theseus-pv6i).
 
-mod build_env;
 mod doors;
 pub mod new_install;
-pub use build_env::{env as build_env, node_home, NODE_PIN};
+mod self_build;
 pub use doors::{
     agent_credentials, credential_copy, credential_name, doors, home_covers, private_dirs,
     AgentCovers,
 };
+pub use self_build::{env as build_env, node_home, NODE_PIN};
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

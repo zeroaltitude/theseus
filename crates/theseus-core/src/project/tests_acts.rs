@@ -1070,12 +1070,7 @@ fn an_undo_gives_back_only_what_was_changed() {
 /// A run, and a version he has not seen.
 #[test]
 fn what_no_act_is_about_is_refused() {
-    let mut r = rig();
-    r.tasks.push(task("self", None));
-    r.tasks.push(task("selfitem", Some("self")));
-    assert!(r
-        .no(drop(&["selfitem"]), &his())
-        .contains("improving itself"));
+    let r = rig();
     assert!(r.no(drop(&["run"]), &his()).contains("is a run"));
     assert!(r
         .no(drop(&["nothing"]), &his())
