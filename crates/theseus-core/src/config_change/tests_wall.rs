@@ -50,6 +50,7 @@ const CALLERS: &[(&str, &[&str])] = &[
     ("config_change/undo.rs", &["config.undo"]),
     ("config_change/vault_keep.rs", &["vault.keep"]),
     ("config_change/vault_use.rs", &["vault.use"]),
+    ("config_change/vault_use/once.rs", &["vault.use"]),
     ("config_change/vault_use/request.rs", &["http.request"]),
     // DEFCON's acknowledgement, the owner's press (issue 102).
     ("defcon/ack_tool.rs", &["defcon.ack"]),
@@ -88,8 +89,6 @@ const CALLERS: &[(&str, &[&str])] = &[
             "task.resume",
         ],
     ),
-    // A change the owner asked for, by the self build's road.
-    ("rsi/owner_work.rs", &["self.propose_change"]),
     // The Rex tools, the owner's own terminal panes (issue 83).
     (
         "rex/tools.rs",
@@ -147,10 +146,6 @@ const OWN_RIGS: &[(&str, &str)] = &[
     (
         "task.resume",
         "tests_owner_acts::again::only_his_own_private_turn_may_ask",
-    ),
-    (
-        "self.propose_change",
-        "rsi::tests_owner_work::no_one_else_may_ask",
     ),
     // Refused at the gate, before any card, as `proc.sudo` is (issue 83).
     (

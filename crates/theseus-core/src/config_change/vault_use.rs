@@ -51,6 +51,8 @@ mod steering;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_his;
+#[cfg(test)]
 mod tests_once;
 #[cfg(test)]
 mod tests_once_exits;

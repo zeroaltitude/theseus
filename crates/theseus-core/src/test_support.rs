@@ -80,10 +80,29 @@ pub(crate) async fn turn(core: &Arc<Core>, sid: &str, input: &str) -> TurnSubmit
         .unwrap()
 }
 
+/// The owner's turn, in `session` or a new one.
 pub(crate) async fn turn_in(
     core: &Arc<Core>,
     session: Option<&str>,
     input: &str,
+) -> TurnSubmitResult {
+    turn_from(core, session, input, true).await
+}
+
+/// A turn that is not shown to be the owner's: its commands run under the mask.
+pub(crate) async fn masked_turn_in(
+    core: &Arc<Core>,
+    session: Option<&str>,
+    input: &str,
+) -> TurnSubmitResult {
+    turn_from(core, session, input, false).await
+}
+
+async fn turn_from(
+    core: &Arc<Core>,
+    session: Option<&str>,
+    input: &str,
+    his: bool,
 ) -> TurnSubmitResult {
     let rec = match session {
         Some(id) => core
@@ -100,8 +119,8 @@ pub(crate) async fn turn_in(
     let (live, _) = core.live_profile();
     let target = core.runner.resolve_target(&live, None, None, None).unwrap();
     // The owner typed it in person, as `turn.submit` marks it (issue 44).
-    let mark = crate::view_gate::test_mark(&core.runner, &rec.session_id, true);
-    let sink = EventSink::new(core.bus.clone(), &rec.session_id, None).with_arrival(Some(mark));
+    let mark = his.then(|| crate::view_gate::test_mark(&core.runner, &rec.session_id, true));
+    let sink = EventSink::new(core.bus.clone(), &rec.session_id, None).with_arrival(mark);
     core.runner
         .run(TurnRequest {
             prompt: None,

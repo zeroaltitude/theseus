@@ -1,6 +1,7 @@
 //! Who may propose a change: the owner, in a private place, on their own turn,
-//! in their own conversation (issue 22; issue 91). Never a job, a task, the
-//! self loop, or a session an MCP client opened.
+//! in their own conversation (issue 22; issue 91) or in a task that his request led to, at any
+//! depth ([`his`], build 325: his request is the authority for all of its work). Never a job, any
+//! other task, the self loop, or a session an MCP client opened.
 //!
 //! The owner marks a place private (`private = true`, a DM, the terminal): the
 //! place is trusted, and the owner-only tools (the settings, the looks, the
@@ -13,8 +14,7 @@
 //! place's class is private and the turn is not another participant's", and
 //! two more: the execution's principal must be the operator's (an MCP client's
 //! session has the principal `mcp`, the self loop's `self`) and a task's
-//! session is refused by its own record; none is the owner at their own
-//! keyboard.
+//! session that is not shown to be his request's is refused by its own record.
 //!
 //! The text of every other tool's refusal is [`words`]: one wording, in the
 //! tool's own name and what it does, for the whole family.
@@ -31,8 +31,8 @@ pub const OTHERS_TURN: &str =
     "config.propose changes Theseus's own settings, so it is only for the owner's own turn: this \
      turn is another participant's (a guest's, a bot's or a job's)";
 pub const NOT_A_TASK: &str =
-    "config.propose is not for a task's session: a task cannot change Theseus's settings; report \
-     what is needed and the owner asks for it";
+    "config.propose is not for a task's session that the owner's own request did not lead to: such a \
+     task cannot change Theseus's settings; report what is needed and the owner asks for it";
 pub const NOT_THE_OWNER: &str =
     "config.propose is only for the owner's own conversation: this session belongs to a job, the \
      self-improvement loop or a connected client, none of which changes Theseus's settings";
@@ -73,6 +73,8 @@ fn refusal_with(tc: &TurnCtx<'_>, others: impl FnOnce() -> bool) -> Option<&'sta
             Ok(Some(s)) => s.task.is_some(),
             _ => true,
         };
+    // A task of his request's is no wall (build 325).
+    let task = task && !his(tc);
     let principal = tc
         .kernel
         .execution(tc.execution_id)
@@ -91,58 +93,53 @@ fn refusal_with(tc: &TurnCtx<'_>, others: impl FnOnce() -> bool) -> Option<&'sta
     })
 }
 
-/// Who may have Theseus read its vault for one run (the owner, 2026-12-30): the wall, but a task
-/// that his own private conversation started may too, at any depth. `waiting` is the inputs of
-/// another participant that are not in the record yet, for the look at the spawn.
-pub(crate) fn read_refusal(
-    rt: &crate::toolrun::ToolRuntime,
-    tc: &TurnCtx<'_>,
-    waiting: usize,
-) -> Option<&'static str> {
-    let why = refusal_with(tc, || waiting > 0 || tc.others_turn())?;
-    let his = why == NOT_A_TASK
-        && waiting == 0
-        && !tc.others_turn()
-        && crate::turn::OPERATOR == principal_of(tc, tc.execution_id)
-        && started_by_him(rt, tc);
-    (!his).then_some(why)
-}
-
-fn principal_of(tc: &TurnCtx<'_>, execution: &str) -> String {
-    let e = tc.kernel.execution(execution).ok().flatten();
-    e.map(|e| e.authority.principal).unwrap_or_default()
-}
-
-/// Whether the owner's own conversation started the task `tc` runs in, through any tasks between:
-/// each parent's execution is his and no parent is a routine, and this turn is shown to be his doing,
-/// followed back through the call that opened each task (`TurnCtx::owners_doing`), not judged by who
-/// wrote last. What the record does not show is no.
-fn started_by_him(rt: &crate::toolrun::ToolRuntime, tc: &TurnCtx<'_>) -> bool {
+/// Whether the turn is his request's work, wherever it runs (build 325): his own conversation's turn, or one of a task that
+/// his conversation started, through any tasks between. Each parent is his and no routine, and the turn is shown to be his
+/// doing, followed back through the call that opened each task (`TurnCtx::owners_doing`), not judged by who wrote last. What
+/// the record does not show is no.
+pub(crate) fn his(tc: &TurnCtx<'_>) -> bool {
     use crate::session::SessionRecord;
     /// More than a task may be deep.
     const DEEPEST: usize = 32;
-    let Ok(routines) = rt.routines.load(tc.store) else {
-        return false;
-    };
     let session = |id: &str| tc.store.get_session::<SessionRecord>(id).ok().flatten();
-    let Some(mut child) = session(tc.session_id) else {
-        return false;
+    let theirs = |session: &str, execution: &str| {
+        let e = tc.kernel.execution(execution).ok().flatten();
+        e.is_none_or(|e| e.authority.principal != crate::turn::OPERATOR)
+            || crate::routine::spec_of(tc.store, session).is_some()
     };
+    if tc.class != PlaceClass::Private || theirs(tc.session_id, tc.execution_id) {
+        return false;
+    }
+    let mut at = session(tc.session_id);
     for _ in 0..DEEPEST {
-        let Some(of) = child.task.take() else {
-            return tc.owners_doing();
-        };
-        let Some(parent) = session(&of.parent_session) else {
+        let Some(of) = at.take().map(|s| s.task) else {
             return false;
         };
-        if routines.contains_key(&of.parent_session)
-            || principal_of(tc, &of.parent_execution) != crate::turn::OPERATOR
-        {
+        let Some(of) = of else {
+            return !agents(tc) && !tc.others_turn() && tc.owners_doing();
+        };
+        if theirs(&of.parent_session, &of.parent_execution) {
             return false;
         }
-        child = parent;
+        at = session(&of.parent_session);
     }
     false
+}
+
+/// An agent's or a job's process wrote the input this turn goes on from.
+fn agents(tc: &TurnCtx<'_>) -> bool {
+    let kept = crate::rpc::agent_input_key(tc.session_id);
+    tc.sink.agent.is_some() || !matches!(tc.store.get_meta::<String>(&kept), Ok(None))
+}
+
+/// Whether this turn has read outside text: it alone, so nothing of it stays with the conversation or the task's next turn.
+/// A turn that cannot be read has.
+pub(crate) fn read_outside(tc: &TurnCtx<'_>) -> bool {
+    tc.store.session_nodes(tc.session_id).map_or(true, |nodes| {
+        (nodes.iter())
+            .filter(|(_, n)| n.turn_id.as_deref() == Some(tc.turn_id))
+            .any(|(_, n)| crate::external::is_outside(n))
+    })
 }
 
 /// [`refusal`], in the words of another tool that keeps the same wall
@@ -174,8 +171,8 @@ pub fn words(why: &str, tool: &str, what: &str) -> String {
             format!("{tool} can {what}, so it is only for the owner's own turn: {OTHERS_TAIL}")
         }
         w if w == NOT_A_TASK => format!(
-            "{tool} is not for a task's session: a task may not {what}; report what is needed \
-             and the owner asks for it"
+            "{tool} is not for a task's session that the owner's own request did not lead to: such a \
+             task may not {what}; report what is needed and the owner asks for it"
         ),
         _ => format!(
             "{tool} is only for the owner's own conversation: this session belongs to a job, the \

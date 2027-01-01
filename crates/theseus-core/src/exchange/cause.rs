@@ -39,8 +39,36 @@ pub enum Cause {
     Call(String),
     /// The turn the harness set it in, or one that gave it another time.
     Turn(String),
+    /// A turn of another session: who sent a task a message.
+    Sent { session: String, turn: String },
+    /// His own hand.
+    His,
     /// Someone not shown to be the owner had a hand in it.
     Unshown,
+}
+
+/// What made the message `m`, which is read as `node` in the turn `turn` (build 325): the turn that wrote its words, his own hand
+/// for a task he gave, or nobody for a notice of the harness's. One whose writer cannot be found shows nothing.
+pub fn of_message(
+    store: &Store,
+    (node, turn): (&str, &str),
+    m: &crate::task_message::Sent,
+) -> anyhow::Result<NewRecord> {
+    use crate::task_message::{GIVEN, GIVEN_BACK, GIVEN_NEW};
+    let wrote = (m.source.as_deref()).and_then(|s| store.get_node(s).ok().flatten());
+    let cause = match (m.kind.as_str(), wrote) {
+        (GIVEN | GIVEN_NEW | GIVEN_BACK, _) => Cause::His,
+        ("unread", _) => Cause::Turn(turn.into()),
+        (_, Some((_, n))) => match n.turn_id {
+            Some(turn) => Cause::Sent {
+                session: n.session_id,
+                turn,
+            },
+            None => Cause::Unshown,
+        },
+        _ => Cause::Unshown,
+    };
+    record(node, &[cause])
 }
 
 /// The record of what made `id`, a wake or a report's or wake's node: every one of `causes`.
@@ -114,6 +142,7 @@ pub fn of_task(store: &Store, node: &str, session: &str) -> anyhow::Result<Optio
 enum From {
     Owner,
     Turn(String),
+    Sent(String, String),
     /// Another's, or not shown to be anyone's.
     Unshown,
 }
@@ -149,6 +178,10 @@ fn walk(store: &Store, session: &str, turn: &str) -> Option<()> {
                     From::Turn(o) => {
                         came = true;
                         todo.push((session.clone(), o));
+                    }
+                    From::Sent(session, turn) => {
+                        came = true;
+                        todo.push((session, turn));
                     }
                     From::Unshown => return None,
                 }
@@ -211,8 +244,14 @@ fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
         (Kind::UserMessage, Origin::Mcp) => {
             shown((n.turn_id.as_deref()).is_some_and(|t| prompt_owned(store, t)))
         }
-        (Kind::UserMessage, Origin::Harness) => {
-            let told = |a: &str| a.starts_with("wake:") || a.starts_with("task:");
+        (Kind::UserMessage, Origin::Harness | Origin::Agent) => {
+            let told = |a: &str| {
+                let sent = a.starts_with(crate::task_message::AUTHOR);
+                sent || a.starts_with("wake:") || a.starts_with("task:")
+            };
+            if n.origin == Origin::Agent && !n.author.as_deref().is_some_and(told) {
+                return shown(false);
+            }
             if !n.author.as_deref().is_some_and(told) {
                 return vec![];
             }
@@ -223,6 +262,8 @@ fn from(store: &Store, nodes: &Transcript, at: usize, n: &Stub) -> Vec<From> {
             let from = |c| match c {
                 Cause::Turn(t) => From::Turn(t),
                 Cause::Call(c) => made_in(nodes, &c),
+                Cause::Sent { session, turn } => From::Sent(session, turn),
+                Cause::His => From::Owner,
                 Cause::Unshown => From::Unshown,
             };
             causes.into_iter().map(from).collect()

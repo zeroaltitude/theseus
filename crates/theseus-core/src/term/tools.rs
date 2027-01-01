@@ -17,6 +17,9 @@ use super::{keys, Terminal, Terms, CLOSE, MAX_WAIT_MS, OPEN, READ, SEND};
 use crate::toolrun::jobs_tools::INTERRUPTED_BY;
 use crate::toolrun::waits::steer::Watch;
 
+/// A terminal outlives its turn, so it keeps the mask, in which no program becomes root: how to get what needs it.
+const NO_SUDO: &str = "sudo is not there (proc.sudo runs one command as root)";
+
 /// A wait that a person's message ended says so in its result's meta
 /// (theseus-qu1lc).
 fn mark_interrupted(out: &mut ToolOutput, interrupted: bool) {
@@ -556,11 +559,11 @@ pub async fn run(
             let steer = terms.steers.watch(session);
             let (waited, interrupted) =
                 wait(&t, w, Duration::from_millis(OPEN_WAIT_MS), &steer).await;
-            let mut opened = format!("Opened; {waited}");
+            let mut opened = format!("Opened; {NO_SUDO}; {waited}");
             if let Some(r) = &reclaimed {
                 opened = format!(
                     "Opened in the slot of terminal {} ({}), whose program had ended ({}): it is \
-                     closed; {waited}",
+                     closed; {NO_SUDO}; {waited}",
                     r.id,
                     program_of(&r.argv),
                     r.how()

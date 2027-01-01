@@ -263,7 +263,7 @@ async fn lend_in(o: &Once, sid: &str) -> (ResultStatus, String) {
 }
 
 /// Have the task `t` be one that the latest call in `parent` opened, as `task.create`'s record says it.
-fn opened_by_the_call_in(r: &Rig, parent: &str, t: &str) {
+pub(super) fn opened_by_the_call_in(r: &Rig, parent: &str, t: &str) {
     let nodes = r.core.store.session_nodes(parent).unwrap();
     let call = nodes.iter().rev().find_map(|(_, n)| match &n.body {
         crate::node::Body::ToolCall { correlation_id, .. } => correlation_id.clone(),

@@ -365,6 +365,7 @@ pub(super) fn found(
     watch.unread();
     let live = live
         .into_iter()
+        .filter(|w| !his(core, w))
         .map(|w| wrapper(core, spool, w, now, watch))
         .collect();
     let held = watch.keep(live, &proc_read::read);
@@ -383,6 +384,15 @@ fn start_in(stat: &[u8]) -> Option<u64> {
         .nth(19)?
         .parse()
         .ok()
+}
+
+/// Whether `w` runs a command of his own request's work (build 325), the one shell command that is given no mask: it reaches
+/// the agent by right, as his terminal does, and holds no key back.
+fn his(core: &crate::Core, w: &Live) -> bool {
+    let job = own_arg(&w.cmdline, "--correlation-id").unwrap_or_default();
+    let shell = |a: theseus_kernel::Action| a.tool == crate::sandbox::PROC_RUN;
+    own_arg(&w.cmdline, "--mask").is_none()
+        && core.kernel.action(&job).ok().flatten().is_some_and(shell)
 }
 
 /// The wrapper `w` of `spool`, as it stands at `now`.

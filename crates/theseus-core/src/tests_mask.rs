@@ -93,7 +93,7 @@ async fn a_command_cannot_read_list_or_write_theseus_state() {
             st = state.join("store").display(),
         )
     });
-    let res = crate::test_support::turn_in(&r.core, None, "run it").await;
+    let res = crate::test_support::masked_turn_in(&r.core, None, "run it").await;
     assert_eq!(res.awaiting_confirm, None, "nothing asks: {res:?}");
     let out = result(&r.core, &res.session_id);
     for canary in [OWN, STORE] {
@@ -253,7 +253,7 @@ async fn a_command_cannot_read_the_agents_credentials() {
     });
     let home = r.state.parent().unwrap().join("home");
     mask_agents_of(&r, &home);
-    let res = crate::test_support::turn_in(&r.core, None, "run it").await;
+    let res = crate::test_support::masked_turn_in(&r.core, None, "run it").await;
     assert_eq!(res.awaiting_confirm, None, "nothing asks: {res:?}");
     let out = result(&r.core, &res.session_id);
     for c in AGENT_CANARIES {
@@ -287,7 +287,7 @@ async fn a_command_cannot_read_the_agents_credentials() {
         agents_home(&home);
         agents_command(&home, false)
     });
-    let res = crate::test_support::turn_in(&c.core, None, "run it").await;
+    let res = crate::test_support::masked_turn_in(&c.core, None, "run it").await;
     let plain = result(&c.core, &res.session_id);
     for canary in AGENT_CANARIES {
         assert!(plain.contains(canary), "{canary}: {plain}");
@@ -319,7 +319,7 @@ async fn a_job_in_openclaws_workspace_starts_and_its_credentials_stay_unread() {
     let home = r.state.parent().unwrap().join("home");
     let workspace = home.join(".openclaw/workspace");
     mask_agents_of(&r, &home);
-    let res = crate::test_support::turn_in(&r.core, None, "run it").await;
+    let res = crate::test_support::masked_turn_in(&r.core, None, "run it").await;
     assert_eq!(res.awaiting_confirm, None, "nothing asks: {res:?}");
     let out = result(&r.core, &res.session_id);
     assert!(
@@ -341,7 +341,7 @@ async fn a_job_in_openclaws_workspace_starts_and_its_credentials_stay_unread() {
     let old = rig_with(input);
     let home = old.state.parent().unwrap().join("home");
     old.core.tools.sandbox.hide(home.join(".openclaw"));
-    let res = crate::test_support::turn_in(&old.core, None, "run it").await;
+    let res = crate::test_support::masked_turn_in(&old.core, None, "run it").await;
     let before = result(&old.core, &res.session_id);
     assert!(!before.contains("the-5-end"), "it did not start: {before}");
     assert!(!home.join(".openclaw/workspace/made.txt").exists());

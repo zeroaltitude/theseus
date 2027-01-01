@@ -70,6 +70,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub struct MaskSpec {
     /// Covered read-only: an empty directory over a directory, an empty file over anything else.
     pub hide: Vec<PathBuf>,
+    /// What the job's record says of the mask when the command fails under it (`covered`, build 325).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
     /// Directories covered by an empty, writable tmpfs of the child's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub private: Vec<PathBuf>,
