@@ -12,7 +12,7 @@ import { Coins, Landmark, PiggyBank, Timer, Waves } from 'lucide-react'
 import type { ActionInfo, CatalogList, Health, LedgerEntry, SessionInfo } from '@protocol'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
-import { useKindRows } from '@/lib/history'
+import { backTo, DAY_MS, useKindRows } from '@/lib/history'
 import { useWorld } from '@/lib/world'
 import { CALL_ROWS, providerCalls, type ProviderCall } from '@/lib/derive'
 import { pricing, split } from '@/lib/money'
@@ -73,7 +73,6 @@ export default function Money() {
   // Deferred: the river lays itself out again for each moment, and a scrub's needle never waits for it.
   const world = useDeferredValue(useWorld())
   const end = world?.t ?? tick
-  const { rows } = useKindRows(CALL_ROWS)
   const { data: cat } = useRpc<CatalogList>('catalog.list', undefined, 60_000)
   const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 5000)
   const { data: al } = useRpc<{ actions: ActionInfo[] }>('action.list', { n: 500 }, 3000)
@@ -81,6 +80,8 @@ export default function Money() {
   // The river's range, measure, and table live in the address (?range=1h&measure=tokens&table=river).
   const [params, setParams] = useSearchParams()
   const range: Range = (RANGES as readonly string[]).includes(params.get('range') ?? '') ? (params.get('range') as Range) : 'all'
+  // The calls as far back as the range asks, and a day at least: the pace and the budgets' burn are of the last hours.
+  const { rows } = useKindRows(CALL_ROWS, Math.max(DAY_MS, RANGE_MS[range]) + (world ? backTo(world.t) : 0))
   const measure: Measure = params.get('measure') === 'tokens' ? 'tokens' : 'dollars'
   const put = (k: string, v: string | null) => setParams((p) => { if (v) p.set(k, v); else p.delete(k); return p }, { replace: true })
   const setRange = (r: Range) => put('range', r === 'all' ? null : r)

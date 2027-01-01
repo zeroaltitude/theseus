@@ -8,6 +8,7 @@ import { Fragment, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AlertTriangle, ArrowUp, Landmark, RotateCcw } from 'lucide-react'
 import type { AwsHandsStatus, BudgetListResult, BudgetRow, ConfirmRequest, DayCeilingBudget, Health, LedgerEntry } from '@protocol'
+import { useKindRows } from '@/lib/history'
 import { useRpc } from '@/lib/rpc'
 import { useTick } from '@/lib/hooks'
 import { providerCalls } from '@/lib/derive'
@@ -15,6 +16,9 @@ import { BURN_WINDOW_MS, burnPerHour, dayCeilingView, fanOutHeaders, flatten, gr
 import { ago, cn, short, spentOf, stamp, usd } from '@/lib/format'
 import { Empty, Panel, Pill } from '@/components/ui'
 import { ConfirmCard } from '@/components/ConfirmCard'
+
+/** The resets and the waits, however old. */
+const BUDGET_ROWS = ['budget.reset', 'task.wait.started', 'task.wait.ended']
 
 export function Budgets({ rows, past }: { rows: LedgerEntry[]; /** the time machine's moment: this panel shows the present */ past: number | null }) {
   const nav = useNavigate()
@@ -26,7 +30,8 @@ export function Budgets({ rows, past }: { rows: LedgerEntry[]; /** the time mach
   const { data } = useRpc<BudgetListResult>('budget.list', undefined, 0)
   const { data: h } = useRpc<Health>('health', undefined, 10_000)
   const calls = useMemo(() => providerCalls(rows), [rows])
-  const resets = useMemo(() => recentResets(rows), [rows])
+  const { rows: told } = useKindRows(BUDGET_ROWS)
+  const resets = useMemo(() => recentResets(told), [told])
   const tree = useMemo(() => data?.executions ?? [], [data])
   const flat = useMemo(() => flatten(tree), [tree])
   const total = useMemo(() => sums(tree), [tree])
@@ -37,7 +42,7 @@ export function Budgets({ rows, past }: { rows: LedgerEntry[]; /** the time mach
   const waiting = useMemo(() => questionsWaiting(tree), [tree])
   // A fan-out's helpers draw under one header, and a parent that waits on its tasks says so (theseus-z9mze.6).
   const heads = useMemo(() => fanOutHeaders(flat), [flat])
-  const waits = useMemo(() => waitingOn(rows), [rows])
+  const waits = useMemo(() => waitingOn(told), [told])
 
   return (
     <Panel help="money.budgets" title={<>Budgets · limits, spend, burn, and the questions waiting</>} icon={<Landmark size={13} />} bodyClassName="p-3"
