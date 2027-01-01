@@ -105,6 +105,8 @@ export interface Vessel {
   /** A boat that is not back yet, and the project it sails for. */
   out?: boolean
   project?: string
+  /** A review that did not pass: back, and the work is not done. */
+  sentBack?: boolean
   /** Its titles before the re-title. */
   titleWas?: string[]
   // layout, world units
@@ -144,6 +146,8 @@ export interface Bench {
   waiting: boolean
   /** Its lights, indices into `ShipModel.lights`. */
   lights: number[]
+  /** It runs, and no row tells it yet. */
+  unbooked?: boolean
   /** The session it ran in, and the port its words came from. */
   session?: string
   place?: string
@@ -242,7 +246,7 @@ export interface ShipInput {
   ports?: Port[]
   planks?: Plank[]
   /** What `ship.deck` says of each boat, by its session. */
-  boats?: Map<string, { out: boolean; project?: string }>
+  boats?: Map<string, Pick<Vessel, 'out' | 'project' | 'sentBack'>>
 }
 
 export function rigOf(state: string | undefined, attention: Attention | undefined, pending: number): Rig {

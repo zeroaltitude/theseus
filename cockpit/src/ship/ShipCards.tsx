@@ -19,7 +19,6 @@ import { benchLine, count, stateWord, usdShort } from './words'
 declare const __FIRST_SHIP__: number | null
 
 const TONE = { live: 'text-live', wait: 'text-wait', fault: 'text-fault', ok: 'text-ok', idle: 'text-ink-dim' } as const
-const DAY_MS = 86_400_000
 /** "Jan 1 06:35". */
 const when = (at: number) => stamp(at).slice(0, -3)
 
@@ -34,6 +33,8 @@ export interface CardProps {
   model: ShipModel
   deck: ShipDeckResult
   today?: LedgerSpendResult
+  /** How many planks are new this week, drawn or not. */
+  fresh?: number
   /** The time machine's moment, when it is not now. */
   then?: number
   set: SetURLSearchParams
@@ -61,7 +62,7 @@ export function VesselCard(p: CardProps) {
   )
 }
 
-function Hers({ v, model, deck, today, then }: CardProps) {
+function Hers({ v, model, deck, today, fresh, then }: CardProps) {
   const now = then ?? model.now
   const { data: all } = useRpc<LedgerSpendResult>('ledger.spend', { by: 'part', limit: 200, ...(then ? { until_ms: then } : {}) }, 300_000)
   const turns = deck.turns.filter((t) => t.place !== undefined)
@@ -70,7 +71,6 @@ function Hers({ v, model, deck, today, then }: CardProps) {
   const last = turns.at(-1)
   const before = sum(all, 'place', 'turns') - turns.length
   const asks = model.vessels.filter((x) => x.out && x.rig === 'lantern').length
-  const fresh = model.planks.filter((x) => x.at > now - 7 * DAY_MS).length
   const on = deck.sessions.find((s) => s.session_id === last?.session_id)
   return (
     <>
@@ -83,7 +83,7 @@ function Hers({ v, model, deck, today, then }: CardProps) {
         {today && !today.building && <Row name="today">{usdShort(sum(today, 'place', 'usd'))} talking · {usdShort(sum(today, 'work', 'usd'))} on boats · {usdShort(sum(today, 'upkeep', 'usd'))} upkeep</Row>}
         {(on?.profile ?? last?.model) && <Row name="model">{[on?.profile, last?.model?.replace(/^claude-/, '')].filter(Boolean).join(' · ')}</Row>}
         <Row name="boats">{deck.out} out{asks > 0 && <span className="text-wait"> · {asks} {asks === 1 ? 'asks' : 'ask'} you</span>} · {deck.back_day} back today</Row>
-        {model.planks[0] && <Row name="planks" tone="text-money">{fresh} new this week <span className="text-ink-faint">· the last {when(model.planks[0].at)}</span></Row>}
+        {model.planks[0] && <Row name="planks" tone="text-money">{fresh !== undefined && `${fresh} new this week · `}<span className="text-ink-faint">the last {when(model.planks[0].at)}</span></Row>}
         {__FIRST_SHIP__ !== null && <Row tone="text-ink-faint"><span title="Of the lines of the first daemon, of 25 September 2026, those that no change has taken out since, as git counts lines">{__FIRST_SHIP__}% of the first ship is still aboard</span></Row>}
       </dl>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -107,7 +107,7 @@ function Boats({ v, set }: CardProps) {
         {!!v.pendingConfirms && <Row name="waiting" tone="text-wait">{count(v.pendingConfirms, 'approval')} for you</Row>}
       </dl>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
-        <button type="button" className="brass-button" onClick={() => set((p) => { p.set('open', v.id); return p }, { replace: true })}>What was said</button>
+        <button type="button" className="brass-button" onClick={() => set((p) => { for (const k of ['b', 'plank']) p.delete(k); p.set('open', v.id); return p }, { replace: true })}>What was said</button>
         <Link to={`/session/${v.id}`} className="brass-button">Its page</Link>
         <Link to={contextHref(v.id)} className="brass-button"><Telescope size={12} /> Its context</Link>
       </div>
@@ -120,8 +120,10 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
   const close = () => set((p) => { for (const k of ['open', 'b', 'n', 'plank']) p.delete(k); return p }, { replace: true })
   const head = (kind: string, name: string) => <div className="min-w-0"><div className="ship-engraved text-[10px]">{kind}</div><h2 className="truncate font-display text-[15px] font-semibold text-ivory">{name}</h2></div>
   const plank = model.planks.find((x) => String(x.id) === params.get('plank'))
-  const talk = plank?.session ?? params.get('open')
   const turn = deck.turns.find((t) => t.turn_id === params.get('b'))
+  // A turn that runs has no row yet: what is said in it is in its talk.
+  const runs = turn ? undefined : model.benches.find((b) => b.turnId === params.get('b'))?.session
+  const talk = plank?.session ?? runs ?? params.get('open')
   if (plank) return (
     <Drawer onClose={close} head={head('a plank · a change to himself', plank.title)}>
       <dl className="num grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-b border-line px-4 py-3 text-[12px]">

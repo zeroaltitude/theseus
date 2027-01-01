@@ -206,7 +206,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
     const li = t.node ? m.lightById.get(t.node) : undefined
     const vi = t.session ? m.byId.get(t.session) : li !== undefined ? m.lights[li].vessel : undefined
     // A session the chart does not draw opens in the panel.
-    if (vi === undefined) { if (t.session) setParams((p) => { p.set('open', t.session!); return p }, { replace: true }); return }
+    if (vi === undefined) { if (t.session) setParams((p) => { for (const k of ['b', 'plank']) p.delete(k); p.set('open', t.session!); return p }, { replace: true }); return }
     setParams((p) => { p.set('s', m.vessels[vi].id); if (t.node && li !== undefined && m.benches[m.lights[li].bench]) p.set('b', m.benches[m.lights[li].bench].turnId); if (t.node && li !== undefined) p.set('n', t.node); else p.delete('n'); return p }, { replace: true })
     if (li !== undefined) engine.flyToLight(li)
     else engine.flyToVessel(vi)
@@ -241,7 +241,9 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
           engine.flyToVessel(hit.vessel)
         } else if (hit.kind === 'bench') {
           const b = m.benches[hit.bench]
-          setParams((p) => { p.set('s', m.vessels[b.vessel].id); p.set('b', b.turnId); for (const k of ['n', 'call', 'msg', 'plank', 'open']) p.delete(k); return p }, { replace: true })
+          // One that runs opens its talk, which stays open when the turn ends; he may be writing in it.
+          const [k, to] = b.unbooked && b.session ? ['open', b.session] : ['b', b.turnId]
+          setParams((p) => { for (const x of ['n', 'b', 'call', 'msg', 'plank', 'open']) p.delete(x); p.set('s', m.vessels[b.vessel].id); p.set(k, to); return p }, { replace: true })
           engine.flyToBench(hit.bench)
         } else if (hit.kind === 'port' || hit.kind === 'plank') {
           const [k, to] = hit.kind === 'port' ? ['open', m.formations[hit.port].port!.session] : ['plank', String(m.planks[hit.plank].id)]
@@ -424,7 +426,7 @@ function ShipView({ data, onFail }: { data: ShipData; onFail: OnFail }) {
         <BrassButton title="The tour: what each shape is, on the chart (?)" onClick={() => setTour(true)}><HelpCircle size={13} /> Tour</BrassButton>
       </div>
 
-      {vessel && model && data.deck && <VesselCard ref={card} v={vessel} model={model} deck={data.deck} today={data.today} then={data.past?.t} set={setParams} onClose={() => setParams((p) => { p.delete('s'); p.delete('n'); p.delete('b'); return p }, { replace: true })} />}
+      {vessel && model && data.deck && <VesselCard ref={card} v={vessel} model={model} deck={data.deck} today={data.today} fresh={data.freshPlanks} then={data.past?.t} set={setParams} onClose={() => setParams((p) => { p.delete('s'); p.delete('n'); p.delete('b'); return p }, { replace: true })} />}
       {hover && model && !touring && <HoverCard hover={hover} model={model} />}
       <Key model={model} pinned={keyPinned?.id ?? null} onPreview={setKeyPreview} onPin={setKeyPinned} onTour={() => setTour(true)} maxHeight={keyRoom} sea={seaWord(sea)} />
 
