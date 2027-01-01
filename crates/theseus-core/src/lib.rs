@@ -312,6 +312,8 @@ mod tests_call_ids;
 #[cfg(test)]
 mod tests_cancel;
 #[cfg(test)]
+mod tests_cancelled_turn;
+#[cfg(test)]
 mod tests_ceilings;
 #[cfg(test)]
 mod tests_census;

@@ -6887,12 +6887,11 @@ mod parallel {
         let (_, stopped) = r.core.cancel_execution(&exec, "test").await.unwrap();
         timing.hold(false);
         assert_eq!(stopped.len(), 4, "the four running calls");
-        let err = running
+        let res = running
             .await
             .unwrap()
-            .expect_err("the next provider call is refused");
-        let te = err.downcast_ref::<crate::turn::TurnError>().unwrap();
-        assert_eq!(te.class, "kernel", "{err:#}");
+            .expect("a cancelled turn is no fault");
+        assert_eq!((res.stop_reason.as_str(), res.loops), ("stopped", 1));
         let actions: Vec<_> = r
             .core
             .kernel
@@ -6949,10 +6948,11 @@ mod parallel {
             timing.set(&[(&format!("fs.read:{f}.txt"), 600)]);
         }
         let (sid, exec, running) = start_and_cancel_when_dispatched(&r, "read four", 4).await;
-        running
+        let res = running
             .await
             .unwrap()
-            .expect_err("the next provider call is refused");
+            .expect("a cancelled turn is no fault");
+        assert_eq!((res.stop_reason.as_str(), res.loops), ("stopped", 1));
         let (calls, mut got) = answers(&r.core, &sid);
         assert_eq!(calls.len(), 4);
         got.sort_by(|a, b| a.0.cmp(&b.0));
@@ -6995,10 +6995,11 @@ mod parallel {
         std::fs::write(r.root.join("a.txt"), "a said hi\n").unwrap();
         timing.set(&[("fs.read:a.txt", 600)]);
         let (sid, _, running) = start_and_cancel_when_dispatched(&r, "read, then run", 1).await;
-        running
+        let res = running
             .await
             .unwrap()
-            .expect_err("the turn ends at its next step");
+            .expect("a cancelled turn is no fault");
+        assert_eq!(res.stop_reason, "stopped");
         let (calls, mut got) = answers(&r.core, &sid);
         got.sort_by(|a, b| a.0.cmp(&b.0));
         assert_eq!(calls, ["c_r"], "the second call was never planned");

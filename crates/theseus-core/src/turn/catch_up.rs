@@ -101,11 +101,13 @@ impl TurnRunner {
             + answered)
     }
 
-    /// A `/stop` by `by` ended the turn's loops (W1): its stop reason says so,
-    /// and it posts no reply. Its end parks the execution on input.
+    /// A `/stop` or a cancel by `by` ended the turn's loops (W1): its stop
+    /// reason says so, and it posts no reply. After a stop its end parks the
+    /// execution on input; a cancelled execution stays ended.
     pub(super) fn stopped(t: &mut Turn<'_>, by: &str) {
         t.stop_reason = "stopped".into();
-        t.record(&fact::turn::Stopped { by });
+        let cancelled = matches!(ended_step::cancelled_by(&t.tc), Ok(Some(_)));
+        t.record(&fact::turn::Stopped { by, cancelled });
     }
 
     /// What came in while the turn ran (build 325): the reports of its tasks and its wakes that are due, read at this loop

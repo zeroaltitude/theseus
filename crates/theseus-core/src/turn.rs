@@ -87,6 +87,7 @@ pub mod edit_errors_step;
 pub mod effort_step;
 pub mod end_note_step;
 mod end_step;
+mod ended_step;
 mod narrow_step;
 // For `env_tail::HEAD`, the block's opener, which `task_graph::view::is_head` reads.
 pub(crate) mod env_tail;
@@ -1805,7 +1806,7 @@ impl TurnRunner {
         {
             Ok(Next::Finish) => self.finish_pursued(t, &mut session).await,
             Ok(Next::Fail(f)) => Err(Self::fail(t, &mut session, f)),
-            Err(e) => Err(Self::fault(t, &mut session, e)),
+            Err(e) => self.ended_or_fault(t, &mut session, e).await,
         }
     }
 
@@ -2010,8 +2011,8 @@ impl TurnRunner {
         let window = self.catalog.get(&target.model).map(|e| e.context_window);
         let mut routed_to: Option<Arc<dyn Provider>> = None;
         while run_model {
-            // A `/stop` that landed (W1): the turn plans nothing more.
-            if let Some(by) = stopped_by(&t.tc)? {
+            // A `/stop` or a cancel that landed (W1): the turn plans nothing more.
+            if let Some(by) = ended_step::ended_by(&t.tc)? {
                 Self::stopped(t, &by);
                 break;
             }

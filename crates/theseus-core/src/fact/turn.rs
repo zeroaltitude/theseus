@@ -408,14 +408,26 @@ impl Fact for CaughtUp<'_> {
     }
 }
 
-/// A `/stop` ended the turn's loops (W1): it plans nothing more and posts no
-/// reply.
+/// A `/stop` or a cancel ended the turn's loops (W1): it plans nothing more
+/// and posts no reply.
 pub struct Stopped<'a> {
     pub by: &'a str,
+    /// A cancel, which ends the execution; a stop leaves it waiting.
+    pub cancelled: bool,
 }
 
 impl Fact for Stopped<'_> {
     fn narrate(&self, say: &mut Say<'_>) {
+        if self.cancelled {
+            say.line(
+                Turn,
+                format!(
+                    "Cancelled by {}: the turn plans nothing more and posts no reply.",
+                    self.by
+                ),
+            );
+            return;
+        }
         say.line(
             Turn,
             format!(
