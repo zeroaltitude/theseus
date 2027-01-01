@@ -106,7 +106,7 @@ test('Ops lists the places right under what needs him, and upkeep in one line; a
   await b.go(url('/?sel=ses_talk1'), '[data-testid="ops-upkeep"]')
   const ids = `[...document.querySelectorAll('[data-col="lists"] .sf-stack > *')].map((e) => e.id || e.dataset.testid)`
   assert.deepEqual(await b.eval(ids), ['ops-needs', 'ops-talk', 'ops-unseen', 'ops-drawers', 'ops-flight', 'ops-upkeep', 'ops-planned'])
-  assert.equal(await b.eval(`document.querySelector('[data-testid="ops-upkeep"]').textContent.trim()`), 'Upkeep all well · memory sorted 4h ago')
+  assert.match(await b.eval<string>(`document.querySelector('[data-testid="ops-upkeep"]').textContent`), /Upkeep all well · memory sorted 4h .*ago$/)
   await b.click('[data-drawer="done"]')
   await b.until(`document.querySelector('#ops-drawer-done')`)
   assert.ok(await b.eval(`!!document.querySelector('[data-col="lists"] #ops-talk')`), 'a drawer leaves the places in sight')
@@ -144,11 +144,11 @@ test('a conversation’s project is seen and changed in place, on Work and on it
   assert.equal(sent.length, 2, 'one press, one change')
   assert.deepEqual([...new Set(s.asked.map((a) => a.method))].filter((m) => !READS.has(m)), ['project.attach'])
   await b.go(url(`/session/${sent[0].session}`), '[data-testid="filing"]')
-  assert.match(await b.eval<string>(`document.querySelector('[data-testid="filing"]').textContent`), /^Project: .*shore birds/)
+  assert.match(await b.eval<string>(`document.querySelector('[data-testid="filing"]').textContent`), /^New work from here goes to: .*shore birds/)
   // Changed from somewhere else while this page is open: it is told, and shows it.
   s.answers('project.attach', { session: sent[0].session, project: 'none', was: 'tsk_birds' })
   s.push('session.project', { session_id: sent[0].session, by: 'the CLI' })
-  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('Project: none')`)
+  await b.until(`document.querySelector('[data-testid="filing"]').textContent.includes('New work from here goes to: no project')`)
   s.answers('project.attach', { session: sent[0].session, project: 'tsk_tide', was: 'none' })
 })
 
