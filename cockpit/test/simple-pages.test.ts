@@ -623,7 +623,7 @@ test('what nobody landed stands first in Finished, says what a press would pass,
     assert.ok(/trying to steer Theseus/.test(marked) && !/guarded/.test(marked), marked)
     left = { ...clean, guarded: ['scripts/gate.sh'] }
     const guarded = await open()
-    assert.ok(guarded.includes('It changes guarded files: scripts/gate.sh') && !/steer/.test(guarded), guarded)
+    assert.ok(guarded.includes('It changes guarded files: scripts/gate.sh') && guarded.includes('A press is your word for it') && !/steer/.test(guarded), guarded)
     await b.eval(`${button}.click()`)
     await b.until(`${button}.disabled`)
     assert.equal(sent().length, 1)

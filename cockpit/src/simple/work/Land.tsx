@@ -22,7 +22,7 @@ export function Passes({ left: w }: { left: AtWork }) {
     <div className="wk-passes" role="note" aria-label="Before you have it landed">
       {w.steered && <p>It read something that may be trying to steer Theseus, or that could not be judged.</p>}
       {!!w.guarded?.length && <p>It changes guarded files: {w.guarded.join(', ')}</p>}
-      <p>Your press lands it all the same.</p>
+      <p>A press is your word for it all the same.</p>
     </div>
   )
 }
