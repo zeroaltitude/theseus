@@ -1349,6 +1349,7 @@ mod tests {
         let form = |v: &str, why: &[&str]| Form {
             verdict: v.into(),
             reasons: why.iter().map(|w| (*w).to_string()).collect(),
+            to_pass: vec![],
         };
         assert_eq!(
             verdict_of(Some(&form("pass", &[]))),

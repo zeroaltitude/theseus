@@ -696,6 +696,18 @@ pub fn set_for_pursuit(tc: &TurnCtx<'_>, due_ms: u64, note: &str) -> anyhow::Res
     Ok(set)
 }
 
+/// A driver's look at `tc`'s pursuit that is further out than its next turn would be goes: it was set while a task worked, and
+/// the turn that reads the task's report decides anew.
+pub fn drop_look(tc: &TurnCtx<'_>) -> anyhow::Result<()> {
+    let soon = tc.kernel.now_ms() + crate::pursuit::IDLE_NEXT_MS;
+    let e = tc.kernel.execution(tc.execution_id)?;
+    let wakes = e.iter().flat_map(|e| &e.wakes);
+    for w in wakes.filter(|w| is_pursuit(w) && w.due_at_ms > soon) {
+        (tc.kernel).cancel_wake(tc.execution_id, &w.id, "harness:pursuit")?;
+    }
+    Ok(())
+}
+
 /// A series as people say it: `every 1d`, `every 1d on mon–fri`, `every 1h
 /// until 2026-10-09 18:00:00 -07:00`.
 pub fn series_of(r: &Repeat) -> String {

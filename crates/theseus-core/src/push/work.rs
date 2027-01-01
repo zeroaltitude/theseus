@@ -1223,7 +1223,7 @@ impl WorkBoard {
         let asleep = matches!(
             x.waiting_on,
             Some(theseus_protocol::WaitingOn::DueAt { at_ms })
-                if at_ms < theseus_protocol::task_pause::PAUSED_AT_MS
+                if at_ms < theseus_protocol::task_pause::IN_LINE_AT_MS
         );
         let ran_from = if asleep { 0 } else { e.created_at_ms };
         self.execs.insert(

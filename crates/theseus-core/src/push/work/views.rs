@@ -264,6 +264,7 @@ impl WorkBoard {
             .map(|n| line(n, &self.scrubber.cuts()))
             .filter(|l| !l.is_empty());
         let outcome = match ei.x.state.as_str() {
+            "complete" if v.sent_back().is_some() => "sent_back".to_string(),
             "complete" => "done".to_string(),
             other => other.to_string(),
         };

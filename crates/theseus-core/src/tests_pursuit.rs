@@ -17,13 +17,15 @@ use crate::test_support::{rows_100k as rows, until_within, ClockPin};
 use crate::tests_promise_guard::{answered, first_user, last_user, rig_parts, Rig};
 
 /// The reply the owner says yes to, and his yes.
-const PROPOSAL: &str =
+pub(crate) const PROPOSAL: &str =
     "I can build the tide card for the Wrenfield lane in four items. Should I start?";
-const YES: &str = "Please do, $4";
+pub(crate) const YES: &str = "Please do, $4";
 /// A yes whose budget cannot cover one call's worst case.
 const SMALL_YES: &str = "Please do, $1";
 /// A yes that names no sum: the budget is the call's own, and it only tells him.
 const PLAIN_YES: &str = "Please go ahead with it";
+/// The commit that a pursuit's close names, and which main holds ([`landed`]).
+pub(crate) const COMMIT: &str = "commit:0a1b2c3d";
 /// The task's brief, which its turns are known by.
 const BRIEF: &str = "TASKBRIEF Build the tide card for the Wrenfield lane, item by item.";
 
@@ -60,7 +62,7 @@ fn open_with(id: &str, approval: &str, budget: Option<f64>) -> Scripted {
 }
 
 /// The task view's lines in a request: `(id, title, state, version)`.
-fn view_lines(req: &ProviderRequest) -> Vec<(String, String, String, u64)> {
+pub(crate) fn view_lines(req: &ProviderRequest) -> Vec<(String, String, String, u64)> {
     let text = serde_json::to_string(&req.messages).unwrap_or_default();
     let mut out = Vec::new();
     for seg in text.split("tsk_").skip(1) {
@@ -97,7 +99,7 @@ fn close(id: &str, v: u64) -> Scripted {
             &format!("c_{id}"),
             "task_close",
             json!({"id": id, "version": v, "outcome": "done",
-                   "evidence": [{"identity": "written and checked"}]}),
+                   "evidence": [{"identity": COMMIT, "note": "written and checked"}]}),
         )],
     )
 }
@@ -222,19 +224,34 @@ fn script(req: &ProviderRequest, mode: &str) -> Scripted {
 
 /// A rig on the template, the driver running when `driven`, `tweak` applied.
 fn rig(driven: bool, tweak: impl FnOnce(&mut crate::Config)) -> Rig {
-    rig_parts(script, driven, tweak, |_| {})
+    let r = rig_parts(script, driven, tweak, |_| {});
+    landed(&r);
+    r
+}
+
+/// Main holds [`COMMIT`], by a landing that is over.
+pub(crate) fn landed(r: &Rig) {
+    use crate::landing::book::{add, Landing, Step};
+    let l = Landing {
+        commit: COMMIT["commit:".len()..].into(),
+        merged_ms: 1,
+        ended_ms: 1,
+        step: Step::Live,
+        ..Default::default()
+    };
+    add(&r.core.store, l).unwrap();
 }
 
 /// The owner's DM, with the proposal made and his yes given: the result of
 /// the yes's turn.
-async fn said_yes(r: &Rig, mode: &str) -> (String, theseus_protocol::TurnSubmitResult) {
+pub(crate) async fn said_yes(r: &Rig, mode: &str) -> (String, theseus_protocol::TurnSubmitResult) {
     let sid = r.owners();
     r.turn(&sid, "plain", "PROPOSAL for the tide card?").await;
     let (res, _) = r.turn(&sid, mode, YES).await;
     (sid, res)
 }
 
-fn pursuits(r: &Rig) -> Vec<Pursuit> {
+pub(crate) fn pursuits(r: &Rig) -> Vec<Pursuit> {
     pursuit::all(&r.core.store).unwrap()
 }
 

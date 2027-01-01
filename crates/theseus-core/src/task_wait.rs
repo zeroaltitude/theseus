@@ -342,6 +342,9 @@ fn state_of(e: &Execution) -> &'static str {
         // A helper that reached its carve ends with the reason `budget`
         // (theseus-z9mze.3); the old state of that name reads the same.
         ExecState::Complete if e.ended_reason.as_deref() == Some(BUDGET_REASON) => "budget",
+        ExecState::Complete if theseus_protocol::sent_back(e.ended_reason.as_deref()) => {
+            "sent_back"
+        }
         ExecState::Complete => "done",
         ExecState::BudgetExhausted => "budget",
         ExecState::Failed => "failed",

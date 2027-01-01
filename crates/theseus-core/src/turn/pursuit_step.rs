@@ -19,9 +19,12 @@
 //!    turn reads [`pursuit::wake_note`]: the yes, the plan done, the budget,
 //!    the adviser's course, and "do not ask whether to start or continue".
 //!
+//! **While a task it started works**, no turn of its is idle and none is spent on waiting (branch 333): the task's report
+//! wakes it, and the driver looks in every [`LOOK_MS`], so a task that hangs is seen.
+//!
 //! **Progress** is something the turn left: a plan item of the pursuit
-//! closed, a file written (`rewind::written`), or a command run (`proc.run`,
-//! `term.send`). Waiting on the owner is a hold (`task.paused.<session>`), so
+//! closed, a file written (`rewind::written`), a command run (`proc.run`,
+//! `term.send`), or a task of its that began or ended since the last. Waiting on the owner is a hold (`task.paused.<session>`), so
 //! his ▶️ (`task.resume`) goes on and his 🛑 (`cancel`) stops it, the same
 //! words for every task. A turn the driver did not decide (it parked on its own
 //! wake, waited on a card, or was held) changes no counter.
@@ -34,8 +37,8 @@ use super::delay_step::{Course, Delay, DelayKind, Signal};
 use super::*;
 use crate::fact::limits::SpendReached;
 use crate::pursuit::{
-    self, Bound, Line, Pursuit, State, ASK_AT_IDLE, IDLE_NEXT_MS, MAX_DRIVEN_A_DAY, MAX_IDLE,
-    NEXT_MS,
+    self, Bound, Line, Pursuit, State, ASK_AT_IDLE, IDLE_NEXT_MS, LOOK_MS, MAX_DRIVEN_A_DAY,
+    MAX_IDLE, NEXT_MS,
 };
 
 /// What the read before `finish` found of the turn's pursuit.
@@ -46,6 +49,9 @@ pub(super) struct Read {
     progress: bool,
     items_done: u32,
     items: u32,
+    /// Its tasks that began and that ended, and whether one still works.
+    tasks: u32,
+    works: bool,
     /// delay.v1's course, asked on the second idle turn.
     course: Option<Course>,
 }
@@ -97,8 +103,12 @@ impl TurnRunner {
         let items = kids.len() as u32;
         let items_done = kids.iter().filter(|r| r.state.is_closed()).count() as u32;
         let wrote = !crate::rewind::written(t.tc.execution_id).is_empty();
-        let progress = items_done > p.items_done || wrote || Self::ran_commands(t);
-        let idle = if progress { 0 } else { p.idle + 1 };
+        let own = t.tc.kernel.tasks(Some(t.tc.execution_id)).ok()?;
+        let over = own.iter().filter(|e| e.state.is_terminal()).count();
+        let (tasks, works) = ((own.len() + over) as u32, over < own.len());
+        let moved = items_done > p.items_done || tasks > p.tasks;
+        let progress = moved || wrote || Self::ran_commands(t);
+        let idle = if progress || works { 0 } else { p.idle + 1 };
         let course = match closed.is_none() && idle == ASK_AT_IDLE {
             true => Some(self.reconsider(Self::stall(&p, t)).await.course),
             false => None,
@@ -109,6 +119,8 @@ impl TurnRunner {
             progress,
             items_done,
             items,
+            tasks,
+            works,
             course,
         })
     }
@@ -189,6 +201,9 @@ impl TurnRunner {
             Self::pursuit_ended(t, p, how);
             return;
         }
+        if let Err(e) = crate::wake::drop_look(&t.tc) {
+            tracing::warn!(error = %format!("{e:#}"), session = %p.session, "the pursuit's earlier wake was not taken back");
+        }
         let reports = matches!(end, TurnEnd::Wait { wake: Wake::Input })
             && !again
             && stop != "max_loops"
@@ -206,20 +221,21 @@ impl TurnRunner {
             p.his_pause = false;
             (p.state, p.question, p.asked_for, p.idle) = (State::InProgress, None, None, 0);
         }
+        p.state = State::InProgress;
         p.retries = 0;
         let day = pursuit::day_of(now);
         if p.day != day {
             (p.day, p.today) = (day, 0);
         }
         let (spent, over, raised) = Self::past(t, &p, stop);
-        let idle = match (r.progress || resumed, raised) {
+        let idle = match (r.progress || r.works || resumed, raised) {
             (true, _) => 0,
             (false, true) => p.idle,
             (false, false) => p.idle + 1,
         };
         let moved_items = r.items_done > p.items_done;
         (p.turns, p.today, p.idle) = (p.turns + 1, p.today + 1, idle);
-        (p.items_done, p.items) = (r.items_done, r.items);
+        (p.items_done, p.items, p.tasks) = (r.items_done, r.items, r.tasks);
         p.advice = r.course.and_then(advice_of);
         let stops = matches!(r.course, Some(Course::Stop(_)));
         let ask = question_of(&p, over, idle, stops);
@@ -229,6 +245,7 @@ impl TurnRunner {
         }
         let due = now.saturating_add(match (raised, r.progress) {
             (true, _) => 0,
+            (false, _) if r.works => LOOK_MS,
             (false, true) => NEXT_MS,
             (false, false) => IDLE_NEXT_MS,
         });

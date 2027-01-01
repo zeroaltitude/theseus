@@ -566,6 +566,10 @@ pub fn closed_by_report(
     report_node: Option<&str>,
 ) -> Result<Option<TaskRecord>> {
     let outcome = match e.state {
+        // Work that waits on a review waits until one passes.
+        ExecState::Complete if theseus_protocol::sent_back(e.ended_reason.as_deref()) => {
+            TaskState::Failed
+        }
         ExecState::Complete => TaskState::Done,
         ExecState::Failed | ExecState::BudgetExhausted => TaskState::Failed,
         _ => return Ok(None),

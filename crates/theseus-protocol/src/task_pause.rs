@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 /// surface that words a due time says "paused" for it.
 pub const PAUSED_AT_MS: u64 = 4_102_444_800_000;
 
+/// Where a pursuit waits that stands in line (branch 333): a due time that never comes either. The daemon starts it when
+/// another ends or waits on the owner.
+pub const IN_LINE_AT_MS: u64 = PAUSED_AT_MS - 1;
+
 /// `task.pause`'s and `task.resume`'s params.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]

@@ -2,18 +2,25 @@
 //! `task.create { review_of }` names the work, and this counts what was begun for it under one conversation. Each round of a review
 //! finds new and narrower cases, so a third is not started: what the second leaves open is landed with tickets for the
 //! rest, or, where it breaks something that counts, is one question to the owner.
+//!
+//! A review gives its verdict in the form (`verdict_form`), and one that does not pass ends `sent back, round 2: 3 things to
+//! mend` ([`sent_back`], branch 333): the reason its execution ends with, which every surface reads as not done.
 
 use theseus_store::{kinds, NewRecord};
 
 use crate::session::SessionRecord;
+use crate::store::Store;
 use crate::toolrun::TurnCtx;
+use crate::verdict_form::{given, Form};
 
 /// What the reviewer's brief ends with: the first time, and the second. `{holds}` is [`HOLDS`].
 const ROUNDS: [&str; 2] = [
     "\n\n[The harness: this is the one whole review of this work. Report everything that matters now: after it comes one look at the \
-     mends alone. Say of each finding whether it {holds}; the rest become tickets and hold nothing.]",
+     mends alone. Say of each finding whether it {holds}; the rest become tickets and hold nothing. Your verdict is the form \
+     `verdict_give`: a fail says what would earn a pass.]",
     "\n\n[The harness: this work had its review. This is the one look at the mends, and the last: read what changed since, and \
-     nothing else. Only what {holds} still holds the branch. Name anything else as a ticket in a line, and pass it.]",
+     nothing else. Only what {holds} still holds the branch. Name anything else as a ticket in a line, and pass it. Your \
+     verdict is the form `verdict_give`.]",
 ];
 
 /// Why a third is not started.
@@ -25,8 +32,57 @@ const NO_MORE: &str = "has had its review and the look at its mends, and is not 
 const HOLDS: &str =
     "breaks the order of things, loses money or data, leaks something, or acts without permission";
 
-/// The round that a review of `work` is: what its brief ends with, and the record that it was begun. Or why there is none.
-pub fn round(tc: &TurnCtx<'_>, work: &str) -> Result<(String, NewRecord), String> {
+/// The META key of the round that the task `session` is a review of.
+fn key(session: &str) -> String {
+    format!("task.review.{session}")
+}
+
+/// Whether the task `session` was started as a review of a work by name.
+pub fn named(store: &Store, session: &str) -> bool {
+    store
+        .get_meta::<usize>(&key(session))
+        .is_ok_and(|r| r.is_some())
+}
+
+/// The verdict `session` gave, when it is a review: `None` within for one that gave none.
+pub fn verdict(store: &Store, session: &str) -> Option<Option<Form>> {
+    let check = || {
+        let rec = store.get_session::<SessionRecord>(session).ok().flatten();
+        rec.is_some_and(|r| r.task.is_some_and(|t| t.check.is_some()))
+    };
+    (named(store, session) || check()).then(|| given(store, session))
+}
+
+/// The reason the task `session` ends with, when it is a review that did not pass what it read.
+pub fn sent_back(store: &Store, session: &str) -> Option<String> {
+    let form = verdict(store, session)??;
+    if form.verdict == "pass" {
+        return None;
+    }
+    let of_panel = || crate::task_panel::membership(store, session).map(|(p, _)| p.round as usize);
+    let named = store.get_meta::<usize>(&key(session)).ok().flatten();
+    let round = named.or_else(of_panel).unwrap_or(1);
+    let things = crate::narrative::count(form.to_pass.len().max(1) as u64, "thing", "things");
+    Some(format!(
+        "{}{round}: {things} to mend",
+        theseus_protocol::SENT_BACK
+    ))
+}
+
+/// What its report ends with for whoever mends the work: what would earn a pass.
+pub fn to_pass(store: &Store, session: &str) -> Option<String> {
+    let form = verdict(store, session)??;
+    (form.verdict != "pass" && !form.to_pass.is_empty())
+        .then(|| format!("What would earn a pass:\n- {}", form.to_pass.join("\n- ")))
+}
+
+/// The round that the task `session`, a review of `work`, is: what its brief ends with, and the records that it was begun. Or
+/// why there is none.
+pub fn round(
+    tc: &TurnCtx<'_>,
+    work: &str,
+    session: &str,
+) -> Result<(String, [NewRecord; 2]), String> {
     let failed = |e: anyhow::Error| format!("Not started: {e:#}");
     let name = work.trim().to_lowercase();
     if name.is_empty() {
@@ -38,14 +94,17 @@ pub fn round(tc: &TurnCtx<'_>, work: &str) -> Result<(String, NewRecord), String
     while let Some(of) = record(&top)?.and_then(|s| s.task) {
         top = of.parent_session;
     }
-    let key = format!("task.reviews.{top}.{name}");
-    let begun: usize = tc.store.get_meta(&key).map_err(failed)?.unwrap_or(0);
+    let counted = format!("task.reviews.{top}.{name}");
+    let begun: usize = tc.store.get_meta(&counted).map_err(failed)?.unwrap_or(0);
     let Some(say) = ROUNDS.get(begun) else {
         let why = NO_MORE.replace("{holds}", HOLDS);
         return Err(format!("Not started: {} {why}", work.trim()));
     };
-    let record = NewRecord::json(kinds::META, Some(&key), &(begun + 1)).map_err(failed)?;
-    Ok((say.replace("{holds}", HOLDS), record))
+    let write = |key: &str| NewRecord::json(kinds::META, Some(key), &(begun + 1)).map_err(failed);
+    Ok((
+        say.replace("{holds}", HOLDS),
+        [write(&counted)?, write(&key(session))?],
+    ))
 }
 
 #[cfg(test)]

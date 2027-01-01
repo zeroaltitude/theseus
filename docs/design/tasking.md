@@ -109,8 +109,9 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
 
 - **Opening.** `task_create` with `pursue: true` and `approval`, the owner's yes quoted exactly. The quote must match
   one message of the conversation, and that message must be the owner's own (its `said.<node>` mark): the yes on
-  the record is provable, not the model's say-so. A shared place, a pursuit opening a pursuit, a fourth open pursuit
-  in one conversation or a seventh in all are refused with the reason; the same yes quoted again is told the pursuit
+  the record is provable, not the model's say-so. A shared place and a pursuit opening a pursuit are refused with the
+  reason. Six may be at work in one conversation and eight in all (one that waits on him does not count); the next one
+  waits in line, takes no turn, and starts by itself when there is room (`pursuit::next_in_line`, on the heartbeat); the same yes quoted again is told the pursuit
   it opened, and a yes whose pursuit ended opens no other (a new pursuit needs a new yes). `plan` becomes plan items under the pursuit's record, in the frame that opens it; `lane` and `scope`
   ride its record. The budget is a sum his yes names ("Please do, $40", and a bound anywhere in that message, "$40 at
   most", even when the model did not quote it), else `budget_usd`, else the task default (a quarter of what the
@@ -128,7 +129,9 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
      stand beside it, as for any task;
   3. its 40 driven turns of the day are spent, or 3 idle turns in a row, or delay.v1's adviser (asked on the second
      idle turn, `DelayKind::Pursuit`) said stop: it waits on one named question;
-  4. otherwise a one-shot wake on its own execution, 60 s out after a turn that moved (a plan item closed, a file
+  4. a task it started still works: no turn is idle then, and it sleeps. The task's report wakes it, whether or not
+     `wake_parent` was said, and the driver looks in every 4 hours all the same;
+  5. otherwise a one-shot wake on its own execution, 60 s out after a turn that moved (a plan item closed, a file
      written, a command run), 5 minutes after one that did not; the task parks on it (37b) instead of reporting,
      and the wake's turn reads the yes, the plan done, the spend, the adviser's course, and the rule again.
   A failed turn (a provider's, transient) is tried again 1, 5 and 15 minutes out; past that, or for any other failure
@@ -136,6 +139,14 @@ Code: `crates/theseus-core/src/pursuit.rs` (the record, the yes, the limits, the
   reports as before, and the pursuit with it (`failed`). Each decision is taken under the task's lock against the
   record as it stands and written at once: a Stop that landed meanwhile (its cancel closes the pursuit under the same
   lock) wins, and nothing is written over it.
+- **Done is checked by the code** (`pursuit_end.rs`). `task_close` with `done` is refused, in words that say what is
+  missing, while a task of it works; while its newest review did not pass (a later one passes, or evidence `answers:<id>`
+  says what was mended and what became a ticket); and, where it has a lane that is a checkout or is gone, until its
+  evidence names a `commit:<sha>` that main holds or `card:<words>`, a question about it that he has answered. Nothing
+  demands a review: whether one is worth it is the model's to judge. His own word to close it is never refused.
+- **A review** (`check_of`, `review_of`) gives its verdict in the form `verdict_give`, a fail with what would earn a pass
+  (`to_pass`), which its report carries to whoever mends the work. One that did not pass ends `sent back, round 2: 3
+  things to mend`: failed and dismissed for every surface, so it is never shown as done and asks him nothing.
 - **Waiting on the owner** is the task hold (`task.paused.<session>`): his ▶️ (`task.resume`) goes on, in the
   resume's own frame: the record is `in_progress` again with a fresh count, and after a question about money with more
   of it, from that moment (`pursuit::resumed`, `pursuit::raise`). His 🛑 stops it. The board shows it paused,

@@ -203,6 +203,9 @@ impl Mirror {
 
 /// How a task ended, in a line: its state and its report.
 pub(super) fn report_line(exits: &Exits, v: &WorkView) -> String {
+    if let Some(words) = v.sent_back() {
+        return format!("↩️ {}", exits.text(words).0);
+    }
     let word = match v.state {
         theseus_protocol::work::WorkState::Done => "✅ done",
         theseus_protocol::work::WorkState::Failed => "❌ failed",

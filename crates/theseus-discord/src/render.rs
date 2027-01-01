@@ -1203,12 +1203,13 @@ pub fn report(body: &Value, said: Option<&str>, guests: usize, place: Option<u64
     let title = clip(body["title"].as_str().unwrap_or("A task"), 80);
     let reason = body["reason"].as_str().unwrap_or("");
     let (reason, class) = match body["outcome"].as_str() {
-        Some("complete" | "cancelled") => (reason, None),
+        Some("complete" | "cancelled" | "sent_back") => (reason, None),
         _ => theseus_core::owner_note::plain_why(reason),
     };
     let class = class.map(|c| format!("{c} · ")).unwrap_or_default();
     let head = match body["outcome"].as_str() {
         Some("complete") => format!("📋 **{title}** is done"),
+        Some("sent_back") => format!("↩️ **{title}**: {}", clip(reason, 200)),
         Some("cancelled") => format!(
             "⏹️ **{title}** was stopped: {}",
             clip(

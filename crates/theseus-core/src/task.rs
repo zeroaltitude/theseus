@@ -719,7 +719,7 @@ pub fn create<'a>(
         None => arranged(tc, &i, &nodes, holder.as_deref())?,
     };
     // The pursuit (issue 73, Phase 2): the owner's yes proved; the same yes is told its pursuit.
-    let yes = match i.approval.as_deref().filter(|_| i.pursue) {
+    let (yes, in_line) = match i.approval.as_deref().filter(|_| i.pursue) {
         Some(q) => match crate::pursuit::prepare(tc, q, &nodes, holder.as_deref())? {
             crate::pursuit::Prepared::Same(text) => {
                 return Ok(crate::task_graph::tools::Done {
@@ -727,10 +727,20 @@ pub fn create<'a>(
                     ..Default::default()
                 });
             }
-            crate::pursuit::Prepared::New(yes) => Some(yes),
+            crate::pursuit::Prepared::New { yes, in_line } => (Some(yes), in_line),
         },
-        None => None,
+        None => (None, false),
     };
+    // What a pursuit starts wakes it, and its reviews are counted by the name of the work (branch 333).
+    let for_pursuit = (crate::pursuit::read(tc.store, tc.session_id))
+        .map_err(|e| format!("Not started: {e:#}"))?
+        .is_some_and(|p| p.is_open());
+    if for_pursuit && check.is_some() && i.review_of.is_none() {
+        return Err(
+            "Not started: name what this check reviews in `review_of`, the same name each time."
+                .into(),
+        );
+    }
     // A sum his yes names is a limit he set: the work gets that, whatever the call asked for (build 304).
     let named = yes.as_ref().and_then(|y| y.sum_micros);
     let want = match (named, i.budget_usd) {
@@ -751,6 +761,10 @@ pub fn create<'a>(
             .map_err(|e| format!("Not started: {e}"))?,
         ),
     };
+    let sleeps = match in_line {
+        true => Some(theseus_protocol::task_pause::IN_LINE_AT_MS),
+        false => start,
+    };
     let (target, home) = tc.outbox.report_target(tc.outbox.target(tc.session_id));
     let title = i
         .title
@@ -758,7 +772,7 @@ pub fn create<'a>(
         .unwrap_or_else(|| title_from(brief, &tc.scrubber.cuts()));
     let (_, task_session) = task_ids(open_id);
     let review = (i.review_of.as_deref())
-        .map(|work| crate::task_review::round(tc, work))
+        .map(|work| crate::task_review::round(tc, work, &task_session))
         .transpose()?;
     let mut text = brief_text_in(&task_session, tc.session_id, brief, Some(&lineage));
     if let Some((say, _)) = &review {
@@ -781,6 +795,10 @@ pub fn create<'a>(
         budget_micros: want,
         his: Some(named.is_some()),
         opened_ms: now,
+        state: match in_line {
+            true => crate::pursuit::State::Queued,
+            false => Default::default(),
+        },
         items: i.plan.iter().filter(|s| !s.trim().is_empty()).count() as u32,
         day: crate::pursuit::day_of(now),
         ..Default::default()
@@ -791,8 +809,8 @@ pub fn create<'a>(
         .map_err(|e| format!("Not started: {e:#}"))?;
     let opening = theseus_kernel::Opening {
         reports_to: target.clone(),
-        wake_parent: i.wake_parent,
-        start_at_ms: start,
+        wake_parent: i.wake_parent || for_pursuit,
+        start_at_ms: sleeps,
         helper: helper.map(str::to_string),
     };
     let opened = tc
@@ -925,7 +943,7 @@ pub fn create<'a>(
                 records.push(p.record()?);
                 records.extend(crate::pursuit::plan_records(tc, p, &i.plan, call_id)?);
             }
-            records.extend(review.as_ref().map(|(_, r)| r.clone()));
+            records.extend(review.iter().flat_map(|(_, r)| r.clone()));
             records.extend(expect_record(&task.session_id, i.expect)?);
             if let Some(due) = start {
                 let d = crate::task_start::Deferred {
@@ -1109,6 +1127,7 @@ pub fn create<'a>(
         crate::forecast::first_line(&s, &title, &forecasts.for_task(&graph))
     );
     let text = match &pursuit {
+        Some(_) if in_line => format!("{}\n{text}", crate::pursuit::IN_LINE),
         Some(_) => format!("{}\n{text}", crate::pursuit::STARTED),
         None => text,
     };
@@ -1451,12 +1470,15 @@ impl Report {
     /// From the task's execution as it ends, its title, and its last message.
     pub fn new(e: &Execution, title: Option<String>, last: Option<(String, String)>) -> Self {
         let outcome = match e.state {
+            ExecState::Complete if theseus_protocol::sent_back(e.ended_reason.as_deref()) => {
+                "sent_back"
+            }
             ExecState::Complete => "complete",
             ExecState::Cancelled => "cancelled",
             _ => "failed",
         };
         let (node, text) = match (outcome, last) {
-            ("complete", Some((n, t))) => (Some(n), Some(t)),
+            ("complete" | "sent_back", Some((n, t))) => (Some(n), Some(t)),
             _ => (None, None),
         };
         Self {
@@ -1545,6 +1567,10 @@ impl Report {
                 "finished after {turns}, {money}, in {}",
                 narrative::duration(self.elapsed_ms)
             ),
+            "sent_back" => format!(
+                "{}; the review took {turns}, {money}",
+                self.reason.as_deref().unwrap_or_default()
+            ),
             "cancelled" => format!(
                 "{} after {turns}, {money}",
                 self.reason.as_deref().unwrap_or("cancelled")
@@ -1626,14 +1652,22 @@ pub fn load_report(
             vec![UNREADABLE.to_string()]
         }
     };
+    let mut report =
+        Report::new(&e, rec.and_then(|r| r.title), last).with_close(close_of(store, &e.session_id));
+    // What would earn a pass goes to whoever mends the work.
+    if let Some(more) = crate::task_review::to_pass(store, &e.session_id) {
+        report.text = Some(match report.text {
+            Some(said) => format!("{said}\n\n{more}"),
+            None => more,
+        });
+    }
     Ok(Some(Report {
         target,
         check,
         ran_on,
         joined,
         unread,
-        ..Report::new(&e, rec.and_then(|r| r.title), last)
-            .with_close(close_of(store, &e.session_id))
+        ..report
     }))
 }
 

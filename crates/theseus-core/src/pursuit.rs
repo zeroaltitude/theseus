@@ -31,8 +31,10 @@
 //!   or failed): its turn reports, once. The owner's Stop (`/cancel`,
 //!   `theseus cancel`, 🛑) closes the record `abandoned`; `task_close` on a
 //!   pursuit from its conversation stops its session too.
+//!   What it asks of a `done` is in `pursuit_end.rs`.
 //! - **Bounds** ([`MAX_OPEN_HERE`], [`MAX_OPEN`], [`MAX_DRIVEN_A_DAY`],
-//!   [`MAX_IDLE`]): at most 3 open in a conversation and 6 in all; at least 60
+//!   [`MAX_IDLE`]): at most 6 at work in a conversation and 8 in all, and the
+//!   rest wait in line ([`State::Queued`]); at least 60
 //!   s between driven turns and at most 40 a day; 3 idle turns. A pursuit
 //!   cannot open a pursuit, and the same yes opens one pursuit (a second call
 //!   naming it is told the first).
@@ -46,13 +48,16 @@ use crate::store::Store;
 /// The META family: `pursuit.<task session>`.
 pub const KEY_PREFIX: &str = "pursuit.";
 
-/// The most open pursuits one conversation may hold, and the daemon.
-pub const MAX_OPEN_HERE: usize = 3;
-pub const MAX_OPEN: usize = 6;
+/// The most pursuits at work in one conversation, and in the daemon: past it they wait in line. One that waits on the owner
+/// does not count.
+pub const MAX_OPEN_HERE: usize = 6;
+pub const MAX_OPEN: usize = 8;
 /// The fewest ms between two driven turns: after a turn that made progress.
 pub const NEXT_MS: u64 = 60_000;
 /// After a turn that made none.
 pub const IDLE_NEXT_MS: u64 = 5 * 60_000;
+/// While a task it started works, whose report wakes it: when the driver looks in all the same.
+pub const LOOK_MS: u64 = 4 * 3_600_000;
 /// The most driven turns of one pursuit in a local day.
 pub const MAX_DRIVEN_A_DAY: u32 = 40;
 /// The idle turns after which the pursuit asks the owner.
@@ -75,6 +80,10 @@ pub const RETRY_MS: [u64; 3] = [60_000, 300_000, 900_000];
 pub const STARTED: &str = "Pursuing it: the harness drives this task turn after turn until it \
     closes itself done or failed, the owner stops it, or it asks him one question. Do not build it \
     here, and do not ask him again whether to start; say in a line that it is under way.";
+
+/// The same, for one that waits in line.
+pub const IN_LINE: &str = "In line: as many pursuits are at work as there may be. This one starts by itself when another ends \
+    or waits on the owner. Do not build it here, and do not ask him again whether to start; say in a line that it waits.";
 
 /// What `task_create` says with `[tasks] pursue = false`.
 pub const OFF: &str = "Not started: pursuits are off here (`[tasks] pursue = false`). Start the \
@@ -123,8 +132,8 @@ pub fn check_input(
 
 /// What an opening found before it opens anything.
 pub enum Prepared {
-    /// The owner's yes, proved: open the pursuit.
-    New(Yes),
+    /// The owner's yes, proved: open the pursuit, in line when as many are at work as may be.
+    New { yes: Yes, in_line: bool },
     /// The same yes already opened this pursuit: the call is told of it.
     Same(String),
 }
@@ -169,11 +178,13 @@ pub fn prepare(
             first.state.as_str()
         )));
     }
-    let open: Vec<Pursuit> = every.into_iter().filter(Pursuit::is_open).collect();
-    if let Some(why) = refusal(&open, tc.session_id, caller) {
-        return Err(why);
+    if caller {
+        return Err(NOT_ITS_OWN.into());
     }
-    Ok(Prepared::New(yes))
+    // Who came first goes first.
+    let waits = every.iter().any(|p| p.state == State::Queued);
+    let in_line = waits || !has_room(&every, tc.session_id);
+    Ok(Prepared::New { yes, in_line })
 }
 
 /// A pursuit's plan, as plan items under its record, each with its
@@ -226,7 +237,11 @@ pub fn opened(tc: &crate::toolrun::TurnCtx<'_>, p: &Pursuit) {
     let e = tc.kernel.execution(&p.execution).ok().flatten();
     let bound = e.and_then(|e| p.bound(tc.kernel, &e));
     let asks = bound.is_some_and(|b| b.at <= p.budget_micros);
-    crate::pursuit_lines::stage(tc.outbox, tc.store, p, &Line::Opened { asks });
+    let line = match p.state {
+        State::Queued => Line::InLine,
+        _ => Line::Opened { asks },
+    };
+    crate::pursuit_lines::stage(tc.outbox, tc.store, p, &line);
 }
 
 /// The owner's yes, as the pursuit holds it.
@@ -252,6 +267,8 @@ pub enum State {
     /// Running, or parked on its driver's wake.
     #[default]
     InProgress,
+    /// In line: it takes no turn until there is room ([`next_in_line`]).
+    Queued,
     /// One named question to the owner is open ([`Pursuit::question`]).
     WaitingHuman,
     /// Ended: `done`, `failed` or `abandoned` ([`Pursuit::ended`]).
@@ -262,6 +279,7 @@ impl State {
     pub fn as_str(self) -> &'static str {
         match self {
             State::InProgress => "in_progress",
+            State::Queued => "queued",
             State::WaitingHuman => "waiting_human",
             State::Ended => "ended",
         }
@@ -311,6 +329,9 @@ pub struct Pursuit {
     pub items_done: u32,
     #[serde(default)]
     pub items: u32,
+    /// Its tasks that had begun and that had ended as its last turn ended.
+    #[serde(default)]
+    pub tasks: u32,
     /// The local day (`YYYY-MM-DD`) and its driven turns.
     #[serde(default)]
     pub day: String,
@@ -478,7 +499,7 @@ pub fn driving(store: &Store, session: &str) -> anyhow::Result<Option<String>> {
 /// reply that relays it asks nothing again (the re-ask check, which reads them,
 /// also asks each task's live wait: `turn/reask_step.rs`).
 pub fn going_here(store: &Store, session: &str) -> anyhow::Result<Vec<Pursuit>> {
-    let going = |p: &Pursuit| p.state == State::InProgress;
+    let going = |p: &Pursuit| matches!(p.state, State::InProgress | State::Queued);
     if let Some(p) = read(store, session)? {
         return Ok(going(&p).then_some(p).into_iter().collect());
     }
@@ -507,41 +528,45 @@ pub fn his_sum(quote: &str, message: &str) -> Option<f64> {
     bounded(message).or_else(|| named_sum(quote)).or_else(only)
 }
 
-/// Why an opening is refused, before anything is written: the limits, and a
-/// pursuit opening another. `here` is the calling conversation's session;
-/// `same_yes` the open pursuit the same yes already opened, which the call is
-/// told instead.
-pub fn refusal(open: &[Pursuit], here: &str, caller_is_pursuit: bool) -> Option<String> {
-    if caller_is_pursuit {
-        return Some(
-            "Not started: a pursuit cannot open a pursuit. Start its pieces as tasks without \
-             `pursue`; they spend from its budget."
-                .into(),
-        );
+/// Why a pursuit opens no pursuit.
+const NOT_ITS_OWN: &str = "Not started: a pursuit cannot open a pursuit. Start its pieces as tasks without `pursue`; they spend \
+    from its budget.";
+
+/// Whether one more of `every` may be at work in the conversation `here`.
+fn has_room(every: &[Pursuit], here: &str) -> bool {
+    let works = |p: &&Pursuit| p.state == State::InProgress;
+    let mine = |p: &&Pursuit| works(p) && p.conversation == here;
+    every.iter().filter(works).count() < MAX_OPEN
+        && every.iter().filter(mine).count() < MAX_OPEN_HERE
+}
+
+/// Each pursuit in line that there is room for takes its first turn, oldest first; one whose conversation is full holds up no
+/// other, and one that he holds stays. At the start and on the heartbeat. How many started.
+pub fn next_in_line(
+    store: &Store,
+    kernel: &theseus_kernel::Kernel,
+    held: &dyn Fn(&str) -> bool,
+) -> anyhow::Result<u32> {
+    let mut every = open(store)?;
+    every.sort_by_key(|p| p.opened_ms);
+    let mut started = 0;
+    for i in 0..every.len() {
+        let p = &every[i];
+        if p.state != State::Queued || held(&p.session) || !has_room(&every, &p.conversation) {
+            continue;
+        }
+        // A Stop, or a close from its conversation, closes it under the same lock.
+        let _lock = store.lock_task(&p.record);
+        let closed = crate::task_graph::get(store, &p.record)?.is_some_and(|r| r.state.is_closed());
+        let now = read(store, &p.session)?.filter(|p| p.state == State::Queued && !closed);
+        let Some(now) = now else { continue };
+        // The wake first: stopped between the two, its first turn's end writes that it is at work.
+        kernel.wake(&now.execution, "queue")?;
+        every[i].state = State::InProgress;
+        store.append(&[every[i].record()?])?;
+        started += 1;
     }
-    let mine: Vec<&Pursuit> = open.iter().filter(|p| p.conversation == here).collect();
-    let names = |ps: &[&Pursuit]| {
-        ps.iter()
-            .map(|p| format!("{} (\"{}\")", p.short(), p.title))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    if mine.len() >= MAX_OPEN_HERE {
-        return Some(format!(
-            "Not started: this conversation already pursues {MAX_OPEN_HERE}: {}. Finish or stop \
-             one first.",
-            names(&mine)
-        ));
-    }
-    if open.len() >= MAX_OPEN {
-        let every: Vec<&Pursuit> = open.iter().collect();
-        return Some(format!(
-            "Not started: {MAX_OPEN} pursuits are open, the most there may be: {}. Finish or stop \
-             one first.",
-            names(&every)
-        ));
-    }
-    None
+    Ok(started)
 }
 
 /// The pursuit the yes `node` already opened, open or ended, if any.
@@ -648,10 +673,13 @@ pub fn header(p: &Pursuit) -> String {
             "[The harness: this task pursues work the owner said yes to ({} {}, \"{}\"). Budget: {}.{}{} \
              Don't ask whether to start or continue: his yes covers the work to its end, merging, installing and \
              restarting too (work on Theseus himself lands with `work.land`, as soon as it is right, never kept for other \
-             work). Review what is large or risky, once, and its mends once. \
+             work). Review what is large or risky, once, and its mends once; a small change that can be undone needs none. \
+             A task you start wakes you with its report: end your turn and wait for it. A review that sends the work back is \
+             not the end: have it mended, and go on until it is right. \
              Ask only about what the yes did not cover, a choice that changes what is \
              built{} with `owner_ask`, as one named question. When \
-             the work is done, close your own task with `task_close` and its evidence; if it cannot \
+             the work is done, close your own task with `task_close` and its evidence: code is done when main holds it, or \
+             when he has answered your card about it, and the close is refused before; if it cannot \
              be done, close it `abandoned` and say why. ",
             crate::content::not_for_the_person!(),
             "]"
@@ -692,6 +720,8 @@ pub enum Line<'a> {
     Opened {
         asks: bool,
     },
+    /// It waits in line.
+    InLine,
     Item,
     Waits(&'a str),
     Resumed,
@@ -707,7 +737,10 @@ impl Line<'_> {
     /// Whether the line goes without a ping: all but one that waits on the
     /// owner or ends the pursuit (the design's pacing: only those two ping).
     pub fn quiet(&self) -> bool {
-        matches!(self, Line::Opened { .. } | Line::Item | Line::Resumed)
+        matches!(
+            self,
+            Line::Opened { .. } | Line::InLine | Line::Item | Line::Resumed
+        )
     }
 
     /// The controls under the line, by name (the Discord binding's buttons). The words of a line name a control only
@@ -715,6 +748,7 @@ impl Line<'_> {
     pub fn controls(&self) -> &'static [&'static str] {
         match self {
             Line::Opened { .. } => &["pause", "stop"],
+            Line::InLine => &["stop"],
             Line::Waits(_) => &["answer", "stop"],
             _ => &[],
         }
@@ -742,6 +776,9 @@ pub fn line(p: &Pursuit, what: &Line<'_>) -> String {
                 "{name}: pursuing it on your yes (\"{}\"){lane}. {money}",
                 crate::scrub::safe::head(&p.yes.quote, 60).0,
             )
+        }
+        Line::InLine => {
+            format!("{name}: in line on your yes. It starts when another ends or waits on you.")
         }
         Line::Item => format!("{name}: {} of {} plan items done.", p.items_done, p.items),
         Line::Waits(q) => format!("✋ {who} waits on you: {q}"),
@@ -936,9 +973,24 @@ impl crate::rpc::Core {
         }
     }
 
+    /// [`next_in_line`], unless he holds everything.
+    pub(crate) fn pursuits_in_line(&self) {
+        if self.kernel.held_since().is_some() {
+            return;
+        }
+        match next_in_line(&self.store, &self.kernel, &|s| self.runner.task_paused(s)) {
+            Ok(0) => {}
+            Ok(_) => self.admission.notify_waiters(),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "the pursuits in line were not read")
+            }
+        }
+    }
+
     /// [`catch_up`], once after serving, said in the log.
     pub(crate) fn pursuits_left(&self) {
         self.small_budgets_left();
+        self.pursuits_in_line();
         let held = |s: &str| self.runner.task_paused(s);
         match catch_up(&self.store, &self.kernel, &held) {
             Ok(0) => {}
@@ -1151,24 +1203,14 @@ mod tests {
     }
 
     #[test]
-    fn the_limits_name_the_open_ones() {
-        let here: Vec<Pursuit> = (0..3).map(|n| p("ses_dm", n)).collect();
-        let why = refusal(&here, "ses_dm", false).expect("three here");
-        assert!(
-            why.contains("already pursues 3") && why.contains("Tide card 2"),
-            "{why}"
-        );
-        assert!(
-            refusal(&here, "ses_other", false).is_none(),
-            "three elsewhere"
-        );
-        let six: Vec<Pursuit> = (0..6).map(|n| p(&format!("ses_{n}"), n)).collect();
-        assert!(refusal(&six, "ses_new", false)
-            .unwrap()
-            .contains("6 pursuits are open"));
-        assert!(refusal(&[], "ses_dm", true)
-            .unwrap()
-            .contains("cannot open a pursuit"));
+    fn there_is_room_for_six_here_and_eight_in_all_and_one_that_waits_on_him_takes_none() {
+        let mut here: Vec<Pursuit> = (0..MAX_OPEN_HERE).map(|n| p("ses_dm", n)).collect();
+        assert!(!has_room(&here, "ses_dm") && has_room(&here, "ses_other"));
+        here[0].state = State::WaitingHuman;
+        assert!(has_room(&here, "ses_dm"));
+        let each = |n| p(&format!("ses_{n}"), n);
+        let all: Vec<Pursuit> = (0..MAX_OPEN).map(each).collect();
+        assert!(!has_room(&all, "ses_new") && has_room(&all[1..], "ses_new"));
     }
 
     #[test]

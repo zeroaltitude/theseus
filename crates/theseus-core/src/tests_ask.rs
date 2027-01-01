@@ -30,7 +30,7 @@ fn result_text(req: &ProviderRequest) -> String {
 }
 
 /// `theseus answer <id> <option>`: `work.answer` from the CLI.
-async fn answer_from_cli(core: &std::sync::Arc<crate::Core>, id: &str, option: &str) {
+pub(crate) async fn answer_from_cli(core: &std::sync::Arc<crate::Core>, id: &str, option: &str) {
     crate::tests_m3::rpc_as(
         core,
         crate::tests_m3::surface("sock#1", crate::approval::Surface::Cli),

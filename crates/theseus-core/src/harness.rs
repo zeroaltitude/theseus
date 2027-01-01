@@ -64,6 +64,7 @@ pub async fn run(core: Arc<Core>) {
                         "heartbeat.timer",
                     );
                     c.heartbeat("timer");
+                    c.pursuits_in_line();
                 })
                 .await;
                 // The disk's floor holds for a job that already runs, as it
