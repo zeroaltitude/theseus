@@ -35,6 +35,13 @@ export function taskContext(s: Pick<SessionInfo, 'session_id' | 'kind' | 'parent
   return { taskSession: s.session_id, parent: s.parent_session_id, title: s.title || s.label || 'task', ended }
 }
 
+/** The way back from a task: "asked in" its place only where somebody asked for it there. What Theseus found himself, a planned
+ *  run and what was started on a page hang under the same place, and nobody asked for them in it. */
+export function wayBack(s: Pick<SessionInfo, 'started'>, place: string | undefined, title: string): string {
+  const name = place?.replace(/^The /, 'the ')
+  return name && s.started?.by === 'conversation' ? `asked in ${name}` : `back to ${name ?? title}`
+}
+
 /** The work view of a task session, from the board's views. */
 export function viewOfTask(views: Record<string, WorkView>, sessionId: string): WorkView | undefined {
   return Object.values(views).find((v) => v.kind === 'task' && v.session_id === sessionId)

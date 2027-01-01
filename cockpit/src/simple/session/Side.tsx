@@ -45,7 +45,7 @@ export function SessionSide({ id, around, talk }: { id: string; around: Around; 
   const box = (p: PanelOf) => <PanelRows key={p.id} r={{ kind: 'panel', key: p.id, depth: 0, panel: p, outside: NOWHERE }} sel={id} beside={null} onPick={open} />
   const n = around.started.length + around.panels.length
   return (
-    <Panel help="simple.session.around" title={around.panel ? 'Its panel' : talk ? 'Tasks asked for here' : 'Tasks it started'} icon={<KindTile kind={around.panel ? 'panel' : 'run'} say={false} />} className="sf-hug" bodyClassName="sf-scroll p-2">
+    <Panel help="simple.session.around" title={around.panel ? 'Its panel' : talk ? 'Tasks from here' : 'Tasks it started'} icon={<KindTile kind={around.panel ? 'panel' : 'run'} say={false} />} className="sf-hug" bodyClassName="sf-scroll p-2">
       {around.panel && box(around.panel)}
       {around.panel && n > 0 && <h3 className="simple-eyebrow px-2.5 pb-1 pt-4">Started from here</h3>}
       {around.panels.map(box)}

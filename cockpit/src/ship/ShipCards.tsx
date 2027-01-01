@@ -8,6 +8,7 @@ import { Drawer } from '@/components/CallInspector'
 import { Transcript } from '@/components/Transcript'
 import { HeldTalk } from '@/ops/HeldTalk'
 import { ago, cn, clock, short, stamp } from '@/lib/format'
+import { notesHeld } from '@/lib/upkeep'
 import { contextHref } from '@/lib/explorer'
 import { useRpc } from '@/lib/rpc'
 import { THESEUS } from './benches.ts'
@@ -181,7 +182,7 @@ export function Crew({ h, model }: { h?: Health; model: ShipModel | null }) {
     <div className="ship-crew num self-stretch border-l border-line pl-3.5 text-[10.5px] leading-[1.6] text-ink-dim" title="Upkeep: what he does to stay himself">
       <div className="ship-engraved text-[10px]">The crew · upkeep</div>
       {line('the lookout', h?.judge && (h.judge.paused ? 'rests: its day’s limit' : `${h.judge.calls_today.toLocaleString('en-US')} judged today`), !!h?.judge?.in_flight)}
-      {line('the hold', h?.memory && `${h.memory.nodes.toLocaleString('en-US')} memories`)}
+      {line('the hold', notesHeld(h))}
       {line('cargo', h && (sync ? (sync.error ? 'the last import failed' : `${(sync.sessions_new + sync.sessions_appended).toLocaleString('en-US')} taken in ${when(sync.at_ms)}`) : 'nothing to take in'))}
       {line('the shipwright', plank && `new plank ${when(plank.at)}`)}
     </div>

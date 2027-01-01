@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { composerPlan, joinable, panelRole, panelTabs, taskContext, taskIsOver, taskRedirectLine, viewOfTask } from '../src/lib/taskpage.ts'
+import { composerPlan, joinable, panelRole, panelTabs, taskContext, taskIsOver, taskRedirectLine, viewOfTask, wayBack } from '../src/lib/taskpage.ts'
 
 const task = { session_id: 'ses_task0000000000a1b2c3', kind: 'task', parent_session_id: 'ses_main0000000000d4e5f6', title: 'Sound the north channel', label: null, execution_state: 'running' } as never
 const talk = { session_id: 'ses_main0000000000d4e5f6', kind: 'conversation', title: 'Main', label: null, execution_state: 'idle' } as never
@@ -83,4 +83,13 @@ test('a panel\'s tabs are the newest task of each role, under one parent (issue 
   const tabs = panelTabs(views, views.w1 as never).map((t) => (t as { id: string }).id)
   assert.deepEqual(tabs, ['a', 'w2', 'r1'])
   assert.deepEqual(panelTabs(views, { title: 'plain task', parent: 'exe_main', root: 'ses_main' } as never), [])
+})
+
+test('a task says "asked in" only where somebody asked for it there, though all three hang under the DM', () => {
+  const by = (who: 'conversation' | 'theseus' | 'owner') => wayBack({ started: { by: who } }, 'DM @ana', 'an old title')
+  assert.equal(by('conversation'), 'asked in DM @ana')
+  assert.equal(by('theseus'), 'back to DM @ana', 'what he found himself')
+  assert.equal(by('owner'), 'back to DM @ana', 'what was started on a page')
+  assert.equal(wayBack({}, undefined, 'Draw the chart'), 'back to Draw the chart')
+  assert.equal(wayBack({ started: { by: 'conversation' } }, 'The terminal', ''), 'asked in the terminal')
 })

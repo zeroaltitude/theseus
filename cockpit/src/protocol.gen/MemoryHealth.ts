@@ -36,6 +36,6 @@ adjacency?: AdjacencyHealth,
  */
 recalls?: RecallOutcomes, 
 /**
- * When a night last sorted what memory took in, unix ms (349).
+ * When a night last sorted all that memory took in, unix ms (349): one that failed or stopped halfway does not count.
  */
 sorted_ms?: number, };
