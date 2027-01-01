@@ -1172,6 +1172,7 @@ pub(crate) mod patience;
 mod persona_soul;
 mod remind;
 mod reply;
+mod tests_proof_submit;
 mod told;
 
 /// A message with a Jev notice's Noise button for `judgment`, posted in

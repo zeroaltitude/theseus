@@ -23,9 +23,10 @@ use theseus_protocol::owner_proof::ProofCode;
 use theseus_protocol::{method, ConfirmListResult, ConfirmRequest, DiscordOrigin, LedgerKind};
 use twilight_model::application::interaction::modal::ModalInteractionData;
 use twilight_model::application::interaction::Interaction;
+use twilight_model::channel::message::AllowedMentions;
 use twilight_model::http::interaction::InteractionResponseType;
 
-use super::{origin_of, Shared};
+use super::{origin_of, CallError, Shared};
 use crate::render::board_v2::short;
 use crate::render::card_v2;
 
@@ -84,6 +85,15 @@ const KEEP_HERE: &str = "A secret's value is not typed in Discord. Give it where
 /// whose arguments carry the target.
 pub(super) fn keeps(req: &ConfirmRequest) -> bool {
     req.tool == "config.ack" && req.input.get("keep").is_some_and(Value::is_object)
+}
+
+/// What a second yes to one question is told.
+pub(super) const ALREADY: &str =
+    "✅ Already approved: the first answer stands, and nothing more was recorded.";
+
+/// Whether the daemon did not take a yes because the question has one.
+pub(super) fn already_approved(e: &CallError) -> bool {
+    e.data.get("already_approved").and_then(Value::as_bool) == Some(true)
 }
 
 /// The question a form is for, from its `custom_id`.
@@ -155,8 +165,10 @@ impl Shared {
     }
 
     /// A submitted form: `work.answer` as the presser, approving, with the
-    /// code if one was typed. The core judges it; a refusal is told to the
-    /// presser alone and the card keeps its buttons.
+    /// code if one was typed. Discord gives three seconds for a first reply,
+    /// so a deferral goes out before the core is called and the outcome is an
+    /// edit. The core judges it; a refusal is told to the presser alone and
+    /// the card keeps its buttons.
     pub(super) async fn proof_form_submit(
         &self,
         i: &Interaction,
@@ -175,6 +187,19 @@ impl Shared {
             i.channel.as_ref().map(|c| c.id.get()),
             i.guild_id,
         );
+        // A form opened from a card defers an update of that card.
+        match i.message {
+            Some(_) => {
+                self.respond(
+                    i,
+                    InteractionResponseType::DeferredUpdateMessage,
+                    None,
+                    false,
+                )
+                .await;
+            }
+            None => self.ack_ephemeral(i).await,
+        }
         let r = self
             .rpc
             .call::<_, WorkAnswerResult>(
@@ -198,30 +223,53 @@ impl Shared {
                    "error": r.as_ref().err().map(|e| e.message.clone())}),
         );
         match r {
-            Ok(done) => {
-                let mut line =
-                    format!("✅ **Approved** by {who} · `…{}`", short(&done.question_id));
-                if let Some(detail) = &done.detail {
-                    line.push_str(&format!("\n-# {detail}"));
-                }
-                if i.message.is_some() {
-                    self.respond_v2(i, 7, &card_v2::closed(&line), true).await;
-                } else {
-                    self.tell(i, line).await;
-                }
-            }
+            Ok(done) => self.proof_approved(i, who, &done).await,
             Err(e) if e.code == theseus_protocol::error_code::REFUSED => {
                 let why = e.data.get("why").and_then(Value::as_str);
-                self.tell(
+                self.followup(
                     i,
-                    format!(
+                    &format!(
                         "🔐 Your answer did not count: {}. It keeps waiting for an answer that does.",
                         why.unwrap_or(&e.message)
                     ),
                 )
                 .await;
             }
-            Err(e) => self.tell(i, format!("⚠️ Could not answer: {e}")).await,
+            Err(e) if already_approved(&e) => self.followup(i, ALREADY).await,
+            Err(e) => {
+                self.followup(i, &format!("⚠️ Could not answer: {e}")).await;
+            }
+        }
+    }
+
+    /// Mark the card the form came from as approved, by the edit its kind
+    /// takes: components for Components V2, text for a plain one. Where the
+    /// outbox posted a plain card, its own settling edit does this.
+    async fn proof_approved(&self, i: &Interaction, who: &str, done: &WorkAnswerResult) {
+        let mut line = format!("✅ **Approved** by {who} · `…{}`", short(&done.question_id));
+        if let Some(detail) = &done.detail {
+            line.push_str(&format!("\n-# {detail}"));
+        }
+        let Some(card) = &i.message else {
+            self.followup(i, &line).await;
+            return;
+        };
+        // Only Components V2 messages have empty text.
+        if card.content.is_empty() {
+            self.edit_original_v2(i, &card_v2::closed(&line)).await;
+        } else if !self.core.outbox.has_post(&done.question_id) {
+            let line = super::command_reply::leaving(&self.core.exits, &line);
+            if let Err(e) = self
+                .interact
+                .interaction(i.application_id)
+                .update_response(&i.token)
+                .content(Some(&line))
+                .components(Some(&[]))
+                .allowed_mentions(Some(&AllowedMentions::default()))
+                .await
+            {
+                self.board.error("interaction edit", None, e);
+            }
         }
     }
 }

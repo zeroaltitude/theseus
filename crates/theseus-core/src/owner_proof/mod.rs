@@ -43,5 +43,7 @@ mod tests_floor;
 mod tests_door;
 
 #[cfg(test)]
-#[cfg(test)]
 mod tests_answer;
+
+#[cfg(test)]
+mod tests_repeat;

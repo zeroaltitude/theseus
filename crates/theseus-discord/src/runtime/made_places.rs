@@ -582,6 +582,11 @@ impl Shared {
         e: Option<&CallError>,
         (corr, approve, who): (&str, bool, &str),
     ) -> bool {
+        // A double press: leave the card as the first press drew it.
+        if e.is_some_and(super::proof_form::already_approved) {
+            self.followup(i, super::proof_form::ALREADY).await;
+            return true;
+        }
         let Some(e) = e.filter(|e| e.code == theseus_protocol::error_code::REFUSED) else {
             return false;
         };

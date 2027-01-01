@@ -32,8 +32,8 @@ fn asks(p: &Place, base: &str, merge: &str, pressed: Option<&Pressed>) -> Result
 
 /// A guarded change reaches it without his word, as it would once a gate had been taught to be silent: refused. With his word for
 /// that commit it passes; for another it does not.
-#[test]
-fn a_guarded_merge_needs_his_word_whatever_the_gate_said() {
+#[tokio::test]
+async fn a_guarded_merge_needs_his_word_whatever_the_gate_said() {
     let y = yard(|_| {});
     let (base, m, c) = merged(&y, &[LIMITS]);
     let p = &y.place;
@@ -47,8 +47,8 @@ fn a_guarded_merge_needs_his_word_whatever_the_gate_said() {
 }
 
 /// What only his signature passes is refused with a press too.
-#[test]
-fn no_press_opens_it_for_what_only_his_signature_passes() {
+#[tokio::test]
+async fn no_press_opens_it_for_what_only_his_signature_passes() {
     let y = yard(|_| {});
     let files = [
         ("scripts/keel-signers", "signer none\n"),
@@ -63,8 +63,8 @@ fn no_press_opens_it_for_what_only_his_signature_passes() {
 }
 
 /// Nothing unsigned goes through it, and nothing over a main that moved.
-#[test]
-fn an_unsigned_merge_is_not_pushed() {
+#[tokio::test]
+async fn an_unsigned_merge_is_not_pushed() {
     let y = yard(|_| {});
     let (base, m, _) = merged(&y, &[("sails.txt", "x\n")]);
     let j = judged(&y.place, &base, &m, None).unwrap().unwrap();
@@ -74,15 +74,15 @@ fn an_unsigned_merge_is_not_pushed() {
 }
 
 /// A main without the guard is no main to push to: an empty answer never passes.
-#[test]
-fn a_main_without_a_guard_takes_nothing() {
+#[tokio::test]
+async fn a_main_without_a_guard_takes_nothing() {
     let y = yard(|_| {});
     git(&y.at, &["fetch", "-q", "origin"]);
     git(&y.at, &["checkout", "-q", "--detach", "origin/main"]);
     git(&y.at, &["rm", "-q", "scripts/keel-guard.py"]);
     git(&y.at, &["commit", "-q", "-m", "without it"]);
     git(&y.at, &["push", "-q", "origin", "HEAD:refs/heads/main"]);
-    let (base, m, _) = merged(&y, &[("sails.txt", "slack\n")]);
+    let (base, m, _) = merged(&y, &[("sails.txt", "trimmed\n")]);
     let why = asks(&y.place, &base, &m, None).unwrap_err();
     assert!(why.contains("main has no scripts/keel-guard.py"), "{why}");
 }
