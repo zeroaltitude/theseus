@@ -1,0 +1,2 @@
+// placeholder
+import type { FleetDeck } from "./FleetDeck"; import type { FleetState } from "./FleetState"; import type { FleetHand } from "./FleetHand"; export type FleetRow = { key: string, part: string, deck: FleetDeck, state: FleetState, name: string, line: string, open?: string, turns: number, tools: number, tokens_in: number, cached: number, tokens_out: number, usd: number, limit_usd?: number, left_usd?: number, at_ms: number, hands?: Array<FleetHand>, };

@@ -1,9 +1,9 @@
-// Old nodes retire softly (theseus-99l9z): the Fleet, the Operations page's Graph lens and the Actions page's task graph
+// Old nodes retire softly (theseus-99l9z): the Operations page's Graph lens and the Actions page's task graph
 // show what is live and recent, and a checkbox group brings each retired class back. The owner, 2026-10-24: "soft
 // retire old nodes, as it's very busy, but have a checkbox option to include ended/retired/stale etc".
 //
 // Nothing is deleted and no counter moves: a hidden node is left out of the drawing only, and every counter counts the
-// work set (`boardRows`), never what is drawn. One module for the three views, pure: `npm test` runs it
+// work set (`boardRows`), never what is drawn. One module for the two views, pure: `npm test` runs it
 // (test/retire.test.ts), and it imports only `ops/state.ts`'s buckets.
 //
 // The five classes, each an item's one class (the first rule that fits):
@@ -16,9 +16,9 @@
 //   -         scheduled for a time still ahead: shown, it is waiting with work
 //   idle      open and quiet: scheduled, paused or to-do, untouched past the cutoff but within `STALE_FACTOR` cutoffs
 //   stale     the same, untouched for more than `STALE_FACTOR` cutoffs
-import type { SessionInfo, TaskRecord } from '@protocol'
+import type { TaskRecord } from '@protocol'
 import type { OpsRow } from './board.ts'
-import { bucketOfCard, bucketOfSession, type StateBucket } from './state.ts'
+import { bucketOfCard, type StateBucket } from './state.ts'
 
 export const CLASSES = ['ended', 'retired', 'stale', 'idle', 'rest'] as const
 export type RetireClass = (typeof CLASSES)[number]
@@ -157,13 +157,10 @@ export const CLASS_WORDS: Readonly<Record<RetireClass, string>> = {
   ended: 'ended', retired: 'retired', stale: 'stale', idle: 'idle', rest: 'at rest',
 }
 
-// ---- the three views' items ----
+// ---- the two views' items ----
 
 /** A work-set row: its own bucket (`boardRows`), its session's retired flag, its last touch. */
 export const rowItem = (r: OpsRow): Retirable => ({ bucket: r.bucket, retired: r.session?.retired != null, touchedMs: r.activityMs, dueMs: r.dueMs })
-
-/** A session of the Fleet: the bucket of its attention and execution, as the time machine's board reads it. */
-export const sessionItem = (s: SessionInfo): Retirable => ({ bucket: bucketOfSession(s), retired: s.retired != null, touchedMs: s.last_active_ms })
 
 /** A task record of the Actions page's task graph. */
 export const recordItem = (t: TaskRecord, now: number): Retirable => ({ bucket: bucketOfCard({ kind: 'step', record: t }, now), touchedMs: t.updated_at_ms })

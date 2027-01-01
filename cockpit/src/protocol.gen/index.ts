@@ -969,3 +969,9 @@ export type * from './WorkWatchParams';
 export type * from './WorkWatchResult';
 export type * from './WorkingSet';
 export type * from './WrittenRun';
+export type { FleetDeck } from './FleetDeck'
+export type { FleetState } from './FleetState'
+export type { FleetHand } from './FleetHand'
+export type { FleetRow } from './FleetRow'
+export type { FleetListParams } from './FleetListParams'
+export type { FleetListResult } from './FleetListResult'
