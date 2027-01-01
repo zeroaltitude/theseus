@@ -74,9 +74,9 @@ impl Machine {
             comm: "systemd",
             cgroup: "/init.scope",
             open: false,
-            ..m.p(1)
+            ..Machine::p(1)
         });
-        m.runs(m.p(2));
+        m.runs(Machine::p(2));
         m
     }
 
@@ -93,7 +93,7 @@ impl Machine {
         format!("1 0 {a}:{b} / / rw - ext4 /dev/root rw\n")
     }
 
-    fn p(&self, pid: u32) -> P {
+    fn p(pid: u32) -> P {
         P {
             pid,
             comm: "kestrel",
@@ -135,7 +135,7 @@ impl Machine {
     pub fn works_in(&self, dir: PathBuf) {
         self.runs(P {
             cwd: dir,
-            ..self.p(77)
+            ..Self::p(77)
         });
     }
 
@@ -338,7 +338,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "works in",
             P {
                 cwd: h.join("debug"),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "it works in it",
         ),
@@ -346,7 +346,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "a file open",
             P {
                 fds: vec!["/dev/null".into(), inside.clone()],
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "a file of it open",
         ),
@@ -354,7 +354,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "the file by another path",
             P {
                 fds: vec![m.base.join("elsewhere")],
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "a file of it open",
         ),
@@ -362,7 +362,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "mapped",
             P {
                 maps: format!("0-1 r-xp 0 00:01 7 {}\n", inside.display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "mapped",
         ),
@@ -370,7 +370,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "mapped by another path",
             P {
                 maps: by_inode,
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "mapped",
         ),
@@ -378,7 +378,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "its variable",
             P {
                 environ: format!("A=b\0CARGO_TARGET_DIR={}\0", h.display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "environment names it",
         ),
@@ -386,7 +386,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "its variable, through a link",
             P {
                 environ: format!("CARGO_TARGET_DIR={}\0", m.base.join("target").display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "as its build folder",
         ),
@@ -395,7 +395,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             P {
                 environ: "CARGO_TARGET_DIR=targets/heron\0".into(),
                 cwd: m.base.clone(),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "as its build folder",
         ),
@@ -403,7 +403,7 @@ fn a_program_that_uses_the_folder_holds_it() {
             "its arguments",
             P {
                 cmdline: format!("cargo\0--target-dir={}\0", h.display()),
-                ..m.p(9)
+                ..Machine::p(9)
             },
             "command line names it",
         ),
@@ -423,7 +423,7 @@ fn a_program_that_uses_the_folder_holds_it() {
 #[test]
 fn a_program_run_from_the_folder_holds_it_and_one_of_a_like_name_does_not() {
     let m = Machine::new();
-    m.runs(m.p(9));
+    m.runs(Machine::p(9));
     let exe = m.host.proc.join("9/exe");
     std::fs::remove_file(&exe).unwrap();
     symlink(m.heron().join("debug/heron"), &exe).unwrap();
@@ -431,7 +431,7 @@ fn a_program_run_from_the_folder_holds_it_and_one_of_a_like_name_does_not() {
     std::fs::remove_dir_all(m.host.proc.join("9")).unwrap();
     m.runs(P {
         environ: format!("CARGO_TARGET_DIR={}-two\0", m.heron().display()),
-        ..m.p(9)
+        ..Machine::p(9)
     });
     m.unused();
 }
@@ -440,7 +440,7 @@ fn a_program_run_from_the_folder_holds_it_and_one_of_a_like_name_does_not() {
 #[test]
 fn a_mount_of_the_folder_holds_it() {
     let m = Machine::new();
-    m.runs(m.p(9));
+    m.runs(Machine::p(9));
     let whole = m.mounts();
     let bound = whole.replace(" / / rw", &format!(" {} /view rw", m.heron().display()));
     write(m.host.proc.join("9/mountinfo"), &format!("{whole}{bound}"));
@@ -463,7 +463,7 @@ fn a_program_that_cannot_be_looked_into_holds_it_only_by_its_command_line() {
         comm: "bash",
         open: false,
         cmdline,
-        ..m.p(9)
+        ..Machine::p(9)
     };
     m.runs(hidden("-bash\0".into()));
     has(&m.unused(), "2 it cannot look into were passed over");
