@@ -223,6 +223,8 @@ test('a finger on the grip moves it to a place that comes to him; on the line it
   await b.finger(on_, { x: on_.x, y: on_.y - 60 }, { x: on_.x, y: on_.y - 200 })
   await b.settle(80)
   assert.deepEqual(sent(), [], 'the line itself scrolls')
+  await b.eval(`document.querySelector(${JSON.stringify(line('tsk_compass'))}).scrollIntoView({ block: 'center' })`)
+  await b.settle(80)
   const grip = await b.at(`${line('tsk_compass')} .pl-grip`)
   assert.ok(await b.eval(`document.querySelector(${JSON.stringify(`${line('tsk_compass')} .pl-grip`)}).getBoundingClientRect().width >= 40`))
   await b.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [grip] })

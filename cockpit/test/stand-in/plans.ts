@@ -1,11 +1,23 @@
 // The stand-in's `project.act` (GitHub issue 157): enough of the daemon's rule to press the page's buttons on the made-up
 // world and see what they do. The real one is `theseus_core::project::acts`, and is tested there.
-import type { PlanAct, PlanActParams, PlanActResult, Stage, StageOffer, TaskInfo, TaskRecord, TaskStage } from '../../src/protocol.gen/index.ts'
+import type { AtWork, Pill, PlanAct, PlanActParams, PlanActResult, Stage, StageOffer, TaskInfo, TaskRecord, TaskStage } from '../../src/protocol.gen/index.ts'
 import type { Made } from './data.ts'
 import { refuse } from './server.ts'
 import { changeSaid, DROP, placeOf } from '../../src/lib/plans.ts'
 
 const ENDED = new Set(['done', 'failed', 'abandoned'])
+
+const PILLS: Readonly<Record<Stage, Pill>> = { in_progress: 'working', ready: 'not_started', blocked: 'stuck', scheduled: 'waits_for', paused: 'paused', with_you: 'not_started', done: 'done', failed: 'stuck', wont_do: 'wont_do' }
+const pilled = (stage: Stage, line: string, asks?: boolean): { pill: Pill; beside: string } => ({
+  pill: line === 'Not started' ? 'not_started' : line.startsWith('Blocked by') ? 'waits_for' : asks && stage !== 'failed' ? 'waiting_for_you' : PILLS[stage],
+  beside: line.replace(/^(In progress|Ready|Blocked|Paused|Failed|Done|Not started|Won.t do)[:,]?( by)? ?/, ''),
+})
+/** What works in the made-up world: its runs in flight, one of them in each phase, a conversation that tests, and what it lands. */
+export function atWorkOf(w: Pick<Made, 'tasks'>, now: number): AtWork[] {
+  const way: Pill[] = ['coding', 'in_review', 'live', 'working']
+  const runs = w.tasks.filter((t) => t.shelf === 'in_flight').map((t, i): AtWork => ({ id: t.task_id, session: t.task_id, pill: way[i % way.length] }))
+  return [...runs, { id: 'ses_talk1', session: 'ses_talk1', pill: 'testing' }, { id: 'act_land1', session: 'ses_talk1', pill: 'landing', title: 'The tide table reads a day that has two high tides', since_ms: now - 12 * 60_000 }]
+}
 
 /** How each task of the made-up world stands: a part of the daemon's rule (`theseus_core::project::stage`, tested there), in
  *  its words, so that the pages have something true to show. */
@@ -13,12 +25,12 @@ export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInf
   const by = new Map(records.map((r) => [r.id, r]))
   const out: Record<string, TaskStage> = {}
   const day = (ms: number) => new Date(ms).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '')
-  const say = (stage: Stage, line: string, offers: StageOffer[], more: Partial<TaskStage> = {}): TaskStage => ({ stage, line, offers, ...more })
+  const say = (stage: Stage, line: string, offers: StageOffer[], more: Partial<TaskStage> = {}): TaskStage => ({ stage, ...pilled(stage, line, more.asks), line, offers, ...more })
   const rest: StageOffer[] = ['start', 'mine', 'done', 'pause', 'drop']
   for (const r of records) {
     if (r.session || r.kind || r.origin.self_started) continue
     // Until an act of his has changed it.
-    if (says[r.id] && r.version === 1) { out[r.id] = { stage: 'blocked', offers: rest, ...says[r.id] }; continue }
+    if (says[r.id] && r.version === 1) { out[r.id] = say('blocked', says[r.id].line, rest, says[r.id]); continue }
     const runs = records.filter((x) => x.session && x.parent === r.id).map((x) => tasks.find((t) => t.task_id === x.session)).filter((t): t is TaskInfo => !!t)
     const live = runs.find((t) => !['complete', 'failed', 'cancelled'].includes(t.state))
     const dep = r.deps.map((d) => by.get(d)).find((d) => d && d.state !== 'done')
@@ -35,7 +47,7 @@ export function stagesOf(records: readonly TaskRecord[], tasks: readonly TaskInf
       : r.owner !== 'agent' ? when && r.due_at_ms! > now ? say('scheduled', when, rest) : say('with_you', when ? `Yours since ${day(r.due_at_ms!)}` : 'Yours', ['done', 'start', 'look', 'remind', 'pause', 'drop'])
       : when && r.due_at_ms! > now ? say('scheduled', when, rest)
       : left && now - r.updated_at_ms < 86_400_000 ? say('in_progress', `In progress, on the list of “${talk}”`, rest)
-      : r.origin.by_model ? say('blocked', 'Theseus\'s own, and nobody is on it', ['start', 'look', 'mine', 'remind', 'done', 'pause', 'drop'])
+      : r.origin.by_model ? say('blocked', 'Not started', ['start', 'look', 'mine', 'remind', 'done', 'pause', 'drop'])
       : say('with_you', 'Yours to do, or Theseus\'s?', ['start', 'look', 'mine', 'remind', 'done', 'pause', 'drop'], { unsaid: true })
   }
   return out
@@ -175,7 +187,7 @@ export function planned(w: Made, now: number): (p: Record<string, unknown>) => P
     if (look) return r
     if (!['undo', 'seen'].includes(act.do)) { r.undo = `und_${++n}`; undos.set(r.undo, before) }
     w.again()
-    for (const [id, m] of Object.entries(w.more)) if (m?.given && w.stages[id] && !['done', 'wont_do', 'paused'].includes(w.stages[id].stage)) w.stages[id] = { ...w.stages[id], stage: 'in_progress', line: `In progress, with ${m.given.panel ? 'the panel ' : ''}“${m.given.name}”`, asks: false, unsaid: false, offers: ['mine', 'start', 'done', 'drop'] }
+    for (const [id, m] of Object.entries(w.more)) if (m?.given && w.stages[id] && !['done', 'wont_do', 'paused'].includes(w.stages[id].stage)) w.stages[id] = { ...w.stages[id], stage: 'in_progress', pill: 'working', beside: `with ${m.given.panel ? 'the panel ' : ''}“${m.given.name}”`, line: `In progress, with ${m.given.panel ? 'the panel ' : ''}“${m.given.name}”`, asks: false, unsaid: false, offers: ['mine', 'start', 'done', 'drop'] }
     for (const [id, line] of helps) if (w.stages[id]) w.stages[id] = { ...w.stages[id], helps: line }
     return r
   }

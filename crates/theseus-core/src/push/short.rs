@@ -101,6 +101,7 @@ impl Short {
             position,
             needs_you: self.needs.len() as u32,
             working: self.working,
+            landings: Vec::new(),
             failed: self
                 .failed
                 .iter()

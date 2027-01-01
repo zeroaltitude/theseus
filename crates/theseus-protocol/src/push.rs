@@ -267,6 +267,9 @@ pub struct StatusShortResult {
     /// Routines whose last run failed or blocked.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub routines_failed: u32,
+    /// What is landing, by title: at work, though no turn runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landings: Vec<String>,
 }
 
 fn is_zero_u32(n: &u32) -> bool {

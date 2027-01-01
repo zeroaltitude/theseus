@@ -7,7 +7,9 @@ use std::collections::{HashMap, HashSet};
 use theseus_kernel::{ExecState, Execution, Wake};
 use theseus_protocol::help::Help;
 use theseus_protocol::needs_reason::{NeedsAct, YOU_STOPPED};
-use theseus_protocol::stage::{RunAt, Stage, StageFacts, StageOffer, TaskStage, ToDo, Waits, Why};
+use theseus_protocol::stage::{
+    Pill, RunAt, Stage, StageFacts, StageOffer, TaskStage, ToDo, Waits, Why,
+};
 use theseus_protocol::tasks::{TaskKind, TaskRecord, TaskState};
 
 use super::doing::Doing;
@@ -379,6 +381,15 @@ impl Reads<'_> {
         let doing = (self.doing)(&t.id);
         let why = self.why(tree, t, doing.as_ref());
         let mut v = why.view();
+        // What somebody had begun and nobody is on is stuck, whoever would take it next.
+        if let (Pill::NotStarted, Why::Unsaid | Why::Noted, Some((_, at))) =
+            (v.pill, &why, t.left())
+        {
+            v.pill = Pill::Stuck;
+            if why == Why::Noted {
+                v.beside = format!("nobody is on it since {}", day(at, self.now_ms));
+            }
+        }
         let help = (self.help)(&t.id);
         v.helps = help.line(t, self.now_ms);
         // One look at a time.

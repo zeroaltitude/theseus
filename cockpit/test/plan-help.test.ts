@@ -71,7 +71,7 @@ for (const [name, size] of SIZES) {
     assert.match(await text(`${ACTS} .pl-sheet`), /beside its own work/)
     assert.equal(await fits(), true, 'nothing hangs over the side')
     await b.eval(`[...document.querySelectorAll('${ACTS} .pl-list button')].find((x) => x.textContent.includes('Reef survey')).click()`)
-    await b.until(`document.querySelector('${ITEM}')?.innerText.includes('In progress, with the panel “Reef survey”')`)
+    await b.until(`document.querySelector('${ITEM}')?.innerText.replace(/\\s+/g, ' ').includes('Working with the panel “Reef survey”')`)
     assert.deepEqual(sent(), [{ do: 'give', ids: ['tsk_milk'], to: 'pnl_reef' }])
     // Who has it is not offered it again.
     await press(ACTS, 'Give it to…')

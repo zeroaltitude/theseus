@@ -59,7 +59,7 @@ for (const [id, path] of Object.entries(PAGES)) {
 }
 
 /** What the Work page may ask for: its reads, and the frame's own. */
-const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'place.list', 'session.history', 'session.mode', 'session.watch', 'session.list', 'ledger.tail', 'content.list', 'session.unwatch', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'work.changes', 'confirm.list', 'executions.watch', 'narrative.watch'])
+const READS = new Set(['health', 'project.list', 'project.show', 'project.attachments', 'place.list', 'session.history', 'session.mode', 'session.watch', 'session.list', 'ledger.tail', 'content.list', 'session.unwatch', 'project.changes', 'project.habits', 'project.today', 'project.takers', 'task.list', 'work.watch', 'work.unwatch', 'confirm.list', 'executions.watch', 'narrative.watch'])
 
 test('the Work page writes nothing and asks nobody else: opened, chosen, searched, walked and read again', { skip }, async () => {
   await b.size(2560, 1440)
@@ -201,12 +201,12 @@ test('every number on Work opens a list that holds as many, by pointer and by ke
   const number = (i: number) => b.eval<number>(`Number(document.querySelectorAll('.sf-stats .simple-stat-n')[${i}].textContent)`)
   const lines = (q: string) => b.eval<number>(`document.querySelectorAll('[data-col="main"] ${q}').length`)
   for (const by of ['pointer', 'keyboard']) {
-    for (const [i, q] of [[0, '.wk-line'], [1, '.wk-line'], [2, '.wk-card'], [3, '[aria-label="Changes in flight"] .ch-row']] as const) {
+    for (const [i, q] of [[0, '.wk-line'], [1, '.wk-line'], [2, '.wk-card']] as const) {
       await b.go(url('/work'), '[data-col="main"] [data-id]')
       const n = await number(i)
       if (by === 'pointer') await b.click(`.sf-stats > :nth-child(${i + 1})`)
       else { await b.eval(`document.querySelectorAll('.sf-stats > button')[${i}].focus()`); await b.enter() }
-      await b.until(`location.search.includes('view=${['waiting', 'working', 'finished', 'changes'][i]}')`)
+      await b.until(`location.search.includes('view=${['waiting', 'working', 'finished'][i]}')`)
       await b.settle(60)
       if (i !== 2) assert.equal(await lines(q), n, `${by}: ${i}`)
       else {

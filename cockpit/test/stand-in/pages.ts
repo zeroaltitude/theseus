@@ -13,7 +13,7 @@ export const PAGES: Record<string, string> = {
   'work-finished': '/work?view=finished',
   'work-project': '/work?p=tsk_birds',
   'work-working': '/work?view=working',
-  'work-changes': '/work?view=changes',
+  'work-inbox': '/work?view=inbox',
   'work-week': '/work?view=finished&week=1',
   session: '/session/ses_talk1',
   'session-role': '/session/ses_revi02',
@@ -33,7 +33,7 @@ export const TABS: Record<string, string> = Object.fromEntries([
 ])
 
 /** What must be drawn before a page's picture is taken: its own columns, or else the page. */
-export const readyOf = (id: string): string => (id.endsWith('-place') ? '[data-testid="filing"]' : id === 'work' ? '.wk-project' : id === 'work-changes' ? '[data-col="main"] .ch-row' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
+export const readyOf = (id: string): string => (id.endsWith('-place') ? '[data-testid="filing"]' : id === 'work' ? '.wk-project' : id.startsWith('work') ? '[data-col="main"] [data-id]' : id.startsWith('session') ? '[data-page="session"] [data-turn]' : id === 'telemetry' ? '.sf-bars' : id === 'bench' ? '.sf-stands' : id === 'config' ? '[data-page="settings"]' : id.startsWith('ops') ? '.simple-row, [data-turn]' : TABS[id] ? '.sf-hosted > *, .sf-cols' : '.sf-page [data-col]')
 
 /** What must be in sight on a page, whatever its size, for a person to use it (on a phone, at the step its address opens). */
 export function sightOf(id: string, arr: Arrangement): string[] {
@@ -42,7 +42,7 @@ export function sightOf(id: string, arr: Arrangement): string[] {
     case 'work': return ['.wk-search input', ...(phone ? ['.wk-project'] : ['[data-col="main"] [data-id]']), ...(phone || arr === 'compact' ? [] : ['[data-col="item"] .wk-open-h'])]
     case 'work-finished': return ['[data-col="main"] .wk-card', ...(phone ? [] : ['.wk-search input'])]
     case 'work-open': case 'work-beside': return ['[data-col="item"] :is(.wk-doors a, .pl-acts .pl-btn)', ...(id === 'work-beside' && arr === 'extra' ? ['[data-col="beside"] .wk-doors a'] : []), ...(phone ? ['[data-col="item"] .sf-back'] : ['[data-col="main"] [data-id]'])]
-    case 'work-changes': return ['[data-col="main"] .ch-row', '[data-col="main"] [data-stage="not_known"]']
+    case 'work-working': return ['[data-col="main"] [data-pill="landing"]', '[data-col="main"] [data-pill="testing"]']
     case 'work-project': return ['.wk-title', '.wk-facts3']
     case 'session': case 'session-role': return ['[data-turn]', '.sf-composer textarea', '.sf-shead h1', ...(phone ? ['.sf-steps button'] : ['[data-col="about"] [role="tab"]']), ...(arr === 'wide' || arr === 'extra' || arr === 'tall' ? ['[data-col="side"] .wk-row'] : [])]
     case 'ops': return phone ? ['.sf-stats', '#ops-needs .simple-row'] : ['.sf-stats', '#ops-needs .simple-row', '[data-col="open"] textarea']

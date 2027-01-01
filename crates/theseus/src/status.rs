@@ -213,10 +213,12 @@ fn mark_shown(board: &Board) {
 }
 
 /// What needs him is the daemon's one list, as the bot's status line and his pages count it. The board's own count of runs
-/// stands where the daemon does not answer in time, and for `--short`, which is drawn at every prompt.
+/// stands where the daemon does not answer in time, and for `--short`, which is drawn at every prompt. What is landing is the
+/// daemon's to say too.
 async fn count_needs(conn: &mut Conn, short: bool, sum: &mut Summary) {
     if !short {
         sum.needs_you = needs_counted(conn).await.unwrap_or(sum.needs_you);
+        sum.landings = landings(conn).await;
     }
 }
 
@@ -262,6 +264,15 @@ async fn system_words(conn: &mut Conn) -> Option<String> {
     theseus_protocol::work_system::status_words(&snap.views)
 }
 
+/// What is landing, by title.
+async fn landings(conn: &mut Conn) -> Vec<String> {
+    let ask = conn.request(method::STATUS_SHORT, ());
+    let got = tokio::time::timeout(ANSWER_WITHIN, ask).await;
+    let got = got.ok().and_then(Result::ok);
+    let got = got.and_then(|v| serde_json::from_value::<StatusShortResult>(v).ok());
+    got.map(|r| r.landings).unwrap_or_default()
+}
+
 /// What the one-shot read brought back.
 enum Answer {
     Short(StatusShortResult),
@@ -295,6 +306,7 @@ fn short_summary_with(r: &StatusShortResult, new: u32, shown: &HashMap<String, u
     Summary {
         needs_you: r.needs_you,
         working: r.working,
+        landings: r.landings.clone(),
         failed: unseen,
         failed_seen: r.failed.len() as u32 - unseen,
         new,
@@ -446,6 +458,7 @@ impl Board {
                 .find(|v| v.attention.level == Level::NeedsYou)
                 .map(|v| v.execution_id.clone()),
             system: None,
+            landings: Vec::new(),
             next_due_ms: self.due.0,
             routines_failed: self.due.1,
             promises_unkept: 0,
@@ -494,6 +507,9 @@ fn new_since_seen() -> u32 {
 pub struct Summary {
     pub needs_you: u32,
     pub working: u32,
+    /// What is landing, by title: work, though the turn that called for it has ended.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub landings: Vec<String>,
     /// Failures not shown since they failed: the ✗.
     pub failed: u32,
     /// Failures a client has shown since (theseus-lweh's review): still on the
@@ -522,9 +538,14 @@ pub struct Summary {
 }
 
 impl Summary {
+    /// Everything that works.
+    fn at_work(&self) -> u32 {
+        self.working + self.landings.len() as u32
+    }
+
     /// Nothing works or waits.
     fn quiet(&self) -> bool {
-        self.needs_you + self.working + self.failed == 0
+        self.needs_you + self.at_work() + self.failed == 0
     }
 }
 
@@ -536,7 +557,7 @@ impl Summary {
 pub fn short_line(s: &Summary) -> String {
     let mut parts: Vec<String> = [
         ('●', s.needs_you),
-        ('◐', s.working),
+        ('◐', s.at_work()),
         ('✗', s.failed),
         ('◆', s.new),
     ]
@@ -560,7 +581,7 @@ pub fn header_line(s: &Summary, now_ms: u64, hm: &dyn Fn(u64) -> String) -> Stri
     parts.extend(s.system.clone());
     for (text, n) in [
         ("● {} needs you", s.needs_you),
-        ("◐ {} working", s.working),
+        ("◐ {} working", s.at_work()),
         ("▶ {} pursuing", s.pursuing),
         ("✗ {} failed", s.failed),
         ("◆ {} new", s.new),
@@ -667,6 +688,7 @@ pub fn long_lines_with(
 ) -> Vec<String> {
     let (now, width) = at;
     let mut lines = vec![header_line(sum, now, hm)];
+    lines.extend(sum.landings.iter().map(|t| format!("◐ {t}  landing")));
     let rows = board.ordered();
     let shown = &rows[..rows.len().min(MAX_ROWS)];
     // A long label gives way before the title does: a row whose title is cut to

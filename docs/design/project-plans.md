@@ -93,7 +93,7 @@ engine ask it; `shelves.rs` places a task by the same answer. An act that would 
 not have is refused in `acts::write`.
 
 **Whose it is** (`TaskRecord::owner`) is `owner`'s, `theseus`'s, or `agent`, which every record had before and which means
-that nobody said. What Theseus wrote down is Theseus's by default: it rests as "Theseus's own, and nobody is on it" until he
+that nobody said. What Theseus wrote down is Theseus's by default: it rests as "Not started" until he
 or Theseus begins it. What the owner wrote and left open says "Yours to do, or Theseus's?" with the two answers on its line in
 the Inbox. Neither waits for him, and neither is counted so (build 318). A step a conversation notes for itself is that
 conversation's work for a day after it was last touched.

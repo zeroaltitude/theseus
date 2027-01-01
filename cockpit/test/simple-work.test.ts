@@ -4,8 +4,7 @@
 import { shelved } from './shelve.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, restingRuns, searchBook, starterFact, starterLine, weekFrom, wordOf, workingOf, type Book } from '../src/simple/work/model.ts'
-import { LEFT } from '../src/lib/plans.ts'
+import { agentsWorking, bookOf, byDay, costNotes, costOf, datesOf, dayWords, daysTo, finishedOf, inboxOf, isReviewed, lastWeek, nameOf, nextOf, overAt, panelsOnce, restingRuns, searchBook, starterFact, starterLine, weekFrom, workingOf, type Book } from '../src/simple/work/model.ts'
 import { workSetOf } from '../src/simple/ops/workset.ts'
 import { firstOf, outlineOf, tied, walkOf } from '../src/simple/work/outline.ts'
 import { roundLine, roundsTold } from '../src/lib/panel.ts'
@@ -251,8 +250,8 @@ test('the Inbox: open tasks of no project, a part under its whole, where each ca
   const b = bookOf({ tasks: world.tasks, records: world.records, views: world.views, shelves: world.shelves, talksBy: new Map([['ses_talk2', 'Which lens for the lamp room']]), now: NOW })
   const i = inboxOf(b, world.records)
   assert.deepEqual(i.rows.map((r) => [r.e.id.slice(4), r.depth]), [['salt', 0], ['oars', 0], ['compass', 0], ['bell', 0], ['bellask', 1], ['leftlist', 0], ['leftprice', 0], ['leftwrite', 0], ['leftread', 0]])
-  assert.equal(b.byId.get('tsk_oars')!.from, 'you wrote it')
-  assert.equal(b.byId.get('tsk_leftlist')!.from, 'from Which lens for the lamp room')
+  assert.equal(b.byId.get('tsk_oars')!.from, 'you noted it')
+  assert.equal(b.byId.get('tsk_leftlist')!.from, 'Theseus noted it in Which lens for the lamp room')
   assert.deepEqual([i.done.length, i.dropped.length], [4, 2])
   // The daemon's word is the one that counts: a drawer it names takes a line away, however it stands.
   const shelved = bookOf({ tasks: [], records: world.records, views: [], shelves: { ...world.shelves, tsk_oars: 'dropped', tsk_compass: 'scheduled', tsk_bell: 'agents', tsk_leftread: undefined }, now: NOW })
@@ -342,7 +341,7 @@ test('a task that was begun works while someone works on it, and is there to be 
   const b = read(w.done())
   assert.deepEqual(['tsk_p', 'tsk_a', 'tsk_left', 'ses_t'].map((id) => b.byId.get(id)?.stand), ['working', 'working', 'yours', 'working'])
   assert.equal(b.byId.get('tsk_left')!.line, 'a conversation had it')
-  assert.equal(wordOf(b.byId.get('tsk_left')!), 'Yours to do, or Theseus\'s?')
+  assert.equal(b.byId.get('tsk_left')!.beside, 'Yours to do, or Theseus\'s?')
   assert.deepEqual(workingOf(b).map((e) => e.id), ['ses_t'], 'the run is the one that works, once')
 })
 
@@ -355,7 +354,7 @@ test('a task that was begun and that the daemon lists as there to be begun says 
   told.evidence = [{ identity: 'let go', by: 'ses_night', at_ms: NOW - DAY }] as never
   const b = bookOf({ ...m, shelves: { tsk_left: 'open', tsk_told: 'open' }, stages: {}, talksBy: new Map([['ses_night', 'Night watch']]), now: NOW })
   const [left, t] = ['tsk_left', 'tsk_told'].map((id) => b.byId.get(id)!)
-  assert.deepEqual([left.stand, t.stand, wordOf(left), wordOf(t)], ['open', 'open', LEFT, LEFT])
+  assert.deepEqual([left.stand, t.stand, left.pill, t.pill], ['open', 'open', 'stuck', 'stuck'])
   assert.deepEqual(t.had, { by: 'Night watch', at: NOW - DAY })
   assert.equal(t.line, 'Night watch had it')
 })
@@ -537,4 +536,18 @@ test('what works and no person takes part in is not in Working, and is counted b
   for (const v of m.views) v.shelf = v.session_id === 'ses_its' ? 'agents' : 'in_flight'
   const b = read(m)
   assert.deepEqual([workingOf(b).map((e) => e.id), agentsWorking(b)], [['ses_his'], 1])
+})
+
+test('Working is the daemon’s word: a run with its phase, a conversation that has no turn and a job, and a landing under its own name', () => {
+  const w = new World(NOW)
+  w.task('t', 'Cut the wick', { state: 'running', cost: 0, ago: MIN, record: {} })
+  w.task('over', 'Hang the bell', { state: 'complete', cost: 0, ago: MIN, record: {} })
+  const ready = w.record('ready', 'Buy rope', { owner: 'theseus' })
+  const m = w.done()
+  const working = [{ id: 'ses_t', session: 'ses_t', pill: 'coding' }, { id: 'ses_over', session: 'ses_over', pill: 'landing' }, { id: 'ses_talk', session: 'ses_talk', pill: 'testing' }, { id: 'act_1', session: 'ses_talk', pill: 'landing', title: 'Mend the pier', since_ms: NOW - 60 * MIN }] as const
+  const b = bookOf({ ...m, working, talksBy: new Map([['ses_talk', 'Night watch']]), shelves: { [ready]: 'in_flight' }, stages: { [ready]: { stage: 'ready', pill: 'not_started', line: 'Ready', offers: [] } }, now: NOW })
+  const said = workingOf(b).map((e) => [e.id, e.title, e.pill]).sort((x, y) => (x[0]! < y[0]! ? -1 : 1))
+  assert.deepEqual(said, [['act_1', 'Mend the pier', 'landing'], ['ses_over', 'Hang the bell', 'landing'], ['ses_t', 'Cut the wick', 'coding'], ['ses_talk', 'Night watch', 'testing']])
+  assert.equal(finishedOf(b).length, 0, 'what lands has not finished')
+  assert.equal(b.byId.get('act_1')!.talk, 'ses_talk', 'its way on leads to the conversation')
 })

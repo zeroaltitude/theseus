@@ -685,7 +685,11 @@ impl Core {
         self: &std::sync::Arc<Self>,
     ) -> Result<theseus_protocol::StatusShortResult, RpcFailure> {
         self.push.ensure(self).await?;
-        Ok(self.push.status_short())
+        let mut r = self.push.status_short();
+        r.landings = (self.landings_under_way().into_iter())
+            .map(|l| l.title)
+            .collect();
+        Ok(r)
     }
 
     /// `session.wait` (theseus-in3, design `stage2` §2.6): until the
@@ -950,7 +954,7 @@ impl Core {
         if p.narrows() {
             return self.task_history(&p, tasks, records, mask);
         }
-        let (shelves, stages) = self.record_shelves(&records, &tasks);
+        let (shelves, mut stages) = self.record_shelves(&records, &tasks);
         let beside = self.beside(&records, &|id| shelves.contains_key(id))?;
         // What waits for him is said where it is asked for, and of the whole: one session's list, or one place's, is no such
         // list.
@@ -967,8 +971,13 @@ impl Core {
                 ..Default::default()
             });
         }
+        let at_work = match whole {
+            true => self.at_work(&tasks, &records, &mut stages),
+            false => Vec::new(),
+        };
         Ok(theseus_protocol::TaskListResult {
             needs,
+            at_work,
             more: beside.more,
             next: beside.next,
             late: beside.late,

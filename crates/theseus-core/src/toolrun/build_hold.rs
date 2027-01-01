@@ -175,7 +175,7 @@ fn line(waited: Duration, pressure: f64) -> String {
 pub(super) fn builds_in(input: &Value) -> usize {
     let one = |v: &Value| -> bool {
         if let Some(line) = v.get("command").and_then(Value::as_str) {
-            return script_runs(line).held();
+            return script_runs(line).build;
         }
         let argv: Vec<String> = v
             .get("argv")
@@ -200,42 +200,27 @@ pub(super) fn builds_in(input: &Value) -> usize {
 /// command of its `-c` script (a word that is only an argument of another
 /// command, quoted or not, is no build).
 pub fn is_build(argv: &[String]) -> bool {
-    runs(argv).held()
+    runs(argv).build
 }
 
-/// What a command runs, of what compiles or tests: `is_build`'s one reading, kept apart for a surface that names the
-/// two (`changes`).
+/// What a command runs, of what compiles or tests: `is_build`'s one reading.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Runs {
     pub build: bool,
-    pub test: bool,
-    /// The tests are every crate's: the gate, or a run that says so.
-    pub whole: bool,
-    /// The cockpit's build and its tests, which the hold does not count.
-    pub web_build: bool,
-    pub web_test: bool,
+    /// The cockpit's build or its tests, which the hold does not count.
+    pub web: bool,
 }
 
 impl Runs {
-    fn held(self) -> bool {
-        self.build || self.test
-    }
+    const BUILD: Self = Self {
+        build: true,
+        web: false,
+    };
 
     fn and(self, o: Self) -> Self {
         Self {
             build: self.build || o.build,
-            test: self.test || o.test,
-            whole: self.whole || o.whole,
-            web_build: self.web_build || o.web_build,
-            web_test: self.web_test || o.web_test,
-        }
-    }
-
-    fn one(test: bool) -> Self {
-        Self {
-            build: !test,
-            test,
-            ..Self::default()
+            web: self.web || o.web,
         }
     }
 }
@@ -245,17 +230,6 @@ pub fn runs(argv: &[String]) -> Runs {
     let words: Vec<&str> = argv.iter().map(String::as_str).collect();
     command_runs(&words)
 }
-
-/// Of [`CARGO`], those that run tests; and of [`SCRIPTS`].
-const CARGO_TESTS: [&str; 5] = ["test", "t", "nextest", "bench", "llvm-cov"];
-const SCRIPT_TESTS: [&str; 6] = [
-    "gate.sh",
-    "precheck.sh",
-    "routine-test.sh",
-    "flake-hunt.sh",
-    "repro.sh",
-    "smoke.sh",
-];
 
 /// The cargo subcommands that compile or run a test binary.
 const CARGO: [&str; 14] = [
@@ -376,38 +350,22 @@ fn command_runs(words: &[&str]) -> Runs {
                 match *a {
                     "--color" | "--config" | "-C" | "-Z" => drop(rest.next()),
                     a if a.starts_with(['+', '-']) => {}
-                    sub if CARGO.contains(&sub) => {
-                        let test = CARGO_TESTS.contains(&sub);
-                        let all = |w: &&str| matches!(*w, "--workspace" | "--all");
-                        return Runs {
-                            whole: test && words.iter().any(all),
-                            ..Runs::one(test)
-                        };
-                    }
+                    sub if CARGO.contains(&sub) => return Runs::BUILD,
                     _ => return Runs::default(),
                 }
             }
             Runs::default()
         }
-        p if SCRIPTS.contains(&p) => script_named(p),
+        p if SCRIPTS.contains(&p) => Runs::BUILD,
         "sh" | "bash" | "zsh" | "dash" => shell_runs(&words[1..]),
         "npm" | "npx" | "pnpm" | "yarn" => {
-            let says = |w: &str| words[1..].contains(&w);
+            let web = ["build", "test", "vitest", "playwright"];
             Runs {
-                web_build: says("build"),
-                web_test: ["test", "vitest", "playwright"].iter().any(|w| says(w)),
+                web: words[1..].iter().any(|w| web.contains(w)),
                 ..Runs::default()
             }
         }
         _ => Runs::default(),
-    }
-}
-
-/// What one of [`SCRIPTS`] runs.
-fn script_named(name: &str) -> Runs {
-    Runs {
-        whole: name == "gate.sh",
-        ..Runs::one(SCRIPT_TESTS.contains(&name))
     }
 }
 
@@ -428,7 +386,7 @@ fn shell_runs(args: &[&str]) -> Runs {
             Some(_) => i += 1,
             None if a.starts_with("--") => i += 1,
             // A script file: only these are known to build.
-            None if SCRIPTS.contains(&base(a)) => return script_named(base(a)),
+            None if SCRIPTS.contains(&base(a)) => return Runs::BUILD,
             None => return Runs::default(),
         }
     }
@@ -627,7 +585,7 @@ mod tests {
             let (name, path) = e.map(|e| (e.file_name(), e.path())).unwrap();
             let name = name.to_string_lossy().into_owned();
             if name.ends_with(".sh")
-                && script_runs(&std::fs::read_to_string(path).unwrap()).held()
+                && script_runs(&std::fs::read_to_string(path).unwrap()).build
                 && !SCRIPTS.contains(&name.as_str())
             {
                 unknown.push(name);
