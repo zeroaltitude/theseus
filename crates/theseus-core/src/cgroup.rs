@@ -22,37 +22,31 @@ use crate::startup::StartupLog;
 /// Ready the group of all jobs before anything is served, where the unit keeps
 /// one (`DelegateSubgroup=`): a job started in the first moments would be in the
 /// daemon's own cgroup for as long as it runs, under no bound. A few writes to
-/// cgroupfs, and only there; systemd's word that the unit is this daemon's is
-/// the mark it leaves on the cgroup (`user.delegate`, systemd 251). What does
-/// not work is left to `find_after_serving`, which says why.
+/// cgroupfs, and only there. What does not work is said, and left to
+/// `find_after_serving`, which asks systemd.
 pub fn ready_group_at_start(pids_max: u64, memory_percent: u64) {
     let Ok(own) = cgroup::own() else { return };
-    let Some(unit) = unit_dir(&own).filter(|u| *u != own && delegated(u)) else {
+    let Some(unit) = unit_dir(&own).filter(|u| *u != own) else {
         return;
     };
-    if let Err(e) = cgroup::ready_group(unit, &own, pids_max, share(memory_percent)) {
+    let readied = match is_units_own() {
+        true => cgroup::ready_group(unit, &own, pids_max, share(memory_percent)).map(drop),
+        false => Err(std::io::Error::other(
+            "systemd did not start this process itself (SYSTEMD_EXEC_PID)",
+        )),
+    };
+    if let Err(e) = readied {
         tracing::warn!(error = %e, unit = %unit.display(),
-            "the group of all jobs could not be readied: jobs have no memory bound");
+            "the group of all jobs could not be readied at the start: a job started before it is has no cgroup and no memory bound");
     }
 }
 
-/// Whether systemd marked the cgroup `dir` as delegated.
-fn delegated(dir: &Path) -> bool {
-    use std::os::unix::ffi::OsStrExt;
-    let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else {
-        return false;
-    };
-    let mut mark = [0u8; 8];
-    // SAFETY: two NUL-terminated names, and a buffer of the length given.
-    let n = unsafe {
-        libc::getxattr(
-            path.as_ptr(),
-            c"user.delegate".as_ptr(),
-            mark.as_mut_ptr().cast(),
-            mark.len(),
-        )
-    };
-    n == 1 && mark[0] == b'1'
+/// Whether this is the process systemd started for its unit: it gives that one its own pid (systemd 248), which an exec in
+/// place keeps. What the daemon starts, a scratch one in a terminal say, has the word too, and another pid. In a leaf below
+/// its unit systemd puts that process only where the unit is delegated. The mark it leaves on a delegated cgroup
+/// (`user.delegate`) says nothing here: only the system's manager sets it, never a user's.
+fn is_units_own() -> bool {
+    std::env::var("SYSTEMD_EXEC_PID").is_ok_and(|p| p == std::process::id().to_string())
 }
 
 /// Ask, as long after serving as the index tender waits to start, so no
