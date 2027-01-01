@@ -130,7 +130,7 @@ export function ShipPanel({ params, set, model, deck, h }: { params: URLSearchPa
         {plank.review && <Row name="review" tone="text-ink-dim">{plank.review}</Row>}
         {!plank.session && <Row tone="text-ink-faint">The ledger names no work of his for it.</Row>}
       </dl>
-      {plank.session && <div className="ship-talk"><JoinPane key={plank.session} sessionId={plank.session} /></div>}
+      {plank.session && <div className="ship-talk"><JoinPane key={plank.session} sessionId={plank.session} session={deck.sessions.find((s) => s.session_id === plank.session)} /></div>}
     </Drawer>
   )
   if (turn) return <TurnPanel turn={turn} h={h} head={head(turn.place === undefined ? 'a turn' : `a turn in ${deck.places[turn.place] ?? turn.place}`, when(turn.at_ms - turn.ms))} onClose={close} />
