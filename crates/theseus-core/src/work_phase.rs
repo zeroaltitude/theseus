@@ -1,5 +1,5 @@
 //! What works now, and the word on its pill beyond "Working" (`theseus_protocol::stage::Pill`): from the landings' book, the
-//! jobs that run, the check tasks, and the files a task's own edits changed. Where they say no more, the plain word stays.
+//! jobs that run, the check tasks, and the files a task edited. Where they say no more, the plain word stays.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -29,26 +29,29 @@ impl Phases<'_> {
     /// How far the work of `session` is; none for one at which nothing works.
     fn of(&self, session: &str) -> Option<Pill> {
         let newest = self.landings.iter().rev().find(|l| l.session == session);
+        let live = newest.filter(|l| l.step == Step::Live);
         let e = self.open.get(session);
         let task = e.is_some_and(|e| e.kind == SessionKind::Task);
         Some(match newest {
             // A conversation goes on with other work meanwhile: what it lands has a line of its own.
             Some(l) if l.goes_on() && (task || e.is_none()) => Pill::Landing,
             _ if e.is_none() => return None,
+            _ if task && e.is_some_and(crate::task_start::waits_its_turn) => Pill::NotStarted,
             _ if self.jobs.get(session) == Some(&true) => Pill::Testing,
             _ if self.checked.contains(session) => Pill::InReview,
             _ if !task => Pill::Working,
-            Some(l) if l.step == Step::Live => Pill::Live,
-            _ if self.codes(session) => Pill::Coding,
+            // It has gone on with the next since.
+            _ if self.codes(session, live.map_or(0, |l| l.at_ms)) => Pill::Coding,
+            _ if live.is_some() => Pill::Live,
             _ => Pill::Working,
         })
     }
 
-    /// Whether its edits left a file of a git checkout other than it was.
-    fn codes(&self, session: &str) -> bool {
-        let files = self.core.files_changed(session);
-        let inside = |f: &String| theseus_tools::worktree::checkout_of(f.as_ref()).is_some();
-        files.iter().any(inside)
+    /// Whether it has edited a file of a git checkout after `since`.
+    fn codes(&self, session: &str, since: u64) -> bool {
+        let rows = crate::rewind::rows(&self.core.store, session).unwrap_or_default();
+        let inside = |f: &str| theseus_tools::worktree::checkout_of(f.as_ref()).is_some();
+        (rows.iter()).any(|(_, p)| p.at_ms > since && inside(&p.path))
     }
 
     /// Whether a turn or a job runs in this conversation. One that only waits for its task is told by that.
