@@ -278,7 +278,7 @@ export default function SimpleOps() {
               <Panel help="simple.ops.flight" icon={<Loader size={14} />} bodyClassName="p-1.5" title={counted(SHELF_NAME.in_flight, lines.flight)}>
                 <Rows empty={ready ? 'Nothing is running.' : 'Reading the board…'}>
                   {live.map((g) => <PanelGroupView key={g.id} g={g} sel={lit} onPick={pick} />)}
-                  {flight.length + work.loose.length > 0 && <Families rows={[...flight, ...work.loose]} all={rows} sel={lit} onPick={pick} card={(r) => <WorkRow r={r} pill={far.get(r.sessionId ?? '')?.pill} all={rows} now={now} current={lit === r.id} onPick={pick} />} />}
+                  {flight.length + work.loose.length > 0 && <Families rows={[...flight, ...work.loose]} all={rows} sel={lit} onPick={pick} card={(r) => <WorkRow r={r} pill={far.get(r.sessionId ?? '')?.pill ?? tl?.stages?.[r.recordId ?? '']?.pill} all={rows} now={now} current={lit === r.id} onPick={pick} />} />}
                   {landings.map((w) => <RowButton key={w.id} current={false} onPick={() => pick(w.session)} kind="task" state={<State of={{ stand: 'working', pill: w.pill }} />} title={w.title!} sub={[w.beside, w.since_ms && ago(w.since_ms, now)].filter(Boolean).join(' · ')} />)}
                 </Rows>
               </Panel>
@@ -438,7 +438,7 @@ function WorkRow({ r, pill, all, now, current, onPick, aged }: { r: OpsRow; /** 
   const by = r.started && othersRow(r) ? f.startedBy : undefined
   const sub = [doing, by, f.model && `◇ ${f.model}`, f.due ? `due ${f.due}` : life ? undefined : f.activity, life].filter(Boolean).join(' · ')
   return (
-    <RowButton r={r.record} current={current} onPick={() => onPick(r.id)} kind={kindOfRow(r, all ?? NONE)} state={pill && r.bucket === 'working' ? <State of={{ stand: 'working', pill }} /> : <State {...standOf(r)} />} word={place && PLACE} title={place ?? f.title} sub={sub}
+    <RowButton r={r.record} current={current} onPick={() => onPick(r.id)} kind={kindOfRow(r, all ?? NONE)} state={pill && r.bucket !== 'needs' ? <State of={{ stand: 'working', pill }} /> : <State {...standOf(r)} />} word={place && PLACE} title={place ?? f.title} sub={sub}
       badge={r.asks > 0 ? <span className="num mt-0.5 shrink-0 rounded-full bg-wait/15 px-1.5 text-[11px] font-medium text-wait" title={`${r.asks} ${r.asks === 1 ? 'ask waits' : 'asks wait'} on you`}>{r.asks}</span> : undefined} />
   )
 }
