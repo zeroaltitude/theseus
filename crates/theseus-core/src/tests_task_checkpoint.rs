@@ -559,8 +559,8 @@ async fn a_checkpoint_says_what_silent_loops_did() {
     assert!(!asked.contains("no progress"), "{asked}");
 }
 
-/// A known value of more than one line never leaves in part: a result is masked whole before its last line, or its
-/// first failed one, is taken. The value is invented.
+/// A known value of more than one line never leaves in part: a result is masked whole before its last line is taken.
+/// The value is invented.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_checkpoint_takes_no_line_out_of_a_known_value() {
     const V: &str = "harbour-part-one\nharbour-part-two";

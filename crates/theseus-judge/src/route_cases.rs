@@ -789,7 +789,9 @@ fn check(want: &str, j: Option<&Judgment>, pack: &Pack, q: &str, stays: Option<&
     let own = def.and_then(|d| d.own_bars.get(&raw)).map(|o| o.confirm);
     // What the turn runs, given the model it is on: an answer that names none keeps it, except on an option with a bar
     // of its own (Fable), which only its name keeps, and at the question's bar (`routing::model`'s `decide` and
-    // `leave_dear`; `the_replay_grades_what_a_task_on_any_model_runs` in theseus-core holds the two together).
+    // `leave_dear`; `the_replay_grades_what_a_task_on_any_model_runs` in theseus-core holds the two together). A case's
+    // work stands on Fable because routing put it there: a file has no word for a conversation the owner runs on Fable,
+    // which an unsure answer leaves there, and no case is one.
     let dear = |on: &str| def.and_then(|d| d.own_bars.get(on));
     let clears = def.is_some_and(|d| confidence_band(confidence, d.thresholds) != Band::Escalate);
     let ran = match stays.filter(|_| q == "model") {
