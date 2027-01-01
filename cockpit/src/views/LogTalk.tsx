@@ -34,7 +34,7 @@ function TurnOf({ t, nodes, known, talk, data, tightened, live }: { t: LogTurn; 
   const [all, showAll] = useState(false)
   const mine = nodes.filter((n) => n.turn_id === t.turn.turn_id)
   const calls = mine.filter((n) => n.kind === 'tool_call')
-  const said = mine.filter((n) => (n.kind === 'user_message' ? n.text !== known : n.kind === 'assistant_message' && !!n.text?.trim()))
+  const said = mine.filter((n) => (n.kind === 'user_message' ? n.text !== known && !n.author?.startsWith('wake:') : n.kind === 'assistant_message' && !!n.text?.trim()))
   const kinds = [...new Set(calls.map((n) => of(n)?.tool ?? ''))].filter(Boolean)
   const shown = all ? mine : said
   return (
@@ -46,6 +46,7 @@ function TurnOf({ t, nodes, known, talk, data, tightened, live }: { t: LogTurn; 
           <ChevronRight size={12} className={cn(all && 'rotate-90')} /> {many(calls.length, 'call')}: {kinds.slice(0, 2).join(', ')}{kinds.length > 2 && `, and ${many(kinds.length - 2, 'more kind')}`}
         </button>
       )}
+      {t.cut && <div className="lg-step">a restart came between</div>}
       {t.turn.failed && <p className="lg-note text-fault">This turn failed: its page says how.</p>}
     </>
   )
@@ -57,7 +58,7 @@ export function LogTalk({ talk }: { talk: Talk }) {
   const [copied, copy] = useState(false)
   const [first, last] = [talk.turns[0], talk.turns[talk.turns.length - 1]]
   // Of one whose beginning nobody wrote down, what stands before its last row.
-  const span = { ...(first.from ? { after: first.from - 1 } : {}), ...(talk.runs ? {} : { before: last.turn.position }) }
+  const span = { ...(first.from ? { after: first.from - 1 } : {}), ...(talk.runs || last.cut ? {} : { before: last.turn.position }) }
   const { data, error } = useRpc<SessionHistoryResult>('session.history', { session_id: talk.session, n, ...span }, 0)
   useWatchedSession(talk.runs ? talk.session : undefined)
   const events = usePush((s) => s.events)

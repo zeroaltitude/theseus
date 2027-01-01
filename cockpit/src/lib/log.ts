@@ -17,8 +17,11 @@ export interface Talk {
   answer?: string
   /** How many times he went on by himself. */
   on: number
+  /** How many more messages reached him in it. */
+  more: number
   calls: number; ms: number; usd: number
-  runs: boolean; failed: boolean
+  /** Its last turn goes on, or failed; a restart cut one of them off. */
+  runs: boolean; failed: boolean; cut: boolean
 }
 
 /** It began, worked, came back, was stopped, failed, or asks. */
@@ -33,6 +36,8 @@ export interface Day {
   at: number
   /** What was read of it begins then, when that is not its midnight. */
   from?: number
+  /** It lies wholly before what was read: here is a talk that went on from it, and no more. */
+  gone: boolean
   rows: Row[]
   talks: number; tasks: number
   /** The turns of the self-improvement that is gone, which are one line. */
@@ -44,24 +49,28 @@ export interface Ask { id: string; session: string; at: number; what: string; wh
 /** Only what: talk, work or upkeep; one place; one task; and only what somebody said to him. */
 export interface Show { only?: string | null; place?: string | null; task?: string | null; said?: boolean }
 
-/** The talks, in the order they began. */
+/** The talks, in the order they began. A turn that goes on belongs to the talk of the turn before it in its session, but for a
+ *  late result: that one answers the talk in which its call was made, whatever was asked since. */
 export function talksOf(turns: readonly LogTurn[]): Talk[] {
-  const last = new Map<string, Talk>()
+  const said = new Map<string, { at: number; talk: Talk }[]>()
   const out: Talk[] = []
   for (const t of [...turns].sort((a, b) => startOf(a) - startOf(b) || a.turn.position - b.turn.position)) {
     if (!t.key.startsWith('place:')) continue
-    let talk = last.get(t.turn.session_id)
+    const its = said.get(t.turn.session_id) ?? []
+    let talk = (t.since_ms ? its.findLast((x) => x.at <= t.since_ms!) : its.at(-1))?.talk
     if (!t.on || !talk) {
-      talk = { id: t.turn.turn_id, key: t.key, name: t.name, session: t.turn.session_id, at: startOf(t), turns: [], woke: t.on ? 'He went on' : t.woke, who: t.who, said: t.said, on: 0, calls: 0, ms: 0, usd: 0, runs: false, failed: false }
-      last.set(talk.session, talk)
+      talk = { id: t.turn.turn_id, key: t.key, name: t.name, session: t.turn.session_id, at: startOf(t), turns: [], woke: t.on ? 'He went on' : t.woke, who: t.who, said: t.said, on: 0, more: 0, calls: 0, ms: 0, usd: 0, runs: false, failed: false, cut: false }
       out.push(talk)
     } else talk.on++
+    said.set(talk.session, [...its, { at: startOf(t), talk }])
     talk.turns.push(t)
+    talk.more += t.more ?? 0
     talk.calls += t.turn.calls
     talk.ms += t.turn.ms
     talk.usd += t.turn.usd
     talk.runs = !!t.runs
     talk.failed = !!t.turn.failed
+    talk.cut ||= !!t.cut
     talk.answer = t.answer ?? talk.answer
   }
   return out
@@ -124,7 +133,7 @@ export function daysOf({ since, turns, boats, asks }: Read, show: Show = {}, now
     const within = (x: number) => x >= at && x < until
     const its = talks.filter((t) => within(t.at))
     const work = boats.flatMap((b) => linesOf(b, Math.max(at, since), until))
-    const talk = withTalk && !show.task ? its.filter((t) => (!show.place || t.key === show.place) && (!show.said || (!t.woke && !!t.said))) : []
+    const talk = withTalk && !show.task ? its.filter((t) => (!show.place || t.key === show.place) && (!show.said || (!t.woke && !!t.said) || t.more > 0)) : []
     const lines = withWork ? [...work, ...asked.filter((l) => within(l.at))].filter((l) => !show.task || l.session === show.task) : []
     const marks = [...talk.map((t) => ({ at: t.at, talk: t, line: undefined })), ...lines.map((l) => ({ at: l.at, talk: undefined, line: l }))].sort((a, b) => a.at - b.at || Number(!a.talk) - Number(!b.talk))
     const rows: Row[] = []
@@ -138,7 +147,7 @@ export function daysOf({ since, turns, boats, asks }: Read, show: Show = {}, now
       else if (m.line) rows.push({ k: 'work', at: m.at, block: blockOf([m.line]), rails: [] })
     }
     shut()
-    return { at, from: at < since ? since : undefined, rows, talks: its.length, tasks: new Set(work.filter((l) => l.tone !== 'on').map((l) => l.session)).size, before: before.filter((t) => within(t.turn.at_ms)).length }
+    return { at, from: at < since ? since : undefined, gone: until <= since, rows, talks: its.length, tasks: new Set(work.filter((l) => l.tone !== 'on').map((l) => l.session)).size, before: before.filter((t) => within(t.turn.at_ms)).length }
   })
   if (withWork && !show.only) lay(out.flatMap((d) => d.rows), since, boats, cols, waits)
   return out.filter((d) => d.rows.length || d.talks || d.tasks || d.before || d.at === midnightOf(now))

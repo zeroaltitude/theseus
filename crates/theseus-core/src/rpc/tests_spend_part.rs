@@ -23,6 +23,8 @@ pub(super) struct Rig {
     _dir: tempfile::TempDir,
     pub(super) now: u64,
     pub(super) n: u64,
+    /// What stands before the next turn's exchange (`tests_log`).
+    pub(super) first: Vec<NewRecord>,
 }
 
 impl Rig {
@@ -48,6 +50,7 @@ impl Rig {
             _dir: dir,
             now,
             n: 0,
+            first: Vec::new(),
         }
     }
 

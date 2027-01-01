@@ -12,7 +12,7 @@ use theseus_store::kinds;
 
 use super::tests_spend_part::{world, Rig};
 use crate::exchange::{exchange_record, touch, Exchange, Opener, OwnerMark, Peer, Root, OWNER};
-use crate::node::Node;
+use crate::node::{Body, Node};
 use crate::session::SessionRecord;
 
 const MIN: u64 = 60_000;
@@ -92,15 +92,16 @@ impl Rig {
             frame.push(crate::exchange::mark_record(&mark).unwrap());
             frame.push(n.record().unwrap());
         }
-        frame.push(exchange_record(&ex).unwrap());
-        frame.extend(touch(Root::Place(place), &turn, sid, start));
-        // A wake's line is written in the turn it opens.
+        // What a turn begins with stands before its exchange: a wake's line, a result that came late.
         if let Some(n) = asked.as_ref().filter(|_| spoke.is_none()) {
             frame.push(n.record().unwrap());
         }
+        frame.extend(std::mem::take(&mut self.first));
+        frame.push(exchange_record(&ex).unwrap());
+        frame.extend(touch(Root::Place(place), &turn, sid, start));
         self.core.store.append(&frame).unwrap();
+        self.row(start, "turn.started", Some(sid), Some(&turn), json!({}));
         if s.reply == "…" {
-            self.row(start, "turn.started", Some(sid), Some(&turn), json!({}));
             return turn;
         }
         if !s.reply.is_empty() {
@@ -125,6 +126,32 @@ impl Rig {
             reply: "Done as you asked.",
         };
         self.said(e, place, ago, &s)
+    }
+
+    /// The next turn of `e` begins with the late result of a call that was made `ago` minutes ago.
+    fn late(&mut self, e: &Execution, ago: u64) {
+        let id = format!("act_{ago}");
+        let call = json!({"correlation_id": id, "schema": 1, "execution_id": e.id, "session_id": e.session_id, "tool": "proc.run",
+            "args_digest": "", "retry_class": {"class": "non_repeatable"}, "state": "succeeded", "deadline_at_ms": 0,
+            "planned_at_ms": self.now - ago * MIN, "completions_seen": 1});
+        self.put(&id, kinds::ACTION, &call);
+        let body = json!({"kind": "tool_result", "tool_use_id": "use_1", "tool": "proc_run", "status": "ok", "is_error": false,
+            "content": "ok", "correlation_id": id, "truncated": false, "bytes_total": 2, "late": true});
+        let body = serde_json::from_value(body).unwrap();
+        let n = Node::tool_result(&e.session_id, None, None, body);
+        self.first = vec![n.record().unwrap()];
+    }
+
+    /// Erases the node `id`, as an erasure does: under its own id, after it.
+    fn erase(&self, id: &str) {
+        let (_, mut n) = self.core.store.get_node(id).unwrap().unwrap();
+        let (was, why) = ("user_message".into(), "the owner asked".into());
+        n.body = Body::Erased {
+            was,
+            at_ms: self.now,
+            why,
+        };
+        self.core.store.append(&[n.record().unwrap()]).unwrap();
     }
 
     /// The task `e` began and ended so many minutes ago.
@@ -385,6 +412,91 @@ fn a_task_says_when_it_began_and_ended_what_it_cost_and_what_came_of_it() {
         (None, None, 1)
     );
     assert!(boat("Count the gulls").is_none() && boat("Check the chart").is_none());
+}
+
+/// What a day also holds: a restart in the middle of a turn, an answer that came late, and a message that was erased.
+#[test]
+fn a_cut_turn_a_late_answer_and_an_erased_message_are_told_as_they_were() {
+    let mut r = Rig::new();
+    let dm = r.open(Conversation, "operator", "How is it going?", None);
+    let tests = r.him(&dm, DM, "discord", 100, "Run the tests.");
+    let sky = r.him(&dm, DM, "discord", 90, "And the weather?");
+    r.late(&dm, 101);
+    let came = r.said(
+        &dm,
+        DM,
+        80,
+        &nobody(Opener::Continuation, "", "All 400 passed."),
+    );
+    // The daemon stopped while he was at it, and a turn without a message went on from it.
+    let by = By::Him("discord");
+    let (how, ask) = (Opener::Message, "Is the boathouse clear?");
+    let cut = r.said(
+        &dm,
+        DM,
+        60,
+        &Said {
+            how,
+            by,
+            ask,
+            reply: "…",
+        },
+    );
+    let day = r.log(r.now - DAY);
+    assert!(
+        by_turn(&day)[cut.as_str()].cut,
+        "told before anything goes on from it"
+    );
+    let after = r.said(
+        &dm,
+        DM,
+        58,
+        &nobody(Opener::Continuation, "", "It is clear."),
+    );
+    let gone = r.him(&dm, DM, "discord", 40, "A word I regret.");
+    let x = crate::exchange::exchange(&r.core.store, &gone)
+        .unwrap()
+        .unwrap();
+    r.erase(&x.ask.unwrap());
+    // One that reached him while he was at the last one.
+    let mut x = crate::exchange::exchange(&r.core.store, &sky)
+        .unwrap()
+        .unwrap();
+    x.messages = vec!["msg_1".into(), "msg_2".into()];
+    r.core
+        .store
+        .append(&[exchange_record(&x).unwrap()])
+        .unwrap();
+
+    let day = r.log(r.now - DAY);
+    let all = by_turn(&day);
+    assert_eq!(all.len() as u64, r.n);
+    let t = all[cut.as_str()];
+    assert_eq!((t.cut, t.runs, t.on), (true, false, false));
+    assert_eq!(
+        (t.said.as_deref(), t.turn.ms, t.answer.as_ref()),
+        (Some("Is the boathouse clear?"), 0, None)
+    );
+    assert!(all.values().filter(|t| t.cut).count() == 1 && all[after.as_str()].on);
+    let of = all[came.as_str()].since_ms.unwrap();
+    let asked = &all[tests.as_str()].turn;
+    assert!(
+        of >= asked.at_ms - asked.ms && of <= asked.at_ms,
+        "the call was made in the first talk"
+    );
+    assert_eq!(
+        (all[after.as_str()].since_ms, all[sky.as_str()].more),
+        (None, Some(1))
+    );
+    let t = all[gone.as_str()];
+    assert_eq!(
+        (t.said.as_deref(), t.who.as_deref()),
+        (Some("erased"), Some("You"))
+    );
+    assert!(
+        t.from.unwrap() < t.turn.position,
+        "its talk opens where it was said"
+    );
 }
 
 /// The world of `tests_spend_part`: each of its turns is a turn here, or is in exactly one boat.

@@ -2,28 +2,35 @@
 //! and when it was back `boats.rs`'s. It reads the turns booked in the stretch back from the ledger's end, one exchange and two
 //! nodes for each that was said in a place, and the tasks by their index: no talk whole, and never the whole ledger.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use theseus_kernel::{ExecState, Execution};
 use theseus_protocol::fleet::FleetState;
 use theseus_protocol::log::{LogBoat, LogReadParams, LogResult, LogTurn};
-use theseus_protocol::now_unix_ms;
 use theseus_protocol::ship::DeckTurn;
+use theseus_protocol::{now_unix_ms, LedgerEntry};
 
 use super::server::RpcFailure;
 use super::ship::{turn_of, BOOKED, PAGE, PAGES};
 use super::spend::micros;
 use super::Core;
 use crate::exchange::{exchange, mark, touch_position, Exchange, Opener, Peer, Root, OWNER};
-use crate::part::Sorter;
+use crate::node::{Body, Node};
+use crate::part::{Belongs, Sorter};
 use crate::scrub::safe;
 
 /// How much of what was said a closed line holds.
 const SAID: usize = 240;
 /// The rows read at a time where only what is new is asked for.
-const NEW: usize = 20;
+const NEW: usize = 40;
+/// What a turn's end and its start are booked as.
+const TOLD: [&str; 3] = [BOOKED[0], BOOKED[1], "turn.started"];
 /// Later than any row: to ask for a moment reads the rows of its minute.
 const ALWAYS: u64 = u64::MAX / 4;
+/// What stands for a text that was erased.
+const ERASED: &str = "erased";
+/// The nodes around a turn's beginning that may say what it began with.
+const FIRST: usize = 12;
 /// How many turns of one talk are read back for the one that began it.
 const BACK: usize = 30;
 
@@ -63,14 +70,22 @@ impl Core {
         let (mut work, mut before) = (Vec::new(), p.to.map(|to| to + 1));
         // A row is found by when it was written, a moment after its turn ended: a read back goes by its place alone.
         let by = p.until_ms.filter(|_| p.to.is_none()).unwrap_or(ALWAYS);
+        let mut seen = HashSet::new();
         out.last = p.after.unwrap_or(0);
-        let size = if p.after.is_some() { NEW } else { PAGE };
+        let size = if p.after.is_some() { NEW } else { 2 * PAGE };
         'back: for _ in 0..PAGES {
-            let (rows, older) = self.newest_rows(&BOOKED, None, before, size, by)?;
+            let (rows, older) = self.newest_rows(&TOLD, None, before, size, by)?;
             for r in rows.into_iter().rev() {
+                if p.after.is_some_and(|a| r.position <= a) {
+                    break 'back;
+                }
+                // The start of a turn whose end was read, or is another read's, or that goes on.
+                let cut = r.kind == TOLD[2];
+                if !seen.insert(r.turn_id.clone()) || cut && !self.was_cut(&r)? {
+                    continue;
+                }
                 out.older = Some((r.position, r.at_unix_ms));
-                let known = p.after.is_some_and(|a| r.position <= a);
-                if known || r.at_unix_ms < p.since_ms {
+                if r.at_unix_ms < p.since_ms {
                     break 'back;
                 }
                 out.last = out.last.max(r.position);
@@ -79,8 +94,12 @@ impl Core {
                 };
                 let (key, name) = sorter.of(&turn.session_id, Some(&turn.turn_id));
                 match key.starts_with("work:ses_") {
+                    true if cut => {}
                     true => work.push((turn, name)),
-                    false => out.turns.push(self.log_turn(turn, key, name)?),
+                    false => {
+                        let t = self.log_turn(turn, (key, name))?;
+                        out.turns.push(LogTurn { cut, ..t });
+                    }
                 }
             }
             before = older;
@@ -90,7 +109,7 @@ impl Core {
             }
         }
         if p.after.is_none() {
-            self.begun_before(&mut out.turns)?;
+            self.begun_before(&mut sorter, &mut out.turns)?;
         }
         if p.until_ms.is_none() {
             self.goes_on(&mut sorter, &mut out.turns)?;
@@ -100,7 +119,7 @@ impl Core {
         Ok(out)
     }
 
-    fn log_turn(&self, turn: DeckTurn, key: String, name: String) -> anyhow::Result<LogTurn> {
+    fn log_turn(&self, turn: DeckTurn, (key, name): Belongs) -> anyhow::Result<LogTurn> {
         let read = match key.starts_with("place:") {
             true => exchange(&self.store, &turn.turn_id)?,
             false => None,
@@ -125,44 +144,94 @@ impl Core {
             _ => false,
         };
         let cut = |text: &str| Some(safe::head(text, SAID).0.to_string()).filter(|s| !s.is_empty());
+        out.more =
+            Some(x.messages.len() as u32 - u32::from(x.ask.is_some() && !x.messages.is_empty()));
+        out.more = out.more.filter(|n| *n > 0);
         out.woke = match x.opened_by {
             Opener::Report => Some("A report came back".into()),
             Opener::Prompt => Some("A prompt".into()),
-            Opener::Wake => {
-                let note = self.wake_note(&out)?;
-                out.said = note.as_deref().and_then(cut);
-                Some("A reminder".into())
-            }
+            Opener::Wake => Some("A reminder".into()),
             _ => None,
         };
-        if let Some((at, node, text)) = self.words_at(x.ask.as_deref())? {
-            out.from = Some(at);
-            out.who = who(&x, &node.id, node.author.as_deref(), &self.store);
-            out.said = cut(&text).or_else(|| Some("a file".into()));
+        if matches!(x.opened_by, Opener::Wake | Opener::Continuation) {
+            self.came_with(&x, &mut out)?;
         }
-        out.answer = (self.words_at(x.reply.as_deref())?).and_then(|(.., text)| cut(&text));
+        let gone = |n: &Node| matches!(n.body, Body::Erased { .. });
+        if let Some((at, node, text)) = self.words_at(x.ask.as_deref())? {
+            out.who = who(&x, &node.id, node.author.as_deref(), &self.store);
+            out.said = Some(cut(&text).unwrap_or_else(|| "a file".into()));
+            match gone(&node) {
+                // What stands in its place was written when it was erased, and not where it was said.
+                true => out.said = Some(ERASED.into()),
+                false => out.from = Some(at),
+            }
+        }
+        out.answer = (self.words_at(x.reply.as_deref())?).and_then(|(_, n, text)| match gone(&n) {
+            true => Some(ERASED.into()),
+            false => cut(&text),
+        });
         Ok(out)
     }
 
-    /// What a wake was set for, from the line it wrote as its turn began (`wake::fired_text`), masked.
-    fn wake_note(&self, t: &LogTurn) -> anyhow::Result<Option<String>> {
-        let Some(from) = t.from else {
-            return Ok(None);
+    /// What was written as a turn without a message began, just before its exchange: the line of the wake that opened it
+    /// (`wake::fired_text`), masked; or the results that came late, by when the newest of their calls was made.
+    fn came_with(&self, x: &Exchange, t: &mut LogTurn) -> anyhow::Result<()> {
+        let Some(began) = t.from else {
+            return Ok(());
         };
-        let after = Some(from.saturating_sub(1));
-        let page = self.history_page(&t.turn.session_id, Some(4), after, None)?;
-        let wake = |a: &str| a.starts_with("wake:");
-        let node = (page.nodes.iter()).find(|(_, n)| n.author.as_deref().is_some_and(wake));
-        let words = node.and_then(|(_, n)| crate::ladder::did::words(n));
-        Ok(words.map(|w| {
-            let w = self.exits.text(&w).0;
-            let note = w.strip_prefix("⏰").and_then(|w| w.split_once("): "));
-            note.map_or(&*w, |(_, note)| note).to_string()
-        }))
+        let page =
+            self.history_page(&x.session_id, Some(FIRST), None, Some(began + FIRST as u64))?;
+        let its = |n: &Node| !matches!(n.body, Body::AssistantMessage { .. });
+        let at = page.nodes.partition_point(|(at, _)| *at < began);
+        let first = page.nodes[..at]
+            .iter()
+            .rposition(|(_, n)| !its(n))
+            .map_or(0, |i| i + 1);
+        for (at, n) in page.nodes[first..].iter().take_while(|(_, n)| its(n)) {
+            if let Body::ToolResult {
+                late: true,
+                correlation_id: Some(id),
+                ..
+            } = &n.body
+            {
+                let made = self.kernel.action(id)?.map(|a| a.planned_at_ms);
+                t.since_ms = t.since_ms.max(made);
+            }
+            if n.author.as_deref().is_some_and(|a| a.starts_with("wake:")) {
+                let words = crate::ladder::did::words(n).unwrap_or_default();
+                let words = self.exits.text(&words).0;
+                let note = words.strip_prefix("⏰").and_then(|w| w.split_once("): "));
+                let note = note.map_or(&*words, |(_, note)| note);
+                (t.from, t.said) = (Some(*at), Some(safe::head(note, SAID).0.to_string()));
+            }
+        }
+        Ok(())
+    }
+
+    /// A turn of `e` goes on at this moment.
+    fn at_it(&self, e: &Execution) -> bool {
+        e.state == ExecState::Running || self.kernel.is_held(&e.id)
+    }
+
+    /// Whether the turn that `start` began was cut off by a stop of the daemon: it has no end, and does not go on.
+    fn was_cut(&self, start: &LedgerEntry) -> Result<bool, RpcFailure> {
+        let (Some(s), Some(turn)) = (&start.session_id, &start.turn_id) else {
+            return Ok(false);
+        };
+        if exchange(&self.store, turn)?.is_none_or(|x| x.end_ms.is_some()) {
+            return Ok(false);
+        }
+        let (newest, _) = self.newest_rows(&TOLD[2..], Some(s), None, 1, ALWAYS)?;
+        let goes_on = self.run_of(Some(s))?.is_some_and(|e| self.at_it(&e));
+        Ok(!goes_on || newest.iter().all(|r| r.turn_id.as_ref() != Some(turn)))
     }
 
     /// The turns before the stretch that one in it goes on from, back to the one that began the talk.
-    fn begun_before(&self, turns: &mut Vec<LogTurn>) -> Result<(), RpcFailure> {
+    fn begun_before(
+        &self,
+        sorter: &mut Sorter<'_>,
+        turns: &mut Vec<LogTurn>,
+    ) -> Result<(), RpcFailure> {
         let mut first: HashMap<String, LogTurn> = HashMap::new();
         for t in turns.iter().filter(|t| t.key.starts_with("place:")) {
             let its = first.entry(t.turn.session_id.clone()).or_insert(t.clone());
@@ -174,7 +243,8 @@ impl Core {
             let at = Some(t.turn.position);
             let (rows, _) = self.newest_rows(&BOOKED, Some(&session), at, BACK, ALWAYS)?;
             for turn in rows.into_iter().rev().filter_map(|r| turn_of(r, None)) {
-                let t = self.log_turn(turn, t.key.clone(), t.name.clone())?;
+                let of = sorter.of(&session, Some(&turn.turn_id));
+                let t = self.log_turn(turn, of)?;
                 let on = t.on;
                 turns.push(t);
                 if !on {
@@ -188,7 +258,7 @@ impl Core {
     /// The turns that go on in a place.
     fn goes_on(&self, sorter: &mut Sorter<'_>, turns: &mut Vec<LogTurn>) -> Result<(), RpcFailure> {
         for e in self.kernel.open_executions()? {
-            if !matches!(e.state, ExecState::Running | ExecState::Queued) {
+            if !self.at_it(&e) {
                 continue;
             }
             let (rows, _) =
@@ -199,7 +269,7 @@ impl Core {
             let (key, name) = sorter.of(&e.session_id, Some(&turn.turn_id));
             let ended = exchange(&self.store, &turn.turn_id)?.is_none_or(|x| x.end_ms.is_some());
             if key.starts_with("place:") && !ended {
-                let t = self.log_turn(turn, key, name)?;
+                let t = self.log_turn(turn, (key, name))?;
                 turns.push(LogTurn { runs: true, ..t });
             }
         }
