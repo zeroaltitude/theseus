@@ -73,6 +73,8 @@
   .lg-words { grid-column: 2 / -1; } .lg-said, .lg-ans { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; } .lg-said b, .lg-ans b { min-width: 0; margin-right: 5px; }
   .lg-boat { flex-wrap: wrap; gap: 0 6px; } .lg-name { max-width: calc(100% - 20px); } .lg-boat > span { white-space: normal; padding-left: 18px; flex-basis: 100%; } .lg-boat em { padding-left: 18px; } .lg-answer { margin-left: 18px; padding: 4px 14px; margin-top: 3px; }
   .lg-did, .lg-step, .lg-doors { margin-left: 0; }
+  /* One mark has room: what went wrong before how often he went on. */
+  .lg-on:has(~ .lg-on) { display: none; }
   .lg-open { padding: 4px 6px; } .lg-open > .lg-gut { left: 6px; bottom: auto; height: 60px; } .lg-open::before { left: 6px; right: 6px; top: 4px; bottom: 4px; } .lg-open > .lg-row { background: color-mix(in srgb, var(--color-live) 7%, transparent); } .lg-body { margin-left: 0; padding: 8px 10px 12px; }
   .lg-up { margin-left: 0; } .lg-day { margin-inline: 12px; }
 }
