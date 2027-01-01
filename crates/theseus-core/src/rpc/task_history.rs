@@ -158,6 +158,7 @@ impl Core {
             .chain(planned)
             .collect();
         Ok(TaskListResult {
+            at_work: Vec::new(),
             tasks: kept,
             records,
             details,
@@ -231,6 +232,7 @@ impl Core {
         stages.retain(|id, _| shelves.contains_key(id));
         let beside = self.beside(records, &|id| shelves.contains_key(id))?;
         Ok(TaskListResult {
+            at_work: Vec::new(),
             more: beside.more,
             next: beside.next,
             late: beside.late,

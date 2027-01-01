@@ -508,7 +508,9 @@ fn a_landing_under_way_is_counted_and_listed() {
         landings: vec!["Mend the pier".into()],
         ..Default::default()
     };
-    assert_eq!(short_line(&short_summary(&r)), "◐2");
-    let lines = with_landings(vec!["head".into(), "row".into()], &r.landings);
-    assert_eq!(lines, ["head", "◐ Mend the pier  landing", "row"]);
+    let sum = short_summary(&r);
+    assert_eq!(short_line(&sum), "◐2");
+    let lines = long_lines(&Board::default(), &sum, &HashMap::new(), (T0, 80), &hm);
+    assert!(lines[0].contains("◐ 2 working"), "{lines:?}");
+    assert_eq!(lines[1], "◐ Mend the pier  landing");
 }

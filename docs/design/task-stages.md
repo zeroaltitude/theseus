@@ -6,35 +6,37 @@ How a task stands is worked out in one place from what is stored, and every surf
 
 ## Where a task stands, and what moves it
 
-| family | stage | its line | what moves it on |
-|---|---|---|---|
-| Working | In progress | In progress | the run asks, sleeps or ends |
-| Working | In progress | In progress, in “Harbour notes” | the clock |
-| Working | In progress | In progress, with “Paint the buoys” | the run asks, sleeps or ends |
-| Working | In progress | In progress, on the list of “Harbour notes” | the clock |
-| Working | Ready | Ready, it starts as soon as a place is free | a place is free |
-| Working | Ready | Ready, it starts now | Theseus opens its run, at once |
-| Working | Ready | Ready, Theseus takes it in its turn in “Harbour survey” | Theseus takes it, when those before it are done |
-| Waiting | Blocked | Blocked: it asks you something | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Blocked: a change to it waits for your yes | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Blocked: it is marked so, and nobody works on it | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Blocked by “Chart the moorings” | that task ends |
-| Waiting | Blocked | Blocked: “Chart the moorings” won't be done. Go on without it? | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Blocked: it needs the key to the boathouse | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Its run was stopped. Go on with it? | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Theseus is back: is it done? | his answer: he is asked, under what waits for him |
-| Waiting | Blocked | Shall Theseus do this? | his answer: he is asked, under what waits for him |
-| Waiting | Yours | Yours to do, or Theseus's? | he does |
-| Waiting | Blocked | Theseus's own, and nobody is on it | he does |
-| Waiting | Blocked | Blocked: the budget of “Harbour survey” is used up | he does |
-| Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |
-| Waiting | Scheduled | Fri 25 Dec, 09:00 | the clock |
-| Waiting | Paused | Paused since Fri 18 Dec | he does |
-| Waiting | Yours | Yours | he does |
-| Waiting | Yours | Yours since Fri 18 Dec | he does |
-| Ended | Done | Done | he opens it again |
-| Ended | Failed | Failed: the harbour's site did not answer, twice | his answer: he is asked, under what waits for him |
-| Ended | Won't do | Won't do | he opens it again |
+| family | stage | its line | its pill | what moves it on |
+|---|---|---|---|---|
+| Working | In progress | In progress | Working | the run asks, sleeps or ends |
+| Working | In progress | In progress, in “Harbour notes” | Working | the clock |
+| Working | In progress | In progress, with “Paint the buoys” | Working | the run asks, sleeps or ends |
+| Working | In progress | In progress, on the list of “Harbour notes” | Working | the clock |
+| Working | Ready | Ready, it starts as soon as a place is free | Not started | a place is free |
+| Working | Ready | Ready, it starts now | Not started | Theseus opens its run, at once |
+| Working | Ready | Ready, Theseus takes it in its turn in “Harbour survey” | Not started | Theseus takes it, when those before it are done |
+| Waiting | Blocked | Blocked: it asks you something | Waiting for you | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Blocked: a change to it waits for your yes | Waiting for you | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Blocked: it is marked so, and nobody works on it | Stuck | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Blocked by “Chart the moorings” | Waits for | that task ends |
+| Waiting | Blocked | Blocked: “Chart the moorings” won't be done. Go on without it? | Waiting for you | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Blocked: it needs the key to the boathouse | Waiting for you | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Its run was stopped. Go on with it? | Stuck | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Theseus is back: is it done? | Waiting for you | his answer: he is asked, under what waits for him |
+| Waiting | Blocked | Shall Theseus do this? | Waiting for you | his answer: he is asked, under what waits for him |
+| Waiting | Yours | Yours to do, or Theseus's? | Not started | he does |
+| Waiting | Blocked | Not started | Not started | he does |
+| Waiting | Blocked | Blocked: the budget of “Harbour survey” is used up | Stuck | he does |
+| Waiting | Scheduled | Fri 25 Dec, 09:00 | Waits for | the clock |
+| Waiting | Scheduled | Fri 25 Dec, 09:00 | Waits for | the clock |
+| Waiting | Paused | Paused since Fri 18 Dec | Paused | he does |
+| Waiting | Yours | Yours | Not started | he does |
+| Waiting | Yours | Yours since Fri 18 Dec | Not started | he does |
+| Ended | Done | Done | Done | he opens it again |
+| Ended | Failed | Failed: the harbour's site did not answer, twice | Stuck | his answer: he is asked, under what waits for him |
+| Ended | Won't do | Won't do | Won't do | he opens it again |
+
+The pill of what is at work says how far it is, where the record does: the first of Landing (the landings' book), Testing (a job that builds or tests), In review (a check task), Live (the book again), Coding (its edits changed a file of a git checkout).
 
 ## Every step
 

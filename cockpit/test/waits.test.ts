@@ -8,7 +8,6 @@ import { asksOf, waitingIds, waitsOf } from '../src/ops/waits.ts'
 import { bookOf } from '../src/simple/work/model.ts'
 import { confirm, NOW, record, view } from './ops-fixtures.ts'
 import { answersOf, needsOf } from './stand-in/answers.ts'
-import { changesOf } from './stand-in/changes.ts'
 import { longAsk } from './stand-in/asks.ts'
 import { Browser, chromeAt } from './stand-in/browser.ts'
 import { made, NEEDS, whyEach, type Made } from './stand-in/data.ts'
@@ -125,27 +124,33 @@ test('a routine whose last run failed is answered on Work and on Ops where it is
   }
 })
 
-test('a change that waits for his answer is no second entry: its row leads to the one he answers it by, on Work and on Ops', { skip }, async () => {
+test('whatever is pressed on Work opens beside the list, and the page stays: a task, a run, a conversation at work and a landing', { skip }, async () => {
   const w = world()
-  w.confirms = longAsk('ses_talk1', Date.now(), 1).confirms.map((c) => ({ ...c, needs_proof: false }))
-  const base = answersOf(w)
-  const ask = 'act_harbourlight'
-  const own = await standIn(DIST, (m, p) => {
-    if (m !== 'work.changes') return base(m, p)
-    const all = changesOf(Date.now())
-    return { ...all, in_flight: [{ id: 'c0', title: 'Turn the harbour light at dusk', stage: 'ready', waits: 'owner', waits_on: 'the owner', ask }, ...all.in_flight] }
-  })
+  const own = await standIn(DIST, answersOf(w))
+  const lists = ['working', 'inbox', 'today', 'finished', 'waiting']
   try {
-    await b.size(1920, 1080)
-    const n = Object.keys(needsOf(w)).length
-    for (const [path, col] of [['/work?view=changes', 'main'], ['/', 'lists']] as const) {
-      await b.go(`http://127.0.0.1:${own.port}${path}`, `[data-ask="q:${ask}"]`)
-      assert.equal(await num(BADGE), n, `${path}: the number is the list's, and the change adds none`)
-      const rows = await b.eval<string[]>(`[...document.querySelectorAll('.ch-list li')].filter((e) => /waits (on|for) you/.test(e.innerText)).map((e) => e.dataset.ask)`)
-      assert.deepEqual(rows, [`q:${ask}`], 'nothing else there says that it waits for him')
-      await b.eval(`document.querySelector('[data-ask="q:${ask}"] a').click()`)
-      await b.until(`[...document.querySelectorAll('.ask-card button')].some((x) => x.textContent.trim() === 'Decline' && x.getBoundingClientRect().height > 0)`)
-      assert.ok(await b.eval<boolean>(`location.pathname === ${JSON.stringify(path.split('?')[0])}`), `${path}: answered on the page he was on (${col})`)
+    for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+      await b.size(width, height)
+      const opened = new Set<string>()
+      for (const url of [...lists.map((v) => `/work?view=${v}`), '/work?p=tsk_tide']) {
+        const at = `http://127.0.0.1:${own.port}${url}`
+        await b.go(at, '[data-col="main"] button[data-id]')
+        // One of each kind that is in it.
+        const ids = await b.eval<string[]>(`[...new Map([...document.querySelectorAll('[data-col="main"] button[data-id]')].map((x) => [x.dataset.kind + (x.dataset.id.startsWith('act_') ? ' landing' : ''), x.dataset.id])).entries()].map((x) => x.join('|'))`)
+        for (const [kind, id] of ids.map((x) => x.split('|'))) {
+          await b.go(at, `[data-col="main"] button[data-id="${id}"]`)
+          await b.eval(`document.querySelector('[data-col="main"] button[data-id="${id}"]').click()`)
+          await b.until(`new URLSearchParams(location.search).get('sel') === ${JSON.stringify(id)} && !!document.querySelector('[data-col="item"] :is(.wk-open-h, .wk-about)')`)
+          assert.equal(await b.eval<string>('location.pathname'), '/work', `${url}: ${id}`)
+          opened.add(kind)
+        }
+      }
+      for (const kind of ['task', 'run', 'conversation', 'task landing']) assert.ok(opened.has(kind), `${kind} among ${[...opened].join(', ')}`)
     }
+    // From there one link leads on.
+    await b.size(1440, 900)
+    await b.go(`http://127.0.0.1:${own.port}/work?view=working&sel=ses_talk1`, '[data-col="item"] .wk-doors')
+    const door = await b.eval<string>(`document.querySelector('[data-col="item"] .wk-doors a').innerText + ' ' + document.querySelector('[data-col="item"] .wk-doors a').getAttribute('href')`)
+    assert.equal(door.replace(/\s+/g, ' ').trim(), 'Open the conversation in Ops /?sel=ses_talk1')
   } finally { await own.close() }
 })

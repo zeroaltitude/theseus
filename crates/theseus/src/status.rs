@@ -153,6 +153,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
     let mut digest = None;
     if !a.short && !json {
         sum.system = system_words(&mut conn).await;
+        sum.landings = landings(&mut conn).await;
         digest = crate::digest::read_since_look(&mut conn).await;
         sum.promises_unkept = crate::digest::unkept(digest.as_ref());
     }
@@ -172,8 +173,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default();
-        let landings = landings(&mut conn, &mut sum).await;
-        let lines = long_lines_with(
+        for line in long_lines_with(
             &board,
             &sum,
             &titles,
@@ -181,8 +181,7 @@ pub async fn run(socket: &str, spawn: Option<&str>, json: bool, a: &StatusArgs) 
             &forecasts,
             (now, width()),
             &local_hm,
-        );
-        for line in with_landings(lines, &landings) {
+        ) {
             writeln!(out, "{line}")?;
         }
     }
@@ -241,23 +240,13 @@ async fn system_words(conn: &mut Conn) -> Option<String> {
     theseus_protocol::work_system::status_words(&snap.views)
 }
 
-/// What is landing, by title, and counted in `sum`: work, though the turn that called for it has ended.
-async fn landings(conn: &mut Conn, sum: &mut Summary) -> Vec<String> {
+/// What is landing, by title.
+async fn landings(conn: &mut Conn) -> Vec<String> {
     let ask = conn.request(method::STATUS_SHORT, ());
     let got = tokio::time::timeout(ANSWER_WITHIN, ask).await;
     let got = got.ok().and_then(Result::ok);
     let got = got.and_then(|v| serde_json::from_value::<StatusShortResult>(v).ok());
-    let all = got.map(|r| r.landings).unwrap_or_default();
-    sum.working += all.len() as u32;
-    all
-}
-
-/// The long form's lines with the landings right under the first.
-fn with_landings(mut lines: Vec<String>, landings: &[String]) -> Vec<String> {
-    let at = lines.len().min(1);
-    let rows = landings.iter().map(|t| format!("◐ {t}  landing"));
-    lines.splice(at..at, rows);
-    lines
+    got.map(|r| r.landings).unwrap_or_default()
 }
 
 /// What the one-shot read brought back.
@@ -292,7 +281,8 @@ fn short_summary_with(r: &StatusShortResult, new: u32, shown: &HashMap<String, u
         .count() as u32;
     Summary {
         needs_you: r.needs_you,
-        working: r.working + r.landings.len() as u32,
+        working: r.working,
+        landings: r.landings.clone(),
         failed: unseen,
         failed_seen: r.failed.len() as u32 - unseen,
         new,
@@ -444,6 +434,7 @@ impl Board {
                 .find(|v| v.attention.level == Level::NeedsYou)
                 .map(|v| v.execution_id.clone()),
             system: None,
+            landings: Vec::new(),
             next_due_ms: self.due.0,
             routines_failed: self.due.1,
             promises_unkept: 0,
@@ -492,6 +483,9 @@ fn new_since_seen() -> u32 {
 pub struct Summary {
     pub needs_you: u32,
     pub working: u32,
+    /// What is landing, by title: work, though the turn that called for it has ended.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub landings: Vec<String>,
     /// Failures not shown since they failed: the ✗.
     pub failed: u32,
     /// Failures a client has shown since (theseus-lweh's review): still on the
@@ -520,9 +514,14 @@ pub struct Summary {
 }
 
 impl Summary {
+    /// Everything that works.
+    fn at_work(&self) -> u32 {
+        self.working + self.landings.len() as u32
+    }
+
     /// Nothing works or waits.
     fn quiet(&self) -> bool {
-        self.needs_you + self.working + self.failed == 0
+        self.needs_you + self.at_work() + self.failed == 0
     }
 }
 
@@ -534,7 +533,7 @@ impl Summary {
 pub fn short_line(s: &Summary) -> String {
     let mut parts: Vec<String> = [
         ('●', s.needs_you),
-        ('◐', s.working),
+        ('◐', s.at_work()),
         ('✗', s.failed),
         ('◆', s.new),
     ]
@@ -558,7 +557,7 @@ pub fn header_line(s: &Summary, now_ms: u64, hm: &dyn Fn(u64) -> String) -> Stri
     parts.extend(s.system.clone());
     for (text, n) in [
         ("● {} needs you", s.needs_you),
-        ("◐ {} working", s.working),
+        ("◐ {} working", s.at_work()),
         ("▶ {} pursuing", s.pursuing),
         ("✗ {} failed", s.failed),
         ("◆ {} new", s.new),
@@ -665,6 +664,7 @@ pub fn long_lines_with(
 ) -> Vec<String> {
     let (now, width) = at;
     let mut lines = vec![header_line(sum, now, hm)];
+    lines.extend(sum.landings.iter().map(|t| format!("◐ {t}  landing")));
     let rows = board.ordered();
     let shown = &rows[..rows.len().min(MAX_ROWS)];
     // A long label gives way before the title does: a row whose title is cut to
