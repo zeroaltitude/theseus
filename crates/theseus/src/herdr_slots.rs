@@ -296,6 +296,7 @@ fn label_of(w: &WorkView, f: &Facts, now_ms: u64) -> String {
     }
     let reason = w.report.as_ref().and_then(|r| r.reason.as_deref());
     match w.state {
+        WorkState::Failed if w.sent_back().is_some() => reason.unwrap_or_default().into(),
         WorkState::Failed => said("failed", reason),
         WorkState::NeedsYou => match w.report.as_ref().map(|r| r.outcome.as_str()) {
             Some("budget_exhausted") => "budget · exhausted".into(),

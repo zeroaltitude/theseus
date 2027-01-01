@@ -784,8 +784,9 @@ fn every_surface_is_told_the_panel(core: &Core, w2: &str, r2: &str) {
     assert!(whole.roles.iter().all(|r| r.waits_for.is_empty()));
     let review = &whole.roles[1].runs[0];
     assert_eq!((review.task_id.as_str(), review.passed), (r2, Some(false)));
-    // It said nothing beside its form.
-    assert_eq!(review.report.as_deref(), Some("closed with no report"));
+    // It said nothing beside its form, which says what would earn a pass.
+    let words = "What would earn a pass:\n- count the night tide as well";
+    assert_eq!(review.report.as_deref(), Some(words));
     let first = &whole.roles[1].runs[1];
     assert!(first
         .report

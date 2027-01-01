@@ -224,7 +224,7 @@ impl Pings {
 /// A task's report, by its outcome.
 pub(crate) fn of_report(body: &Value) -> Event {
     match body["outcome"].as_str() {
-        Some("complete" | "cancelled") => Event::TaskEnded,
+        Some("complete" | "cancelled" | "sent_back") => Event::TaskEnded,
         _ => Event::TaskFailed,
     }
 }

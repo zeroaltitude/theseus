@@ -463,6 +463,15 @@ pub struct ConnectionsHealth {
     pub fd_hard: u64,
 }
 
+/// How the reason begins that a review ends with which did not pass: `sent back, round 2: 3 things to mend`. It did its work,
+/// so it is no failure that asks for him, and it is never shown as done.
+pub const SENT_BACK: &str = "sent back, round ";
+
+/// Whether work that ended for `reason` is a review that did not pass.
+pub fn sent_back(reason: Option<&str>) -> bool {
+    reason.is_some_and(|r| r.starts_with(SENT_BACK))
+}
+
 /// The longest reason a label carries before it is cut with `…`.
 const LABEL_REASON_CHARS: usize = 60;
 
@@ -486,7 +495,7 @@ const LABEL_REASON_CHARS: usize = 60;
 /// | 11 | waiting on a question with none pending (a race: there is nothing to answer yet, or no more) | idle | `waiting on you` |
 /// | 12 | a conversation waiting on input | ready | `ready`, `ready · wake 14:00` |
 /// | 12b | a task waiting on input (parked on its wake) | working | `parked`, `parked · wake 14:00` |
-/// | 13 | `complete`, `cancelled` | idle | `complete`, `cancelled` |
+/// | 13 | `complete`, `cancelled` | idle | `complete`, `cancelled`; a review that did not pass, `sent back, round 2: …` |
 /// | 14 | a state or wake this build doesn't know | working | its name |
 ///
 /// A sleeping task is working, never ready, so its wake is no "finished".
@@ -536,6 +545,9 @@ fn level_and_label(view: &ExecutionView, hm: &dyn Fn(u64) -> String) -> (Level, 
             },
         ),
         "waiting" => waiting(view, hm),
+        "complete" if sent_back(view.ended_reason.as_deref()) => {
+            (Level::Idle, view.ended_reason.clone().unwrap_or_default())
+        }
         "complete" | "cancelled" => (Level::Idle, view.state.clone()),
         other => (Level::Working, other.to_string()),
     }
@@ -557,6 +569,9 @@ fn waiting(view: &ExecutionView, hm: &dyn Fn(u64) -> String) -> (Level, String) 
                 Some(q) => (Level::NeedsYou, asks_words(q)),
                 None => (Level::Working, "⏸ paused by you".into()),
             }
+        }
+        Some(WaitingOn::DueAt { at_ms }) if *at_ms == crate::task_pause::IN_LINE_AT_MS => {
+            (Level::Working, "in line: starts when another ends".into())
         }
         Some(WaitingOn::DueAt { at_ms }) if view.kind == SessionKind::Task && view.turns == 0 => {
             (Level::Working, format!("▷ starts {}", hm(*at_ms)))

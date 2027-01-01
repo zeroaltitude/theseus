@@ -136,7 +136,7 @@ impl Tally {
         let open = match v.kind {
             WorkKind::Task if crate::render::task_view::waits_to_start(v) => {
                 Some(Open::Scheduled(v.next_at_ms.filter(|at| {
-                    *at < theseus_protocol::task_pause::PAUSED_AT_MS
+                    *at < theseus_protocol::task_pause::IN_LINE_AT_MS
                 })))
             }
             WorkKind::Task if v.state.working() => Some(Open::Task),

@@ -460,6 +460,7 @@ fn failed(c: &Change) -> Option<Said> {
         // of its own (rule 8's system arm): neither interrupts.
         WorkState::Failed
             if was != Some(WorkState::Failed)
+                && next.sent_back().is_none()
                 && !matches!(next.kind, WorkKind::Job | WorkKind::System) =>
         {
             Why::Failed

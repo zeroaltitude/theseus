@@ -100,8 +100,10 @@ impl TurnRunner {
                 {
                     wait
                 } else {
+                    // A review that did not pass says so, with its round, in the reason it ends with (branch 333).
+                    let back = crate::task_review::sent_back(&self.store, session_id);
                     TurnEnd::Complete {
-                        reason: REPORTED.into(),
+                        reason: back.unwrap_or_else(|| REPORTED.into()),
                     }
                 }
             }

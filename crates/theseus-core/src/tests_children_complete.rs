@@ -116,6 +116,7 @@ const BARE: &[(&str, &str)] = &[
          its crash file",
     ),
     ("theseus-core/src/landing/tests.rs", "test-only"),
+    ("theseus-core/src/tests_pursuit_ends.rs", "test-only"),
     ("theseus-core/src/landing/install/tests.rs", "test-only"),
     (
         "theseus-core/src/landing/install/tests_dropin.rs",

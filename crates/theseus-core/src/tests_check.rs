@@ -154,9 +154,11 @@ pub(crate) fn rig_menu() -> Rig {
 fn checks(req: &ProviderRequest) -> Scripted {
     // One panel's reviewer writes its report and forgets the form.
     let forgets = first_user(req).contains("Panel \"Terns\"");
-    let form = !forgets && (req.tools.iter()).any(|t| t["name"] == "verdict_give");
+    let in_panel = first_user(req).contains("Panel \"");
+    let form = in_panel && !forgets && (req.tools.iter()).any(|t| t["name"] == "verdict_give");
     let mute = form && first_user(req).contains("round 2 of 2");
-    let input = json!({"verdict": "fail", "reasons": ["the log leaves out the night tide"]});
+    let input = json!({"verdict": "fail", "reasons": ["the log leaves out the night tide"],
+        "to_pass": ["count the night tide as well"]});
     match (form && !answers_a_call(req), mute) {
         (true, _) => Scripted::tools("", &[("v1", "verdict_give", input)]),
         (false, true) => Scripted::text(""),

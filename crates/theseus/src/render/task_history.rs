@@ -27,6 +27,7 @@ const REPORT_MIN: usize = 16;
 /// for an end, else what it is doing.
 fn how(t: &TaskInfo) -> &str {
     match t.state.as_str() {
+        "complete" if theseus_protocol::sent_back(t.ended_reason.as_deref()) => "sent back",
         "complete" => "done",
         "failed" | "budget_exhausted" => "failed",
         "cancelled" => "stopped",
@@ -36,13 +37,13 @@ fn how(t: &TaskInfo) -> &str {
 }
 
 fn ended(t: &TaskInfo) -> bool {
-    matches!(how(t), "done" | "failed" | "stopped")
+    matches!(how(t), "done" | "failed" | "stopped" | "sent back")
 }
 
 fn mark(t: &TaskInfo) -> char {
     match how(t) {
         "done" => '✓',
-        "failed" => '✗',
+        "failed" | "sent back" => '✗',
         "running" => '◐',
         _ => '○',
     }

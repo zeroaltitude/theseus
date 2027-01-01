@@ -140,6 +140,7 @@ pub mod project_tool;
 pub mod proposals_offer;
 pub mod provider;
 pub mod pursuit;
+mod pursuit_end;
 pub mod pursuit_lines;
 pub mod push;
 pub mod quoted;
@@ -670,6 +671,8 @@ mod tests_projects;
 mod tests_promise_guard;
 #[cfg(test)]
 mod tests_pursuit;
+#[cfg(test)]
+mod tests_pursuit_ends;
 #[cfg(test)]
 mod tests_push;
 #[cfg(test)]

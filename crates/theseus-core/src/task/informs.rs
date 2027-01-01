@@ -16,6 +16,7 @@ use crate::task_graph as graph;
 /// Whether `e`, a task that has just ended with `said` as its last words, succeeded and leaves the owner nothing to do.
 pub fn only(store: &Store, kernel: &Kernel, e: &Execution, said: Option<&str>) -> bool {
     e.state == ExecState::Complete
+        && !theseus_protocol::sent_back(e.ended_reason.as_deref())
         && !said.is_some_and(asks)
         && leaves_nothing(store, kernel, &e.session_id).unwrap_or_else(|err| {
             tracing::warn!(error = %format!("{err:#}"), task = %e.session_id, "what a task leaves was not read: its report stays in its place");

@@ -1350,6 +1350,15 @@ fn close<'a>(
             at_ms: now,
         });
     }
+    // A pursuit is done only when its work is (branch 333).
+    let pursued = (rec.session.as_deref())
+        .filter(|_| i.outcome == Outcome::Done && !said_yes)
+        .and_then(|s| crate::pursuit::read(tc.store, s).ok().flatten())
+        .filter(crate::pursuit::Pursuit::is_open);
+    if let Some(p) = pursued {
+        let given = &rec.evidence[rec.evidence.len() - added..];
+        crate::pursuit_end::owed((tc.store, tc.kernel), &p, tc.dir, given)?;
+    }
     rec.state = match i.outcome {
         Outcome::Done => TaskState::Done,
         Outcome::Abandoned => TaskState::Abandoned,

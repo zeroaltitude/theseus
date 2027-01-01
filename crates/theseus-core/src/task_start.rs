@@ -100,7 +100,9 @@ pub fn bounded(due: u64, now_ms: u64, max_ahead_ms: u64) -> Result<u64, String> 
 /// on its due time.
 pub fn starts_at(e: &Execution) -> Option<u64> {
     match (&e.wake, e.state, e.turns, e.parent.is_some()) {
-        (Some(Wake::DueAt { at_ms }), ExecState::Waiting, 0, true) => Some(*at_ms),
+        (Some(Wake::DueAt { at_ms }), ExecState::Waiting, 0, true) => {
+            Some(*at_ms).filter(|at| *at != theseus_protocol::task_pause::IN_LINE_AT_MS)
+        }
         _ => None,
     }
 }

@@ -96,6 +96,9 @@ impl Core {
             };
             return verdict_words(pass, &self.tools.scrubber.scrub(&line).0);
         }
+        if let Some(back) = why.filter(|w| theseus_protocol::sent_back(Some(w))) {
+            return back;
+        }
         let Some(report) = report else {
             return "Ended without a report".into();
         };

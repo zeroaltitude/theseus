@@ -357,6 +357,7 @@ fn ending(exits: &theseus_core::exits::Exits, v: &WorkView) -> Option<String> {
             ),
             None => format!("{title} is done."),
         },
+        _ if v.sent_back().is_some() => format!("{title} was {}.", reason.unwrap_or_default()),
         WorkState::Failed => match reason.or(line) {
             Some(r) => format!(
                 "{title} failed: {}",

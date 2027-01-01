@@ -1,5 +1,5 @@
-//! `verdict.give`: the form in which a panel's blinded reviewer (`task_panel`) gives its verdict (issue 174), in place of a line of set
-//! words that code looked for.
+//! `verdict.give`: the form in which a review gives its verdict (issue 174), in place of a line of set words that code looked for:
+//! every task that checks another or names what it reviews (`task_review`), a panel's blinded reviewer among them.
 //!
 //! - **Offered to a session that owes one, and to no other** ([`owes`]): put in the turn's request as the chat acts
 //!   are (`turn::defer_step`), and in no place's catalog.
@@ -29,12 +29,15 @@ const REASON_CHARS: usize = 1_000;
 pub struct Form {
     pub verdict: String,
     pub reasons: Vec<String>,
+    /// For a fail: what would earn a pass, one each.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_pass: Vec<String>,
 }
 
 /// Whether `tc`'s session owes a form.
 pub fn owes(tc: &TurnCtx<'_>) -> bool {
-    tc.task.is_some_and(|t| t.check.is_some())
-        && crate::task_panel::membership(tc.store, tc.session_id).is_some()
+    tc.task
+        .is_some_and(|t| t.check.is_some() || crate::task_review::named(tc.store, tc.session_id))
 }
 
 /// The tool's definition, for a session that owes one.
@@ -69,10 +72,12 @@ fn read(input: &Value) -> Result<Form, String> {
             .0
             .to_string()
     };
-    f.reasons = (f.reasons.iter().map(cut))
-        .filter(|r| !r.is_empty())
-        .take(REASONS)
-        .collect();
+    for list in [&mut f.reasons, &mut f.to_pass] {
+        *list = (list.iter().map(cut))
+            .filter(|r| !r.is_empty())
+            .take(REASONS)
+            .collect();
+    }
     Ok(f)
 }
 
@@ -81,7 +86,13 @@ pub fn take(tc: &TurnCtx<'_>, input: &Value) -> Result<(String, Value), String> 
     if !owes(tc) {
         return Err("Refused: nothing asks this conversation for a verdict.".into());
     }
-    let said = read(input)?.verdict;
+    let form = read(input)?;
+    if form.verdict == "fail" && form.to_pass.is_empty() {
+        return Err("A fail says in `to_pass` what would earn a pass: the file, the change, and the test that shows it. \
+             Nothing was taken: fill the form in again."
+            .into());
+    }
+    let said = form.verdict;
     Ok((
         format!("Taken: {said}. This is your answer; end your turn, or fill the form in again to change it."),
         json!({ "verdict": said }),
@@ -145,6 +156,11 @@ impl Tool for GiveVerdict {
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "One reason each, in plain words."
+                },
+                "to_pass": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "For a fail, what would earn a pass, one each: the file, the change you propose, and the test that shows it."
                 }
             },
             "required": ["verdict", "reasons"],

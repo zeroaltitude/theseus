@@ -733,6 +733,9 @@ fn work_level_and_label(v: &WorkView) -> (Level, String) {
         Some(r) if !r.is_empty() => format!("{word}: {}", clip(r)),
         _ => word.to_string(),
     };
+    if let Some(words) = v.sent_back() {
+        return (Level::Idle, words.to_string());
+    }
     // A failure the owner dismissed asks for no one (theseus-7zgsm).
     if v.dismissed && matches!(v.state, WorkState::Failed | WorkState::NeedsYou) {
         let word = match (v.state, v.report.as_ref().map(|r| r.outcome.as_str())) {
@@ -879,6 +882,13 @@ impl WorkView {
         self.paused && (self.state != WorkState::NeedsYou || self.question.is_some())
     }
 
+    /// The words of a review that did not pass, with its round. Such work is `failed` and dismissed from its end on: no
+    /// surface shows it as done, and none asks him about it.
+    pub fn sent_back(&self) -> Option<&str> {
+        let reason = self.report.as_ref().and_then(|r| r.reason.as_deref());
+        reason.filter(|r| self.state == WorkState::Failed && crate::sent_back(Some(r)))
+    }
+
     /// A reference to this work, as a notice names it.
     pub fn work_ref(&self) -> WorkRef {
         WorkRef {
@@ -910,6 +920,10 @@ impl WorkView {
         if !x.pending.is_empty() && state != WorkState::Failed {
             state = WorkState::NeedsYou;
         }
+        let sent_back = x.state == "complete" && crate::sent_back(x.ended_reason.as_deref());
+        if sent_back {
+            state = WorkState::Failed;
+        }
         let me = WorkRef {
             id: x.execution_id.clone(),
             kind,
@@ -927,14 +941,13 @@ impl WorkView {
             limit_usd: x.limit_usd,
             turn_usd: None,
         });
-        let report =
-            matches!(x.state.as_str(), "failed" | "blocked" | "budget_exhausted").then(|| {
-                WorkReport {
-                    outcome: x.state.clone(),
-                    first_line: None,
-                    reason: x.ended_reason.clone().filter(|r| !r.is_empty()),
-                }
-            });
+        let report = (sent_back
+            || matches!(x.state.as_str(), "failed" | "blocked" | "budget_exhausted"))
+        .then(|| WorkReport {
+            outcome: x.state.clone(),
+            first_line: None,
+            reason: x.ended_reason.clone().filter(|r| !r.is_empty()),
+        });
         WorkView {
             moved_to: None,
             id: x.execution_id.clone(),
@@ -967,7 +980,7 @@ impl WorkView {
             woke: None,
             expect: None,
             flagged: false,
-            dismissed: x.dismissed,
+            dismissed: x.dismissed || sent_back,
             read: false,
             retry_of: x.retry_of.clone(),
             forum_url: None,
