@@ -271,20 +271,12 @@ fn claimed(
         .kernel
         .tasks(Some(tc.execution_id))
         .map_err(|e| format!("Not started: {e:#}"))?;
-    // 39a's record id (`tsk_…`, which the task graph's view and
-    // `task.create`'s result show) names a task session's task too.
-    let by_record = mine
-        .iter()
-        .find(|e| crate::task_graph::of_session(&e.session_id) == name.trim());
-    let e = match by_record {
-        Some(e) => e,
-        None => crate::task::resolve(&mine, name).map_err(|m| {
-            no(
-                "unknown",
-                format!("Not started: {m} among the tasks this conversation started; a check reads only those"),
-            )
-        })?,
-    };
+    let e = crate::task::resolve(&mine, name).map_err(|m| {
+        no(
+            "unknown",
+            format!("Not started: {m} among the tasks this conversation started; a check reads only those"),
+        )
+    })?;
     let short = crate::task::short(&e.session_id);
     if !e.state.is_terminal() {
         return Err(no(
