@@ -47,7 +47,7 @@ fn says(req: &ProviderRequest, at: &str) -> Scripted {
             Scripted::tools("Starting it.", &[("t1", "task_create", task)])
         }
         l if l.starts_with("What are you doing") => {
-            Scripted::tools("", &[("t2", "look_work", json!({"what": "running"}))])
+            Scripted::tools("", &[("t2", "look_work", json!({"what": ["running"]}))])
         }
         _ => Scripted::text("Fine."),
     }
@@ -119,7 +119,7 @@ async fn he_asks_for_a_change_pauses_it_asks_lets_it_go_on_and_it_serves() {
     assert_eq!(git(&d.r.f.upstream, &["show", "main:sails.txt"]), "trimmed");
 
     // The program that serves holds it: he is told in one line, and the task ends.
-    *core.rsi.pipeline.running.lock().unwrap() = Some(landed);
+    super::tests_asked::serves(core, &landed);
     core.land_pass(&seams, &mut 0).await.unwrap();
     until("the task ends", || {
         exec(core, &task.id).state == ExecState::Complete

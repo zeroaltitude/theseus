@@ -56,51 +56,6 @@ pub const ADOPTED: &[Adopted] = &[
     },
 ];
 
-/// `route.v14`'s adoption row's reason: the owner's decision of 2026-12-02
-/// 15:43, and the standing rule that a new compiled version of a judgment
-/// pack goes live on landing (`docs/development.md`, "Self-improvement").
-/// (`route.v13`'s stored row keeps its own reason.) Its own stored row keeps this one.
-pub const WHY_ROUTE_V14: &str = "decision of 2026-12-02 15:43: an unsure answer leans up to Sonnet, and the hardest work goes to Fable before Opus at its utmost effort; a new compiled version goes live on landing (docs/development.md)";
-
-/// `route.v15`'s adoption row's reason (issue 101, part 2): the owner's word of
-/// 2026-12-11 10:29 to 10:34 that the judges see the current conversation
-/// weighted higher, the inbound state following the context system (HERE and
-/// EVERYWHERE), folded into issue 101's branch; and the standing rule that a
-/// new compiled version goes live on landing. route.v14's stored row keeps its
-/// own reason.
-pub const WHY_ROUTE_V15: &str = "decision of 2026-12-11 10:29 (issue 101): the judges read this conversation first (HERE) and other places as background (EVERYWHERE), as the context system does; a new compiled version goes live on landing (docs/development.md)";
-/// `route.v16`'s adoption row's reason (issue 115): the owner's word of 2026-12-12 21:57 that the route judgment
-/// knows what is in focus given the last thing said and judges that work, and that it goes live on landing only if
-/// it passes the selection rule written before measuring, which it did (`docs/design/judge-focus.md`, section 8).
-/// route.v15's stored row keeps its own reason, and route.v16's stored row keeps this one.
-pub const WHY_ROUTE_V16: &str = "decision of 2026-12-12 21:57 (issue 115): the route judges the work in focus, read from the focus judgment's marks; live on landing because it passed the selection rule written before measuring (docs/design/judge-focus.md)";
-/// `route.v17`'s adoption row's reason (issue 119): the owner's word of 2026-12-13 (12:53, and his yes at 13:27 to
-/// removing both rules) that no behaviour differs by a model's country of origin; and the standing rule that a new
-/// compiled version goes live on landing. route.v16's stored row keeps its own reason.
-pub const WHY_ROUTE_V17: &str = "decision of 2026-12-13 13:27 (issue 119): a model's country of origin plays no part in routing, so checkpoints and stalled tasks route by the same rules for every model; a new compiled version goes live on landing (docs/development.md)";
-/// `route.v19`'s adoption row's reason (issue 120): the owner's call of 2026-12-13 18:47 to put it live AGAINST the
-/// selection rule written and hashed before it was measured. It missed line 1 of that rule by one case (run b: 73 of
-/// the 79 labelled cases against route.v17's 74 in the same run; route.v17's own two runs were 72 and 74), and lines
-/// 2 to 4 held, both of the owner's labelled sets included. Unlike route.v16 and route.v17 it did not pass its rule:
-/// the reason says so. route.v17's stored row keeps its own reason.
-pub const WHY_ROUTE_V19: &str = "decision of 2026-12-13 18:47 (issue 120): live on the owner's call against the rule written before measuring, which it missed on line 1 by one case (73 of 79 against route.v17's 74 in the same run; lines 2 to 4 held); a stall steps to the daemon's next_model_up, and a design follow-up that asks for a judgement goes to Opus";
-/// `route.v20`'s adoption row's reason (issue 131): the owner's call of 2026-12-16 13:50 to include Cerebras and let
-/// Jev pick it for quick responses, benchmarked later under issue 11. route.v19 with one option added; it was not
-/// measured before landing, and the reason says so. route.v19's stored row keeps its own reason.
-pub const WHY_ROUTE_V20: &str = "decision of 2026-12-16 13:50 (issue 131): Cerebras's gpt-oss-120b is offered for quick replies only, never for tool work, code changes, pictures or judgement, and route.v19's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
-/// `route.v21`'s adoption row's reason (issue 131, part 2): the owner's design of 2026-12-16 16:20, Jev classifying
-/// whether a quick reply needs tools and how much history it leans on. route.v20 with two questions added; it was
-/// not measured before landing, and the reason says so. route.v20's stored row keeps its own reason.
-pub const WHY_ROUTE_V21: &str = "decision of 2026-12-16 16:20 (issue 131): Jev answers whether the reply needs a tool and how much history it leans on, beside the model, and a quick reply that needs neither is compiled small and without tools; route.v20's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
-/// `route.v22`'s adoption row's reason (issue 131, part 3): the owner's word of 2026-12-16 22:27, trivial messages
-/// such as "hi" were going to Haiku and Cerebras should take them. route.v21 with the trivial and quick turns given to
-/// `gpt_oss` alone; it was not measured before landing, and the reason says so. route.v21's stored row keeps its own
-/// reason.
-pub const WHY_ROUTE_V22: &str = "decision of 2026-12-16 22:27 (issue 131): the trivial and quick turns (a greeting, a thank-you, a remark that asks for nothing, a one-line answer, needing no tool and little or no history) are gpt_oss's, not Haiku's, sent as a one-turn detour; route.v21's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
-/// `route.v23`'s adoption row's reason (issue 132, line 3): the owner's word of 2026-12-17 15:26, a minimal tool list
-/// for the fast model. route.v22 with a third answer to `tools`, `reads`; it was not measured before landing, and the
-/// reason says so. route.v22's stored row keeps its own reason.
-pub const WHY_ROUTE_V23: &str = "decision of 2026-12-17 15:26 (issue 132): Jev's tools answer may say the reply only reads, and such a reply is offered fs.read, fs.list and fs.grep alone; route.v22's words are otherwise kept; unmeasured before landing (its comparison is issue 11's); a new compiled version goes live on landing (docs/development.md)";
 /// `route.v26`'s adoption row's reason (build 324): the owner's rule of 2026-12-31 08:56, which route.v25 did not keep at
 /// a task's checkpoints. It was measured before landing (`docs/design/model-and-effort.md`). route.v25's stored row keeps
 /// its own reason.

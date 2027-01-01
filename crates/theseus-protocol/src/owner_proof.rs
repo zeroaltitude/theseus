@@ -39,11 +39,6 @@ impl std::fmt::Debug for ProofCode {
     }
 }
 
-/// The key in a refusal's `data` that says what the proof needs, so a surface
-/// can open its form: `needed`, `wrong`, `used`, `locked`, `not_enrolled`,
-/// `unavailable`.
-pub const REFUSAL_KEY: &str = "proof";
-
 /// What an answer from one place would be asked for, as a card shows it: the
 /// daemon's words, computed for the connection that lists the question.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -227,20 +227,6 @@ impl crate::rpc::Core {
             .collect()
     }
 
-    /// The day's numbers: the copy while it is a minute old or less, else
-    /// read again on the blocking pool.
-    pub fn threads_cache(&self) -> ThreadsCache {
-        let numbers = &self.runner.cache_numbers;
-        if let Some((at, c)) = numbers.0.lock().unwrap().as_ref() {
-            if at.elapsed() < FRESH {
-                return c.clone();
-            }
-        }
-        let fresh = theseus_store::blocking(|| self.read_threads_cache());
-        *numbers.0.lock().unwrap() = Some((Instant::now(), fresh.clone()));
-        fresh
-    }
-
     fn read_threads_cache(&self) -> ThreadsCache {
         let sessions = self.warm_thread_sessions();
         let stats = self.thread_cache_stats(&sessions);

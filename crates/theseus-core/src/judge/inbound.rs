@@ -61,14 +61,6 @@ pub const CLASSIFY_PACK: &str = "classify.v6";
 /// by it just before the upgrade keeps its answers: [`reads_as_classify`].
 pub const CLASSIFY_BEFORE: &str = "classify.v5";
 
-/// Whether a judgment of `pack` is the classify judgment a reader takes a
-/// message's answers from: the wired version's, or the one it replaced, for a
-/// message judged just before the upgrade. Never a learned version's, as
-/// before.
-pub fn reads_as_classify(pack: &str) -> bool {
-    pack == CLASSIFY_PACK || pack == CLASSIFY_BEFORE
-}
-
 /// [`reads_as_classify`] for a judgment: also a learned or drafted version in classify's place that the ladder made
 /// act (`judge::reads_as`; bundle 246).
 pub fn classify_reads(j: &theseus_judge::Judgment) -> bool {
@@ -383,15 +375,6 @@ pub fn slash_command(text: &str) -> bool {
 }
 
 impl JudgeService {
-    /// A person's message, its node written, judged as one decision point in
-    /// a task of its own. Each judgment's id is minted
-    /// here and marked on the turn's trace. Returns at once, whatever Jev
-    /// does, with the channel the route lane's answers come back on when any
-    /// of it is asked: the turn decides whether to wait for it.
-    pub fn at_inbound(&self, trace: &mut Trace, msg: Inbound) -> Option<RouteWait> {
-        self.inbound_early(msg)?.adopt(trace)
-    }
-
     /// `at_inbound`, begun before its turn has a trace: the same asks, in the
     /// same requests, and the marks the turn will take (theseus-rha2: the
     /// router waits on the thread answer before it knows which session's turn

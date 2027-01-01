@@ -325,14 +325,6 @@ impl Google {
             note: notes.join("; "),
         }
     }
-
-    /// The services the config turns on, as words.
-    pub fn service_words(&self) -> Vec<String> {
-        self.services()
-            .iter()
-            .map(|s: &Service| s.display().to_string())
-            .collect()
-    }
 }
 
 /// Whether this kernel is WSL's: `/proc/version` names Microsoft. An MCP

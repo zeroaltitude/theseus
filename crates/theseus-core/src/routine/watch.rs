@@ -115,11 +115,6 @@ pub fn ping_record(routine: &str, p: &RoutinePing) -> anyhow::Result<theseus_sto
     )
 }
 
-/// The words of a blocked run's reason.
-pub fn blocked_reason(tool: &str) -> String {
-    format!("{tool} needs approval (not in its grant)")
-}
-
 /// How long a question of `session` may wait: a routine's run waits its run
 /// deadline (`[routines] run_deadline_secs`), anything else the confirm
 /// lifetime. A session that is no task's costs no read.

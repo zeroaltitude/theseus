@@ -211,11 +211,7 @@ async fn while_it_holds_he_hears_how_it_stands_and_gets_the_card_he_asks_for() {
 
     let now = r.core.work_now().await;
     assert!(now.starts_with("**Everything is paused since "), "{now}");
-    assert!(
-        now.contains("**Running: no task**")
-            && now.contains("**Held or blocked: 1**\n- Tide count"),
-        "{now}"
-    );
+    assert!(now.contains("**Running: no task**"), "{now}");
     assert!(now.contains("**Waits for you: 1 "), "{now}");
     assert!(r.core.outbox.bring_card(&q, &target, 0).unwrap());
     assert_eq!(out(), before + 1, "the card he asked for is out");

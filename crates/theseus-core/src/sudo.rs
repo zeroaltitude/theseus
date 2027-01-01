@@ -433,11 +433,6 @@ impl Board {
         }
     }
 
-    /// Whether a password is configured (`[sudo] password`).
-    pub fn has_password(&self) -> bool {
-        self.password.is_some()
-    }
-
     /// Run `sudo` at `path` instead of looking for one: a test's stand-in.
     #[cfg(test)]
     pub(crate) fn stand_in(&self, path: PathBuf) {

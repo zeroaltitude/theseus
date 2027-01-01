@@ -17,6 +17,15 @@ use crate::rsi::tree::Place;
 
 const CALL: &str = "act_landing";
 
+/// A daemon whose build is `commit` started.
+pub(super) fn serves(core: &crate::rpc::Core, commit: &str) {
+    *core.rsi.pipeline.running.lock().unwrap() = Some(commit.into());
+    let build = serde_json::json!({"build": {"version": "t", "commit": commit}});
+    let kind = theseus_protocol::LedgerKind::ServerStarted;
+    let row = crate::ledger::LedgerRow::new(kind, None, None, build);
+    core.store.append_ledger(&row).unwrap();
+}
+
 impl Desk {
     /// A task of his with its worktree at the branch `name`, calling for it to be landed.
     async fn lands(&self) -> Result<Asker, String> {
@@ -89,6 +98,7 @@ async fn what_he_asked_for_lands_with_no_card_also_while_the_loop_is_halted() {
     assert_eq!(d.goes_on(0).await, 1, "merged, and not said yet");
     assert_eq!(git(&d.r.f.upstream, &["rev-parse", "main^2"]), c);
     assert_eq!(stands(&old), [ChangeStage::Merged]);
+    serves(&d.r.core, &d.main());
     assert_eq!(stands(&d.main()), [ChangeStage::Live]);
     assert!(d.r.posts().is_empty(), "{:?}", d.r.posts());
     assert_eq!(d.goes_on(0).await, 0);

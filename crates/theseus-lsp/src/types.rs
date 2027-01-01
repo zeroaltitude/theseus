@@ -85,7 +85,6 @@ pub struct Severity(pub u8);
 impl Severity {
     pub const ERROR: Severity = Severity(1);
     pub const WARNING: Severity = Severity(2);
-    pub const INFORMATION: Severity = Severity(3);
     pub const HINT: Severity = Severity(4);
 
     pub fn name(self) -> &'static str {
