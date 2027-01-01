@@ -20,6 +20,7 @@ import { Link, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, ChevronDown, Pause, Play, RefreshCw, RotateCw } from 'lucide-react'
 import type { Health, ProfileList, SessionInfo } from '@protocol'
+import { allSpent } from '@/lib/money'
 import { call, client, useConn, usePaused, useRpc } from '@/lib/rpc'
 import { readNow } from '@/lib/history'
 import { cn, tokens, uptime, usd, clock } from '@/lib/format'
@@ -80,7 +81,7 @@ function Heartbeat({ world }: { world: World | null }) {
   const g = world?.gauges
   const running = g ? g.running : h?.kernel.executions_by_state.running ?? 0
   const usage = g ? g.usageTotal : h?.usage_total
-  const spent = g ? g.costTotal : h?.cost_usd_total
+  const spent = g ? g.costTotal : allSpent(h)
   const cacheHit = usage ? usage.cache_read_input_tokens / Math.max(1, usage.cache_read_input_tokens + usage.input_tokens + usage.cache_creation_input_tokens) : 0
   const lamps = useMemo<Lamp[]>(() => [
     linkLamp({ status, rtt }), kernelLamp(h), providerLamp(h), discordLamp(h), configLamp(h), secretsLamp(h), webLamp(h), memoryLamp(h),
@@ -134,7 +135,7 @@ function Heartbeat({ world }: { world: World | null }) {
         <HealthLamps lamps={lamps} />
         <Readout label={<>spent <span className="text-ink-faint/80">· cache</span></>} then={!!g} tone="money"
           value={<>{spent !== undefined ? usd(spent) : '—'}<span className="ml-1.5 text-[11px] text-ink-faint">{usage ? `${(cacheHit * 100).toFixed(0)}%` : '—'}</span></>}
-          title={`every session's spend${g ? ' at the moment' : ''}; the cache: the share of input read from it${usage ? ` (${tokens(usage.cache_read_input_tokens)} input tokens read from cache)` : ''}`} />
+          title={`all he has spent${g ? ' in his turns, at the moment' : ', his upkeep too'}; the cache: the share of input read from it${usage ? ` (${tokens(usage.cache_read_input_tokens)} input tokens read from cache)` : ''}`} />
         <PauseRefresh />
         <Clock />
       </div>

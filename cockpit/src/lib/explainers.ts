@@ -432,16 +432,16 @@ export const EXPLAINERS: Record<string, Explainer> = {
   // ---- Money and Economics
   'money.river': e(
     'Show where every dollar went.',
-    'A flow from left to right: sessions into the profiles and models they ran on, into the kinds of tokens they bought (input, cache reads, cache writes at five minutes and at an hour, output), into the sea, the total spent. A band’s width is its dollars. Sessions past the top few fold into “others”.',
-    'It shows at once which session, model and token kind is expensive. Wide cache-write or fresh-input bands where cache reads should be point at a prompt that keeps changing.'),
+    'A flow from left to right. First what it was for: Places, where somebody talks with Theseus; Work, his tasks and routines; Upkeep, what he does to stay himself, as judging and memory. Then each place and task by name, the models they ran on, the kinds of tokens they bought, and the sea, the total spent. A band’s width is its dollars, and the three add up to the sea. A task counts as Work wherever it was asked for. Press a part to see it alone, a name to open it.',
+    'It shows at once which place or task, model and token kind is expensive. Wide cache-write or fresh-input bands where cache reads should be point at a prompt that keeps changing.'),
   'money.pace': e(
     'Show how fast money is being spent now.',
     'The dial is dollars an hour, on a scale that grows with the pace (a dollar, ten, a hundred). The columns below are the last hour in five-minute slices, each one’s dollars.',
     'A pace far above your norm means a runaway loop or an expensive model. The budgets and the daily ceiling will stop it, but the dial tells you first.'),
   'money.budgets': e(
     'Show every spending limit, and how much of it is left.',
-    'One row per budget: where its limit comes from, what is held for calls in flight, what is left, and what it has spent over its life. Tasks sit under their session with their carve. Below: the burn per hour, recent resets, the judge’s day and the AWS hands.',
-    'A budget near its limit makes that session ask or stop. Raise it here before it blocks work you want done.'),
+    'One row per budget: where its limit comes from, what is held for calls in flight, what is left, and what it has spent over its life. Tasks sit under the place they were asked in, with their carve. Below: the burn per hour, recent resets, the judge’s day and the AWS hands.',
+    'A budget near its limit makes that place or task ask or stop. Raise it here before it blocks work you want done.'),
   'money.questions': e(
     'Collect the budget questions waiting for you.',
     'One card per question: which session or task reached its limit and how much more it needs. Answer with the card’s buttons.',

@@ -63,8 +63,8 @@ export function Budgets({ rows, past }: { rows: LedgerEntry[]; /** the time mach
             <Fig label="lifetime" value={usd(data.totals.lifetime_usd)} />
             <Fig label="burn · per hour" value={usd(allBurn)} tone="live" />
             <div className="col-span-full text-[11px] text-ink-faint">
-              The money figures add the top rows only: a task’s spend is its parent’s too, and its carve is its parent’s reservation. The lifetime adds every
-              session’s own, since each counts its own. Burn is the last {BURN_WINDOW_MS / 3_600_000 === 1 ? 'hour' : 'window'}’s model calls, scaled to an hour.
+              The money figures add the top rows only: a task’s spend is its parent’s too, and its carve is its parent’s reservation. The lifetime adds
+              every place’s and every task’s own. Burn is the last {BURN_WINDOW_MS / 3_600_000 === 1 ? 'hour' : 'window'}’s model calls, scaled to an hour.
               {Math.abs(total.spent - data.totals.spent_usd) > 0.0005 && <span className="text-wait"> The rows here add to {usd(total.spent)}.</span>}
             </div>
           </div>
@@ -146,7 +146,7 @@ function Fig({ label, value, tone }: { label: string; value: string; tone?: 'mon
   )
 }
 
-/** One execution: spent in gold, held as an amber pool, then the figures; a task is indented under its session. */
+/** One execution: spent in gold, held as an amber pool, then the figures; a task is indented under its place. */
 function BudgetLine({ r, depth, burn, withTasks, open, onOpen, onSession, now, waiting }: {
   r: BudgetRow; depth: number; burn: number; withTasks: boolean; open: boolean; onOpen: () => void; onSession: () => void; now: number; waiting?: string
 }) {
@@ -157,7 +157,7 @@ function BudgetLine({ r, depth, burn, withTasks, open, onOpen, onSession, now, w
     <div className={cn('rounded-md px-2 py-1.5 ring-1 ring-line/60', open && 'bg-gold/[0.05]')} style={{ marginLeft: depth * 22 }} data-budget={r.session_id}>
       <div className="flex items-baseline gap-2 text-[12.5px]">
         <button type="button" onClick={onSession} className="min-w-0 truncate text-left text-ink hover:text-live">{r.title || short(r.session_id)}</button>
-        <Pill tone={r.kind === 'task' ? 'tool' : 'idle'}>{r.kind}</Pill>
+        <Pill tone={r.kind === 'task' ? 'tool' : 'idle'}>{r.kind === 'task' ? 'task' : 'place'}</Pill>
         <span className="num text-[10.5px] text-ink-faint">{r.state}</span>
         {r.question && <Pill tone="wait">asks to reset</Pill>}
         {waiting && <Pill tone="wait" title="its turn waits here for its tasks' reports, and goes on when they are in">{waiting}</Pill>}
@@ -175,7 +175,7 @@ function BudgetLine({ r, depth, burn, withTasks, open, onOpen, onSession, now, w
         {r.limit_usd > 0 && <span>{usd(r.available_usd)} available</span>}
         {r.reserved_usd > 0 && <span className="text-wait">{usd(r.reserved_usd)} held</span>}
         {r.held_unknown_usd > 0 && <span className="text-wait" title="calls whose outcome is unknown still hold their reservation">{usd(r.held_unknown_usd)} held unknown</span>}
-        <span title="the session's lifetime cost, which no reset lowers">lifetime {usd(r.lifetime_usd)}</span>
+        <span title="its lifetime cost, which no reset lowers">lifetime {usd(r.lifetime_usd)}</span>
         <span className="text-live" title={withTasks ? 'its own and its tasks’ calls over the last hour, scaled to an hour' : 'the last hour’s calls, scaled to an hour'}>{usd(burn)}/h</span>
         <span>limit: {limitWords(r)}</span>
         {r.mode && r.limit_usd > 0 && <span title="what reaching the limit does: a notice at it and each multiple, or the budget question">at the limit: {r.mode === 'ask' ? 'asks' : 'notifies'}</span>}
