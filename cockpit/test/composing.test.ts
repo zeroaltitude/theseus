@@ -29,7 +29,7 @@ test('a message held for the turn’s end is given out once, however many boxes 
   assert.deepEqual([turn('two', false), turn('two', false)], [{ send: 'and then this', steer: false }, null])
   assert.equal(useComposing.getState().book.two.text, 'more', 'what is typed since stays')
   assert.equal(turned({}, 'none', false).effect, null)
-  const box = readFileSync(new URL('../src/ops/JoinPane.tsx', import.meta.url), 'utf8')
+  const box = readFileSync(new URL('../src/ops/Composer.tsx', import.meta.url), 'utf8')
   assert.doesNotMatch(box, /kind: running \? 'turn_started'/, 'the box takes it from the session’s own record')
 })
 

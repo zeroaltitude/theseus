@@ -79,7 +79,7 @@ test('ops-act: the page mounts the Join pane, dock, menus and toast; no prompt o
   assert.ok(!page.includes('?call='), 'l follows in the inspector')
   assert.match(page, /if \(mo\) return \/\/ a sheet or a menu has the keys/)
   for (const [f, s] of parts) assert.ok(!/window\.prompt/.test(s.replace(/\/\/.*$/gm, '')), `${f} asks with a prompt, not a sheet`)
-  const join = src('ops/JoinPane.tsx')
+  const join = src('ops/JoinPane.tsx') + src('ops/Composer.tsx')
   assert.match(join, /composerStep\(cs, e\)/)
   // J1: a menu carries its session: the Join pane's own, never the focused card's.
   assert.match(page, /onMenu=\{\(m, sid\) => setMenu\(\{ kind: m, sid \}\)\}/)

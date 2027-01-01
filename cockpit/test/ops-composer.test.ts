@@ -50,7 +50,7 @@ test('a steer sends no profile and keeps the choice; a send clears it only when 
 })
 
 test('the pane clears the choice in the answer’s then, never before the call', () => {
-  const src = readFileSync(new URL('../src/ops/JoinPane.tsx', import.meta.url), 'utf8')
+  const src = readFileSync(new URL('../src/ops/Composer.tsx', import.meta.url), 'utf8')
   const send = src.slice(src.indexOf('const send ='), src.indexOf('const step ='))
   assert.ok(send.indexOf("post('join'") < send.indexOf('setTurnProfile(sid, null)'), 'cleared after the post is made')
   assert.match(send, /\.then\(\(\) => \{[^}]*clearOnOk[^}]*setTurnProfile\(sid, null\)/)
@@ -100,7 +100,7 @@ test('a chosen file rides turn.submit as an attachment, and none leaves the para
 })
 
 test('the pane reads the file off the page and refuses before it sends', () => {
-  const pane = readFileSync(new URL('../src/ops/JoinPane.tsx', import.meta.url), 'utf8')
+  const pane = readFileSync(new URL('../src/ops/Composer.tsx', import.meta.url), 'utf8')
   assert.match(pane, /readAttachment\(/, 'the pane reads through the capped reader')
   const reader = readFileSync(new URL('../src/ops/attach.ts', import.meta.url), 'utf8')
   assert.match(reader, /attachmentOf\(file, new Uint8Array\(await file.arrayBuffer\(\)\)\)/, 'the browser’s bytes still go through the one builder')
@@ -115,7 +115,7 @@ test('the files a send carried leave the composer when it resolves, and a file a
   const c = attachmentOf({ name: 'c.txt', size: 1 }, new TextEncoder().encode('c'))
   assert.deepEqual(withoutSent([a, b, c], [a, b]), [c], 'only what the send carried goes')
   assert.deepEqual(withoutSent([a], []), [a], 'a send with no file clears none')
-  const pane = readFileSync(new URL('../src/ops/JoinPane.tsx', import.meta.url), 'utf8')
+  const pane = readFileSync(new URL('../src/ops/Composer.tsx', import.meta.url), 'utf8')
   const send = pane.slice(pane.indexOf('const send = ('), pane.indexOf('const step = ('))
   assert.ok(!/^\s*setFiles\(\[\]\)/m.test(send), 'the files are not cleared before the send resolves')
   const resolved = send.slice(send.indexOf('.then('), send.indexOf('.catch('))
