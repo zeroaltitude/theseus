@@ -10,6 +10,7 @@ use theseus_kernel::ExecState;
 use theseus_protocol::today::one_line;
 use theseus_protocol::LedgerKind;
 
+use crate::external::{source, Source};
 use crate::landing::book;
 use crate::ledger::LedgerRow;
 use crate::rpc::Core;
@@ -83,7 +84,20 @@ pub(super) fn figures(core: &Core, since: u64, now: u64) -> Result<String> {
             };
             let tool = d["tool"].as_str().map(str::to_string).or_else(call);
             let (tool, how) = (tool.unwrap_or_default(), d["failure"].as_str());
-            let why = why(d);
+            // Whose words they are is the tool's to say: what a server, a page or a mail answered is counted, and not repeated.
+            let others = match kind {
+                LedgerKind::McpFailed => true,
+                LedgerKind::ActionFailed
+                | LedgerKind::ActionOutcomeUnknown
+                | LedgerKind::ToolInvalidInput => {
+                    !matches!(source(&tool), Some(Source::Owner | Source::Theseus))
+                }
+                _ => false,
+            };
+            let why = match others {
+                true => "(others' words, left out; the ledger look quotes them)".to_string(),
+                false => why(d),
+            };
             // Two that differ in a number are one.
             let alike: String = (why.chars().filter(|c| !c.is_ascii_digit()).take(60)).collect();
             let what = [kind.as_str(), &tool, how.unwrap_or_default()].join(" ");

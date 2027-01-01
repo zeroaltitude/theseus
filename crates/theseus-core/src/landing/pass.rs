@@ -317,6 +317,12 @@ impl Core {
         if self.landing_called_off(l)? {
             return Ok(Try::Stopped("it was called off".into()));
         }
+        // Once more, now that Jev has had an hour for what its work read.
+        if !crate::exchange::cause::owners_call(&self.store, &l.session, &l.call)
+            && super::tool::steered(&self.store, &self.kernel, &l.execution)?
+        {
+            return Ok(Try::Stopped(super::tool::STEERED.into()));
+        }
         let (at, main, of) = (p.clone(), m.main.clone(), merge.clone());
         let judged = blocking(move || door::judged(&at, &main, &of, pressed.as_ref()));
         let judged = match judged.await? {

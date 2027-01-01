@@ -20,6 +20,7 @@ improve = true           # false turns it off
 improve_day_usd = 30.0   # the most that a day of it may cost
 ```
 
+
 ## The day
 
 1. **The figures** (`records.rs`), with no model: what failed and how often, what the owner corrected, finished work that did not go
@@ -33,6 +34,19 @@ improve_day_usd = 30.0   # the most that a day of it may cost
    without that, after an install that did not come about, and where it needs a guarded file. What is given up is not begun again.
 
 The morning note has one line: what was found, mended and given up, and what it cost. "Pause everything" holds all of it.
+
+## Words of others
+
+A failed call can hold somebody else's words, and they must not become a task.
+
+- Of a tool whose answers may be others' words (`external.rs`), the figures have its name, the kind of error and the count. The words
+  stay out.
+- All other words from the records are quoted beside the brief, as text of others, and are never in it. So Jev's injection question is
+  asked of them, which it is not of a brief.
+- A look that read something marked names no cause.
+- A task that read something marked does not land on this word: `work.land` refuses it, and asks again right before the push. It
+  reports, and the owner gets one line: "Shall this land? …". His "land it" is a request of his own, and that lands it. The same holds
+  for the work of a project that he gave.
 
 ## Whose word it is
 

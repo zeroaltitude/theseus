@@ -24,6 +24,8 @@ The call is refused, with the reason, when:
 - the turn is not shown to be the work of the owner's word (`his_word` in `tool.rs`). The record is followed from the turn to his own
   message, through each task between, or to the project he gave. A guest's turn, a routine, an agent's process and a connected client
   are not his;
+- it is no request of his own, and something that the work read is marked as steering it ([improve.md](improve.md#words-of-others)).
+  This is asked once more before the push;
 - the worktree holds changes that are not committed;
 - the landing clone has no `user.signingkey`;
 - the same commit is landing already.
@@ -108,7 +110,8 @@ Main's own `scripts/keel-guard.py` names the guarded files that a change touches
 
 - **An install asks too.** It brings all of main since the program that serves, also what somebody pushed by hand. So the guard of the
   program that serves reads that whole range first (`unsigned` in `pass.rs`). A guarded change in it with neither a signature nor a landing that passed
-  it stops the install, and the owner is told. He signs for it on main, or installs it by hand.
+  it stops the install, and the owner is told. He signs for it on main, or installs it by hand. The same where the range cannot be
+  read, as when the clone does not know the commit that serves.
 
 ## The install
 

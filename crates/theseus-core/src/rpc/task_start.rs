@@ -136,14 +136,20 @@ impl Core {
             cause,
             kept,
         };
-        self.opens((title, brief, budget), home, &under, ReportTo::Home)
+        self.opens(
+            (title, brief, budget),
+            home,
+            &under,
+            (ReportTo::Home, vec![]),
+        )
     }
 
     /// Open a task of Theseus's work on himself (`improve`), on the owner's standing wish: under Home, with no task above it, and its
-    /// report goes to nobody. `kept` as in [`Self::open_under`].
+    /// report goes to nobody. `quote` is others' text beside the brief, and is asked about as such. `kept` as in [`Self::open_under`].
     pub(crate) fn open_own(
         &self,
         what: (&str, &str, theseus_kernel::Micros),
+        quote: &str,
         home: &crate::wake_home::Home,
         kept: &dyn Fn(&str) -> anyhow::Result<Vec<NewRecord>>,
     ) -> Result<(), String> {
@@ -155,7 +161,8 @@ impl Core {
             cause: Some(Cause::Given),
             kept,
         };
-        self.opens(what, home, &under, ReportTo::Board)
+        let quote = crate::scrub::safe::head(quote, PIECE_CHARS).0.to_string();
+        self.opens(what, home, &under, (ReportTo::Board, vec![quote]))
     }
 
     fn opens(
@@ -163,7 +170,7 @@ impl Core {
         (title, brief, budget): (&str, &str, theseus_kernel::Micros),
         home: &crate::wake_home::Home,
         under: &Under<'_>,
-        report_to: ReportTo,
+        (report_to, quotes): (ReportTo, Vec<String>),
     ) -> Result<(), String> {
         let p = TaskStartParams {
             brief: brief.to_string(),
@@ -171,6 +178,8 @@ impl Core {
             home: Some(home.session_id.clone()),
             budget_usd: Some(micros_to_usd(budget)),
             report_to: Some(report_to),
+            outside_quotes: !quotes.is_empty(),
+            quotes,
             ..Default::default()
         };
         let who = Answerer {
@@ -224,7 +233,8 @@ impl Core {
             &home_session,
             brief,
             &quotes,
-            &who.label,
+            // No words of the owner's are quoted to a task that Theseus opens.
+            (under.is_some(), &who.label),
             now,
             &cuts,
         );
@@ -625,7 +635,7 @@ fn nodes_of(
     home_session: &str,
     brief: &str,
     quotes: &[String],
-    author_label: &str,
+    by: (bool, &str),
     now: u64,
     cuts: &Cuts,
 ) -> (Node, Option<Node>) {
@@ -635,7 +645,7 @@ fn nodes_of(
     let arrangement = (!quotes.is_empty()).then(|| {
         let pieces = quotes
             .iter()
-            .map(|q| piece_of(q, &brief_node.id, task_session, author_label, now, cuts))
+            .map(|q| piece_of(q, &brief_node.id, task_session, by, now, cuts))
             .collect();
         Node::arrangement(task_session, &author, pieces, false)
     });
@@ -807,7 +817,7 @@ fn piece_of(
     quote: &str,
     node: &str,
     session: &str,
-    author: &str,
+    (own, author): (bool, &str),
     at_ms: u64,
     cuts: &Cuts,
 ) -> Piece {
@@ -815,7 +825,7 @@ fn piece_of(
         role: Role::Context,
         node: node.into(),
         session_id: session.into(),
-        origin: Origin::Operator,
+        origin: if own { Origin::Agent } else { Origin::Operator },
         author: Some(author.into()),
         at_ms,
         text: Some(quote.into()),
