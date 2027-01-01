@@ -73,11 +73,13 @@ test('Ops, Work and the link on every page say one number, and Work lists all of
     await b.go(`${at}/`, '#ops-needs .simple-row')
     const n = await b.eval<number>(`document.querySelectorAll('#ops-needs .simple-row').length`)
     assert.ok(n >= 3, `${n} wait on Ops`)
-    assert.equal(await num(BADGE), n, 'the link')
+    // One of them is a failed run: it is listed, and in no number.
+    assert.equal(await num(BADGE), n - 1, 'the link')
+    assert.equal(await num('.sf-stats > :nth-child(1) .simple-stat-n'), n - 1, 'the number on Ops')
     await b.go(`${at}/work?view=waiting`, '[data-col="main"] .wk-line')
     assert.equal(await b.eval<number>(`document.querySelectorAll('[data-col="main"] .wk-line').length`), n, 'the list on Work')
-    assert.equal(await num('.sf-stats > :nth-child(1) .simple-stat-n'), n, 'the number on Work')
-    assert.equal(await num(BADGE), n, 'the link, on Work')
+    assert.equal(await num('.sf-stats > :nth-child(1) .simple-stat-n'), n - 1, 'the number on Work')
+    assert.equal(await num(BADGE), n - 1, 'the link, on Work')
   } finally { await own.close() }
 })
 
@@ -140,7 +142,7 @@ test('a change that waits for his answer is no second entry: its row leads to th
   })
   try {
     await b.size(1920, 1080)
-    const n = Object.keys(needsOf(w)).length
+    const n = Object.values(needsOf(w)).filter((x) => !(x as { failed?: boolean }).failed).length
     for (const [path, col] of [['/work?view=changes', 'main'], ['/', 'lists']] as const) {
       await b.go(`http://127.0.0.1:${own.port}${path}`, `[data-ask="q:${ask}"]`)
       assert.equal(await num(BADGE), n, `${path}: the number is the list's, and the change adds none`)

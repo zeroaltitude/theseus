@@ -159,5 +159,5 @@ test('Q1 A: the Needs-you list words its count as asks, so it never reads as the
   assert.deepEqual([0, 1, 5].map(asksWord), ['0 asks', '1 ask', '5 asks'])
   const page = readFileSync(new URL('../src/views/Ops.tsx', import.meta.url), 'utf8')
   assert.match(page, /title === 'Needs you' \? asksWord\(count\) : count/, 'the header of the list, side or page')
-  assert.match(page, /label=\{`Needs you · \$\{asksWord\(queue\.length\)\}`\}/, 'and its folded tab')
+  assert.match(page, /label=\{`Needs you · \$\{asksWord\(owed\)\}`\}/, 'and its folded tab, which leaves failures out')
 })

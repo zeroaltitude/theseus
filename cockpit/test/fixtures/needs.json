@@ -67,7 +67,8 @@
       "act": "dismiss",
       "word": "Dismiss",
       "does": "It leaves this list. Its record and its transcript stay."
-    }
+    },
+    "failed": true
   },
   "failed_passing": {
     "what": "Failed task",
@@ -77,7 +78,8 @@
       "act": "retry",
       "word": "Retry",
       "does": "A new task starts from the same brief, with a budget of its own. You are asked once more first."
-    }
+    },
+    "failed": true
   },
   "needs": {
     "what": "Blocked task: it asks you for something",
