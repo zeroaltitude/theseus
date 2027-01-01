@@ -69,6 +69,8 @@ test('a budget row is named by what is asked: a raise to its figure, or a reset'
   const title = (go_on_usd?: number) => queueOf({ confirms: [confirm('act_b', { tool: 'budget.reset', budget: { spent_usd: 4.8, limit_usd: 5, needed_usd: 0.35, lifetime_usd: 9, go_on_usd } } as Parameters<typeof confirm>[1])], views: [] })[0].title
   assert.equal(title(12), 'Go on, up to $12.00')
   assert.equal(title(), 'Reset its spend to $0 and go on')
+  const pause = confirm('act_p', { tool: 'budget', input: { paused: true }, budget: { spent_usd: 12, limit_usd: 100, needed_usd: 1, lifetime_usd: 12 } } as Parameters<typeof confirm>[1])
+  assert.equal(queueOf({ confirms: [pause], views: [] })[0].title, 'Resume it after the burn-rate pause')
 })
 
 test('every kind says three things, and its row has room for the suggestion', () => {
