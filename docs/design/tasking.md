@@ -359,7 +359,7 @@ most 30 times a minute (its card), so 200 transitions are at most 200 card edits
 
 "pause everything", "pause <task>", "resume", "stop <task>", typed in his DM or any place he is alone in, and `/pause` and
 `/resume`: the daemon does it and answers itself (`rpc/hold.rs`), whatever a model does. Asked in other words, a model does
-the same with `task.hold`, in a turn his own message led to. A guest, an agent's process and a task's turn do nothing.
+the same with `work.hold`, in a turn his own message led to. A guest, an agent's process and a task's turn do nothing.
 
 - **Everything** is one record (META `work.held`) over the holds of single tasks, so the resume lets go what the pause held
   and no more. Held are: every task with all below it, at its next loop, whatever wakes it (a job's result, an answered

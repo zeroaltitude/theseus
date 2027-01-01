@@ -109,6 +109,7 @@ pub const PLACED: &[(&str, Source)] = &[
     ("verdict.*", S::Theseus),
     ("wake.*", S::Theseus),
     ("watch", S::Theseus),
+    ("work.hold", S::Theseus),
 ];
 
 /// `tool`'s place: its own line, else its family's. None for a tool nobody placed.

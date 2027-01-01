@@ -45,7 +45,7 @@ fn rig_of(call: (&'static str, Value), budget: f64, say: usize) -> Rig {
             let act = ["HOLD", "RESUME"].iter().find(|a| last.starts_with(*a));
             if let Some(a) = act {
                 let act = if *a == "HOLD" { "pause" } else { "resume" };
-                return Scripted::tools("", &[("t_hold", "task_hold", json!({"act": act}))]);
+                return Scripted::tools("", &[("t_hold", "work_hold", json!({"act": act}))]);
             }
             if last.starts_with("START") {
                 let task = json!({"brief": "CHILD: count to three", "title": "Tide count", "budget_usd": budget,
@@ -368,7 +368,7 @@ async fn it_is_his_alone_and_a_model_he_asks_does_it_at_once() {
 
 #[tokio::test]
 async fn a_tasks_own_model_cannot_hold_or_let_go() {
-    let mut r = rig_of(("task_hold", json!({"act": "pause"})), 1.5, 1);
+    let mut r = rig_of(("work_hold", json!({"act": "pause"})), 1.5, 1);
     let (_, task) = started(&mut r).await;
     r.model.gate.add_permits(2);
     ends(&r, &task).await;

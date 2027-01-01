@@ -88,7 +88,7 @@ const CALLERS: &[(&str, &[&str])] = &[
         ],
     ),
     // Work paused, let go and stopped at his word (issue 325).
-    ("rpc/hold.rs", &["task.hold"]),
+    ("rpc/hold.rs", &["work.hold"]),
     // A change the owner asked for, by the self build's road.
     ("rsi/owner_work.rs", &["self.propose_change"]),
     // The Rex tools, the owner's own terminal panes (issue 83).
@@ -182,7 +182,7 @@ fn matrix() -> Vec<(&'static str, Value)> {
         ),
         ("daemon.restart", json!({"reason": "the owner asked"})),
         ("config.show", json!({"paths": ["policy"]})),
-        ("task.hold", json!({"act": "pause", "what": "self"})),
+        ("work.hold", json!({"act": "pause", "what": "self"})),
         ("config.history", json!({})),
         ("config.undo", json!({"reason": "the owner wants it back"})),
         (

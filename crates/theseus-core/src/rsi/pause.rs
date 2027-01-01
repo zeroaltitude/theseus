@@ -14,7 +14,7 @@
 //! **Who.** Setting a pause is anyone's, as a halt is (it only makes Theseus do less); clearing
 //! it is the owner's, from any place they are, never from a job's shell (`Core::self_pause`,
 //! judged as the backlog's words are). It is reached by `theseus self pause` and `unpause`, by
-//! the RPC method `self.pause`, and from chat by the tool `task.hold` (`rpc/hold.rs`), `what` = "self".
+//! the RPC method `self.pause`, and from chat by the tool `work.hold` (`rpc/hold.rs`), `what` = "self".
 
 use theseus_protocol::rsi::{SelfPauseParams, SelfPauseResult};
 

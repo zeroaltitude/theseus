@@ -417,7 +417,7 @@ const DM_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 11686 until proc.run no longer said that a variable is refused for its name (issue 174): 12 fewer.
 // And 11674 until fs.grep took `timeout_secs`, the time after which it answers with what it found: 60 more, the
 // one property in the files family's schema, which every person's turn loads.
-// And 11734 until `task_hold` joined the menu and `task_resume` and `self_pause` left it (issue 325).
+// And 11734 until `work_hold` joined the menu and `task_resume` and `self_pause` left it (issue 325).
 const DM_PERSON_TOKENS: u64 = 11737;
 const CLI_PERSON: [&str; 4] = ["commands", "files", "reminders", "tools"];
 // And 7800 until the self card's look-before-asking sentence named `context_history` (issue 44): one

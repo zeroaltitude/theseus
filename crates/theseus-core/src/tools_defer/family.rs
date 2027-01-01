@@ -234,6 +234,8 @@ pub fn of_wire(wire: &str) -> String {
         "grant_end" | "budget_reopen" | "spend_settle" | "self_resume" | "self_retry" => {
             "owner-acts"
         }
+        // Work is mostly tasks, and the menu says so beside them.
+        "work_hold" => "tasks",
         "owner_ask" => "ask",
         // The files that are Theseus's own prompt text (issue 23) are a family
         // of their own: the settings' family is held to a token bound.
@@ -458,7 +460,7 @@ mod tests {
             ("spend_settle", "owner-acts"),
             ("self_resume", "owner-acts"),
             ("self_retry", "owner-acts"),
-            ("task_hold", "tasks"),
+            ("work_hold", "tasks"),
             ("lsp_definition", "code"),
             ("channel_post", "channels"),
             ("github_thread_reply", "github"),

@@ -27,7 +27,7 @@ pub const SELF_RESUME: OwnerAct = OwnerAct {
     description:
         "Release self-improvement's kill switch after a halt, when the owner asks for it in his own private conversation. He \
          gets a card that says who halted it, when and why; his own press of Approve releases it, with the code from his \
-         authenticator app if he gave none here today. Not for a pause: that is task.hold. Not in a task or a shared place.",
+         authenticator app if he gave none here today. Not for a pause: that is work.hold. Not in a task or a shared place.",
     schema: || json!({"type": "object", "properties": {}, "additionalProperties": false}),
     summary: |_| Ok("let self-improvement go on".into()),
     look: look_self,

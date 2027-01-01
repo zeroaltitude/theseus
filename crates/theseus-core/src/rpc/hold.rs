@@ -34,7 +34,7 @@ pub(super) const KEY: &str = "work.held";
 pub const ALL: &str = "everything";
 /// New builds of self-improvement alone (`rsi/pause.rs`).
 const SELF: &str = "self";
-pub const TOOL: &str = "task.hold";
+pub const TOOL: &str = "work.hold";
 const DO: &str = "pause, resume and stop work";
 
 /// The hold of everything, as it was last set.
