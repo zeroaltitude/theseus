@@ -48,6 +48,8 @@ pub struct ProfileAsked<'a> {
     pub profile: &'a str,
     pub provider: &'a str,
     pub model: &'a str,
+    /// What the call was for, where it was no question: `draft` (a whole file, `crate::draft`).
+    pub purpose: Option<&'a str>,
     pub correlation_id: &'a str,
     /// `answered`, `cut` (it hit its cap) or `failed`.
     pub outcome: &'a str,
@@ -62,20 +64,28 @@ impl Fact for ProfileAsked<'_> {
     const KIND: Option<LedgerKind> = Some(LedgerKind::ProfileAsked);
 
     fn row(&self) -> Value {
-        json!({"profile": self.profile, "provider": self.provider, "model": self.model,
+        let mut row = json!({"profile": self.profile, "provider": self.provider, "model": self.model,
             "correlation_id": self.correlation_id, "outcome": self.outcome, "class": self.class,
             "input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-            "cost_usd": self.cost_usd})
+            "cost_usd": self.cost_usd});
+        if let Some(p) = self.purpose {
+            row["purpose"] = json!(p);
+        }
+        row
     }
 
     fn narrate(&self, say: &mut Say<'_>) {
+        let asked = match self.purpose {
+            Some(_) => "for a draft of a file",
+            None => "one question",
+        };
         let line = match self.class {
             Some(class) => format!(
-                "Asked {} (model {}) one question; it could not answer ({class}).",
+                "Asked {} (model {}) {asked}; it could not answer ({class}).",
                 self.profile, self.model
             ),
             None => format!(
-                "Asked {} (model {}) one question; it {} ({} tokens out, {}).",
+                "Asked {} (model {}) {asked}; it {} ({} tokens out, {}).",
                 self.profile,
                 self.model,
                 self.outcome,

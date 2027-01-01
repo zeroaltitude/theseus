@@ -64,6 +64,17 @@ pub fn brief_of(first_node_text: &str) -> &str {
     }
 }
 
+/// The work a task's first node asks for: its text without what the harness lays before it, the pursuit's note
+/// (`pursuit::header`) and the task's own header ([`brief_of`]), which say how a task is run and never what it is for.
+/// A checkpoint that read the first 600 characters read those alone (build 324).
+pub fn work_of(first_node_text: &str) -> &str {
+    let text = crate::pursuit::past_header(first_node_text);
+    match text.starts_with("[Task ") {
+        true => brief_of(text),
+        false => text,
+    }
+}
+
 /// One task above the one being started.
 #[derive(Debug, Clone)]
 pub struct Ancestor {
@@ -183,4 +194,24 @@ fn ancestor(store: &Store, e: &Execution) -> Result<Ancestor, String> {
         title,
         brief,
     })
+}
+
+#[cfg(test)]
+mod tests_work_of {
+    use super::work_of;
+
+    #[test]
+    fn the_work_is_what_follows_the_harnesss_notes() {
+        let brief = "Count the gulls.\n\nThen report.";
+        let task = crate::task::brief_text_for_tests("ses_task", "ses_parent", brief);
+        assert_eq!(work_of(&task), brief);
+        let note = crate::pursuit::header(&crate::pursuit::Pursuit::default());
+        let pursued = format!("{note}\n\n{task}");
+        assert_eq!(work_of(&pursued), brief);
+        assert_eq!(work_of(brief), brief, "a text with no note is whole");
+        assert_eq!(
+            work_of("[Panel \"quay\"]\n\nWrite."),
+            "[Panel \"quay\"]\n\nWrite."
+        );
+    }
 }

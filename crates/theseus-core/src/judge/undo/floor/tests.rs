@@ -211,7 +211,7 @@ fn a_call_with_no_targets_is_not_floored() {
 fn the_table_is_closed_and_every_line_says_its_whole_effect() {
     assert_eq!(
         PLAIN_FILE_TOOLS.len(),
-        3,
+        4,
         "growing this table is a decision with a reviewer: {:?}",
         PLAIN_FILE_TOOLS.iter().map(|p| p.tool).collect::<Vec<_>>()
     );

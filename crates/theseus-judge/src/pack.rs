@@ -90,7 +90,9 @@ pub const EMBEDDED: &[(&str, &str)] = &[
     // Live on landing, unmeasured: its comparison is issue 11's.
     // v25 since build 322: a build is Sonnet's however much it touches, design and judgement are Opus's, and Fable
     // is for where Opus failed or the person asks (`docs/design/model-and-effort.md`).
-    ("route.v25", include_str!("../packs/route.v25.toml")),
+    // v26 since build 324: Fable only where Opus's own attempts failed or the person asks, at a bar of its own
+    // ([`OwnBar`]), and a checkpoint's loops that succeed are work going on.
+    ("route.v26", include_str!("../packs/route.v26.toml")),
     // v3 since issue 179: an ordinary review is no hard work, on Jev 1.16. v4 since build 322: a fourth level,
     // `medium`, the usual effort and an unsure answer's; `max` is rare.
     ("effort.v4", include_str!("../packs/effort.v4.toml")),
@@ -190,6 +192,9 @@ pub const RETIRED: &[&str] = &[
     // A long order, or one that touches many parts, read as Opus's work, and the hardest design as Fable's:
     // route.v25's words replace it (build 322; the owner, 2026-12-31).
     "route.v24",
+    // A checkpoint of silent work read as a stall, and a stall on Opus as Fable's: route.v26's words and its bar for
+    // Fable replace it (build 324; the owner, 2026-12-31).
+    "route.v25",
     "effort.v1",
     "content.v1",
     "content.v2",
@@ -349,6 +354,7 @@ pub const RETIRED_TEXTS: &[(&str, &str)] = &[
     ("route.v22", include_str!("../packs/retired/route.v22.toml")),
     ("route.v23", include_str!("../packs/retired/route.v23.toml")),
     ("route.v24", include_str!("../packs/retired/route.v24.toml")),
+    ("route.v25", include_str!("../packs/retired/route.v25.toml")),
     ("effort.v1", include_str!("../packs/retired/effort.v1.toml")),
     (
         "content.v1",
@@ -822,7 +828,22 @@ pub struct Asked {
     /// carry it too, and the live path never has to find the pack again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub no_match: Option<String>,
+    /// The definition's options with a bar of their own ([`OwnBar`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub own_bars: OwnBars,
 }
+
+/// An option's own bar (build 324): an option dearer to be wrong about than the question's others asks for more
+/// certainty than the question's `confirm`, and a pick of it under that bar runs `under`, another option of the
+/// question. Both stand in the pack's table beside the option, so the live path and a replay's grade read one rule.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnBar {
+    pub confirm: f64,
+    pub under: String,
+}
+
+/// The options with a bar of their own, by id: none for nearly every question.
+pub type OwnBars = BTreeMap<String, OwnBar>;
 
 /// One question's definition, checked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -840,6 +861,9 @@ pub struct QuestionDef {
     pub decide_above: Option<f64>,
     /// A Choice's static options, the no-match option among them.
     pub options: Vec<ChoiceOption>,
+    /// The options that ask for more certainty than `thresholds` ([`OwnBar`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub own_bars: OwnBars,
     pub no_match: Option<String>,
     pub options_from: Option<Source>,
     pub levels: Vec<String>,
@@ -900,6 +924,8 @@ struct PackFile {
 struct OptionFile {
     id: String,
     means: String,
+    confirm: Option<f64>,
+    under: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1126,6 +1152,7 @@ impl Pack {
                             },
                             thresholds: q.thresholds,
                             no_match: q.no_match.clone(),
+                            own_bars: BTreeMap::new(),
                         });
                     }
                 }
@@ -1136,6 +1163,7 @@ impl Pack {
                     question: Self::static_question(q, dynamic),
                     thresholds: q.thresholds,
                     no_match: q.no_match.clone(),
+                    own_bars: q.own_bars.clone(),
                 }),
             }
         }
@@ -1178,6 +1206,35 @@ impl Pack {
             },
         }
     }
+}
+
+/// The options' own bars, checked: a bar lies above the question's `confirm` and within 1, and names what runs under
+/// it, another option of the question with no bar of its own.
+fn own_bars(options: &[OptionFile], t: Thresholds) -> Result<OwnBars, (Rule, String)> {
+    let plain = |id: &str| (options.iter()).any(|o| o.id == id && o.confirm.is_none());
+    let mut out = OwnBars::new();
+    for o in options {
+        match (o.confirm, &o.under) {
+            (None, None) => {}
+            (Some(confirm), Some(under))
+                if confirm > t.confirm && confirm <= 1.0 && plain(under) =>
+            {
+                let under = under.clone();
+                out.insert(o.id.clone(), OwnBar { confirm, under });
+            }
+            _ => {
+                return Err((
+                    Rule::Thresholds,
+                    format!(
+                        "option {:?}: its own `confirm` lies above the question's ({}) and within 1, and `under` \
+                         names another option with no bar of its own",
+                        o.id, t.confirm
+                    ),
+                ))
+            }
+        }
+    }
+    Ok(out)
 }
 
 #[expect(clippy::too_many_lines, reason = "shape budget: split it")]
@@ -1363,6 +1420,7 @@ fn check_question(id: &str, q: QuestionFile) -> Result<QuestionDef, (Rule, Strin
         thresholds: t,
         decides: q.decides,
         decide_above: q.decide_above,
+        own_bars: own_bars(&q.options, t)?,
         options: q
             .options
             .into_iter()

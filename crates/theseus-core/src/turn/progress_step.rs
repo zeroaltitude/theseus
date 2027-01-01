@@ -303,7 +303,13 @@ impl State {
 /// The read keys a turn remembers: past them nothing new is coverage.
 const SEEN_MAX: usize = 4096;
 /// The tools that change a file, and the read-only ones that open a path.
-const EDITS: [&str; 4] = ["fs.write", "fs.edit", "fs.patch", "code.replace"];
+const EDITS: [&str; 5] = [
+    "fs.write",
+    "fs.edit",
+    "fs.patch",
+    "code.replace",
+    crate::draft::FILES,
+];
 const READS: [&str; 4] = ["fs.read", "fs.list", "fs.glob", "fs.grep"];
 /// The calls that look at a job without changing it (theseus-duzha).
 const JOB_CALLS: [&str; 2] = [theseus_tools::jobs::WAIT, theseus_tools::jobs::READ];

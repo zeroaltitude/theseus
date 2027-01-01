@@ -65,12 +65,13 @@ use crate::places::PlaceClass;
 use std::sync::atomic::Ordering;
 
 /// The tools whose success writes files, and so carries the block.
-pub const EDITS: [&str; 5] = [
+pub const EDITS: [&str; 6] = [
     "fs.write",
     "fs.edit",
     "fs.patch",
     "lsp.rename",
     "code.replace",
+    crate::draft::FILES,
 ];
 
 /// The longest the block is, in diagnostic lines.
@@ -210,7 +211,7 @@ pub fn written(tool: &str, meta: &Value, ctx: &ToolCtx) -> Vec<PathBuf> {
             .and_then(Value::as_str)
             .into_iter()
             .collect(),
-        "fs.patch" => meta["files"]
+        "fs.patch" | crate::draft::FILES => meta["files"]
             .as_array()
             .into_iter()
             .flatten()

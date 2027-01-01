@@ -65,8 +65,25 @@ pub(crate) fn unpriced(model: &str) -> String {
     format!("{model} has no price in the catalog, so it is not asked")
 }
 
+/// One side call as its tool words it: the question's text, and what bounds it.
+pub(crate) struct Side<'a> {
+    /// What the books call it: the action's `purpose` and the call's `op`.
+    pub purpose: &'static str,
+    pub text: &'a str,
+    /// A system text of the tool's own, after the profile's.
+    pub system: Option<&'static str>,
+    pub max_tokens: u32,
+    pub limit: Duration,
+    /// The effort the request names; none: the model's own default.
+    pub effort: Option<&'static str>,
+    /// What the day ceiling's refusal says was not done.
+    pub doing: &'static str,
+}
+
 /// What a planned call carries to its making.
-pub(super) struct Planned {
+pub(crate) struct Planned {
+    purpose: &'static str,
+    limit: Duration,
     action: Action,
     request: ProviderRequest,
     provider: Arc<dyn Provider>,
@@ -87,6 +104,25 @@ pub(super) fn begin(
     tc: &TurnCtx<'_>,
     profile: &str,
     question: &str,
+) -> Result<Planned, String> {
+    let side = Side {
+        purpose: PURPOSE,
+        text: question,
+        system: None,
+        max_tokens: ANSWER_MAX_TOKENS,
+        limit: TIME_LIMIT,
+        effort: None,
+        doing: "asking a profile",
+    };
+    plan(core, tc, profile, &side)
+}
+
+/// Plan the side call `side` to `profile`, reserved at its worst case; or the words of why not.
+pub(crate) fn plan(
+    core: &Core,
+    tc: &TurnCtx<'_>,
+    profile: &str,
+    side: &Side<'_>,
 ) -> Result<Planned, String> {
     let runner = &core.runner;
     let gone = (!core.cfg.all_profiles().contains_key(profile))
@@ -114,14 +150,14 @@ pub(super) fn begin(
         .get(&target.model)
         .cloned()
         .ok_or_else(|| unpriced(&target.model))?;
-    let max_tokens = target.max_tokens.min(ANSWER_MAX_TOKENS);
-    let request = request_for(core, &target, question, max_tokens);
+    let max_tokens = target.max_tokens.min(side.max_tokens);
+    let request = request_for(core, &target, side, max_tokens);
     let est = crate::compiler::estimate(&request, price.bytes_per_token, None);
     let reserve = price.reserve_micros(max_tokens, est.upper);
     let proposal = Proposal {
         tool: PROVIDER_TOOL.into(),
         args: json!({"provider": target.provider, "model": target.model, "max_tokens": max_tokens,
-            "loop": tc.loop_index, "turn_id": tc.turn_id, "purpose": PURPOSE,
+            "loop": tc.loop_index, "turn_id": tc.turn_id, "purpose": side.purpose,
             "digest": request.digest()}),
         resource: Some(target.provider.clone()),
         policy_context: json!({"profile": target.profile}),
@@ -132,18 +168,20 @@ pub(super) fn begin(
             tc.guard,
             &proposal,
             RetryClass::SafeToRepeat,
-            Some(TIME_LIMIT.as_millis() as u64),
+            Some(side.limit.as_millis() as u64),
             reserve,
             |_| Ok(Vec::new()),
         )
-        .map_err(|e| not_planned(core, tc.session_id, &e))?;
+        .map_err(|e| not_planned(core, tc.session_id, side.doing, &e))?;
     let owed = Owed::new(
         core.kernel.clone(),
         &action,
         format!("provider:{}", target.provider),
-        json!({"purpose": PURPOSE}),
+        json!({"purpose": side.purpose}),
     );
     Ok(Planned {
+        purpose: side.purpose,
+        limit: side.limit,
         action,
         request,
         provider,
@@ -159,20 +197,22 @@ pub(super) fn begin(
 
 /// The request: the question alone, as the profile's own system text (when it has one) frames
 /// it, with no tool offered and the answer capped.
-fn request_for(core: &Core, target: &Target, question: &str, max_tokens: u32) -> ProviderRequest {
+fn request_for(core: &Core, target: &Target, side: &Side<'_>, max_tokens: u32) -> ProviderRequest {
     let system = target
         .system
         .iter()
+        .map(String::as_str)
+        .chain(side.system)
         .map(|s| json!({"type": "text", "text": s}))
         .collect();
     ProviderRequest {
         model: target.model.clone(),
         max_tokens,
         system,
-        messages: vec![json!({"role": "user", "content": [{"type": "text", "text": question}]})],
+        messages: vec![json!({"role": "user", "content": [{"type": "text", "text": side.text}]})],
         tools: Vec::new(),
         thinking: core.runner.catalog.thinking_off(&target.model),
-        output_config: None,
+        output_config: side.effort.map(|e| json!({"effort": e})),
         cache_control: None,
         betas: Vec::new(),
         extra: Default::default(),
@@ -181,7 +221,7 @@ fn request_for(core: &Core, target: &Target, question: &str, max_tokens: u32) ->
 }
 
 /// Why the kernel would not plan the call, in words for the model.
-fn not_planned(core: &Core, session: &str, e: &anyhow::Error) -> String {
+fn not_planned(core: &Core, session: &str, doing: &str, e: &anyhow::Error) -> String {
     match e.downcast_ref::<KernelError>() {
         Some(KernelError::OverBudget { needed, .. }) => format!(
             "the call would need {}, past what the spend limit leaves",
@@ -189,19 +229,31 @@ fn not_planned(core: &Core, session: &str, e: &anyhow::Error) -> String {
         ),
         Some(KernelError::Stopped { by, .. }) => format!("stopped by {by}"),
         Some(KernelError::DayCeiling(r)) => {
-            core.runner
-                .day_refused(r, "asking a profile", Some(session));
+            core.runner.day_refused(r, doing, Some(session));
             r.to_string()
         }
         _ => format!("the call was not planned: {e:#}"),
     }
 }
 
+/// A side call that answered, settled at its price.
+pub(crate) struct Answered {
+    pub resp: ModelResponse,
+    pub cost: theseus_kernel::Micros,
+    pub elapsed_ms: u64,
+}
+
 /// Make the call and settle it: the words of the profile, or why there are none.
 pub(super) async fn finish(core: Arc<Core>, p: Planned) -> Result<(String, Value), String> {
+    let a = make(&core, &p).await?;
+    Ok(answer_of(&core, &p, a))
+}
+
+/// Make the planned call and settle it, however it ends.
+pub(crate) async fn make(core: &Core, p: &Planned) -> Result<Answered, String> {
     let started_ms = theseus_protocol::now_unix_ms();
     let call = crate::exits::Call {
-        op: Some(PURPOSE),
+        op: Some(p.purpose),
         session: Some(p.session.clone()),
         turn: Some(p.turn.clone()),
         loop_index: p.loop_index,
@@ -211,22 +263,22 @@ pub(super) async fn finish(core: Arc<Core>, p: Planned) -> Result<(String, Value
     // From here a drop (a stop, the runtime's deadline) may cut a call the provider has begun.
     p.owed.sending();
     let made = crate::exits::for_call(call, || p.provider.stream_message(&p.request, &mut quiet));
-    let answered = match tokio::time::timeout(TIME_LIMIT, made).await {
+    let answered = match tokio::time::timeout(p.limit, made).await {
         Ok(r) => r,
         Err(_) => Err(anyhow::anyhow!(
             "{} did not answer within {} seconds",
             p.target.profile,
-            TIME_LIMIT.as_secs()
+            p.limit.as_secs()
         )),
     };
     match answered {
-        Ok(resp) => Ok(settled(&core, &p, resp, started_ms)),
-        Err(e) => Err(failed(&core, &p, &e, started_ms)),
+        Ok(resp) => Ok(settled(core, p, resp, started_ms)),
+        Err(e) => Err(failed(core, p, &e, started_ms)),
     }
 }
 
-/// The answer, settled at its price: the result and its meta.
-fn settled(core: &Core, p: &Planned, resp: ModelResponse, started_ms: u64) -> (String, Value) {
+/// The answer, settled at its price.
+fn settled(core: &Core, p: &Planned, resp: ModelResponse, started_ms: u64) -> Answered {
     let cost = core
         .runner
         .priced(&resp, &p.target.model, p.reserve, started_ms);
@@ -235,6 +287,7 @@ fn settled(core: &Core, p: &Planned, resp: ModelResponse, started_ms: u64) -> (S
         profile: &p.target.profile,
         provider: &p.target.provider,
         model: &resp.model,
+        purpose: p.purpose_told(),
         correlation_id: &p.action.correlation_id,
         outcome: if cut { "cut" } else { "answered" },
         class: None,
@@ -258,7 +311,7 @@ fn settled(core: &Core, p: &Planned, resp: ModelResponse, started_ms: u64) -> (S
             cost_micros: Some(cost),
             detail: Some(
                 json!({"served_model": resp.model, "message_id": resp.message_id,
-            "purpose": PURPOSE}),
+            "purpose": p.purpose}),
             ),
         },
     );
@@ -266,8 +319,17 @@ fn settled(core: &Core, p: &Planned, resp: ModelResponse, started_ms: u64) -> (S
         tracing::warn!(correlation_id = %p.action.correlation_id, error = %format!("{e:#}"),
             "an asked profile's call was not settled; the reconcile settles it at its deadline");
     }
-    // The answer is a message of the conversation (issue 28): its words, who gave them, and the
-    // call's own cost and time ride the result node, and the turn posts it before its reply.
+    Answered {
+        cost,
+        elapsed_ms: theseus_protocol::now_unix_ms().saturating_sub(started_ms),
+        resp,
+    }
+}
+
+/// `profile.ask`'s result and its meta: the answer is a message of the conversation (issue 28), so its words, who
+/// gave them, and the call's own cost and time ride the result node, and the turn posts it before its reply.
+fn answer_of(core: &Core, p: &Planned, a: Answered) -> (String, Value) {
+    let (resp, cost) = (&a.resp, a.cost);
     let text = resp.text.trim();
     let answer = SubagentAnswer {
         profile: p.target.profile.clone(),
@@ -276,9 +338,9 @@ fn settled(core: &Core, p: &Planned, resp: ModelResponse, started_ms: u64) -> (S
         asked_by: p.asked_by.clone(),
         text: text.to_string(),
         cost_usd: Some(micros_to_usd(cost)),
-        elapsed_ms: theseus_protocol::now_unix_ms().saturating_sub(started_ms),
+        elapsed_ms: a.elapsed_ms,
         output_tokens: resp.usage.output_tokens,
-        cut,
+        cut: crate::provider::hit_cap(resp.stop_reason.as_deref()),
         call: p.action.correlation_id.clone(),
         outcome: String::new(),
     };
@@ -289,7 +351,19 @@ fn settled(core: &Core, p: &Planned, resp: ModelResponse, started_ms: u64) -> (S
             json!({"subagent": answer})
         }
     };
-    (words(p, &resp, cost), meta)
+    (words(p, resp, cost), meta)
+}
+
+impl Planned {
+    /// The output cap the request names.
+    pub(crate) fn max_tokens(&self) -> u32 {
+        self.request.max_tokens
+    }
+
+    /// The purpose the row names: none for a question, whose row reads as it always did.
+    fn purpose_told(&self) -> Option<&'static str> {
+        (self.purpose != PURPOSE).then_some(self.purpose)
+    }
 }
 
 /// Settle the call, with its `profile.asked` row in the same frame, and say it.
@@ -355,6 +429,7 @@ fn failed(core: &Core, p: &Planned, e: &anyhow::Error, started_ms: u64) -> Strin
         profile: &p.target.profile,
         provider: &p.target.provider,
         model: &p.target.model,
+        purpose: p.purpose_told(),
         correlation_id: &p.action.correlation_id,
         outcome: "failed",
         class: Some(class),
@@ -380,7 +455,7 @@ fn failed(core: &Core, p: &Planned, e: &anyhow::Error, started_ms: u64) -> Strin
             producer: format!("provider:{}", p.target.provider),
             signature: None,
             cost_micros: if unknown { None } else { Some(0) },
-            detail: Some(json!({"class": class, "purpose": PURPOSE})),
+            detail: Some(json!({"class": class, "purpose": p.purpose})),
         },
     );
     if let Err(s) = settled {

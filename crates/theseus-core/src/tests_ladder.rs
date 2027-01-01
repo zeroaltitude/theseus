@@ -605,7 +605,7 @@ async fn each_adopted_rule_fires_on_its_events_and_not_on_a_near_miss() {
     type Event = fn(String) -> CanaryEvent;
     let cases: [(&str, usize, Event, &str); 4] = [
         (
-            "route.v25",
+            "route.v26",
             5,
             |day| CanaryEvent::Pinned { day },
             "pins_per_day",
@@ -850,10 +850,10 @@ async fn a_canary_judgment_says_so() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_three_live_packs_are_adopted_once_after_serving() {
     let dir = tempfile::tempdir().unwrap();
-    let live = ["route.v25", "rerank.v1", SECURITY_PACK];
+    let live = ["route.v26", "rerank.v1", SECURITY_PACK];
     let why = |p: &str| {
         match p {
-        "route.v25" => "decision of 2026-12-31 08:56 (build 322): a build is Sonnet's however long its order is or however much it touches, design and judgement are Opus's, and Fable is for where Opus failed or the person asks; route.v24's words are otherwise kept; measured before landing on the labelled cases and on 118 orders it was not tuned on (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)",
+        "route.v26" => "decision of 2026-12-31 08:56 (build 324): Fable is only for work Opus's own attempts failed at, or where the person asks, at a bar of 0.70, and under it the work is Opus's; a checkpoint's loops that succeed are work going on and no stall; route.v25's words are otherwise kept; measured before landing on the labelled cases, on the live checkpoints of that day and on invented ones (docs/design/model-and-effort.md); a new compiled version goes live on landing (docs/development.md)",
         SECURITY_PACK => WHY_SECURITY_V6,
         _ => "decision of 2026-10-04",
     }

@@ -614,6 +614,14 @@ pub fn yes_of(
     })
 }
 
+/// A pursuit's first node without its [`header`]; any other text, whole.
+pub fn past_header(text: &str) -> &str {
+    match text.split_once("]\n\n") {
+        Some((note, rest)) if note.starts_with("[The harness: this task pursues") => rest,
+        _ => text,
+    }
+}
+
 /// The first lines a pursuit's brief opens with, and every driven turn's
 /// note repeats: the yes, what it does not cover, the budget, the lane, and
 /// that the work is not to be asked about again (the design's §3.4).

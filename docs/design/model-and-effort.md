@@ -11,7 +11,7 @@ fourteen ways to staff one hard feature were built and graded side by side.
 | hard design | Opus | high |
 | a long, creative design that goes through several reviews | Opus | max |
 
-`route.v25` picks the model and `effort.v4` the effort. Both are asked at the same point of a turn, and neither sees the
+`route.v26` (route.v25 until build 324) picks the model and `effort.v4` the effort. Both are asked at the same point of a turn, and neither sees the
 other's answer.
 
 ## What makes work hard
@@ -48,6 +48,53 @@ model its conversation ran on, and nothing looked at the work. `task::create` wr
 unless a model is named: by the call (`profile`), by a check, or by `profile.run`.
 
 **The mark must not run without `effort.v4`.** Under `effort.v3` most of these briefs read as `max`.
+
+## A running task's checkpoints (build 324)
+
+A task asks again while it runs (`routing::checkpoint`): when calls keep failing, at a new plan step, before its report, and as a
+routine look when eight loops have ended no plan step and said nothing new.
+
+**What went wrong.** On 2026-12-31 a build on which Opus was working well went to Fable at 0.51 and ran 83 calls there. Opus had
+failed at nothing. The text Jev read said so little that it could not know:
+
+- its first 600 characters of the order were the harness's own note on how a task is run, and never the work;
+- models at work say almost nothing (3 of 112 replies had words), so every loop read "(no words)";
+- the routine look was worded "no progress for 24 loops", which reads as a stall;
+- the state named Fable as the next model up from Opus, and priced the switch by the size the turn had begun with.
+
+On the way back Jev said Sonnet eleven times and Opus once, at 0.26 to 0.40, for the same want of facts. All but one were under
+the bar, and an unsure answer kept the model.
+
+**What it is now.**
+
+- **The text** has the work itself (the start and more of the end of a long order), what each loop called, how that ended, the
+  last line it returned, and which model ran how many loops. A routine look is called that. Each result is masked whole before a
+  line is taken from it, and outside text is never quoted.
+- **No step up from Opus.** `next_model_up` names none for work on Opus: a stall is not a failure of Opus.
+- **Fable has a bar of its own**, 0.70, in the pack beside the option (`pack::OwnBar`). A Fable pick between the question's bar and
+  that one runs Opus. The words say what counts: Opus's own fix for this very problem did not hold, or the person asks.
+- **Fable is left on any answer that is not its name** (`routing::model::leave_dear`). An unsure one goes to Opus. A Fable pick at
+  the question's own bar stays, so work does not go back and forth. The cache weighs as in any move: a long context waits one
+  agreeing answer, and a model whose cache still lives is gone back to at once. A conversation the owner runs on Fable stays.
+
+**Measured** on Jev 1.16, three runs each, the majority:
+
+| Set | route.v25, old text | route.v26, new text |
+|---|---|---|
+| 28 live checkpoints of that day: picks of Fable | 5 of 28 (one moved) | 0 |
+| the 12 of them on Fable: a sure answer that leaves it | 1 | 12 |
+| the 10 of them on Sonnet: picks of Opus | 9 | 0 |
+
+| Set | route.v25 | route.v26 |
+|---|---|---|
+| 20 invented checkpoints (`route.v26.checkpoints.cases.toml`), new text | 14 | 19 |
+| 118 held-out orders as silent work, a routine look: right model kept | 117 | 117 |
+| 94 labelled cases | 85 | 85 |
+| 118 held-out orders | 116 | 116 |
+
+The old text for the live ones is what was sent that day. The miss: Opus has failed, Fable is at the problem and
+has not solved it, and Jev names Astra as often as Fable. Astra's own words take a problem a Fable attempt has failed at, and
+here Fable is still narrowing it down.
 
 ## The measurement
 

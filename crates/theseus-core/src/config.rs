@@ -744,6 +744,7 @@ fn core_tools<'a>() -> impl Iterator<Item = &'a str> {
         .chain(crate::look::NAMES)
         .chain(crate::look::machine::NAMES)
         .chain(crate::profile_tool::NAMES)
+        .chain(crate::draft::NAMES)
         .chain(crate::card::tool::NAMES)
         .chain(crate::rsi::pr::NAMES)
         .chain(crate::rsi::evidence::NAMES)

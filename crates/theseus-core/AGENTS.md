@@ -1861,11 +1861,11 @@ Key modules: `turn.rs`, `compiler.rs`, `toolrun.rs`, `rpc/`, `config.rs`, `crash
     source `turn checkpoint`; a turn the owner's correction placed asks nothing; a move persists in the session's `routed` as
     a route switch does, so the next message starts on the moved profile until Jev chooses again), asks the route pack about its
     recent state at a loop's end (`checkpoint_ended`, after
-    `advance`) when it fails `failing_streak` loops in a row (a result `ResultStatus::is_error` marks), makes no progress for
+    `advance`) when it fails `failing_streak` loops in a row (a result `ResultStatus::is_error` marks), ends no plan step for
     `quiet_loops`, changes its current plan step, or marks the last open one done (`Tally`, pure), at most one verdict per
     `min_loops_between` loops and one in flight, never waited on: the answer is read with `try_recv` at the first later loop
-    boundary (`checkpoint_apply`, beside `steer_in`), and a flight a window old is dropped. The text is the brief's first 600
-    characters, the plan (12 steps), the last 6 loops' lines and the trigger, within 1,500 tokens (`checkpoint::text`); no
+    boundary (`checkpoint_apply`, beside `steer_in`), and a flight a window old is dropped. The text is the brief (1,500
+    characters), the plan (12 steps), the last 6 loops' calls and ends and the trigger, within 2,000 tokens (`checkpoint::text`); no
     pack's wording changes. `checkpoint::decide` is the rule beside `decide`: Jev's pick is where the task goes, up or down (no base,
     no step down, no cap on moves; `max_switches` is a retired key), and a cold move waits for a second agreeing verdict. A move is a refusal's fallback's shape: one slot of `checkpoint_step::Slots` a move, `route_to`, the
     next compile on the new model; each verdict is a `route.decided` row (`source: task checkpoint`, `trigger`, `loop`,

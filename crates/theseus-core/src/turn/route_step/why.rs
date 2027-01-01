@@ -35,7 +35,7 @@ pub(crate) struct Placed<'a> {
 const OWN: &str = "your session's model";
 
 /// The phrase: "pinned by you", "Jev: quick reply", "held one turn to keep the cache", "your session's model",
-/// "moved to opus after a stall", and so on. Never empty.
+/// "moved to opus at a routine look", and so on. Never empty.
 pub(crate) fn words(p: &Placed<'_>) -> String {
     let to = p.profile;
     if let Some(trigger) = p.trigger {
@@ -59,7 +59,7 @@ pub(crate) fn words(p: &Placed<'_>) -> String {
         "cache_hold" => "kept on the warm cache".into(),
         "cold" if p.switch => format!("cache cold: routed fresh to {to}"),
         "cold" => "cache cold: routed fresh".into(),
-        "unsure" if p.switch => format!("Jev unsure: up to {to}"),
+        "unsure" if p.switch => format!("Jev unsure: on {to}"),
         "unsure" => format!("Jev unsure: {OWN}"),
         "fallback" => match p.pick {
             Some(pick) => format!("{pick} could not run it: {OWN}"),
@@ -83,7 +83,7 @@ fn checkpoint(p: &Placed<'_>, trigger: &str) -> String {
     }
     match trigger {
         "failing" => format!("moved to {to} after failed tool calls"),
-        "quiet" => format!("moved to {to} after a stall"),
+        "quiet" => format!("moved to {to} at a routine look"),
         "phase" => format!("moved to {to} at a new step"),
         "report" => format!("moved to {to} for the report"),
         _ => format!("moved to {to} at a checkpoint"),
@@ -201,7 +201,7 @@ mod tests {
                     switch: true,
                     ..on("unsure")
                 },
-                "Jev unsure: up to sonnet",
+                "Jev unsure: on sonnet",
             ),
             (on("unsure"), "Jev unsure: your session's model"),
         ];
@@ -245,7 +245,7 @@ mod tests {
                     trigger: Some("quiet"),
                     ..on("verdict")
                 },
-                "moved to opus after a stall",
+                "moved to opus at a routine look",
             ),
             (
                 Placed {

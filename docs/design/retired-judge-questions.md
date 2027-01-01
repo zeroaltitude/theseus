@@ -341,6 +341,9 @@ alias carries it to the new name, so rename it.
   between them, the usual effort and an unsure answer's. Bars and rules are the old ones. Both files are under
   `packs/retired/`, and their stored judgments are still read. effort.v2 and v3 cannot read the labelled cases any more,
   whose labels say `medium`. The measurement: [`model-and-effort.md`](model-and-effort.md).
+- **`route.v26`** retires `route.v25` (build 324). At a task's checkpoints v25 read silent work as a stall, and a stall on Opus as
+  Fable's. v26 says which loops are work going on, names what counts as Opus's failure, and gives the `fable` option a bar of
+  its own. The other bars, `no_match` and the rules are v25's, whose file is under `packs/retired/`.
 - **`directive.v2` and `directive.v3`** are retired with no successor (build 315): they asked of each of the owner's own messages whether it held an
   order, a preference, a fact or a correction to keep, and nothing is kept that way any more
   ([`standing-records-retired.md`](standing-records-retired.md)). Their files are under `packs/retired/`, their stored judgments and the label `wrong capture`

@@ -917,6 +917,8 @@ mod tests_button;
 #[cfg(test)]
 mod tests_code;
 #[cfg(test)]
+mod tests_draft;
+#[cfg(test)]
 mod tests_github_press;
 #[cfg(test)]
 pub(crate) mod tests_hold;

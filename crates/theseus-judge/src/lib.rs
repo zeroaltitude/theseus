@@ -82,6 +82,8 @@ mod tests_replay_onto;
 #[cfg(test)]
 mod tests_rollback_census;
 #[cfg(test)]
+mod tests_route_checkpoints;
+#[cfg(test)]
 mod tests_route_facts;
 #[cfg(test)]
 mod tests_route_family;

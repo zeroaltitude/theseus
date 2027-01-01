@@ -20,12 +20,12 @@
 //! test — "not a program, class `write`, no argv, no url, and it names a write
 //! resource" — reads the plan's own declaration of what it touches, and a
 //! plan's resources are what a tool SAYS it will touch. That is true of the
-//! three tools below because this repository implements them; it is not
+//! four tools below because this repository implements them; it is not
 //! something that can be known of an MCP tool whose server is somebody else's
 //! process, and an MCP tool with a write resource would walk straight into
 //! this floor. So the table is the same instrument `undo_regen` uses for
-//! build paths, for the same reason: three lines, each saying what the tool's
-//! whole effect is, and a reader can argue with all three at once. Growing it
+//! build paths, for the same reason: four lines, each saying what the tool's
+//! whole effect is, and a reader can argue with all four at once. Growing it
 //! is a decision with a reviewer.
 //!
 //! The structural test is kept as well, under the table rather than instead of
@@ -81,6 +81,10 @@ const PLAIN_FILE_TOOLS: &[Plain] = &[
     Plain {
         tool: "fs.patch",
         effect: "it applies a diff to the paths its own headers name, all or none",
+    },
+    Plain {
+        tool: crate::draft::FILES,
+        effect: "it writes whole files at the paths it names, and nothing else",
     },
 ];
 

@@ -279,7 +279,8 @@ fn the_step_up_is_code_from_the_tasks_own_model_and_only_a_reader_sees_it() {
     assert_eq!(next_model_up("deepseek-flash"), Some(StepUp::Sonnet));
     assert_eq!(next_model_up("claude-haiku-5-5"), Some(StepUp::Sonnet));
     assert_eq!(next_model_up("claude-sonnet-5-5"), Some(StepUp::Opus));
-    assert_eq!(next_model_up("claude-opus-5-5"), Some(StepUp::Fable));
+    // A stalled Opus steps up to nothing: Fable is for what Opus failed at, never for a stall (build 324).
+    assert_eq!(next_model_up("claude-opus-5-5"), None);
     assert_eq!(next_model_up("claude-fable-5-2"), None);
     assert_eq!(next_model_up("gpt-6-astra"), None);
     assert_eq!(next_model_up("gpt-oss-120b"), Some(StepUp::Sonnet));
@@ -300,9 +301,9 @@ fn the_step_up_is_code_from_the_tasks_own_model_and_only_a_reader_sees_it() {
     none.task_models.clear();
     none.step_up();
     assert_eq!(none.next_model_up, None);
-    // The live route version (route.v25, issue 131) reads it, as route.v20 and route.v19 (retired) did; route.v17,
+    // The live route version (route.v26, issue 131) reads it, as route.v20 and route.v19 (retired) did; route.v17,
     // retired, never did.
-    let live = crate::pack::by_name("route.v25").unwrap();
+    let live = crate::pack::by_name("route.v26").unwrap();
     assert!(reads_next_model_up(
         &crate::pack::retired("route.v19").unwrap()
     ));

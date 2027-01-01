@@ -79,7 +79,7 @@ async fn before_the_warm_read_a_turn_asks_nothing_and_reads_nothing_of_the_ladde
         // writes the adoptions before it).
         let c = core_at(dir.path(), work.path(), Some(&jev));
         let p = PackRollbackParams {
-            pack: "route.v25".into(),
+            pack: "route.v26".into(),
             why: Some("too many switches".into()),
             off: false,
         };
@@ -99,7 +99,7 @@ async fn before_the_warm_read_a_turn_asks_nothing_and_reads_nothing_of_the_ladde
     assert_eq!(j.ladder().reads(), 0, "nothing of the ladder was read");
     assert_eq!(pack_modes(&c), before, "no pack.mode row written");
     // What would act is off until the read.
-    for p in ["route.v25", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
+    for p in ["route.v26", "rerank.v1", crate::judge::gate::SECURITY_PACK] {
         assert_eq!(j.mode_for(p, &res.session_id).mode, PackMode::Off, "{p}");
     }
     assert!(
@@ -119,9 +119,9 @@ async fn before_the_warm_read_a_turn_asks_nothing_and_reads_nothing_of_the_ladde
     c.warm_ladder();
     until("the warm read", || j.ladder_read()).await;
     assert_eq!(j.ladder().reads(), 1);
-    assert_eq!(j.ladder().standing("route.v25").rung, Rung::RolledBack);
+    assert_eq!(j.ladder().standing("route.v26").rung, Rung::RolledBack);
     assert_eq!(
-        j.mode_for("route.v25", &res.session_id).mode,
+        j.mode_for("route.v26", &res.session_id).mode,
         PackMode::Off,
         "rolled back"
     );

@@ -127,7 +127,14 @@ impl Work {
             l.bind(task_id, &self.tool_use_id);
         }
         let pre_images = match held {
-            Some(held) => theseus_store::blocking(|| self.rewind.settle(held, self.tool.name())),
+            Some(held) => {
+                let said = outcome.as_ref().map_or(&failed, |(o, _, _)| &o.meta);
+                let held = match crate::draft::written(self.tool.name(), said) {
+                    Some(files) => held.only(&files),
+                    None => held,
+                };
+                theseus_store::blocking(|| self.rewind.settle(held, self.tool.name()))
+            }
             None => Vec::new(),
         };
         Ran {
@@ -376,6 +383,8 @@ impl ToolRuntime {
                     .offered(tc.session_id, tc.turn_id)
                     .map(|o| o.said),
             ),
+            // Whole new files, each a call of the writing profile's (build 323).
+            crate::draft::FAMILY => crate::draft::run(self.profile.core(), tc, input, ctx),
             // What has been kept about the owner, asked for (theseus-6f8t0).
             crate::card::tool::FAMILY => self.card_observed.run(tc, input),
             // By name: their family is `self`, which both share.

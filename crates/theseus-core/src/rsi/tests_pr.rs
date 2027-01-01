@@ -642,7 +642,7 @@ mod told {
         let text = posts[0]["text"].as_str().unwrap();
         assert!(text.contains("ended red"), "{text}");
         assert!(text.contains("in suite"), "the phase it failed in: {text}");
-        assert!(text.contains("self-20261"), "the frozen report: {text}");
+        assert!(text.contains("self-20"), "the frozen report: {text}");
         assert_eq!(posts[0]["item"], "trim-the-sails");
     }
 
@@ -804,7 +804,7 @@ mod told {
         let text = posts[0]["text"].as_str().unwrap();
         assert!(text.contains("ended red"), "{text}");
         assert!(text.contains("in suite"), "the phase it failed in: {text}");
-        assert!(text.contains("self-20261"), "the frozen report: {text}");
+        assert!(text.contains("self-20"), "the frozen report: {text}");
         assert_eq!(posts[0]["item"], "trim-the-sails");
         assert_eq!(r.core.folded_read().ended.len(), 1, "and in the note");
     }

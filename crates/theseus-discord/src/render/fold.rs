@@ -130,7 +130,7 @@ impl Family {
             "proc.run" | "term.open" | "term.send" | "term.close" | "job.wait" | "job.stop" => {
                 Self::Command
             }
-            "fs.write" | "fs.edit" | "fs.patch" => Self::Edit,
+            "fs.write" | "fs.edit" | "fs.patch" | "draft.files" => Self::Edit,
             "http.fetch" | "web.fetch" => Self::Fetch,
             t if t.starts_with("aws.") => Self::Aws,
             _ => Self::Other,

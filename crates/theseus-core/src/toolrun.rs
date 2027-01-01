@@ -41,7 +41,8 @@ pub(crate) use guarded::{
     Class,
 };
 use guarded::{guarded_paths, own_text_paths, state_dir_in_use};
-pub(crate) mod batch;
+pub(crate) mod asks_too;
+mod batch;
 pub mod behind;
 pub(crate) mod build_hold;
 mod calls;
@@ -1299,11 +1300,7 @@ impl ToolRuntime {
         let planned = planned.map(|p| {
             crate::config_change::hold::ask_or_tell(self, tc, tool.name(), &call.input, p)
         });
-        // Handing work to a profile starts a task, so it asks where starting one asks.
-        let task_asks =
-            self.posture_now(crate::task::CREATE).posture == crate::policy::Posture::Approve;
-        let planned =
-            planned.map(|p| crate::profile_tool::ask_if_task_asks(tool.name(), task_asks, p));
+        let planned = planned.map(|p| self.asks_too(tool.name(), p));
         // A job tool's job is its session's; a stop runs its program (theseus-n8gk).
         let planned = planned.and_then(|p| self.job_planned(tc, tool.name(), &call.input, p));
         // A glide's places (38b): the one it names must be bound here.
@@ -2094,6 +2091,8 @@ pub fn build_runtime(
         crate::look::register(cfg, &mut r);
         // Asking a profile and holding a conversation to one, with no shell (issue 28).
         crate::profile_tool::register(cfg, &mut r);
+        // Whole new files, written by a fast model from an order (build 323).
+        crate::draft::register(cfg, &mut r);
         // A command as root, every call the owner's own press (lane D).
         crate::sudo::register(cfg, &mut r);
         // The owner's DEFCON acknowledgement, as a tool with his press (issue 102).

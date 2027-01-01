@@ -91,6 +91,9 @@ fn what_of(tool: &str, input: &Value) -> String {
             Some(u) => format!("fetch `{}`", short(u, 100)),
             None => "fetch a page".into(),
         },
+        (crate::draft::FILES, ..) => {
+            crate::draft::card_words(input, |p| format!("`{}`", short(p, 90)))
+        }
         _ => short(&summarize(tool, input).replace('`', "'"), 120),
     }
 }

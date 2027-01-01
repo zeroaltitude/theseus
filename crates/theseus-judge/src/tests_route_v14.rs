@@ -115,7 +115,7 @@ fn route_v14s_parent_says_an_unsure_answer_leans_up_to_sonnet() {
 #[test]
 fn the_cases_declare_route_v14_and_moved_no_label() {
     let s = CaseSet::parse(V10, &v14()).unwrap();
-    assert_eq!(s.pack, "route.v25");
+    assert_eq!(s.pack, "route.v26");
     let old = CaseSet::parse(V10, &v13()).unwrap();
     assert_eq!(old.cases, s.cases);
     let case = |id: &str| s.cases.iter().find(|c| c.id == id).unwrap();
