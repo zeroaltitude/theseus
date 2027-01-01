@@ -255,7 +255,8 @@ impl TurnRunner {
             let chunk = render::frozen_range(&text_of(&source), excerpt);
             let place = said_at(&item.session_id);
             // Where and by whom it was said: its place, never a thread's ranking (issue 46).
-            let mut header = render::item_header(&source, item.position, &place);
+            let said = crate::exchange::as_read(&self.store, &source);
+            let mut header = render::item_header(&said, item.position, &place);
             header = crate::recall::neighbour::with_note(header, item);
             if let Some(p) = persona.as_ref().filter(|p| p.is_own(&item.session_id)) {
                 header = format!(

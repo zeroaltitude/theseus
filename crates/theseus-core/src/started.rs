@@ -190,7 +190,7 @@ pub(crate) fn placed_again(
 
 /// Whether an execution's principal is the label of a connection (`web#1`, `sock#3`), which the first builds wrote there.
 /// It says which connection opened the session and nothing of who was behind it, so it is no agent's name.
-fn is_connection(principal: &str) -> bool {
+pub(crate) fn is_connection(principal: &str) -> bool {
     principal.split_once('#').is_some_and(|(surface, n)| {
         matches!(surface, "web" | "sock") && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
     })

@@ -26,6 +26,7 @@
 //! writes no frame more for it. New META families need no store-format step;
 //! no field is added to any stored record.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -33,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use theseus_store::{kinds, NewRecord, Store as _};
 
 use crate::approval::Surface;
+use crate::node::Node;
 use crate::peer_proc::{self, Behind};
 use crate::store::Store;
 
@@ -128,6 +130,29 @@ impl OwnerMark {
             Peer::Transport => self.author.clone(),
             _ => None,
         }
+    }
+}
+
+/// `n` with its author as a text for a model names him: the owner where he typed it himself and its author is only a
+/// connection's label (`sock#14`), which names nobody and reads as a stranger's. Its mark says so, never a guess: what
+/// an agent or a script sent from the same terminal keeps its author.
+pub(crate) fn as_read<'a>(store: &Store, n: &'a Node) -> Cow<'a, Node> {
+    let labelled = n
+        .author
+        .as_deref()
+        .is_some_and(crate::started::is_connection);
+    let mark = labelled
+        .then(|| mark(store, &n.id).ok().flatten())
+        .flatten();
+    match mark.filter(|m| m.in_person) {
+        Some(m) => {
+            let at = crate::approval::display_name(&m.surface);
+            Cow::Owned(Node {
+                author: Some(format!("the owner, at the {at}")),
+                ..n.clone()
+            })
+        }
+        None => Cow::Borrowed(n),
     }
 }
 

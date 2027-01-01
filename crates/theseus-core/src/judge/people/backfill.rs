@@ -202,7 +202,7 @@ impl Core {
         let id = sid.to_string();
         let nodes = theseus_store::blocking(|| self.store.session_nodes(&id))?;
         let found = match self.people_judged_in(sid) {
-            true => lines(&nodes),
+            true => lines(&self.store, &nodes),
             false => Vec::new(),
         };
         let extractor = if p.dry_run || found.is_empty() {
