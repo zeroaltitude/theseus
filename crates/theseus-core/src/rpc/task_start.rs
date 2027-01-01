@@ -144,9 +144,9 @@ impl Core {
         )
     }
 
-    /// Open a task of Theseus's work on himself (`improve`), on the owner's standing wish: under Home, with no task above it, and its
-    /// report goes to nobody. `quote` is others' text beside the brief, and is asked about as such. `kept` as in [`Self::open_under`].
-    pub(crate) fn open_own(
+    /// Open a task of Theseus's work on himself (`improve`), on the owner's standing wish: under Home, with no task above it, and it
+    /// reports where a task begun from there does. `quote` is others' text beside the brief, and is asked about as such. `kept` as in [`Self::open_under`].
+    pub fn open_own(
         &self,
         what: (&str, &str, theseus_kernel::Micros),
         quote: &str,
@@ -157,12 +157,12 @@ impl Core {
         let under = Under {
             task: None,
             project: None,
-            home_target: None,
+            home_target: home.target.clone(),
             cause: Some(Cause::Given),
             kept,
         };
         let quote = crate::scrub::safe::head(quote, PIECE_CHARS).0.to_string();
-        self.opens(what, home, &under, (ReportTo::Board, vec![quote]))
+        self.opens(what, home, &under, (ReportTo::Home, vec![quote]))
     }
 
     fn opens(

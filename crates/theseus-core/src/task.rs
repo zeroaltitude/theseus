@@ -1654,8 +1654,10 @@ pub fn load_report(
             vec![UNREADABLE.to_string()]
         }
     };
-    let mut report =
-        Report::new(&e, rec.and_then(|r| r.title), last).with_close(close_of(store, &e.session_id));
+    let title = rec.and_then(|r| r.title);
+    let words = |said| crate::improve::in_words(title.as_deref().unwrap_or_default(), said);
+    let last = last.map(|(node, said)| (node, words(said)));
+    let mut report = Report::new(&e, title, last).with_close(close_of(store, &e.session_id));
     // What would earn a pass goes to whoever mends the work.
     if let Some(more) = crate::task_review::to_pass(store, &e.session_id) {
         report.text = Some(match report.text {

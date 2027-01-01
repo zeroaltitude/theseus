@@ -505,9 +505,8 @@ async fn a_cancel_is_told_once_and_with_its_own_time() {
     let his = theseus_store::NewRecord::json(theseus_store::kinds::META, Some(&key), &true);
     crate::started::placed_again(&core.store, &talk, vec![his.unwrap()]).unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
-    let (_, views, _) = core.push.work_snapshot_marked(9, 9, &scope);
-    let drawn = views.iter().any(|v| v.position > seen && v.root == home);
-    assert!(drawn, "its tree was drawn again: {views:?}");
+    let drawn = core.work_view(&child.id).unwrap();
+    assert!(drawn.position > seen, "it was drawn again: {drawn:?}");
     assert!(told(seen).is_empty(), "it was told already");
     assert_eq!(told(before), [ended.updated_at_ms], "and its time stands");
 }

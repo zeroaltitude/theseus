@@ -483,9 +483,22 @@ impl Core {
             if !his && heard {
                 return Ok(vec![]);
             }
-            let (post, records) = self
-                .outbox
-                .stage_to_operator(Some(&l.session), json!({"kind": "landed", "text": line}))?;
+            // Of what he found himself it is told where that task reports.
+            let e = self.kernel.execution(&l.execution)?;
+            let own = e.map_or(Ok(None), |e| {
+                let is = crate::improve::is_its(&self.store, &self.kernel, &e);
+                is.map(|is| e.reports_to.filter(|_| is))
+            })?;
+            let (post, records) = match own {
+                Some(at) => {
+                    let body = json!({"kind": "notice", "text": line});
+                    self.outbox.stage(&l.session, &l.execution, &at, body)?
+                }
+                None => {
+                    let body = json!({"kind": "landed", "text": line});
+                    self.outbox.stage_to_operator(Some(&l.session), body)?
+                }
+            };
             told = Some(post);
             Ok(records)
         })?;

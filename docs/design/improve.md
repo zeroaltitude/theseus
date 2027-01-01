@@ -55,6 +55,11 @@ A failed call can hold somebody else's words, and they must not become a task.
   reports, and the owner gets one line: "Shall this land? …". His "land it" is a request of his own, and that lands it. The same holds
   for the work of a project that he gave.
 
+## Where he sees it
+
+As any other task, in Working and in every list, with who started it. It reports where a task begun from his DM does (`open_own`): the
+task home, and his DM where there is none. What a landing of it came to is told there too. Only what needs him goes to the DM.
+
 ## Whose word it is
 
 The owner's standing wish. `exchange/cause.rs` keeps it as `Given`, as it does for the work of a project that he gave. Both are his

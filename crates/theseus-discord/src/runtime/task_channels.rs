@@ -634,8 +634,9 @@ impl Shared {
             Why::Steps | Why::Long => origin,
         };
         self.say_pointer(channel, first, &session);
+        let home = self.task_posts.home.instead_of(self, &p.target);
         self.say_beside(
-            &p.target,
+            home.as_deref().unwrap_or(&p.target),
             format!("📺 <#{channel}> · {}", clip(&v.title)),
             (&p.session, &v.id),
         );

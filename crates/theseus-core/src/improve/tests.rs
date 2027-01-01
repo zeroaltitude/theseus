@@ -112,6 +112,12 @@ fn stopped(b: &Book) -> bool {
 async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
     let (y, model, _) = day(Some(("sails.txt", "trimmed")), |_| {});
     let (core, main) = (&y.core, y.main());
+    let (dm, tasks) = (core.home().unwrap().target.unwrap(), "discord:channel:77");
+    let at = crate::outbox::TaskHome {
+        target: tasks.into(),
+        label: "#tasks".into(),
+    };
+    core.outbox.home_tasks(&dm, Some(at));
     let mended = |b: &Book| b.causes.first().is_some_and(|c| c.state == State::Mended);
     let b = until_book(&y, "cause is mended", mended).await;
     assert_eq!((b.causes.len(), b.causes[0].tries, b.runs.len()), (1, 1, 2));
@@ -136,6 +142,30 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
             .starts_with("From now on I look")
     });
     assert_eq!(on.count(), 1, "told once that it is on");
+    // What each place got: his tasks' place all of both tasks, and the owner's DM nothing of them.
+    let got = |target: &str| {
+        let all = core.outbox.open_for(target).into_iter();
+        let of = |a: theseus_kernel::Action| {
+            let (kind, body) = (
+                crate::outbox::kind_of(&a).to_string(),
+                crate::outbox::body_of(&a),
+            );
+            format!("{kind}: {}", body["text"].as_str().unwrap_or_default())
+        };
+        all.map(of).collect::<Vec<_>>()
+    };
+    crate::test_support::until_within("reports", 30, || got(tasks).len() == 3).await;
+    let told = got(tasks);
+    let live = told
+        .iter()
+        .filter(|t| t.starts_with("notice: ✅ Live: Trim the sails"));
+    assert_eq!(live.count(), 1, "{told:?}");
+    assert_eq!(got(&dm), Vec::<String>::new());
+    let his = got(crate::outbox::OPERATOR_TARGET);
+    assert!(
+        his.len() == 1 && his[0].starts_with("notice: From now on I look"),
+        "{his:?}"
+    );
     let line = core.improved_line(core.kernel.now_ms()).unwrap();
     let want = "**My work on myself:** Found: Trim the sails. Mended: Trim the sails. It cost $";
     assert!(line.starts_with(want) && !line.contains('\n'), "{line}");

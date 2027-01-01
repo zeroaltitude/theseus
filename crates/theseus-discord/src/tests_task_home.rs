@@ -356,6 +356,42 @@ async fn the_task_home_holds_the_board_reports_and_one_pointer_per_task() {
     }
 }
 
+/// KEY (the owner, 2027-01-01): a task that Theseus opens by himself is told in the task home from its opening to its report: its row
+/// on the board, its post, its channel and what it came to. The DM hears nothing of it.
+#[tokio::test]
+async fn what_he_finds_himself_is_told_in_the_task_home_and_never_in_the_dm() {
+    let r = rig(
+        vec![Scripted::text("Good morning.")],
+        |dir| vec![(REEF, [vec![gate(dir)], answers("Reef charted.")].concat())],
+        &bindings(true, ""),
+        |_| {},
+        |c| c.discord.task_channel_after_minutes = 0,
+    )
+    .await;
+    let (forum, home) = (forum_up(&r).await, home_up(&r).await);
+    r.say((ANA, "ana"), None, "Good morning");
+    replied(&r, ANA_DM, "Good morning.").await;
+    let dm = || {
+        let all = r.posted(ANA_DM).into_iter();
+        all.map(|m| m.content).collect::<Vec<_>>()
+    };
+    let before = dm();
+    let under = r.core.home().unwrap();
+    let what = ("Chart the reef", REEF, 5_000_000);
+    (r.core.open_own(what, "They hang.", &under, &|_| Ok(vec![]))).unwrap();
+    let says = |words: &str| r.posted(home).iter().any(|m| m.content.contains(words));
+    until(&r, "its row, its post and its channel", || {
+        !boards(&r, home).is_empty() && posts(&r, forum).len() == 1 && says("📺 <#")
+    })
+    .await;
+    open_gate(&r);
+    until(&r, "its report", || {
+        report(&r, home, "Reef charted.").is_some()
+    })
+    .await;
+    assert_eq!(dm(), before, "the DM is as it was");
+}
+
 /// With `task_home = ""` the DM has its board, its reports and its pointers as
 /// it did, and no channel is made.
 #[tokio::test]
