@@ -1298,7 +1298,10 @@ impl Outbox {
             "notice" if body["reply_to"].is_string() || body[NOW_KEY] == true => false,
             // Only his own turns run in a conversation meanwhile: what is said in its place since is about one of them.
             "notice" if target_of(a) != OPERATOR_TARGET && !a.session_id.is_empty() => {
-                let since = self.kernel.held_since().is_some_and(|at| a.planned_at_ms >= at);
+                let since = self
+                    .kernel
+                    .held_since()
+                    .is_some_and(|at| a.planned_at_ms >= at);
                 !since || !body["pursuit"].is_null() || of_task()
             }
             _ => true,
