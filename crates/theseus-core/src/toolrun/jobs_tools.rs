@@ -538,10 +538,9 @@ async fn wait(core: Arc<Core>, f: Found, secs: u64, asked: u64) -> AsyncMediaRes
         }
         if steer.pending() {
             let text = format!(
-                "Job {} is still running; {}, so this wait returned early. Its result also \
-                 arrives by itself when it ends.",
-                f.called(),
-                steer.came()
+                "Job {} is still running. Something new came in, so this wait returned early; its \
+                 result also arrives by itself when it ends.",
+                f.called()
             );
             let meta = json!({KEY: f.name, "correlation_id": f.corr, "state": "running",
                 INTERRUPTED_BY: "message"});

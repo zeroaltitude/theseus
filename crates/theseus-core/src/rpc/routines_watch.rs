@@ -76,6 +76,7 @@ impl Core {
             Some(_) => self.runner.tools.routines.warm_once(&self.store),
         }
         self.routines_tick().await;
+        crate::harness::tell_running(self);
     }
 
     /// The tick: ask the daemon about nothing it has no routine for.

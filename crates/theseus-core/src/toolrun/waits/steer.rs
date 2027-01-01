@@ -450,14 +450,6 @@ impl Watch {
         self.0.as_ref().is_some_and(|s| s.pending() || news(s))
     }
 
-    /// What came, for the words of a wait that returned early.
-    pub fn came(&self) -> &'static str {
-        match self.0.as_ref().is_some_and(|s| s.pending()) {
-            true => "a message arrived",
-            false => "something came in that you read next (a report, a wake, a task's message)",
-        }
-    }
-
     /// Resolves at the next message to arrive, whatever already waits; never,
     /// for a turn that takes none.
     pub async fn next(&self) {

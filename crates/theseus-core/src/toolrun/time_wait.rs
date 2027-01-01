@@ -35,13 +35,12 @@ impl ToolRuntime {
             };
             let waited = t0.elapsed();
             let mut meta = json!({"waited_ms": u64::try_from(waited.as_millis()).unwrap_or(u64::MAX), "asked": asked, "secs": secs});
-            let came = interrupted.then(|| steer.came());
             if interrupted {
                 meta[INTERRUPTED_BY] = json!("message");
             }
             Ok((
                 ToolOutput {
-                    text: said(waited, secs, asked, came),
+                    text: said(waited, secs, asked, interrupted),
                     meta,
                 },
                 None,
@@ -56,14 +55,14 @@ fn fail(why: String) -> AsyncMediaRun {
 }
 
 /// What the wait says of itself.
-fn said(waited: Duration, secs: u64, asked: u64, came: Option<&str>) -> String {
-    match (came, asked > secs) {
-        (Some(came), _) => format!(
-            "Waited {:.1} s of {secs}: {came}, so the wait returned early.",
+fn said(waited: Duration, secs: u64, asked: u64, interrupted: bool) -> String {
+    match (interrupted, asked > secs) {
+        (true, _) => format!(
+            "Waited {:.1} s of {secs}: something new came in, so the wait returned early.",
             waited.as_secs_f64()
         ),
-        (None, false) => format!("Waited {secs} s."),
-        (None, true) => {
+        (false, false) => format!("Waited {secs} s."),
+        (false, true) => {
             format!("Waited {secs} s (the longest one wait lasts; {asked} s was asked).")
         }
     }
@@ -75,14 +74,7 @@ mod tests {
 
     #[test]
     fn the_wait_says_how_it_ended() {
-        let s = |w, secs, asked, i: bool| {
-            said(
-                Duration::from_millis(w),
-                secs,
-                asked,
-                i.then_some("a message arrived"),
-            )
-        };
+        let s = |w, secs, asked, i| said(Duration::from_millis(w), secs, asked, i);
         assert_eq!(s(30_000, 30, 30, false), "Waited 30 s.");
         assert_eq!(
             s(1_800_000, 1800, 5000, false),
@@ -90,7 +82,7 @@ mod tests {
         );
         assert_eq!(
             s(2_340, 30, 30, true),
-            "Waited 2.3 s of 30: a message arrived, so the wait returned early."
+            "Waited 2.3 s of 30: something new came in, so the wait returned early."
         );
     }
 }

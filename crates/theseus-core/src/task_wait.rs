@@ -451,7 +451,7 @@ pub(crate) async fn wait_on_tasks(
         fan_out: ask.fan_out.clone().map(|call| (call, ask.tasks.clone())),
         ended: false,
     };
-    let mut interrupted = None;
+    let mut interrupted = false;
     let mut came = None;
     let mut tried = false;
     loop {
@@ -472,7 +472,7 @@ pub(crate) async fn wait_on_tasks(
             break;
         }
         if beside.is_none() && steer.pending() {
-            interrupted = Some(steer.came());
+            interrupted = true;
             break;
         }
         let left = until.saturating_duration_since(Instant::now());
@@ -713,7 +713,7 @@ fn deliver(
     session: &str,
     ask: &WaitAsk,
     waited: Duration,
-    interrupted: Option<&'static str>,
+    interrupted: bool,
 ) -> anyhow::Result<ToolOutput> {
     let turn = &ask.turn;
     let room = core.runner.last_request.room(session);
@@ -987,7 +987,7 @@ fn index(
     ask: &WaitAsk,
     rows: &[Row],
     waited: Duration,
-    interrupted: Option<&'static str>,
+    interrupted: bool,
     (total, bound, room): (usize, &str, Option<(u64, u64)>),
 ) -> ToolOutput {
     let count = |s: &str| rows.iter().filter(|r| r.state == s).count();
@@ -1007,8 +1007,8 @@ fn index(
             head.push_str(&format!(", {n} {what}"));
         }
     }
-    if let Some(came) = interrupted {
-        head.push_str(&format!("; {came}, so the wait ended early"));
+    if interrupted {
+        head.push_str("; something new came in, so the wait ended early");
     }
     let spent: Micros = rows.iter().map(|r| r.spent).sum();
     let limit: Micros = rows.iter().map(|r| r.limit).sum();
@@ -1071,7 +1071,7 @@ fn index(
     if let Some(f) = &ask.fan_out {
         meta[FAN_OUT_KEY] = json!(f);
     }
-    if interrupted.is_some() {
+    if interrupted {
         meta[INTERRUPTED_BY] = json!("message");
     }
     ToolOutput { text, meta }

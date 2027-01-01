@@ -34,14 +34,8 @@ pub fn round(tc: &TurnCtx<'_>, work: &str) -> Result<(String, NewRecord), String
     }
     // The conversation at the top: a task that mends and a task that lands are reviews of one work.
     let mut top = tc.session_id.to_string();
-    for _ in 0..32 {
-        let above = tc
-            .store
-            .get_session::<SessionRecord>(&top)
-            .map_err(failed)?;
-        let Some(of) = above.and_then(|s| s.task) else {
-            break;
-        };
+    let record = |id: &str| tc.store.get_session::<SessionRecord>(id).map_err(failed);
+    while let Some(of) = record(&top)?.and_then(|s| s.task) {
         top = of.parent_session;
     }
     let key = format!("task.reviews.{top}.{name}");

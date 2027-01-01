@@ -75,10 +75,7 @@ pub fn goes_on(tc: &TurnCtx<'_>, a: &Action) -> Result<Option<&'static str>> {
     match cause::set_wake(tc, &a.correlation_id, wake, cause) {
         Ok(_) => Ok(Some(WENT_ON)),
         // It holds as many wakes as it may: the question is waited for, as any other.
-        Err(why) => {
-            tracing::info!(error = %format!("{why:#}"), "an asker waits for its answer: no wake could be set for it");
-            Ok(None)
-        }
+        Err(_) => Ok(None),
     }
 }
 

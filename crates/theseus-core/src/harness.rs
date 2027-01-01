@@ -160,7 +160,6 @@ pub async fn drive(core: Arc<Core>) {
         // Due reminders post at once, due watches check, and routines' runs that
         // ended or went unanswered are told: no model call.
         core.due_and_routines().await;
-        tell_running(&core);
         // The week's self-improvement digest, while `[self]` posts it (theseus-pw1q.4).
         core.post_self_digest_if_due();
         // The queued executions and those a due time may wake, by their

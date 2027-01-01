@@ -227,14 +227,14 @@ async fn a_message_sent_during_job_wait_returns_the_wait_and_joins_the_next_requ
     let (status, text, meta) = r.result(sid, "t2");
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(
-        text.contains("still running") && text.contains("message arrived"),
+        text.contains("still running") && text.contains("Something new came in"),
         "{text}"
     );
     assert_eq!(meta["interrupted_by"], "message");
     assert_eq!(meta["job"], "j1");
     // In the next call's request, after the wait's result.
     let next = r.request(2);
-    let (wait, msg) = (next.find("message arrived"), next.find("cancel it"));
+    let (wait, msg) = (next.find("Something new came in"), next.find("cancel it"));
     assert!(wait.is_some() && msg > wait, "{next}");
     // One turn: the same answer to both, one node, no fourth call.
     assert_eq!(
@@ -610,13 +610,13 @@ async fn a_message_sent_during_time_wait_returns_the_wait_early() {
     let (status, text, meta) = r.result(sid, "t1");
     assert_eq!(status, ResultStatus::Ok, "{text}");
     assert!(
-        text.contains("of 60: a message arrived, so the wait returned early"),
+        text.contains("of 60: something new came in, so the wait returned early"),
         "{text}"
     );
     assert_eq!(meta["interrupted_by"], "message");
     assert!(meta["waited_ms"].as_u64().unwrap() < 5_000, "{meta}");
     let next = r.request(1);
-    let (wait, msg) = (next.find("message arrived"), next.find("never mind"));
+    let (wait, msg) = (next.find("something new came in"), next.find("never mind"));
     assert!(wait.is_some() && msg > wait, "{next}");
     assert_eq!(a.turn_id, b.turn_id, "the running turn answered both");
     assert_eq!(r.fake.requests().len(), 2, "no turn of its own");
