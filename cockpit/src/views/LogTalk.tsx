@@ -70,12 +70,15 @@ export function LogTalk({ talk, bench, ...box }: { talk: Talk; /** its newest tu
   const { data: health } = useRpc<Health>('health', undefined, 5000)
   const tightened = useMemo(() => new Map((health?.tightenings ?? []).map((x) => [x.tool, x])), [health])
   const nodes = data?.nodes ?? []
+  // What was read ends among another talk's nodes: of one that was answered late, its own are further on; else this is all.
+  const ours = talk.turns.some((t) => t.turn.turn_id === nodes.at(-1)?.turn_id)
+  if (data?.next && !ours && !last.cut && !talk.runs && n < 10 * PAGE && nodes.length >= n) more(n + PAGE)
   return (
     <div className="lg-body">
       {error && <p className="lg-note text-fault">It could not be read: {String((error as { message?: string }).message ?? error)}</p>}
       {!data ? !error && <p className="lg-note">Reading…</p>
         : talk.turns.map((t) => <TurnOf key={t.turn.turn_id} t={t} nodes={nodes} known={t === first ? talk.said : undefined} talk={talk} data={data} tightened={tightened} live={t.runs ? live : null} />)}
-      {data?.next && <button type="button" className="lg-did text-live" onClick={() => more(n + PAGE)}>This talk is longer: read on</button>}
+      {data?.next && ours && <button type="button" className="lg-did text-live" onClick={() => more(n + PAGE)}>This talk is longer: read on</button>}
       <div className="lg-doors">
         <Link to={`/session/${talk.session}/turn/${first.turn.turn_id}`}><Search size={13} /> Inspect</Link>
         {bench && <Link to={`/ship?b=${encodeURIComponent(bench)}`}><Sailboat size={13} /> On the Ship</Link>}

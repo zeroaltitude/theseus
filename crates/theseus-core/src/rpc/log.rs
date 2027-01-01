@@ -79,11 +79,9 @@ impl Core {
                 if p.after.is_some_and(|a| r.position <= a) {
                     break 'back;
                 }
-                // The start of a turn whose end was read, or is another read's, or that goes on.
-                let cut = r.kind == TOLD[2];
-                if !seen.insert(r.turn_id.clone()) || cut && !self.was_cut(&r)? {
+                let Some(cut) = self.told(&r, &mut seen)? else {
                     continue;
-                }
+                };
                 out.older = Some((r.position, r.at_unix_ms));
                 if r.at_unix_ms < p.since_ms {
                     break 'back;
@@ -213,6 +211,18 @@ impl Core {
         e.state == ExecState::Running || self.kernel.is_held(&e.id)
     }
 
+    /// Whether the turn of `r`, which is read newest first, was cut off; none where `r` is the start of one whose end was read,
+    /// or is another read's, or that goes on.
+    fn told(
+        &self,
+        r: &LedgerEntry,
+        seen: &mut HashSet<Option<String>>,
+    ) -> Result<Option<bool>, RpcFailure> {
+        let start = r.kind == TOLD[2];
+        let told = seen.insert(r.turn_id.clone()) && (!start || self.was_cut(r)?);
+        Ok(told.then_some(start))
+    }
+
     /// Whether the turn that `start` began was cut off by a stop of the daemon: it has no end, and does not go on.
     fn was_cut(&self, start: &LedgerEntry) -> Result<bool, RpcFailure> {
         let (Some(s), Some(turn)) = (&start.session_id, &start.turn_id) else {
@@ -241,12 +251,19 @@ impl Core {
         }
         for (session, t) in first.into_iter().filter(|(_, t)| t.on) {
             let at = Some(t.turn.position);
-            let (rows, _) = self.newest_rows(&BOOKED, Some(&session), at, BACK, ALWAYS)?;
-            for turn in rows.into_iter().rev().filter_map(|r| turn_of(r, None)) {
+            let (rows, _) = self.newest_rows(&TOLD, Some(&session), at, 2 * BACK, ALWAYS)?;
+            let mut seen = HashSet::new();
+            for r in rows.into_iter().rev() {
+                let Some(cut) = self.told(&r, &mut seen)? else {
+                    continue;
+                };
+                let Some(turn) = turn_of(r, None) else {
+                    continue;
+                };
                 let of = sorter.of(&session, Some(&turn.turn_id));
                 let t = self.log_turn(turn, of)?;
                 let on = t.on;
-                turns.push(t);
+                turns.push(LogTurn { cut, ..t });
                 if !on {
                     break;
                 }
