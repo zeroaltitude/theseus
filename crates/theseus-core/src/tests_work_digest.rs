@@ -480,11 +480,11 @@ async fn a_cancel_is_told_once_and_with_its_own_time() {
                 ..SessionRecord::with_id(t.session_id.clone(), t.kind, Some("The pile".into()))
             };
             let kind = theseus_store::kinds::SESSION;
-            Ok(vec![theseus_store::NewRecord::json(
-                kind,
-                Some(&t.session_id),
-                &rec,
-            )?])
+            let by = Started::new(StartedBy::Conversation, None);
+            Ok(vec![
+                theseus_store::NewRecord::json(kind, Some(&t.session_id), &rec)?,
+                crate::started::record(&t.session_id, &by)?,
+            ])
         });
     let child = child.unwrap().task;
     let (scope, all) = (crate::push::WorkScope::default(), Default::default());

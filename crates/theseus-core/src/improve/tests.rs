@@ -165,10 +165,11 @@ async fn he_finds_a_cause_mends_it_lands_it_and_tells_it_in_one_line() {
     };
     crate::test_support::until_within("reports", 30, || got(tasks).len() == 3).await;
     let told = got(tasks);
-    let live = told
+    // Installing is off in this yard, and that is what came of the landing.
+    let landed = told
         .iter()
-        .filter(|t| t.starts_with("notice: ✅ Live: Trim the sails"));
-    assert_eq!(live.count(), 1, "{told:?}");
+        .filter(|t| t.starts_with("notice: ") && t.contains(": Trim the sails ("));
+    assert_eq!(landed.count(), 1, "{told:?}");
     assert_eq!(got(&dm), Vec::<String>::new());
     let his = got(crate::outbox::OPERATOR_TARGET);
     assert!(

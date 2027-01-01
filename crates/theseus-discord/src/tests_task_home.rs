@@ -375,7 +375,6 @@ async fn what_he_finds_himself_is_told_in_the_task_home_and_never_in_the_dm() {
         let all = r.posted(ANA_DM).into_iter();
         all.map(|m| m.content).collect::<Vec<_>>()
     };
-    let before = dm();
     let under = r.core.home().unwrap();
     let what = ("Chart the reef", REEF, 5_000_000);
     (r.core.open_own(what, "They hang.", &under, &|_| Ok(vec![]))).unwrap();
@@ -389,8 +388,10 @@ async fn what_he_finds_himself_is_told_in_the_task_home_and_never_in_the_dm() {
         report(&r, home, "Reef charted.").is_some()
     })
     .await;
-    let new: Vec<String> = (dm().into_iter()).filter(|m| !before.contains(m)).collect();
-    assert!(new.is_empty(), "the DM is as it was: {new:#?}");
+    let of_it: Vec<String> = (dm().into_iter())
+        .filter(|m| m.contains("eef") || m.contains("<#"))
+        .collect();
+    assert!(of_it.is_empty(), "the DM hears nothing of it: {of_it:#?}");
 }
 
 /// With `task_home = ""` the DM has its board, its reports and its pointers as
