@@ -2,12 +2,12 @@
 // running, what has gone wrong, how fast the model answers, how much room the providers have left, what it costs, and
 // the machine itself. Every pane has its "?" and its table view (the same numbers as rows, `?table=<id>`); the Ship's
 // own instrument pages are the other tabs, one click behind. Nothing here is its own measurement: the numbers are
-// `board.ts`'s reading of what `health`, `session.list`, `execution.list`, `confirm.list` and the ledger already say,
+// `board.ts`'s reading of what `health`, `fleet.now`, `ledger.spend`, `confirm.list` and the ledger already say,
 // so a figure here is the figure on the Ship's page.
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { AlertTriangle, ArrowLeft, ChartColumn, Clock, Coins, Cpu, Gauge, ListEnd, Rocket } from 'lucide-react'
-import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, SessionInfo } from '@protocol'
+import type { ConfirmRequest, Health, LedgerEntry } from '@protocol'
 import { ChartPanel, type TableSpec } from '@/components/ChartPanel'
 import { KindTile } from '@/components/KindTile'
 import { Segmented } from '@/components/ui'
@@ -17,7 +17,8 @@ import { ago, bytes, ms, pct, stamp, tokens, uptime, usd } from '@/lib/format'
 import { DAY_MS, useHistoryRows } from '@/lib/history'
 import { useRpc } from '@/lib/rpc'
 import { summarize } from '@/lib/summary'
-import { titleOf } from '@/components/instrumentTables'
+import { PARTS, PART_TIP, PART_WORD, toTheCent } from '@/lib/river'
+import { midnight, useAtWork, useNames, useParts, type NameOf } from '@/lib/useAtWork'
 import { useTick } from '@/lib/hooks'
 import { Stat } from '../kit'
 import {
@@ -39,8 +40,7 @@ function Meter({ fraction, tone = 'live' }: { fraction: number; tone?: string })
 
 export default function TelemetryBoard() {
   const { data: h } = useRpc<Health>('health', undefined, 2000)
-  const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 2000)
-  const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 2000)
+  const atWork = useAtWork()
   const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
   const history = useHistoryRows()
   const rows = useDeferredValue(history.ready || history.rows.length ? history.rows : EMPTY)
@@ -55,17 +55,17 @@ export default function TelemetryBoard() {
   const inRange = useMemo(() => rows.filter((r) => r.at_unix_ms >= start), [rows, start])
   const calls = useMemo(() => providerCalls(rows), [rows])
   const callsIn = useMemo(() => calls.filter((c) => c.at >= start), [calls, start])
-  const title = useMemo(() => titleOf(sl?.sessions ?? []), [sl])
-
-  const running = useMemo(() => runningOf(h, el?.executions ?? [], cl?.confirms.length ?? 0), [h, el, cl])
-  const counted = useMemo(() => countedOf(h, el?.executions ?? NONE, cl?.confirms ?? NONE, title), [h, el, cl, title])
+  const today = useParts(midnight(now), 1)
   const failures = useMemo(() => failuresOf(inRange), [inRange])
+  const newest = useMemo(() => newestTurns(rows), [rows])
+  // What is named here: the failures, the questions and the newest turns, each by the place or the task it was for.
+  const { name: title, keyOf } = useNames(useMemo(() => [...failures.all.slice().reverse(), ...(cl?.confirms ?? NONE), ...newest.map((t) => ({ session_id: t.session, turn_id: t.id }))], [failures, cl, newest]))
+  const running = useMemo(() => runningOf(h, atWork, cl?.confirms.length ?? 0), [h, atWork, cl])
+  const counted = useMemo(() => countedOf(h, atWork, cl?.confirms ?? NONE, title), [h, atWork, cl, title])
   const latency = useMemo(() => latencyOf(callsIn), [callsIn])
   const headroom = useMemo(() => headroomOf(calls), [calls])
   const spend = useMemo(() => spendOf(calls, callsIn, now), [calls, callsIn, now])
   const hours = useMemo(() => hoursOf(calls, rows, now), [calls, rows, now])
-  const runs = useMemo(() => new Set((sl?.sessions ?? []).filter((s) => s.kind === 'task').map((s) => s.session_id)), [sl])
-  const newest = useMemo(() => newestTurns(rows), [rows])
   const machine = useMemo(() => machineOf(h, { bytes, uptime }), [h])
 
   return (
@@ -80,15 +80,15 @@ export default function TelemetryBoard() {
       </div>
 
       <div className="sf-charts">
-        <RunningPane facts={running} counted={counted} />
+        <RunningPane facts={running} counted={counted} today={today} />
         <FailuresPane failures={failures} errors={h?.provider_errors ?? 0} title={title} />
         <HoursPane id="t-hours-spend" what="cost" hours={hours} className="sf-double" />
-        <SpendPane spend={spend} limit={h?.kernel.spend_limit_usd} total={allSpent(h)} />
+        <SpendPane spend={spend} today={today} limit={h?.kernel.spend_limit_usd} total={allSpent(h)} />
         <LatencyPane rows={latency} n={callsIn.length} />
         <HeadroomPane rows={headroom} now={now} />
         <MachinePane facts={machine} host={h?.machine?.host} />
         <HoursPane id="t-hours-turns" what="turns" hours={hours} className="sf-double-extra" />
-        <NewestPane turns={newest} title={title} runs={runs} now={now} className="sf-double-extra" />
+        <NewestPane turns={newest} title={title} keyOf={keyOf} now={now} className="sf-double-extra" />
       </div>
     </div>
   )
@@ -106,14 +106,17 @@ function Behind({ name, n, onBack, children }: { name: string; n: number; onBack
   )
 }
 
-function RunningPane({ facts, counted }: { facts: RunningFact[]; counted: Record<string, Counted[]> }) {
+function RunningPane({ facts, counted, today }: { facts: RunningFact[]; counted: Record<string, Counted[]>; today: ReturnType<typeof useParts> }) {
   const [open, setOpen] = useState<string | null>(null)
   // A figure opens its list only where Theseus lists as many as it counts; the others do not look as if they would.
   const listed = (f: RunningFact) => (f.n > 0 && counted[f.key]?.length === f.n ? counted[f.key] : undefined)
   const at = facts.find((f) => f.key === open)
   const list = at && listed(at)
-  const table: TableSpec<RunningFact> = {
-    caption: 'what is running now, from the kernel’s own counts', rows: facts, rowKey: (r) => r.key,
+  // The three, with what each cost today: the river's own sums, to the cent.
+  const cents = toTheCent(PARTS.map((p) => today.of[p]), today.total)
+  const parts = PARTS.map((p, i) => ({ key: p, label: `${PART_WORD[p]} today`, n: today.ready ? usd(cents[i]) : '—', note: PART_TIP[p], tone: 'money' as const }))
+  const table: TableSpec<RunningFact | (typeof parts)[number]> = {
+    caption: 'what is running now, and what the three parts cost today', rows: [...facts, ...parts], rowKey: (r) => r.key,
     columns: [
       { key: 'what', label: 'what', cell: (r) => r.label },
       { key: 'n', label: 'now', num: true, cell: (r) => r.n },
@@ -129,6 +132,7 @@ function RunningPane({ facts, counted }: { facts: RunningFact[]; counted: Record
       ) : (
         <div className="sf-figures">
           {facts.map((f) => <Stat key={f.key} n={f.n} label={f.label} tone={f.tone} title={f.note} onClick={listed(f) ? () => setOpen(f.key) : undefined} />)}
+          {parts.map((p) => <Stat key={p.key} n={p.n} label={p.label} tone={p.tone} title={p.note} />)}
         </div>
       )}
     </ChartPanel>
@@ -137,13 +141,13 @@ function RunningPane({ facts, counted }: { facts: RunningFact[]; counted: Record
 
 // ---------------------------------------------------------------- failures
 
-function FailuresPane({ failures, errors, title }: { failures: ReturnType<typeof failuresOf>; errors: number; title: (sid: string | null | undefined) => string }) {
+function FailuresPane({ failures, errors, title }: { failures: ReturnType<typeof failuresOf>; errors: number; title: NameOf }) {
   const table: TableSpec<LedgerEntry> = {
     caption: 'the newest failures in this range, whole', rows: failures.recent, rowKey: (r) => String(r.position),
     columns: [
       { key: 'at', label: 'when', cell: (r) => stamp(r.at_unix_ms) },
       { key: 'kind', label: 'what', cell: (r) => r.kind },
-      { key: 'session', label: 'in', cell: (r) => title(r.session_id), title: (r) => title(r.session_id) },
+      { key: 'session', label: 'in', cell: (r) => title(r.session_id, r.turn_id), title: (r) => title(r.session_id, r.turn_id) },
       { key: 'words', label: 'says', cell: (r) => summarize(r), title: (r) => summarize(r), className: 'max-w-[34ch] truncate' },
     ],
   }
@@ -155,7 +159,7 @@ function FailuresPane({ failures, errors, title }: { failures: ReturnType<typeof
       empty={failures.total ? undefined : `no failures in this range${errorWords}`}>
       {at ? (
         <Behind name={at.kind} n={at.rows.length} onBack={() => setOpen(null)}>
-          {at.rows.map((r) => { const body = <><b title={summarize(r)}>{summarize(r) || r.kind}</b><span className="truncate">{title(r.session_id)}</span><time>{ago(r.at_unix_ms)}</time></>; return r.session_id ? <Link key={r.position} to={r.turn_id ? `/session/${r.session_id}/turn/${r.turn_id}` : `/session/${r.session_id}`}>{body}</Link> : <div key={r.position}>{body}</div> })}
+          {at.rows.map((r) => { const body = <><b title={summarize(r)}>{summarize(r) || r.kind}</b><span className="truncate">{title(r.session_id, r.turn_id)}</span><time>{ago(r.at_unix_ms)}</time></>; return r.session_id ? <Link key={r.position} to={r.turn_id ? `/session/${r.session_id}/turn/${r.turn_id}` : `/session/${r.session_id}`}>{body}</Link> : <div key={r.position}>{body}</div> })}
         </Behind>
       ) : <div className="flex h-full flex-col gap-1 overflow-auto">
         <div className="text-[13px] text-ink"><button type="button" className="sf-n" onClick={() => setOpen('all')} title="Show each of them"><span className="num font-semibold" style={{ color: 'var(--color-fault)' }}>{failures.total}</span> failed</button>, in {failures.kinds.length} {failures.kinds.length === 1 ? 'kind' : 'kinds'}{errorWords}</div>
@@ -248,7 +252,7 @@ function HeadroomPane({ rows, now }: { rows: HeadroomRow[]; now: number }) {
 
 // ---------------------------------------------------------------- spend
 
-function SpendPane({ spend, limit, total }: { spend: ReturnType<typeof spendOf>; limit?: number; total?: number }) {
+function SpendPane({ spend, today, limit, total }: { spend: ReturnType<typeof spendOf>; today: ReturnType<typeof useParts>; limit?: number; total?: number }) {
   const top = Math.max(0.0001, ...spend.byModel.map((r) => r.cost))
   const table: TableSpec<SpendRow> = {
     caption: 'the spend by model over this range', rows: spend.byModel, rowKey: (r) => r.model,
@@ -264,11 +268,11 @@ function SpendPane({ spend, limit, total }: { spend: ReturnType<typeof spendOf>;
       empty={spend.byModel.length ? undefined : 'no model calls in this range'}>
       <div className="flex h-full flex-col gap-2 overflow-auto px-1">
         <div className="grid grid-cols-3 gap-2">
-          <Stat n={usd(spend.today)} label="today" tone="money" />
+          <Stat n={today.ready ? usd(today.total) : '—'} label="today" tone="money" title="all of today, his upkeep too; the others are the model calls" />
           <Stat n={usd(spend.hour)} label="last hour" tone="money" />
           <Stat n={usd(spend.total)} label="in this range" tone="money" />
         </div>
-        <div className="text-[11.5px] text-ink-faint">{total !== undefined ? `${usd(total)} since Theseus began` : ''}{limit ? ` · each conversation stops for your answer at ${usd(limit)}` : ''}</div>
+        <div className="text-[11.5px] text-ink-faint">{total !== undefined ? `${usd(total)} since Theseus began` : ''}{limit ? ` · a place or a task stops for your answer at ${usd(limit)}` : ''}</div>
         {spend.byModel.slice(0, 5).map((r) => (
           <div key={r.model}>
             <div className="flex items-baseline justify-between gap-2 text-[12.5px]"><span className="min-w-0 truncate text-ink" title={r.model}>{r.model}</span><span className="num text-ink-dim">{usd(r.cost)}</span></div>
@@ -316,12 +320,12 @@ function HoursPane({ id, what, hours, className }: { id: string; what: 'cost' | 
 
 // ---------------------------------------------------------------- the newest turns
 
-function NewestPane({ turns, title, runs, now, className }: { turns: NewestTurn[]; /** the sessions that are runs; the others are conversations */ runs: ReadonlySet<string>; title: (sid: string | null | undefined) => string; now: number; className?: string }) {
+function NewestPane({ turns, title, keyOf, now, className }: { turns: NewestTurn[]; keyOf: ReturnType<typeof useNames>['keyOf']; title: NameOf; now: number; className?: string }) {
   const table: TableSpec<NewestTurn> = {
     caption: 'the newest turns, whole', rows: turns, rowKey: (r) => r.id,
     columns: [
       { key: 'at', label: 'ended', cell: (r) => stamp(r.at) },
-      { key: 'session', label: 'in', cell: (r) => title(r.session), title: (r) => title(r.session) },
+      { key: 'session', label: 'in', cell: (r) => title(r.session, r.id), title: (r) => title(r.session, r.id) },
       { key: 'model', label: 'model', cell: (r) => r.model ?? '—' },
       { key: 'took', label: 'took', num: true, cell: (r) => ms(r.took) },
       { key: 'cost', label: 'cost', num: true, cell: (r) => usd(r.cost) },
@@ -332,7 +336,7 @@ function NewestPane({ turns, title, runs, now, className }: { turns: NewestTurn[
     <ChartPanel id="t-newest" help="simple.telemetry.newest" title="The newest turns" icon={<ListEnd size={13} />} className={className} height={230} table={table} empty={turns.length ? undefined : 'no turn has ended yet'}>
       <div className="sf-newest">
         {turns.map((t) => {
-          const body = <><KindTile kind={t.session && runs.has(t.session) ? 'run' : 'conversation'} /><b title={title(t.session)}>{title(t.session)}</b>{t.failed && <em>failed</em>}<span className="sf-newest-m">{t.model}</span><span className="num">{ms(t.took)}</span><span className="num">{usd(t.cost, 2)}</span><time>{ago(t.at, now)}</time></>
+          const body = <><KindTile kind={keyOf(t.session, t.id)?.startsWith('work:') ? 'run' : 'conversation'} /><b title={title(t.session, t.id)}>{title(t.session, t.id)}</b>{t.failed && <em>failed</em>}<span className="sf-newest-m">{t.model}</span><span className="num">{ms(t.took)}</span><span className="num">{usd(t.cost, 2)}</span><time>{ago(t.at, now)}</time></>
           return t.session ? <Link key={t.id} to={`/session/${t.session}/turn/${t.id}`}>{body}</Link> : <div key={t.id}>{body}</div>
         })}
       </div>

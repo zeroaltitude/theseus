@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use theseus_kernel::ExecState;
-use theseus_protocol::fleet::{AtWork, FleetNowParams, FleetNowResult};
+use theseus_protocol::fleet::{FleetAtWork, FleetNowParams, FleetNowResult};
 use theseus_protocol::ship::{DeckBoat, DeckTurn, ShipDeckParams, ShipDeckResult};
 use theseus_protocol::{
     error_code, method, now_unix_ms, sent_back, LedgerEntry, LedgerTailParams, Level, SessionKind,
@@ -119,7 +119,7 @@ impl Core {
             let since_ms = v.attention.since_ms;
             match out.at_work.iter_mut().find(|w| w.key == key) {
                 Some(w) => w.since_ms = w.since_ms.min(since_ms),
-                None => out.at_work.push(AtWork {
+                None => out.at_work.push(FleetAtWork {
                     open: key.strip_prefix("work:").unwrap_or(&v.session_id).into(),
                     key,
                     name,

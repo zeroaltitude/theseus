@@ -1,5 +1,5 @@
 // The made-up world's fleet (343), in `fleet.list`'s shape: the decks of the drawing it was built from.
-import type { FleetDeck, FleetListResult, FleetRow, FleetState } from '../../src/protocol.gen/index.ts'
+import type { FleetDeck, FleetListResult, FleetNowResult, FleetRow, FleetState } from '../../src/protocol.gen/index.ts'
 import type { Made } from './data.ts'
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR
@@ -35,4 +35,14 @@ export function fleetOf(w: Made, now: number, p: { older?: boolean; at_ms?: numb
     ...(key === 'ses_arch01' && { hands: [['ses_writ02', 'the writer', false, 5.31], ['ses_revi02', 'the reviewer', true, 5.13]].map(([session, name, check, usd]) => ({ session, under: key, name, check, state: check ? 'sent_back' : 'reported', turns: 4, tools: 12, usd }) as NonNullable<FleetRow['hands']>[number]) }),
   }))
   return { rows: rows.filter((r) => r.at_ms <= at), older: 261, parts: { place: 260.18, work: 1205.14, upkeep: 31.7 }, building: false }
+}
+
+/** Who is at work, off the same rows, and each session's name: a task by itself, a conversation by where it is. */
+export function nowOf(w: Made, now: number, p: { of?: [string, string | null][] }): FleetNowResult {
+  const at = fleetOf(w, now, {}).rows.filter((r) => r.state === 'talking' && r.deck === 'port' || r.deck === 'out' && r.state === 'working')
+  const named = (sid: string): [string, string] => {
+    const s = w.sessions.find((x) => x.session_id === sid)
+    return s?.kind === 'task' ? [`work:${sid}`, s.title ?? sid] : s?.started_on === 'discord' ? ['place:discord:dm:1', 'DM @ana'] : ['place:cli', 'The terminal']
+  }
+  return { at_work: at.map((r) => ({ key: r.key, name: r.name, open: r.open!, since_ms: r.at_ms })), names: (p.of ?? []).map(([s]) => named(s)) }
 }

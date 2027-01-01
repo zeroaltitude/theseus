@@ -136,14 +136,14 @@ pub struct FleetNowParams {
 #[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FleetNowResult {
     /// Each place he talks in now and each task at work, once. One that waits for the owner is not at work.
-    pub at_work: Vec<AtWork>,
+    pub at_work: Vec<FleetAtWork>,
     /// What each of `of` was for, in its order: its key and its name.
     pub names: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
-pub struct AtWork {
+pub struct FleetAtWork {
     /// As in `FleetRow`.
     pub key: String,
     pub name: String,

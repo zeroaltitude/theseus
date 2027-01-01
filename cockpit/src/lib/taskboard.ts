@@ -26,7 +26,6 @@ export interface TaskRow {
 const ENDED_VIEW = ['done', 'failed', 'cancelled', 'expired']
 // The kernel's terminal states (ExecState::is_terminal), as Actions reads them.
 const ENDED_INFO = ['complete', 'cancelled', 'failed', 'budget_exhausted']
-const WORKING_VIEW = ['running', 'waiting', 'queued']
 
 /** The place rule's name for a report target: `discord:dm:123456` → `discord dm`; the id is the tooltip's. */
 export function placeName(target: string | undefined): string | undefined {
@@ -93,12 +92,6 @@ export function split(rows: TaskRow[], query = ''): Record<Section, TaskRow[]> {
   const out: Record<Section, TaskRow[]> = { needs: [], working: [], done: [] }
   for (const r of rows) if (matches(r, query)) out[r.section].push(r)
   return out
-}
-
-/** How many tasks are working, for the header: running, waiting on their own command, or paused. A task that waits
- *  for the owner is counted in "need you", and an ended one not at all. */
-export function workingCount(views: WorkView[]): number {
-  return views.filter((v) => v.kind === 'task' && !ENDED_VIEW.includes(v.state) && (v.paused === true || WORKING_VIEW.includes(v.state))).length
 }
 
 /** Where a desktop notice opens: a task's card on the Operations page's Board, anything else's session. */

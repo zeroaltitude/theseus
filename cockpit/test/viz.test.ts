@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   CATEGORICAL, OTHER, TOKEN_KINDS, TONE_SERIES, barRadius, binByKey, bucketEnd, bucketFor, bucketStart, growthBySession, jitter, kindTokens, latencyByModel, squarify,
-  msLogTick, msTick, niceScale, niceStep, numTick, quantile, shares, slotColor, slots, spendByBucket, spendBySession, spendTree,
+  msLogTick, msTick, niceScale, niceStep, numTick, quantile, shares, slotColor, slots, spendByBucket, spendByName, spendTree,
   stackTop, stepDecimals, tokenTick, usTick, usdTick,
 } from '../src/lib/viz.ts'
 
@@ -189,29 +189,23 @@ test('growth by session: each session\'s compiles, its latest and largest prompt
   assert.deepEqual(g.map((x) => [x.session, x.latest, x.max, x.first, x.last]), [['b', 500, 500, 2, 2], ['a', 300, 900, 1, 9]])
 })
 
-test('the spend tree is provider, model, session, most first; sessions stay apart by id', () => {
+const usage = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+const group = (key: string, flows: [model: string, usd: number, turns: number][]) =>
+  ({ key, label: key, part: key.split(':')[0], usd: flows.reduce((a, f) => a + f[1], 0), turns: 1, sessions: 1, flows: flows.map(([model, usd, turns]) => ({ model, usd, turns, usage })) })
+
+test('the spend tree is provider, model, what for, most first; a model nobody serves is under "other"', () => {
   const tree = spendTree([
-    { provider: 'anthropic', model: 'sonnet', session_id: 's1', cost: 0.01 },
-    { provider: 'anthropic', model: 'sonnet', session_id: 's2', cost: 0.03 },
-    { provider: 'anthropic', model: 'haiku', session_id: 's1', cost: 0.001 },
-    { provider: 'zai', model: 'glm', session_id: null, cost: 0.05 },
-  ])
-  assert.deepEqual(tree.map((p) => [p.key, +p.cost.toFixed(6), p.calls]), [['zai', 0.05, 1], ['anthropic', 0.041, 3]])
+    group('place:dm', [['sonnet', 0.01, 1], ['haiku', 0.001, 2]]), group('work:ses_a', [['sonnet', 0.03, 1]]), group('upkeep:judging', [['jev', 0.05, 900], ['', 0, 1]]),
+  ], new Map([['sonnet', 'anthropic'], ['haiku', 'anthropic']]))
+  assert.deepEqual(tree.map((p) => [p.key, +p.cost.toFixed(6), p.calls]), [['other', 0.05, 900], ['anthropic', 0.041, 4]])
   assert.deepEqual(tree[1].children.map((m) => m.key), ['sonnet', 'haiku'])
-  assert.deepEqual(tree[1].children[0].children.map((s) => [s.key, s.cost]), [['s2', 0.03], ['s1', 0.01]])
-  assert.equal(tree[0].children[0].children[0].key, '—')
+  assert.deepEqual(tree[1].children[0].children.map((s) => [s.key, s.cost]), [['work:ses_a', 0.03], ['place:dm', 0.01]])
 })
 
-test('spend by session splits each by model, in the models\' own order', () => {
-  const rows = spendBySession([
-    { session_id: 'a', model: 'glm', cost: 0.002 },
-    { session_id: 'a', model: 'sonnet', cost: 0.001 },
-    { session_id: 'b', model: 'sonnet', cost: 0.01 },
-    { session_id: null, model: 'sonnet', cost: 1 },
-  ], ['sonnet', 'glm'])
-  assert.deepEqual(rows.map((r) => r.session), ['b', 'a'])
+test('what it was for splits each name by model, in the models\' own order', () => {
+  const rows = spendByName([group('place:dm', [['glm', 0.002, 1], ['sonnet', 0.001, 1]]), group('work:ses_a', [['sonnet', 0.01, 1]]), group('work:ses_b', [['sonnet', 0, 1]])], ['sonnet', 'glm'])
+  assert.deepEqual(rows.map((r) => r.group.key), ['work:ses_a', 'place:dm'])
   assert.deepEqual(rows[1].byModel.map((x) => x.model), ['sonnet', 'glm'])
-  assert.equal(rows[1].calls, 2)
 })
 
 test('latency by model: each call\'s first token and total, with p50 and p95, and models with none left out', () => {

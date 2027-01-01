@@ -12,6 +12,7 @@
 // #fcfcfb (print, export, a light mode to come): `palette.ts` runs them, and test/palette.test.ts holds each palette to
 // them in CI. Pure, importing only the protocol's types and other pure modules, so `node --test` runs it as it is
 // (test/viz.test.ts).
+import type { SpendGroup } from '@protocol'
 import type { ProviderCall } from './calls.ts'
 import type { Tone } from './taxonomy.ts'
 import { contrast, type Mode } from './palette.ts'
@@ -353,17 +354,16 @@ export function spendByBucket(calls: readonly Spent[], bucket: Bucket, keyOf: (m
 
 export interface SpendNode { key: string; cost: number; calls: number; children: SpendNode[] }
 
-/** Spend as a tree, provider → model → session, each level most first. Sessions are their ids (two sessions with one
- *  title stay two); a call with no session counts under "—". */
-export function spendTree(calls: readonly Pick<ProviderCall, 'provider' | 'model' | 'session_id' | 'cost'>[]): SpendNode[] {
+/** Spend as a tree, provider → model → what it was for, each level most first, from the daemon's groups by part (348). The
+ *  last level is the groups' keys; `calls` counts a group's turns on the model, and upkeep's calls. */
+export function spendTree(groups: readonly SpendGroup[], providerOf: ReadonlyMap<string, string>): SpendNode[] {
   const root = new Map<string, Map<string, Map<string, { cost: number; calls: number }>>>()
-  for (const c of calls) {
-    const p = root.get(c.provider) ?? new Map(); root.set(c.provider, p)
-    const m = p.get(c.model) ?? new Map(); p.set(c.model, m)
-    const sid = c.session_id ?? '—'
-    const s = m.get(sid) ?? { cost: 0, calls: 0 }
-    s.cost += c.cost; s.calls += 1
-    m.set(sid, s)
+  for (const g of groups) for (const f of g.flows ?? []) {
+    if (!(f.usd > 0)) continue
+    const provider = providerOf.get(f.model) ?? 'other', model = f.model || 'no model named'
+    const p = root.get(provider) ?? new Map(); root.set(provider, p)
+    const m = p.get(model) ?? new Map(); p.set(model, m)
+    m.set(g.key, { cost: f.usd, calls: f.turns })
   }
   const order = (xs: SpendNode[]) => xs.sort((a, b) => b.cost - a.cost || a.key.localeCompare(b.key))
   return order([...root].map(([prov, models]) => {
@@ -377,22 +377,15 @@ export function spendTree(calls: readonly Pick<ProviderCall, 'provider' | 'model
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
 
-export interface SessionSpend { session: string; cost: number; calls: number; byModel: { model: string; cost: number }[] }
+/** What one name cost, by model in the order the record first names the models. */
+export interface NameSpend { group: SpendGroup; cost: number; byModel: { model: string; cost: number }[] }
 
-/** Each session's spend, most first, split by model in the order the record first names the models. */
-export function spendBySession(calls: readonly Pick<ProviderCall, 'session_id' | 'model' | 'cost'>[], models: readonly string[]): SessionSpend[] {
-  const m = new Map<string, { cost: number; calls: number; by: Map<string, number> }>()
-  for (const c of calls) {
-    if (!c.session_id) continue
-    const r = m.get(c.session_id) ?? { cost: 0, calls: 0, by: new Map<string, number>() }
-    r.cost += c.cost; r.calls += 1
-    r.by.set(c.model, (r.by.get(c.model) ?? 0) + c.cost)
-    m.set(c.session_id, r)
-  }
-  return [...m].map(([session, r]) => ({
-    session, cost: r.cost, calls: r.calls,
-    byModel: [...r.by].sort((a, b) => rank(models, a[0]) - rank(models, b[0])).map(([model, cost]) => ({ model, cost })),
-  })).sort((a, b) => b.cost - a.cost || a.session.localeCompare(b.session))
+/** What it was for, most first: a place, a task, or a part of his upkeep (348). */
+export function spendByName(groups: readonly SpendGroup[], models: readonly string[]): NameSpend[] {
+  return groups.filter((g) => g.usd > 0).map((g) => ({
+    group: g, cost: g.usd,
+    byModel: (g.flows ?? []).map((f) => ({ model: f.model, cost: f.usd })).sort((a, b) => rank(models, a.model) - rank(models, b.model)),
+  })).sort((a, b) => b.cost - a.cost || a.group.key.localeCompare(b.group.key))
 }
 
 const rank = (xs: readonly string[], x: string) => { const i = xs.indexOf(x); return i < 0 ? xs.length : i }

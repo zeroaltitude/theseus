@@ -17,6 +17,9 @@ export function pricing(cat?: CatalogList): Map<string, Price> {
   return m
 }
 
+/** Who serves each model, by the catalog. */
+export const providersOf = (cat?: CatalogList) => new Map((cat?.models ?? []).map((x) => [x.model, String((x.entry as Record<string, unknown>).provider ?? 'other')]))
+
 /** All that was spent: the turns, and what no turn booked (upkeep and speech), once the daemon has read it. */
 export const allSpent = (h: Health | undefined) => (h ? h.cost_usd_total + (h.beside_turns_usd_total ?? 0) : undefined)
 

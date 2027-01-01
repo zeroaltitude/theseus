@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import type { TaskInfo, WorkView } from '../src/protocol.gen/index.ts'
-import { noticeTarget, placeName, reportLineOf, rowsOf, split, workingCount } from '../src/lib/taskboard.ts'
+import { noticeTarget, placeName, reportLineOf, rowsOf, split } from '../src/lib/taskboard.ts'
 
 const view = (n: number, state: string, extra: object = {}, level = 'working'): WorkView => ({
   id: `exe_${n}`, kind: 'task', position: n, at_ms: n * 1000, root: 'ses_r', session_id: `ses_t${n}`, title: `Task ${n}`, state,
@@ -47,12 +47,6 @@ test('search runs over title and report line, every word, in any case', () => {
   assert.equal(split(rows, '  ').working.length, 3)
 })
 
-test('the header counts the tasks working, a waiting one included, a paused one too, an ended one not', () => {
-  assert.equal(workingCount([view(1, 'waiting')]), 1)
-  assert.equal(workingCount(views), 3)
-  assert.equal(workingCount([view(1, 'running'), { ...view(2, 'running'), kind: 'conversation' } as WorkView]), 1)
-})
-
 test('a place has a name; the raw target is the tooltip', () => {
   assert.equal(placeName('discord:dm:112233'), 'discord dm')
   assert.equal(placeName('discord:channel:99'), 'discord channel')
@@ -73,12 +67,12 @@ test('a notice opens its task on the page, other work in its session', () => {
 // The wiring is React, which this runner does not render: the sources are read as text, as test/navgroups.test.ts does.
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')
 
-test('the page is routed and in the rail, the header counts tasks, Actions links to the page, and nothing polls', () => {
+test('the page is routed and in the rail, the header says who is at work, Actions links to the page, and nothing polls', () => {
   // The page is the Operations page's Board lens now (theseus-jid7t.3): /tasks redirects there, `g t` goes there.
   assert.match(src('main.tsx'), /path: 'tasks', element: <ToOps \/>/)
   assert.match(src('components/Shell.tsx'), /to: '\/ops', label: 'Ops'/)
   assert.match(src('components/Shell.tsx'), /t: '\/ops\?lens=board'/)
-  assert.match(src('components/Heartbeat.tsx'), /workingCount\(/)
+  assert.match(src('components/Heartbeat.tsx'), /useAtWork\(/)
   assert.match(src('components/Heartbeat.tsx'), /to="\/ops\?lens=board"/)
   assert.match(src('views/Actions.tsx'), /to="\/tasks"/)
   assert.match(src('components/DesktopNotices.tsx'), /noticeTarget\(/)

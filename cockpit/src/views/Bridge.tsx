@@ -6,21 +6,25 @@
 // the address (`?range=`), scopes every chart under it; the tiles above it each say what they count. The rows are the
 // page's one copy of the ledger (`useHistoryRows`): the Bridge keeps no ledger loop of its own, and opens on the
 // newest rows.
-import { useDeferredValue, useMemo } from 'react'
+import { useCallback, useDeferredValue, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import {
   Activity, Bot, Brain, Clock, Coins, Flame, Gauge, Hourglass, Radar, Rocket, ShieldCheck, Timer, Wrench,
 } from 'lucide-react'
 import { ContextRanks, Startup, TokenMix, ToolBoard, TurnsChart } from '@/components/instruments'
-import { STARTUP_LEGEND, TOKEN_LEGEND, TURNS_LEGEND, contextTable, startupTable, titleOf, tokenMixTable, turnsTable } from '@/components/instrumentTables'
+import { STARTUP_LEGEND, TOKEN_LEGEND, TURNS_LEGEND, contextTable, startupTable, tokenMixTable, turnsTable } from '@/components/instrumentTables'
 import { NowStrip } from '@/components/NowStrip'
-import type { ConfirmRequest, ExecutionInfo, Health, LedgerEntry, SessionInfo } from '@protocol'
-import { allSpent } from '@/lib/money'
+import type { CatalogList, FleetListResult, Health, LedgerEntry, SpendGroup } from '@protocol'
+import { partWords } from '@/lib/atwork'
+import { STANDS, withWaits, type Row } from '@/lib/fleet'
+import { allSpent, providersOf } from '@/lib/money'
+import { PARTS, PART_TIP, PART_WORD, WHAT, nameIn, partOf, toTheCent, type PartKey } from '@/lib/river'
+import { midnight, useAtWork, useNames, useParts, useWaiting, type NameOf } from '@/lib/useAtWork'
 import { useRpc } from '@/lib/rpc'
 import { isContextCompile, providerCalls, spendCurve, totalIn, turnRows, type ProviderCall, type RateLimit } from '@/lib/derive'
 import { DAY_MS, useHistoryRows } from '@/lib/history'
-import { ago, clock, monthDay, ms, pct, short, stamp, tokens, usd } from '@/lib/format'
-import { ledgerKind, stateTone, type Tone } from '@/lib/taxonomy'
+import { ago, clock, monthDay, ms, pct, stamp, tokens, usd } from '@/lib/format'
+import { ledgerKind, type Tone } from '@/lib/taxonomy'
 import { Echart } from '@/components/Echart'
 import type { EChartsOption } from '@/lib/chart'
 import {
@@ -30,7 +34,7 @@ import {
 import { tip, type TipRow } from '@/lib/viztip'
 import { ChartPanel, StatTile, Swatch, TipArea, TipBody, TipTarget, type LegendItem, type TableSpec } from '@/components/ChartPanel'
 import { textWidth, useWidth } from '@/lib/chartview'
-import { AttentionPill, Panel, Pill, Segmented } from '@/components/ui'
+import { Panel, Pill, Segmented } from '@/components/ui'
 import { useHistory, useTick } from '@/lib/hooks'
 
 const C = CHROME.dark
@@ -54,26 +58,23 @@ function autoRange(rows: LedgerEntry[], now: number): Range {
 export function Bridge() {
   const nav = useNavigate()
   const { data: h } = useRpc<Health>('health', undefined, 2000)
-  const { data: sl } = useRpc<{ sessions: SessionInfo[] }>('session.list', undefined, 2000)
-  const { data: el } = useRpc<{ executions: ExecutionInfo[] }>('execution.list', undefined, 2000)
-  const { data: cl } = useRpc<{ confirms: ConfirmRequest[] }>('confirm.list', undefined, 2000)
+  // Who is at work, as the bars count it; every place and boat with its cost; what waits for him, by the one count.
+  const atWork = useAtWork()
+  const { data: fl } = useRpc<FleetListResult>('fleet.list', {}, 0)
+  const { ids: waiting, needs, confirms } = useWaiting()
+  const fleet = useMemo(() => withWaits(fl?.rows ?? [], waiting, needs), [fl, waiting, needs])
   // The ledger's newest rows, shared and followed, the newest read first. Deferred, so they never hold up a click.
   const history = useHistoryRows()
   const rows = useDeferredValue(history.rows)
   const calls = useMemo(() => providerCalls(rows), [rows])
-  const sessions = useMemo(() => sl?.sessions ?? [], [sl])
-  const title = useMemo(() => titleOf(sessions), [sessions])
-
   const k = h?.kernel
-  const exStates = k?.executions_by_state ?? {}
-  const running = exStates.running ?? 0
   const inFlight = Object.entries(k?.actions_by_state ?? {})
     .filter(([s]) => !['succeeded', 'failed', 'cancelled', 'denied', 'settled'].includes(s))
     .reduce((a, [, n]) => a + n, 0)
-  const confirms = cl?.confirms ?? []
   const usage = h?.usage_total
   const cacheRate = usage ? usage.cache_read_input_tokens / Math.max(1, totalIn(usage)) : 0
   const now = useTick(5000)
+  const today = useParts(midnight(now), 1)
   const lastHour = useMemo(() => calls.filter((c) => c.at > now - 3600_000), [calls, now])
   const tokHour = lastHour.reduce((a, c) => a + totalIn(c.usage) + c.usage.output_tokens, 0)
   // The last hour's tokens in twelve five-minute bins: the tile's sparkline.
@@ -83,7 +84,7 @@ export function Bridge() {
     return bins
   }, [lastHour, now])
   const spendHist = useMemo(() => { const v = spendCurve(calls).map(([, x]) => x); const step = Math.max(1, Math.ceil(v.length / 40)); return v.filter((_, i) => i % step === 0 || i === v.length - 1) }, [calls])
-  const runHist = useHistory(running)
+  const runHist = useHistory(atWork.length)
   const flightHist = useHistory(inFlight)
 
   // The range every chart below reads, in the address (?range=); unset, the smallest window with enough to see.
@@ -98,33 +99,39 @@ export function Bridge() {
   const inRange = useMemo(() => rows.filter((r) => r.at_unix_ms >= start), [rows, start])
   const callsIn = useMemo(() => calls.filter((c) => c.at >= start), [calls, start])
   const turns = useMemo(() => turnRows(inRange), [inRange])
+  const { name: title } = useNames(inRange)
+  // What the range's dollars were for, by the river's own sums, asked again each minute.
+  const { groups } = useParts(range === 'all' ? undefined : Math.floor(start / 60_000) * 60_000, FLOW_NAMES)
+  const { data: cat } = useRpc<CatalogList>('catalog.list', undefined, 60_000)
+  const tree = useMemo(() => spendTree(groups, providersOf(cat)), [groups, cat])
+  const named = useMemo(() => new Map(groups.map((g) => [g.key, g])), [groups])
   // A model's colour is its slot over the whole record, in the order it first names the models: Economics' colours.
   const modelSlot = useMemo(() => slots(calls.map((c) => c.model)).slot, [calls])
 
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-7">
-        <StatTile label="Executions running" icon={<Rocket size={12} />} value={running} format={(n) => n.toFixed(0)} tone={running ? 'live' : undefined}
-          hint={Object.entries(exStates).filter(([s]) => s !== 'running').map(([s, n]) => `${n} ${s}`).join(' · ') || 'none other'}
-          spark={runHist} onClick={() => nav('/fleet')} title="the executions running now, and the others by state; a click opens the fleet" />
+        <StatTile label="Working now" icon={<Rocket size={12} />} value={atWork.length} format={(n) => n.toFixed(0)} tone={atWork.length ? 'live' : undefined}
+          hint={[partWords(atWork.map((w) => w.key), undefined, ' · ') || 'nothing at work', waiting.length > 0 && `${waiting.length} ask${waiting.length === 1 ? 's' : ''} you`].filter(Boolean).join(' · ')}
+          spark={runHist} onClick={() => nav('/fleet')} title="the places he talks in now and the tasks at work, as the bar above counts them; a click opens the fleet" />
         <StatTile label="Tools in flight" icon={<Wrench size={12} />} value={inFlight} format={(n) => n.toFixed(0)} tone={inFlight ? 'tool' : undefined}
           hint={`${k?.actions_by_state?.succeeded ?? 0} succeeded · ${k?.actions_by_state?.failed ?? 0} failed`} spark={flightHist} onClick={() => nav('/actions')}
           title="tool calls planned and not yet settled; a click opens the actions" />
         <StatTile label="Spent" icon={<Coins size={12} />} value={allSpent(h) ?? 0} format={(n) => usd(n)} tone="money"
-          hint={k?.spend_limit_usd ? `limit per session ${usd(k.spend_limit_usd)}` : undefined} spark={spendHist} onClick={() => nav('/economics')}
+          hint={[today.ready && `today ${usd(today.total)}`, k?.spend_limit_usd && `a place or a task asks at ${usd(k.spend_limit_usd)}`].filter(Boolean).join(' · ') || undefined} spark={spendHist} onClick={() => nav('/economics')}
           title="all he has spent, his upkeep and speech too; the line is his model calls of the last day, or of the longer range picked; a click opens Economics" />
         <StatTile label="Tokens · last hour" icon={<Bot size={12} />} value={tokHour} format={tokens} tone="model"
           hint={`${lastHour.length} model calls`} spark={tokSpark} onClick={() => nav('/economics')}
           title="tokens in and out of the last hour's model calls, in five-minute bins; a click opens Economics" />
         <StatTile label="Cache hit" icon={<Brain size={12} />} value={cacheRate} format={(n) => pct(n, 1)} tone="think"
           hint={usage ? `${tokens(usage.cache_read_input_tokens)} read from cache` : undefined} onClick={() => nav('/economics')} />
-        <StatTile label="Approvals waiting" icon={<ShieldCheck size={12} />} value={confirms.length} format={(n) => n.toFixed(0)}
-          tone={confirms.length ? 'wait' : 'ok'} hint={confirms[0] ? `${confirms[0].tool} · ${ago(confirms[0].requested_at_ms)}` : 'nothing waits'} onClick={() => nav('/actions')} />
+        <StatTile label="Waiting for you" icon={<ShieldCheck size={12} />} value={waiting.length} format={(n) => n.toFixed(0)}
+          tone={waiting.length ? 'wait' : 'ok'} hint={waiting.length ? needs?.[waiting[0]]?.what ?? confirms[0]?.tool : 'nothing waits'} onClick={() => nav('/ops')} title="what waits for your word, the same count on every page; a click opens the list" />
         <StatTile label="Wakes due" icon={<Hourglass size={12} />} value={h?.wakes?.length ?? 0} format={(n) => n.toFixed(0)} tone={h?.wakes?.length ? 'live' : undefined}
           hint={h?.wakes?.[0] ? `next ${h.wakes[0].due_local}` : 'none set'} onClick={() => nav('/ops?lens=timeline')} title="the wakes, routines and watches are on the Timeline; a click opens it" />
       </div>
 
-      <NowStrip sessions={sessions} executions={el?.executions ?? []} />
+      <NowStrip atWork={atWork} rows={fleet} />
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1" title="every chart below reads this range; the tiles above say what each counts">
         <span className="ship-engraved text-[9.5px]">the charts below</span>
@@ -137,7 +144,7 @@ export function Bridge() {
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-3">
         <PulsePanel rows={inRange} span={span} ready={history.ready || rows.length > 0} />
-        <FleetPanel sessions={sessions} executions={el?.executions ?? []} />
+        <FleetPanel rows={fleet} today={today} ready={!!fl && !fl.building} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2 2xl:grid-cols-4">
@@ -149,9 +156,9 @@ export function Bridge() {
             <div className="min-h-0 flex-auto"><Latency calls={callsIn} slot={modelSlot} title={title} span={span} /></div>
           </div>
         </ChartPanel>
-        <ChartPanel id="flow" help="bridge.flow" title="Spend · provider → model → session" icon={<Flame size={13} />} height={FLOW_H}
-          empty={callsIn.some((c) => c.cost > 0) ? undefined : 'no spend in this range'} table={flowTable(callsIn, title)}>
-          <SpendFlow calls={callsIn} slot={modelSlot} title={title} onPick={(sid) => nav(`/session/${sid}`)} />
+        <ChartPanel id="flow" help="bridge.flow" title="Spend · provider → model → what for" icon={<Flame size={13} />} height={FLOW_H}
+          empty={tree.length ? undefined : 'no spend in this range'} table={flowTable(tree, named)}>
+          <SpendFlow tree={tree} slot={modelSlot} named={named} onPick={(sid) => nav(`/session/${sid}`)} />
         </ChartPanel>
         <ChartPanel id="start" help="bridge.start" title="Last start · its phases" icon={<Rocket size={13} />} height={250}
           legend={STARTUP_LEGEND} empty={h ? undefined : 'reading health…'} table={startupTable(h?.startup ?? [])}>
@@ -170,7 +177,7 @@ export function Bridge() {
         <ChartPanel id="context" help="bridge.context" title="Context · prompt size, largest first" icon={<Brain size={13} />} height={260}
           empty={inRange.some((r) => isContextCompile(r.kind)) ? undefined : 'no context compiles in this range'}
           table={contextTable(inRange, title)}>
-          <ContextRanks rows={inRange} sessions={sessions} onPick={(sid) => nav(`/session/${sid}?tab=context`)} />
+          <ContextRanks rows={inRange} title={title} onPick={(sid) => nav(`/session/${sid}?tab=context`)} />
         </ChartPanel>
         <ChartPanel id="mix" help="bridge.mix" title="Token mix · the newest 48 calls" icon={<Bot size={13} />} height={260}
           legend={TOKEN_LEGEND} empty={callsIn.length ? undefined : 'no model calls in this range'} table={tokenMixTable(callsIn, title)}>
@@ -189,7 +196,7 @@ export function Bridge() {
  *  cockpit's language. */
 const FAMILIES: { tone: Tone; word: string }[] = [
   { tone: 'live', word: 'turns & executions' }, { tone: 'model', word: 'model' }, { tone: 'tool', word: 'tools' },
-  { tone: 'think', word: 'context' }, { tone: 'wait', word: 'policy & sessions' }, { tone: 'ok', word: 'discord' },
+  { tone: 'think', word: 'context' }, { tone: 'wait', word: 'policy & places' }, { tone: 'ok', word: 'discord' },
   { tone: 'money', word: 'budget' }, { tone: 'fault', word: 'faults' }, { tone: 'idle', word: 'other' },
 ]
 const PULSE_BINS = 60
@@ -271,44 +278,46 @@ function pulseTable(b: Bins, families: { tone: Tone; word: string }[]): TableSpe
 
 // ---------------------------------------------------------------- the fleet
 
-/** The executions by state, as one bar of their shares (each state's tone in its step, a 2 px gap between them) over
- *  their words and counts, then the six sessions active last. */
-function FleetPanel({ sessions, executions }: { sessions: SessionInfo[]; executions: ExecutionInfo[] }) {
+/** What each part cost today, as one bar over its words, then what goes on, what waits for him, and what was active last. */
+function FleetPanel({ rows, today, ready }: { rows: Row[]; today: ReturnType<typeof useParts>; ready: boolean }) {
   const nav = useNavigate()
   const now = useTick(5000)
-  const byState = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const e of executions) m.set(e.state, (m.get(e.state) ?? 0) + 1)
-    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-  }, [executions])
-  const recent = useMemo(() => [...sessions].sort((a, b) => (b.last_active_ms ?? 0) - (a.last_active_ms ?? 0)), [sessions])
-  const total = executions.length
+  const things = useMemo(() => rows.filter((r) => r.deck !== 'ship' && r.deck !== 'before').sort((a, b) => rank(a) - rank(b) || b.at_ms - a.at_ms), [rows])
+  const n = (on: (r: Row) => boolean) => rows.filter(on).length
+  const asks = (part: PartKey) => { const w = rows.reduce((a, r) => a + (r.part === part && r.deck !== 'ship' ? r.waits : 0), 0); return w > 0 && `${w} ask${w === 1 ? 's' : ''} you` }
+  const talking = n((r) => r.deck === 'port' && r.state === 'talking'), back = n((r) => r.deck === 'back' && r.at_ms >= midnight(now))
+  const words: Record<PartKey, string> = {
+    place: [n((r) => r.deck === 'port'), talking > 0 && `${talking} talking`, asks('place')].filter((x) => x !== false).join(' · '),
+    work: [`${n((r) => r.deck === 'out')} out`, back > 0 && `${back} back today`, asks('work')].filter(Boolean).join(' · '),
+    upkeep: PART_TIP.upkeep,
+  }
+  const cents = toTheCent(PARTS.map((p) => today.of[p]), today.total)
   return (
-    <ChartPanel id="fleet" help="bridge.fleet" title="Fleet" icon={<Radar size={13} />} height={230} table={fleetTable(recent, now)}
-      empty={sessions.length || executions.length ? undefined : 'no sessions yet'}>
+    <ChartPanel id="fleet" help="bridge.fleet" title="Fleet · today" icon={<Radar size={13} />} height={230} table={fleetTable(things, now)}
+      empty={things.length ? undefined : ready ? 'nothing has sailed yet' : 'reading…'}>
       <div className="flex h-full flex-col">
         <TipArea className="border-b border-line px-1.5 pb-2 pt-1">
-          <div className="flex h-3 w-full gap-[2px]" role="group" aria-label="the executions by state">
-            {byState.map(([s, n], i) => (
-              <TipTarget key={s} label={`${s}: ${n}`} className="viz-mark h-full min-w-[2px]"
-                style={{ flex: `${n} 1 0`, background: TONE_MARK[stateTone(s)], borderRadius: i === byState.length - 1 ? '0 4px 4px 0' : 0 }}
-                tip={<TipBody rows={[{ value: String(n), label: s, color: TONE_MARK[stateTone(s)], mark: 'rect' }]} foot={`${pct(total ? n / total : 0)} of ${total} executions`} />} />
+          <div className="flex h-2.5 w-full gap-[2px]" role="group" aria-label="what each part cost today">
+            {PARTS.map((p, i) => today.of[p] > 0 && (
+              <TipTarget key={p} label={`${PART_WORD[p]}: ${usd(cents[i])}`} className="viz-mark h-full min-w-[2px]" style={{ flex: `${today.of[p]} 1 0`, background: PART_COLOR[p] }}
+                tip={<TipBody rows={[{ value: usd(cents[i]), label: PART_WORD[p], color: PART_COLOR[p], mark: 'rect' }]} foot={`${pct(today.of[p] / today.total)} of today's ${usd(today.total)}`} />} />
             ))}
           </div>
-          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            {byState.map(([s, n]) => <Pill key={s} tone={stateTone(s)}><Swatch color={TONE_MARK[stateTone(s)]} />{s} <span className="num font-semibold">{n}</span></Pill>)}
-            <span className="num ml-auto text-[11px] text-ink-faint">{total} executions · {sessions.length} sessions</span>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px]">
+            {PARTS.map((p, i) => (
+              <span key={p} className="num inline-flex items-center gap-1.5 text-ink-dim"><Swatch color={PART_COLOR[p]} /><span className="font-sans font-semibold text-ink">{PART_WORD[p].toLowerCase()}</span> {words[p]} <span className="text-money">{today.ready ? usd(cents[i]) : '—'}</span></span>
+            ))}
           </div>
         </TipArea>
         <div className="min-h-0 flex-1 overflow-auto">
-          {recent.slice(0, 6).map((s) => (
-            <button key={s.session_id} onClick={() => nav(`/session/${s.session_id}`)}
+          {things.slice(0, 6).map((r) => (
+            <button key={r.key} onClick={() => nav(`/fleet?open=${encodeURIComponent(r.key)}`)}
               className="flex w-full items-center gap-2 border-b border-line/60 px-2 py-1.5 text-left text-[12px] hover:bg-white/[0.03]">
-              <AttentionPill a={s.attention} state={s.execution_state} />
-              <span className="min-w-0 flex-1 truncate text-ink">{s.title || s.label || short(s.session_id)}</span>
-              <span className="num text-[11px] text-ink-faint">{s.turns}t</span>
-              <span className="num w-14 text-right text-[11px] text-ink">{usd(s.cost_usd)}</span>
-              <span className="num w-14 text-right text-[11px] text-ink-faint">{ago(s.last_active_ms, now)}</span>
+              <Pill tone={STANDS[r.state][1]}>{STANDS[r.state][0]}</Pill>
+              <span className="min-w-0 flex-1 truncate text-ink" title={r.name}>{r.name} <span className="text-[10.5px] text-ink-faint">{kindOf(r)}</span></span>
+              <span className="num text-[11px] text-ink-faint">{r.turns}t</span>
+              <span className="num w-14 text-right text-[11px] text-ink">{usd(r.usd)}</span>
+              <span className="num w-14 text-right text-[11px] text-ink-faint">{r.at_ms ? ago(r.at_ms, now) : '—'}</span>
             </button>
           ))}
         </div>
@@ -317,16 +326,22 @@ function FleetPanel({ sessions, executions }: { sessions: SessionInfo[]; executi
   )
 }
 
-function fleetTable(sessions: SessionInfo[], now: number): TableSpec<SessionInfo> {
-  type R = SessionInfo
+/** What goes on, what waits for him, then the rest. */
+const rank = (r: Row) => { const i = ['talking', 'working', 'asks'].indexOf(r.state); return i < 0 ? 3 : i }
+/** The parts' colours, as the drawing has them: none of them a state. */
+const PART_COLOR: Record<PartKey, string> = { place: TONE_MARK.live, work: 'var(--color-gold)', upkeep: TONE_MARK.model }
+const kindOf = (r: Row) => (r.part === 'work' ? 'task' : 'place')
+
+function fleetTable(things: Row[], now: number): TableSpec<Row> {
   return {
-    caption: 'every session, the latest active first', rows: sessions, rowKey: (r: R) => r.session_id,
+    caption: 'every place, every task that is out, and those back in the last seven days', rows: things, rowKey: (r) => r.key,
     columns: [
-      { key: 'state', label: 'state', cell: (r: R) => r.attention?.label ?? r.execution_state ?? 'idle', title: (r: R) => r.attention?.label ?? undefined, className: 'max-w-[16ch]' },
-      { key: 'title', label: 'session', cell: (r: R) => r.title || r.label || short(r.session_id), title: (r: R) => r.title ?? undefined },
-      { key: 'turns', label: 'turns', num: true, cell: (r: R) => r.turns },
-      { key: 'cost', label: 'cost', num: true, cell: (r: R) => usd(r.cost_usd) },
-      { key: 'active', label: 'active', num: true, cell: (r: R) => ago(r.last_active_ms, now) },
+      { key: 'state', label: 'state', cell: (r) => STANDS[r.state][0] },
+      { key: 'title', label: 'name', cell: (r) => r.name, title: (r) => r.line },
+      { key: 'kind', label: 'a', cell: kindOf },
+      { key: 'turns', label: 'turns', num: true, cell: (r) => r.turns },
+      { key: 'cost', label: 'cost in all', num: true, cell: (r) => usd(r.usd) },
+      { key: 'active', label: 'active', num: true, cell: (r) => (r.at_ms ? ago(r.at_ms, now) : '—') },
     ],
   }
 }
@@ -419,7 +434,7 @@ function latencyLegend(calls: ProviderCall[], slot: Map<string, number>): Legend
 
 /** Each model call over time on one log axis of milliseconds: its first token a ring and its total a dot, in its model's
  *  colour; the range's p50 of each a hairline, said in words over the chart. The hover target is wider than the mark. */
-function Latency({ calls, slot, title, span }: { calls: ProviderCall[]; slot: Map<string, number>; title: (sid: string | null | undefined) => string; span: readonly [number, number] }) {
+function Latency({ calls, slot, title, span }: { calls: ProviderCall[]; slot: Map<string, number>; title: NameOf; span: readonly [number, number] }) {
   const option = useMemo<EChartsOption>(() => {
     const first = calls.filter((c) => typeof c.first_token_ms === 'number')
     const total = calls.filter((c) => typeof c.total_ms === 'number')
@@ -442,7 +457,7 @@ function Latency({ calls, slot, title, span }: { calls: ProviderCall[]; slot: Ma
           return tip(c.model, [
             { value: ms(c.first_token_ms), label: 'to the first token', color, mark: 'ring' },
             { value: ms(c.total_ms), label: 'in all', color, mark: 'dot' },
-          ], `${stamp(c.at)} · ${title(c.session_id)}`)
+          ], `${stamp(c.at)} · ${title(c.session_id, c.turn_id)}`)
         },
       },
       xAxis: { type: 'time', min: span[0], max: span[1], ...axis, axisLabel: { ...axis.axisLabel, formatter: TIME_LABELS } },
@@ -473,14 +488,14 @@ function latencyLine(calls: ProviderCall[]): string {
   return `p50 first token ${ms(f)} · total ${ms(t)} (the hairlines) · ${calls.length} calls`
 }
 
-function latencyTable(calls: ProviderCall[], title: (sid: string | null | undefined) => string): TableSpec<ProviderCall> {
+function latencyTable(calls: ProviderCall[], title: NameOf): TableSpec<ProviderCall> {
   type R = ProviderCall
   return {
     caption: 'each model call\'s first token and total, the newest first', rows: [...calls].reverse(), rowKey: (r: R) => String(r.position),
     columns: [
       { key: 'at', label: 'when', cell: (r: R) => stamp(r.at) },
       { key: 'model', label: 'model', cell: (r: R) => r.model },
-      { key: 'session', label: 'session', cell: (r: R) => title(r.session_id), title: (r: R) => title(r.session_id) },
+      { key: 'session', label: 'what for', cell: (r: R) => title(r.session_id, r.turn_id), title: (r: R) => title(r.session_id, r.turn_id) },
       { key: 'first', label: 'first token', num: true, cell: (r: R) => ms(r.first_token_ms) },
       { key: 'total', label: 'total', num: true, cell: (r: R) => ms(r.total_ms) },
     ],
@@ -490,16 +505,16 @@ function latencyTable(calls: ProviderCall[], title: (sid: string | null | undefi
 // ---------------------------------------------------------------- spend flow
 
 /** The spend as a flow: each provider into its models (in their slots' colours, Economics' too), each model into its
- *  sessions, a link's width its dollars. The sessions' names get the right margin they need, up to two fifths of the
+ *  what it was for, a link's width its dollars. The names get the right margin they need, up to two fifths of the
  *  panel, and a name longer than that ends in an ellipsis (never a cut), whole in the tip and the table. */
-function SpendFlow({ calls, slot, title, onPick }: { calls: ProviderCall[]; slot: Map<string, number>; title: (sid: string | null | undefined) => string; onPick: (sid: string) => void }) {
+function SpendFlow({ tree, slot, named: groupOf, onPick }: { tree: ReturnType<typeof spendTree>; slot: Map<string, number>; named: Named; onPick: (sid: string) => void }) {
   const [ref, width] = useWidth<HTMLDivElement>()
-  const tree = useMemo(() => spendTree(calls.filter((c) => c.cost > 0)), [calls])
+  const opens = useCallback((n: string) => (n.startsWith('s:') ? groupOf.get(n.slice(2))?.open : undefined), [groupOf])
   const option = useMemo<EChartsOption>(() => {
     const total = tree.reduce((a, p) => a + p.cost, 0)
     const value = new Map<string, number>()
     const links: { source: string; target: string; value: number; lineStyle: { color: string; opacity: number } }[] = []
-    const sessionNames = new Map<string, string>()
+    const names = new Map<string, string>()
     for (const p of tree) {
       value.set(`p:${p.key}`, p.cost)
       for (const m of p.children) {
@@ -509,18 +524,18 @@ function SpendFlow({ calls, slot, title, onPick }: { calls: ProviderCall[]; slot
         for (const s of m.children) {
           const id = `s:${s.key}`
           value.set(id, (value.get(id) ?? 0) + s.cost)
-          sessionNames.set(id, s.key === '—' ? 'no session' : title(s.key))
+          names.set(id, nameIn(groupOf, s.key))
           links.push({ source: `m:${m.key}`, target: id, value: s.cost, lineStyle: { color: hue, opacity: 0.32 } })
         }
       }
     }
-    const room = Math.min(Math.max(...[...sessionNames.values()].map((t) => textWidth(t, `11px ${FONTS.sans}`)), 40) + 14, Math.max(80, (width || 400) * 0.44))
-    // A node too thin to hold its name keeps it in the tip and the table, so names never pile up: the sessions' column,
+    const room = Math.min(Math.max(...[...names.values()].map((t) => textWidth(t, `11px ${FONTS.sans}`)), 40) + 14, Math.max(80, (width || 400) * 0.44))
+    // A node too thin to hold its name keeps it in the tip and the table, so names never pile up: the names' column,
     // the one with the most nodes, sets the scale a dollar is drawn at.
-    const gaps = Math.max(0, sessionNames.size - 1) * FLOW_GAP
+    const gaps = Math.max(0, names.size - 1) * FLOW_GAP
     const perDollar = total > 0 ? Math.max(0, FLOW_H - 12 - gaps) / total : 0
     const named = (n: string) => !n.startsWith('s:') || (value.get(n) ?? 0) * perDollar >= 12
-    const nameOf = (n: string) => (n.startsWith('s:') ? sessionNames.get(n) ?? n.slice(2) : n.slice(2))
+    const nameOf = (n: string) => (n.startsWith('s:') ? names.get(n) ?? n.slice(2) : n.slice(2))
     const share = (v: number) => (total > 0 ? ` · ${pct(v / total, 1)} of the spend` : '')
     return {
       tooltip: {
@@ -530,8 +545,8 @@ function SpendFlow({ calls, slot, title, onPick }: { calls: ProviderCall[]; slot
             return tip(`${nameOf(x.data.source)} → ${nameOf(x.data.target)}`, [{ value: usd(x.data.value), label: 'spent along this link', color: x.data.lineStyle?.color, mark: 'line' }], share(x.data.value).replace(/^ · /, ''))
           }
           const v = value.get(x.name) ?? 0
-          const kind = x.name.startsWith('p:') ? 'a provider' : x.name.startsWith('m:') ? 'a model' : 'a session'
-          return tip(kind, [{ value: usd(v), label: nameOf(x.name), color: x.data?.itemStyle?.color, mark: 'rect' }], `${share(v).replace(/^ · /, '')}${x.name.startsWith('s:') && x.name !== 's:—' ? ' · a click opens the session' : ''}`)
+          const kind = x.name.startsWith('p:') ? 'a provider' : x.name.startsWith('m:') ? 'a model' : WHAT[partOf(x.name.slice(2))] ?? ''
+          return tip(kind, [{ value: usd(v), label: nameOf(x.name), color: x.data?.itemStyle?.color, mark: 'rect' }], `${share(v).replace(/^ · /, '')}${opens(x.name) ? ' · a click opens what was said' : ''}`)
         },
       },
       series: [{
@@ -550,28 +565,29 @@ function SpendFlow({ calls, slot, title, onPick }: { calls: ProviderCall[]; slot
         links,
       }],
     }
-  }, [tree, slot, title, width])
-  return <div ref={ref} className="h-full w-full"><Echart option={option} onClick={(x: any) => { if (x?.dataType === 'node' && typeof x.name === 'string' && x.name.startsWith('s:') && x.name !== 's:—') onPick(x.name.slice(2)) }} /></div>
+  }, [tree, slot, groupOf, width, opens])
+  return <div ref={ref} className="h-full w-full"><Echart option={option} onClick={(x: any) => { const sid = x?.dataType === 'node' ? opens(String(x.name)) : undefined; if (sid) onPick(sid) }} /></div>
 }
 
 const FLOW_H = 250
 const FLOW_GAP = 10
+/** How many names the flow asks for; each part's others come as one. */
+const FLOW_NAMES = 9
+type Named = ReadonlyMap<string, SpendGroup>
 
 /** A model's colour in the flow: its slot (the Sankey's nodes are labelled, so all eight slots are safe), or "other". */
 const slotHue = (slot: Map<string, number>, model: string) => { const i = slot.get(model); return i === undefined ? OTHER : CATEGORICAL.dark[i] }
 
-function flowTable(calls: ProviderCall[], title: (sid: string | null | undefined) => string): TableSpec<{ key: string; provider: string; model: string; session: string; calls: number; cost: number }> {
+function flowTable(tree: ReturnType<typeof spendTree>, named: Named): TableSpec<{ key: string; provider: string; model: string; session: string; calls: number; cost: number }> {
   type R = { key: string; provider: string; model: string; session: string; calls: number; cost: number }
-  const rows: R[] = spendTree(calls.filter((c) => c.cost > 0)).flatMap((p) => p.children.flatMap((m) => m.children.map((s) => ({
-    key: `${p.key}/${m.key}/${s.key}`, provider: p.key, model: m.key, session: s.key === '—' ? 'no session' : title(s.key), calls: s.calls, cost: s.cost,
-  }))))
+  const rows: R[] = tree.flatMap((p) => p.children.flatMap((m) => m.children.map((s) => ({ key: `${p.key}/${m.key}/${s.key}`, provider: p.key, model: m.key, session: nameIn(named, s.key), calls: s.calls, cost: s.cost }))))
   return {
-    caption: 'the spend by provider, model, and session', rows, rowKey: (r: R) => r.key,
+    caption: 'the spend by provider, model, and what it was for', rows, rowKey: (r: R) => r.key,
     columns: [
       { key: 'provider', label: 'provider', cell: (r: R) => r.provider },
       { key: 'model', label: 'model', cell: (r: R) => r.model },
-      { key: 'session', label: 'session', cell: (r: R) => r.session, title: (r: R) => r.session },
-      { key: 'calls', label: 'calls', num: true, cell: (r: R) => r.calls },
+      { key: 'session', label: 'what for', cell: (r: R) => r.session, title: (r: R) => r.session },
+      { key: 'calls', label: 'turns or calls', num: true, cell: (r: R) => r.calls },
       { key: 'cost', label: 'spent', num: true, cell: (r: R) => usd(r.cost) },
     ],
   }

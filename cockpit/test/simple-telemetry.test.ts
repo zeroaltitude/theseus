@@ -1,7 +1,7 @@
 // The telemetry board's numbers (issue 17): what each pane says, over invented health, calls and ledger rows.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type { ExecutionInfo, Health, LedgerEntry } from '../src/protocol.gen/index.ts'
+import type { FleetAtWork, Health, LedgerEntry } from '../src/protocol.gen/index.ts'
 import type { ProviderCall } from '../src/lib/calls.ts'
 import { autoRange, countedOf, failuresOf, headroomOf, headroomWord, hoursOf, latencyOf, machineOf, newestTurns, quantile, rangeStart, runningOf, spendOf } from '../src/simple/telemetry/board.ts'
 
@@ -19,16 +19,17 @@ const health = (over: Record<string, unknown> = {}) => ({
 }) as unknown as Health
 const fmt = { bytes: (n: number) => `${(n / 1024 ** 3).toFixed(1)} GB`, uptime: (s: number) => `${Math.floor(s / 3600)}h` }
 
+const work = (key: string, open: string): FleetAtWork => ({ key, name: key, open, since_ms: NOW })
+
 test('what is running reads the kernel the way the Bridge tiles do', () => {
-  const f = Object.fromEntries(runningOf(health(), [{}, {}] as ExecutionInfo[], 1).map((x) => [x.key, x]))
+  const f = Object.fromEntries(runningOf(health(), [work('place:web', 'ses_1'), work('work:ses_2', 'ses_2'), work('work:ses_3', 'ses_3')], 1).map((x) => [x.key, x]))
   assert.equal(f.running.n, 3)
-  assert.equal(f.running.note, '2 waiting · 40 succeeded')
+  assert.equal(f.running.note, '1 place, 2 tasks')
   assert.equal(f.tools.n, 3, 'planned and running are in flight; succeeded and failed are settled')
   assert.equal(f.tools.note, '90 done · 4 failed')
   assert.equal(f.approvals.tone, 'wait')
   assert.equal(f.held.note, 'of 8 Theseus will run at once')
   assert.equal(f.wakes.note, 'next 16:00')
-  assert.equal(f.executions.n, 2)
   assert.equal(runningOf(undefined, [], 0).find((x) => x.key === 'running')!.n, 0, 'before health arrives, zero not a crash')
 })
 
@@ -69,7 +70,7 @@ test('headroom: the newest call that reported limits, the tightest provider firs
   assert.equal(headroomWord(0.3), 'running low')
 })
 
-test('spend: the range by model, and the hour and the day over every call', () => {
+test('spend: the range by model, and the hour over every call', () => {
   const midnight = new Date(NOW); midnight.setHours(0, 0, 0, 0)
   const old = call({ at: midnight.getTime() - MIN, cost: 5 })
   const earlier = call({ at: midnight.getTime() + MIN, cost: 1, model: 'opus' })
@@ -77,7 +78,6 @@ test('spend: the range by model, and the hour and the day over every call', () =
   const s = spendOf([old, earlier, recent], [earlier, recent], NOW)
   assert.equal(s.total, 1.5)
   assert.equal(s.hour, 0.5)
-  assert.equal(s.today, 1.5)
   assert.deepEqual(s.byModel.map((r) => [r.model, r.cost, r.tokens]), [['opus', 1, 550], ['glm', 0.5, 550]])
 })
 
@@ -154,13 +154,11 @@ test('the newest turns are the last to end, a failed one among them, and rows th
 })
 
 test('behind each figure is the list of what it counts, and none is made up for a count Theseus does not list', () => {
-  const at = (id: string, state: string, kind: string) => ({ execution_id: `exe_${id}`, session_id: `ses_${id}`, kind, state, turns: 1, updated_at_ms: Number(id) }) as unknown as ExecutionInfo
-  const c = countedOf(health({ wakes: [{ wake_id: 'wak_1', due_local: '16:00', note: '' }] }), [at('1', 'running', 'task'), at('2', 'waiting', 'conversation')], [{ correlation_id: 'act_1', tool: 'proc.run', session_id: 'ses_1' }] as never, (s) => s ?? '')
+  const c = countedOf(health({ wakes: [{ wake_id: 'wak_1', due_local: '16:00', note: '' }] }), [work('work:ses_1', 'ses_1'), work('place:web', 'ses_2')], [{ correlation_id: 'act_1', tool: 'proc.run', session_id: 'ses_1' }] as never, (s) => s ?? '')
   assert.deepEqual(Object.fromEntries(Object.entries(c).map(([k, v]) => [k, v.map((x) => [x.id, x.kind, x.to])])), {
-    running: [['exe_1', 'run', '/session/ses_1']],
+    running: [['work:ses_1', 'run', '/session/ses_1'], ['place:web', 'conversation', '/session/ses_2']],
     approvals: [['act_1', 'run', '/?sel=q%3Aact_1']],
     wakes: [['wak_1', 'reminder', '/ops?lens=timeline']],
-    executions: [['exe_2', 'conversation', '/session/ses_2'], ['exe_1', 'run', '/session/ses_1']],
   })
   assert.equal(c.tools, undefined)
   assert.equal(c.held, undefined)
